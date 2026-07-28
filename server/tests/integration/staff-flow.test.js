@@ -1,0 +1,408 @@
+import assert from "node:assert/strict";
+import { hash } from "bcryptjs";
+import { app } from "../../src/app.js";
+import { getBusinessDateText } from "../../src/common/utils/date.js";
+import { prisma } from "../../src/config/prisma.js";
+import { ensureSystemRoles } from "../../src/services/roleService.js";
+import { toDatabaseDate } from "../../src/services/doctorService.js";
+
+const stamp = Date.now().toString().slice(-8);
+const staffEmail = `staff-flow-${stamp}@eopd.test`;
+const doctorEmail = `staff-doctor-${stamp}@eopd.test`;
+const password = "StaffFlow123!";
+const dateText = getBusinessDateText();
+const today = toDatabaseDate(dateText);
+
+let server;
+let baseUrl;
+let staffUserId;
+let doctorUserId;
+let walkInUserId;
+let queueSessionId;
+
+async function request(path, options = {}) {
+  const response = await fetch(`${baseUrl}${path}`, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+  const body = await response.json();
+  if (!response.ok) {
+    throw new Error(`${response.status}: ${body.message}`);
+  }
+  return body;
+}
+
+try {
+  await ensureSystemRoles();
+  const staffRole = await prisma.role.findUniqueOrThrow({
+    where: { code: "OPD_STAFF" },
+  });
+  const doctorRole = await prisma.role.findUniqueOrThrow({
+    where: { code: "DOCTOR" },
+  });
+  const passwordHash = await hash(password, 4);
+
+  const staffUser = await prisma.user.create({
+    data: {
+      email: staffEmail,
+      passwordHash,
+      roleId: staffRole.id,
+      termsAcceptedAt: new Date(),
+      termsVersion: "1.0",
+      opdStaff: {
+        create: {
+          employeeNumber: `STAFF-${stamp}`,
+          firstName: "Flow",
+          lastName: "Staff",
+          contactNumber: `0914${stamp}`,
+          position: "OPD Clerk",
+        },
+      },
+    },
+  });
+  staffUserId = staffUser.id;
+
+  const doctorUser = await prisma.user.create({
+    data: {
+      email: doctorEmail,
+      passwordHash,
+      roleId: doctorRole.id,
+      termsAcceptedAt: new Date(),
+      termsVersion: "1.0",
+      doctor: {
+        create: {
+          firstName: "Queue",
+          lastName: "Doctor",
+          contactNumber: `0913${stamp}`,
+          licenseNumber: `QUEUE-${stamp}`,
+          specialization: "General Medicine",
+          roomNumber: "OPD-3",
+        },
+      },
+    },
+    include: { doctor: true },
+  });
+  doctorUserId = doctorUser.id;
+
+  server = app.listen(0);
+  await new Promise((resolve) => server.once("listening", resolve));
+  baseUrl = `http://127.0.0.1:${server.address().port}/api`;
+
+  const login = await request("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email: staffEmail, password }),
+  });
+  const authHeaders = { Authorization: `Bearer ${login.accessToken}` };
+
+  const profile = await request("/staff/profile", { headers: authHeaders });
+  assert.equal(profile.profile.role, "OPD_STAFF");
+  assert.equal(profile.profile.email, staffEmail);
+
+  const updatedProfile = await request("/staff/profile", {
+    method: "PUT",
+    headers: authHeaders,
+    body: JSON.stringify({
+      firstName: profile.profile.firstName,
+      middleName: profile.profile.middleName,
+      lastName: profile.profile.lastName,
+      suffix: profile.profile.suffix,
+      email: profile.profile.email,
+      contactNumber: profile.profile.contactNumber,
+      position: "OPD Coordinator",
+    }),
+  });
+  assert.equal(updatedProfile.profile.position, "OPD Coordinator");
+
+  const doctors = await request("/staff/doctors", { headers: authHeaders });
+  assert.equal(
+    doctors.doctors.some((doctor) => doctor.id === doctorUser.doctor.id),
+    true,
+  );
+
+  const walkIn = await request("/staff/walk-ins", {
+    method: "POST",
+    headers: authHeaders,
+    body: JSON.stringify({
+      existingPatientId: "",
+      newPatient: {
+        firstName: "Walkin",
+        middleName: "",
+        lastName: "Patient",
+        suffix: "",
+        contactNumber: `0912${stamp}`,
+        addressLine: "Balayan, Batangas",
+        city: "Balayan",
+        province: "Batangas",
+        postalCode: "4213",
+        dateOfBirth: "1950-01-15",
+      },
+      doctorId: doctorUser.doctor.id,
+      appointmentDate: dateText,
+      startTime: "08:00",
+      endTime: "08:30",
+      reasonForVisit: "Walk-in consultation",
+      priorityCategory: "SENIOR_CITIZEN",
+    }),
+  });
+  assert.equal(walkIn.queueNumber, 1);
+
+  const walkInAppointment = await prisma.appointment.findUniqueOrThrow({
+    where: { id: walkIn.appointmentId },
+    include: { patient: true, queue: true, priorityRequest: true },
+  });
+  walkInUserId = walkInAppointment.patient.userId;
+  queueSessionId = walkInAppointment.queue.queueSessionId;
+  assert.equal(walkInAppointment.status, "IN_QUEUE");
+  assert.equal(walkInAppointment.priorityRequest.status, "PENDING");
+
+  const patientSearch = await request(
+    "/staff/patients?search=Walkin",
+    { headers: authHeaders },
+  );
+  assert.equal(patientSearch.patients[0].id, walkInAppointment.patientId);
+
+  const patientDirectory = await request("/staff/patients", {
+    headers: authHeaders,
+  });
+  assert.equal(
+    patientDirectory.patients.some(
+      (patient) => patient.id === walkInAppointment.patientId,
+    ),
+    true,
+  );
+
+  const pendingPriority = await request(
+    "/staff/priority-requests?status=PENDING",
+    { headers: authHeaders },
+  );
+  const priorityId = pendingPriority.requests.find(
+    (item) => item.patient.id === walkInAppointment.patientId,
+  ).id;
+  const verified = await request(
+    `/staff/priority-requests/${priorityId}/verify`,
+    {
+      method: "PATCH",
+      headers: authHeaders,
+      body: JSON.stringify({
+        status: "APPROVED",
+        verificationNote: "Senior citizen ID verified",
+      }),
+    },
+  );
+  assert.equal(verified.request.status, "APPROVED");
+
+  const queueBoard = await request(`/staff/queues?date=${dateText}`, {
+    headers: authHeaders,
+  });
+  assert.equal(queueBoard.sessions[0].entries[0].priority.status, "APPROVED");
+  const queueId = queueBoard.sessions[0].entries[0].id;
+
+  for (const status of ["CALLED", "SERVING", "COMPLETED"]) {
+    const update = await request(`/staff/queues/${queueId}/status`, {
+      method: "PATCH",
+      headers: authHeaders,
+      body: JSON.stringify({ status }),
+    });
+    assert.equal(update.queue.status, status);
+  }
+
+  const completedAppointment = await prisma.appointment.findUniqueOrThrow({
+    where: { id: walkIn.appointmentId },
+  });
+  assert.equal(completedAppointment.status, "COMPLETED");
+  await assert.rejects(
+    request("/staff/priority-requests", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        queueEntryId: queueId,
+        category: "SENIOR_CITIZEN",
+      }),
+    }),
+    /409: This queue entry already has a priority request/,
+  );
+
+  const onlineAppointment = await prisma.appointment.create({
+    data: {
+      patientId: walkInAppointment.patientId,
+      doctorId: doctorUser.doctor.id,
+      appointmentDate: today,
+      startTime: "09:00",
+      endTime: "09:30",
+      source: "ONLINE",
+      status: "PENDING",
+      bookedById: walkInUserId,
+    },
+  });
+
+  const confirmed = await request(
+    `/staff/appointments/${onlineAppointment.id}`,
+    {
+      method: "PATCH",
+      headers: authHeaders,
+      body: JSON.stringify({ status: "CONFIRMED" }),
+    },
+  );
+  assert.equal(confirmed.appointment.status, "CONFIRMED");
+
+  const checkedIn = await request(
+    `/staff/appointments/${onlineAppointment.id}`,
+    {
+      method: "PATCH",
+      headers: authHeaders,
+      body: JSON.stringify({ status: "CHECKED_IN" }),
+    },
+  );
+  assert.equal(checkedIn.appointment.status, "CHECKED_IN");
+
+  const assigned = await request(
+    `/staff/appointments/${onlineAppointment.id}/queue`,
+    {
+      method: "POST",
+      headers: authHeaders,
+    },
+  );
+  assert.equal(assigned.queue.queueNumber, 2);
+
+  await request(
+    `/staff/queues/${assigned.queue.id}/status`,
+    {
+      method: "PATCH",
+      headers: authHeaders,
+      body: JSON.stringify({ status: "CALLED" }),
+    },
+  );
+
+  const waitingAppointment = await prisma.appointment.create({
+    data: {
+      patientId: walkInAppointment.patientId,
+      doctorId: doctorUser.doctor.id,
+      appointmentDate: today,
+      startTime: "09:30",
+      endTime: "10:00",
+      source: "ONLINE",
+      status: "CHECKED_IN",
+      bookedById: walkInUserId,
+    },
+  });
+  const waitingQueue = await request(
+    `/staff/appointments/${waitingAppointment.id}/queue`,
+    {
+      method: "POST",
+      headers: authHeaders,
+    },
+  );
+  await assert.rejects(
+    request(`/staff/queues/${waitingQueue.queue.id}/status`, {
+      method: "PATCH",
+      headers: authHeaders,
+      body: JSON.stringify({ status: "CALLED" }),
+    }),
+    /409: Finish queue number 2 before calling another patient/,
+  );
+  await request(`/staff/queues/${waitingQueue.queue.id}/status`, {
+    method: "PATCH",
+    headers: authHeaders,
+    body: JSON.stringify({ status: "CANCELLED" }),
+  });
+  await assert.rejects(
+    request("/staff/priority-requests", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        queueEntryId: waitingQueue.queue.id,
+        category: "SENIOR_CITIZEN",
+      }),
+    }),
+    /409: Priority can only be requested for a waiting or called patient/,
+  );
+
+  const skipped = await request(
+    `/staff/queues/${assigned.queue.id}/status`,
+    {
+      method: "PATCH",
+      headers: authHeaders,
+      body: JSON.stringify({ status: "SKIPPED" }),
+    },
+  );
+  assert.equal(skipped.queue.status, "SKIPPED");
+
+  const skippedSession = await prisma.queueSession.findUniqueOrThrow({
+    where: { id: queueSessionId },
+  });
+  assert.equal(skippedSession.currentlyServingNumber, null);
+
+  await request(`/staff/queue-sessions/${queueSessionId}/status`, {
+    method: "PATCH",
+    headers: authHeaders,
+    body: JSON.stringify({ status: "PAUSED" }),
+  });
+  await assert.rejects(
+    request(`/staff/queues/${assigned.queue.id}/status`, {
+      method: "PATCH",
+      headers: authHeaders,
+      body: JSON.stringify({ status: "CALLED" }),
+    }),
+    /409: Resume the queue session before calling a patient/,
+  );
+
+  await request(`/staff/queue-sessions/${queueSessionId}/status`, {
+    method: "PATCH",
+    headers: authHeaders,
+    body: JSON.stringify({ status: "CLOSED" }),
+  });
+  await assert.rejects(
+    request(`/staff/queues/${assigned.queue.id}/status`, {
+      method: "PATCH",
+      headers: authHeaders,
+      body: JSON.stringify({ status: "CALLED" }),
+    }),
+    /409: A closed queue session cannot be changed/,
+  );
+
+  const skippedAppointment = await prisma.appointment.findUniqueOrThrow({
+    where: { id: onlineAppointment.id },
+  });
+  assert.equal(skippedAppointment.status, "NO_SHOW");
+
+  console.log(
+    "Walk-in registration, appointment processing, queue management, and manual priority verification are correct.",
+  );
+} finally {
+  if (server) {
+    await new Promise((resolve) => server.close(resolve));
+  }
+
+  if (staffUserId) {
+    await prisma.auditTrail.deleteMany({ where: { actorUserId: staffUserId } });
+  }
+  if (walkInUserId) {
+    await prisma.notification.deleteMany({ where: { userId: walkInUserId } });
+  }
+  if (queueSessionId) {
+    await prisma.priorityRequest.deleteMany({
+      where: { queue: { queueSessionId } },
+    });
+    await prisma.queue.deleteMany({ where: { queueSessionId } });
+    await prisma.queueSession.deleteMany({ where: { id: queueSessionId } });
+  }
+  if (doctorUserId) {
+    await prisma.appointment.deleteMany({
+      where: { doctor: { userId: doctorUserId } },
+    });
+  }
+  if (walkInUserId) {
+    await prisma.user.deleteMany({ where: { id: walkInUserId } });
+  }
+  if (staffUserId) {
+    await prisma.user.deleteMany({ where: { id: staffUserId } });
+  }
+  if (doctorUserId) {
+    await prisma.user.deleteMany({ where: { id: doctorUserId } });
+  }
+
+  await prisma.$disconnect();
+}

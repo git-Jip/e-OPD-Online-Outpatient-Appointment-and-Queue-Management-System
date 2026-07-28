@@ -1,0 +1,115 @@
+import { useEffect, useState } from "react";
+import { getApiError } from "../../services/api.js";
+import { getPatientQueue } from "../../services/patientService.js";
+
+export function QueuePage() {
+  const [queues, setQueues] = useState([]);
+  const [error, setError] = useState("");
+  const [lastUpdated, setLastUpdated] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+
+    async function refreshQueue() {
+      try {
+        const result = await getPatientQueue();
+        if (active) {
+          setQueues(result);
+          setLastUpdated(new Date());
+          setError("");
+        }
+      } catch (requestError) {
+        if (active) {
+          setError(getApiError(requestError));
+        }
+      }
+    }
+
+    refreshQueue();
+    const interval = window.setInterval(refreshQueue, 15000);
+
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, []);
+
+  return (
+    <section>
+      <div className="section-card">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-700">
+              Live queue
+            </p>
+            <h1 className="mt-2 text-3xl font-black tracking-tight text-slate-950">
+              My queue
+            </h1>
+            <p className="mt-2 text-slate-600">
+              Queue information refreshes automatically every 15 seconds.
+            </p>
+          </div>
+          {lastUpdated ? (
+            <p className="rounded-full border border-cyan-200 bg-cyan-50 px-3 py-1 text-xs font-bold text-cyan-800">
+              Updated {lastUpdated.toLocaleTimeString()}
+            </p>
+          ) : null}
+        </div>
+      </div>
+
+      {error ? <div className="status-error mt-5">{error}</div> : null}
+
+      <div className="mt-6 grid gap-5 lg:grid-cols-2">
+        {queues.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-cyan-200 bg-white p-8 text-center text-slate-500 shadow-sm shadow-slate-950/5 lg:col-span-2">
+            No active queue was found. Your queue number will appear after you book an appointment.
+          </div>
+        ) : (
+          queues.map((queue) => (
+            <article
+              key={queue.id}
+              className="patient-card"
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="text-sm font-black uppercase tracking-wider text-cyan-700">
+                    Queue number
+                  </p>
+                  <p className="mt-1 text-6xl font-black tracking-tight text-slate-950">
+                    {queue.queueNumber}
+                  </p>
+                </div>
+                <span className="rounded-full border border-cyan-200 bg-cyan-50 px-3 py-1 text-sm font-bold text-cyan-800">
+                  {queue.status}
+                </span>
+              </div>
+              <dl className="mt-6 grid grid-cols-2 gap-4 border-t border-slate-100 pt-5">
+                <div>
+                  <dt className="text-xs text-slate-500">People ahead</dt>
+                  <dd className="text-xl font-black text-slate-800">
+                    {queue.peopleAhead}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-slate-500">Currently serving</dt>
+                  <dd className="text-xl font-black text-slate-800">
+                    {queue.currentlyServingNumber ?? "-"}
+                  </dd>
+                </div>
+              </dl>
+              <div className="patient-card-muted mt-5">
+                <p className="font-black text-slate-800">{queue.doctor.name}</p>
+                <p className="text-sm text-slate-500">{queue.doctor.specialization}</p>
+                {queue.priority.verificationStatus ? (
+                  <p className="mt-2 text-xs font-bold text-amber-700">
+                    Priority request: {queue.priority.verificationStatus.replaceAll("_", " ")}
+                  </p>
+                ) : null}
+              </div>
+            </article>
+          ))
+        )}
+      </div>
+    </section>
+  );
+}

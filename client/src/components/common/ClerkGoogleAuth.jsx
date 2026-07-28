@@ -1,0 +1,237 @@
+import { useCallback, useEffect, useRef } from "react";
+import {
+  useAuth as useClerkAuth,
+  useClerk,
+} from "@clerk/react";
+import { useSignIn } from "@clerk/react/legacy";
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useAuth } from "../../contexts/AuthContext.jsx";
+import { isClerkConfigured } from "../../config/clerk.js";
+import {
+  clearGoogleAuthFlow,
+  clearGoogleRestartAfterSignOut,
+  clearGoogleSyncPending,
+  hasFreshGoogleRestartAfterSignOut,
+  hasFreshGoogleSyncPending,
+  markGoogleRestartAfterSignOut,
+  markGoogleSyncPending,
+  rememberGoogleReturnPath,
+} from "../../utils/clerkGoogleFlow.js";
+
+const tokenRetryIntervalMs = 500;
+const tokenWaitTimeoutMs = 30000;
+
+function wait(milliseconds) {
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, milliseconds);
+  });
+}
+
+async function waitForClerkToken(getToken) {
+  let token = await getToken();
+  const tokenDeadline = Date.now() + tokenWaitTimeoutMs;
+
+  while (!token && Date.now() < tokenDeadline) {
+    await wait(tokenRetryIntervalMs);
+    token = await getToken();
+  }
+
+  if (!token) {
+    throw new Error("Clerk session is not ready yet. Please try again.");
+  }
+
+  return token;
+}
+
+function GoogleIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5">
+      <path
+        fill="#4285F4"
+        d="M21.6 12.23c0-.74-.07-1.45-.19-2.14H12v4.05h5.38a4.6 4.6 0 0 1-2 3.02v2.5h3.24c1.9-1.75 2.98-4.33 2.98-7.43Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 22c2.7 0 4.97-.9 6.62-2.43l-3.24-2.5c-.9.6-2.05.96-3.38.96-2.6 0-4.8-1.76-5.59-4.12H3.06v2.58A10 10 0 0 0 12 22Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M6.41 13.91a6 6 0 0 1 0-3.82V7.51H3.06a10 10 0 0 0 0 8.98l3.35-2.58Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 5.97c1.47 0 2.78.51 3.82 1.5l2.87-2.88A9.65 9.65 0 0 0 12 2a10 10 0 0 0-8.94 5.51l3.35 2.58C7.2 7.73 9.4 5.97 12 5.97Z"
+      />
+    </svg>
+  );
+}
+
+function GoogleButtonContent({ disabled, label, mode, onClick, onUnavailable }) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick ?? onUnavailable}
+      className="flex w-full items-center justify-center gap-3 rounded-2xl border border-blue-100 bg-white px-4 py-3.5 text-sm font-black text-slate-800 shadow-sm shadow-blue-950/5 ring-1 ring-white/80 transition hover:-translate-y-0.5 hover:border-cyan-300 hover:bg-cyan-50/80 hover:text-blue-700 hover:shadow-lg hover:shadow-blue-700/10 disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60"
+    >
+      <GoogleIcon />
+      {label ?? (mode === "sign-up" ? "Continue with Google" : "Continue with Google")}
+    </button>
+  );
+}
+
+function getClerkErrorMessage(error) {
+  return (
+    error?.errors?.[0]?.longMessage ??
+    error?.errors?.[0]?.message ??
+    error?.message ??
+    "Unable to open Google sign-in. Please try again."
+  );
+}
+
+function ConfiguredClerkGoogleAuthButton({ mode, onError, onStatus }) {
+  const clerk = useClerk();
+  const { isLoaded: isSignInLoaded, signIn } = useSignIn();
+  const [opening, setOpening] = useState(false);
+  const isLoaded = Boolean(clerk.loaded && isSignInLoaded && signIn);
+
+  const openClerkAuth = useCallback(async () => {
+    if (!isLoaded || opening) {
+      return;
+    }
+
+    setOpening(true);
+    onError?.("");
+    onStatus?.("");
+
+    try {
+      const origin = window.location.origin;
+      const returnPath = mode === "sign-up" ? "/signup" : "/login";
+      rememberGoogleReturnPath(returnPath);
+
+      if (clerk.user) {
+        markGoogleRestartAfterSignOut();
+        await clerk.signOut({ redirectUrl: `${origin}${returnPath}` });
+        return;
+      }
+
+      markGoogleSyncPending();
+
+      await signIn.authenticateWithRedirect({
+        strategy: "oauth_google",
+        redirectUrl: `${origin}/sso-callback`,
+        redirectUrlComplete: `${origin}/sso-callback`,
+        oidcPrompt: "select_account",
+      });
+    } catch (error) {
+      clearGoogleAuthFlow();
+      setOpening(false);
+      onStatus?.("");
+      onError?.(getClerkErrorMessage(error));
+    }
+  }, [clerk, isLoaded, mode, onError, onStatus, opening, signIn]);
+
+  useEffect(() => {
+    if (!isLoaded || opening) {
+      return;
+    }
+
+    if (!hasFreshGoogleRestartAfterSignOut()) {
+      return;
+    }
+
+    clearGoogleRestartAfterSignOut();
+    void openClerkAuth();
+  }, [isLoaded, opening, openClerkAuth]);
+
+  return (
+    <GoogleButtonContent
+      disabled={!isLoaded || opening}
+      label={isLoaded ? undefined : "Continue with Google"}
+      mode={mode}
+      onClick={openClerkAuth}
+    />
+  );
+}
+
+export function ClerkGoogleAuthButton({
+  mode = "sign-in",
+  onError,
+  onStatus,
+  onUnavailable,
+}) {
+  if (!isClerkConfigured) {
+    return (
+      <GoogleButtonContent
+        mode={mode}
+        onUnavailable={onUnavailable}
+      />
+    );
+  }
+
+  return (
+    <ConfiguredClerkGoogleAuthButton
+      mode={mode}
+      onError={onError}
+      onStatus={onStatus}
+    />
+  );
+}
+
+export function ClerkSessionBridge({ onError, onStatus }) {
+  const navigate = useNavigate();
+  const { completeClerkSession } = useAuth();
+  const { getToken, isLoaded, isSignedIn } = useClerkAuth();
+  const syncingRef = useRef(false);
+
+  const syncCurrentClerkSession = useCallback(() => {
+    if (!isLoaded || syncingRef.current) {
+      return;
+    }
+
+    if (!hasFreshGoogleSyncPending()) {
+      return;
+    }
+
+    if (!isSignedIn) {
+      return;
+    }
+
+    syncingRef.current = true;
+    onError("");
+    onStatus("");
+
+    waitForClerkToken(getToken)
+      .then((token) => completeClerkSession(token))
+      .then((result) => {
+        clearGoogleSyncPending();
+        onStatus("");
+        navigate(result.redirectPath, { replace: true });
+      })
+      .catch((error) => {
+        clearGoogleSyncPending();
+        syncingRef.current = false;
+        onStatus("");
+        onError(
+          error.response?.data?.message ??
+            error.message ??
+            "Unable to complete Clerk sign-in. Please try again.",
+        );
+      });
+  }, [
+    completeClerkSession,
+    getToken,
+    isLoaded,
+    isSignedIn,
+    navigate,
+    onError,
+    onStatus,
+  ]);
+
+  useEffect(() => {
+    syncCurrentClerkSession();
+  }, [syncCurrentClerkSession]);
+
+  return null;
+}

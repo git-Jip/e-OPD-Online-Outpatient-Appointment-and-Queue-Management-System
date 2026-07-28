@@ -1,0 +1,125 @@
+import { prisma } from "../config/prisma.js";
+
+const systemRoles = [
+  { code: "PATIENT", name: "Patient" },
+  { code: "DOCTOR", name: "Doctor" },
+  { code: "DOCTOR_SECRETARY", name: "Doctor Secretary" },
+  { code: "OPD_STAFF", name: "OPD Staff" },
+  { code: "ADMIN", name: "Administrator" },
+];
+
+export const permissionDefinitions = [
+  {
+    code: "PATIENT_PORTAL_ACCESS",
+    name: "Patient portal access",
+    description: "Use patient profile, appointment, and queue features.",
+  },
+  {
+    code: "DOCTOR_MODULE_ACCESS",
+    name: "Doctor module access",
+    description: "Use doctor schedules and appointment monitoring.",
+  },
+  {
+    code: "OPD_OPERATIONS_ACCESS",
+    name: "OPD operations access",
+    description: "Use OPD staff operational features.",
+  },
+  {
+    code: "MANAGE_USERS",
+    name: "Manage users",
+    description: "Create personnel accounts and change account status.",
+  },
+  {
+    code: "MANAGE_ACCESS_PRIVILEGES",
+    name: "Manage access privileges",
+    description: "Configure role-based access privileges.",
+  },
+  {
+    code: "VIEW_AUDIT_TRAIL",
+    name: "View audit trail",
+    description: "Review administrator and system activity.",
+  },
+  {
+    code: "MANAGE_BACKUPS",
+    name: "Manage backups",
+    description: "Create, download, and restore encrypted database backups.",
+  },
+  {
+    code: "MANAGE_ARCHIVES",
+    name: "Manage archives",
+    description: "Archive and restore user accounts.",
+  },
+];
+
+export const requiredAdminPermissions = [
+  "MANAGE_USERS",
+  "MANAGE_ACCESS_PRIVILEGES",
+  "VIEW_AUDIT_TRAIL",
+  "MANAGE_BACKUPS",
+  "MANAGE_ARCHIVES",
+];
+
+const defaultRolePermissions = {
+  PATIENT: ["PATIENT_PORTAL_ACCESS"],
+  DOCTOR: ["DOCTOR_MODULE_ACCESS"],
+  DOCTOR_SECRETARY: ["DOCTOR_MODULE_ACCESS"],
+  OPD_STAFF: ["OPD_OPERATIONS_ACCESS"],
+  ADMIN: [
+    "PATIENT_PORTAL_ACCESS",
+    "DOCTOR_MODULE_ACCESS",
+    "OPD_OPERATIONS_ACCESS",
+    ...requiredAdminPermissions,
+  ],
+};
+
+export async function ensureSystemRoles() {
+  for (const role of systemRoles) {
+    await prisma.role.upsert({
+      where: { code: role.code },
+      update: { name: role.name, isActive: true },
+      create: role,
+    });
+  }
+
+  for (const permission of permissionDefinitions) {
+    await prisma.permission.upsert({
+      where: { code: permission.code },
+      update: {
+        name: permission.name,
+        description: permission.description,
+      },
+      create: permission,
+    });
+  }
+
+  const [roles, permissions] = await Promise.all([
+    prisma.role.findMany(),
+    prisma.permission.findMany(),
+  ]);
+  const roleByCode = new Map(roles.map((role) => [role.code, role]));
+  const permissionByCode = new Map(
+    permissions.map((permission) => [permission.code, permission]),
+  );
+
+  for (const [roleCode, permissionCodes] of Object.entries(
+    defaultRolePermissions,
+  )) {
+    const role = roleByCode.get(roleCode);
+    for (const permissionCode of permissionCodes) {
+      const permission = permissionByCode.get(permissionCode);
+      await prisma.rolePermission.upsert({
+        where: {
+          roleId_permissionId: {
+            roleId: role.id,
+            permissionId: permission.id,
+          },
+        },
+        update: {},
+        create: {
+          roleId: role.id,
+          permissionId: permission.id,
+        },
+      });
+    }
+  }
+}

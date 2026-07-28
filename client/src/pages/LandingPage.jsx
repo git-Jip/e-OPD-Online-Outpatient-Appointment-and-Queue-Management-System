@@ -1,0 +1,314 @@
+import { Link } from "react-router-dom";
+import { useAuth } from "../contexts/AuthContext.jsx";
+import { getRoleDashboardPath } from "../utils/auth.js";
+
+const navItems = [
+  { label: "Features", href: "#features" },
+  { label: "Services", href: "#services" },
+  { label: "Process", href: "#process" },
+  { label: "About", href: "#about" },
+];
+
+const features = [
+  {
+    title: "Online booking",
+    icon: "01",
+    description:
+      "Patients can request OPD appointments without waiting in line for basic scheduling.",
+  },
+  {
+    title: "Queue tracking",
+    icon: "02",
+    description:
+      "Real-time queue visibility helps patients and staff stay coordinated throughout the visit.",
+  },
+  {
+    title: "Role dashboards",
+    icon: "03",
+    description:
+      "Dedicated workspaces for patients, doctors, OPD staff, and administrators.",
+  },
+];
+
+const services = [
+  "Patient registration",
+  "Doctor availability",
+  "Walk-in queueing",
+  "Payment verification",
+  "Reports and audit trail",
+  "Account access control",
+];
+
+const steps = [
+  {
+    title: "Create or receive your account",
+    description:
+      "Patients register online while doctors and staff receive accounts from administrators.",
+  },
+  {
+    title: "Choose a schedule",
+    description:
+      "Patients select available OPD schedules and hospital teams manage daily appointments.",
+  },
+  {
+    title: "Track the visit",
+    description:
+      "Queue numbers, notifications, and role dashboards keep everyone aligned.",
+  },
+];
+
+function DoctorVisual() {
+  return (
+    <div className="relative min-h-[34rem]">
+      <div className="absolute inset-x-4 bottom-0 top-16 rounded-[2rem] bg-cyan-200/45 blur-sm" />
+      <div className="absolute inset-x-0 bottom-0 overflow-hidden rounded-[2.5rem] border border-white/75 bg-gradient-to-br from-white/95 via-cyan-50/90 to-blue-100/80 p-6 shadow-2xl shadow-blue-950/10 backdrop-blur">
+        <div className="relative h-[30rem] overflow-hidden rounded-[2rem] bg-gradient-to-br from-cyan-50 via-white to-blue-100">
+          <div className="orbital-grid absolute inset-0 opacity-80" />
+          <div className="absolute left-8 top-8 rounded-2xl border border-white/75 bg-white/75 px-4 py-3 shadow-lg shadow-blue-950/5 backdrop-blur">
+            <p className="text-xs font-black uppercase tracking-[0.18em] text-cyan-700">
+              Smart queue
+            </p>
+            <p className="mt-1 text-sm font-bold text-slate-600">Live OPD status</p>
+          </div>
+          <div className="absolute bottom-0 left-1/2 h-[25rem] w-[18rem] -translate-x-1/2 rounded-t-[9rem] bg-gradient-to-b from-slate-200 to-white shadow-inner" />
+          <div className="absolute bottom-0 left-1/2 h-[20rem] w-[22rem] -translate-x-1/2 rounded-t-[7rem] bg-gradient-to-b from-cyan-500 to-blue-700" />
+          <div className="absolute bottom-20 left-1/2 h-44 w-44 -translate-x-1/2 rounded-full bg-slate-200 ring-[1.4rem] ring-white" />
+          <div className="absolute bottom-52 left-1/2 h-28 w-28 -translate-x-1/2 rounded-full bg-[#d8b38c]" />
+          <div className="absolute bottom-44 left-1/2 h-16 w-36 -translate-x-1/2 rounded-t-full bg-cyan-950" />
+          <div className="absolute bottom-28 left-[42%] h-20 w-3 rounded-full bg-slate-700" />
+          <div className="absolute bottom-28 right-[42%] h-20 w-3 rounded-full bg-slate-700" />
+          <div className="absolute bottom-[10.5rem] left-[38%] h-7 w-7 rounded-full border-4 border-blue-700 bg-white" />
+          <div className="absolute bottom-[10.5rem] right-[38%] h-7 w-7 rounded-full border-4 border-blue-700 bg-white" />
+        </div>
+      </div>
+      <div className="absolute right-0 top-20 rounded-3xl border border-white/75 bg-white/85 p-5 shadow-2xl shadow-blue-950/10 backdrop-blur">
+        <p className="text-xs font-semibold text-slate-400">Next available</p>
+        <p className="mt-1 font-black text-slate-950">Today, 2:00 PM</p>
+        <div className="mt-2 flex items-center gap-1 text-sm font-bold text-amber-500">
+          4.9 rating
+        </div>
+      </div>
+      <div className="absolute bottom-12 left-0 rounded-3xl border border-white/75 bg-white/85 p-5 shadow-2xl shadow-blue-950/10 backdrop-blur">
+        <p className="text-xs font-semibold text-slate-400">Queue status</p>
+        <p className="mt-1 text-2xl font-black text-blue-600">#12</p>
+        <p className="text-sm text-slate-500">Now serving</p>
+      </div>
+    </div>
+  );
+}
+
+export function LandingPage() {
+  const { user } = useAuth();
+  const dashboardPath = user ? getRoleDashboardPath(user.role) : null;
+
+  return (
+    <main className="min-h-screen overflow-hidden bg-[#edf6ff] text-slate-950">
+      <div className="pointer-events-none fixed inset-0">
+        <div className="absolute -left-32 top-0 h-96 w-96 rounded-full bg-cyan-300/25 blur-3xl" />
+        <div className="absolute right-0 top-16 h-[34rem] w-[34rem] rounded-full bg-blue-500/15 blur-3xl" />
+        <div className="orbital-grid absolute inset-x-0 top-0 h-[38rem]" />
+      </div>
+
+      <header className="sticky top-0 z-30 border-b border-white/70 bg-white/75 backdrop-blur-2xl">
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-5 py-4 sm:px-6 lg:px-8">
+          <Link to="/" className="flex items-center gap-3">
+            <span className="brand-mark h-11 w-11 text-xl">+</span>
+            <span className="text-xl font-black tracking-tight">e-OPD</span>
+          </Link>
+
+          <nav className="hidden items-center gap-9 text-sm font-semibold text-slate-500 lg:flex">
+            {navItems.map((item) => (
+              <a key={item.href} href={item.href} className="transition hover:text-blue-600">
+                {item.label}
+              </a>
+            ))}
+          </nav>
+
+          <div className="flex items-center gap-2">
+            {dashboardPath ? (
+              <Link to={dashboardPath} className="primary-action px-5 py-2.5 text-sm">
+                Dashboard
+              </Link>
+            ) : (
+              <>
+                <Link
+                  to="/login"
+                  className="hidden rounded-2xl px-4 py-2.5 text-sm font-black text-slate-700 transition hover:bg-white/80 hover:text-cyan-700 sm:inline-flex"
+                >
+                  Sign In
+                </Link>
+                <Link to="/signup" className="primary-action px-5 py-2.5 text-sm">
+                  Get Started
+                </Link>
+              </>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <section className="relative">
+        <div className="mx-auto grid max-w-7xl items-center gap-10 px-5 py-14 sm:px-6 lg:grid-cols-[1fr_0.95fr] lg:px-8 lg:py-20">
+          <div>
+            <div className="inline-flex items-center gap-2 rounded-full border border-white/70 bg-white/80 px-4 py-2 text-sm font-black text-slate-700 shadow-sm shadow-blue-950/5 backdrop-blur">
+              <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 shadow-lg shadow-emerald-400/40" />
+              Live digital outpatient coordination
+            </div>
+
+            <h1 className="mt-8 max-w-4xl text-5xl font-black leading-[1.03] tracking-tight text-slate-950 sm:text-6xl lg:text-7xl">
+              The future of OPD access,{" "}
+              <span className="bg-gradient-to-r from-cyan-600 via-blue-600 to-indigo-700 bg-clip-text text-transparent">
+                built for flow
+              </span>
+            </h1>
+
+            <p className="mt-6 max-w-2xl text-lg leading-8 text-slate-600">
+              Connect with doctors, monitor queue status, and manage outpatient
+              visits through a simple digital booking experience.
+            </p>
+
+            <div className="mt-9 flex">
+              <Link
+                to={dashboardPath ?? "/signup"}
+                className="primary-action w-full px-7 py-4 text-center sm:w-auto sm:min-w-52"
+              >
+                {dashboardPath ? "Open dashboard" : "Book appointment"}
+              </Link>
+            </div>
+          </div>
+
+          <DoctorVisual />
+        </div>
+      </section>
+
+      <section id="features" className="relative mx-auto max-w-7xl px-5 py-16 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-2xl text-center">
+          <p className="text-sm font-black uppercase tracking-[0.22em] text-blue-600">
+            Features
+          </p>
+          <h2 className="mt-3 text-4xl font-black tracking-tight text-slate-950">
+            Everything your OPD flow needs
+          </h2>
+        </div>
+
+        <div className="mt-10 grid gap-5 md:grid-cols-3">
+          {features.map((feature) => (
+            <article
+              key={feature.title}
+              className="group relative overflow-hidden rounded-[1.75rem] border border-white/75 bg-white/80 p-7 shadow-xl shadow-blue-950/5 backdrop-blur-2xl transition hover:-translate-y-1 hover:shadow-2xl hover:shadow-blue-950/10"
+            >
+              <div className="absolute -right-10 -top-10 h-32 w-32 rounded-full bg-cyan-300/20 blur-2xl transition group-hover:bg-blue-400/25" />
+              <div className="relative mb-6 grid h-12 w-12 place-items-center rounded-2xl bg-gradient-to-br from-cyan-50 to-blue-100 text-sm font-black text-blue-700 ring-1 ring-white/70">
+                {feature.icon}
+              </div>
+              <h3 className="relative text-xl font-black tracking-tight text-slate-950">
+                {feature.title}
+              </h3>
+              <p className="relative mt-3 text-sm leading-6 text-slate-600">
+                {feature.description}
+              </p>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section id="services" className="relative overflow-hidden bg-gradient-to-br from-cyan-700 via-blue-700 to-indigo-700 px-5 py-16 text-white sm:px-6 lg:px-8">
+        <div className="pointer-events-none absolute inset-0">
+          <div className="absolute left-1/4 top-0 h-72 w-72 rounded-full bg-cyan-400/20 blur-3xl" />
+          <div className="absolute bottom-0 right-0 h-80 w-80 rounded-full bg-blue-600/20 blur-3xl" />
+          <div className="orbital-grid absolute inset-0 opacity-45" />
+        </div>
+
+        <div className="relative mx-auto grid max-w-7xl gap-10 lg:grid-cols-[0.85fr_1.15fr]">
+          <div>
+            <p className="text-sm font-black uppercase tracking-[0.22em] text-blue-300">
+              Services
+            </p>
+            <h2 className="mt-3 text-4xl font-black tracking-tight">
+              Built for patients and hospital teams.
+            </h2>
+            <p className="mt-4 leading-7 text-slate-300">
+              e-OPD supports the complete outpatient journey, from patient
+              registration to administrative reports.
+            </p>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            {services.map((service) => (
+              <div
+                key={service}
+                className="rounded-2xl border border-white/10 bg-white/10 p-4 font-bold text-slate-100 shadow-sm shadow-cyan-950/10 backdrop-blur transition hover:-translate-y-0.5 hover:border-cyan-300/30 hover:bg-white/15"
+              >
+                {service}
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section id="process" className="relative mx-auto max-w-7xl px-5 py-16 sm:px-6 lg:px-8">
+        <div className="grid gap-10 lg:grid-cols-[0.8fr_1.2fr]">
+          <div>
+            <p className="text-sm font-black uppercase tracking-[0.22em] text-blue-600">
+              Process
+            </p>
+            <h2 className="mt-3 text-4xl font-black tracking-tight text-slate-950">
+              Simple booking, clear clinic movement.
+            </h2>
+          </div>
+
+          <div className="grid gap-5">
+            {steps.map((step, index) => (
+              <article
+                key={step.title}
+                className="flex gap-5 rounded-[1.5rem] border border-white/75 bg-white/80 p-6 shadow-xl shadow-blue-950/5 backdrop-blur transition hover:-translate-y-0.5 hover:shadow-2xl hover:shadow-blue-950/10"
+              >
+                <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-cyan-500 to-blue-700 text-lg font-black text-white shadow-lg shadow-blue-600/20">
+                  {index + 1}
+                </span>
+                <div>
+                  <h3 className="text-xl font-black text-slate-950">{step.title}</h3>
+                  <p className="mt-2 text-sm leading-6 text-slate-600">
+                    {step.description}
+                  </p>
+                </div>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section id="about" className="relative mx-auto max-w-7xl px-5 pb-16 sm:px-6 lg:px-8">
+        <div className="relative overflow-hidden rounded-[2rem] border border-white/20 bg-gradient-to-br from-cyan-600 via-blue-700 to-indigo-800 p-8 text-white shadow-2xl shadow-blue-900/20 sm:p-10 lg:flex lg:items-center lg:justify-between">
+          <div className="pointer-events-none absolute -right-20 -top-24 h-72 w-72 rounded-full bg-white/15 blur-3xl" />
+          <div className="pointer-events-none orbital-grid absolute inset-0 opacity-35" />
+          <div className="relative">
+            <h2 className="text-3xl font-black tracking-tight">
+              Ready for a smoother OPD experience?
+            </h2>
+            <p className="mt-3 max-w-2xl text-blue-50">
+              Register as a patient or sign in with your hospital account to continue.
+            </p>
+          </div>
+          <div className="relative mt-6 flex flex-col gap-3 sm:flex-row lg:mt-0">
+            <Link
+              to="/signup"
+              className="rounded-2xl bg-white px-6 py-3 text-center font-black text-blue-700 shadow-lg shadow-blue-950/10 transition hover:-translate-y-0.5"
+            >
+              Register now
+            </Link>
+            <Link
+              to="/login"
+              className="rounded-2xl border border-white/30 bg-white/10 px-6 py-3 text-center font-black text-white backdrop-blur transition hover:-translate-y-0.5 hover:bg-white/15"
+            >
+              Sign in
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      <footer className="border-t border-white/70 bg-white/75 px-5 py-6 text-center text-sm text-slate-500 backdrop-blur-2xl">
+        © 2026 Balayan Bayview Hospital and Medical Center e-OPD. Secure outpatient appointment management.
+      </footer>
+    </main>
+  );
+}

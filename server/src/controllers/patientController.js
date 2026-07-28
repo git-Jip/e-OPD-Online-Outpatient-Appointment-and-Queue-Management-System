@@ -1,0 +1,102 @@
+import {
+  bookAppointmentSchema,
+  cancelAppointmentSchema,
+  cancelMedicalRequestSchema,
+  createMedicalRequestSchema,
+  idParamSchema,
+  updatePatientProfileSchema,
+} from "../common/validators/patientSchemas.js";
+import { submitPatientPaymentSchema } from "../common/validators/paymentSchemas.js";
+import {
+  bookPatientAppointment,
+  cancelPatientAppointment,
+  listPatientAppointments,
+} from "../services/appointmentService.js";
+import {
+  getPatientProfileForUser,
+  updatePatientProfile,
+} from "../services/patientService.js";
+import { getPatientQueues } from "../services/queueService.js";
+import {
+  cancelPatientMedicalRequest,
+  createPatientMedicalRequest,
+  listPatientMedicalRequests,
+} from "../services/medicalRequestService.js";
+import {
+  listPatientPayments,
+  submitPatientPayment,
+} from "../services/paymentService.js";
+
+export async function getProfile(req, res) {
+  const profile = await getPatientProfileForUser(req.auth.userId);
+  res.json({ profile });
+}
+
+export async function updateProfile(req, res) {
+  const input = updatePatientProfileSchema.parse(req.body);
+  const profile = await updatePatientProfile(req.auth.userId, input);
+  res.json({ message: "Profile updated successfully.", profile });
+}
+
+export async function getAppointments(req, res) {
+  const appointments = await listPatientAppointments(req.auth.userId);
+  res.json({ appointments });
+}
+
+export async function bookAppointment(req, res) {
+  const input = bookAppointmentSchema.parse(req.body);
+  const appointment = await bookPatientAppointment(req.auth.userId, input);
+  res.status(201).json({
+    message: "Appointment request submitted successfully.",
+    appointment,
+  });
+}
+
+export async function cancelAppointment(req, res) {
+  const { id } = idParamSchema.parse(req.params);
+  const { reason } = cancelAppointmentSchema.parse(req.body ?? {});
+  const appointment = await cancelPatientAppointment(
+    req.auth.userId,
+    id,
+    reason,
+  );
+  res.json({ message: "Appointment cancelled successfully.", appointment });
+}
+
+export async function getQueue(req, res) {
+  const queues = await getPatientQueues(req.auth.userId);
+  res.json({ queues });
+}
+
+export async function getPayments(req, res) {
+  const payments = await listPatientPayments(req.auth.userId);
+  res.json({ payments });
+}
+
+export async function payPayment(req, res) {
+  const { id } = idParamSchema.parse(req.params);
+  const input = submitPatientPaymentSchema.parse(req.body);
+  const payment = await submitPatientPayment(req.auth.userId, id, input);
+  res.json({ message: "Payment submitted for verification.", payment });
+}
+
+export async function getMedicalRequests(req, res) {
+  const requests = await listPatientMedicalRequests(req.auth.userId);
+  res.json({ requests });
+}
+
+export async function createMedicalRequest(req, res) {
+  const input = createMedicalRequestSchema.parse(req.body);
+  const request = await createPatientMedicalRequest(req.auth.userId, input);
+  res.status(201).json({
+    message: "Medical request submitted successfully.",
+    request,
+  });
+}
+
+export async function cancelMedicalRequest(req, res) {
+  const { id } = idParamSchema.parse(req.params);
+  const { reason } = cancelMedicalRequestSchema.parse(req.body ?? {});
+  const request = await cancelPatientMedicalRequest(req.auth.userId, id, reason);
+  res.json({ message: "Medical request cancelled successfully.", request });
+}

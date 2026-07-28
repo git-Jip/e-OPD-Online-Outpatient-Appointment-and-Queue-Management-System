@@ -1,0 +1,46 @@
+{
+  "name": "e-opd-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/server.js",
+    "start": "tsx src/server.js",
+    "seed": "tsx prisma/seed.js",
+    "admin:create": "tsx scripts/create-admin.js",
+    "test:auth": "tsx tests/integration/auth-flow.test.js",
+    "test:patient": "tsx tests/integration/patient-flow.test.js",
+    "test:doctor": "tsx tests/integration/doctor-flow.test.js",
+    "test:staff": "tsx tests/integration/staff-flow.test.js",
+    "test:operations": "tsx tests/integration/operations-flow.test.js",
+    "test:admin": "tsx tests/integration/admin-users-flow.test.js",
+    "test:admin-utils": "tsx tests/integration/admin-utilities-flow.test.js",
+    "prisma:format": "prisma format",
+    "prisma:validate": "prisma validate",
+    "prisma:generate": "prisma generate",
+    "prisma:migrate": "prisma migrate dev",
+    "prisma:studio": "prisma studio"
+  },
+  "dependencies": {
+    "@clerk/express": "^2.1.36",
+    "@prisma/adapter-pg": "^7.8.0",
+    "@prisma/client": "^7.8.0",
+    "bcryptjs": "^3.0.3",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.6",
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1",
+    "express-rate-limit": "^8.5.2",
+    "helmet": "^8.2.0",
+    "jsonwebtoken": "^9.0.3",
+    "morgan": "^1.11.0",
+    "nodemailer": "^9.0.3",
+    "pg": "^8.22.0",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.14",
+    "prisma": "^7.8.0",
+    "tsx": "^4.22.5"
+  }
+}

@@ -1,0 +1,13 @@
+import { PatientDirectoryPage } from "../common/PatientDirectoryPage.jsx";
+import { getStaffPatients } from "../../services/staffService.js";
+
+export function StaffPatientsPage() {
+  return (
+    <PatientDirectoryPage
+      title="All OPD patients"
+      subtitle="View every patient record registered or seen in the outpatient department."
+      mode="staff"
+      loadPatients={getStaffPatients}
+    />
+  );
+}

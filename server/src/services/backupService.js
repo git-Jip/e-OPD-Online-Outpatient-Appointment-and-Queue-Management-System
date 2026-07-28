@@ -1,0 +1,467 @@
+import { execFile } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { promisify } from "node:util";
+import { AppError } from "../common/utils/AppError.js";
+import { env } from "../config/env.js";
+import { prisma } from "../config/prisma.js";
+import { writeAuditTrail } from "./auditService.js";
+
+const execFileAsync = promisify(execFile);
+const backupMagic = Buffer.from("EOPDBAK1", "ascii");
+const initializationVectorLength = 12;
+const authenticationTagLength = 16;
+let maintenanceOperationInProgress = false;
+
+function backupDirectory() {
+  return path.resolve(process.cwd(), env.BACKUP_DIRECTORY);
+}
+
+async function createTemporaryDumpPath(fileName) {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "e-opd-backup-"));
+  return {
+    directory,
+    filePath: path.join(directory, fileName),
+  };
+}
+
+function encryptionKey() {
+  const keyMaterial = env.BACKUP_ENCRYPTION_KEY ?? env.JWT_SECRET;
+  return crypto
+    .createHash("sha256")
+    .update(`e-opd-database-backup:${keyMaterial}`)
+    .digest();
+}
+
+function connectionOptions() {
+  const databaseUrl = new URL(env.DATABASE_URL);
+  if (!["postgres:", "postgresql:"].includes(databaseUrl.protocol)) {
+    throw new AppError("DATABASE_URL must use PostgreSQL.", 500);
+  }
+
+  const databaseName = decodeURIComponent(databaseUrl.pathname.slice(1));
+  const args = [
+    "--host",
+    databaseUrl.hostname,
+    "--port",
+    databaseUrl.port || "5432",
+    "--username",
+    decodeURIComponent(databaseUrl.username),
+    "--dbname",
+    databaseName,
+  ];
+  const processEnvironment = {
+    ...process.env,
+    PGPASSWORD: decodeURIComponent(databaseUrl.password),
+  };
+  const sslMode = databaseUrl.searchParams.get("sslmode");
+  if (sslMode) {
+    processEnvironment.PGSSLMODE = sslMode;
+  }
+
+  return { args, processEnvironment };
+}
+
+async function resolvePostgresTool(configuredPath, toolName) {
+  const candidates = [
+    configuredPath,
+    process.platform === "win32"
+      ? `C:\\Program Files\\PostgreSQL\\17\\bin\\${toolName}.exe`
+      : null,
+    toolName,
+  ].filter(Boolean);
+
+  for (const candidate of candidates) {
+    if (
+      path.isAbsolute(candidate) ||
+      candidate.includes("/") ||
+      candidate.includes("\\")
+    ) {
+      try {
+        await fs.access(candidate);
+        return candidate;
+      } catch {
+        continue;
+      }
+    }
+    return candidate;
+  }
+
+  throw new AppError(`${toolName} is not installed or configured.`, 500);
+}
+
+async function runPostgresTool(executable, args, processEnvironment) {
+  try {
+    return await execFileAsync(executable, args, {
+      env: processEnvironment,
+      maxBuffer: 10 * 1024 * 1024,
+      windowsHide: true,
+    });
+  } catch (error) {
+    const detail = String(error.stderr || error.message)
+      .trim()
+      .slice(0, 1000);
+    throw new AppError(
+      `PostgreSQL backup operation failed${detail ? `: ${detail}` : "."}`,
+      500,
+    );
+  }
+}
+
+async function encryptDump(sourcePath, destinationPath) {
+  const plainText = await fs.readFile(sourcePath);
+  const initializationVector = crypto.randomBytes(initializationVectorLength);
+  const cipher = crypto.createCipheriv(
+    "aes-256-gcm",
+    encryptionKey(),
+    initializationVector,
+  );
+  const cipherText = Buffer.concat([
+    cipher.update(plainText),
+    cipher.final(),
+  ]);
+  const authenticationTag = cipher.getAuthTag();
+  const encryptedBackup = Buffer.concat([
+    backupMagic,
+    initializationVector,
+    authenticationTag,
+    cipherText,
+  ]);
+  await fs.writeFile(destinationPath, encryptedBackup, { mode: 0o600 });
+  return encryptedBackup;
+}
+
+async function decryptDump(sourcePath, destinationPath) {
+  const encryptedBackup = await fs.readFile(sourcePath);
+  const minimumLength =
+    backupMagic.length +
+    initializationVectorLength +
+    authenticationTagLength +
+    1;
+  if (
+    encryptedBackup.length < minimumLength ||
+    !encryptedBackup.subarray(0, backupMagic.length).equals(backupMagic)
+  ) {
+    throw new AppError("The selected file is not an e-OPD backup.", 400);
+  }
+
+  const initializationVectorStart = backupMagic.length;
+  const authenticationTagStart =
+    initializationVectorStart + initializationVectorLength;
+  const cipherTextStart = authenticationTagStart + authenticationTagLength;
+  const initializationVector = encryptedBackup.subarray(
+    initializationVectorStart,
+    authenticationTagStart,
+  );
+  const authenticationTag = encryptedBackup.subarray(
+    authenticationTagStart,
+    cipherTextStart,
+  );
+  const cipherText = encryptedBackup.subarray(cipherTextStart);
+
+  try {
+    const decipher = crypto.createDecipheriv(
+      "aes-256-gcm",
+      encryptionKey(),
+      initializationVector,
+    );
+    decipher.setAuthTag(authenticationTag);
+    const plainText = Buffer.concat([
+      decipher.update(cipherText),
+      decipher.final(),
+    ]);
+    await fs.writeFile(destinationPath, plainText, { mode: 0o600 });
+  } catch {
+    throw new AppError(
+      "The backup could not be decrypted. Check the backup encryption key.",
+      400,
+    );
+  }
+}
+
+function serializeBackup(record) {
+  return {
+    id: record.id,
+    fileName: record.fileName,
+    fileSize: record.fileSize ? record.fileSize.toString() : null,
+    checksum: record.checksum,
+    status: record.status,
+    errorMessage: record.errorMessage,
+    createdAt: record.createdAt.toISOString(),
+    completedAt: record.completedAt?.toISOString() ?? null,
+    restoredAt: record.restoredAt?.toISOString() ?? null,
+  };
+}
+
+async function findBackupFile(backupId) {
+  const record = await prisma.backupRecord.findUnique({
+    where: { id: backupId },
+  });
+  if (!record || !["COMPLETED", "RESTORED"].includes(record.status)) {
+    throw new AppError("Completed backup not found.", 404);
+  }
+
+  const directory = backupDirectory();
+  const resolvedPath = path.resolve(record.storagePath);
+  const relativePath = path.relative(directory, resolvedPath);
+  if (
+    relativePath.startsWith("..") ||
+    path.isAbsolute(relativePath) ||
+    relativePath === ""
+  ) {
+    throw new AppError("The backup path is invalid.", 400);
+  }
+
+  try {
+    await fs.access(resolvedPath);
+  } catch {
+    throw new AppError("The backup file is no longer available.", 404);
+  }
+
+  return { record, resolvedPath };
+}
+
+function beginMaintenanceOperation() {
+  if (maintenanceOperationInProgress) {
+    throw new AppError(
+      "Another backup or restore operation is already running.",
+      409,
+    );
+  }
+  maintenanceOperationInProgress = true;
+}
+
+export async function createBackup(actor) {
+  beginMaintenanceOperation();
+
+  const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const fileName = `e-opd-database-${timestamp}.dump.enc`;
+  const directory = backupDirectory();
+  const storagePath = path.join(directory, fileName);
+  let record;
+  let temporaryDumpPath;
+  let temporaryDumpDirectory;
+
+  try {
+    await fs.mkdir(directory, { recursive: true });
+    record = await prisma.backupRecord.create({
+      data: {
+        fileName,
+        storagePath,
+        status: "PENDING",
+        createdById: actor.actorUserId,
+      },
+    });
+    const temporaryDump = await createTemporaryDumpPath(
+      `${record.id}.temporary.dump`,
+    );
+    temporaryDumpDirectory = temporaryDump.directory;
+    temporaryDumpPath = temporaryDump.filePath;
+
+    const pgDump = await resolvePostgresTool(env.PG_DUMP_PATH, "pg_dump");
+    const connection = connectionOptions();
+    await runPostgresTool(
+      pgDump,
+      [
+        "--format=custom",
+        "--no-owner",
+        "--no-privileges",
+        "--schema=public",
+        "--file",
+        temporaryDumpPath,
+        ...connection.args,
+      ],
+      connection.processEnvironment,
+    );
+    const pgRestore = await resolvePostgresTool(
+      env.PG_RESTORE_PATH,
+      "pg_restore",
+    );
+    await runPostgresTool(
+      pgRestore,
+      ["--list", temporaryDumpPath],
+      connection.processEnvironment,
+    );
+
+    const encryptedBackup = await encryptDump(
+      temporaryDumpPath,
+      storagePath,
+    );
+    const checksum = crypto
+      .createHash("sha256")
+      .update(encryptedBackup)
+      .digest("hex");
+    const updated = await prisma.backupRecord.update({
+      where: { id: record.id },
+      data: {
+        status: "COMPLETED",
+        fileSize: BigInt(encryptedBackup.length),
+        checksum,
+        completedAt: new Date(),
+        errorMessage: null,
+      },
+    });
+
+    await writeAuditTrail({
+      ...actor,
+      action: "BACKUP_CREATED",
+      entityType: "BACKUP",
+      entityId: updated.id,
+      newValues: {
+        fileName,
+        checksum,
+        encrypted: true,
+        format: "postgresql-custom",
+      },
+    });
+    return serializeBackup(updated);
+  } catch (error) {
+    if (record) {
+      await prisma.backupRecord
+        .update({
+          where: { id: record.id },
+          data: {
+            status: "FAILED",
+            errorMessage: error.message.slice(0, 500),
+          },
+        })
+        .catch(() => {});
+    }
+    await fs.unlink(storagePath).catch(() => {});
+    throw error;
+  } finally {
+    if (temporaryDumpPath) {
+      await fs.unlink(temporaryDumpPath).catch(() => {});
+    }
+    if (temporaryDumpDirectory) {
+      await fs.rm(temporaryDumpDirectory, { force: true, recursive: true });
+    }
+    maintenanceOperationInProgress = false;
+  }
+}
+
+export async function listBackups() {
+  const records = await prisma.backupRecord.findMany({
+    orderBy: { createdAt: "desc" },
+    take: 100,
+  });
+  return records.map(serializeBackup);
+}
+
+export async function getBackupDownload(backupId) {
+  const { record, resolvedPath } = await findBackupFile(backupId);
+  return {
+    fileName: record.fileName,
+    storagePath: resolvedPath,
+  };
+}
+
+export async function restoreBackup(actor, backupId) {
+  beginMaintenanceOperation();
+
+  let temporaryDumpPath;
+  let temporaryDumpDirectory;
+  try {
+    const { record, resolvedPath } = await findBackupFile(backupId);
+    const encryptedBackup = await fs.readFile(resolvedPath);
+    const checksum = crypto
+      .createHash("sha256")
+      .update(encryptedBackup)
+      .digest("hex");
+    if (checksum !== record.checksum) {
+      throw new AppError(
+        "The backup checksum does not match. Restore was cancelled.",
+        400,
+      );
+    }
+
+    const temporaryDump = await createTemporaryDumpPath(
+      `${record.id}.restore.dump`,
+    );
+    temporaryDumpDirectory = temporaryDump.directory;
+    temporaryDumpPath = temporaryDump.filePath;
+    await decryptDump(resolvedPath, temporaryDumpPath);
+
+    const pgRestore = await resolvePostgresTool(
+      env.PG_RESTORE_PATH,
+      "pg_restore",
+    );
+    const connection = connectionOptions();
+    await runPostgresTool(
+      pgRestore,
+      ["--list", temporaryDumpPath],
+      connection.processEnvironment,
+    );
+    await runPostgresTool(
+      pgRestore,
+      [
+        "--clean",
+        "--if-exists",
+        "--no-owner",
+        "--no-privileges",
+        "--exit-on-error",
+        "--single-transaction",
+        ...connection.args,
+        temporaryDumpPath,
+      ],
+      connection.processEnvironment,
+    );
+
+    const restoredAt = new Date();
+    const actorStillExists = await prisma.user.findUnique({
+      where: { id: actor.actorUserId },
+      select: { id: true },
+    });
+    const restoredById = actorStillExists?.id ?? record.createdById;
+    const restoredRecord = await prisma.backupRecord.upsert({
+      where: { id: record.id },
+      update: {
+        fileName: record.fileName,
+        storagePath: record.storagePath,
+        fileSize: record.fileSize,
+        checksum: record.checksum,
+        status: "RESTORED",
+        errorMessage: null,
+        completedAt: record.completedAt,
+        restoredById,
+        restoredAt,
+      },
+      create: {
+        id: record.id,
+        fileName: record.fileName,
+        storagePath: record.storagePath,
+        fileSize: record.fileSize,
+        checksum: record.checksum,
+        status: "RESTORED",
+        createdById: record.createdById,
+        completedAt: record.completedAt,
+        restoredById,
+        restoredAt,
+      },
+    });
+
+    await writeAuditTrail({
+      actorUserId: restoredById,
+      action: "BACKUP_RESTORED",
+      entityType: "BACKUP",
+      entityId: restoredRecord.id,
+      newValues: {
+        fileName: restoredRecord.fileName,
+        checksum: restoredRecord.checksum,
+      },
+      ipAddress: actor.ipAddress,
+      userAgent: actor.userAgent,
+    });
+    return serializeBackup(restoredRecord);
+  } finally {
+    if (temporaryDumpPath) {
+      await fs.unlink(temporaryDumpPath).catch(() => {});
+    }
+    if (temporaryDumpDirectory) {
+      await fs.rm(temporaryDumpDirectory, { force: true, recursive: true });
+    }
+    maintenanceOperationInProgress = false;
+  }
+}

@@ -1,0 +1,211 @@
+import { useEffect, useState } from "react";
+import {
+  createBackup,
+  downloadBackup,
+  getBackups,
+  restoreDatabaseBackup,
+} from "../../services/adminService.js";
+import { getApiError } from "../../services/api.js";
+
+function formatBytes(value) {
+  if (!value) {
+    return "-";
+  }
+
+  const bytes = Number(value);
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+  if (bytes < 1024 * 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+export function AdminBackupPage() {
+  const [backups, setBackups] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [creating, setCreating] = useState(false);
+  const [restoringId, setRestoringId] = useState("");
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+
+  async function loadBackups() {
+    setLoading(true);
+    setError("");
+    try {
+      setBackups(await getBackups());
+    } catch (requestError) {
+      setError(getApiError(requestError));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    loadBackups();
+  }, []);
+
+  async function makeBackup() {
+    setCreating(true);
+    setMessage("");
+    setError("");
+    try {
+      await createBackup();
+      setMessage("Application-data backup created successfully.");
+      await loadBackups();
+    } catch (requestError) {
+      setError(getApiError(requestError));
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function download(record) {
+    setError("");
+    try {
+      await downloadBackup(record);
+    } catch (requestError) {
+      setError(getApiError(requestError));
+    }
+  }
+
+  async function restore(record) {
+    const confirmation = window.prompt(
+      "This replaces the current database with the selected backup. Type RESTORE E-OPD DATABASE to continue:",
+    );
+    if (confirmation !== "RESTORE E-OPD DATABASE") {
+      if (confirmation !== null) {
+        setError("Restore cancelled because the confirmation text did not match.");
+      }
+      return;
+    }
+
+    setRestoringId(record.id);
+    setMessage("");
+    setError("");
+    try {
+      await restoreDatabaseBackup(record.id, confirmation);
+      setMessage(
+        "Database restored successfully. Sign in again if your session changed.",
+      );
+      await loadBackups();
+    } catch (requestError) {
+      setError(getApiError(requestError));
+    } finally {
+      setRestoringId("");
+    }
+  }
+
+  return (
+    <section>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold text-slate-900">Backups</h1>
+          <p className="mt-2 max-w-3xl text-slate-600">
+            Create encrypted PostgreSQL backups containing the complete
+            database. Keep the encryption key safe; a backup cannot be restored
+            without it.
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={creating}
+          onClick={makeBackup}
+          className="rounded-xl bg-cyan-700 px-4 py-2 font-semibold text-white disabled:opacity-50"
+        >
+          {creating ? "Creating backup..." : "Create backup"}
+        </button>
+      </div>
+
+      {message ? (
+        <div className="mt-5 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700">
+          {message}
+        </div>
+      ) : null}
+      {error ? (
+        <div className="mt-5 rounded-xl bg-red-50 p-3 text-sm text-red-700">
+          {error}
+        </div>
+      ) : null}
+
+      <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+        Restoring replaces the current database. Create a fresh backup first
+        and restore only during a maintenance window.
+      </div>
+
+      <div className="mt-6 overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <table className="min-w-full text-left text-sm">
+          <thead className="bg-slate-50 text-slate-600">
+            <tr>
+              <th className="px-4 py-3">Backup file</th>
+              <th className="px-4 py-3">Created</th>
+              <th className="px-4 py-3">Size</th>
+              <th className="px-4 py-3">Status</th>
+              <th className="px-4 py-3">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading ? (
+              <tr>
+                <td className="px-4 py-6 text-slate-500" colSpan="5">
+                  Loading backups...
+                </td>
+              </tr>
+            ) : null}
+            {!loading && backups.length === 0 ? (
+              <tr>
+                <td className="px-4 py-6 text-slate-500" colSpan="5">
+                  No backups have been created.
+                </td>
+              </tr>
+            ) : null}
+            {!loading
+              ? backups.map((backup) => (
+                  <tr key={backup.id} className="border-t border-slate-200">
+                    <td className="px-4 py-3 font-medium text-slate-900">
+                      {backup.fileName}
+                    </td>
+                    <td className="px-4 py-3 text-slate-600">
+                      {new Date(backup.createdAt).toLocaleString()}
+                    </td>
+                    <td className="px-4 py-3 text-slate-600">
+                      {formatBytes(backup.fileSize)}
+                    </td>
+                    <td className="px-4 py-3">{backup.status}</td>
+                    <td className="px-4 py-3">
+                      {["COMPLETED", "RESTORED"].includes(backup.status) ? (
+                        <div className="flex gap-3">
+                          <button
+                            type="button"
+                            onClick={() => download(backup)}
+                            className="font-semibold text-cyan-700 hover:underline"
+                          >
+                            Download
+                          </button>
+                          <button
+                            type="button"
+                            disabled={restoringId === backup.id}
+                            onClick={() => restore(backup)}
+                            className="font-semibold text-red-600 hover:underline disabled:opacity-50"
+                          >
+                            {restoringId === backup.id
+                              ? "Restoring..."
+                              : "Restore"}
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="text-red-600">
+                          {backup.errorMessage ?? "-"}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              : null}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}

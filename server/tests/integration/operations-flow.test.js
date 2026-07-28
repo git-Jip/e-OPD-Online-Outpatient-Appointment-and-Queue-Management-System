@@ -1,0 +1,254 @@
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import { hash } from "bcryptjs";
+import { app } from "../../src/app.js";
+import { getBusinessDateText } from "../../src/common/utils/date.js";
+import { prisma } from "../../src/config/prisma.js";
+import { ensureSystemRoles } from "../../src/services/roleService.js";
+import { toDatabaseDate } from "../../src/services/doctorService.js";
+
+const stamp = Date.now().toString().slice(-8);
+const password = "Operations123!";
+const dateText = getBusinessDateText();
+const appointmentDate = toDatabaseDate(dateText);
+let server;
+let baseUrl;
+let staffUserId;
+let patientUserId;
+let doctorUserId;
+let appointmentId;
+let reportId;
+let reportPath;
+
+async function request(path, options = {}) {
+  const response = await fetch(`${baseUrl}${path}`, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+  if (options.raw) return response;
+  const body = await response.json();
+  if (!response.ok) throw new Error(`${response.status}: ${body.message}`);
+  return body;
+}
+
+try {
+  await ensureSystemRoles();
+  const staffRole = await prisma.role.findUniqueOrThrow({
+    where: { code: "OPD_STAFF" },
+  });
+  const patientRole = await prisma.role.findUniqueOrThrow({
+    where: { code: "PATIENT" },
+  });
+  const doctorRole = await prisma.role.findUniqueOrThrow({
+    where: { code: "DOCTOR" },
+  });
+  const passwordHash = await hash(password, 4);
+
+  const staffUser = await prisma.user.create({
+    data: {
+      email: `operations-staff-${stamp}@eopd.test`,
+      passwordHash,
+      roleId: staffRole.id,
+      termsAcceptedAt: new Date(),
+      termsVersion: "1.0",
+      opdStaff: {
+        create: {
+          employeeNumber: `OPS-${stamp}`,
+          firstName: "Operations",
+          lastName: "Staff",
+          contactNumber: `0911${stamp}`,
+          position: "Cashier",
+        },
+      },
+    },
+  });
+  staffUserId = staffUser.id;
+
+  const patientUser = await prisma.user.create({
+    data: {
+      email: `operations-patient-${stamp}@eopd.test`,
+      passwordHash,
+      roleId: patientRole.id,
+      termsAcceptedAt: new Date(),
+      termsVersion: "1.0",
+      patient: {
+        create: {
+          firstName: "Operations",
+          lastName: "Patient",
+          contactNumber: `0910${stamp}`,
+          addressLine: "Balayan, Batangas",
+          dateOfBirth: new Date("1995-01-10T00:00:00.000Z"),
+        },
+      },
+    },
+  });
+  patientUserId = patientUser.id;
+  const patient = await prisma.patient.findUniqueOrThrow({
+    where: { userId: patientUserId },
+  });
+
+  const doctorUser = await prisma.user.create({
+    data: {
+      email: `operations-doctor-${stamp}@eopd.test`,
+      passwordHash,
+      roleId: doctorRole.id,
+      termsAcceptedAt: new Date(),
+      termsVersion: "1.0",
+      doctor: {
+        create: {
+          firstName: "Operations",
+          lastName: "Doctor",
+          contactNumber: `0909${stamp}`,
+          licenseNumber: `OPS-DOC-${stamp}`,
+          specialization: "General Medicine",
+        },
+      },
+    },
+  });
+  doctorUserId = doctorUser.id;
+  const doctor = await prisma.doctor.findUniqueOrThrow({
+    where: { userId: doctorUserId },
+  });
+
+  const appointment = await prisma.appointment.create({
+    data: {
+      patientId: patient.id,
+      doctorId: doctor.id,
+      appointmentDate,
+      startTime: "10:00",
+      endTime: "10:30",
+      source: "WALK_IN",
+      status: "COMPLETED",
+      bookedById: staffUserId,
+      completedAt: new Date(),
+    },
+  });
+  appointmentId = appointment.id;
+  await prisma.notification.create({
+    data: {
+      userId: patientUserId,
+      appointmentId,
+      type: "GENERAL",
+      channel: "IN_APP",
+      status: "SENT",
+      title: "Operations test",
+      message: "Notification inbox test.",
+      sentAt: new Date(),
+    },
+  });
+
+  server = app.listen(0);
+  await new Promise((resolve) => server.once("listening", resolve));
+  baseUrl = `http://127.0.0.1:${server.address().port}/api`;
+
+  const patientLogin = await request("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({
+      email: `operations-patient-${stamp}@eopd.test`,
+      password,
+    }),
+  });
+  const patientHeaders = {
+    Authorization: `Bearer ${patientLogin.accessToken}`,
+  };
+  const inbox = await request("/notifications", { headers: patientHeaders });
+  assert.equal(inbox.unreadCount, 1);
+  await request(`/notifications/${inbox.notifications[0].id}/read`, {
+    method: "PATCH",
+    headers: patientHeaders,
+  });
+  const readInbox = await request("/notifications", { headers: patientHeaders });
+  assert.equal(readInbox.unreadCount, 0);
+
+  const staffLogin = await request("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({
+      email: `operations-staff-${stamp}@eopd.test`,
+      password,
+    }),
+  });
+  const staffHeaders = {
+    Authorization: `Bearer ${staffLogin.accessToken}`,
+  };
+  const recorded = await request(
+    `/staff/appointments/${appointmentId}/payment`,
+    {
+      method: "POST",
+      headers: staffHeaders,
+      body: JSON.stringify({
+        subtotal: 500,
+        totalDiscount: 50,
+        amountPaid: 450,
+        method: "CASH",
+        paymentProvider: "",
+        externalReference: `OPS-PAY-${stamp}`,
+      }),
+    },
+  );
+  assert.equal(recorded.payment.status, "PENDING_VERIFICATION");
+
+  const verified = await request(
+    `/staff/payments/${recorded.payment.id}/verify`,
+    {
+      method: "PATCH",
+      headers: staffHeaders,
+      body: JSON.stringify({ status: "VERIFIED", rejectionReason: "" }),
+    },
+  );
+  assert.equal(verified.payment.status, "VERIFIED");
+  const payments = await request(
+    `/staff/payments?date=${dateText}&status=VERIFIED`,
+    { headers: staffHeaders },
+  );
+  assert.equal(payments.payments.length, 1);
+
+  const generated = await request("/staff/reports", {
+    method: "POST",
+    headers: staffHeaders,
+    body: JSON.stringify({
+      type: "PAYMENTS",
+      format: "CSV",
+      dateFrom: dateText,
+      dateTo: dateText,
+    }),
+  });
+  reportId = generated.report.id;
+  assert.equal(generated.report.status, "READY");
+  const reportRecord = await prisma.report.findUniqueOrThrow({
+    where: { id: reportId },
+  });
+  reportPath = reportRecord.storagePath;
+  const download = await fetch(
+    `${baseUrl}/staff/reports/${reportId}/download`,
+    { headers: staffHeaders },
+  );
+  assert.equal(download.status, 200);
+  const csv = await download.text();
+  assert.match(csv, /Amount Due/u);
+  assert.match(csv, /Operations Patient/u);
+
+  console.log(
+    "Notification inbox, payment verification, and CSV reports are correct.",
+  );
+} finally {
+  if (server) await new Promise((resolve) => server.close(resolve));
+  if (reportPath) await fs.rm(reportPath, { force: true });
+  if (reportId) await prisma.report.deleteMany({ where: { id: reportId } });
+  if (staffUserId) {
+    await prisma.auditTrail.deleteMany({ where: { actorUserId: staffUserId } });
+  }
+  if (patientUserId) {
+    await prisma.notification.deleteMany({ where: { userId: patientUserId } });
+  }
+  if (appointmentId) {
+    await prisma.paymentRecord.deleteMany({ where: { appointmentId } });
+    await prisma.appointment.deleteMany({ where: { id: appointmentId } });
+  }
+  if (patientUserId) await prisma.user.deleteMany({ where: { id: patientUserId } });
+  if (staffUserId) await prisma.user.deleteMany({ where: { id: staffUserId } });
+  if (doctorUserId) await prisma.user.deleteMany({ where: { id: doctorUserId } });
+  await prisma.$disconnect();
+}

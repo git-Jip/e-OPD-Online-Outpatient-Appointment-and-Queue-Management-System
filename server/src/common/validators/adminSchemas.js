@@ -1,0 +1,136 @@
+import { z } from "zod";
+
+const passwordSchema = z
+  .string()
+  .min(8, "Password must contain at least 8 characters.")
+  .regex(/[a-z]/, "Password must contain a lowercase letter.")
+  .regex(/[A-Z]/, "Password must contain an uppercase letter.")
+  .regex(/[0-9]/, "Password must contain a number.");
+
+const optionalText = (maximum) =>
+  z.string().trim().max(maximum).optional().or(z.literal(""));
+
+const optionalUuid = z.string().uuid().optional().or(z.literal(""));
+
+export const adminUserQuerySchema = z.object({
+  search: optionalText(100),
+  role: z
+    .enum(["PATIENT", "DOCTOR", "DOCTOR_SECRETARY", "OPD_STAFF", "ADMIN"])
+    .optional()
+    .or(z.literal("")),
+  status: z
+    .enum(["ACTIVE", "INACTIVE", "SUSPENDED", "ARCHIVED"])
+    .optional()
+    .or(z.literal("")),
+});
+
+export const createManagedUserSchema = z
+  .object({
+    role: z.enum(["DOCTOR", "DOCTOR_SECRETARY", "OPD_STAFF", "ADMIN"]),
+    email: z.string().trim().toLowerCase().email(),
+    password: passwordSchema,
+    firstName: z.string().trim().min(2).max(100),
+    middleName: optionalText(100),
+    lastName: z.string().trim().min(2).max(100),
+    suffix: optionalText(20),
+    contactNumber: z
+      .string()
+      .trim()
+      .regex(/^\+?[0-9]{10,15}$/, "Enter a valid contact number."),
+    employeeNumber: optionalText(50),
+    position: optionalText(100),
+    licenseNumber: optionalText(100),
+    specialization: optionalText(150),
+    department: optionalText(150),
+    roomNumber: optionalText(50),
+    assignedDoctorId: optionalUuid,
+  })
+  .superRefine((input, context) => {
+    if (input.role === "DOCTOR") {
+      if (!input.licenseNumber) {
+        context.addIssue({
+          code: "custom",
+          path: ["licenseNumber"],
+          message: "A doctor license number is required.",
+        });
+      }
+      if (!input.specialization) {
+        context.addIssue({
+          code: "custom",
+          path: ["specialization"],
+          message: "A doctor specialization is required.",
+        });
+      }
+    }
+
+    if (
+      ["DOCTOR_SECRETARY", "OPD_STAFF", "ADMIN"].includes(input.role) &&
+      !input.employeeNumber
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["employeeNumber"],
+        message: "An employee number is required.",
+      });
+    }
+
+    if (input.role === "DOCTOR_SECRETARY" && !input.assignedDoctorId) {
+      context.addIssue({
+        code: "custom",
+        path: ["assignedDoctorId"],
+        message: "Select the doctor this secretary supports.",
+      });
+    }
+  });
+
+export const updateUserStatusSchema = z.object({
+  status: z.enum(["ACTIVE", "INACTIVE", "SUSPENDED"]),
+});
+
+export const assignUserRoleSchema = z
+  .object({
+    role: z.enum(["DOCTOR", "DOCTOR_SECRETARY", "OPD_STAFF"]),
+    firstName: optionalText(100),
+    middleName: optionalText(100),
+    lastName: optionalText(100),
+    suffix: optionalText(20),
+    contactNumber: optionalText(30).refine(
+      (value) => !value || /^\+?[0-9]{10,15}$/.test(value),
+      "Enter a valid contact number.",
+    ),
+    employeeNumber: optionalText(50),
+    position: optionalText(100),
+    licenseNumber: optionalText(100),
+    specialization: optionalText(150),
+    department: optionalText(150),
+    roomNumber: optionalText(50),
+    assignedDoctorId: optionalUuid,
+  });
+
+export const updateRolePermissionsSchema = z.object({
+  permissionCodes: z.array(z.string().trim().min(1).max(100)).max(50),
+});
+
+export const auditTrailQuerySchema = z.object({
+  action: optionalText(100),
+  entityType: optionalText(100),
+  limit: z.coerce.number().int().min(1).max(200).default(100),
+});
+
+export const archiveUserSchema = z.object({
+  reason: z.string().trim().min(3).max(500),
+});
+
+export const restoreBackupSchema = z.object({
+  confirmation: z.literal("RESTORE E-OPD DATABASE", {
+    error: "Type RESTORE E-OPD DATABASE to confirm the restore.",
+  }),
+});
+
+export const adminIdSchema = z.object({
+  id: z.string().uuid(),
+});
+
+export const roleCodeParamSchema = z.object({
+  roleCode: z.enum(["PATIENT", "DOCTOR", "DOCTOR_SECRETARY", "OPD_STAFF", "ADMIN"]),
+});

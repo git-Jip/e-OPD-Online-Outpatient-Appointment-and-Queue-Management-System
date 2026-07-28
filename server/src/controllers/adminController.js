@@ -1,0 +1,139 @@
+import {
+  adminIdSchema,
+  adminUserQuerySchema,
+  archiveUserSchema,
+  assignUserRoleSchema,
+  auditTrailQuerySchema,
+  createManagedUserSchema,
+  restoreBackupSchema,
+  roleCodeParamSchema,
+  updateRolePermissionsSchema,
+  updateUserStatusSchema,
+} from "../common/validators/adminSchemas.js";
+import {
+  archiveUser,
+  assignManagedUserRole,
+  createManagedUser,
+  getAccessMatrix,
+  listArchives,
+  listAuditTrails,
+  listManagedUsers,
+  restoreArchive,
+  updateManagedUserStatus,
+  updateRoleAccess,
+} from "../services/adminService.js";
+import { requestAuditContext } from "../services/auditService.js";
+import {
+  createBackup,
+  getBackupDownload,
+  listBackups,
+  restoreBackup,
+} from "../services/backupService.js";
+
+export async function getUsers(req, res) {
+  const query = adminUserQuerySchema.parse(req.query);
+  const users = await listManagedUsers(query);
+  res.json({ users });
+}
+
+export async function createUser(req, res) {
+  const input = createManagedUserSchema.parse(req.body);
+  const user = await createManagedUser(requestAuditContext(req), input);
+  res.status(201).json({
+    message: "User account created successfully.",
+    user,
+  });
+}
+
+export async function updateUserStatus(req, res) {
+  const { id } = adminIdSchema.parse(req.params);
+  const { status } = updateUserStatusSchema.parse(req.body);
+  const user = await updateManagedUserStatus(
+    requestAuditContext(req),
+    id,
+    status,
+  );
+  res.json({ message: "User status updated.", user });
+}
+
+export async function assignUserRole(req, res) {
+  const { id } = adminIdSchema.parse(req.params);
+  const input = assignUserRoleSchema.parse(req.body);
+  const user = await assignManagedUserRole(requestAuditContext(req), id, input);
+  res.json({ message: "User role assigned successfully.", user });
+}
+
+export async function getPermissions(_req, res) {
+  const matrix = await getAccessMatrix();
+  res.json(matrix);
+}
+
+export async function updatePermissions(req, res) {
+  const { roleCode } = roleCodeParamSchema.parse(req.params);
+  const { permissionCodes } = updateRolePermissionsSchema.parse(req.body);
+  const updated = await updateRoleAccess(
+    requestAuditContext(req),
+    roleCode,
+    permissionCodes,
+  );
+  res.json({
+    message: "Role privileges updated successfully.",
+    permissionCodes: updated,
+  });
+}
+
+export async function getAuditTrail(req, res) {
+  const query = auditTrailQuerySchema.parse(req.query);
+  const auditTrails = await listAuditTrails(query);
+  res.json({ auditTrails });
+}
+
+export async function getBackups(_req, res) {
+  const backups = await listBackups();
+  res.json({ backups });
+}
+
+export async function makeBackup(req, res) {
+  const backup = await createBackup(requestAuditContext(req));
+  res.status(201).json({
+    message: "Backup created successfully.",
+    backup,
+  });
+}
+
+export async function downloadBackup(req, res) {
+  const { id } = adminIdSchema.parse(req.params);
+  const backup = await getBackupDownload(id);
+  res.download(backup.storagePath, backup.fileName);
+}
+
+export async function restoreDatabaseBackup(req, res) {
+  const { id } = adminIdSchema.parse(req.params);
+  restoreBackupSchema.parse(req.body);
+  const backup = await restoreBackup(requestAuditContext(req), id);
+  res.json({
+    message: "Database restored successfully.",
+    backup,
+  });
+}
+
+export async function archiveUserAccount(req, res) {
+  const { id } = adminIdSchema.parse(req.params);
+  const { reason } = archiveUserSchema.parse(req.body);
+  const archive = await archiveUser(requestAuditContext(req), id, reason);
+  res.json({ message: "User account archived.", archive });
+}
+
+export async function getArchives(_req, res) {
+  const archives = await listArchives();
+  res.json({ archives });
+}
+
+export async function restoreArchivedUser(req, res) {
+  const { id } = adminIdSchema.parse(req.params);
+  const result = await restoreArchive(requestAuditContext(req), id);
+  res.json({
+    message: "User account restored.",
+    ...result,
+  });
+}

@@ -1,0 +1,128 @@
+import { Route, Routes } from "react-router-dom";
+import { AuthLayout } from "./layouts/AuthLayout.jsx";
+import { DashboardLayout } from "./layouts/DashboardLayout.jsx";
+import { LandingPage } from "./pages/LandingPage.jsx";
+import { NotificationPage } from "./pages/NotificationPage.jsx";
+import { AdminArchivePage } from "./pages/administrator/AdminArchivePage.jsx";
+import { AdminAuditPage } from "./pages/administrator/AdminAuditPage.jsx";
+import { AdminBackupPage } from "./pages/administrator/AdminBackupPage.jsx";
+import { AdminDashboard } from "./pages/administrator/AdminDashboard.jsx";
+import { AdminPrivilegesPage } from "./pages/administrator/AdminPrivilegesPage.jsx";
+import { AdminUsersPage } from "./pages/administrator/AdminUsersPage.jsx";
+import { ForgotPasswordPage } from "./pages/auth/ForgotPasswordPage.jsx";
+import { LoginPage } from "./pages/auth/LoginPage.jsx";
+import { ResetPasswordPage } from "./pages/auth/ResetPasswordPage.jsx";
+import { SSOCallbackPage } from "./pages/auth/SSOCallbackPage.jsx";
+import { SignUpPage } from "./pages/auth/SignUpPage.jsx";
+import { SecretaryAppointmentsPage } from "./pages/doctor-secretary/SecretaryAppointmentsPage.jsx";
+import { SecretaryDashboard } from "./pages/doctor-secretary/SecretaryDashboard.jsx";
+import { SecretaryPatientsPage } from "./pages/doctor-secretary/SecretaryPatientsPage.jsx";
+import { SecretaryProfilePage } from "./pages/doctor-secretary/SecretaryProfilePage.jsx";
+import { SecretarySchedulePage } from "./pages/doctor-secretary/SecretarySchedulePage.jsx";
+import { DoctorAppointmentsPage } from "./pages/doctor/DoctorAppointmentsPage.jsx";
+import { DoctorDashboard } from "./pages/doctor/DoctorDashboard.jsx";
+import { DoctorProfilePage } from "./pages/doctor/DoctorProfilePage.jsx";
+import { DoctorSchedulePage } from "./pages/doctor/DoctorSchedulePage.jsx";
+import { PriorityVerificationPage } from "./pages/opd-staff/PriorityVerificationPage.jsx";
+import { StaffAppointmentsPage } from "./pages/opd-staff/StaffAppointmentsPage.jsx";
+import { StaffDashboard } from "./pages/opd-staff/StaffDashboard.jsx";
+import { StaffPaymentsPage } from "./pages/opd-staff/StaffPaymentsPage.jsx";
+import { StaffPatientsPage } from "./pages/opd-staff/StaffPatientsPage.jsx";
+import { StaffProfilePage } from "./pages/opd-staff/StaffProfilePage.jsx";
+import { StaffQueuePage } from "./pages/opd-staff/StaffQueuePage.jsx";
+import { StaffReportsPage } from "./pages/opd-staff/StaffReportsPage.jsx";
+import { WalkInRegistrationPage } from "./pages/opd-staff/WalkInRegistrationPage.jsx";
+import { AppointmentListPage } from "./pages/patient/AppointmentListPage.jsx";
+import { BookAppointmentPage } from "./pages/patient/BookAppointmentPage.jsx";
+import { MedicalRequestsPage } from "./pages/patient/MedicalRequestsPage.jsx";
+import { PatientDashboard } from "./pages/patient/PatientDashboard.jsx";
+import { PaymentPage } from "./pages/patient/PaymentPage.jsx";
+import { PatientProfilePage } from "./pages/patient/PatientProfilePage.jsx";
+import { QueuePage } from "./pages/patient/QueuePage.jsx";
+import { ProtectedRoute, RoleRedirect } from "./routes/ProtectedRoute.jsx";
+
+export function App() {
+  return (
+    <Routes>
+      <Route path="/" element={<LandingPage />} />
+      <Route element={<AuthLayout />}>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/signup" element={<SignUpPage />} />
+        <Route path="/signup/patient" element={<SignUpPage />} />
+        <Route path="/sso-callback" element={<SSOCallbackPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
+      </Route>
+
+      <Route element={<ProtectedRoute allowedRoles={["PATIENT"]} />}>
+        <Route element={<DashboardLayout />}>
+          <Route path="/patient/dashboard" element={<PatientDashboard />} />
+          <Route path="/patient/profile" element={<PatientProfilePage />} />
+          <Route path="/patient/appointments" element={<AppointmentListPage />} />
+          <Route path="/patient/appointments/new" element={<BookAppointmentPage />} />
+          <Route path="/patient/medical-requests" element={<MedicalRequestsPage />} />
+          <Route path="/patient/payments" element={<PaymentPage />} />
+          <Route path="/patient/queue" element={<QueuePage />} />
+        </Route>
+      </Route>
+      <Route element={<ProtectedRoute allowedRoles={["DOCTOR"]} />}>
+        <Route element={<DashboardLayout />}>
+          <Route path="/doctor/dashboard" element={<DoctorDashboard />} />
+          <Route path="/doctor/profile" element={<DoctorProfilePage />} />
+          <Route path="/doctor/schedules" element={<DoctorSchedulePage />} />
+          <Route path="/doctor/appointments" element={<DoctorAppointmentsPage />} />
+        </Route>
+      </Route>
+      <Route element={<ProtectedRoute allowedRoles={["DOCTOR_SECRETARY"]} />}>
+        <Route element={<DashboardLayout />}>
+          <Route path="/secretary/dashboard" element={<SecretaryDashboard />} />
+          <Route path="/secretary/profile" element={<SecretaryProfilePage />} />
+          <Route path="/secretary/schedules" element={<SecretarySchedulePage />} />
+          <Route path="/secretary/appointments" element={<SecretaryAppointmentsPage />} />
+          <Route path="/secretary/patients" element={<SecretaryPatientsPage />} />
+        </Route>
+      </Route>
+      <Route element={<ProtectedRoute allowedRoles={["OPD_STAFF"]} />}>
+        <Route element={<DashboardLayout />}>
+          <Route path="/staff/dashboard" element={<StaffDashboard />} />
+          <Route path="/staff/profile" element={<StaffProfilePage />} />
+          <Route path="/staff/patients" element={<StaffPatientsPage />} />
+          <Route path="/staff/walk-ins" element={<WalkInRegistrationPage />} />
+          <Route path="/staff/appointments" element={<StaffAppointmentsPage />} />
+          <Route path="/staff/queue" element={<StaffQueuePage />} />
+          <Route path="/staff/priorities" element={<PriorityVerificationPage />} />
+          <Route path="/staff/payments" element={<StaffPaymentsPage />} />
+          <Route path="/staff/reports" element={<StaffReportsPage />} />
+        </Route>
+      </Route>
+      <Route element={<ProtectedRoute allowedRoles={["ADMIN"]} />}>
+        <Route element={<DashboardLayout />}>
+          <Route path="/admin/dashboard" element={<AdminDashboard />} />
+          <Route path="/admin/users" element={<AdminUsersPage />} />
+          <Route path="/admin/privileges" element={<AdminPrivilegesPage />} />
+          <Route path="/admin/audit-trail" element={<AdminAuditPage />} />
+          <Route path="/admin/backups" element={<AdminBackupPage />} />
+          <Route path="/admin/archives" element={<AdminArchivePage />} />
+        </Route>
+      </Route>
+      <Route
+        element={
+          <ProtectedRoute
+            allowedRoles={[
+              "PATIENT",
+              "DOCTOR",
+              "DOCTOR_SECRETARY",
+              "OPD_STAFF",
+              "ADMIN",
+            ]}
+          />
+        }
+      >
+        <Route element={<DashboardLayout />}>
+          <Route path="/notifications" element={<NotificationPage />} />
+        </Route>
+      </Route>
+      <Route path="*" element={<RoleRedirect />} />
+    </Routes>
+  );
+}
