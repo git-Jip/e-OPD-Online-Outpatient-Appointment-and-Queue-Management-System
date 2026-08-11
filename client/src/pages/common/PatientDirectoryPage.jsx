@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { getApiError } from "../../services/api.js";
+import { formatLongDate } from "../../utils/date.js";
 
 function formatStatus(status) {
   return status?.replaceAll("_", " ") ?? "No visits";
@@ -17,7 +18,7 @@ function PatientCard({ patient, mode }) {
             {patient.contactNumber} | {patient.email}
           </p>
           <p className="mt-1 text-sm text-slate-500">
-            Born {patient.dateOfBirth}
+            {formatLongDate(patient.dateOfBirth)}
           </p>
         </div>
         <span className="rounded-full border border-cyan-200 bg-cyan-50 px-3 py-1 text-xs font-black uppercase text-cyan-800">
@@ -61,11 +62,83 @@ function PatientCard({ patient, mode }) {
   );
 }
 
-export function PatientDirectoryPage({ title, subtitle, mode, loadPatients }) {
+function PatientVisitSummary({ latest, mode }) {
+  if (!latest) {
+    return (
+      <span className="text-sm font-semibold text-slate-500">
+        No OPD visit recorded yet.
+      </span>
+    );
+  }
+
+  return (
+    <span>
+      <span className="block text-slate-950">
+        {latest.appointmentDate} | {latest.startTime}
+      </span>
+      <span className="mt-1 block text-sm text-slate-600">
+        {mode === "staff" && latest.doctor
+          ? `${latest.doctor.name} | ${latest.doctor.specialization}`
+          : formatStatus(latest.status)}
+      </span>
+      <span className="mt-1 block text-sm text-cyan-700">
+        {latest.queue
+          ? `Queue #${latest.queue.queueNumber} (${latest.queue.status})`
+          : formatStatus(latest.status)}
+      </span>
+    </span>
+  );
+}
+
+function PatientRow({ patient, mode }) {
+  const address =
+    [patient.addressLine, patient.city, patient.province]
+      .filter(Boolean)
+      .join(", ") || "No address recorded";
+
+  return (
+    <article className="grid gap-4 border-t border-slate-100 px-5 py-4 first:border-t-0 lg:grid-cols-[1.15fr_0.95fr_1.25fr_auto] lg:items-center">
+      <div className="min-w-0">
+        <p className="text-slate-950">{patient.name}</p>
+        <p className="mt-1 break-words text-sm text-slate-500">
+          {patient.contactNumber} | {patient.email}
+        </p>
+      </div>
+
+      <div className="min-w-0">
+        <p className="text-sm text-slate-950">
+          {formatLongDate(patient.dateOfBirth)}
+        </p>
+        <p className="mt-1 line-clamp-2 text-sm leading-6 text-slate-500">
+          {address}
+        </p>
+      </div>
+
+      <div className="min-w-0">
+        <PatientVisitSummary latest={patient.latestAppointment} mode={mode} />
+      </div>
+
+      <div className="flex items-center lg:justify-end">
+        <span className="rounded-full border border-cyan-200 bg-cyan-50 px-3 py-1 text-xs uppercase text-cyan-800">
+          {patient.appointmentCount} visit{patient.appointmentCount === 1 ? "" : "s"}
+        </span>
+      </div>
+    </article>
+  );
+}
+
+export function PatientDirectoryPage({
+  title,
+  subtitle,
+  mode,
+  loadPatients,
+  layout = "cards",
+}) {
   const [patients, setPatients] = useState([]);
   const [search, setSearch] = useState("");
   const [submittedSearch, setSubmittedSearch] = useState("");
   const [loading, setLoading] = useState(true);
+  const [lastUpdated, setLastUpdated] = useState(null);
   const [error, setError] = useState("");
 
   const refreshPatients = useCallback(async () => {
@@ -78,6 +151,7 @@ export function PatientDirectoryPage({ title, subtitle, mode, loadPatients }) {
           ...(submittedSearch ? { search: submittedSearch } : {}),
         }),
       );
+      setLastUpdated(new Date());
     } catch (requestError) {
       setError(getApiError(requestError));
     } finally {
@@ -87,6 +161,22 @@ export function PatientDirectoryPage({ title, subtitle, mode, loadPatients }) {
 
   useEffect(() => {
     refreshPatients();
+  }, [refreshPatients]);
+
+  useEffect(() => {
+    function refreshWhenVisible() {
+      if (document.visibilityState === "visible") {
+        refreshPatients();
+      }
+    }
+
+    window.addEventListener("focus", refreshPatients);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+
+    return () => {
+      window.removeEventListener("focus", refreshPatients);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+    };
   }, [refreshPatients]);
 
   function submitSearch(event) {
@@ -135,23 +225,62 @@ export function PatientDirectoryPage({ title, subtitle, mode, loadPatients }) {
         ) : null}
       </form>
 
-      <div className="mt-5 flex items-center justify-between gap-3">
-        <p className="text-sm font-bold text-slate-600">
-          {loading ? "Loading patients..." : `${patients.length} patient records`}
-        </p>
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-sm font-bold text-slate-600">
+            {loading ? "Loading patients..." : `${patients.length} patient records`}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            {lastUpdated
+              ? `Updated ${lastUpdated.toLocaleTimeString([], {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}`
+              : "Waiting for first update"}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={refreshPatients}
+          disabled={loading}
+          className="quiet-action px-4 py-2 text-sm disabled:opacity-50"
+        >
+          {loading ? "Refreshing..." : "Refresh"}
+        </button>
       </div>
 
-      <div className="mt-4 grid gap-4 xl:grid-cols-2">
-        {!loading && patients.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-cyan-200 bg-white p-8 text-center text-slate-500 shadow-sm shadow-slate-950/5 xl:col-span-2">
-            No patients match this view.
+      {layout === "rows" ? (
+        <div className="mt-4 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-slate-950/5">
+          <div className="hidden grid-cols-[1.15fr_0.95fr_1.25fr_auto] gap-4 border-b border-slate-100 bg-slate-50 px-5 py-3 text-xs uppercase tracking-wide text-slate-400 lg:grid">
+            <span>Patient</span>
+            <span>Birthdate and address</span>
+            <span>Latest OPD visit</span>
+            <span className="text-right">Visits</span>
           </div>
-        ) : (
-          patients.map((patient) => (
-            <PatientCard key={patient.id} patient={patient} mode={mode} />
-          ))
-        )}
-      </div>
+
+          {!loading && patients.length === 0 ? (
+            <div className="p-8 text-center text-slate-500">
+              No patients match this view.
+            </div>
+          ) : (
+            patients.map((patient) => (
+              <PatientRow key={patient.id} patient={patient} mode={mode} />
+            ))
+          )}
+        </div>
+      ) : (
+        <div className="mt-4 grid gap-4 xl:grid-cols-2">
+          {!loading && patients.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-cyan-200 bg-white p-8 text-center text-slate-500 shadow-sm shadow-slate-950/5 xl:col-span-2">
+              No patients match this view.
+            </div>
+          ) : (
+            patients.map((patient) => (
+              <PatientCard key={patient.id} patient={patient} mode={mode} />
+            ))
+          )}
+        </div>
+      )}
     </section>
   );
 }

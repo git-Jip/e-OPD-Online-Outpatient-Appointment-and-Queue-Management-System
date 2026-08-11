@@ -227,6 +227,7 @@ export async function searchPatients(search) {
   const trimmedSearch = search?.trim() ?? "";
   const patients = await prisma.patient.findMany({
     where: {
+      user: { role: { code: "PATIENT" } },
       OR: trimmedSearch
         ? [
             { firstName: { contains: trimmedSearch, mode: "insensitive" } },

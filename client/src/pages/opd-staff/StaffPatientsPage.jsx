@@ -7,6 +7,7 @@ export function StaffPatientsPage() {
       title="All OPD patients"
       subtitle="View every patient record registered or seen in the outpatient department."
       mode="staff"
+      layout="rows"
       loadPatients={getStaffPatients}
     />
   );

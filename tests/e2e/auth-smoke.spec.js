@@ -196,7 +196,7 @@ test("email login opens the correct dashboard", async ({ page, request }) => {
 
   await request.post("http://127.0.0.1:4000/api/auth/signup", {
     data: {
-      firstName: `ELogin${stamp}`,
+      firstName: `SmokePatient${stamp}`,
       lastName: `Patient${stamp}`,
       contactNumber: `09${Math.floor(100000000 + Math.random() * 899999999)}`,
       addressLine: "Temporary e2e address",
