@@ -23,20 +23,20 @@ const features = [
       "Real-time queue visibility helps patients and staff stay coordinated throughout the visit.",
   },
   {
-    title: "Role dashboards",
+    title: "Prioritization",
     icon: "03",
     description:
-      "Dedicated workspaces for patients, doctors, OPD staff, and administrators.",
+      "Priority tagging helps staff identify qualified priority patients and urgent OPD visits faster.",
   },
 ];
 
 const services = [
   "Patient registration",
+  "Book appointment",
   "Doctor availability",
-  "Walk-in queueing",
-  "Payment verification",
-  "Reports and audit trail",
-  "Account access control",
+  "Queue status tracking",
+  "Payment status",
+  "Medical requests",
 ];
 
 const steps = [
@@ -102,23 +102,37 @@ export function LandingPage() {
   const dashboardPath = user ? getRoleDashboardPath(user.role) : null;
 
   return (
-    <main className="min-h-screen overflow-hidden bg-[#edf6ff] text-slate-950">
+    <main className="min-h-screen overflow-x-hidden bg-[#edf6ff] pt-32 text-slate-950 lg:pt-24">
       <div className="pointer-events-none fixed inset-0">
         <div className="absolute -left-32 top-0 h-96 w-96 rounded-full bg-cyan-300/25 blur-3xl" />
         <div className="absolute right-0 top-16 h-[34rem] w-[34rem] rounded-full bg-blue-500/15 blur-3xl" />
         <div className="orbital-grid absolute inset-x-0 top-0 h-[38rem]" />
       </div>
 
-      <header className="sticky top-0 z-30 border-b border-white/70 bg-white/75 backdrop-blur-2xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-5 py-4 sm:px-6 lg:px-8">
-          <Link to="/" className="flex items-center gap-3">
-            <span className="brand-mark h-11 w-11 text-xl">+</span>
-            <span className="text-xl font-black tracking-tight">e-OPD</span>
+      <header className="fixed inset-x-0 top-0 z-50 border-b border-white/80 bg-white/90 shadow-lg shadow-blue-950/5 backdrop-blur-2xl">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-3 sm:px-6 lg:px-8 lg:py-4">
+          <Link to="/" className="flex min-w-0 items-center gap-3">
+            <span className="brand-mark h-11 w-11 shrink-0 text-xl">+</span>
+            <span className="min-w-0">
+              <span className="block text-lg font-black leading-5 tracking-tight text-slate-950 sm:text-xl">
+                e-OPD
+              </span>
+              <span className="hidden text-xs font-semibold uppercase tracking-[0.18em] text-cyan-700 sm:block">
+                Digital outpatient care
+              </span>
+            </span>
           </Link>
 
-          <nav className="hidden items-center gap-9 text-sm font-semibold text-slate-500 lg:flex">
+          <nav
+            aria-label="Landing page navigation"
+            className="hidden rounded-full border border-slate-200/80 bg-white/75 p-1 shadow-sm shadow-blue-950/5 lg:flex"
+          >
             {navItems.map((item) => (
-              <a key={item.href} href={item.href} className="transition hover:text-blue-600">
+              <a
+                key={item.href}
+                href={item.href}
+                className="rounded-full px-4 py-2 text-sm font-semibold text-slate-600 transition hover:bg-cyan-50 hover:text-cyan-700"
+              >
                 {item.label}
               </a>
             ))}
@@ -133,7 +147,7 @@ export function LandingPage() {
               <>
                 <Link
                   to="/login"
-                  className="hidden rounded-2xl px-4 py-2.5 text-sm font-black text-slate-700 transition hover:bg-white/80 hover:text-cyan-700 sm:inline-flex"
+                  className="hidden rounded-xl px-4 py-2.5 text-sm font-black text-slate-700 transition hover:bg-cyan-50 hover:text-cyan-700 sm:inline-flex"
                 >
                   Sign In
                 </Link>
@@ -144,6 +158,23 @@ export function LandingPage() {
             )}
           </div>
         </div>
+
+        <nav
+          aria-label="Mobile landing page navigation"
+          className="border-t border-slate-200/70 bg-white/80 px-5 py-2 sm:px-6 lg:hidden"
+        >
+          <div className="flex gap-2 overflow-x-auto">
+            {navItems.map((item) => (
+              <a
+                key={item.href}
+                href={item.href}
+                className="shrink-0 rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600 shadow-sm shadow-slate-950/5 transition hover:border-cyan-200 hover:bg-cyan-50 hover:text-cyan-700"
+              >
+                {item.label}
+              </a>
+            ))}
+          </div>
+        </nav>
       </header>
 
       <section className="relative">
@@ -180,7 +211,7 @@ export function LandingPage() {
         </div>
       </section>
 
-      <section id="features" className="relative mx-auto max-w-7xl px-5 py-16 sm:px-6 lg:px-8">
+      <section id="features" className="relative mx-auto max-w-7xl scroll-mt-32 px-5 py-16 sm:px-6 lg:scroll-mt-28 lg:px-8">
         <div className="mx-auto max-w-2xl text-center">
           <p className="text-sm font-black uppercase tracking-[0.22em] text-blue-600">
             Features
@@ -211,7 +242,7 @@ export function LandingPage() {
         </div>
       </section>
 
-      <section id="services" className="relative overflow-hidden bg-gradient-to-br from-cyan-700 via-blue-700 to-indigo-700 px-5 py-16 text-white sm:px-6 lg:px-8">
+      <section id="services" className="relative scroll-mt-32 overflow-hidden bg-gradient-to-br from-cyan-700 via-blue-700 to-indigo-700 px-5 py-16 text-white sm:px-6 lg:scroll-mt-28 lg:px-8">
         <div className="pointer-events-none absolute inset-0">
           <div className="absolute left-1/4 top-0 h-72 w-72 rounded-full bg-cyan-400/20 blur-3xl" />
           <div className="absolute bottom-0 right-0 h-80 w-80 rounded-full bg-blue-600/20 blur-3xl" />
@@ -224,11 +255,11 @@ export function LandingPage() {
               Services
             </p>
             <h2 className="mt-3 text-4xl font-black tracking-tight">
-              Built for patients and hospital teams.
+              Built around the patient visit.
             </h2>
             <p className="mt-4 leading-7 text-slate-300">
-              e-OPD supports the complete outpatient journey, from patient
-              registration to administrative reports.
+              e-OPD helps patients register, book schedules, follow queue
+              updates, and manage outpatient requests in one place.
             </p>
           </div>
 
@@ -245,7 +276,7 @@ export function LandingPage() {
         </div>
       </section>
 
-      <section id="process" className="relative mx-auto max-w-7xl px-5 py-16 sm:px-6 lg:px-8">
+      <section id="process" className="relative mx-auto max-w-7xl scroll-mt-32 px-5 py-16 sm:px-6 lg:scroll-mt-28 lg:px-8">
         <div className="grid gap-10 lg:grid-cols-[0.8fr_1.2fr]">
           <div>
             <p className="text-sm font-black uppercase tracking-[0.22em] text-blue-600">
@@ -277,7 +308,7 @@ export function LandingPage() {
         </div>
       </section>
 
-      <section id="about" className="relative mx-auto max-w-7xl px-5 pb-16 sm:px-6 lg:px-8">
+      <section id="about" className="relative mx-auto max-w-7xl scroll-mt-32 px-5 pb-16 sm:px-6 lg:scroll-mt-28 lg:px-8">
         <div className="relative overflow-hidden rounded-[2rem] border border-white/20 bg-gradient-to-br from-cyan-600 via-blue-700 to-indigo-800 p-8 text-white shadow-2xl shadow-blue-900/20 sm:p-10 lg:flex lg:items-center lg:justify-between">
           <div className="pointer-events-none absolute -right-20 -top-24 h-72 w-72 rounded-full bg-white/15 blur-3xl" />
           <div className="pointer-events-none orbital-grid absolute inset-0 opacity-35" />
