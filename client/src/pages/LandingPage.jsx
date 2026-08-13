@@ -41,19 +41,19 @@ const services = [
 
 const steps = [
   {
-    title: "Create or receive your account",
+    title: "Submit your appointment request",
     description:
-      "Patients register online while doctors and staff receive accounts from administrators.",
+      "Register or sign in, choose your patient details, and send your preferred OPD schedule.",
   },
   {
-    title: "Choose a schedule",
+    title: "Wait for hospital confirmation",
     description:
-      "Patients select available OPD schedules and hospital teams manage daily appointments.",
+      "The hospital team reviews your request, doctor availability, and visit details.",
   },
   {
-    title: "Track the visit",
+    title: "Receive queue and visit updates",
     description:
-      "Queue numbers, notifications, and role dashboards keep everyone aligned.",
+      "After confirmation, use your account to follow queue movement, payments, and requests.",
   },
 ];
 
@@ -118,7 +118,7 @@ export function LandingPage() {
                 e-OPD
               </span>
               <span className="hidden text-xs font-semibold uppercase tracking-[0.18em] text-cyan-700 sm:block">
-                Digital outpatient care
+                Balayan Bayview Hospital and Medical Center
               </span>
             </span>
           </Link>
@@ -151,7 +151,10 @@ export function LandingPage() {
                 >
                   Sign In
                 </Link>
-                <Link to="/signup" className="primary-action px-5 py-2.5 text-sm">
+                <Link
+                  to="/signup"
+                  className="primary-action hidden px-5 py-2.5 text-sm sm:inline-flex"
+                >
                   Get Started
                 </Link>
               </>
@@ -179,22 +182,23 @@ export function LandingPage() {
 
       <section className="relative">
         <div className="mx-auto grid max-w-7xl items-center gap-10 px-5 py-14 sm:px-6 lg:grid-cols-[1fr_0.95fr] lg:px-8 lg:py-20">
-          <div>
+          <div className="w-full max-w-[21.5rem] min-w-0 sm:max-w-2xl lg:max-w-none">
             <div className="inline-flex items-center gap-2 rounded-full border border-white/70 bg-white/80 px-4 py-2 text-sm font-black text-slate-700 shadow-sm shadow-blue-950/5 backdrop-blur">
               <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 shadow-lg shadow-emerald-400/40" />
               Live digital outpatient coordination
             </div>
 
-            <h1 className="mt-8 max-w-4xl text-5xl font-black leading-[1.03] tracking-tight text-slate-950 sm:text-6xl lg:text-7xl">
-              The future of OPD access,{" "}
+            <h1 className="mt-8 max-w-4xl text-4xl font-black leading-[1.05] tracking-tight text-slate-950 sm:text-6xl lg:text-7xl">
+              Balayan Bayview Hospital and Medical Center{" "}
               <span className="bg-gradient-to-r from-cyan-600 via-blue-600 to-indigo-700 bg-clip-text text-transparent">
-                built for flow
+                Online OPD
               </span>
             </h1>
 
             <p className="mt-6 max-w-2xl text-lg leading-8 text-slate-600">
-              Connect with doctors, monitor queue status, and manage outpatient
-              visits through a simple digital booking experience.
+              The official outpatient portal of Balayan Bayview Hospital and
+              Medical Center for booking appointments, following queue updates,
+              and managing OPD requests.
             </p>
 
             <div className="mt-9 flex">
@@ -208,6 +212,57 @@ export function LandingPage() {
           </div>
 
           <DoctorVisual />
+        </div>
+      </section>
+
+      <section className="relative mx-auto max-w-7xl px-5 pb-8 sm:px-6 lg:px-8">
+        <div className="grid gap-4 md:grid-cols-3">
+          <Link
+            to="/signup"
+            className="rounded-[1.5rem] border border-white/75 bg-white/85 p-5 shadow-xl shadow-blue-950/5 backdrop-blur transition hover:-translate-y-0.5 hover:border-cyan-300 hover:shadow-2xl hover:shadow-blue-950/10"
+          >
+            <p className="text-sm font-black uppercase tracking-[0.18em] text-cyan-700">
+              New patients
+            </p>
+            <h2 className="mt-2 text-xl font-black text-slate-950">
+              Register first
+            </h2>
+            <p className="mt-2 text-sm leading-6 text-slate-600">
+              Create your patient profile so appointment requests can be reviewed
+              with the right details.
+            </p>
+          </Link>
+
+          <Link
+            to={dashboardPath ?? "/login"}
+            className="rounded-[1.5rem] border border-white/75 bg-white/85 p-5 shadow-xl shadow-blue-950/5 backdrop-blur transition hover:-translate-y-0.5 hover:border-cyan-300 hover:shadow-2xl hover:shadow-blue-950/10"
+          >
+            <p className="text-sm font-black uppercase tracking-[0.18em] text-blue-700">
+              Returning patients
+            </p>
+            <h2 className="mt-2 text-xl font-black text-slate-950">
+              Sign in to continue
+            </h2>
+            <p className="mt-2 text-sm leading-6 text-slate-600">
+              Open your account to view appointments, queue updates, payments,
+              and medical requests.
+            </p>
+          </Link>
+
+          <a
+            href="#process"
+            className="rounded-[1.5rem] border border-white/75 bg-white/85 p-5 shadow-xl shadow-blue-950/5 backdrop-blur transition hover:-translate-y-0.5 hover:border-cyan-300 hover:shadow-2xl hover:shadow-blue-950/10"
+          >
+            <p className="text-sm font-black uppercase tracking-[0.18em] text-indigo-700">
+              First time here?
+            </p>
+            <h2 className="mt-2 text-xl font-black text-slate-950">
+              Review the OPD flow
+            </h2>
+            <p className="mt-2 text-sm leading-6 text-slate-600">
+              See what happens after submitting an appointment request.
+            </p>
+          </a>
         </div>
       </section>
 
@@ -255,11 +310,11 @@ export function LandingPage() {
               Services
             </p>
             <h2 className="mt-3 text-4xl font-black tracking-tight">
-              Built around the patient visit.
+              Patient services in one place.
             </h2>
             <p className="mt-4 leading-7 text-slate-300">
-              e-OPD helps patients register, book schedules, follow queue
-              updates, and manage outpatient requests in one place.
+              e-OPD brings registration, booking, queue updates, payment status,
+              and medical requests into one patient portal.
             </p>
           </div>
 
@@ -283,8 +338,12 @@ export function LandingPage() {
               Process
             </p>
             <h2 className="mt-3 text-4xl font-black tracking-tight text-slate-950">
-              Simple booking, clear clinic movement.
+              What happens after you book
             </h2>
+            <p className="mt-4 leading-7 text-slate-600">
+              The process is designed so patients know the next step after every
+              appointment request.
+            </p>
           </div>
 
           <div className="grid gap-5">
@@ -308,16 +367,82 @@ export function LandingPage() {
         </div>
       </section>
 
-      <section id="about" className="relative mx-auto max-w-7xl scroll-mt-32 px-5 pb-16 sm:px-6 lg:scroll-mt-28 lg:px-8">
+      <section id="about" className="relative mx-auto max-w-7xl scroll-mt-32 px-5 py-16 sm:px-6 lg:scroll-mt-28 lg:px-8">
+        <div className="grid gap-10 lg:grid-cols-[0.85fr_1.15fr]">
+          <div>
+            <p className="text-sm font-black uppercase tracking-[0.22em] text-blue-600">
+              About
+            </p>
+            <h2 className="mt-3 text-4xl font-black tracking-tight text-slate-950">
+              Built for Balayan Bayview OPD patients.
+            </h2>
+            <p className="mt-4 leading-7 text-slate-600">
+              Balayan-Batangas Rd, Balayan, Batangas
+            </p>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="rounded-[1.5rem] border border-white/75 bg-white/80 p-6 shadow-xl shadow-blue-950/5 backdrop-blur">
+              <h3 className="text-lg font-black text-slate-950">Patient-first access</h3>
+              <p className="mt-3 text-sm leading-6 text-slate-600">
+              e-OPD helps patients register, book appointments, follow queue
+              movement, and manage outpatient requests from a single account.
+              </p>
+            </div>
+            <div className="rounded-[1.5rem] border border-white/75 bg-white/80 p-6 shadow-xl shadow-blue-950/5 backdrop-blur">
+              <h3 className="text-lg font-black text-slate-950">Hospital coordination</h3>
+              <p className="mt-3 text-sm leading-6 text-slate-600">
+                The portal connects patient actions with hospital-managed
+                schedules, OPD staff verification, doctor availability, and visit
+                updates.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="relative mx-auto max-w-7xl px-5 pb-16 sm:px-6 lg:px-8">
+        <div className="rounded-[2rem] border border-white/75 bg-white/85 p-6 shadow-xl shadow-blue-950/5 backdrop-blur sm:p-8">
+          <div className="grid gap-8 lg:grid-cols-[0.75fr_1.25fr]">
+            <div>
+              <p className="text-sm font-black uppercase tracking-[0.22em] text-blue-600">
+                Before you book
+              </p>
+              <h2 className="mt-3 text-3xl font-black tracking-tight text-slate-950">
+                Prepare the details patients usually need.
+              </h2>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              {[
+                "Use an active contact number for updates.",
+                "Prepare your patient information and valid ID.",
+                "Bring priority documents if you qualify.",
+                "Review your appointment details before submitting.",
+              ].map((item) => (
+                <div
+                  key={item}
+                  className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm font-semibold leading-6 text-slate-700"
+                >
+                  {item}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="relative mx-auto max-w-7xl px-5 pb-16 sm:px-6 lg:px-8">
         <div className="relative overflow-hidden rounded-[2rem] border border-white/20 bg-gradient-to-br from-cyan-600 via-blue-700 to-indigo-800 p-8 text-white shadow-2xl shadow-blue-900/20 sm:p-10 lg:flex lg:items-center lg:justify-between">
           <div className="pointer-events-none absolute -right-20 -top-24 h-72 w-72 rounded-full bg-white/15 blur-3xl" />
           <div className="pointer-events-none orbital-grid absolute inset-0 opacity-35" />
           <div className="relative">
             <h2 className="text-3xl font-black tracking-tight">
-              Ready for a smoother OPD experience?
+              Start your outpatient appointment online.
             </h2>
             <p className="mt-3 max-w-2xl text-blue-50">
-              Register as a patient or sign in with your hospital account to continue.
+              Register as a patient or sign in to book and manage your Balayan
+              Bayview OPD visit.
             </p>
           </div>
           <div className="relative mt-6 flex flex-col gap-3 sm:flex-row lg:mt-0">
@@ -338,7 +463,7 @@ export function LandingPage() {
       </section>
 
       <footer className="border-t border-white/70 bg-white/75 px-5 py-6 text-center text-sm text-slate-500 backdrop-blur-2xl">
-        © 2026 Balayan Bayview Hospital and Medical Center e-OPD. Secure outpatient appointment management.
+        Copyright 2026 Balayan Bayview Hospital and Medical Center e-OPD. Secure outpatient appointment management.
       </footer>
     </main>
   );
