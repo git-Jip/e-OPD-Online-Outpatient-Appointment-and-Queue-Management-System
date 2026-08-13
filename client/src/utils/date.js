@@ -10,3 +10,25 @@ export function getLocalDateText(date = new Date()) {
 
   return `${year}-${month}-${day}`;
 }
+
+export function formatLongDate(value) {
+  if (!value) {
+    return "";
+  }
+
+  const [year, month, day] = String(value).split("-").map(Number);
+  const date =
+    year && month && day
+      ? new Date(year, month - 1, day)
+      : new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+
+  return new Intl.DateTimeFormat("en-US", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  }).format(date);
+}

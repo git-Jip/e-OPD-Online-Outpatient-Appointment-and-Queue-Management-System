@@ -18,6 +18,7 @@ let baseUrl;
 let staffUserId;
 let doctorUserId;
 let walkInUserId;
+let nonPatientProfileUserId;
 let queueSessionId;
 
 async function request(path, options = {}) {
@@ -86,6 +87,26 @@ try {
     include: { doctor: true },
   });
   doctorUserId = doctorUser.id;
+
+  const nonPatientProfileUser = await prisma.user.create({
+    data: {
+      email: `non-patient-profile-${stamp}@eopd.test`,
+      passwordHash,
+      roleId: staffRole.id,
+      termsAcceptedAt: new Date(),
+      termsVersion: "1.0",
+      patient: {
+        create: {
+          firstName: "Directory",
+          lastName: "Leak",
+          contactNumber: `0998${stamp}`,
+          addressLine: "Hidden staff profile",
+          dateOfBirth: toDatabaseDate("1990-01-01"),
+        },
+      },
+    },
+  });
+  nonPatientProfileUserId = nonPatientProfileUser.id;
 
   server = app.listen(0);
   await new Promise((resolve) => server.once("listening", resolve));
@@ -173,6 +194,18 @@ try {
     ),
     true,
   );
+  assert.equal(
+    patientDirectory.patients.some(
+      (patient) => patient.name === "Directory Leak",
+    ),
+    false,
+  );
+
+  const nonPatientSearch = await request(
+    "/staff/patients?search=Directory",
+    { headers: authHeaders },
+  );
+  assert.equal(nonPatientSearch.patients.length, 0);
 
   const pendingPriority = await request(
     "/staff/priority-requests?status=PENDING",
@@ -396,6 +429,9 @@ try {
   }
   if (walkInUserId) {
     await prisma.user.deleteMany({ where: { id: walkInUserId } });
+  }
+  if (nonPatientProfileUserId) {
+    await prisma.user.deleteMany({ where: { id: nonPatientProfileUserId } });
   }
   if (staffUserId) {
     await prisma.user.deleteMany({ where: { id: staffUserId } });

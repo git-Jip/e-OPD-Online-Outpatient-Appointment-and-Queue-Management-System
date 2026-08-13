@@ -5,7 +5,7 @@ import {
   registerWalkIn,
   searchStaffPatients,
 } from "../../services/staffService.js";
-import { getLocalDateText } from "../../utils/date.js";
+import { formatLongDate, getLocalDateText } from "../../utils/date.js";
 
 const today = getLocalDateText();
 const emptyPatient = {
@@ -188,7 +188,7 @@ export function WalkInRegistrationPage() {
                         {patient.name}
                       </span>
                       <span className="text-sm text-slate-500">
-                        {patient.contactNumber} | Born {patient.dateOfBirth}
+                        {patient.contactNumber} | {formatLongDate(patient.dateOfBirth)}
                       </span>
                     </span>
                   </label>
