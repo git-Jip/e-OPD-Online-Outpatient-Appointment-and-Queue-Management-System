@@ -297,17 +297,24 @@ export function BookAppointmentPage() {
 
   return (
     <section className="mx-auto max-w-6xl">
-      <h1 className="page-title">Book an appointment</h1>
-      <p className="page-subtitle">
-        Choose a doctor, review the clinic details, then continue to scheduling.
-      </p>
+      <div className="patient-hero-card">
+        <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-700">
+          Patient scheduling
+        </p>
+        <h1 className="mt-2 text-3xl font-black tracking-tight text-slate-950">
+          Book an appointment
+        </h1>
+        <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600 sm:text-base">
+          Choose a doctor, review the clinic details, then continue to scheduling.
+        </p>
+      </div>
 
-      {error ? <div className="mt-5 rounded-xl bg-red-50 p-3 text-red-700">{error}</div> : null}
-      {message ? <div className="mt-5 rounded-xl bg-amber-50 p-3 text-amber-800">{message}</div> : null}
+      {error ? <div className="status-error mt-5">{error}</div> : null}
+      {message ? <div className="status-warning mt-5">{message}</div> : null}
 
       <form onSubmit={handleSubmit} className="mt-6 space-y-6">
         {!isScheduling ? (
-          <section className="section-card">
+          <section className="section-card bg-gradient-to-br from-white to-cyan-50/40">
             <div className="mx-auto max-w-3xl text-center">
               <h2 className="text-2xl font-black tracking-tight text-slate-950">
                 Meet our trusted medical professionals
@@ -361,7 +368,7 @@ export function BookAppointmentPage() {
                         title="Deselect doctor"
                         className="absolute right-4 top-4 z-10 grid h-9 w-9 place-items-center rounded-full border border-white/80 bg-white/95 text-xl font-bold leading-none text-slate-700 shadow-lg shadow-slate-950/15 transition hover:border-cyan-300 hover:text-cyan-700"
                       >
-                        ×
+                        X
                       </button>
                     ) : null}
                     <button
@@ -407,7 +414,7 @@ export function BookAppointmentPage() {
                     {isSelected ? (
                       <div className="border-t border-slate-100 px-2 pb-2 pt-4">
                         <div className="grid gap-3 text-sm text-slate-600 sm:grid-cols-3">
-                          <div className="rounded-xl bg-slate-50 p-3">
+                          <div className="rounded-xl border border-cyan-100 bg-cyan-50/70 p-3">
                             <span className="block text-xs font-black uppercase tracking-wide text-slate-400">
                               Specialty
                             </span>
@@ -415,7 +422,7 @@ export function BookAppointmentPage() {
                               {getDoctorField(doctor)}
                             </span>
                           </div>
-                          <div className="rounded-xl bg-slate-50 p-3">
+                          <div className="rounded-xl border border-blue-100 bg-blue-50/70 p-3">
                             <span className="block text-xs font-black uppercase tracking-wide text-slate-400">
                               Department
                             </span>
@@ -423,7 +430,7 @@ export function BookAppointmentPage() {
                               {doctor.department || "Outpatient Department"}
                             </span>
                           </div>
-                          <div className="rounded-xl bg-slate-50 p-3">
+                          <div className="rounded-xl border border-emerald-100 bg-emerald-50/70 p-3">
                             <span className="block text-xs font-black uppercase tracking-wide text-slate-400">
                               Clinic room
                             </span>
@@ -453,14 +460,14 @@ export function BookAppointmentPage() {
             </div>
 
             {filteredDoctors.length === 0 ? (
-              <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">
+              <div className="patient-empty-state mt-5">
                 No doctors are listed under this field.
               </div>
             ) : null}
           </section>
         ) : (
           <>
-            <section className="section-card">
+            <section className="section-card bg-gradient-to-br from-white to-blue-50/45">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
                   <button
@@ -607,7 +614,7 @@ export function BookAppointmentPage() {
             </section>
 
             {slots.length > 0 ? (
-              <fieldset className="section-card">
+              <fieldset className="section-card bg-gradient-to-br from-white to-cyan-50/40">
                 <legend className="mb-3 text-sm font-semibold text-slate-700">Available time slots</legend>
                 <div className="grid gap-2 sm:grid-cols-3">
                   {slots.map((slot) => (
@@ -629,7 +636,7 @@ export function BookAppointmentPage() {
             ) : null}
 
             {appointmentDate ? (
-              <section className="section-card">
+              <section className="section-card bg-gradient-to-br from-white to-emerald-50/40">
                 <label className="block">
                   <span className="mb-1.5 block text-sm font-medium text-slate-700">Reason for visit (optional)</span>
                   <textarea

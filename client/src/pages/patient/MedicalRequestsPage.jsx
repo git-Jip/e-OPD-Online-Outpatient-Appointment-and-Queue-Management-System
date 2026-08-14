@@ -11,6 +11,7 @@ import {
 const initialForm = {
   appointmentId: "",
   requestType: "MEDICAL_CERTIFICATE",
+  otherRequestDetails: "",
   purpose: "",
   details: "",
   preferredDate: "",
@@ -69,7 +70,15 @@ export function MedicalRequestsPage() {
 
   function updateField(event) {
     const { name, value } = event.target;
-    setForm((current) => ({ ...current, [name]: value }));
+    setForm((current) => {
+      const nextForm = { ...current, [name]: value };
+
+      if (name === "requestType" && value !== "OTHER") {
+        nextForm.otherRequestDetails = "";
+      }
+
+      return nextForm;
+    });
     setError("");
     setMessage("");
   }
@@ -81,7 +90,26 @@ export function MedicalRequestsPage() {
     setSubmitting(true);
 
     try {
-      await createMedicalRequest(form);
+      const { otherRequestDetails, ...requestPayload } = form;
+      const trimmedOtherDetails = otherRequestDetails.trim();
+
+      if (form.requestType === "OTHER" && trimmedOtherDetails.length < 2) {
+        setError("Please specify the other medical request.");
+        return;
+      }
+
+      await createMedicalRequest({
+        ...requestPayload,
+        details:
+          form.requestType === "OTHER"
+            ? [
+                `Please specify: ${trimmedOtherDetails}`,
+                requestPayload.details.trim(),
+              ]
+                .filter(Boolean)
+                .join("\n")
+            : requestPayload.details,
+      });
       setForm(initialForm);
       setMessage("Medical request submitted successfully.");
       loadRequests();
@@ -108,7 +136,7 @@ export function MedicalRequestsPage() {
 
   return (
     <section>
-      <div className="section-card">
+      <div className="patient-hero-card">
         <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-700">
           Patient documents
         </p>
@@ -117,7 +145,7 @@ export function MedicalRequestsPage() {
         </h1>
         <p className="mt-2 max-w-3xl text-slate-600">
           Request certificates, abstracts, prescription copies, and other OPD
-          documents for staff processing.
+          documents for the doctor's secretary to review.
         </p>
       </div>
 
@@ -126,8 +154,22 @@ export function MedicalRequestsPage() {
 
       <form
         onSubmit={submitRequest}
-        className="mt-6 rounded-xl border border-slate-200 bg-white p-5 shadow-sm shadow-slate-950/5"
+        className="mt-6 rounded-xl border border-cyan-100 bg-gradient-to-br from-white to-cyan-50/45 p-5 shadow-sm shadow-cyan-900/5"
       >
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-black uppercase tracking-[0.18em] text-cyan-700">
+              New request
+            </p>
+            <h2 className="mt-1 text-xl font-black tracking-tight text-slate-950">
+              Request a medical document
+            </h2>
+          </div>
+          <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-black uppercase text-emerald-800">
+            Secretary review
+          </span>
+        </div>
+
         <div className="grid gap-4 lg:grid-cols-2">
           <label className="block text-sm font-bold text-slate-700">
             Request type
@@ -165,6 +207,20 @@ export function MedicalRequestsPage() {
           </label>
         </div>
 
+        {form.requestType === "OTHER" ? (
+          <FormField
+            label="Please specify"
+            name="otherRequestDetails"
+            placeholder="Example: vaccination record, referral form"
+            required
+            minLength="2"
+            maxLength="200"
+            value={form.otherRequestDetails}
+            onChange={updateField}
+            className="mt-4"
+          />
+        ) : null}
+
         <div className="mt-4 grid gap-4 lg:grid-cols-2">
           <FormField
             label="Purpose"
@@ -190,10 +246,10 @@ export function MedicalRequestsPage() {
           <textarea
             name="details"
             rows="4"
-            maxLength="1000"
+            maxLength={form.requestType === "OTHER" ? "760" : "1000"}
             value={form.details}
             onChange={updateField}
-            placeholder="Add supporting details for staff, if needed."
+            placeholder="Add supporting details for the doctor's secretary, if needed."
             className="aesthetic-input mt-1.5"
           />
         </label>
@@ -209,15 +265,16 @@ export function MedicalRequestsPage() {
 
       <div className="mt-6 grid gap-4">
         {requests.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-cyan-200 bg-white p-8 text-center text-slate-500 shadow-sm shadow-slate-950/5">
+          <div className="patient-empty-state">
             You have no medical requests yet.
           </div>
         ) : (
           requests.map((request) => (
             <article
               key={request.id}
-              className="patient-card"
+              className="patient-card bg-gradient-to-br from-white to-violet-50/40"
             >
+              <span className="mb-5 block h-1 w-24 rounded-full bg-gradient-to-r from-violet-500 to-cyan-600" />
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
                   <p className="text-xs font-black uppercase tracking-[0.18em] text-cyan-700">

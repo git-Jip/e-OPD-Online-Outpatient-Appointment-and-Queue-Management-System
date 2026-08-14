@@ -99,7 +99,7 @@ export function PatientProfilePage() {
   if (loading) {
     return (
       <section className="mx-auto max-w-4xl">
-        <div className="rounded-[1.75rem] border border-white/75 bg-white/75 p-6 shadow-xl shadow-blue-950/5">
+        <div className="patient-hero-card">
           <p className="text-sm font-black uppercase tracking-[0.2em] text-cyan-700">
             Patient profile
           </p>
@@ -121,7 +121,7 @@ export function PatientProfilePage() {
 
   return (
     <section className="mx-auto max-w-4xl">
-      <div className="rounded-[1.75rem] border border-white/75 bg-white/70 p-5 shadow-xl shadow-blue-950/5">
+      <div className="patient-hero-card">
         <p className="text-sm font-black uppercase tracking-[0.22em] text-cyan-700">
           {profile?.needsCompletion ? "Profile required" : "Patient access"}
         </p>
@@ -138,14 +138,14 @@ export function PatientProfilePage() {
       </div>
 
       {message ? (
-        <div className="mt-5 rounded-2xl border border-emerald-100 bg-emerald-50 p-3 text-sm font-black text-emerald-800">
+        <div className="status-success mt-5">
           {message}
         </div>
       ) : null}
       {error ? <div className="status-error mt-5">{error}</div> : null}
 
       {profile && needsPatientTypeChoice ? (
-        <section className="mt-6 rounded-[1.75rem] border border-white/75 bg-white/70 p-5 shadow-xl shadow-blue-950/5 backdrop-blur">
+        <section className="mt-6 rounded-xl border border-cyan-100 bg-gradient-to-br from-white to-cyan-50/45 p-5 shadow-sm shadow-cyan-900/5">
           <h2 className="text-xl font-black tracking-tight text-slate-950">
             Have you visited this hospital before?
           </h2>
@@ -185,7 +185,7 @@ export function PatientProfilePage() {
       {profile && !needsPatientTypeChoice ? (
         <form
           onSubmit={handleSubmit}
-          className="mt-6 grid gap-4 rounded-[1.75rem] border border-white/75 bg-white/75 p-5 shadow-xl shadow-blue-950/5 sm:grid-cols-2"
+          className="mt-6 grid gap-4 rounded-xl border border-cyan-100 bg-gradient-to-br from-white to-blue-50/45 p-5 shadow-sm shadow-blue-950/5 sm:grid-cols-2"
         >
           <div className="mb-1 sm:col-span-2">
             <div className="flex items-center gap-3">
@@ -226,7 +226,7 @@ export function PatientProfilePage() {
           </button>
         </form>
       ) : (
-        <div className="mt-6 rounded-[1.75rem] border border-white/75 bg-white/75 p-6 shadow-xl shadow-blue-950/5">
+        <div className="patient-empty-state mt-6">
           <p className="text-xl font-black tracking-tight text-slate-950">
             We could not open your profile.
           </p>
