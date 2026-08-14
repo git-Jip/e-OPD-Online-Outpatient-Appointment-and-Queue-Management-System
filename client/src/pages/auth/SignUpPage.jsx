@@ -9,7 +9,7 @@ import {
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { getApiError } from "../../services/api.js";
 import { getLocalDateText } from "../../utils/date.js";
-import { getRoleDashboardPath } from "../../utils/auth.js";
+import { getUserHomePath } from "../../utils/auth.js";
 import { isClerkConfigured } from "../../config/clerk.js";
 
 const today = getLocalDateText();
@@ -45,9 +45,8 @@ const initialForm = {
   postalCode: "",
   dateOfBirth: "",
   isExistingHospitalPatient: false,
-  hospitalPatientNumber: "",
   lastHospitalVisitDate: "",
-  previousHospitalContactNumber: "",
+  previousHospitalDoctor: "",
   email: "",
   password: "",
   termsAccepted: false,
@@ -129,7 +128,7 @@ function LoadingAuthState() {
   );
 }
 
-function validateSignUpForm(form) {
+function validatePatientInformationForm(form) {
   const errors = {};
   const dateOfBirth = form.dateOfBirth ? new Date(form.dateOfBirth) : null;
 
@@ -170,19 +169,11 @@ function validateSignUpForm(form) {
   errors.postalCode = validateOptionalLength(form.postalCode, 20, "Postal code");
 
   if (form.isExistingHospitalPatient) {
-    errors.hospitalPatientNumber = validateOptionalLength(
-      form.hospitalPatientNumber,
-      50,
-      "Hospital patient number",
+    errors.previousHospitalDoctor = validateOptionalLength(
+      form.previousHospitalDoctor,
+      100,
+      "Previous doctor",
     );
-
-    if (
-      form.previousHospitalContactNumber.trim() &&
-      !contactNumberPattern.test(form.previousHospitalContactNumber.trim())
-    ) {
-      errors.previousHospitalContactNumber =
-        "Enter a valid 10 to 15 digit contact number.";
-    }
 
     if (form.lastHospitalVisitDate) {
       const lastVisitDate = new Date(form.lastHospitalVisitDate);
@@ -194,6 +185,14 @@ function validateSignUpForm(form) {
       }
     }
   }
+
+  return Object.fromEntries(
+    Object.entries(errors).filter(([, message]) => Boolean(message)),
+  );
+}
+
+function validateAccountAccessForm(form) {
+  const errors = {};
 
   if (!emailPattern.test(form.email.trim())) {
     errors.email = "Enter a valid email address.";
@@ -210,25 +209,36 @@ function validateSignUpForm(form) {
   );
 }
 
+function validateSignUpForm(form) {
+  return {
+    ...validatePatientInformationForm(form),
+    ...validateAccountAccessForm(form),
+  };
+}
+
+function isExistingAccountError(message) {
+  return /already (has|exists|connected)|sign in instead/i.test(message);
+}
+
 export function SignUpPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const { loading, signup, user } = useAuth();
   const [form, setForm] = useState(initialForm);
   const [errors, setErrors] = useState({});
-  const [error, setError] = useState("");
+  const [error, setError] = useState(location.state?.error ?? "");
   const [notice, setNotice] = useState(location.state?.notice ?? "");
   const [submitting, setSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [patientRegistrationType, setPatientRegistrationType] = useState("");
-  const [samePreviousContactNumber, setSamePreviousContactNumber] =
-    useState(false);
+  const [registrationStep, setRegistrationStep] = useState("patient");
   const isPatientRegistrationPage = location.pathname === "/signup/patient";
   const hasSelectedPatientType = patientRegistrationType !== "";
+  const isAccountAccessStep = registrationStep === "account";
 
   useEffect(() => {
     if (!loading && user) {
-      navigate(getRoleDashboardPath(user.role), { replace: true });
+      navigate(getUserHomePath(user), { replace: true });
     }
   }, [loading, navigate, user]);
 
@@ -237,32 +247,10 @@ export function SignUpPage() {
     setForm((current) => ({
       ...current,
       [name]: type === "checkbox" ? checked : value,
-      ...(name === "contactNumber" && samePreviousContactNumber
-        ? { previousHospitalContactNumber: value }
-        : {}),
     }));
     setErrors((current) => ({
       ...current,
       [name]: undefined,
-      ...(name === "contactNumber" && samePreviousContactNumber
-        ? { previousHospitalContactNumber: undefined }
-        : {}),
-    }));
-    setError("");
-    setNotice("");
-  }
-
-  function updateSamePreviousContactNumber(checked) {
-    setSamePreviousContactNumber(checked);
-    setForm((current) => ({
-      ...current,
-      previousHospitalContactNumber: checked
-        ? current.contactNumber
-        : current.previousHospitalContactNumber,
-    }));
-    setErrors((current) => ({
-      ...current,
-      previousHospitalContactNumber: undefined,
     }));
     setError("");
     setNotice("");
@@ -270,52 +258,47 @@ export function SignUpPage() {
 
   function updateExistingHospitalPatient(value) {
     setPatientRegistrationType(value ? "old" : "new");
+    setRegistrationStep("patient");
     setForm((current) => ({
       ...current,
       isExistingHospitalPatient: value,
       ...(value
         ? {}
-        : {
-            hospitalPatientNumber: "",
-            lastHospitalVisitDate: "",
-            previousHospitalContactNumber: "",
-          }),
+          : {
+              lastHospitalVisitDate: "",
+              previousHospitalDoctor: "",
+            }),
     }));
-    if (!value) {
-      setSamePreviousContactNumber(false);
-    }
     setErrors((current) => ({
       ...current,
-      hospitalPatientNumber: undefined,
       lastHospitalVisitDate: undefined,
-      previousHospitalContactNumber: undefined,
+      previousHospitalDoctor: undefined,
     }));
     setError("");
     setNotice("");
   }
 
-  function clearPatientRegistrationType() {
-    setPatientRegistrationType("");
-    setSamePreviousContactNumber(false);
-    setForm((current) => ({
-      ...current,
-      isExistingHospitalPatient: false,
-      hospitalPatientNumber: "",
-      lastHospitalVisitDate: "",
-      previousHospitalContactNumber: "",
-    }));
-    setErrors((current) => ({
-      ...current,
-      hospitalPatientNumber: undefined,
-      lastHospitalVisitDate: undefined,
-      previousHospitalContactNumber: undefined,
-    }));
+  function continueToAccountAccess() {
+    const nextErrors = validatePatientInformationForm(form);
+    setErrors(nextErrors);
     setError("");
     setNotice("");
+
+    if (Object.keys(nextErrors).length > 0) {
+      return;
+    }
+
+    setRegistrationStep("account");
   }
 
   async function handleSubmit(event) {
     event.preventDefault();
+
+    if (!isAccountAccessStep) {
+      continueToAccountAccess();
+      return;
+    }
+
     const nextErrors = validateSignUpForm(form);
     setErrors(nextErrors);
     setError("");
@@ -340,14 +323,11 @@ export function SignUpPage() {
         province: form.province.trim(),
         postalCode: form.postalCode.trim(),
         isExistingHospitalPatient: form.isExistingHospitalPatient,
-        hospitalPatientNumber: form.isExistingHospitalPatient
-          ? form.hospitalPatientNumber.trim()
-          : "",
         lastHospitalVisitDate: form.isExistingHospitalPatient
           ? form.lastHospitalVisitDate
           : "",
-        previousHospitalContactNumber: form.isExistingHospitalPatient
-          ? form.previousHospitalContactNumber.trim()
+        previousHospitalDoctor: form.isExistingHospitalPatient
+          ? form.previousHospitalDoctor.trim()
           : "",
         email: form.email.trim(),
       });
@@ -371,13 +351,17 @@ export function SignUpPage() {
         </p>
         <h1 className="mt-3 text-4xl font-black tracking-tight text-slate-950">
           {isPatientRegistrationPage && hasSelectedPatientType
-            ? "Patient registration form"
+            ? isAccountAccessStep
+              ? "Account access"
+              : "Patient registration form"
             : "Patient registration"}
         </h1>
         <p className="mt-3 leading-7 text-slate-600">
           {isPatientRegistrationPage
             ? hasSelectedPatientType
-              ? "Complete your patient information before booking and tracking an OPD appointment."
+              ? isAccountAccessStep
+                ? "Create the credentials you will use when signing in with email and password."
+                : "Complete your patient information before booking and tracking an OPD appointment."
               : "Tell us first if you are a new or old hospital patient."
             : "Choose how you want to create your patient account."}
         </p>
@@ -390,6 +374,14 @@ export function SignUpPage() {
       {error ? (
         <div className="status-error mt-5">
           {error}
+          {isExistingAccountError(error) ? (
+            <Link
+              to="/login"
+              className="mt-3 inline-flex font-black text-red-800 underline underline-offset-4"
+            >
+              Sign in instead
+            </Link>
+          ) : null}
         </div>
       ) : null}
       {notice ? (
@@ -406,7 +398,7 @@ export function SignUpPage() {
           onStatus={setNotice}
           onUnavailable={() =>
             setNotice(
-              "Clerk is not configured yet. Add your Clerk keys, then this Google signup button will open Clerk.",
+              "Clerk is not configured yet. Add your Clerk keys, then this Google account creation button will open Clerk.",
             )
           }
         />
@@ -429,18 +421,13 @@ export function SignUpPage() {
 
       {isPatientRegistrationPage && !hasSelectedPatientType ? (
         <section className="mt-5 rounded-[1.75rem] border border-white/75 bg-white/70 p-5 shadow-xl shadow-blue-950/5 backdrop-blur">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <h2 className="text-xl font-black tracking-tight text-slate-950">
-                Have you visited this hospital before?
-              </h2>
-              <p className="mt-2 text-sm leading-6 text-slate-500">
-                This helps the hospital match your online account with the right patient record.
-              </p>
-            </div>
-            <Link to="/signup" className="quiet-action shrink-0 px-3 py-2 text-xs">
-              Back
-            </Link>
+          <div>
+            <h2 className="text-xl font-black tracking-tight text-slate-950">
+              Have you visited this hospital before?
+            </h2>
+            <p className="mt-2 text-sm leading-6 text-slate-500">
+              This helps the hospital match your online account with the right patient record.
+            </p>
           </div>
 
           <div className="mt-5 grid gap-3 sm:grid-cols-2">
@@ -475,22 +462,18 @@ export function SignUpPage() {
       {isPatientRegistrationPage && hasSelectedPatientType ? (
         <div className="mt-5 flex items-center justify-between gap-3">
           <p className="text-sm font-bold text-slate-600">
+            {isAccountAccessStep ? "Step 2 of 2" : "Step 1 of 2"} -{" "}
             {form.isExistingHospitalPatient
               ? "Old patient registration"
               : "New patient registration"}
           </p>
-          <button
-            type="button"
-            onClick={clearPatientRegistrationType}
-            className="quiet-action px-3 py-2 text-xs"
-          >
-            Change
-          </button>
         </div>
       ) : null}
 
       {isPatientRegistrationPage && hasSelectedPatientType ? (
         <form onSubmit={handleSubmit} className="mt-5 space-y-5" noValidate>
+          {!isAccountAccessStep ? (
+          <>
           <section className="relative overflow-hidden rounded-[1.75rem] border border-white/75 bg-white/70 p-5 shadow-xl shadow-blue-950/5 backdrop-blur">
           <div className="pointer-events-none absolute -right-14 -top-16 h-44 w-44 rounded-full bg-cyan-300/20 blur-3xl" />
           <div className="relative mb-5">
@@ -608,26 +591,9 @@ export function SignUpPage() {
               value={form.postalCode}
               onChange={updateField}
             />
-          </div>
 
-          {form.isExistingHospitalPatient ? (
-            <div className="relative mt-5 rounded-2xl border border-cyan-100 bg-cyan-50/60 p-4">
-              <h3 className="text-sm font-black text-slate-950">
-                Existing hospital record
-              </h3>
-              <p className="mt-1 text-sm leading-6 text-slate-500">
-                These optional details help staff match your online account to past hospital records.
-              </p>
-              <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                <FormField
-                  label="Hospital patient number"
-                  name="hospitalPatientNumber"
-                  autoComplete="off"
-                  placeholder="If known"
-                  error={errors.hospitalPatientNumber}
-                  value={form.hospitalPatientNumber}
-                  onChange={updateField}
-                />
+            {form.isExistingHospitalPatient ? (
+              <>
                 <FormField
                   label="Last visit date"
                   name="lastHospitalVisitDate"
@@ -638,34 +604,30 @@ export function SignUpPage() {
                   onChange={updateField}
                 />
                 <FormField
-                  label="Previous contact number"
-                  name="previousHospitalContactNumber"
-                  type="tel"
-                  inputMode="tel"
-                  autoComplete="tel"
-                  placeholder="If different"
-                  error={errors.previousHospitalContactNumber}
-                  value={form.previousHospitalContactNumber}
+                  label="Previous doctor"
+                  name="previousHospitalDoctor"
+                  autoComplete="off"
+                  placeholder="Doctor's name if known"
+                  error={errors.previousHospitalDoctor}
+                  value={form.previousHospitalDoctor}
                   onChange={updateField}
-                  disabled={samePreviousContactNumber}
                   className="sm:col-span-2"
                 />
-                <label className="-mt-2 flex items-center gap-3 rounded-2xl border border-white/80 bg-white/70 px-4 py-3 text-sm font-bold text-slate-700 shadow-sm shadow-blue-950/5 sm:col-span-2">
-                  <input
-                    type="checkbox"
-                    checked={samePreviousContactNumber}
-                    onChange={(event) =>
-                      updateSamePreviousContactNumber(event.target.checked)
-                    }
-                    className="h-4 w-4 rounded border-slate-300 text-blue-600"
-                  />
-                  <span>Same as current contact number</span>
-                </label>
-              </div>
-            </div>
-          ) : null}
+              </>
+            ) : null}
+          </div>
           </section>
 
+          <button
+            type="button"
+            onClick={continueToAccountAccess}
+            className="primary-action w-full"
+          >
+            Continue
+          </button>
+          </>
+          ) : (
+          <>
           <section className="relative overflow-hidden rounded-[1.75rem] border border-cyan-100/80 bg-gradient-to-br from-cyan-50/75 to-blue-50/75 p-5 shadow-xl shadow-blue-950/5 backdrop-blur">
           <div className="pointer-events-none absolute -right-14 -top-16 h-44 w-44 rounded-full bg-blue-400/15 blur-3xl" />
           <div className="relative mb-5">
@@ -744,6 +706,8 @@ export function SignUpPage() {
           >
             {submitting ? `Creating account${"\u2026"}` : "Create patient account"}
           </button>
+          </>
+          )}
         </form>
       ) : null}
 

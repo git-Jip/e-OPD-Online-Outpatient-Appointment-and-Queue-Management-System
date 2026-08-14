@@ -17,6 +17,7 @@ export function PatientProfilePage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [patientRegistrationType, setPatientRegistrationType] = useState("");
 
   const loadProfile = useCallback(async () => {
     setLoading(true);
@@ -31,6 +32,13 @@ export function PatientProfilePage() {
       }
 
       setProfile(nextProfile);
+      setPatientRegistrationType(
+        nextProfile.id
+          ? nextProfile.isExistingHospitalPatient
+            ? "old"
+            : "new"
+          : "",
+      );
     } catch (requestError) {
       setError(getApiError(requestError));
     } finally {
@@ -49,11 +57,33 @@ export function PatientProfilePage() {
     }));
   }
 
-  async function handleSubmit(event) {
-    event.preventDefault();
-    setSaving(true);
+  function updateExistingHospitalPatient(value) {
+    setPatientRegistrationType(value ? "old" : "new");
+    setProfile((current) => ({
+      ...current,
+      isExistingHospitalPatient: value,
+      ...(value
+        ? {}
+        : {
+            lastHospitalVisitDate: "",
+            previousHospitalDoctor: "",
+          }),
+    }));
     setError("");
     setMessage("");
+  }
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    setError("");
+    setMessage("");
+
+    if (profile.needsCompletion && !patientRegistrationType) {
+      setError("Choose if you are a new or old patient before completing your profile.");
+      return;
+    }
+
+    setSaving(true);
 
     try {
       setProfile(await updatePatientProfile(profile));
@@ -68,10 +98,15 @@ export function PatientProfilePage() {
 
   if (loading) {
     return (
-      <section className="mx-auto max-w-3xl">
-        <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm shadow-slate-950/5">
-          <p className="font-semibold text-slate-800">Loading profile...</p>
-          <p className="mt-1 text-sm text-slate-600">
+      <section className="mx-auto max-w-4xl">
+        <div className="rounded-[1.75rem] border border-white/75 bg-white/75 p-6 shadow-xl shadow-blue-950/5">
+          <p className="text-sm font-black uppercase tracking-[0.2em] text-cyan-700">
+            Patient profile
+          </p>
+          <p className="mt-3 text-2xl font-black tracking-tight text-slate-950">
+            Loading profile...
+          </p>
+          <p className="mt-2 text-sm font-semibold leading-6 text-slate-600">
             Please wait while we get your patient details.
           </p>
         </div>
@@ -79,20 +114,92 @@ export function PatientProfilePage() {
     );
   }
 
+  const needsPatientTypeChoice = Boolean(
+    profile?.needsCompletion && !patientRegistrationType,
+  );
+  const shouldShowHospitalFields = Boolean(profile?.isExistingHospitalPatient);
+
   return (
-    <section className="mx-auto max-w-3xl">
-      <h1 className="text-3xl font-bold text-slate-900">Patient profile</h1>
-      <p className="mt-2 text-slate-600">
-        {profile?.needsCompletion
-          ? "Complete your patient profile before booking an OPD appointment."
-          : "Keep your contact and address information current."}
-      </p>
+    <section className="mx-auto max-w-4xl">
+      <div className="rounded-[1.75rem] border border-white/75 bg-white/70 p-5 shadow-xl shadow-blue-950/5">
+        <p className="text-sm font-black uppercase tracking-[0.22em] text-cyan-700">
+          {profile?.needsCompletion ? "Profile required" : "Patient access"}
+        </p>
+        <h1 className="mt-3 text-4xl font-black tracking-tight text-slate-950">
+          {profile?.needsCompletion
+            ? "Complete your patient profile"
+            : "Patient profile"}
+        </h1>
+        <p className="mt-3 text-sm font-semibold leading-6 text-slate-600">
+          {profile?.needsCompletion
+            ? "Your Google account is connected. Complete your patient profile before booking appointments."
+            : "Keep your contact and address information current."}
+        </p>
+      </div>
 
-      {message ? <div className="mt-5 rounded-xl bg-emerald-50 p-3 text-emerald-700">{message}</div> : null}
-      {error ? <div className="mt-5 rounded-xl bg-red-50 p-3 text-red-700">{error}</div> : null}
+      {message ? (
+        <div className="mt-5 rounded-2xl border border-emerald-100 bg-emerald-50 p-3 text-sm font-black text-emerald-800">
+          {message}
+        </div>
+      ) : null}
+      {error ? <div className="status-error mt-5">{error}</div> : null}
 
-      {profile ? (
-        <form onSubmit={handleSubmit} className="mt-6 grid gap-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm shadow-slate-950/5 sm:grid-cols-2">
+      {profile && needsPatientTypeChoice ? (
+        <section className="mt-6 rounded-[1.75rem] border border-white/75 bg-white/70 p-5 shadow-xl shadow-blue-950/5 backdrop-blur">
+          <h2 className="text-xl font-black tracking-tight text-slate-950">
+            Have you visited this hospital before?
+          </h2>
+          <p className="mt-2 text-sm font-semibold leading-6 text-slate-500">
+            This helps the hospital match your Google account with the right patient record.
+          </p>
+
+          <div className="mt-5 grid gap-3 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => updateExistingHospitalPatient(false)}
+              className="rounded-2xl border border-cyan-100 bg-gradient-to-br from-white to-cyan-50/80 p-5 text-left shadow-sm shadow-blue-950/5 transition hover:-translate-y-0.5 hover:border-cyan-300 hover:shadow-lg hover:shadow-blue-700/10"
+            >
+              <span className="block font-black text-slate-950">
+                New patient
+              </span>
+              <span className="mt-2 block text-sm font-semibold leading-6 text-slate-500">
+                This is my first time registering with the hospital.
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => updateExistingHospitalPatient(true)}
+              className="rounded-2xl border border-blue-100 bg-gradient-to-br from-white to-blue-50/80 p-5 text-left shadow-sm shadow-blue-950/5 transition hover:-translate-y-0.5 hover:border-cyan-300 hover:shadow-lg hover:shadow-blue-700/10"
+            >
+              <span className="block font-black text-slate-950">
+                Old patient
+              </span>
+              <span className="mt-2 block text-sm font-semibold leading-6 text-slate-500">
+                I already have a hospital record here.
+              </span>
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      {profile && !needsPatientTypeChoice ? (
+        <form
+          onSubmit={handleSubmit}
+          className="mt-6 grid gap-4 rounded-[1.75rem] border border-white/75 bg-white/75 p-5 shadow-xl shadow-blue-950/5 sm:grid-cols-2"
+        >
+          <div className="mb-1 sm:col-span-2">
+            <div className="flex items-center gap-3">
+              <span className="grid h-9 w-9 place-items-center rounded-2xl bg-gradient-to-br from-cyan-500 to-blue-700 text-sm font-black text-white shadow-lg shadow-blue-600/20">
+                1
+              </span>
+              <h2 className="text-lg font-black tracking-tight text-slate-950">
+                Patient information
+              </h2>
+            </div>
+            <p className="mt-1 text-sm font-semibold leading-6 text-slate-500">
+              These details are used for hospital records and appointment verification.
+            </p>
+          </div>
           <FormField label="First name" name="firstName" required value={profile.firstName} onChange={updateField} />
           <FormField label="Middle name" name="middleName" value={profile.middleName} onChange={updateField} />
           <FormField label="Last name" name="lastName" required value={profile.lastName} onChange={updateField} />
@@ -101,10 +208,16 @@ export function PatientProfilePage() {
           <FormField label="Contact number" name="contactNumber" required value={profile.contactNumber} onChange={updateField} />
           <FormField label="Date of birth" name="dateOfBirth" type="date" max={today} required value={profile.dateOfBirth} onChange={updateField} />
           <FormField label="Postal code" name="postalCode" value={profile.postalCode} onChange={updateField} />
+          {shouldShowHospitalFields ? (
+            <>
+              <FormField label="Last visit date" name="lastHospitalVisitDate" type="date" max={today} value={profile.lastHospitalVisitDate} onChange={updateField} />
+              <FormField label="Previous doctor" name="previousHospitalDoctor" value={profile.previousHospitalDoctor} onChange={updateField} className="sm:col-span-2" />
+            </>
+          ) : null}
           <FormField label="Address" name="addressLine" required value={profile.addressLine} onChange={updateField} className="sm:col-span-2" />
           <FormField label="City / Municipality" name="city" value={profile.city} onChange={updateField} />
           <FormField label="Province" name="province" value={profile.province} onChange={updateField} />
-          <button disabled={saving} className="rounded-xl bg-cyan-700 px-4 py-3 font-semibold text-white hover:bg-cyan-800 disabled:opacity-60 sm:col-span-2">
+          <button disabled={saving} className="primary-action w-full sm:col-span-2">
             {saving
               ? "Saving..."
               : profile.needsCompletion
@@ -113,15 +226,17 @@ export function PatientProfilePage() {
           </button>
         </form>
       ) : (
-        <div className="mt-6 rounded-xl border border-slate-200 bg-white p-6 shadow-sm shadow-slate-950/5">
-          <p className="font-semibold text-slate-900">We could not open your profile.</p>
-          <p className="mt-2 text-sm text-slate-600">
+        <div className="mt-6 rounded-[1.75rem] border border-white/75 bg-white/75 p-6 shadow-xl shadow-blue-950/5">
+          <p className="text-xl font-black tracking-tight text-slate-950">
+            We could not open your profile.
+          </p>
+          <p className="mt-2 text-sm font-semibold leading-6 text-slate-600">
             This can happen if the server is still starting or your session needs to refresh.
           </p>
           <button
             type="button"
             onClick={loadProfile}
-            className="mt-4 rounded-xl border border-cyan-700 px-4 py-2.5 font-semibold text-cyan-800 hover:bg-cyan-50"
+            className="primary-action mt-4"
           >
             Try again
           </button>

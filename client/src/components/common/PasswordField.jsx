@@ -61,7 +61,7 @@ export function PasswordField({
           id={inputId}
           aria-describedby={error ? errorId : undefined}
           aria-invalid={error ? "true" : undefined}
-          className={`aesthetic-input pr-24 ${
+          className={`aesthetic-input pr-14 sm:pr-16 ${
             error
               ? "border-red-300 focus:border-red-500 focus:ring-red-100"
               : "border-slate-200 focus:border-blue-500 focus:ring-blue-100"
@@ -74,7 +74,7 @@ export function PasswordField({
           aria-label={visibilityLabel}
           aria-pressed={visible}
           onClick={onToggleVisibility}
-          className="absolute right-3 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-xl border border-transparent text-blue-600 transition hover:border-blue-100 hover:bg-blue-50 hover:text-blue-700"
+          className="absolute right-2 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-xl border border-transparent text-blue-600 transition hover:border-blue-100 hover:bg-blue-50 hover:text-blue-700 sm:right-3"
         >
           {visible ? <EyeOffIcon /> : <EyeIcon />}
         </button>

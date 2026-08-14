@@ -3,6 +3,7 @@ import { hash } from "bcryptjs";
 import { app } from "../../src/app.js";
 import { getBusinessDateText } from "../../src/common/utils/date.js";
 import { prisma } from "../../src/config/prisma.js";
+import { syncClerkUser } from "../../src/services/authService.js";
 import { ensureSystemRoles } from "../../src/services/roleService.js";
 
 const stamp = Date.now().toString().slice(-8);
@@ -28,6 +29,7 @@ const dayNames = [
 let server;
 let baseUrl;
 let patientUserId;
+let incompleteGooglePatientUserId;
 let doctorUserId;
 const queueSessionIds = [];
 
@@ -116,6 +118,66 @@ try {
 
   patientUserId = signup.user.id;
   const authHeaders = { Authorization: `Bearer ${signup.accessToken}` };
+
+  const incompleteGooglePatient = await syncClerkUser(
+    {
+      id: `patient-flow-google-${stamp}`,
+      primaryEmailAddress: {
+        emailAddress: `patient-flow-google-${stamp}@eopd.test`,
+      },
+      emailAddresses: [],
+    },
+    { mode: "sign-up" },
+  );
+  incompleteGooglePatientUserId = incompleteGooglePatient.user.id;
+  assert.equal(incompleteGooglePatient.redirectPath, "/patient/profile");
+  assert.equal(incompleteGooglePatient.user.profileComplete, false);
+
+  const incompleteGoogleHeaders = {
+    Authorization: `Bearer ${incompleteGooglePatient.accessToken}`,
+  };
+  const incompleteProfile = await request("/patient/profile", {
+    headers: incompleteGoogleHeaders,
+  });
+  assert.equal(incompleteProfile.profile.needsCompletion, true);
+  await assert.rejects(
+    request("/dashboard/patient", { headers: incompleteGoogleHeaders }),
+    /403: Complete your patient profile before continuing\./,
+  );
+  const completedGoogleProfile = await request("/patient/profile", {
+    method: "PUT",
+    headers: incompleteGoogleHeaders,
+    body: JSON.stringify({
+      ...incompleteProfile.profile,
+      firstName: "Google",
+      middleName: "",
+      lastName: "Patient",
+      suffix: "",
+      contactNumber: `0920${stamp}`,
+      addressLine: "Existing Patient Address",
+      city: "Balayan",
+      province: "Batangas",
+      postalCode: "4213",
+      dateOfBirth: "1992-03-20",
+      isExistingHospitalPatient: true,
+      lastHospitalVisitDate: "2025-03-12",
+      previousHospitalDoctor: "Dr. Maria Santos",
+    }),
+  });
+  assert.equal(completedGoogleProfile.profile.needsCompletion, undefined);
+  assert.equal(completedGoogleProfile.profile.isExistingHospitalPatient, true);
+  assert.equal(completedGoogleProfile.profile.lastHospitalVisitDate, "2025-03-12");
+  assert.equal(
+    completedGoogleProfile.profile.previousHospitalDoctor,
+    "Dr. Maria Santos",
+  );
+  const completedGoogleDashboard = await request("/dashboard/patient", {
+    headers: incompleteGoogleHeaders,
+  });
+  assert.equal(
+    completedGoogleDashboard.message,
+    "Patient dashboard access granted.",
+  );
 
   const profile = await request("/patient/profile", { headers: authHeaders });
   assert.equal(profile.profile.city, "Balayan");
@@ -352,6 +414,10 @@ try {
 
   if (patientUserId) {
     await prisma.user.deleteMany({ where: { id: patientUserId } });
+  }
+
+  if (incompleteGooglePatientUserId) {
+    await prisma.user.deleteMany({ where: { id: incompleteGooglePatientUserId } });
   }
 
   if (doctorUserId) {

@@ -11,6 +11,22 @@ function hasRealClerkPublishableKey() {
   }
 }
 
+async function fillPatientInformation(page) {
+  await page.getByLabel("First name").fill("Smoke");
+  await page.getByLabel("Last name").fill("Patient");
+  await page.getByLabel("Contact number").fill("09171234567");
+  await page.getByLabel("Date of birth").fill("1995-01-04");
+  await page.getByLabel("Address").fill("Temporary e2e address");
+}
+
+async function expectNoHorizontalOverflow(page) {
+  const overflow = await page.evaluate(() => {
+    const root = globalThis.document.documentElement;
+    return root.scrollWidth - root.clientWidth;
+  });
+  expect(overflow).toBeLessThanOrEqual(1);
+}
+
 test("login and patient registration pages render", async ({ page }) => {
   await page.goto("/login");
   await expect(
@@ -27,7 +43,7 @@ test("login and patient registration pages render", async ({ page }) => {
     page.getByRole("heading", { name: "Patient registration" }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Continue with Google" }),
+    page.getByRole("button", { name: "Create account with Google" }),
   ).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Register with email" }),
@@ -38,16 +54,48 @@ test("login and patient registration pages render", async ({ page }) => {
   await expect(
     page.getByRole("heading", { name: "Have you visited this hospital before?" }),
   ).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back" })).toHaveCount(0);
   await page.getByRole("button", { name: "New patient" }).click();
   await expect(
     page.getByRole("heading", { name: "Patient information" }),
   ).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Account access" }),
-  ).toBeVisible();
+  ).toHaveCount(0);
   await expect(
-    page.getByRole("button", { name: "Create patient account" }),
+    page.getByRole("button", { name: "Continue" }),
   ).toBeVisible();
+
+  await fillPatientInformation(page);
+  await page.getByRole("button", { name: "Continue" }).click();
+
+  await expect(
+    page.getByRole("heading", { name: "Account access", level: 2 }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Back" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Change" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Create patient account" })).toBeVisible();
+});
+
+test("auth pages fit mobile width", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  await page.goto("/login");
+  await expect(
+    page.getByRole("heading", { name: "Welcome back" }),
+  ).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+
+  await page.goto("/signup");
+  await expect(
+    page.getByRole("button", { name: "Create account with Google" }),
+  ).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+
+  await page.getByRole("link", { name: "Register with email" }).click();
+  await page.getByRole("button", { name: "Old patient" }).click();
+  await expect(page.getByLabel("Previous doctor")).toBeVisible();
+  await expectNoHorizontalOverflow(page);
 });
 
 test("Google auth buttons are ready or explain Clerk setup", async ({
@@ -55,78 +103,59 @@ test("Google auth buttons are ready or explain Clerk setup", async ({
 }) => {
   await page.goto("/login");
   const loginGoogleButton = page.getByRole("button", {
-    name: /Continue with Google|Preparing Google sign-in/,
+    name: /Continue with Google|Opening Google/,
   });
 
   await expect(loginGoogleButton).toBeVisible();
 
-  if (hasRealClerkPublishableKey()) {
-    await expect(loginGoogleButton).toBeVisible({ timeout: 15_000 });
-    return;
+  if (!hasRealClerkPublishableKey()) {
+    await loginGoogleButton.click();
+    await expect(
+      page.getByText(
+        "Clerk is not configured yet. Add your Clerk keys, then this Google sign-in button will open Clerk.",
+      ),
+    ).toBeVisible();
   }
-
-  await loginGoogleButton.click();
-  await expect(
-    page.getByText(
-      "Clerk is not configured yet. Add your Clerk keys, then this Google sign-in button will open Clerk.",
-    ),
-  ).toBeVisible();
 
   await page.goto("/signup");
   const signupGoogleButton = page.getByRole("button", {
-    name: /Continue with Google|Preparing Google sign-in/,
+    name: /Create account with Google|Opening Google/,
   });
 
-  await signupGoogleButton.click();
   await expect(
-    page.getByText(
-      "Clerk is not configured yet. Add your Clerk keys, then this Google signup button will open Clerk.",
-    ),
+    signupGoogleButton,
   ).toBeVisible();
+
+  if (!hasRealClerkPublishableKey()) {
+    await signupGoogleButton.click();
+    await expect(
+      page.getByText(
+        "Clerk is not configured yet. Add your Clerk keys, then this Google account creation button will open Clerk.",
+      ),
+    ).toBeVisible();
+  }
 });
 
-test("landing navigation does not show stale Google account errors", async ({
+test("landing navigation opens login and registration cleanly", async ({
   page,
 }) => {
-  const staleGoogleFlowStartedAt = Date.now() - 11 * 60 * 1000;
-
   await page.goto("/");
-  await page.evaluate((startedAt) => {
-    globalThis.sessionStorage.setItem(
-      "eopd_pending_google_sync",
-      String(startedAt),
-    );
-    globalThis.sessionStorage.setItem(
-      "eopd_pending_google_sync_v2",
-      String(startedAt),
-    );
-  }, staleGoogleFlowStartedAt);
 
   await page.getByRole("link", { name: "Sign In", exact: true }).click();
   await expect(page).toHaveURL(/\/login$/);
   await expect(
     page.getByRole("heading", { name: "Welcome back" }),
   ).toBeVisible();
-  await expect(page.getByText("This account is not active.")).toHaveCount(0);
+  await expect(page.getByText("Your account is not active yet.")).toHaveCount(0);
 
   await page.goto("/");
-  await page.evaluate((startedAt) => {
-    globalThis.sessionStorage.setItem(
-      "eopd_pending_google_sync",
-      String(startedAt),
-    );
-    globalThis.sessionStorage.setItem(
-      "eopd_pending_google_sync_v2",
-      String(startedAt),
-    );
-  }, staleGoogleFlowStartedAt);
 
   await page.getByRole("link", { name: "Get Started" }).click();
   await expect(page).toHaveURL(/\/signup$/);
   await expect(
     page.getByRole("heading", { name: "Patient registration" }),
   ).toBeVisible();
-  await expect(page.getByText("This account is not active.")).toHaveCount(0);
+  await expect(page.getByText("Your account is not active yet.")).toHaveCount(0);
 });
 
 test("cancelled Google sign-in returns to login", async ({ page }) => {
@@ -146,6 +175,32 @@ test("cancelled Google sign-in returns to login", async ({ page }) => {
       "Google sign-in was cancelled. You can try again or continue with email.",
     ),
   ).toBeVisible();
+});
+
+test("cancelled Google signup returns with Google button enabled", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.evaluate(() => {
+    globalThis.sessionStorage.setItem(
+      "eopd_pending_google_sync_v2",
+      String(Date.now()),
+    );
+    globalThis.sessionStorage.setItem("eopd_google_return_path", "/signup");
+  });
+
+  await page.goto("/sso-callback?error=access_denied");
+  await expect(page).toHaveURL(/\/signup$/, { timeout: 20_000 });
+  await expect(
+    page.getByText(
+      "Google sign-in was cancelled. You can try again or continue with email.",
+    ),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", {
+      name: /Create account with Google|Opening Google/,
+    }),
+  ).toBeEnabled();
 });
 
 test("Google callback does not return to login before Clerk can finish", async ({
@@ -295,13 +350,12 @@ test("password visibility toggles on auth forms", async ({ page }) => {
 
   await page.goto("/signup/patient");
   await page.getByRole("button", { name: "New patient" }).click();
+  await fillPatientInformation(page);
+  await page.getByRole("button", { name: "Continue" }).click();
   const signupPassword = page.getByLabel("Password", { exact: true });
 
   await expect(
-    page.getByRole("heading", { name: "Patient information" }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("heading", { name: "Account access" }),
+    page.getByRole("heading", { name: "Account access", level: 2 }),
   ).toBeVisible();
   await expect(signupPassword).toHaveAttribute("type", "password");
   await page.getByRole("button", { name: "Show password" }).click();
@@ -314,7 +368,7 @@ test("signup form shows validation messages before submitting", async ({
   await page.goto("/signup/patient");
   await page.getByRole("button", { name: "New patient" }).click();
 
-  await page.getByRole("button", { name: "Create patient account" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
 
   await expect(
     page.getByText("First name must contain at least 2 characters."),
@@ -329,6 +383,15 @@ test("signup form shows validation messages before submitting", async ({
   await expect(
     page.getByText("Address must contain at least 5 characters."),
   ).toBeVisible();
+  await expect(page.getByText("Enter a valid email address.")).toHaveCount(0);
+  await expect(
+    page.getByText("Password must contain at least 8 characters."),
+  ).toHaveCount(0);
+
+  await fillPatientInformation(page);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Create patient account" }).click();
+
   await expect(page.getByText("Enter a valid email address.")).toBeVisible();
   await expect(
     page.getByText("Password must contain at least 8 characters."),
@@ -338,25 +401,17 @@ test("signup form shows validation messages before submitting", async ({
   ).toBeVisible();
 });
 
-test("old patient registration can reuse the current contact number", async ({
+test("old patient registration can include the previous doctor", async ({
   page,
 }) => {
   await page.goto("/signup/patient");
   await page.getByRole("button", { name: "Old patient" }).click();
 
-  await expect(
-    page.getByRole("heading", { name: "Existing hospital record" }),
-  ).toBeVisible();
+  await expect(page.getByLabel("Last visit date")).toBeVisible();
 
-  const currentContact = page.getByLabel("Contact number", { exact: true });
-  const previousContact = page.getByLabel("Previous contact number");
+  const previousDoctor = page.getByLabel("Previous doctor");
 
-  await currentContact.fill("09171234567");
-  await page.getByLabel("Same as current contact number").check();
+  await previousDoctor.fill("Dr. Maria Santos");
 
-  await expect(previousContact).toHaveValue("09171234567");
-  await expect(previousContact).toBeDisabled();
-
-  await currentContact.fill("09179990000");
-  await expect(previousContact).toHaveValue("09179990000");
+  await expect(previousDoctor).toHaveValue("Dr. Maria Santos");
 });

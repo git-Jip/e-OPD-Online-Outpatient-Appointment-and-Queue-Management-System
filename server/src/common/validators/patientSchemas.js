@@ -3,6 +3,13 @@ import { z } from "zod";
 const optionalText = (maximum) =>
   z.string().trim().max(maximum).optional().or(z.literal(""));
 
+const optionalPastDate = z.preprocess(
+  (value) => (value === "" || value === null ? undefined : value),
+  z.coerce.date().refine((date) => date < new Date(), {
+    message: "Last visit date must be in the past.",
+  }).optional(),
+);
+
 export const updatePatientProfileSchema = z.object({
   firstName: z.string().trim().min(2).max(100),
   middleName: optionalText(100),
@@ -19,6 +26,10 @@ export const updatePatientProfileSchema = z.object({
   dateOfBirth: z.coerce.date().refine((date) => date < new Date(), {
     message: "Date of birth must be in the past.",
   }),
+  isExistingHospitalPatient: z.boolean().optional().default(false),
+  hospitalPatientNumber: optionalText(50),
+  lastHospitalVisitDate: optionalPastDate,
+  previousHospitalDoctor: optionalText(100),
   email: z.string().trim().toLowerCase().email(),
 });
 

@@ -1,5 +1,9 @@
 import { Router } from "express";
-import { authenticate, authorizeRoles } from "../middleware/auth.js";
+import {
+  authenticate,
+  authorizeRoles,
+  requireCompletePatientProfile,
+} from "../middleware/auth.js";
 
 export const dashboardRouter = Router();
 
@@ -7,6 +11,7 @@ dashboardRouter.get(
   "/patient",
   authenticate,
   authorizeRoles("PATIENT"),
+  requireCompletePatientProfile,
   (_req, res) => res.json({ message: "Patient dashboard access granted." }),
 );
 

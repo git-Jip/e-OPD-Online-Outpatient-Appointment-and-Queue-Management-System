@@ -12,6 +12,7 @@ import {
   clearGoogleAuthFlow,
   clearGoogleRestartAfterSignOut,
   clearGoogleSyncPending,
+  getGoogleAuthMode,
   hasFreshGoogleRestartAfterSignOut,
   hasFreshGoogleSyncPending,
   markGoogleRestartAfterSignOut,
@@ -67,16 +68,37 @@ function GoogleIcon() {
   );
 }
 
-function GoogleButtonContent({ disabled, label, mode, onClick, onUnavailable }) {
+function getGoogleButtonLabel(mode) {
+  return mode === "sign-up" ? "Create account with Google" : "Continue with Google";
+}
+
+function LoadingSpinner() {
+  return (
+    <span
+      aria-hidden="true"
+      className="h-5 w-5 rounded-full border-2 border-blue-200 border-t-blue-700 motion-safe:animate-spin"
+    />
+  );
+}
+
+function GoogleButtonContent({
+  busy = false,
+  disabled,
+  label,
+  mode,
+  onClick,
+  onUnavailable,
+}) {
   return (
     <button
       type="button"
+      aria-busy={busy ? "true" : undefined}
       disabled={disabled}
       onClick={onClick ?? onUnavailable}
       className="flex w-full items-center justify-center gap-3 rounded-2xl border border-blue-100 bg-white px-4 py-3.5 text-sm font-black text-slate-800 shadow-sm shadow-blue-950/5 ring-1 ring-white/80 transition hover:-translate-y-0.5 hover:border-cyan-300 hover:bg-cyan-50/80 hover:text-blue-700 hover:shadow-lg hover:shadow-blue-700/10 disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60"
     >
-      <GoogleIcon />
-      {label ?? (mode === "sign-up" ? "Continue with Google" : "Continue with Google")}
+      {busy ? <LoadingSpinner /> : <GoogleIcon />}
+      {label ?? getGoogleButtonLabel(mode)}
     </button>
   );
 }
@@ -92,6 +114,7 @@ function getClerkErrorMessage(error) {
 
 function ConfiguredClerkGoogleAuthButton({ mode, onError, onStatus }) {
   const clerk = useClerk();
+  const { isSignedIn } = useClerkAuth();
   const { isLoaded: isSignInLoaded, signIn } = useSignIn();
   const [opening, setOpening] = useState(false);
   const isLoaded = Boolean(clerk.loaded && isSignInLoaded && signIn);
@@ -145,10 +168,43 @@ function ConfiguredClerkGoogleAuthButton({ mode, onError, onStatus }) {
     void openClerkAuth();
   }, [isLoaded, opening, openClerkAuth]);
 
+  useEffect(() => {
+    if (!opening) {
+      return undefined;
+    }
+
+    function unlockInterruptedGoogleRedirect() {
+      if (document.visibilityState !== "visible") {
+        return;
+      }
+
+      if (!isSignedIn && !hasFreshGoogleRestartAfterSignOut()) {
+        clearGoogleSyncPending();
+      }
+
+      setOpening(false);
+      onStatus?.("");
+    }
+
+    window.addEventListener("pageshow", unlockInterruptedGoogleRedirect);
+    window.addEventListener("focus", unlockInterruptedGoogleRedirect);
+    document.addEventListener("visibilitychange", unlockInterruptedGoogleRedirect);
+
+    return () => {
+      window.removeEventListener("pageshow", unlockInterruptedGoogleRedirect);
+      window.removeEventListener("focus", unlockInterruptedGoogleRedirect);
+      document.removeEventListener(
+        "visibilitychange",
+        unlockInterruptedGoogleRedirect,
+      );
+    };
+  }, [isSignedIn, onStatus, opening]);
+
   return (
     <GoogleButtonContent
+      busy={opening}
       disabled={!isLoaded || opening}
-      label={isLoaded ? undefined : "Continue with Google"}
+      label={opening ? "Opening Google..." : isLoaded ? undefined : getGoogleButtonLabel(mode)}
       mode={mode}
       onClick={openClerkAuth}
     />
@@ -203,7 +259,7 @@ export function ClerkSessionBridge({ onError, onStatus }) {
     onStatus("");
 
     waitForClerkToken(getToken)
-      .then((token) => completeClerkSession(token))
+      .then((token) => completeClerkSession(token, getGoogleAuthMode()))
       .then((result) => {
         clearGoogleSyncPending();
         onStatus("");

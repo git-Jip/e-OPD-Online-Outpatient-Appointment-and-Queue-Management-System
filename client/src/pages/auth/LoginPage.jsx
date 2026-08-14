@@ -8,7 +8,7 @@ import {
 } from "../../components/common/ClerkGoogleAuth.jsx";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { getApiError } from "../../services/api.js";
-import { getRoleDashboardPath } from "../../utils/auth.js";
+import { getUserHomePath } from "../../utils/auth.js";
 import { isClerkConfigured } from "../../config/clerk.js";
 
 const initialForm = { email: "", password: "" };
@@ -51,14 +51,14 @@ export function LoginPage() {
   const { loading, login, user } = useAuth();
   const [form, setForm] = useState(initialForm);
   const [errors, setErrors] = useState({});
-  const [error, setError] = useState("");
+  const [error, setError] = useState(location.state?.error ?? "");
   const [notice, setNotice] = useState(location.state?.notice ?? "");
   const [submitting, setSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
   useEffect(() => {
     if (!loading && user) {
-      navigate(getRoleDashboardPath(user.role), { replace: true });
+      navigate(getUserHomePath(user), { replace: true });
     }
   }, [loading, navigate, user]);
 
@@ -179,17 +179,6 @@ export function LoginPage() {
           {submitting ? "Signing in..." : "Sign in"}
         </button>
       </form>
-
-      <div className="mt-5 grid gap-3 text-xs text-slate-500 sm:grid-cols-2">
-        <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm shadow-slate-950/5">
-          <span className="font-black text-slate-700">Role-aware access</span>
-          <p className="mt-1">You will be sent to the correct dashboard after login.</p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm shadow-slate-950/5">
-          <span className="font-black text-slate-700">Protected session</span>
-          <p className="mt-1">Inactive accounts stay blocked until approved.</p>
-        </div>
-      </div>
 
       <p className="mt-6 text-center text-sm text-slate-600">
         New patient?{" "}

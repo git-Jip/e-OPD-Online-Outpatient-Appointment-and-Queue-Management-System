@@ -278,7 +278,7 @@ try {
       method: "POST",
       body: JSON.stringify({ email: doctorEmail, password }),
     }),
-    /403: This account is not active/,
+    /403: Your account is not active yet\. Please contact the hospital administrator or OPD staff\./,
   );
 
   const active = await request(`/admin/users/${managedUserId}/status`, {
