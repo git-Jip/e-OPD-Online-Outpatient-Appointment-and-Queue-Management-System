@@ -154,7 +154,7 @@ export function PaymentPage() {
 
   return (
     <section className="mx-auto max-w-6xl">
-      <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
+      <div className="patient-hero-card grid gap-4 lg:grid-cols-[1fr_20rem]">
         <div>
           <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-700">
             Patient billing
@@ -167,7 +167,7 @@ export function PaymentPage() {
             verification.
           </p>
         </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm shadow-slate-950/5">
+        <div className="rounded-xl border border-blue-100 bg-white/90 p-5 shadow-sm shadow-blue-900/5">
           <p className="text-xs font-black uppercase tracking-wide text-slate-500">
             Current balance
           </p>
@@ -183,11 +183,17 @@ export function PaymentPage() {
       {message ? <div className="status-success mt-5">{message}</div> : null}
       {error ? <div className="status-error mt-5">{error}</div> : null}
 
-      <div className="mt-6 rounded-xl border border-slate-200 bg-white p-4 shadow-sm shadow-slate-950/5">
+      <div className="mt-6 rounded-xl border border-cyan-100 bg-white p-4 shadow-sm shadow-cyan-900/5">
         <div className="grid gap-4 sm:grid-cols-3">
-          <SummaryItem label="To pay" value={money(summary.balance)} />
-          <SummaryItem label="Under review" value={money(summary.pending)} />
-          <SummaryItem label="Verified paid" value={money(summary.verified)} />
+          <div className="rounded-xl border border-amber-100 bg-amber-50/70 p-4">
+            <SummaryItem label="To pay" value={money(summary.balance)} />
+          </div>
+          <div className="rounded-xl border border-blue-100 bg-blue-50/70 p-4">
+            <SummaryItem label="Under review" value={money(summary.pending)} />
+          </div>
+          <div className="rounded-xl border border-emerald-100 bg-emerald-50/70 p-4">
+            <SummaryItem label="Verified paid" value={money(summary.verified)} />
+          </div>
         </div>
       </div>
 
@@ -211,13 +217,13 @@ export function PaymentPage() {
         })}
       </div>
 
-      <div className="mt-5 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-slate-950/5">
+      <div className="mt-5 overflow-hidden rounded-xl border border-cyan-100 bg-white shadow-sm shadow-cyan-900/5">
         {loading ? (
           <div className="p-6 text-sm font-semibold text-slate-500">
             Loading payments...
           </div>
         ) : filteredPayments.length === 0 ? (
-          <div className="p-10 text-center text-slate-500">
+          <div className="patient-empty-state m-5">
             No payment records match this view.
           </div>
         ) : (

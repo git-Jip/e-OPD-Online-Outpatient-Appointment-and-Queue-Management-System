@@ -36,7 +36,7 @@ export function QueuePage() {
 
   return (
     <section>
-      <div className="section-card">
+      <div className="patient-hero-card">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-700">
@@ -61,15 +61,16 @@ export function QueuePage() {
 
       <div className="mt-6 grid gap-5 lg:grid-cols-2">
         {queues.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-cyan-200 bg-white p-8 text-center text-slate-500 shadow-sm shadow-slate-950/5 lg:col-span-2">
+          <div className="patient-empty-state lg:col-span-2">
             No active queue was found. Your queue number will appear after you book an appointment.
           </div>
         ) : (
           queues.map((queue) => (
             <article
               key={queue.id}
-              className="patient-card"
+              className="patient-card overflow-hidden bg-gradient-to-br from-white to-cyan-50/45"
             >
+              <span className="mb-5 block h-1 w-24 rounded-full bg-gradient-to-r from-cyan-500 to-blue-700" />
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <p className="text-sm font-black uppercase tracking-wider text-cyan-700">
@@ -97,7 +98,7 @@ export function QueuePage() {
                   </dd>
                 </div>
               </dl>
-              <div className="patient-card-muted mt-5">
+              <div className="patient-info-strip mt-5">
                 <p className="font-black text-slate-800">{queue.doctor.name}</p>
                 <p className="text-sm text-slate-500">{queue.doctor.specialization}</p>
                 {queue.priority.verificationStatus ? (

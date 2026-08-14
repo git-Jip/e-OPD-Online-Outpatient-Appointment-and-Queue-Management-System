@@ -417,7 +417,7 @@ export function DashboardLayout() {
   return (
     <div className="min-h-screen bg-slate-100 text-slate-950">
       <div className="flex min-h-screen flex-col lg:flex-row">
-        <aside className="sticky top-0 z-30 border-b border-slate-200 bg-white lg:h-screen lg:w-72 lg:shrink-0 lg:border-b-0 lg:border-r">
+        <aside className="sticky top-0 z-30 border-b border-slate-200 bg-white lg:h-screen lg:w-80 lg:shrink-0 lg:border-b-0 lg:border-r">
           <div className="flex items-center justify-between gap-4 px-5 py-4 lg:block lg:px-5 lg:py-6">
             <Link to="/" className="flex items-center gap-3">
               <span className="brand-mark h-11 w-11 text-xl">+</span>
@@ -425,7 +425,7 @@ export function DashboardLayout() {
                 <span className="block text-xl font-black tracking-tight text-slate-950">
                   e-OPD
                 </span>
-                <span className="block truncate text-xs font-semibold text-slate-500">
+                <span className="block text-xs font-semibold leading-5 text-slate-500">
                   Balayan Bayview Hospital and Medical Center
                 </span>
               </span>

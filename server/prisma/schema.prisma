@@ -93,6 +93,7 @@ enum MedicalRequestStatus {
   IN_REVIEW
   READY_FOR_RELEASE
   RELEASED
+  REJECTED
   CANCELLED
 }
 
@@ -291,29 +292,29 @@ model PasswordResetToken {
 }
 
 model Patient {
-  id                            String            @id @default(uuid()) @db.Uuid
-  userId                        String            @unique @db.Uuid
-  firstName                     String            @db.VarChar(100)
-  middleName                    String?           @db.VarChar(100)
-  lastName                      String            @db.VarChar(100)
-  suffix                        String?           @db.VarChar(20)
-  contactNumber                 String            @unique @db.VarChar(30)
-  addressLine                   String            @db.VarChar(255)
-  city                          String?           @db.VarChar(100)
-  province                      String?           @db.VarChar(100)
-  postalCode                    String?           @db.VarChar(20)
-  dateOfBirth                   DateTime          @db.Date
-  isExistingHospitalPatient     Boolean           @default(false)
-  hospitalPatientNumber         String?           @db.VarChar(50)
-  lastHospitalVisitDate         DateTime?         @db.Date
-  previousHospitalDoctor        String?           @db.VarChar(100)
-  createdAt                     DateTime          @default(now())
-  updatedAt                     DateTime          @updatedAt
-  user                          User              @relation(fields: [userId], references: [id], onDelete: Cascade)
-  appointments                  Appointment[]
-  queues                        Queue[]
-  priorityRequests              PriorityRequest[]
-  medicalRequests               MedicalRequest[]
+  id                        String            @id @default(uuid()) @db.Uuid
+  userId                    String            @unique @db.Uuid
+  firstName                 String            @db.VarChar(100)
+  middleName                String?           @db.VarChar(100)
+  lastName                  String            @db.VarChar(100)
+  suffix                    String?           @db.VarChar(20)
+  contactNumber             String            @unique @db.VarChar(30)
+  addressLine               String            @db.VarChar(255)
+  city                      String?           @db.VarChar(100)
+  province                  String?           @db.VarChar(100)
+  postalCode                String?           @db.VarChar(20)
+  dateOfBirth               DateTime          @db.Date
+  isExistingHospitalPatient Boolean           @default(false)
+  hospitalPatientNumber     String?           @db.VarChar(50)
+  lastHospitalVisitDate     DateTime?         @db.Date
+  previousHospitalDoctor    String?           @db.VarChar(100)
+  createdAt                 DateTime          @default(now())
+  updatedAt                 DateTime          @updatedAt
+  user                      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  appointments              Appointment[]
+  queues                    Queue[]
+  priorityRequests          PriorityRequest[]
+  medicalRequests           MedicalRequest[]
 
   @@index([lastName, firstName, dateOfBirth])
   @@map("PatientProfile")
@@ -350,21 +351,23 @@ model Doctor {
 }
 
 model DoctorSecretary {
-  id               String   @id @default(uuid()) @db.Uuid
-  userId           String   @unique @db.Uuid
-  assignedDoctorId String   @db.Uuid
-  employeeNumber   String   @unique @db.VarChar(50)
-  firstName        String   @db.VarChar(100)
-  middleName       String?  @db.VarChar(100)
-  lastName         String   @db.VarChar(100)
-  suffix           String?  @db.VarChar(20)
-  contactNumber    String   @unique @db.VarChar(30)
-  position         String   @default("Doctor Secretary") @db.VarChar(100)
-  isActive         Boolean  @default(true)
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
-  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  assignedDoctor   Doctor   @relation(fields: [assignedDoctorId], references: [id], onDelete: Restrict)
+  id                      String           @id @default(uuid()) @db.Uuid
+  userId                  String           @unique @db.Uuid
+  assignedDoctorId        String           @db.Uuid
+  employeeNumber          String           @unique @db.VarChar(50)
+  firstName               String           @db.VarChar(100)
+  middleName              String?          @db.VarChar(100)
+  lastName                String           @db.VarChar(100)
+  suffix                  String?          @db.VarChar(20)
+  contactNumber           String           @unique @db.VarChar(30)
+  position                String           @default("Doctor Secretary") @db.VarChar(100)
+  isActive                Boolean          @default(true)
+  createdAt               DateTime         @default(now())
+  updatedAt               DateTime         @updatedAt
+  user                    User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assignedDoctor          Doctor           @relation(fields: [assignedDoctorId], references: [id], onDelete: Restrict)
+  medicalRequestsReviewed MedicalRequest[] @relation("MedicalRequestReviewedBySecretary")
+  medicalRequestsReleased MedicalRequest[] @relation("MedicalRequestReleasedBySecretary")
 
   @@index([assignedDoctorId, isActive])
   @@index([lastName, firstName])
@@ -554,23 +557,32 @@ model PriorityRequest {
 }
 
 model MedicalRequest {
-  id                 String               @id @default(uuid()) @db.Uuid
-  patientId          String               @db.Uuid
-  appointmentId      String?              @db.Uuid
-  requestType        MedicalRequestType
-  status             MedicalRequestStatus @default(PENDING)
-  purpose            String               @db.VarChar(500)
-  details            String?              @db.VarChar(1000)
-  preferredDate      DateTime?            @db.Date
-  cancellationReason String?              @db.VarChar(500)
-  cancelledAt        DateTime?
-  createdAt          DateTime             @default(now())
-  updatedAt          DateTime             @updatedAt
-  patient            Patient              @relation(fields: [patientId], references: [id], onDelete: Restrict)
-  appointment        Appointment?         @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  id                    String               @id @default(uuid()) @db.Uuid
+  patientId             String               @db.Uuid
+  appointmentId         String?              @db.Uuid
+  reviewedBySecretaryId String?              @db.Uuid
+  releasedBySecretaryId String?              @db.Uuid
+  requestType           MedicalRequestType
+  status                MedicalRequestStatus @default(PENDING)
+  purpose               String               @db.VarChar(500)
+  details               String?              @db.VarChar(1000)
+  preferredDate         DateTime?            @db.Date
+  rejectionReason       String?              @db.VarChar(500)
+  reviewedAt            DateTime?
+  releasedAt            DateTime?
+  cancellationReason    String?              @db.VarChar(500)
+  cancelledAt           DateTime?
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
+  patient               Patient              @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  appointment           Appointment?         @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  reviewedBySecretary   DoctorSecretary?     @relation("MedicalRequestReviewedBySecretary", fields: [reviewedBySecretaryId], references: [id], onDelete: SetNull)
+  releasedBySecretary   DoctorSecretary?     @relation("MedicalRequestReleasedBySecretary", fields: [releasedBySecretaryId], references: [id], onDelete: SetNull)
 
   @@index([patientId, status, createdAt])
   @@index([appointmentId])
+  @@index([reviewedBySecretaryId])
+  @@index([releasedBySecretaryId])
 }
 
 model Notification {

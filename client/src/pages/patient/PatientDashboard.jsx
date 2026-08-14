@@ -27,7 +27,7 @@ const quickActions = [
     tone: "border-emerald-200 bg-emerald-50 text-emerald-800",
   },
   {
-    title: "Appointments",
+    title: "History",
     description: "Review appointment status, history, and cancellations.",
     href: "/patient/appointments",
     label: "Visits",
@@ -52,8 +52,8 @@ function getFirstName(displayName) {
 
 function QueueNumber({ label, value, tone = "cyan" }) {
   const tones = {
-    cyan: "border-cyan-200 bg-cyan-50 text-cyan-800",
-    slate: "border-slate-200 bg-white text-slate-700",
+    cyan: "border-cyan-200 bg-gradient-to-br from-cyan-50 to-white text-cyan-800",
+    slate: "border-blue-100 bg-gradient-to-br from-white to-blue-50 text-blue-800",
   };
 
   return (
@@ -71,7 +71,7 @@ function QueueMonitor({ queues, error, lastUpdated, loading }) {
   const activeQueue = queues[0];
 
   return (
-    <section className="section-card overflow-hidden">
+    <section className="section-card overflow-hidden bg-gradient-to-br from-white to-cyan-50/45">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-700">
@@ -106,7 +106,7 @@ function QueueMonitor({ queues, error, lastUpdated, loading }) {
             />
           </div>
 
-          <div className="patient-card-muted">
+          <div className="patient-info-strip">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="font-black text-slate-950">{activeQueue.doctor.name}</p>
               <span className="rounded-full border border-cyan-200 bg-white px-3 py-1 text-xs font-black uppercase text-cyan-800">
@@ -142,7 +142,7 @@ function QueueMonitor({ queues, error, lastUpdated, loading }) {
           </div>
         </div>
       ) : (
-        <div className="mt-5 rounded-xl border border-dashed border-cyan-200 bg-cyan-50/40 p-6 text-center">
+        <div className="patient-empty-state mt-5">
           <p className="font-black text-slate-900">No active queue yet</p>
           <p className="mt-2 text-sm leading-6 text-slate-600">
             Your number will appear here after you book an appointment.
@@ -160,7 +160,7 @@ function QuickActionGrid() {
         <Link
           key={action.title}
           to={action.href}
-          className="patient-card group overflow-hidden"
+          className="patient-card group overflow-hidden bg-gradient-to-br from-white to-slate-50"
         >
           <div className="flex items-start gap-3">
             <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl border text-xs font-black uppercase ${action.tone}`}>
@@ -190,7 +190,7 @@ function NextStepGuide() {
   ];
 
   return (
-    <section className="section-card">
+    <section className="section-card bg-gradient-to-br from-white to-emerald-50/45">
       <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-700">
         Today at OPD
       </p>
@@ -199,7 +199,7 @@ function NextStepGuide() {
       </h2>
       <div className="mt-5 grid gap-3">
         {steps.map((step, index) => (
-          <div key={step} className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+          <div key={step} className="flex items-center gap-3 rounded-xl border border-emerald-100 bg-white/80 p-3 shadow-sm shadow-emerald-900/5">
             <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white text-sm font-black text-cyan-800 ring-1 ring-cyan-200">
               {index + 1}
             </span>
@@ -252,14 +252,14 @@ export function PatientDashboard() {
 
   return (
     <section className="space-y-6">
-      <div className="section-card">
+      <div className="patient-hero-card">
         <div className="flex flex-wrap items-end justify-between gap-5">
           <div className="max-w-3xl">
             <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-700">
               Patient overview
             </p>
             <h1 className="mt-2 text-3xl font-black tracking-tight text-slate-950 sm:text-4xl">
-              Good day{firstName ? `, ${firstName}` : ""} !
+              Good day{firstName ? `, ${firstName}` : ""}!
             </h1>
             <p className="mt-3 text-sm leading-6 text-slate-600 sm:text-base">
               See your queue position, manage appointment tasks, and keep the next step clear.
@@ -267,7 +267,7 @@ export function PatientDashboard() {
           </div>
           <Link
             to="/patient/profile"
-            className="rounded-xl border border-slate-300 bg-slate-50 px-4 py-2.5 text-sm font-black text-slate-800 hover:border-cyan-300 hover:bg-cyan-50 hover:text-cyan-900"
+            className="rounded-xl border border-cyan-200 bg-white px-4 py-2.5 text-sm font-black text-cyan-900 shadow-sm shadow-cyan-900/5 hover:border-cyan-300 hover:bg-cyan-50"
           >
             Update profile
           </Link>
