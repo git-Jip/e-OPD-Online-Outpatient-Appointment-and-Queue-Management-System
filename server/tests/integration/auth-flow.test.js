@@ -72,9 +72,8 @@ try {
     addressLine: "Test Address",
     dateOfBirth: new Date("1990-01-01"),
     isExistingHospitalPatient: true,
-    hospitalPatientNumber: "BBH-000123",
     lastHospitalVisitDate: new Date("2025-01-15"),
-    previousHospitalContactNumber: "09179990000",
+    previousHospitalDoctor: "Dr. Maria Santos",
     email: `existing-patient@${testDomain}`,
     password,
     termsAccepted: true,
@@ -85,14 +84,41 @@ try {
   });
 
   assert.equal(existingPatientProfile.isExistingHospitalPatient, true);
-  assert.equal(existingPatientProfile.hospitalPatientNumber, "BBH-000123");
   assert.equal(
     existingPatientProfile.lastHospitalVisitDate.toISOString().slice(0, 10),
     "2025-01-15",
   );
   assert.equal(
-    existingPatientProfile.previousHospitalContactNumber,
-    "09179990000",
+    existingPatientProfile.previousHospitalDoctor,
+    "Dr. Maria Santos",
+  );
+
+  await assert.rejects(
+    signUpPatient({
+      firstName: "Duplicate",
+      lastName: "Patient",
+      contactNumber: "09170000006",
+      addressLine: "Test Address",
+      dateOfBirth: new Date("1991-01-01"),
+      email: `existing-patient@${testDomain}`,
+      password,
+      termsAccepted: true,
+    }),
+    /This email already has an account\. Please sign in instead\./,
+  );
+
+  await assert.rejects(
+    syncClerkUser(
+      {
+        id: "role-test-existing-patient-google-signup",
+        primaryEmailAddress: {
+          emailAddress: `existing-patient@${testDomain}`,
+        },
+        emailAddresses: [],
+      },
+      { mode: "sign-up" },
+    ),
+    /This email already has an account\. Please sign in instead\./,
   );
 
   for (const roleCase of roleCases) {
@@ -130,6 +156,27 @@ try {
 
   assert.equal(googleAdminResult.user.role, "ADMIN");
   assert.equal(googleAdminResult.redirectPath, "/admin/dashboard");
+
+  const googlePatientResult = await syncClerkUser(
+    {
+      id: "role-test-google-patient",
+      primaryEmailAddress: {
+        emailAddress: `google-patient@${testDomain}`,
+      },
+      emailAddresses: [],
+    },
+    { mode: "sign-up" },
+  );
+
+  assert.equal(googlePatientResult.user.role, "PATIENT");
+  assert.equal(googlePatientResult.user.profileComplete, false);
+  assert.equal(googlePatientResult.redirectPath, "/patient/profile");
+
+  const googlePatientRecord = await prisma.patient.findUnique({
+    where: { userId: googlePatientResult.user.id },
+  });
+
+  assert.equal(googlePatientRecord, null);
 
   await prisma.role.update({
     where: { code: "OPD_STAFF" },

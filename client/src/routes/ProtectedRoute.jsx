@@ -1,9 +1,10 @@
-import { Navigate, Outlet } from "react-router-dom";
+import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext.jsx";
-import { getRoleDashboardPath } from "../utils/auth.js";
+import { getRoleDashboardPath, getUserHomePath } from "../utils/auth.js";
 
 export function ProtectedRoute({ allowedRoles }) {
   const { user, loading } = useAuth();
+  const location = useLocation();
 
   if (loading) {
     return (
@@ -19,6 +20,14 @@ export function ProtectedRoute({ allowedRoles }) {
     return <Navigate to={getRoleDashboardPath(user.role)} replace />;
   }
 
+  if (
+    user.role === "PATIENT" &&
+    !user.profileComplete &&
+    location.pathname !== "/patient/profile"
+  ) {
+    return <Navigate to="/patient/profile" replace />;
+  }
+
   return <Outlet />;
 }
 
@@ -31,5 +40,5 @@ export function RoleRedirect() {
     );
   }
 
-  return <Navigate to={user ? getRoleDashboardPath(user.role) : "/login"} replace />;
+  return <Navigate to={user ? getUserHomePath(user) : "/login"} replace />;
 }

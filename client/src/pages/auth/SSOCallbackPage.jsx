@@ -6,6 +6,7 @@ import {
   clearGoogleAuthFlow,
   clearGoogleSyncPending,
   consumeGoogleReturnPath,
+  getGoogleAuthMode,
 } from "../../utils/clerkGoogleFlow.js";
 
 const callbackTimeoutMs = 30000;
@@ -27,12 +28,12 @@ export function SSOCallbackPage() {
   const syncingRef = useRef(false);
 
   const returnToAuthPage = useCallback(
-    (message = cancelledGoogleMessage) => {
+    (message = cancelledGoogleMessage, messageType = "notice") => {
       const returnPath = consumeGoogleReturnPath();
       clearGoogleAuthFlow();
       navigate(returnPath, {
         replace: true,
-        state: { notice: message },
+        state: { [messageType]: message },
       });
     },
     [navigate],
@@ -58,20 +59,26 @@ export function SSOCallbackPage() {
         throw new Error("Clerk session is not ready yet. Please try again.");
       }
 
-      const result = await completeClerkSession(token);
+      const result = await completeClerkSession(token, getGoogleAuthMode());
       clearGoogleSyncPending();
       consumeGoogleReturnPath();
       navigate(result.redirectPath, { replace: true });
     } catch (syncError) {
       clearGoogleSyncPending();
       syncingRef.current = false;
-      setError(
+      const message =
         syncError.response?.data?.message ??
-          syncError.message ??
-          "Unable to complete Google sign-in. Please try again.",
-      );
+        syncError.message ??
+        "Unable to complete Google sign-in. Please try again.";
+
+      if (syncError.response?.status === 409) {
+        returnToAuthPage(message, "error");
+        return;
+      }
+
+      setError(message);
     }
-  }, [completeClerkSession, getToken, navigate]);
+  }, [completeClerkSession, getToken, navigate, returnToAuthPage]);
 
   useEffect(() => {
     if (isLoaded && isSignedIn) {

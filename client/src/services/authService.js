@@ -10,10 +10,10 @@ export async function logIn(data) {
   return response.data;
 }
 
-export async function syncClerkSession(clerkToken) {
+export async function syncClerkSession(clerkToken, mode = "sign-in") {
   const response = await api.post(
     "/auth/clerk/sync",
-    {},
+    { mode },
     {
       headers: {
         Authorization: `Bearer ${clerkToken}`,

@@ -61,15 +61,24 @@ export function rememberGoogleReturnPath(returnPath) {
   );
 }
 
+export function getGoogleReturnPath() {
+  const returnPath = window.sessionStorage.getItem(googleReturnPathKey);
+  return returnPath === "/signup" ? "/signup" : fallbackGoogleReturnPath;
+}
+
+export function getGoogleAuthMode() {
+  return getGoogleReturnPath() === "/signup" ? "sign-up" : "sign-in";
+}
+
 export function clearGoogleReturnPath() {
   clearGoogleFlowMarker(googleReturnPathKey);
 }
 
 export function consumeGoogleReturnPath() {
-  const returnPath = window.sessionStorage.getItem(googleReturnPathKey);
+  const returnPath = getGoogleReturnPath();
   clearGoogleReturnPath();
 
-  return returnPath === "/signup" ? "/signup" : fallbackGoogleReturnPath;
+  return returnPath;
 }
 
 export function clearGoogleAuthFlow() {

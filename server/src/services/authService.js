@@ -102,19 +102,30 @@ const userWithProfile = {
   administrator: true,
 };
 
+const inactiveAccountMessage =
+  "Your account is not active yet. Please contact the hospital administrator or OPD staff.";
+
 export async function signUpPatient(input) {
-  const existingUser = await prisma.user.findFirst({
+  const existingEmailUser = await prisma.user.findUnique({
+    where: { email: input.email },
+  });
+
+  if (existingEmailUser) {
+    throw new AppError(
+      "This email already has an account. Please sign in instead.",
+      409,
+    );
+  }
+
+  const existingContactUser = await prisma.user.findFirst({
     where: {
-      OR: [
-        { email: input.email },
-        { patient: { is: { contactNumber: input.contactNumber } } },
-      ],
+      patient: { is: { contactNumber: input.contactNumber } },
     },
   });
 
-  if (existingUser) {
+  if (existingContactUser) {
     throw new AppError(
-      "An account with this email or contact number already exists.",
+      "This contact number is already connected to an account. Please sign in instead or contact OPD staff.",
       409,
     );
   }
@@ -172,8 +183,7 @@ export async function signUpPatient(input) {
             isExistingHospitalPatient: Boolean(input.isExistingHospitalPatient),
             hospitalPatientNumber: input.hospitalPatientNumber || null,
             lastHospitalVisitDate: input.lastHospitalVisitDate || null,
-            previousHospitalContactNumber:
-              input.previousHospitalContactNumber || null,
+            previousHospitalDoctor: input.previousHospitalDoctor || null,
           },
         },
       },
@@ -185,7 +195,7 @@ export async function signUpPatient(input) {
   } catch (error) {
     if (error.code === "P2002") {
       throw new AppError(
-        "An account with this email or contact number already exists.",
+        "This email or contact number is already connected to an account. Please sign in instead.",
         409,
       );
     }
@@ -216,7 +226,7 @@ export async function login(input) {
   }
 
   if (user.status !== "ACTIVE") {
-    throw new AppError("This account is not active.", 403);
+    throw new AppError(inactiveAccountMessage, 403);
   }
 
   if (!user.role.isActive) {
@@ -235,7 +245,7 @@ export async function login(input) {
   };
 }
 
-export async function syncClerkUser(clerkUser) {
+export async function syncClerkUser(clerkUser, options = {}) {
   const primaryEmail =
     clerkUser.primaryEmailAddress?.emailAddress ??
     clerkUser.emailAddresses?.find((emailAddress) => emailAddress.emailAddress)
@@ -254,6 +264,13 @@ export async function syncClerkUser(clerkUser) {
     },
     include: userWithProfile,
   });
+
+  if (user && options.mode === "sign-up") {
+    throw new AppError(
+      "This email already has an account. Please sign in instead.",
+      409,
+    );
+  }
 
   if (user?.firebaseUid && user.firebaseUid !== clerkIdentityId) {
     throw new AppError(
@@ -287,26 +304,26 @@ export async function syncClerkUser(clerkUser) {
       where: { id: createdUser.id },
       include: userWithProfile,
     });
-  } else {
-    user = await prisma.user.update({
-      where: { id: user.id },
-      data: {
-        email,
-        firebaseUid: user.firebaseUid ?? clerkIdentityId,
-        emailVerifiedAt: user.emailVerifiedAt ?? new Date(),
-        lastLoginAt: new Date(),
-      },
-      include: userWithProfile,
-    });
   }
 
   if (user.status !== "ACTIVE") {
-    throw new AppError("This account is not active.", 403);
+    throw new AppError(inactiveAccountMessage, 403);
   }
 
   if (!user.role.isActive) {
     throw new AppError("This account role is not active.", 403);
   }
+
+  user = await prisma.user.update({
+    where: { id: user.id },
+    data: {
+      email,
+      firebaseUid: user.firebaseUid ?? clerkIdentityId,
+      emailVerifiedAt: user.emailVerifiedAt ?? new Date(),
+      lastLoginAt: new Date(),
+    },
+    include: userWithProfile,
+  });
 
   const serializedUser = serializeUser(user);
 
@@ -396,9 +413,14 @@ export async function getCurrentUser(userId) {
     throw new AppError("User account is unavailable.", 401);
   }
 
+  const serializedUser = serializeUser(user);
+
   return {
-    user: serializeUser(user),
-    redirectPath: roleDashboardPaths[user.role.code],
+    user: serializedUser,
+    redirectPath:
+      user.role.code === "PATIENT" && !serializedUser.profileComplete
+        ? "/patient/profile"
+        : roleDashboardPaths[user.role.code],
   };
 }
 

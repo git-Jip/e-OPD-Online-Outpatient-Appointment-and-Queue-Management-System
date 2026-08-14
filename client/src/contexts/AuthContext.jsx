@@ -54,8 +54,8 @@ export function AuthProvider({ children }) {
     return storeSession(await signUpPatient(details));
   }
 
-  async function completeClerkSession(clerkToken) {
-    return storeSession(await syncClerkSession(clerkToken));
+  async function completeClerkSession(clerkToken, mode) {
+    return storeSession(await syncClerkSession(clerkToken, mode));
   }
 
   async function refreshUser() {

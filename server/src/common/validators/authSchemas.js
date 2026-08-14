@@ -14,15 +14,6 @@ const optionalPastDateSchema = z.preprocess(
   }).optional(),
 );
 
-const optionalContactNumberSchema = z
-  .string()
-  .trim()
-  .refine(
-    (value) => value === "" || /^\+?[0-9]{10,15}$/.test(value),
-    "Enter a valid contact number.",
-  )
-  .optional();
-
 export const signUpSchema = z.object({
   firstName: z.string().trim().min(2).max(100),
   middleName: z.string().trim().max(100).optional().or(z.literal("")),
@@ -42,7 +33,7 @@ export const signUpSchema = z.object({
   isExistingHospitalPatient: z.boolean().optional().default(false),
   hospitalPatientNumber: z.string().trim().max(50).optional().or(z.literal("")),
   lastHospitalVisitDate: optionalPastDateSchema,
-  previousHospitalContactNumber: optionalContactNumberSchema,
+  previousHospitalDoctor: z.string().trim().max(100).optional().or(z.literal("")),
   email: z.string().trim().toLowerCase().email(),
   password: passwordSchema,
   termsAccepted: z.literal(true, {
@@ -53,6 +44,10 @@ export const signUpSchema = z.object({
 export const loginSchema = z.object({
   email: z.string().trim().toLowerCase().email(),
   password: z.string().min(1),
+});
+
+export const clerkSyncSchema = z.object({
+  mode: z.enum(["sign-in", "sign-up"]).optional().default("sign-in"),
 });
 
 export const forgotPasswordSchema = z.object({

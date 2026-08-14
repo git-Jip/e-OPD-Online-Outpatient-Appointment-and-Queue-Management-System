@@ -16,6 +16,7 @@ import {
   authenticate,
   authorizePermission,
   authorizeRoles,
+  requireCompletePatientProfile,
 } from "../middleware/auth.js";
 
 export const patientRouter = Router();
@@ -27,6 +28,7 @@ patientRouter.use(
 );
 patientRouter.get("/profile", getProfile);
 patientRouter.put("/profile", updateProfile);
+patientRouter.use(requireCompletePatientProfile);
 patientRouter.get("/appointments", getAppointments);
 patientRouter.post("/appointments", bookAppointment);
 patientRouter.patch("/appointments/:id/cancel", cancelAppointment);

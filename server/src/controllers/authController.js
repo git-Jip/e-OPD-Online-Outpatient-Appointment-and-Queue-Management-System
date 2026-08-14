@@ -5,6 +5,7 @@ import {
 import { clerkEnv } from "../config/env.js";
 import { AppError } from "../common/utils/AppError.js";
 import {
+  clerkSyncSchema,
   forgotPasswordSchema,
   loginSchema,
   resetPasswordSchema,
@@ -51,7 +52,8 @@ export async function clerkSync(req, res) {
   }
 
   const clerkUser = await clerkClient.users.getUser(userId);
-  const result = await syncClerkUser(clerkUser);
+  const input = clerkSyncSchema.parse(req.body);
+  const result = await syncClerkUser(clerkUser, { mode: input.mode });
 
   res.json({
     message: "Clerk sign-in successful.",

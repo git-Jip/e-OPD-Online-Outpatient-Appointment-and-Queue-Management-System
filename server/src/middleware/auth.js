@@ -81,3 +81,21 @@ export function authorizePermission(permissionCode) {
     next();
   };
 }
+
+export async function requireCompletePatientProfile(req, _res, next) {
+  if (req.auth.role !== "PATIENT") {
+    next();
+    return;
+  }
+
+  const patient = await prisma.patient.findUnique({
+    where: { userId: req.auth.userId },
+    select: { id: true },
+  });
+
+  if (!patient) {
+    throw new AppError("Complete your patient profile before continuing.", 403);
+  }
+
+  next();
+}

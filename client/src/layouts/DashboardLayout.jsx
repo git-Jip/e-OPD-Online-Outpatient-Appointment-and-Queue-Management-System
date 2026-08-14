@@ -426,7 +426,7 @@ export function DashboardLayout() {
                   e-OPD
                 </span>
                 <span className="block truncate text-xs font-semibold text-slate-500">
-                  Balayan Bayview Hospital
+                  Balayan Bayview Hospital and Medical Center
                 </span>
               </span>
             </Link>

@@ -56,7 +56,7 @@ export async function getPatientProfileForUser(userId) {
     isExistingHospitalPatient: false,
     hospitalPatientNumber: "",
     lastHospitalVisitDate: "",
-    previousHospitalContactNumber: "",
+    previousHospitalDoctor: "",
     needsCompletion: true,
   };
 }
@@ -79,7 +79,7 @@ export function serializePatientProfile(patient) {
     hospitalPatientNumber: patient.hospitalPatientNumber ?? "",
     lastHospitalVisitDate:
       patient.lastHospitalVisitDate?.toISOString().slice(0, 10) ?? "",
-    previousHospitalContactNumber: patient.previousHospitalContactNumber ?? "",
+    previousHospitalDoctor: patient.previousHospitalDoctor ?? "",
   };
 }
 
@@ -106,6 +106,16 @@ export async function updatePatientProfile(userId, input) {
         province: input.province || null,
         postalCode: input.postalCode || null,
         dateOfBirth: input.dateOfBirth,
+        isExistingHospitalPatient: Boolean(input.isExistingHospitalPatient),
+        hospitalPatientNumber: input.isExistingHospitalPatient
+          ? input.hospitalPatientNumber || null
+          : null,
+        lastHospitalVisitDate: input.isExistingHospitalPatient
+          ? input.lastHospitalVisitDate || null
+          : null,
+        previousHospitalDoctor: input.isExistingHospitalPatient
+          ? input.previousHospitalDoctor || null
+          : null,
       };
 
       if (existingPatient) {

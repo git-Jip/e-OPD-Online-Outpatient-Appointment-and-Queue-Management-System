@@ -9,3 +9,11 @@ export const roleDashboardPaths = {
 export function getRoleDashboardPath(role) {
   return roleDashboardPaths[role] ?? "/login";
 }
+
+export function getUserHomePath(user) {
+  if (user?.role === "PATIENT" && !user.profileComplete) {
+    return "/patient/profile";
+  }
+
+  return getRoleDashboardPath(user?.role);
+}
