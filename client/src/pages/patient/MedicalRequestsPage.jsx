@@ -4,6 +4,7 @@ import { getApiError } from "../../services/api.js";
 import {
   cancelMedicalRequest,
   createMedicalRequest,
+  downloadMedicalRequestDocument,
   getAppointments,
   getMedicalRequests,
 } from "../../services/patientService.js";
@@ -31,8 +32,9 @@ function requestTone(status) {
   const tones = {
     PENDING: "border-amber-200 bg-amber-50 text-amber-800",
     IN_REVIEW: "border-blue-200 bg-blue-50 text-blue-800",
-    READY: "border-emerald-200 bg-emerald-50 text-emerald-800",
+    READY_FOR_RELEASE: "border-emerald-200 bg-emerald-50 text-emerald-800",
     RELEASED: "border-cyan-200 bg-cyan-50 text-cyan-800",
+    REJECTED: "border-red-200 bg-red-50 text-red-700",
     CANCELLED: "border-red-200 bg-red-50 text-red-700",
   };
 
@@ -52,6 +54,7 @@ export function MedicalRequestsPage() {
   const [appointments, setAppointments] = useState([]);
   const [cancelId, setCancelId] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [downloadingId, setDownloadingId] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
@@ -131,6 +134,28 @@ export function MedicalRequestsPage() {
       loadRequests();
     } catch (requestError) {
       setError(getApiError(requestError));
+    }
+  }
+
+  async function downloadDocument(request) {
+    setError("");
+    setMessage("");
+    setDownloadingId(request.id);
+
+    try {
+      const blob = await downloadMedicalRequestDocument(request.id);
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = request.document?.fileName ?? "medical-document";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (requestError) {
+      setError(getApiError(requestError));
+    } finally {
+      setDownloadingId("");
     }
   }
 
@@ -308,6 +333,35 @@ export function MedicalRequestsPage() {
                     <p className="mt-2 text-sm font-semibold text-red-600">
                       Cancelled: {request.cancellationReason}
                     </p>
+                  ) : null}
+                  {request.rejectionReason ? (
+                    <p className="mt-2 text-sm font-semibold text-red-600">
+                      Rejected: {request.rejectionReason}
+                    </p>
+                  ) : null}
+                  {request.document ? (
+                    <div className="mt-4 rounded-xl border border-emerald-100 bg-emerald-50/80 p-4">
+                      <p className="text-xs font-black uppercase tracking-wide text-emerald-800">
+                        Document ready
+                      </p>
+                      <p className="mt-1 text-sm font-bold text-slate-800">
+                        {request.document.fileName}
+                      </p>
+                      {["READY_FOR_RELEASE", "RELEASED"].includes(
+                        request.status,
+                      ) ? (
+                        <button
+                          type="button"
+                          onClick={() => downloadDocument(request)}
+                          disabled={downloadingId === request.id}
+                          className="primary-action mt-3 px-4 py-2.5 text-sm disabled:opacity-50"
+                        >
+                          {downloadingId === request.id
+                            ? "Downloading..."
+                            : "Download document"}
+                        </button>
+                      ) : null}
+                    </div>
                   ) : null}
                 </div>
                 <span className={`rounded-full border px-3 py-1 text-sm font-bold ${requestTone(request.status)}`}>

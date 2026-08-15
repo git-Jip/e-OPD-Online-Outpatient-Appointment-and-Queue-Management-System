@@ -61,6 +61,67 @@ export async function getDoctorPatients(filters = {}) {
   return response.data.patients;
 }
 
+export async function getSecretaryMedicalRequests(filters = {}) {
+  const response = await api.get("/doctor/medical-requests", {
+    params: filters,
+  });
+  return response.data;
+}
+
+export async function reviewSecretaryMedicalRequest(requestId, details) {
+  const response = await api.patch(
+    `/doctor/medical-requests/${requestId}`,
+    details,
+  );
+  return response.data.request;
+}
+
+export async function uploadSecretaryMedicalRequestDocument(requestId, file) {
+  const formData = new FormData();
+  formData.append("document", file);
+
+  const response = await api.post(
+    `/doctor/medical-requests/${requestId}/document`,
+    formData,
+    {
+      headers: {
+        "Content-Type": "multipart/form-data",
+      },
+    },
+  );
+  return response.data.request;
+}
+
+export async function removeSecretaryMedicalRequestDocument(requestId) {
+  const response = await api.delete(
+    `/doctor/medical-requests/${requestId}/document`,
+  );
+  return response.data.request;
+}
+
+export async function getSecretaryPayments(filters = {}) {
+  const response = await api.get("/doctor/payments", {
+    params: filters,
+  });
+  return response.data.payments;
+}
+
+export async function saveSecretaryPayment(appointmentId, payment) {
+  const response = await api.post(
+    `/doctor/appointments/${appointmentId}/payment`,
+    payment,
+  );
+  return response.data.payment;
+}
+
+export async function verifySecretaryPayment(paymentId, details) {
+  const response = await api.patch(
+    `/doctor/payments/${paymentId}/verify`,
+    details,
+  );
+  return response.data.payment;
+}
+
 export async function cancelDoctorAppointment(appointmentId, reason) {
   const response = await api.patch(
     `/doctor/appointments/${appointmentId}/cancel`,

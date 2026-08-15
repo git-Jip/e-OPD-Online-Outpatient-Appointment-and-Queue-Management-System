@@ -1,11 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getApiError } from "../../services/api.js";
-import {
-  getPayments,
-  savePayment,
-  verifyPayment,
-} from "../../services/operationsService.js";
-import { getStaffAppointments } from "../../services/staffService.js";
 import { getLocalDateText } from "../../utils/date.js";
 
 const today = getLocalDateText();
@@ -115,7 +109,7 @@ function SummaryRail({ summary }) {
     {
       label: "For review",
       value: summary.review,
-      helper: "Needs staff action",
+      helper: "Needs review",
       icon: "review",
     },
     {
@@ -177,8 +171,8 @@ function StatusTabs({ status, onChange, summary }) {
             onClick={() => onChange(tab.value)}
             className={`flex shrink-0 items-center gap-2 rounded-md border px-3 py-2 text-sm transition ${
               isActive
-                ? "border-slate-950 bg-slate-950 text-white shadow-sm shadow-slate-950/10"
-                : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-950"
+                ? "border-cyan-600 bg-gradient-to-r from-cyan-600 to-blue-700 text-white shadow-sm shadow-blue-700/20"
+                : "border-slate-200 bg-white text-slate-600 hover:border-cyan-300 hover:text-cyan-800"
             }`}
           >
             <span>{tab.label}</span>
@@ -256,7 +250,7 @@ function PaymentRow({
               <button
                 type="button"
                 onClick={() => onReview(payment.id, "VERIFIED")}
-                className="rounded-md bg-slate-950 px-3 py-2 text-sm text-white hover:bg-slate-800"
+                className="rounded-md bg-gradient-to-r from-cyan-600 to-blue-700 px-3 py-2 text-sm font-bold text-white shadow-sm shadow-blue-700/20 hover:from-cyan-700 hover:to-blue-800"
               >
                 Verify
               </button>
@@ -306,7 +300,15 @@ function PaymentRow({
   );
 }
 
-export function StaffPaymentsPage() {
+export function PaymentWorkspacePage({
+  getAppointmentsForBilling,
+  getPaymentRecords,
+  savePaymentRecord,
+  verifyPaymentRecord,
+  headerEyebrow = "OPD billing",
+  headerTitle = "Payment workspace",
+  headerDescription = "Review posted payments, verify references, and record outpatient charges.",
+}) {
   const [date, setDate] = useState(today);
   const [status, setStatus] = useState("");
   const [appointments, setAppointments] = useState([]);
@@ -326,8 +328,8 @@ export function StaffPaymentsPage() {
 
     try {
       const [appointmentData, paymentData] = await Promise.all([
-        getStaffAppointments({ date }),
-        getPayments(date ? { date } : {}),
+        getAppointmentsForBilling({ date }),
+        getPaymentRecords(date ? { date } : {}),
       ]);
       const billable = appointmentData.filter(
         (appointment) => appointment.status !== "CANCELLED",
@@ -353,7 +355,7 @@ export function StaffPaymentsPage() {
     } finally {
       setLoading(false);
     }
-  }, [date]);
+  }, [date, getAppointmentsForBilling, getPaymentRecords]);
 
   useEffect(() => {
     loadData();
@@ -430,7 +432,7 @@ export function StaffPaymentsPage() {
     setMessage("");
 
     try {
-      await savePayment(form.appointmentId, {
+      await savePaymentRecord(form.appointmentId, {
         ...form,
         amountPaid: Number(form.amountPaid),
         subtotal: Number(form.subtotal),
@@ -459,7 +461,7 @@ export function StaffPaymentsPage() {
     setMessage("");
 
     try {
-      await verifyPayment(paymentId, {
+      await verifyPaymentRecord(paymentId, {
         rejectionReason: reason,
         status: decision,
       });
@@ -474,17 +476,17 @@ export function StaffPaymentsPage() {
 
   return (
     <section className="space-y-4">
-      <div className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm shadow-slate-950/5">
+      <div className="secretary-hero-card">
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
           <div>
             <p className="text-xs uppercase tracking-[0.18em] text-cyan-700">
-              OPD billing
+              {headerEyebrow}
             </p>
             <h1 className="mt-1 text-2xl font-medium tracking-tight text-slate-950">
-              Payment workspace
+              {headerTitle}
             </h1>
             <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-500">
-              Review posted payments, verify references, and record outpatient charges.
+              {headerDescription}
             </p>
           </div>
 
@@ -523,7 +525,7 @@ export function StaffPaymentsPage() {
       {error ? <div className="status-error">{error}</div> : null}
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1.45fr)_minmax(23rem,0.85fr)] xl:items-start">
-        <section className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm shadow-slate-950/5">
+        <section className="overflow-hidden rounded-xl border border-cyan-100 bg-white shadow-sm shadow-cyan-950/5">
           <div className="space-y-4 border-b border-slate-100 p-5">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
@@ -535,7 +537,7 @@ export function StaffPaymentsPage() {
                 </h2>
               </div>
 
-              <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+              <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-800">
                 {summary.review} needs review
               </div>
             </div>
@@ -587,7 +589,7 @@ export function StaffPaymentsPage() {
 
         <form
           onSubmit={submitPayment}
-          className="rounded-lg border border-slate-200 bg-white shadow-sm shadow-slate-950/5 xl:sticky xl:top-24"
+          className="rounded-xl border border-cyan-100 bg-gradient-to-br from-white to-cyan-50/35 shadow-sm shadow-cyan-950/5 xl:sticky xl:top-24"
         >
           <div className="border-b border-slate-100 p-5">
             <div>
@@ -737,7 +739,7 @@ export function StaffPaymentsPage() {
             <div className="border-t border-slate-200 pt-4">
               <div className="flex items-center justify-between gap-4">
                 <span className="text-sm text-slate-500">Amount due</span>
-                <span className="tabular-nums text-lg text-slate-950">
+                <span className="tabular-nums text-lg font-black text-slate-950">
                   {money(computedDue)}
                 </span>
               </div>
@@ -756,7 +758,7 @@ export function StaffPaymentsPage() {
 
               <button
                 disabled={saving || !form.appointmentId}
-                className="mt-4 w-full rounded-lg bg-slate-950 px-4 py-3 text-sm text-white shadow-sm shadow-slate-950/10 transition hover:bg-slate-800 disabled:opacity-60"
+                className="primary-action mt-4 w-full rounded-lg py-3 text-sm disabled:opacity-60"
               >
                 {saving ? "Saving..." : "Save record"}
               </button>

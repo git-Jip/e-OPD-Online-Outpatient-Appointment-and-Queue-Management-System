@@ -160,6 +160,15 @@ textarea {
     @apply absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-cyan-500 via-blue-600 to-emerald-500;
   }
 
+  .secretary-hero-card {
+    @apply relative overflow-hidden rounded-xl border border-cyan-100 bg-gradient-to-br from-white via-sky-50/80 to-emerald-50 p-5 shadow-sm shadow-cyan-950/5 sm:p-6;
+  }
+
+  .secretary-hero-card::before {
+    content: "";
+    @apply absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-cyan-500 via-blue-600 to-emerald-500;
+  }
+
   .patient-empty-state {
     @apply rounded-xl border border-dashed border-cyan-200 bg-gradient-to-br from-white to-cyan-50/70 p-8 text-center text-slate-500 shadow-sm shadow-cyan-900/5;
   }

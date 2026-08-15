@@ -17,27 +17,6 @@ export async function markAllNotificationsRead() {
   return response.data.updatedCount;
 }
 
-export async function getPayments(filters = {}) {
-  const response = await api.get("/staff/payments", { params: filters });
-  return response.data.payments;
-}
-
-export async function savePayment(appointmentId, payment) {
-  const response = await api.post(
-    `/staff/appointments/${appointmentId}/payment`,
-    payment,
-  );
-  return response.data.payment;
-}
-
-export async function verifyPayment(paymentId, details) {
-  const response = await api.patch(
-    `/staff/payments/${paymentId}/verify`,
-    details,
-  );
-  return response.data.payment;
-}
-
 export async function getReports() {
   const response = await api.get("/staff/reports");
   return response.data.reports;

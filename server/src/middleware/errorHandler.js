@@ -23,6 +23,15 @@ export function errorHandler(error, _req, res, _next) {
     return res.status(401).json({ message: "Your session is invalid or expired." });
   }
 
+  if (error.name === "MulterError") {
+    return res.status(400).json({
+      message:
+        error.code === "LIMIT_FILE_SIZE"
+          ? "Medical request documents must be 5 MB or smaller."
+          : "The uploaded file could not be processed.",
+    });
+  }
+
   const statusCode = error.statusCode ?? 500;
 
   if (statusCode >= 500) {

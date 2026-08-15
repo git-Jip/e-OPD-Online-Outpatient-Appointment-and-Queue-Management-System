@@ -3,16 +3,24 @@ import {
   addUnavailability,
   cancelAppointment,
   createSchedule,
+  deleteMedicalRequestDocument,
   deactivateSchedule,
   getAppointments,
+  getMedicalRequests,
+  getPayments,
   getPatients,
   getProfile,
   getSchedules,
   getUnavailability,
   removeUnavailability,
+  reviewMedicalRequest,
+  reviewPayment,
+  savePayment,
+  uploadMedicalRequestDocument,
   updateProfile,
   updateSchedule,
 } from "../controllers/doctorModuleController.js";
+import { uploadMedicalRequestDocument as uploadDocument } from "../middleware/upload.js";
 import {
   authenticate,
   authorizePermission,
@@ -37,4 +45,40 @@ doctorModuleRouter.post("/unavailability", addUnavailability);
 doctorModuleRouter.delete("/unavailability/:id", removeUnavailability);
 doctorModuleRouter.get("/appointments", getAppointments);
 doctorModuleRouter.get("/patients", getPatients);
+doctorModuleRouter.get(
+  "/medical-requests",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  getMedicalRequests,
+);
+doctorModuleRouter.patch(
+  "/medical-requests/:id",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  reviewMedicalRequest,
+);
+doctorModuleRouter.post(
+  "/medical-requests/:id/document",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  uploadDocument.single("document"),
+  uploadMedicalRequestDocument,
+);
+doctorModuleRouter.delete(
+  "/medical-requests/:id/document",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  deleteMedicalRequestDocument,
+);
+doctorModuleRouter.get(
+  "/payments",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  getPayments,
+);
+doctorModuleRouter.post(
+  "/appointments/:id/payment",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  savePayment,
+);
+doctorModuleRouter.patch(
+  "/payments/:id/verify",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  reviewPayment,
+);
 doctorModuleRouter.patch("/appointments/:id/cancel", cancelAppointment);

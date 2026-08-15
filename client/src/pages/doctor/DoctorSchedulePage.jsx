@@ -43,7 +43,12 @@ function formatDay(day) {
   return day.charAt(0) + day.slice(1).toLowerCase();
 }
 
-export function DoctorSchedulePage() {
+export function DoctorSchedulePage({
+  headerEyebrow = "Doctor workspace",
+  headerTitle = "Schedule management",
+  headerDescription = "Set weekly clinic hours and record dates when you are unavailable.",
+  headerClassName = "section-card",
+} = {}) {
   const [schedules, setSchedules] = useState([]);
   const [unavailability, setUnavailability] = useState([]);
   const [scheduleForm, setScheduleForm] = useState(emptySchedule);
@@ -161,20 +166,25 @@ export function DoctorSchedulePage() {
 
   return (
     <section>
-      <h1 className="text-3xl font-bold text-slate-900">
-        Schedule management
-      </h1>
-      <p className="mt-2 text-slate-600">
-        Set weekly clinic hours and record dates when you are unavailable.
-      </p>
+      <div className={headerClassName}>
+        <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-700">
+          {headerEyebrow}
+        </p>
+        <h1 className="mt-2 text-3xl font-black tracking-tight text-slate-950">
+          {headerTitle}
+        </h1>
+        <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600 sm:text-base">
+          {headerDescription}
+        </p>
+      </div>
 
       {message ? (
-        <div className="mt-5 rounded-xl bg-emerald-50 p-3 text-emerald-700">
+        <div className="status-success mt-5">
           {message}
         </div>
       ) : null}
       {error ? (
-        <div className="mt-5 rounded-xl bg-red-50 p-3 text-red-700">
+        <div className="status-error mt-5">
           {error}
         </div>
       ) : null}
@@ -182,7 +192,7 @@ export function DoctorSchedulePage() {
       <div className="mt-6 grid gap-6 xl:grid-cols-[1fr_1.35fr]">
         <form
           onSubmit={saveSchedule}
-          className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+          className="rounded-xl border border-cyan-100 bg-gradient-to-br from-white to-cyan-50/35 p-5 shadow-sm shadow-cyan-950/5"
         >
           <h2 className="text-lg font-bold text-slate-900">
             {editingId ? "Edit weekly schedule" : "Add weekly schedule"}
@@ -194,7 +204,7 @@ export function DoctorSchedulePage() {
                 name="dayOfWeek"
                 value={scheduleForm.dayOfWeek}
                 onChange={updateScheduleField}
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2"
+                className="aesthetic-input mt-1 py-2.5"
               >
                 {days.map((day) => (
                   <option key={day} value={day}>
@@ -209,7 +219,7 @@ export function DoctorSchedulePage() {
                 name="slotDurationMinutes"
                 value={scheduleForm.slotDurationMinutes}
                 onChange={updateScheduleField}
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2"
+                className="aesthetic-input mt-1 py-2.5"
               >
                 {[15, 20, 30, 45, 60].map((minutes) => (
                   <option key={minutes} value={minutes}>
@@ -226,7 +236,7 @@ export function DoctorSchedulePage() {
                 name="startTime"
                 value={scheduleForm.startTime}
                 onChange={updateScheduleField}
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2"
+                className="aesthetic-input mt-1 py-2.5"
               />
             </label>
             <label className="text-sm font-medium text-slate-700">
@@ -237,7 +247,7 @@ export function DoctorSchedulePage() {
                 name="endTime"
                 value={scheduleForm.endTime}
                 onChange={updateScheduleField}
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2"
+                className="aesthetic-input mt-1 py-2.5"
               />
             </label>
             <label className="text-sm font-medium text-slate-700">
@@ -248,7 +258,7 @@ export function DoctorSchedulePage() {
                 name="effectiveFrom"
                 value={scheduleForm.effectiveFrom}
                 onChange={updateScheduleField}
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2"
+                className="aesthetic-input mt-1 py-2.5"
               />
             </label>
             <label className="text-sm font-medium text-slate-700">
@@ -258,7 +268,7 @@ export function DoctorSchedulePage() {
                 name="effectiveUntil"
                 value={scheduleForm.effectiveUntil}
                 onChange={updateScheduleField}
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2"
+                className="aesthetic-input mt-1 py-2.5"
               />
             </label>
             <label className="text-sm font-medium text-slate-700">
@@ -271,7 +281,7 @@ export function DoctorSchedulePage() {
                 name="maxPatients"
                 value={scheduleForm.maxPatients}
                 onChange={updateScheduleField}
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2"
+                className="aesthetic-input mt-1 py-2.5"
               />
             </label>
             <label className="flex items-center gap-2 self-end pb-2 text-sm font-medium text-slate-700">
@@ -287,7 +297,7 @@ export function DoctorSchedulePage() {
           <div className="mt-5 flex gap-2">
             <button
               disabled={saving}
-              className="rounded-xl bg-cyan-700 px-4 py-2 font-semibold text-white disabled:opacity-50"
+              className="primary-action px-4 py-2.5 text-sm disabled:opacity-50"
             >
               {editingId ? "Save changes" : "Add schedule"}
             </button>
@@ -298,7 +308,7 @@ export function DoctorSchedulePage() {
                   setEditingId("");
                   setScheduleForm(emptySchedule);
                 }}
-                className="rounded-xl border border-slate-300 px-4 py-2"
+                className="quiet-action px-4 py-2.5 text-sm"
               >
                 Cancel editing
               </button>
@@ -306,7 +316,7 @@ export function DoctorSchedulePage() {
           </div>
         </form>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="rounded-xl border border-cyan-100 bg-white p-5 shadow-sm shadow-cyan-950/5">
           <h2 className="text-lg font-bold text-slate-900">Weekly schedules</h2>
           <div className="mt-4 grid gap-3">
             {schedules.length === 0 ? (
@@ -317,7 +327,7 @@ export function DoctorSchedulePage() {
               schedules.map((schedule) => (
                 <article
                   key={schedule.id}
-                  className="rounded-xl border border-slate-200 p-4"
+                  className="rounded-xl border border-slate-200 bg-gradient-to-br from-white to-slate-50 p-4"
                 >
                   <div className="flex flex-wrap justify-between gap-3">
                     <div>
@@ -373,7 +383,7 @@ export function DoctorSchedulePage() {
       <div className="mt-6 grid gap-6 xl:grid-cols-[1fr_1.35fr]">
         <form
           onSubmit={saveUnavailability}
-          className="rounded-2xl border border-amber-200 bg-amber-50 p-5"
+          className="rounded-xl border border-amber-200 bg-gradient-to-br from-amber-50 to-white p-5 shadow-sm shadow-amber-950/5"
         >
           <h2 className="text-lg font-bold text-slate-900">
             Mark as unavailable
@@ -395,7 +405,7 @@ export function DoctorSchedulePage() {
                     exceptionDate: event.target.value,
                   }))
                 }
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2"
+                className="aesthetic-input mt-1 py-2.5"
               />
             </label>
             <label className="text-sm font-medium text-slate-700">
@@ -409,7 +419,7 @@ export function DoctorSchedulePage() {
                     startTime: event.target.value,
                   }))
                 }
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2"
+                className="aesthetic-input mt-1 py-2.5"
               />
             </label>
             <label className="text-sm font-medium text-slate-700">
@@ -423,7 +433,7 @@ export function DoctorSchedulePage() {
                     endTime: event.target.value,
                   }))
                 }
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2"
+                className="aesthetic-input mt-1 py-2.5"
               />
             </label>
             <label className="text-sm font-medium text-slate-700 sm:col-span-2">
@@ -438,19 +448,19 @@ export function DoctorSchedulePage() {
                     reason: event.target.value,
                   }))
                 }
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2"
+                className="aesthetic-input mt-1 py-2.5"
               />
             </label>
           </div>
           <button
             disabled={saving}
-            className="mt-4 rounded-xl bg-amber-700 px-4 py-2 font-semibold text-white disabled:opacity-50"
+            className="mt-4 rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-black text-white shadow-sm shadow-amber-700/20 transition hover:bg-amber-700 disabled:opacity-50"
           >
             Save unavailable period
           </button>
         </form>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="rounded-xl border border-cyan-100 bg-white p-5 shadow-sm shadow-cyan-950/5">
           <h2 className="text-lg font-bold text-slate-900">
             Unavailable periods
           </h2>

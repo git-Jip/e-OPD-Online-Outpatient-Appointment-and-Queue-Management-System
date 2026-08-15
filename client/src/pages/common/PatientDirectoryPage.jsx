@@ -8,9 +8,16 @@ function formatStatus(status) {
 
 function PatientCard({ patient, mode }) {
   const latest = patient.latestAppointment;
+  const isSecretary = mode === "secretary";
 
   return (
-    <article className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm shadow-slate-950/5">
+    <article
+      className={`rounded-xl border bg-white p-5 shadow-sm transition hover:-translate-y-0.5 ${
+        isSecretary
+          ? "border-cyan-100 shadow-cyan-950/5 hover:border-cyan-300 hover:shadow-cyan-950/10"
+          : "border-slate-200 shadow-slate-950/5 hover:border-slate-300"
+      }`}
+    >
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <p className="text-lg font-black text-slate-950">{patient.name}</p>
@@ -26,7 +33,13 @@ function PatientCard({ patient, mode }) {
         </span>
       </div>
 
-      <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+      <div
+        className={`mt-4 rounded-xl border p-4 ${
+          isSecretary
+            ? "border-cyan-100 bg-gradient-to-br from-cyan-50/80 to-white"
+            : "border-slate-200 bg-slate-50"
+        }`}
+      >
         <p className="text-xs font-black uppercase tracking-wide text-slate-500">
           Latest OPD visit
         </p>
@@ -186,7 +199,7 @@ export function PatientDirectoryPage({
 
   return (
     <section>
-      <div className="section-card">
+      <div className={mode === "secretary" ? "secretary-hero-card" : "section-card"}>
         <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-700">
           Patient directory
         </p>
@@ -200,7 +213,7 @@ export function PatientDirectoryPage({
 
       <form
         onSubmit={submitSearch}
-        className="mt-6 flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm shadow-slate-950/5 sm:flex-row"
+        className="mt-6 flex flex-col gap-3 rounded-xl border border-cyan-100 bg-white p-4 shadow-sm shadow-cyan-950/5 sm:flex-row"
       >
         <input
           value={search}

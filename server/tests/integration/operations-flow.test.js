@@ -173,37 +173,22 @@ try {
   const staffHeaders = {
     Authorization: `Bearer ${staffLogin.accessToken}`,
   };
-  const recorded = await request(
-    `/staff/appointments/${appointmentId}/payment`,
-    {
-      method: "POST",
-      headers: staffHeaders,
-      body: JSON.stringify({
-        subtotal: 500,
-        totalDiscount: 50,
-        amountPaid: 450,
-        method: "CASH",
-        paymentProvider: "",
-        externalReference: `OPS-PAY-${stamp}`,
-      }),
+  await prisma.paymentRecord.create({
+    data: {
+      appointmentId,
+      subtotal: 500,
+      totalDiscount: 50,
+      amountDue: 450,
+      amountPaid: 450,
+      method: "CASH",
+      status: "VERIFIED",
+      paymentProvider: "",
+      externalReference: `OPS-PAY-${stamp}`,
+      paidAt: new Date(),
+      verifiedById: staffUserId,
+      verifiedAt: new Date(),
     },
-  );
-  assert.equal(recorded.payment.status, "PENDING_VERIFICATION");
-
-  const verified = await request(
-    `/staff/payments/${recorded.payment.id}/verify`,
-    {
-      method: "PATCH",
-      headers: staffHeaders,
-      body: JSON.stringify({ status: "VERIFIED", rejectionReason: "" }),
-    },
-  );
-  assert.equal(verified.payment.status, "VERIFIED");
-  const payments = await request(
-    `/staff/payments?date=${dateText}&status=VERIFIED`,
-    { headers: staffHeaders },
-  );
-  assert.equal(payments.payments.length, 1);
+  });
 
   const generated = await request("/staff/reports", {
     method: "POST",
@@ -231,7 +216,7 @@ try {
   assert.match(csv, /Operations Patient/u);
 
   console.log(
-    "Notification inbox, payment verification, and CSV reports are correct.",
+    "Notification inbox, payment report data, and CSV reports are correct.",
   );
 } finally {
   if (server) await new Promise((resolve) => server.close(resolve));

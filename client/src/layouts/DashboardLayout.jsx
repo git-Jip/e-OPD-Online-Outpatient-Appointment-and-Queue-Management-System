@@ -27,6 +27,8 @@ const roleNavigation = {
     { label: "Schedules", to: "/secretary/schedules", icon: "calendar" },
     { label: "Appointments", to: "/secretary/appointments", icon: "clipboard" },
     { label: "Patients", to: "/secretary/patients", icon: "users" },
+    { label: "Medical requests", to: "/secretary/medical-requests", icon: "document" },
+    { label: "Payments", to: "/secretary/payments", icon: "payment" },
   ],
   OPD_STAFF: [
     { label: "Dashboard", to: "/staff/dashboard", icon: "dashboard" },
@@ -35,7 +37,6 @@ const roleNavigation = {
     { label: "Appointments", to: "/staff/appointments", icon: "calendar" },
     { label: "Queue", to: "/staff/queue", icon: "queue" },
     { label: "Priority", to: "/staff/priorities", icon: "shield" },
-    { label: "Payments", to: "/staff/payments", icon: "payment" },
     { label: "Reports", to: "/staff/reports", icon: "chart" },
   ],
   ADMIN: [

@@ -16,7 +16,9 @@ import { SSOCallbackPage } from "./pages/auth/SSOCallbackPage.jsx";
 import { SignUpPage } from "./pages/auth/SignUpPage.jsx";
 import { SecretaryAppointmentsPage } from "./pages/doctor-secretary/SecretaryAppointmentsPage.jsx";
 import { SecretaryDashboard } from "./pages/doctor-secretary/SecretaryDashboard.jsx";
+import { SecretaryMedicalRequestsPage } from "./pages/doctor-secretary/SecretaryMedicalRequestsPage.jsx";
 import { SecretaryPatientsPage } from "./pages/doctor-secretary/SecretaryPatientsPage.jsx";
+import { SecretaryPaymentsPage } from "./pages/doctor-secretary/SecretaryPaymentsPage.jsx";
 import { SecretaryProfilePage } from "./pages/doctor-secretary/SecretaryProfilePage.jsx";
 import { SecretarySchedulePage } from "./pages/doctor-secretary/SecretarySchedulePage.jsx";
 import { DoctorAppointmentsPage } from "./pages/doctor/DoctorAppointmentsPage.jsx";
@@ -26,7 +28,6 @@ import { DoctorSchedulePage } from "./pages/doctor/DoctorSchedulePage.jsx";
 import { PriorityVerificationPage } from "./pages/opd-staff/PriorityVerificationPage.jsx";
 import { StaffAppointmentsPage } from "./pages/opd-staff/StaffAppointmentsPage.jsx";
 import { StaffDashboard } from "./pages/opd-staff/StaffDashboard.jsx";
-import { StaffPaymentsPage } from "./pages/opd-staff/StaffPaymentsPage.jsx";
 import { StaffPatientsPage } from "./pages/opd-staff/StaffPatientsPage.jsx";
 import { StaffProfilePage } from "./pages/opd-staff/StaffProfilePage.jsx";
 import { StaffQueuePage } from "./pages/opd-staff/StaffQueuePage.jsx";
@@ -80,6 +81,8 @@ export function App() {
           <Route path="/secretary/schedules" element={<SecretarySchedulePage />} />
           <Route path="/secretary/appointments" element={<SecretaryAppointmentsPage />} />
           <Route path="/secretary/patients" element={<SecretaryPatientsPage />} />
+          <Route path="/secretary/medical-requests" element={<SecretaryMedicalRequestsPage />} />
+          <Route path="/secretary/payments" element={<SecretaryPaymentsPage />} />
         </Route>
       </Route>
       <Route element={<ProtectedRoute allowedRoles={["OPD_STAFF"]} />}>
@@ -91,7 +94,6 @@ export function App() {
           <Route path="/staff/appointments" element={<StaffAppointmentsPage />} />
           <Route path="/staff/queue" element={<StaffQueuePage />} />
           <Route path="/staff/priorities" element={<PriorityVerificationPage />} />
-          <Route path="/staff/payments" element={<StaffPaymentsPage />} />
           <Route path="/staff/reports" element={<StaffReportsPage />} />
         </Route>
       </Route>

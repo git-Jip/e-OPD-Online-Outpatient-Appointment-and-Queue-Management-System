@@ -18,10 +18,7 @@ import {
 import {
   downloadReport,
   generateReport,
-  getPayments,
   getReports,
-  reviewPayment,
-  savePayment,
 } from "../controllers/staffOperationsController.js";
 import {
   authenticate,
@@ -44,15 +41,12 @@ staffRouter.post("/walk-ins", createWalkIn);
 staffRouter.get("/appointments", getAppointments);
 staffRouter.patch("/appointments/:id", processAppointment);
 staffRouter.post("/appointments/:id/queue", assignQueue);
-staffRouter.post("/appointments/:id/payment", savePayment);
 staffRouter.get("/queues", getQueues);
 staffRouter.patch("/queues/:id/status", updateQueue);
 staffRouter.patch("/queue-sessions/:id/status", updateQueueSession);
 staffRouter.get("/priority-requests", getPriorityRequests);
 staffRouter.post("/priority-requests", addPriorityRequest);
 staffRouter.patch("/priority-requests/:id/verify", verifyPriority);
-staffRouter.get("/payments", getPayments);
-staffRouter.patch("/payments/:id/verify", reviewPayment);
 staffRouter.get("/reports", getReports);
 staffRouter.post("/reports", generateReport);
 staffRouter.get("/reports/:id/download", downloadReport);

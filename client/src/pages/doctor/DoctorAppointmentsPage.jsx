@@ -17,7 +17,12 @@ const statuses = [
 ];
 const cancellable = ["PENDING", "CONFIRMED", "CHECKED_IN", "IN_QUEUE"];
 
-export function DoctorAppointmentsPage() {
+export function DoctorAppointmentsPage({
+  headerEyebrow = "Doctor workspace",
+  headerTitle = "Appointment monitoring",
+  headerDescription = "Review your patient list, queue status, and appointment state.",
+  headerClassName = "section-card",
+} = {}) {
   const [appointments, setAppointments] = useState([]);
   const [summary, setSummary] = useState({ total: 0 });
   const [date, setDate] = useState("");
@@ -61,46 +66,53 @@ export function DoctorAppointmentsPage() {
 
   return (
     <section>
-      <h1 className="text-3xl font-bold text-slate-900">
-        Appointment monitoring
-      </h1>
-      <p className="mt-2 text-slate-600">
-        Review your patient list, queue status, and appointment state.
-      </p>
+      <div className={headerClassName}>
+        <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-700">
+          {headerEyebrow}
+        </p>
+        <h1 className="mt-2 text-3xl font-black tracking-tight text-slate-950">
+          {headerTitle}
+        </h1>
+        <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600 sm:text-base">
+          {headerDescription}
+        </p>
+      </div>
 
       {message ? (
-        <div className="mt-5 rounded-xl bg-emerald-50 p-3 text-emerald-700">
+        <div className="status-success mt-5">
           {message}
         </div>
       ) : null}
       {error ? (
-        <div className="mt-5 rounded-xl bg-red-50 p-3 text-red-700">
+        <div className="status-error mt-5">
           {error}
         </div>
       ) : null}
 
       <div className="mt-6 grid gap-4 sm:grid-cols-3">
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <p className="text-sm text-slate-500">Matching appointments</p>
-          <p className="mt-1 text-3xl font-bold text-cyan-800">
+        <div className="rounded-xl border border-cyan-100 bg-gradient-to-br from-cyan-50 to-white p-5 shadow-sm shadow-cyan-950/5">
+          <p className="text-xs font-black uppercase tracking-wide text-cyan-700">
+            Matching appointments
+          </p>
+          <p className="mt-1 text-3xl font-black text-cyan-900">
             {summary.total}
           </p>
         </div>
-        <label className="rounded-2xl border border-slate-200 bg-white p-4 text-sm font-medium text-slate-700 shadow-sm">
+        <label className="rounded-xl border border-slate-200 bg-white p-4 text-sm font-bold text-slate-700 shadow-sm shadow-slate-950/5">
           Appointment date
           <input
             type="date"
             value={date}
             onChange={(event) => setDate(event.target.value)}
-            className="mt-2 w-full rounded-xl border border-slate-300 px-3 py-2"
+            className="aesthetic-input mt-2 py-2.5"
           />
         </label>
-        <label className="rounded-2xl border border-slate-200 bg-white p-4 text-sm font-medium text-slate-700 shadow-sm">
+        <label className="rounded-xl border border-slate-200 bg-white p-4 text-sm font-bold text-slate-700 shadow-sm shadow-slate-950/5">
           Status
           <select
             value={status}
             onChange={(event) => setStatus(event.target.value)}
-            className="mt-2 w-full rounded-xl border border-slate-300 px-3 py-2"
+            className="aesthetic-input mt-2 py-2.5"
           >
             <option value="">All statuses</option>
             {statuses.map((item) => (
@@ -114,14 +126,14 @@ export function DoctorAppointmentsPage() {
 
       <div className="mt-6 grid gap-4">
         {appointments.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-slate-500">
+          <div className="patient-empty-state">
             No appointments match these filters.
           </div>
         ) : (
           appointments.map((appointment) => (
             <article
               key={appointment.id}
-              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+              className="rounded-xl border border-cyan-100 bg-gradient-to-br from-white to-cyan-50/35 p-5 shadow-sm shadow-cyan-950/5 transition hover:-translate-y-0.5 hover:border-cyan-300"
             >
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
