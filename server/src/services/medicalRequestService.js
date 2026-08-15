@@ -1,8 +1,11 @@
-import fs from "node:fs/promises";
 import path from "node:path";
 import { AppError } from "../common/utils/AppError.js";
 import { prisma } from "../config/prisma.js";
-import { medicalRequestDocumentDirectory } from "../middleware/upload.js";
+import {
+  deleteMedicalRequestDocument,
+  getMedicalRequestDocument,
+  storeMedicalRequestDocument,
+} from "./documentStorageService.js";
 import { getPatientForUser } from "./patientService.js";
 
 const cancellableStatuses = ["PENDING", "IN_REVIEW"];
@@ -171,30 +174,6 @@ function safeOriginalFileName(fileName) {
     .replace(/[^\w .()-]/g, "")
     .trim()
     .slice(0, 255);
-}
-
-async function removeStoredDocument(storagePath) {
-  if (!storagePath) {
-    return;
-  }
-
-  const resolvedPath = path.resolve(storagePath);
-
-  if (!resolvedPath.startsWith(`${medicalRequestDocumentDirectory}${path.sep}`)) {
-    return;
-  }
-
-  await fs.unlink(resolvedPath).catch(() => {});
-}
-
-function resolveStoredDocument(storagePath) {
-  const resolvedPath = path.resolve(storagePath ?? "");
-
-  if (!resolvedPath.startsWith(`${medicalRequestDocumentDirectory}${path.sep}`)) {
-    throw new AppError("The medical request document path is invalid.", 404);
-  }
-
-  return resolvedPath;
 }
 
 export async function listPatientMedicalRequests(userId) {
@@ -381,12 +360,12 @@ export async function saveSecretaryMedicalRequestDocument(
   });
 
   if (!existing) {
-    await removeStoredDocument(file.path);
+    await deleteMedicalRequestDocument(file.path);
     throw new AppError("Medical request not found.", 404);
   }
 
   if (existing.status === "PENDING") {
-    await removeStoredDocument(file.path);
+    await deleteMedicalRequestDocument(file.path);
     throw new AppError(
       "Start review before uploading the prepared document.",
       409,
@@ -394,7 +373,7 @@ export async function saveSecretaryMedicalRequestDocument(
   }
 
   if (["RELEASED", "REJECTED", "CANCELLED"].includes(existing.status)) {
-    await removeStoredDocument(file.path);
+    await deleteMedicalRequestDocument(file.path);
     throw new AppError(
       "Only in-review or ready medical requests can receive a document.",
       409,
@@ -402,43 +381,51 @@ export async function saveSecretaryMedicalRequestDocument(
   }
 
   const now = new Date();
-  const updated = await prisma.$transaction(async (transaction) => {
-    const request = await transaction.medicalRequest.update({
-      where: { id: existing.id },
-      data: {
-        status: "READY_FOR_RELEASE",
-        reviewedBySecretaryId: secretary.id,
-        reviewedAt: existing.reviewedAt ?? now,
-        documentFileName: safeOriginalFileName(file.originalname) || file.filename,
-        documentMimeType: file.mimetype,
-        documentFileSize: BigInt(file.size),
-        documentStoragePath: file.path,
-        documentUploadedAt: now,
-        documentUploadedBySecretaryId: secretary.id,
-        rejectionReason: null,
-      },
-      include: medicalRequestInclude,
+  const storedDocument = await storeMedicalRequestDocument(existing.id, file);
+
+  try {
+    const updated = await prisma.$transaction(async (transaction) => {
+      const request = await transaction.medicalRequest.update({
+        where: { id: existing.id },
+        data: {
+          status: "READY_FOR_RELEASE",
+          reviewedBySecretaryId: secretary.id,
+          reviewedAt: existing.reviewedAt ?? now,
+          documentFileName:
+            safeOriginalFileName(file.originalname) || file.filename,
+          documentMimeType: file.mimetype,
+          documentFileSize: BigInt(file.size),
+          documentStoragePath: storedDocument.storagePath,
+          documentUploadedAt: now,
+          documentUploadedBySecretaryId: secretary.id,
+          rejectionReason: null,
+        },
+        include: medicalRequestInclude,
+      });
+
+      await transaction.notification.create({
+        data: {
+          userId: request.patient.userId,
+          appointmentId: request.appointmentId,
+          type: "GENERAL",
+          channel: "IN_APP",
+          status: "SENT",
+          title: "Medical request document uploaded",
+          message: `Your ${request.requestType.toLowerCase().replaceAll("_", " ")} document is ready for download.`,
+          sentAt: now,
+        },
+      });
+
+      return request;
     });
 
-    await transaction.notification.create({
-      data: {
-        userId: request.patient.userId,
-        appointmentId: request.appointmentId,
-        type: "GENERAL",
-        channel: "IN_APP",
-        status: "SENT",
-        title: "Medical request document uploaded",
-        message: `Your ${request.requestType.toLowerCase().replaceAll("_", " ")} document is ready for download.`,
-        sentAt: now,
-      },
-    });
+    await deleteMedicalRequestDocument(existing.documentStoragePath);
 
-    return request;
-  });
-
-  await removeStoredDocument(existing.documentStoragePath);
-
-  return serializeMedicalRequest(updated);
+    return serializeMedicalRequest(updated);
+  } catch (error) {
+    await deleteMedicalRequestDocument(storedDocument.storagePath);
+    throw error;
+  }
 }
 
 export async function removeSecretaryMedicalRequestDocument(userId, requestId) {
@@ -505,7 +492,7 @@ export async function removeSecretaryMedicalRequestDocument(userId, requestId) {
     return request;
   });
 
-  await removeStoredDocument(existing.documentStoragePath);
+  await deleteMedicalRequestDocument(existing.documentStoragePath);
 
   return serializeMedicalRequest(updated);
 }
@@ -531,18 +518,12 @@ export async function getPatientMedicalRequestDocument(userId, requestId) {
     throw new AppError("Medical request document is not available.", 404);
   }
 
-  const storagePath = resolveStoredDocument(request.documentStoragePath);
-
-  try {
-    await fs.access(storagePath);
-  } catch {
-    throw new AppError("The medical request document file is no longer available.", 404);
-  }
+  const document = await getMedicalRequestDocument(request.documentStoragePath);
 
   return {
+    body: document.body,
     fileName: request.documentFileName,
     mimeType: request.documentMimeType ?? "application/octet-stream",
-    storagePath,
   };
 }
 

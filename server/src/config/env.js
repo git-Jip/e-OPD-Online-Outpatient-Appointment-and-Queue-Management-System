@@ -28,6 +28,14 @@ const envSchema = z
     PG_DUMP_PATH: z.string().min(1).optional(),
     PG_RESTORE_PATH: z.string().min(1).optional(),
     EXPORT_DIRECTORY: z.string().min(1).default("storage/exports"),
+    STORAGE_DRIVER: z.enum(["local", "supabase"]).default("local"),
+    SUPABASE_URL: z.string().url().optional(),
+    SUPABASE_SERVICE_ROLE_KEY: z.string().min(1).optional(),
+    SUPABASE_STORAGE_BUCKET: z
+      .string()
+      .min(1)
+      .default("e-opd-medical-requests"),
+    SUPABASE_SIGNED_URL_TTL_SECONDS: z.coerce.number().int().positive().default(300),
     NODE_ENV: z
       .enum(["development", "test", "production"])
       .default("development"),
@@ -57,6 +65,19 @@ const envSchema = z
           message:
             "SMTP email settings are required in production for password reset delivery.",
         });
+      }
+    }
+
+    if (input.STORAGE_DRIVER === "supabase") {
+      for (const field of ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]) {
+        if (!input[field]) {
+          context.addIssue({
+            code: "custom",
+            path: [field],
+            message:
+              "Supabase URL and service role key are required when STORAGE_DRIVER is supabase.",
+          });
+        }
       }
     }
   });

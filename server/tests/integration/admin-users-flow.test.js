@@ -341,11 +341,11 @@ try {
   const roleAssignmentAudit = auditActions.find(
     (entry) =>
       entry.action === "USER_ROLE_ASSIGNED" &&
-      entry.entityId === assignedUserId,
+      entry.entityId === assignedUserId &&
+      entry.oldValues.role === "PATIENT" &&
+      entry.newValues.role === "DOCTOR",
   );
   assert.equal(Boolean(roleAssignmentAudit), true);
-  assert.equal(roleAssignmentAudit.oldValues.role, "PATIENT");
-  assert.equal(roleAssignmentAudit.newValues.role, "DOCTOR");
 
   console.log(
     "Administrator user creation, doctor secretary access, role assignment, filtering, RBAC, status control, and auditing are correct.",
