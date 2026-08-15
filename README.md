@@ -37,4 +37,7 @@ npm.cmd run db:migrate
 npm.cmd run db:studio
 ```
 
-Project documentation is available in `docs/PROJECT_STRUCTURE.md`.
+Project documentation is available in:
+
+- `docs/PROJECT_STRUCTURE.md`
+- `docs/SUPABASE_READINESS.md`

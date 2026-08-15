@@ -106,5 +106,6 @@ export async function downloadMedicalRequestDocument(req, res) {
   const { id } = idParamSchema.parse(req.params);
   const document = await getPatientMedicalRequestDocument(req.auth.userId, id);
   res.type(document.mimeType);
-  res.download(document.storagePath, document.fileName);
+  res.attachment(document.fileName);
+  res.send(document.body);
 }

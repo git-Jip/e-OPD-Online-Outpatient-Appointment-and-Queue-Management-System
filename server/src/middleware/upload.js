@@ -1,19 +1,9 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import multer from "multer";
 import { AppError } from "../common/utils/AppError.js";
-
-const currentDirectory = path.dirname(fileURLToPath(import.meta.url));
-
-export const medicalRequestDocumentDirectory = path.resolve(
-  currentDirectory,
-  "..",
-  "..",
-  "storage",
-  "medical-requests",
-);
+import { medicalRequestDocumentDirectory } from "../services/documentStorageService.js";
 
 const allowedMedicalDocumentTypes = new Set([
   "application/pdf",
