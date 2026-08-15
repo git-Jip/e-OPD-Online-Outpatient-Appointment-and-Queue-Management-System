@@ -20,6 +20,7 @@ import { getPatientQueues } from "../services/queueService.js";
 import {
   cancelPatientMedicalRequest,
   createPatientMedicalRequest,
+  getPatientMedicalRequestDocument,
   listPatientMedicalRequests,
 } from "../services/medicalRequestService.js";
 import {
@@ -99,4 +100,11 @@ export async function cancelMedicalRequest(req, res) {
   const { reason } = cancelMedicalRequestSchema.parse(req.body ?? {});
   const request = await cancelPatientMedicalRequest(req.auth.userId, id, reason);
   res.json({ message: "Medical request cancelled successfully.", request });
+}
+
+export async function downloadMedicalRequestDocument(req, res) {
+  const { id } = idParamSchema.parse(req.params);
+  const document = await getPatientMedicalRequestDocument(req.auth.userId, id);
+  res.type(document.mimeType);
+  res.download(document.storagePath, document.fileName);
 }

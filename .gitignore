@@ -19,6 +19,7 @@ client/dist/
 server/src/generated/prisma/
 server/storage/backups/*
 server/storage/exports/*
+server/storage/medical-requests/*
 
 # Test and coverage output
 coverage/

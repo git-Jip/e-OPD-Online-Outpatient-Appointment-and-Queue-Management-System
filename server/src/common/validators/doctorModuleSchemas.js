@@ -91,6 +91,39 @@ export const doctorPatientQuerySchema = z.object({
   search: z.string().trim().max(100).optional().or(z.literal("")),
 });
 
+export const secretaryMedicalRequestQuerySchema = z.object({
+  status: z
+    .enum([
+      "PENDING",
+      "IN_REVIEW",
+      "READY_FOR_RELEASE",
+      "RELEASED",
+      "REJECTED",
+      "CANCELLED",
+    ])
+    .optional(),
+});
+
+export const secretaryMedicalRequestReviewSchema = z
+  .object({
+    status: z.enum([
+      "IN_REVIEW",
+      "READY_FOR_RELEASE",
+      "RELEASED",
+      "REJECTED",
+    ]),
+    rejectionReason: optionalText(500),
+  })
+  .refine(
+    (input) =>
+      input.status !== "REJECTED" ||
+      input.rejectionReason.trim().length >= 3,
+    {
+      path: ["rejectionReason"],
+      message: "Provide a rejection reason.",
+    },
+  );
+
 export const doctorCancellationSchema = z.object({
   reason: z.string().trim().min(3).max(500),
 });

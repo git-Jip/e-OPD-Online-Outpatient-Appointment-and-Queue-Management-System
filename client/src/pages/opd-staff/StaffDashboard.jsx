@@ -1,10 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { getApiError } from "../../services/api.js";
-import {
-  getPayments,
-  getReports,
-} from "../../services/operationsService.js";
+import { getReports } from "../../services/operationsService.js";
 import {
   getPriorityRequests,
   getQueueSessions,
@@ -30,10 +27,6 @@ const statusTones = {
   OPEN: "border-emerald-200 bg-emerald-50 text-emerald-800",
   PAUSED: "border-amber-200 bg-amber-50 text-amber-800",
   CLOSED: "border-slate-200 bg-slate-50 text-slate-700",
-  PENDING_VERIFICATION: "border-amber-200 bg-amber-50 text-amber-800",
-  VERIFIED: "border-emerald-200 bg-emerald-50 text-emerald-800",
-  REJECTED: "border-red-200 bg-red-50 text-red-700",
-  UNPAID: "border-slate-200 bg-slate-50 text-slate-700",
   READY: "border-emerald-200 bg-emerald-50 text-emerald-800",
   FAILED: "border-red-200 bg-red-50 text-red-700",
 };
@@ -41,7 +34,6 @@ const statusTones = {
 const iconPaths = {
   appointment: "M7 3v4M17 3v4M4 9h16M6 5h12a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z",
   patient: "M20 21a8 8 0 0 0-16 0m12-13a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z",
-  payment: "M4 7h16v10H4V7Zm0 3h16M7 14h4",
   priority: "M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6l7-3Z",
   queue: "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01",
   report: "M5 19V9M12 19V5M19 19v-7M4 19h16",
@@ -78,14 +70,6 @@ function countByStatus(items) {
     counts[item.status] = (counts[item.status] ?? 0) + 1;
     return counts;
   }, {});
-}
-
-function peso(value) {
-  return new Intl.NumberFormat("en-PH", {
-    style: "currency",
-    currency: "PHP",
-    maximumFractionDigits: 0,
-  }).format(value);
 }
 
 function StatusPill({ status }) {
@@ -291,30 +275,6 @@ function QueueLane({ session }) {
   );
 }
 
-function PaymentRow({ payment }) {
-  return (
-    <Link
-      to="/staff/payments"
-      className="grid gap-3 border-t border-slate-100 px-5 py-4 transition first:border-t-0 hover:bg-slate-50 sm:grid-cols-[1fr_auto] sm:items-center"
-    >
-      <div>
-        <p className="font-black text-slate-950">
-          {payment.appointment.patient.name}
-        </p>
-        <p className="mt-1 text-sm text-slate-500">
-          {payment.appointment.doctor.name} | {payment.appointment.startTime}
-        </p>
-      </div>
-      <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-        <span className="font-black text-slate-950">
-          {peso(payment.amountPaid)}
-        </span>
-        <StatusPill status={payment.status} />
-      </div>
-    </Link>
-  );
-}
-
 function ReportRow({ report }) {
   return (
     <Link
@@ -339,7 +299,6 @@ export function StaffDashboard() {
   const [appointments, setAppointments] = useState([]);
   const [queueSessions, setQueueSessions] = useState([]);
   const [priorityRequests, setPriorityRequests] = useState([]);
-  const [payments, setPayments] = useState([]);
   const [reports, setReports] = useState([]);
   const [lastUpdated, setLastUpdated] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -359,7 +318,6 @@ export function StaffDashboard() {
         getStaffAppointments({ date: dashboardDate }),
         getQueueSessions({ date: dashboardDate }),
         getPriorityRequests({ date: dashboardDate }),
-        getPayments({ date: dashboardDate }),
         getReports(),
       ]);
 
@@ -371,7 +329,6 @@ export function StaffDashboard() {
         appointmentsResult,
         queueSessionsResult,
         priorityRequestsResult,
-        paymentsResult,
         reportsResult,
       ] = results;
 
@@ -383,9 +340,6 @@ export function StaffDashboard() {
       }
       if (priorityRequestsResult.status === "fulfilled") {
         setPriorityRequests(priorityRequestsResult.value);
-      }
-      if (paymentsResult.status === "fulfilled") {
-        setPayments(paymentsResult.value);
       }
       if (reportsResult.status === "fulfilled") {
         setReports(reportsResult.value);
@@ -456,22 +410,6 @@ export function StaffDashboard() {
     [queueSessions],
   );
 
-  const paymentSummary = useMemo(
-    () =>
-      payments.reduce(
-        (summary, payment) => ({
-          pending:
-            summary.pending +
-            (payment.status === "PENDING_VERIFICATION" ? 1 : 0),
-          unpaid: summary.unpaid + (payment.status === "UNPAID" ? 1 : 0),
-          verified: summary.verified + (payment.status === "VERIFIED" ? 1 : 0),
-          collected: summary.collected + Number(payment.amountPaid ?? 0),
-        }),
-        { pending: 0, unpaid: 0, verified: 0, collected: 0 },
-      ),
-    [payments],
-  );
-
   const pendingPriorities = priorityRequests.filter(
     (request) => request.status === "PENDING",
   );
@@ -491,10 +429,6 @@ export function StaffDashboard() {
     .slice()
     .sort((left, right) => left.startTime.localeCompare(right.startTime))
     .slice(0, 6);
-
-  const pendingPaymentRows = payments
-    .filter((payment) => payment.status === "PENDING_VERIFICATION")
-    .slice(0, 4);
 
   const recentReports = reports.slice(0, 4);
 
@@ -528,13 +462,6 @@ export function StaffDashboard() {
       href: "/staff/priorities",
     },
     {
-      icon: "payment",
-      title: "Review payments",
-      value: paymentSummary.pending,
-      description: "Check references and verify paid OPD bills.",
-      href: "/staff/payments",
-    },
-    {
       icon: "report",
       title: "Prepare reports",
       value: reports.filter((report) => report.status === "READY").length,
@@ -546,8 +473,7 @@ export function StaffDashboard() {
   const urgentCount =
     (appointmentCounts.PENDING ?? 0) +
     queueReadyAppointments.length +
-    pendingPriorities.length +
-    paymentSummary.pending;
+    pendingPriorities.length;
 
   return (
     <section className="space-y-6">
@@ -562,7 +488,7 @@ export function StaffDashboard() {
             </h1>
             <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-600 sm:text-base">
               Monitor today's appointment intake, patient queue, priority claims,
-              payment review, and report output from one staff view.
+              and report output from one staff view.
             </p>
           </div>
 
@@ -615,7 +541,7 @@ export function StaffDashboard() {
 
       {error ? <div className="status-error">{error}</div> : null}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <MetricCard
           icon="appointment"
           label="Appointments"
@@ -641,16 +567,6 @@ export function StaffDashboard() {
           detail="Pending senior, PWD, or pregnancy claim checks"
           tone={pendingPriorities.length > 0 ? "violet" : "slate"}
           href="/staff/priorities"
-        />
-        <MetricCard
-          icon="payment"
-          label="Payment review"
-          value={paymentSummary.pending}
-          detail={`${paymentSummary.verified} verified, ${peso(
-            paymentSummary.collected,
-          )} collected`}
-          tone={paymentSummary.pending > 0 ? "emerald" : "slate"}
-          href="/staff/payments"
         />
       </div>
 
@@ -722,35 +638,7 @@ export function StaffDashboard() {
         </section>
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-[0.95fr_1.05fr]">
-        <section className="surface-card overflow-hidden">
-          <div className="px-5 py-5">
-            <SectionHeader
-              eyebrow="Billing"
-              title="Pending payment verification"
-              action={
-                <Link to="/staff/payments" className="quiet-action px-3 py-2 text-xs">
-                  Review
-                </Link>
-              }
-            />
-          </div>
-
-          {loading ? (
-            <div className="px-5 pb-5">
-              <EmptyState>Loading payment records...</EmptyState>
-            </div>
-          ) : pendingPaymentRows.length === 0 ? (
-            <div className="px-5 pb-5">
-              <EmptyState>No payments pending verification.</EmptyState>
-            </div>
-          ) : (
-            pendingPaymentRows.map((payment) => (
-              <PaymentRow key={payment.id} payment={payment} />
-            ))
-          )}
-        </section>
-
+      <div className="grid gap-6">
         <section className="surface-card overflow-hidden">
           <div className="px-5 py-5">
             <SectionHeader

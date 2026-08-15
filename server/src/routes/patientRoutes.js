@@ -4,6 +4,7 @@ import {
   cancelAppointment,
   cancelMedicalRequest,
   createMedicalRequest,
+  downloadMedicalRequestDocument,
   getAppointments,
   getMedicalRequests,
   getPayments,
@@ -37,4 +38,5 @@ patientRouter.get("/payments", getPayments);
 patientRouter.patch("/payments/:id/pay", payPayment);
 patientRouter.get("/medical-requests", getMedicalRequests);
 patientRouter.post("/medical-requests", createMedicalRequest);
+patientRouter.get("/medical-requests/:id/document", downloadMedicalRequestDocument);
 patientRouter.patch("/medical-requests/:id/cancel", cancelMedicalRequest);
