@@ -70,7 +70,7 @@ function getDisplayName(user) {
     return user.email;
   }
 
-  return [profile.firstName, profile.middleName, profile.lastName, profile.suffix]
+  return [profile.firstName, profile.lastName, profile.suffix]
     .filter(Boolean)
     .join(" ");
 }

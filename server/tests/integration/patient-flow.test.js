@@ -101,7 +101,7 @@ try {
     method: "POST",
     body: JSON.stringify({
       firstName: "Flow",
-      middleName: "",
+      middleName: "Middle",
       lastName: "Patient",
       suffix: "",
       contactNumber: `0917${stamp}`,
@@ -117,6 +117,7 @@ try {
   });
 
   patientUserId = signup.user.id;
+  assert.equal(signup.user.displayName, "Flow Patient");
   const authHeaders = { Authorization: `Bearer ${signup.accessToken}` };
 
   const incompleteGooglePatient = await syncClerkUser(
@@ -210,6 +211,21 @@ try {
   );
   assert.equal(highlightedDate.available, true);
   assert.equal(highlightedDate.slotCount, 2);
+
+  await assert.rejects(
+    () =>
+      request("/patient/appointments", {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          doctorId: doctorUser.doctor.id,
+          appointmentDate,
+          startTime: "09:00",
+          reasonForVisit: "",
+        }),
+      }),
+    /400: Please check the submitted information\./,
+  );
 
   const booking = await request("/patient/appointments", {
     method: "POST",

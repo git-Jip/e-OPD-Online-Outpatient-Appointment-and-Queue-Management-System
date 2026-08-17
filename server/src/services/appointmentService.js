@@ -136,7 +136,7 @@ export async function bookPatientAppointment(userId, input) {
             appointmentDate,
             startTime: slot.startTime,
             endTime: slot.endTime,
-            reasonForVisit: input.reasonForVisit || null,
+            reasonForVisit: input.reasonForVisit,
             source: "ONLINE",
             status: "PENDING",
             bookedById: userId,

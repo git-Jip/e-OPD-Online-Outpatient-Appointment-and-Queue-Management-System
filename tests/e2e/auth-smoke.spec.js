@@ -268,6 +268,11 @@ test("email login opens the correct dashboard", async ({ page, request }) => {
   await page.getByRole("button", { name: "Sign in" }).click();
 
   await expect(page).toHaveURL(/\/patient\/dashboard$/);
+  await expect(page.getByRole("button", { name: "Mailbox" })).toBeVisible();
+  await page.getByRole("button", { name: "Mailbox" }).click();
+  await expect(
+    page.getByText("No documents ready for download."),
+  ).toBeVisible();
 });
 
 test("forgot password recovery flow is guided and functional", async ({
