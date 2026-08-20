@@ -19,6 +19,7 @@ let doctorUserId;
 let appointmentId;
 let reportId;
 let reportPath;
+let priceRuleId;
 
 async function request(path, options = {}) {
   const response = await fetch(`${baseUrl}${path}`, {
@@ -173,22 +174,65 @@ try {
   const staffHeaders = {
     Authorization: `Bearer ${staffLogin.accessToken}`,
   };
-  await prisma.paymentRecord.create({
+  const priceRule = await prisma.servicePriceRule.create({
     data: {
-      appointmentId,
-      subtotal: 500,
-      totalDiscount: 50,
-      amountDue: 450,
-      amountPaid: 450,
-      method: "CASH",
-      status: "VERIFIED",
-      paymentProvider: "",
-      externalReference: `OPS-PAY-${stamp}`,
-      paidAt: new Date(),
-      verifiedById: staffUserId,
-      verifiedAt: new Date(),
+      code: `OPS-CONSULT-${stamp}`,
+      name: "Operations consultation",
+      amount: 500,
+      createdById: staffUserId,
+      updatedById: staffUserId,
     },
   });
+  priceRuleId = priceRule.id;
+
+  const availablePriceRules = await request("/staff/price-rules", {
+    headers: staffHeaders,
+  });
+  assert.equal(
+    availablePriceRules.priceRules.some((rule) => rule.id === priceRuleId),
+    true,
+  );
+
+  const recordedPayment = await request(
+    `/staff/appointments/${appointmentId}/payment`,
+    {
+      method: "POST",
+      headers: staffHeaders,
+      body: JSON.stringify({
+        servicePriceRuleId: priceRuleId,
+        subtotal: 500,
+        totalDiscount: 50,
+        amountPaid: 450,
+        method: "CASH",
+        paymentProvider: "",
+        externalReference: `OPS-PAY-${stamp}`,
+      }),
+    },
+  );
+  assert.equal(recordedPayment.payment.amountDue, 450);
+  assert.equal(recordedPayment.payment.servicePriceRule.id, priceRuleId);
+  assert.equal(recordedPayment.payment.status, "PENDING_VERIFICATION");
+
+  const verifiedPayment = await request(
+    `/staff/payments/${recordedPayment.payment.id}/verify`,
+    {
+      method: "PATCH",
+      headers: staffHeaders,
+      body: JSON.stringify({
+        status: "VERIFIED",
+        rejectionReason: "",
+      }),
+    },
+  );
+  assert.equal(verifiedPayment.payment.status, "VERIFIED");
+
+  const payments = await request("/staff/payments?status=VERIFIED", {
+    headers: staffHeaders,
+  });
+  assert.equal(
+    payments.payments.some((payment) => payment.id === recordedPayment.payment.id),
+    true,
+  );
 
   const generated = await request("/staff/reports", {
     method: "POST",
@@ -231,6 +275,9 @@ try {
   if (appointmentId) {
     await prisma.paymentRecord.deleteMany({ where: { appointmentId } });
     await prisma.appointment.deleteMany({ where: { id: appointmentId } });
+  }
+  if (priceRuleId) {
+    await prisma.servicePriceRule.deleteMany({ where: { id: priceRuleId } });
   }
   if (patientUserId) await prisma.user.deleteMany({ where: { id: patientUserId } });
   if (staffUserId) await prisma.user.deleteMany({ where: { id: staffUserId } });

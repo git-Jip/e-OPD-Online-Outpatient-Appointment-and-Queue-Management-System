@@ -121,6 +121,28 @@ export const archiveUserSchema = z.object({
   reason: z.string().trim().min(3).max(500),
 });
 
+const servicePriceRuleFields = {
+  code: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z0-9_-]{2,50}$/, "Use 2-50 letters, numbers, hyphens, or underscores."),
+  name: z.string().trim().min(2).max(150),
+  description: optionalText(500),
+  amount: z.coerce.number().positive().max(1_000_000),
+  isActive: z.boolean().default(true),
+};
+
+export const createServicePriceRuleSchema = z.object(servicePriceRuleFields);
+
+export const updateServicePriceRuleSchema = z.object({
+  ...servicePriceRuleFields,
+  code: servicePriceRuleFields.code.optional(),
+  name: servicePriceRuleFields.name.optional(),
+  amount: servicePriceRuleFields.amount.optional(),
+  isActive: z.boolean().optional(),
+});
+
 export const restoreBackupSchema = z.object({
   confirmation: z.literal("RESTORE E-OPD DATABASE", {
     error: "Type RESTORE E-OPD DATABASE to confirm the restore.",

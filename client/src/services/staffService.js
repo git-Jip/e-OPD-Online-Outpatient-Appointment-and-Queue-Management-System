@@ -98,3 +98,31 @@ export async function verifyPriorityRequest(requestId, details) {
   );
   return response.data.request;
 }
+
+export async function getStaffPriceRules() {
+  const response = await api.get("/staff/price-rules");
+  return response.data.priceRules;
+}
+
+export async function getStaffPayments(filters = {}) {
+  const response = await api.get("/staff/payments", {
+    params: filters,
+  });
+  return response.data.payments;
+}
+
+export async function saveStaffPayment(appointmentId, payment) {
+  const response = await api.post(
+    `/staff/appointments/${appointmentId}/payment`,
+    payment,
+  );
+  return response.data.payment;
+}
+
+export async function verifyStaffPayment(paymentId, details) {
+  const response = await api.patch(
+    `/staff/payments/${paymentId}/verify`,
+    details,
+  );
+  return response.data.payment;
+}

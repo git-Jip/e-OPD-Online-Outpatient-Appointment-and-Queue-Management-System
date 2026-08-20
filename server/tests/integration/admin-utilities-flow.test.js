@@ -16,6 +16,7 @@ let adminUserId;
 let patientUserId;
 let patientRoleId;
 let adminRoleId;
+let priceRuleId;
 let originalPatientGrants = [];
 let originalAdminGrants = [];
 
@@ -152,6 +153,45 @@ try {
     matrix.requiredAdminPermissions.includes("MANAGE_ACCESS_PRIVILEGES"),
     true,
   );
+  assert.equal(
+    matrix.requiredAdminPermissions.includes("MANAGE_PRICE_RULES"),
+    true,
+  );
+
+  const createdPriceRule = await request("/admin/price-rules", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({
+      code: `CONSULT-${stamp}`,
+      name: "Standard consultation",
+      description: "Base OPD consultation fee",
+      amount: 500,
+      isActive: true,
+    }),
+  });
+  priceRuleId = createdPriceRule.priceRule.id;
+  assert.equal(createdPriceRule.priceRule.amount, 500);
+
+  const updatedPriceRule = await request(`/admin/price-rules/${priceRuleId}`, {
+    method: "PUT",
+    headers: adminHeaders,
+    body: JSON.stringify({
+      name: "Updated consultation",
+      amount: 550,
+      isActive: false,
+    }),
+  });
+  assert.equal(updatedPriceRule.priceRule.name, "Updated consultation");
+  assert.equal(updatedPriceRule.priceRule.amount, 550);
+  assert.equal(updatedPriceRule.priceRule.isActive, false);
+
+  const priceRules = await request("/admin/price-rules", {
+    headers: adminHeaders,
+  });
+  assert.equal(
+    priceRules.priceRules.some((rule) => rule.id === priceRuleId),
+    true,
+  );
 
   await request("/admin/permissions/PATIENT", {
     method: "PUT",
@@ -283,9 +323,14 @@ try {
     ),
     true,
   );
+  const priceAudit = await request(
+    "/admin/audit-trail?action=SERVICE_PRICE_RULE&entityType=SERVICE_PRICE_RULE",
+    { headers: adminHeaders },
+  );
+  assert.equal(priceAudit.auditTrails.length >= 2, true);
 
   console.log(
-    "Administrator privileges, audit trail, backups, and archive restoration are correct.",
+    "Administrator privileges, price rules, audit trail, backups, and archive restoration are correct.",
   );
 } finally {
   if (server) {
@@ -300,6 +345,9 @@ try {
   }
 
   if (adminUserId) {
+    if (priceRuleId) {
+      await prisma.servicePriceRule.deleteMany({ where: { id: priceRuleId } });
+    }
     const backups = await prisma.backupRecord.findMany({
       where: { createdById: adminUserId },
       select: {

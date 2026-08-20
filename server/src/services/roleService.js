@@ -49,6 +49,11 @@ export const permissionDefinitions = [
     name: "Manage archives",
     description: "Archive and restore user accounts.",
   },
+  {
+    code: "MANAGE_PRICE_RULES",
+    name: "Manage price rules",
+    description: "Create and update centralized OPD service price rules.",
+  },
 ];
 
 export const requiredAdminPermissions = [
@@ -57,6 +62,7 @@ export const requiredAdminPermissions = [
   "VIEW_AUDIT_TRAIL",
   "MANAGE_BACKUPS",
   "MANAGE_ARCHIVES",
+  "MANAGE_PRICE_RULES",
 ];
 
 const defaultRolePermissions = {

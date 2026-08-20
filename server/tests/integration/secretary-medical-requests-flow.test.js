@@ -20,6 +20,7 @@ let doctorUserId;
 let otherDoctorUserId;
 let secretaryUserId;
 let otherSecretaryUserId;
+let priceRuleId;
 
 async function request(path, options = {}) {
   const response = await fetch(`${baseUrl}${path}`, {
@@ -195,6 +196,17 @@ try {
   });
   otherSecretaryUserId = otherSecretaryUser.id;
 
+  const priceRule = await prisma.servicePriceRule.create({
+    data: {
+      code: `SEC-CONSULT-${stamp}`,
+      name: "Secretary consultation",
+      amount: 600,
+      createdById: secretaryUserId,
+      updatedById: secretaryUserId,
+    },
+  });
+  priceRuleId = priceRule.id;
+
   const appointment = await prisma.appointment.create({
     data: {
       patientId: patientUser.patient.id,
@@ -286,6 +298,20 @@ try {
     }),
     /403: You do not have permission to access this page/,
   );
+  await assert.rejects(
+    request("/doctor/price-rules", {
+      headers: doctorHeaders,
+    }),
+    /403: You do not have permission to access this page/,
+  );
+
+  const priceRules = await request("/doctor/price-rules", {
+    headers: secretaryHeaders,
+  });
+  assert.equal(
+    priceRules.priceRules.some((rule) => rule.id === priceRuleId),
+    true,
+  );
 
   const recordedPayment = await request(
     `/doctor/appointments/${appointment.id}/payment`,
@@ -293,6 +319,7 @@ try {
       method: "POST",
       headers: secretaryHeaders,
       body: JSON.stringify({
+        servicePriceRuleId: priceRuleId,
         subtotal: 600,
         totalDiscount: 50,
         amountPaid: 550,
@@ -303,6 +330,7 @@ try {
     },
   );
   assert.equal(recordedPayment.payment.status, "PENDING_VERIFICATION");
+  assert.equal(recordedPayment.payment.servicePriceRule.id, priceRuleId);
 
   const listedPayments = await request(
     "/doctor/payments?status=PENDING_VERIFICATION",
@@ -320,6 +348,7 @@ try {
       method: "POST",
       headers: secretaryHeaders,
       body: JSON.stringify({
+        servicePriceRuleId: priceRuleId,
         subtotal: 600,
         totalDiscount: 0,
         amountPaid: 600,
@@ -515,6 +544,10 @@ try {
         where: { patientId: patient.id },
       });
     }
+  }
+
+  if (priceRuleId) {
+    await prisma.servicePriceRule.deleteMany({ where: { id: priceRuleId } });
   }
 
   for (const userId of [

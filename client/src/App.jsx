@@ -8,6 +8,7 @@ import { AdminAuditPage } from "./pages/administrator/AdminAuditPage.jsx";
 import { AdminBackupPage } from "./pages/administrator/AdminBackupPage.jsx";
 import { AdminDashboard } from "./pages/administrator/AdminDashboard.jsx";
 import { AdminPrivilegesPage } from "./pages/administrator/AdminPrivilegesPage.jsx";
+import { AdminPriceRulesPage } from "./pages/administrator/AdminPriceRulesPage.jsx";
 import { AdminUsersPage } from "./pages/administrator/AdminUsersPage.jsx";
 import { ForgotPasswordPage } from "./pages/auth/ForgotPasswordPage.jsx";
 import { LoginPage } from "./pages/auth/LoginPage.jsx";
@@ -29,6 +30,7 @@ import { PriorityVerificationPage } from "./pages/opd-staff/PriorityVerification
 import { StaffAppointmentsPage } from "./pages/opd-staff/StaffAppointmentsPage.jsx";
 import { StaffDashboard } from "./pages/opd-staff/StaffDashboard.jsx";
 import { StaffPatientsPage } from "./pages/opd-staff/StaffPatientsPage.jsx";
+import { StaffPaymentsPage } from "./pages/opd-staff/StaffPaymentsPage.jsx";
 import { StaffProfilePage } from "./pages/opd-staff/StaffProfilePage.jsx";
 import { StaffQueuePage } from "./pages/opd-staff/StaffQueuePage.jsx";
 import { StaffReportsPage } from "./pages/opd-staff/StaffReportsPage.jsx";
@@ -92,6 +94,7 @@ export function App() {
           <Route path="/staff/patients" element={<StaffPatientsPage />} />
           <Route path="/staff/walk-ins" element={<WalkInRegistrationPage />} />
           <Route path="/staff/appointments" element={<StaffAppointmentsPage />} />
+          <Route path="/staff/payments" element={<StaffPaymentsPage />} />
           <Route path="/staff/queue" element={<StaffQueuePage />} />
           <Route path="/staff/priorities" element={<PriorityVerificationPage />} />
           <Route path="/staff/reports" element={<StaffReportsPage />} />
@@ -102,6 +105,7 @@ export function App() {
           <Route path="/admin/dashboard" element={<AdminDashboard />} />
           <Route path="/admin/users" element={<AdminUsersPage />} />
           <Route path="/admin/privileges" element={<AdminPrivilegesPage />} />
+          <Route path="/admin/price-rules" element={<AdminPriceRulesPage />} />
           <Route path="/admin/audit-trail" element={<AdminAuditPage />} />
           <Route path="/admin/backups" element={<AdminBackupPage />} />
           <Route path="/admin/archives" element={<AdminArchivePage />} />

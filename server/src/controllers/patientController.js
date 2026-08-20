@@ -21,6 +21,7 @@ import {
   cancelPatientMedicalRequest,
   createPatientMedicalRequest,
   getPatientMedicalRequestDocument,
+  listMedicalRequestPriceRules,
   listPatientMedicalRequests,
 } from "../services/medicalRequestService.js";
 import {
@@ -84,6 +85,11 @@ export async function payPayment(req, res) {
 export async function getMedicalRequests(req, res) {
   const requests = await listPatientMedicalRequests(req.auth.userId);
   res.json({ requests });
+}
+
+export async function getMedicalRequestPriceRules(req, res) {
+  const priceRules = await listMedicalRequestPriceRules();
+  res.json({ priceRules });
 }
 
 export async function createMedicalRequest(req, res) {

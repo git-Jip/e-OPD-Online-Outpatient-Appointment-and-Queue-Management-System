@@ -6,6 +6,7 @@ import {
   createMedicalRequest,
   downloadMedicalRequestDocument,
   getAppointments,
+  getMedicalRequestPriceRules,
   getMedicalRequests,
   getPayments,
   getProfile,
@@ -36,6 +37,7 @@ patientRouter.patch("/appointments/:id/cancel", cancelAppointment);
 patientRouter.get("/queue", getQueue);
 patientRouter.get("/payments", getPayments);
 patientRouter.patch("/payments/:id/pay", payPayment);
+patientRouter.get("/medical-request-price-rules", getMedicalRequestPriceRules);
 patientRouter.get("/medical-requests", getMedicalRequests);
 patientRouter.post("/medical-requests", createMedicalRequest);
 patientRouter.get("/medical-requests/:id/document", downloadMedicalRequestDocument);

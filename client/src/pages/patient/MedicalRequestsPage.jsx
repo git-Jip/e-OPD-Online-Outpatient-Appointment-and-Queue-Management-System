@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { FormField } from "../../components/common/FormField.jsx";
 import { getApiError } from "../../services/api.js";
 import {
   cancelMedicalRequest,
   createMedicalRequest,
   getAppointments,
+  getMedicalRequestPriceRules,
   getMedicalRequests,
 } from "../../services/patientService.js";
 
@@ -26,6 +27,13 @@ const requestTypes = [
 ];
 
 const cancellableStatuses = ["PENDING", "IN_REVIEW"];
+const statusFilters = [
+  { label: "All", value: "ALL" },
+  { label: "Open", value: "OPEN" },
+  { label: "Ready", value: "READY_FOR_RELEASE" },
+  { label: "Released", value: "RELEASED" },
+  { label: "Closed", value: "CLOSED" },
+];
 
 function requestTone(status) {
   const tones = {
@@ -47,19 +55,43 @@ function formatLabel(value) {
     .replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
+function money(value) {
+  return new Intl.NumberFormat("en-PH", {
+    style: "currency",
+    currency: "PHP",
+  }).format(Number(value ?? 0));
+}
+
+function displayDate(value) {
+  if (!value) {
+    return "";
+  }
+
+  return new Date(value).toLocaleDateString("en-PH", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
 export function MedicalRequestsPage() {
   const [form, setForm] = useState(initialForm);
   const [requests, setRequests] = useState([]);
   const [appointments, setAppointments] = useState([]);
+  const [priceRules, setPriceRules] = useState([]);
+  const [activeStatus, setActiveStatus] = useState("ALL");
   const [cancelId, setCancelId] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [loadingRequests, setLoadingRequests] = useState(true);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
   function loadRequests() {
+    setLoadingRequests(true);
     getMedicalRequests()
       .then(setRequests)
-      .catch((requestError) => setError(getApiError(requestError)));
+      .catch((requestError) => setError(getApiError(requestError)))
+      .finally(() => setLoadingRequests(false));
   }
 
   useEffect(() => {
@@ -67,7 +99,71 @@ export function MedicalRequestsPage() {
     getAppointments()
       .then(setAppointments)
       .catch((requestError) => setError(getApiError(requestError)));
+    getMedicalRequestPriceRules()
+      .then(setPriceRules)
+      .catch((requestError) => setError(getApiError(requestError)));
   }, []);
+
+  const selectedPriceRule = priceRules.find(
+    (entry) => entry.requestType === form.requestType,
+  )?.priceRule;
+  const selectedRequestType = requestTypes.find(
+    (type) => type.value === form.requestType,
+  );
+  const selectedAppointment = appointments.find(
+    (appointment) => appointment.id === form.appointmentId,
+  );
+  const selectedPriceText = selectedPriceRule
+    ? money(selectedPriceRule.amount)
+    : "To be set by the clinic";
+  const requestSummary = useMemo(
+    () =>
+      requests.reduce(
+        (counts, request) => {
+          counts.total += 1;
+          if (["PENDING", "IN_REVIEW"].includes(request.status)) {
+            counts.open += 1;
+          }
+          if (request.status === "READY_FOR_RELEASE") {
+            counts.ready += 1;
+          }
+          return counts;
+        },
+        { total: 0, open: 0, ready: 0 },
+      ),
+    [requests],
+  );
+  const filteredRequests = useMemo(() => {
+    if (activeStatus === "ALL") {
+      return requests;
+    }
+    if (activeStatus === "OPEN") {
+      return requests.filter((request) =>
+        ["PENDING", "IN_REVIEW"].includes(request.status),
+      );
+    }
+    if (activeStatus === "CLOSED") {
+      return requests.filter((request) =>
+        ["REJECTED", "CANCELLED"].includes(request.status),
+      );
+    }
+    return requests.filter((request) => request.status === activeStatus);
+  }, [activeStatus, requests]);
+
+  function filterCount(filterValue) {
+    if (filterValue === "ALL") {
+      return requests.length;
+    }
+    if (filterValue === "OPEN") {
+      return requestSummary.open;
+    }
+    if (filterValue === "CLOSED") {
+      return requests.filter((request) =>
+        ["REJECTED", "CANCELLED"].includes(request.status),
+      ).length;
+    }
+    return requests.filter((request) => request.status === filterValue).length;
+  }
 
   function updateField(event) {
     const { name, value } = event.target;
@@ -136,230 +232,357 @@ export function MedicalRequestsPage() {
   }
 
   return (
-    <section>
+    <section className="mx-auto max-w-6xl">
       <div className="patient-hero-card">
-        <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-700">
-          Patient documents
-        </p>
-        <h1 className="mt-2 text-3xl font-black tracking-tight text-slate-950">
-          Medical requests
-        </h1>
-        <p className="mt-2 max-w-3xl text-slate-600">
-          Request certificates, abstracts, prescription copies, and other OPD
-          documents for the doctor's secretary to review.
-        </p>
+        <div className="grid gap-5 lg:grid-cols-[1fr_auto] lg:items-end">
+          <div>
+            <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-700">
+              Patient documents
+            </p>
+            <h1 className="mt-2 text-3xl font-black tracking-tight text-slate-950">
+              Medical requests
+            </h1>
+            <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600 sm:text-base">
+              Request certificates, abstracts, prescription copies, and other OPD
+              documents for secretary review.
+            </p>
+          </div>
+          <dl className="grid min-w-64 grid-cols-3 gap-4 text-right">
+            <div>
+              <dt className="text-xs font-black uppercase tracking-wide text-slate-400">
+                Total
+              </dt>
+              <dd className="mt-1 text-2xl font-black text-slate-950">
+                {requestSummary.total}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs font-black uppercase tracking-wide text-slate-400">
+                Open
+              </dt>
+              <dd className="mt-1 text-2xl font-black text-blue-700">
+                {requestSummary.open}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs font-black uppercase tracking-wide text-slate-400">
+                Ready
+              </dt>
+              <dd className="mt-1 text-2xl font-black text-emerald-700">
+                {requestSummary.ready}
+              </dd>
+            </div>
+          </dl>
+        </div>
       </div>
 
       {message ? <div className="status-success mt-5">{message}</div> : null}
       {error ? <div className="status-error mt-5">{error}</div> : null}
 
-      <form
-        onSubmit={submitRequest}
-        className="mt-6 rounded-xl border border-cyan-100 bg-gradient-to-br from-white to-cyan-50/45 p-5 shadow-sm shadow-cyan-900/5"
-      >
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+      <div className="mt-6 grid gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <form
+          id="medical-request-form"
+          onSubmit={submitRequest}
+          className="surface-card p-5 sm:p-6"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="text-xs font-black uppercase tracking-[0.18em] text-cyan-700">
+                New request
+              </p>
+              <h2 className="mt-1 text-xl font-black tracking-tight text-slate-950">
+                Request details
+              </h2>
+            </div>
+            <span className="rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-black uppercase text-blue-800">
+              Secretary review
+            </span>
+          </div>
+
+          <div className="mt-5 grid gap-4 lg:grid-cols-2">
+            <label className="block text-sm font-bold text-slate-700">
+              Request type
+              <select
+                name="requestType"
+                value={form.requestType}
+                onChange={updateField}
+                className="aesthetic-input mt-1.5 border-slate-200 focus:border-blue-500 focus:ring-blue-100"
+                required
+              >
+                {requestTypes.map((type) => (
+                  <option key={type.value} value={type.value}>
+                    {type.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="block text-sm font-bold text-slate-700">
+              Related appointment
+              <select
+                name="appointmentId"
+                value={form.appointmentId}
+                onChange={updateField}
+                className="aesthetic-input mt-1.5 border-slate-200 focus:border-blue-500 focus:ring-blue-100"
+              >
+                <option value="">No related appointment</option>
+                {appointments.map((appointment) => (
+                  <option key={appointment.id} value={appointment.id}>
+                    {appointment.appointmentDate} {appointment.startTime} -{" "}
+                    {appointment.doctor.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          {form.requestType === "OTHER" ? (
+            <FormField
+              label="Please specify"
+              name="otherRequestDetails"
+              placeholder="Example: vaccination record, referral form"
+              required
+              minLength="2"
+              maxLength="200"
+              value={form.otherRequestDetails}
+              onChange={updateField}
+              className="mt-4"
+            />
+          ) : null}
+
+          <div className="mt-4 grid gap-4 lg:grid-cols-2">
+            <FormField
+              label="Purpose"
+              name="purpose"
+              placeholder="Example: school requirement"
+              required
+              minLength="5"
+              maxLength="500"
+              value={form.purpose}
+              onChange={updateField}
+            />
+            <FormField
+              label="Preferred release date"
+              name="preferredDate"
+              type="date"
+              value={form.preferredDate}
+              onChange={updateField}
+            />
+          </div>
+
+          <label className="mt-4 block text-sm font-bold text-slate-700">
+            Additional details
+            <textarea
+              name="details"
+              rows="4"
+              maxLength={form.requestType === "OTHER" ? "760" : "1000"}
+              value={form.details}
+              onChange={updateField}
+              placeholder="Add supporting details for the doctor's secretary, if needed."
+              className="aesthetic-input mt-1.5 border-slate-200 focus:border-blue-500 focus:ring-blue-100"
+            />
+          </label>
+
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-5">
+            <p className="text-sm font-semibold text-slate-500">
+              Displayed price is based on the active clinic price rule.
+            </p>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="primary-action w-full sm:w-auto"
+            >
+              {submitting ? "Submitting..." : "Submit request"}
+            </button>
+          </div>
+        </form>
+
+        <aside className="surface-card p-5 sm:p-6 xl:sticky xl:top-24 xl:self-start">
+          <p className="text-xs font-black uppercase tracking-[0.18em] text-cyan-700">
+            Request summary
+          </p>
+          <div className="mt-4 border-b border-slate-100 pb-4">
+            <p className="text-sm font-bold text-slate-500">Document</p>
+            <p className="mt-1 text-lg font-black text-slate-950">
+              {selectedRequestType?.label ?? "Medical document"}
+            </p>
+          </div>
+          <div className="border-b border-slate-100 py-4">
+            <p className="text-sm font-bold text-slate-500">Price</p>
+            <p className="mt-1 text-3xl font-black text-slate-950">
+              {selectedPriceText}
+            </p>
+          </div>
+          <div className="border-b border-slate-100 py-4">
+            <p className="text-sm font-bold text-slate-500">Appointment</p>
+            <p className="mt-1 text-sm font-black leading-6 text-slate-800">
+              {selectedAppointment
+                ? `${selectedAppointment.appointmentDate} ${selectedAppointment.startTime} with ${selectedAppointment.doctor.name}`
+                : "No appointment linked"}
+            </p>
+          </div>
+          <div className="pt-4">
+            <p className="text-sm font-bold text-slate-500">Preferred release</p>
+            <p className="mt-1 text-sm font-black text-slate-800">
+              {form.preferredDate || "No date selected"}
+            </p>
+          </div>
+        </aside>
+      </div>
+
+      <section className="mt-8">
+        <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="text-xs font-black uppercase tracking-[0.18em] text-cyan-700">
-              New request
+              Request history
             </p>
-            <h2 className="mt-1 text-xl font-black tracking-tight text-slate-950">
-              Request a medical document
+            <h2 className="mt-1 text-2xl font-black tracking-tight text-slate-950">
+              Track document requests
             </h2>
           </div>
-          <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-black uppercase text-emerald-800">
-            Secretary review
-          </span>
-        </div>
-
-        <div className="grid gap-4 lg:grid-cols-2">
-          <label className="block text-sm font-bold text-slate-700">
-            Request type
-            <select
-              name="requestType"
-              value={form.requestType}
-              onChange={updateField}
-              className="aesthetic-input mt-1.5"
-              required
-            >
-              {requestTypes.map((type) => (
-                <option key={type.value} value={type.value}>
-                  {type.label}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="block text-sm font-bold text-slate-700">
-            Related appointment
-            <select
-              name="appointmentId"
-              value={form.appointmentId}
-              onChange={updateField}
-              className="aesthetic-input mt-1.5"
-            >
-              <option value="">No related appointment</option>
-              {appointments.map((appointment) => (
-                <option key={appointment.id} value={appointment.id}>
-                  {appointment.appointmentDate} {appointment.startTime} -{" "}
-                  {appointment.doctor.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-
-        {form.requestType === "OTHER" ? (
-          <FormField
-            label="Please specify"
-            name="otherRequestDetails"
-            placeholder="Example: vaccination record, referral form"
-            required
-            minLength="2"
-            maxLength="200"
-            value={form.otherRequestDetails}
-            onChange={updateField}
-            className="mt-4"
-          />
-        ) : null}
-
-        <div className="mt-4 grid gap-4 lg:grid-cols-2">
-          <FormField
-            label="Purpose"
-            name="purpose"
-            placeholder="Example: school requirement"
-            required
-            minLength="5"
-            maxLength="500"
-            value={form.purpose}
-            onChange={updateField}
-          />
-          <FormField
-            label="Preferred release date"
-            name="preferredDate"
-            type="date"
-            value={form.preferredDate}
-            onChange={updateField}
-          />
-        </div>
-
-        <label className="mt-4 block text-sm font-bold text-slate-700">
-          Additional details
-          <textarea
-            name="details"
-            rows="4"
-            maxLength={form.requestType === "OTHER" ? "760" : "1000"}
-            value={form.details}
-            onChange={updateField}
-            placeholder="Add supporting details for the doctor's secretary, if needed."
-            className="aesthetic-input mt-1.5"
-          />
-        </label>
-
-        <button
-          type="submit"
-          disabled={submitting}
-          className="primary-action mt-5 w-full sm:w-auto"
-        >
-          {submitting ? "Submitting..." : "Submit medical request"}
-        </button>
-      </form>
-
-      <div className="mt-6 grid gap-4">
-        {requests.length === 0 ? (
-          <div className="patient-empty-state">
-            You have no medical requests yet.
+          <div className="flex flex-wrap gap-2">
+            {statusFilters.map((filter) => {
+              const selected = activeStatus === filter.value;
+              return (
+                <button
+                  key={filter.value}
+                  type="button"
+                  onClick={() => setActiveStatus(filter.value)}
+                  className={`rounded-xl border px-4 py-2 text-sm font-black transition ${
+                    selected
+                      ? "border-cyan-600 bg-gradient-to-r from-cyan-600 to-blue-700 text-white shadow-sm shadow-blue-700/20"
+                      : "border-slate-200 bg-white text-slate-600 hover:border-cyan-300 hover:text-cyan-700"
+                  }`}
+                >
+                  {filter.label} ({filterCount(filter.value)})
+                </button>
+              );
+            })}
           </div>
-        ) : (
-          requests.map((request) => (
-            <article
-              key={request.id}
-              className="patient-card bg-gradient-to-br from-white to-violet-50/40"
-            >
-              <span className="mb-5 block h-1 w-24 rounded-full bg-gradient-to-r from-violet-500 to-cyan-600" />
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div>
-                  <p className="text-xs font-black uppercase tracking-[0.18em] text-cyan-700">
-                    Document request
-                  </p>
-                  <p className="text-lg font-black text-slate-950">
-                    {formatLabel(request.requestType)}
-                  </p>
-                  <p className="mt-1 text-sm text-slate-500">
-                    Requested {new Date(request.createdAt).toLocaleDateString()}
-                    {request.preferredDate
-                      ? ` - preferred ${request.preferredDate}`
-                      : ""}
-                  </p>
-                  <p className="mt-3 font-bold text-slate-700">
-                    {request.purpose}
-                  </p>
-                  {request.details ? (
-                    <p className="mt-2 text-sm text-slate-600">
-                      {request.details}
-                    </p>
-                  ) : null}
-                  {request.appointment ? (
-                    <p className="mt-2 text-sm text-slate-500">
-                      Related visit: {request.appointment.appointmentDate}{" "}
-                      {request.appointment.startTime} with{" "}
-                      {request.appointment.doctor.name}
-                    </p>
-                  ) : null}
-                  {request.cancellationReason ? (
-                    <p className="mt-2 text-sm font-semibold text-red-600">
-                      Cancelled: {request.cancellationReason}
-                    </p>
-                  ) : null}
-                  {request.rejectionReason ? (
-                    <p className="mt-2 text-sm font-semibold text-red-600">
-                      Rejected: {request.rejectionReason}
-                    </p>
-                  ) : null}
-                </div>
-                <span className={`rounded-full border px-3 py-1 text-sm font-bold ${requestTone(request.status)}`}>
-                  {formatLabel(request.status)}
-                </span>
-              </div>
+        </div>
 
-              {cancellableStatuses.includes(request.status) ? (
-                cancelId === request.id ? (
-                  <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 shadow-sm shadow-slate-950/5">
-                    <p className="text-sm font-semibold text-slate-700">
-                      Cancel this medical request?
-                    </p>
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleCancellation(request.id)}
-                        className="rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white shadow-sm shadow-red-600/15 disabled:opacity-50"
-                      >
-                        Confirm cancellation
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCancelId("");
-                        }}
-                        className="quiet-action"
-                      >
-                        Keep request
-                      </button>
+        <div className="mt-5 grid gap-4">
+          {loadingRequests ? (
+            <div className="patient-empty-state">Loading medical requests...</div>
+          ) : requests.length === 0 ? (
+            <div className="patient-empty-state">
+              You have no medical requests yet.
+            </div>
+          ) : filteredRequests.length === 0 ? (
+            <div className="patient-empty-state">
+              No medical requests match this view.
+            </div>
+          ) : (
+            filteredRequests.map((request) => (
+              <article
+                key={request.id}
+                className="patient-card overflow-hidden bg-white"
+              >
+                <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto]">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-lg font-black text-slate-950">
+                        {formatLabel(request.requestType)}
+                      </p>
+                      <span className={`rounded-full border px-3 py-1 text-xs font-black uppercase ${requestTone(request.status)}`}>
+                        {formatLabel(request.status)}
+                      </span>
                     </div>
+                    <p className="mt-1 text-sm font-semibold text-slate-500">
+                      Requested {displayDate(request.createdAt)}
+                      {request.preferredDate
+                        ? ` | Preferred ${request.preferredDate}`
+                        : ""}
+                    </p>
+                    <p className="mt-3 font-bold text-slate-800">
+                      {request.purpose}
+                    </p>
+                    {request.details ? (
+                      <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600">
+                        {request.details}
+                      </p>
+                    ) : null}
                   </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setCancelId(request.id)}
-                    className="mt-4 text-sm font-bold text-red-600 hover:underline"
-                  >
-                    Cancel request
-                  </button>
-                )
-              ) : null}
-            </article>
-          ))
-        )}
-      </div>
+                  <div className="text-left lg:min-w-44 lg:text-right">
+                    <p className="text-xs font-black uppercase tracking-wide text-slate-400">
+                      Price
+                    </p>
+                    <p className="mt-1 text-2xl font-black text-slate-950">
+                      {request.priceRule
+                        ? money(request.priceRule.amount)
+                        : "To be set"}
+                    </p>
+                  </div>
+                </div>
+
+                <dl className="mt-4 grid gap-3 border-t border-slate-100 pt-4 text-sm sm:grid-cols-2">
+                  <div>
+                    <dt className="font-bold text-slate-400">Related visit</dt>
+                    <dd className="mt-1 font-black text-slate-800">
+                      {request.appointment
+                        ? `${request.appointment.appointmentDate} ${request.appointment.startTime} with ${request.appointment.doctor.name}`
+                        : "No appointment linked"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="font-bold text-slate-400">Last update</dt>
+                    <dd className="mt-1 font-black text-slate-800">
+                      {displayDate(request.updatedAt)}
+                    </dd>
+                  </div>
+                </dl>
+
+                {request.cancellationReason ? (
+                  <p className="mt-3 border-t border-red-100 pt-3 text-sm font-semibold text-red-600">
+                    Cancelled: {request.cancellationReason}
+                  </p>
+                ) : null}
+                {request.rejectionReason ? (
+                  <p className="mt-3 border-t border-red-100 pt-3 text-sm font-semibold text-red-600">
+                    Rejected: {request.rejectionReason}
+                  </p>
+                ) : null}
+
+                {cancellableStatuses.includes(request.status) ? (
+                  cancelId === request.id ? (
+                    <div className="mt-4 border-t border-slate-100 pt-4">
+                      <p className="text-sm font-semibold text-slate-700">
+                        Cancel this medical request?
+                      </p>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleCancellation(request.id)}
+                          className="rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white shadow-sm shadow-red-600/15 disabled:opacity-50"
+                        >
+                          Confirm cancellation
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCancelId("");
+                          }}
+                          className="quiet-action"
+                        >
+                          Keep request
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setCancelId(request.id)}
+                      className="mt-4 text-sm font-bold text-red-600 hover:underline"
+                    >
+                      Cancel request
+                    </button>
+                  )
+                ) : null}
+              </article>
+            ))
+          )}
+        </div>
+      </section>
     </section>
   );
 }

@@ -5,8 +5,10 @@ import {
   assignUserRoleSchema,
   auditTrailQuerySchema,
   createManagedUserSchema,
+  createServicePriceRuleSchema,
   restoreBackupSchema,
   roleCodeParamSchema,
+  updateServicePriceRuleSchema,
   updateRolePermissionsSchema,
   updateUserStatusSchema,
 } from "../common/validators/adminSchemas.js";
@@ -14,11 +16,14 @@ import {
   archiveUser,
   assignManagedUserRole,
   createManagedUser,
+  createServicePriceRule,
   getAccessMatrix,
   listArchives,
   listAuditTrails,
   listManagedUsers,
+  listServicePriceRules,
   restoreArchive,
+  updateServicePriceRule,
   updateManagedUserStatus,
   updateRoleAccess,
 } from "../services/adminService.js";
@@ -79,6 +84,34 @@ export async function updatePermissions(req, res) {
   res.json({
     message: "Role privileges updated successfully.",
     permissionCodes: updated,
+  });
+}
+
+export async function getServicePriceRules(_req, res) {
+  const priceRules = await listServicePriceRules();
+  res.json({ priceRules });
+}
+
+export async function createPriceRule(req, res) {
+  const input = createServicePriceRuleSchema.parse(req.body);
+  const priceRule = await createServicePriceRule(requestAuditContext(req), input);
+  res.status(201).json({
+    message: "Service price rule created successfully.",
+    priceRule,
+  });
+}
+
+export async function updatePriceRule(req, res) {
+  const { id } = adminIdSchema.parse(req.params);
+  const input = updateServicePriceRuleSchema.parse(req.body);
+  const priceRule = await updateServicePriceRule(
+    requestAuditContext(req),
+    id,
+    input,
+  );
+  res.json({
+    message: "Service price rule updated successfully.",
+    priceRule,
   });
 }
 

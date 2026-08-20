@@ -6,6 +6,7 @@ const today = getLocalDateText();
 
 const emptyForm = {
   appointmentId: "",
+  servicePriceRuleId: "",
   subtotal: "",
   totalDiscount: "0",
   amountPaid: "",
@@ -13,6 +14,8 @@ const emptyForm = {
   paymentProvider: "",
   externalReference: "",
 };
+
+const emptyPriceRuleLoader = async () => [];
 
 const statusTabs = [
   { value: "", label: "All" },
@@ -203,6 +206,7 @@ function PaymentRow({
   const amountPaid = Number(payment.amountPaid ?? 0);
   const balance = Math.max(amountDue - amountPaid, 0);
   const reference = payment.externalReference || payment.paymentProvider || "No reference";
+  const serviceLabel = payment.servicePriceRule?.name ?? "Manual charge";
 
   return (
     <article className="border-t border-slate-100 first:border-t-0 hover:bg-slate-50/70">
@@ -224,6 +228,7 @@ function PaymentRow({
             Due {money(amountDue)}
             {balance > 0 ? ` | Bal. ${money(balance)}` : ""}
           </p>
+          <p className="mt-1 truncate text-xs text-slate-500">{serviceLabel}</p>
         </div>
 
         <div className="min-w-0">
@@ -305,6 +310,7 @@ export function PaymentWorkspacePage({
   getPaymentRecords,
   savePaymentRecord,
   verifyPaymentRecord,
+  getPriceRules = emptyPriceRuleLoader,
   headerEyebrow = "OPD billing",
   headerTitle = "Payment workspace",
   headerDescription = "Review posted payments, verify references, and record outpatient charges.",
@@ -313,6 +319,7 @@ export function PaymentWorkspacePage({
   const [status, setStatus] = useState("");
   const [appointments, setAppointments] = useState([]);
   const [payments, setPayments] = useState([]);
+  const [priceRules, setPriceRules] = useState([]);
   const [form, setForm] = useState(emptyForm);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -327,16 +334,19 @@ export function PaymentWorkspacePage({
     setLoading(true);
 
     try {
-      const [appointmentData, paymentData] = await Promise.all([
-        getAppointmentsForBilling({ date }),
-        getPaymentRecords(date ? { date } : {}),
-      ]);
-      const billable = appointmentData.filter(
+      const [appointmentsForDate, paymentsForDate, activePriceRules] =
+        await Promise.all([
+          getAppointmentsForBilling({ date }),
+          getPaymentRecords(date ? { date } : {}),
+          getPriceRules(),
+        ]);
+      const billable = appointmentsForDate.filter(
         (appointment) => appointment.status !== "CANCELLED",
       );
 
       setAppointments(billable);
-      setPayments(paymentData);
+      setPayments(paymentsForDate);
+      setPriceRules(activePriceRules);
       setLastUpdated(new Date());
       setForm((current) => {
         const stillAvailable = billable.some(
@@ -355,7 +365,7 @@ export function PaymentWorkspacePage({
     } finally {
       setLoading(false);
     }
-  }, [date, getAppointmentsForBilling, getPaymentRecords]);
+  }, [date, getAppointmentsForBilling, getPaymentRecords, getPriceRules]);
 
   useEffect(() => {
     loadData();
@@ -408,8 +418,13 @@ export function PaymentWorkspacePage({
   );
 
   const selectedAppointment = useMemo(
-    () => appointments.find((appointment) => appointment.id === form.appointmentId),
+    () =>
+      appointments.find((appointment) => appointment.id === form.appointmentId),
     [appointments, form.appointmentId],
+  );
+  const selectedPriceRule = useMemo(
+    () => priceRules.find((rule) => rule.id === form.servicePriceRuleId),
+    [form.servicePriceRuleId, priceRules],
   );
 
   const computedDue = Math.max(
@@ -422,7 +437,18 @@ export function PaymentWorkspacePage({
 
   function updateForm(event) {
     const { name, value } = event.target;
-    setForm((current) => ({ ...current, [name]: value }));
+    setForm((current) => {
+      if (name === "servicePriceRuleId") {
+        const rule = priceRules.find((priceRule) => priceRule.id === value);
+        return {
+          ...current,
+          servicePriceRuleId: value,
+          subtotal: rule ? String(rule.amount) : current.subtotal,
+        };
+      }
+
+      return { ...current, [name]: value };
+    });
   }
 
   async function submitPayment(event) {
@@ -648,6 +674,23 @@ export function PaymentWorkspacePage({
                 Bill details
               </p>
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <label className="sm:col-span-2">
+                  <FieldLabel>Service price</FieldLabel>
+                  <select
+                    name="servicePriceRuleId"
+                    value={form.servicePriceRuleId}
+                    onChange={updateForm}
+                    className="aesthetic-input mt-1 rounded-lg"
+                  >
+                    <option value="">Manual charge</option>
+                    {priceRules.map((rule) => (
+                      <option key={rule.id} value={rule.id}>
+                        {rule.name} | {money(rule.amount)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
                 <label>
                   <FieldLabel>Subtotal</FieldLabel>
                   <input
@@ -658,6 +701,7 @@ export function PaymentWorkspacePage({
                     name="subtotal"
                     value={form.subtotal}
                     onChange={updateForm}
+                    readOnly={Boolean(selectedPriceRule)}
                     className="aesthetic-input mt-1 rounded-lg"
                   />
                 </label>

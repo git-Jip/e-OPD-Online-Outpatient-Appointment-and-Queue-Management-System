@@ -161,6 +161,19 @@ function requireAssignmentField(input, field, message) {
   }
 }
 
+function serializeServicePriceRule(rule) {
+  return {
+    id: rule.id,
+    code: rule.code,
+    name: rule.name,
+    description: rule.description ?? "",
+    amount: Number(rule.amount),
+    isActive: rule.isActive,
+    createdAt: rule.createdAt.toISOString(),
+    updatedAt: rule.updatedAt.toISOString(),
+  };
+}
+
 export async function listManagedUsers(query) {
   const search = query.search?.trim();
   const users = await prisma.user.findMany({
@@ -626,6 +639,100 @@ export async function updateRoleAccess(actor, roleCode, permissionCodes) {
   });
 
   return newCodes;
+}
+
+export async function listServicePriceRules() {
+  const rules = await prisma.servicePriceRule.findMany({
+    orderBy: [
+      { isActive: "desc" },
+      { name: "asc" },
+    ],
+    take: 300,
+  });
+
+  return rules.map(serializeServicePriceRule);
+}
+
+export async function createServicePriceRule(actor, input) {
+  let rule;
+
+  try {
+    rule = await prisma.servicePriceRule.create({
+      data: {
+        code: input.code,
+        name: input.name,
+        description: input.description || null,
+        amount: input.amount,
+        isActive: input.isActive,
+        createdById: actor.actorUserId,
+        updatedById: actor.actorUserId,
+      },
+    });
+  } catch (error) {
+    if (error.code === "P2002") {
+      throw new AppError("That service price code is already in use.", 409);
+    }
+    throw error;
+  }
+
+  const serialized = serializeServicePriceRule(rule);
+  await writeAuditTrail({
+    ...actor,
+    action: "SERVICE_PRICE_RULE_CREATED",
+    entityType: "SERVICE_PRICE_RULE",
+    entityId: rule.id,
+    newValues: serialized,
+  });
+
+  return serialized;
+}
+
+export async function updateServicePriceRule(actor, ruleId, input) {
+  const existing = await prisma.servicePriceRule.findUnique({
+    where: { id: ruleId },
+  });
+
+  if (!existing) {
+    throw new AppError("Service price rule not found.", 404);
+  }
+
+  const data = {
+    updatedById: actor.actorUserId,
+  };
+
+  for (const field of ["code", "name", "amount", "isActive"]) {
+    if (input[field] !== undefined) {
+      data[field] = input[field];
+    }
+  }
+
+  if (input.description !== undefined) {
+    data.description = input.description || null;
+  }
+  let updated;
+  try {
+    updated = await prisma.servicePriceRule.update({
+      where: { id: ruleId },
+      data,
+    });
+  } catch (error) {
+    if (error.code === "P2002") {
+      throw new AppError("That service price code is already in use.", 409);
+    }
+    throw error;
+  }
+
+  const serialized = serializeServicePriceRule(updated);
+  await writeAuditTrail({
+    ...actor,
+    action: "SERVICE_PRICE_RULE_UPDATED",
+    entityType: "SERVICE_PRICE_RULE",
+    entityId: ruleId,
+    oldValues: serializeServicePriceRule(existing),
+    newValues: serialized,
+  });
+
+  return serialized;
 }
 
 export async function listAuditTrails(query) {

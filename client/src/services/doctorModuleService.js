@@ -106,6 +106,11 @@ export async function getSecretaryPayments(filters = {}) {
   return response.data.payments;
 }
 
+export async function getDoctorPriceRules() {
+  const response = await api.get("/doctor/price-rules");
+  return response.data.priceRules;
+}
+
 export async function saveSecretaryPayment(appointmentId, payment) {
   const response = await api.post(
     `/doctor/appointments/${appointmentId}/payment`,
