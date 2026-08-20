@@ -23,7 +23,29 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
+    const requestUrl = error.config?.url ?? "";
+    const publicAuthPaths = [
+      "/auth/signup",
+      "/auth/login",
+      "/auth/clerk/sync",
+      "/auth/forgot-password",
+      "/auth/reset-password",
+    ];
+    const authorization =
+      typeof error.config?.headers?.get === "function"
+        ? error.config.headers.get("Authorization")
+        : error.config?.headers?.Authorization;
+    const isAuthenticatedRequest =
+      typeof authorization === "string" && authorization.startsWith("Bearer ");
+    const isPublicAuthRequest = publicAuthPaths.some((path) =>
+      requestUrl.startsWith(path),
+    );
+
+    if (
+      error.response?.status === 401 &&
+      isAuthenticatedRequest &&
+      !isPublicAuthRequest
+    ) {
       localStorage.removeItem("eopd_access_token");
       window.dispatchEvent(new Event(sessionExpiredEvent));
     }

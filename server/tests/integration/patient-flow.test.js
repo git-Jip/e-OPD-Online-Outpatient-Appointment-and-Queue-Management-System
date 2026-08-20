@@ -31,6 +31,8 @@ let baseUrl;
 let patientUserId;
 let incompleteGooglePatientUserId;
 let doctorUserId;
+let originalMedicalCertificatePriceRule;
+let medicalCertificatePriceRuleId;
 const queueSessionIds = [];
 
 async function request(path, options = {}) {
@@ -80,6 +82,33 @@ try {
 
   doctorUserId = doctorUser.id;
 
+  originalMedicalCertificatePriceRule = await prisma.servicePriceRule.findUnique({
+    where: { code: "REQUEST_MEDICAL_CERTIFICATE" },
+  });
+  const certificatePriceRule = originalMedicalCertificatePriceRule
+    ? await prisma.servicePriceRule.update({
+        where: { id: originalMedicalCertificatePriceRule.id },
+        data: {
+          name: "Medical certificate",
+          description: "Fee for preparing a medical certificate request.",
+          amount: 125,
+          isActive: true,
+          updatedById: doctorUser.id,
+        },
+      })
+    : await prisma.servicePriceRule.create({
+        data: {
+          code: "REQUEST_MEDICAL_CERTIFICATE",
+          name: "Medical certificate",
+          description: "Fee for preparing a medical certificate request.",
+          amount: 125,
+          isActive: true,
+          createdById: doctorUser.id,
+          updatedById: doctorUser.id,
+        },
+      });
+  medicalCertificatePriceRuleId = certificatePriceRule.id;
+
   await prisma.doctorSchedule.createMany({
     data: [tomorrow, followingDay].map((scheduleDate) => ({
       doctorId: doctorUser.doctor.id,
@@ -101,7 +130,7 @@ try {
     method: "POST",
     body: JSON.stringify({
       firstName: "Flow",
-      middleName: "",
+      middleName: "Middle",
       lastName: "Patient",
       suffix: "",
       contactNumber: `0917${stamp}`,
@@ -117,6 +146,7 @@ try {
   });
 
   patientUserId = signup.user.id;
+  assert.equal(signup.user.displayName, "Flow Patient");
   const authHeaders = { Authorization: `Bearer ${signup.accessToken}` };
 
   const incompleteGooglePatient = await syncClerkUser(
@@ -211,6 +241,21 @@ try {
   assert.equal(highlightedDate.available, true);
   assert.equal(highlightedDate.slotCount, 2);
 
+  await assert.rejects(
+    () =>
+      request("/patient/appointments", {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          doctorId: doctorUser.doctor.id,
+          appointmentDate,
+          startTime: "09:00",
+          reasonForVisit: "",
+        }),
+      }),
+    /400: Please check the submitted information\./,
+  );
+
   const booking = await request("/patient/appointments", {
     method: "POST",
     headers: authHeaders,
@@ -276,6 +321,17 @@ try {
   assert.equal(payments.payments[0].id, paymentRecord.id);
   assert.equal(payments.payments[0].amountDue, 700);
 
+  const medicalRequestPrices = await request(
+    "/patient/medical-request-price-rules",
+    {
+      headers: authHeaders,
+    },
+  );
+  const certificatePrice = medicalRequestPrices.priceRules.find(
+    (entry) => entry.requestType === "MEDICAL_CERTIFICATE",
+  );
+  assert.equal(certificatePrice.priceRule.amount, 125);
+
   const submittedPayment = await request(
     `/patient/payments/${paymentRecord.id}/pay`,
     {
@@ -305,16 +361,16 @@ try {
   });
   assert.equal(medicalRequest.request.status, "PENDING");
   assert.equal(medicalRequest.request.appointment.id, booking.appointment.id);
+  assert.equal(medicalRequest.request.priceRule.amount, 125);
 
   const medicalRequests = await request("/patient/medical-requests", {
     headers: authHeaders,
   });
-  assert.equal(
-    medicalRequests.requests.some(
-      (requestRecord) => requestRecord.id === medicalRequest.request.id,
-    ),
-    true,
+  const listedMedicalRequest = medicalRequests.requests.find(
+    (requestRecord) => requestRecord.id === medicalRequest.request.id,
   );
+  assert.equal(Boolean(listedMedicalRequest), true);
+  assert.equal(listedMedicalRequest.priceRule.amount, 125);
 
   const cancelledMedicalRequest = await request(
     `/patient/medical-requests/${medicalRequest.request.id}/cancel`,
@@ -421,6 +477,25 @@ try {
   }
 
   if (doctorUserId) {
+    if (medicalCertificatePriceRuleId) {
+      if (originalMedicalCertificatePriceRule) {
+        await prisma.servicePriceRule.update({
+          where: { id: originalMedicalCertificatePriceRule.id },
+          data: {
+            name: originalMedicalCertificatePriceRule.name,
+            description: originalMedicalCertificatePriceRule.description,
+            amount: originalMedicalCertificatePriceRule.amount,
+            isActive: originalMedicalCertificatePriceRule.isActive,
+            updatedById: originalMedicalCertificatePriceRule.updatedById,
+          },
+        });
+      } else {
+        await prisma.servicePriceRule.deleteMany({
+          where: { id: medicalCertificatePriceRuleId },
+        });
+      }
+    }
+
     await prisma.doctorSchedule.deleteMany({
       where: { createdById: doctorUserId },
     });

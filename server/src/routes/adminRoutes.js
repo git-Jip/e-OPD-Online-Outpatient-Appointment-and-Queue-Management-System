@@ -3,15 +3,18 @@ import {
   assignUserRole,
   archiveUserAccount,
   createUser,
+  createPriceRule,
   downloadBackup,
   getArchives,
   getAuditTrail,
   getBackups,
   getPermissions,
+  getServicePriceRules,
   getUsers,
   makeBackup,
   restoreDatabaseBackup,
   restoreArchivedUser,
+  updatePriceRule,
   updatePermissions,
   updateUserStatus,
 } from "../controllers/adminController.js";
@@ -51,6 +54,22 @@ adminRouter.put(
   "/permissions/:roleCode",
   authorizePermission("MANAGE_ACCESS_PRIVILEGES"),
   updatePermissions,
+);
+
+adminRouter.get(
+  "/price-rules",
+  authorizePermission("MANAGE_PRICE_RULES"),
+  getServicePriceRules,
+);
+adminRouter.post(
+  "/price-rules",
+  authorizePermission("MANAGE_PRICE_RULES"),
+  createPriceRule,
+);
+adminRouter.put(
+  "/price-rules/:id",
+  authorizePermission("MANAGE_PRICE_RULES"),
+  updatePriceRule,
 );
 
 adminRouter.get(

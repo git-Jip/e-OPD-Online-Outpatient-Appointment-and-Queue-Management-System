@@ -10,7 +10,54 @@ import { getPatientForUser } from "./patientService.js";
 
 const cancellableStatuses = ["PENDING", "IN_REVIEW"];
 
-function serializeMedicalRequest(request) {
+const medicalRequestPriceRuleCodes = {
+  MEDICAL_CERTIFICATE: "REQUEST_MEDICAL_CERTIFICATE",
+  MEDICAL_ABSTRACT: "REQUEST_MEDICAL_ABSTRACT",
+  PRESCRIPTION_COPY: "REQUEST_PRESCRIPTION_COPY",
+  LABORATORY_REQUEST: "REQUEST_LABORATORY_REQUEST",
+  OTHER: "REQUEST_OTHER",
+};
+
+function serializeMedicalRequestPriceRule(rule, requestType) {
+  if (!rule) {
+    return null;
+  }
+
+  return {
+    id: rule.id,
+    code: rule.code,
+    requestType,
+    name: rule.name,
+    amount: Number(rule.amount),
+  };
+}
+
+async function getActiveMedicalRequestPriceRuleMap() {
+  const codeEntries = Object.entries(medicalRequestPriceRuleCodes);
+  const requestTypeByCode = Object.fromEntries(
+    codeEntries.map(([requestType, code]) => [code, requestType]),
+  );
+  const rules = await prisma.servicePriceRule.findMany({
+    where: {
+      isActive: true,
+      code: { in: codeEntries.map(([, code]) => code) },
+    },
+    orderBy: [{ code: "asc" }],
+  });
+
+  return new Map(
+    rules.map((rule) => [
+      requestTypeByCode[rule.code],
+      serializeMedicalRequestPriceRule(rule, requestTypeByCode[rule.code]),
+    ]),
+  );
+}
+
+function serializeMedicalRequest(request, priceRulesByRequestType = new Map()) {
+  const priceRule =
+    priceRulesByRequestType instanceof Map
+      ? priceRulesByRequestType.get(request.requestType)
+      : null;
   const document =
     request.documentFileName && request.documentStoragePath
       ? {
@@ -40,6 +87,7 @@ function serializeMedicalRequest(request) {
     id: request.id,
     requestType: request.requestType,
     status: request.status,
+    priceRule: priceRule ?? null,
     purpose: request.purpose,
     details: request.details ?? "",
     preferredDate: request.preferredDate?.toISOString().slice(0, 10) ?? "",
@@ -178,13 +226,26 @@ function safeOriginalFileName(fileName) {
 
 export async function listPatientMedicalRequests(userId) {
   const patient = await getPatientForUser(userId);
-  const requests = await prisma.medicalRequest.findMany({
-    where: { patientId: patient.id },
-    include: medicalRequestInclude,
-    orderBy: { createdAt: "desc" },
-  });
+  const [requests, priceRulesByRequestType] = await Promise.all([
+    prisma.medicalRequest.findMany({
+      where: { patientId: patient.id },
+      include: medicalRequestInclude,
+      orderBy: { createdAt: "desc" },
+    }),
+    getActiveMedicalRequestPriceRuleMap(),
+  ]);
 
-  return requests.map(serializeMedicalRequest);
+  return requests.map((request) =>
+    serializeMedicalRequest(request, priceRulesByRequestType),
+  );
+}
+
+export async function listMedicalRequestPriceRules() {
+  const priceRulesByRequestType = await getActiveMedicalRequestPriceRuleMap();
+  return Object.keys(medicalRequestPriceRuleCodes).map((requestType) => ({
+    requestType,
+    priceRule: priceRulesByRequestType.get(requestType) ?? null,
+  }));
 }
 
 export async function listSecretaryMedicalRequests(userId, query = {}) {
@@ -210,7 +271,7 @@ export async function listSecretaryMedicalRequests(userId, query = {}) {
   );
 
   return {
-    requests: requests.map(serializeMedicalRequest),
+    requests: requests.map((request) => serializeMedicalRequest(request)),
     summary,
   };
 }
@@ -245,7 +306,8 @@ export async function createPatientMedicalRequest(userId, input) {
     include: medicalRequestInclude,
   });
 
-  return serializeMedicalRequest(request);
+  const priceRulesByRequestType = await getActiveMedicalRequestPriceRuleMap();
+  return serializeMedicalRequest(request, priceRulesByRequestType);
 }
 
 export async function reviewSecretaryMedicalRequest(

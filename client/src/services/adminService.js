@@ -41,6 +41,21 @@ export async function updateRolePermissions(roleCode, permissionCodes) {
   return response.data.permissionCodes;
 }
 
+export async function getServicePriceRules() {
+  const response = await api.get("/admin/price-rules");
+  return response.data.priceRules;
+}
+
+export async function createServicePriceRule(priceRule) {
+  const response = await api.post("/admin/price-rules", priceRule);
+  return response.data.priceRule;
+}
+
+export async function updateServicePriceRule(priceRuleId, priceRule) {
+  const response = await api.put(`/admin/price-rules/${priceRuleId}`, priceRule);
+  return response.data.priceRule;
+}
+
 export async function getAuditTrail(filters = {}) {
   const response = await api.get("/admin/audit-trail", {
     params: filters,

@@ -45,7 +45,11 @@ export const bookAppointmentSchema = z.object({
   doctorId: z.string().uuid(),
   appointmentDate: z.string().date(),
   startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
-  reasonForVisit: optionalText(500),
+  reasonForVisit: z
+    .string()
+    .trim()
+    .min(5, "Reason for visit must contain at least 5 characters.")
+    .max(500),
 });
 
 export const cancelAppointmentSchema = z.object({

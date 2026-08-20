@@ -638,9 +638,11 @@ export function BookAppointmentPage() {
             {appointmentDate ? (
               <section className="section-card bg-gradient-to-br from-white to-emerald-50/40">
                 <label className="block">
-                  <span className="mb-1.5 block text-sm font-medium text-slate-700">Reason for visit (optional)</span>
+                  <span className="mb-1.5 block text-sm font-medium text-slate-700">Reason for visit</span>
                   <textarea
                     rows="4"
+                    required
+                    minLength="5"
                     maxLength="500"
                     value={reasonForVisit}
                     onChange={(event) => setReasonForVisit(event.target.value)}

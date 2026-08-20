@@ -258,6 +258,11 @@ export function PaymentPage() {
                       {payment.appointment.appointmentDate} |{" "}
                       {payment.appointment.startTime}-{payment.appointment.endTime}
                     </p>
+                    {payment.servicePriceRule ? (
+                      <p className="mt-1 text-sm font-semibold text-slate-600">
+                        {payment.servicePriceRule.name}
+                      </p>
+                    ) : null}
                     {payment.rejectionReason ? (
                       <p className="mt-2 text-sm font-semibold text-red-700">
                         {payment.rejectionReason}

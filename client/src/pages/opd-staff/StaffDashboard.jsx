@@ -33,6 +33,7 @@ const statusTones = {
 
 const iconPaths = {
   appointment: "M7 3v4M17 3v4M4 9h16M6 5h12a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z",
+  payment: "M4 7h16v10H4V7Zm0 3h16M7 14h4",
   patient: "M20 21a8 8 0 0 0-16 0m12-13a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z",
   priority: "M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6l7-3Z",
   queue: "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01",
@@ -460,6 +461,13 @@ export function StaffDashboard() {
       value: pendingPriorities.length,
       description: "Review senior citizen, PWD, and pregnancy priority requests.",
       href: "/staff/priorities",
+    },
+    {
+      icon: "payment",
+      title: "Record charges",
+      value: "Open",
+      description: "Create appointment bills and verify submitted payment references.",
+      href: "/staff/payments",
     },
     {
       icon: "report",

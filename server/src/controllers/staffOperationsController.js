@@ -9,6 +9,7 @@ import {
   createReport,
   getReportDownload,
   listPayments,
+  listActiveServicePriceRules,
   listReports,
   recordPayment,
   verifyPayment,
@@ -18,6 +19,11 @@ export async function getPayments(req, res) {
   const query = paymentQuerySchema.parse(req.query);
   const payments = await listPayments(req.auth.userId, query);
   res.json({ payments });
+}
+
+export async function getActivePriceRules(_req, res) {
+  const priceRules = await listActiveServicePriceRules();
+  res.json({ priceRules });
 }
 
 export async function savePayment(req, res) {

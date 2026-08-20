@@ -8,6 +8,7 @@ import {
   getAppointments,
   getMedicalRequests,
   getPayments,
+  getActivePriceRules,
   getPatients,
   getProfile,
   getSchedules,
@@ -70,6 +71,11 @@ doctorModuleRouter.get(
   "/payments",
   authorizeRoles("DOCTOR_SECRETARY"),
   getPayments,
+);
+doctorModuleRouter.get(
+  "/price-rules",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  getActivePriceRules,
 );
 doctorModuleRouter.post(
   "/appointments/:id/payment",

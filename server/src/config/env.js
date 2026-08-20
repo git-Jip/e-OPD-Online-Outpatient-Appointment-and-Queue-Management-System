@@ -15,7 +15,7 @@ const envSchema = z
     PORT: z.coerce.number().int().positive().default(4000),
     CLIENT_URL: z.string().url().default("http://localhost:5173"),
     JWT_SECRET: z.string().min(32),
-    JWT_EXPIRES_IN: z.string().default("1h"),
+    JWT_EXPIRES_IN: z.string().default("8h"),
     CLERK_PUBLISHABLE_KEY: z.string().min(1).optional(),
     CLERK_SECRET_KEY: z.string().min(1).optional(),
     SMTP_HOST: z.string().min(1).optional(),

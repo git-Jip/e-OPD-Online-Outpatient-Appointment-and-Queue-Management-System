@@ -20,6 +20,13 @@ function dateText(date) {
 function serializePatientPayment(payment) {
   return {
     id: payment.id,
+    servicePriceRule: payment.servicePriceRule
+      ? {
+          id: payment.servicePriceRule.id,
+          code: payment.servicePriceRule.code,
+          name: payment.servicePriceRule.name,
+        }
+      : null,
     subtotal: Number(payment.subtotal),
     totalDiscount: Number(payment.totalDiscount),
     amountDue: Number(payment.amountDue),
@@ -53,6 +60,7 @@ const patientPaymentInclude = {
       doctor: true,
     },
   },
+  servicePriceRule: true,
 };
 
 export async function listPatientPayments(userId) {

@@ -2,6 +2,7 @@ import { useCallback } from "react";
 import { PaymentWorkspacePage } from "../common/PaymentWorkspacePage.jsx";
 import {
   getDoctorAppointments,
+  getDoctorPriceRules,
   getSecretaryPayments,
   saveSecretaryPayment,
   verifySecretaryPayment,
@@ -20,6 +21,7 @@ export function SecretaryPaymentsPage() {
     <PaymentWorkspacePage
       getAppointmentsForBilling={getBillableAppointments}
       getPaymentRecords={getSecretaryPayments}
+      getPriceRules={getDoctorPriceRules}
       savePaymentRecord={saveSecretaryPayment}
       verifyPaymentRecord={verifySecretaryPayment}
       headerEyebrow="Doctor secretary billing"

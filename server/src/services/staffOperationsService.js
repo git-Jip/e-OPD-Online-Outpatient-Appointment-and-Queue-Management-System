@@ -24,6 +24,14 @@ function dateText(date) {
 function serializePayment(payment) {
   return {
     id: payment.id,
+    servicePriceRule: payment.servicePriceRule
+      ? {
+          id: payment.servicePriceRule.id,
+          code: payment.servicePriceRule.code,
+          name: payment.servicePriceRule.name,
+          amount: Number(payment.servicePriceRule.amount),
+        }
+      : null,
     subtotal: Number(payment.subtotal),
     totalDiscount: Number(payment.totalDiscount),
     amountDue: Number(payment.amountDue),
@@ -60,6 +68,7 @@ const paymentInclude = {
       doctor: true,
     },
   },
+  servicePriceRule: true,
 };
 
 async function writeAudit(userId, action, entityType, entityId, values) {
@@ -85,6 +94,60 @@ async function getActiveSecretaryForUser(userId) {
   }
 
   return secretary;
+}
+
+function serializeServicePriceRule(rule) {
+  return {
+    id: rule.id,
+    code: rule.code,
+    name: rule.name,
+    description: rule.description ?? "",
+    amount: Number(rule.amount),
+  };
+}
+
+export async function listActiveServicePriceRules() {
+  const rules = await prisma.servicePriceRule.findMany({
+    where: { isActive: true },
+    orderBy: { name: "asc" },
+    take: 200,
+  });
+
+  return rules.map(serializeServicePriceRule);
+}
+
+async function resolveBillingInput(input) {
+  if (!input.servicePriceRuleId) {
+    return {
+      servicePriceRuleId: null,
+      subtotal: input.subtotal,
+      totalDiscount: input.totalDiscount,
+      amountDue: input.subtotal - input.totalDiscount,
+    };
+  }
+
+  const rule = await prisma.servicePriceRule.findFirst({
+    where: {
+      id: input.servicePriceRuleId,
+      isActive: true,
+    },
+  });
+
+  if (!rule) {
+    throw new AppError("Select an active service price rule.", 400);
+  }
+
+  const subtotal = Number(rule.amount);
+  if (input.totalDiscount > subtotal) {
+    throw new AppError("Discount cannot exceed the subtotal.", 400);
+  }
+
+  return {
+    servicePriceRuleId: rule.id,
+    subtotal,
+    totalDiscount: input.totalDiscount,
+    amountDue: subtotal - input.totalDiscount,
+  };
 }
 
 export async function listPayments(userId, query) {
@@ -140,7 +203,8 @@ export async function recordPayment(userId, appointmentId, input) {
     throw new AppError("A verified payment cannot be edited.", 409);
   }
 
-  const amountDue = input.subtotal - input.totalDiscount;
+  const billing = await resolveBillingInput(input);
+  const amountDue = billing.amountDue;
   const status =
     input.amountPaid >= amountDue && amountDue > 0
       ? "PENDING_VERIFICATION"
@@ -152,8 +216,9 @@ export async function recordPayment(userId, appointmentId, input) {
       const payment = await transaction.paymentRecord.upsert({
         where: { appointmentId },
         update: {
-          subtotal: input.subtotal,
-          totalDiscount: input.totalDiscount,
+          servicePriceRuleId: billing.servicePriceRuleId,
+          subtotal: billing.subtotal,
+          totalDiscount: billing.totalDiscount,
           amountDue,
           amountPaid: input.amountPaid,
           method: input.method,
@@ -161,14 +226,16 @@ export async function recordPayment(userId, appointmentId, input) {
           paymentProvider: input.paymentProvider || null,
           externalReference: input.externalReference || null,
           paidAt: input.amountPaid > 0 ? new Date() : null,
+          recordedById: userId,
           verifiedById: null,
           verifiedAt: null,
           rejectionReason: null,
         },
         create: {
           appointmentId,
-          subtotal: input.subtotal,
-          totalDiscount: input.totalDiscount,
+          servicePriceRuleId: billing.servicePriceRuleId,
+          subtotal: billing.subtotal,
+          totalDiscount: billing.totalDiscount,
           amountDue,
           amountPaid: input.amountPaid,
           method: input.method,
@@ -176,6 +243,7 @@ export async function recordPayment(userId, appointmentId, input) {
           paymentProvider: input.paymentProvider || null,
           externalReference: input.externalReference || null,
           paidAt: input.amountPaid > 0 ? new Date() : null,
+          recordedById: userId,
         },
       });
       await transaction.notification.create({
@@ -210,6 +278,7 @@ export async function recordPayment(userId, appointmentId, input) {
     include: paymentInclude,
   });
   await writeAudit(userId, "PAYMENT_RECORDED", "PAYMENT", payment.id, {
+    servicePriceRuleId: billing.servicePriceRuleId,
     amountDue,
     amountPaid: input.amountPaid,
     status,
@@ -241,7 +310,8 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
     throw new AppError("A verified payment cannot be edited.", 409);
   }
 
-  const amountDue = input.subtotal - input.totalDiscount;
+  const billing = await resolveBillingInput(input);
+  const amountDue = billing.amountDue;
   const status =
     input.amountPaid >= amountDue && amountDue > 0
       ? "PENDING_VERIFICATION"
@@ -253,8 +323,9 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
       const payment = await transaction.paymentRecord.upsert({
         where: { appointmentId },
         update: {
-          subtotal: input.subtotal,
-          totalDiscount: input.totalDiscount,
+          servicePriceRuleId: billing.servicePriceRuleId,
+          subtotal: billing.subtotal,
+          totalDiscount: billing.totalDiscount,
           amountDue,
           amountPaid: input.amountPaid,
           method: input.method,
@@ -262,20 +333,23 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
           paymentProvider: input.paymentProvider || null,
           externalReference: input.externalReference || null,
           paidAt: input.amountPaid > 0 ? new Date() : null,
+          recordedById: userId,
           verifiedById: null,
           verifiedAt: null,
           rejectionReason: null,
         },
         create: {
           appointmentId,
-          subtotal: input.subtotal,
-          totalDiscount: input.totalDiscount,
+          servicePriceRuleId: billing.servicePriceRuleId,
+          subtotal: billing.subtotal,
+          totalDiscount: billing.totalDiscount,
           amountDue,
           amountPaid: input.amountPaid,
           method: input.method,
           paymentProvider: input.paymentProvider || null,
           externalReference: input.externalReference || null,
           paidAt: input.amountPaid > 0 ? new Date() : null,
+          recordedById: userId,
           status,
         },
       });
@@ -311,6 +385,7 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
     include: paymentInclude,
   });
   await writeAudit(userId, "PAYMENT_RECORDED", "PAYMENT", payment.id, {
+    servicePriceRuleId: billing.servicePriceRuleId,
     amountDue,
     amountPaid: input.amountPaid,
     status,

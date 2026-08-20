@@ -15,6 +15,7 @@ export const recordPaymentSchema = z
     method: z.enum(["CASH", "CARD", "E_WALLET", "ONLINE"]),
     paymentProvider: optionalText(100),
     externalReference: optionalText(150),
+    servicePriceRuleId: z.uuid().optional().or(z.literal("")),
   })
   .refine((input) => input.totalDiscount <= input.subtotal, {
     path: ["totalDiscount"],

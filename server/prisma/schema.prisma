@@ -247,7 +247,10 @@ model User {
   queuesCreated             Queue[]              @relation("QueueEntryCreatedBy")
   priorityRequestsVerified  PriorityRequest[]    @relation("PriorityVerifiedBy")
   notifications             Notification[]
+  paymentsRecorded          PaymentRecord[]      @relation("PaymentRecordedBy")
   paymentsVerified          PaymentRecord[]      @relation("PaymentVerifiedBy")
+  servicePriceRulesCreated  ServicePriceRule[]   @relation("ServicePriceRuleCreatedBy")
+  servicePriceRulesUpdated  ServicePriceRule[]   @relation("ServicePriceRuleUpdatedBy")
   discountRulesCreated      DiscountRule[]       @relation("DiscountRuleCreatedBy")
   paymentDiscountsApproved  PaymentDiscount[]    @relation("PaymentDiscountApprovedBy")
   faqsCreated               Faq[]                @relation("FaqCreatedBy")
@@ -618,28 +621,52 @@ model Notification {
 }
 
 model PaymentRecord {
-  id                String            @id @default(uuid()) @db.Uuid
-  appointmentId     String            @unique @db.Uuid
-  subtotal          Decimal           @db.Decimal(10, 2)
-  totalDiscount     Decimal           @default(0) @db.Decimal(10, 2)
-  amountDue         Decimal           @db.Decimal(10, 2)
-  amountPaid        Decimal           @default(0) @db.Decimal(10, 2)
-  method            PaymentMethod
-  status            PaymentStatus     @default(UNPAID)
-  paymentProvider   String?           @db.VarChar(100)
-  externalReference String?           @unique @db.VarChar(150)
-  paidAt            DateTime?
-  verifiedById      String?           @db.Uuid
-  verifiedAt        DateTime?
-  rejectionReason   String?           @db.VarChar(500)
-  createdAt         DateTime          @default(now())
-  updatedAt         DateTime          @updatedAt
-  appointment       Appointment       @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
-  verifiedBy        User?             @relation("PaymentVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
-  discounts         PaymentDiscount[]
+  id                 String            @id @default(uuid()) @db.Uuid
+  appointmentId      String            @unique @db.Uuid
+  servicePriceRuleId String?           @db.Uuid
+  subtotal           Decimal           @db.Decimal(10, 2)
+  totalDiscount      Decimal           @default(0) @db.Decimal(10, 2)
+  amountDue          Decimal           @db.Decimal(10, 2)
+  amountPaid         Decimal           @default(0) @db.Decimal(10, 2)
+  method             PaymentMethod
+  status             PaymentStatus     @default(UNPAID)
+  paymentProvider    String?           @db.VarChar(100)
+  externalReference  String?           @unique @db.VarChar(150)
+  paidAt             DateTime?
+  recordedById       String?           @db.Uuid
+  verifiedById       String?           @db.Uuid
+  verifiedAt         DateTime?
+  rejectionReason    String?           @db.VarChar(500)
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+  appointment        Appointment       @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  servicePriceRule   ServicePriceRule? @relation(fields: [servicePriceRuleId], references: [id], onDelete: SetNull)
+  recordedBy         User?             @relation("PaymentRecordedBy", fields: [recordedById], references: [id], onDelete: SetNull)
+  verifiedBy         User?             @relation("PaymentVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
+  discounts          PaymentDiscount[]
 
   @@index([status, createdAt])
+  @@index([servicePriceRuleId])
+  @@index([recordedById])
   @@map("Payment")
+}
+
+model ServicePriceRule {
+  id          String          @id @default(uuid()) @db.Uuid
+  code        String          @unique @db.VarChar(50)
+  name        String          @db.VarChar(150)
+  description String?         @db.VarChar(500)
+  amount      Decimal         @db.Decimal(10, 2)
+  isActive    Boolean         @default(true)
+  createdById String          @db.Uuid
+  updatedById String          @db.Uuid
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  createdBy   User            @relation("ServicePriceRuleCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedBy   User            @relation("ServicePriceRuleUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
+  payments    PaymentRecord[]
+
+  @@index([isActive])
 }
 
 model DiscountRule {

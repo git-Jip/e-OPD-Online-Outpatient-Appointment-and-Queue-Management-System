@@ -37,6 +37,7 @@ import {
   saveSecretaryMedicalRequestDocument,
 } from "../services/medicalRequestService.js";
 import {
+  listActiveServicePriceRules,
   listSecretaryPayments,
   recordSecretaryPayment,
   verifySecretaryPayment,
@@ -163,6 +164,11 @@ export async function getPayments(req, res) {
   const query = paymentQuerySchema.parse(req.query);
   const payments = await listSecretaryPayments(req.auth.userId, query);
   res.json({ payments });
+}
+
+export async function getActivePriceRules(_req, res) {
+  const priceRules = await listActiveServicePriceRules();
+  res.json({ priceRules });
 }
 
 export async function savePayment(req, res) {
