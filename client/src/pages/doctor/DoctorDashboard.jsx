@@ -26,7 +26,7 @@ export function DoctorDashboard() {
         {
           title: "Manage schedules",
           href: "/doctor/schedules",
-          description: "Set weekly clinic hours and unavailable periods.",
+          description: "Set weekly clinic hours and cancel appointments when needed.",
         },
         {
           title: "Monitor appointments",

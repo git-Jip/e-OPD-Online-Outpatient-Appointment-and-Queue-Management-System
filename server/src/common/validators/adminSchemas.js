@@ -43,6 +43,10 @@ export const createManagedUserSchema = z
     specialization: optionalText(150),
     department: optionalText(150),
     roomNumber: optionalText(50),
+    bookingMode: z
+      .enum(["BY_SCHEDULE", "BY_APPOINTMENT"])
+      .optional()
+      .or(z.literal("")),
     assignedDoctorId: optionalUuid,
   })
   .superRefine((input, context) => {
@@ -104,6 +108,10 @@ export const assignUserRoleSchema = z
     specialization: optionalText(150),
     department: optionalText(150),
     roomNumber: optionalText(50),
+    bookingMode: z
+      .enum(["BY_SCHEDULE", "BY_APPOINTMENT"])
+      .optional()
+      .or(z.literal("")),
     assignedDoctorId: optionalUuid,
   });
 

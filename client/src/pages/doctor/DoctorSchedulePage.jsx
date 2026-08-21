@@ -1,12 +1,10 @@
 import { useEffect, useState } from "react";
 import { getApiError } from "../../services/api.js";
 import {
-  addDoctorUnavailability,
+  cancelDoctorAppointmentsByDate,
   createDoctorSchedule,
   deactivateDoctorSchedule,
   getDoctorSchedules,
-  getDoctorUnavailability,
-  removeDoctorUnavailability,
   updateDoctorSchedule,
 } from "../../services/doctorModuleService.js";
 import { getLocalDateText } from "../../utils/date.js";
@@ -26,33 +24,55 @@ const emptySchedule = {
   dayOfWeek: "MONDAY",
   startTime: "08:00",
   endTime: "12:00",
+  patientBookingOpensAt: "06:00",
   slotDurationMinutes: 30,
   maxPatients: 1,
   effectiveFrom: today,
   effectiveUntil: "",
   isActive: true,
 };
-const emptyUnavailable = {
-  exceptionDate: today,
-  startTime: "",
-  endTime: "",
-  reason: "",
+const emptyCancellation = {
+  appointmentDate: today,
 };
 
 function formatDay(day) {
   return day.charAt(0) + day.slice(1).toLowerCase();
 }
 
+function parseDateText(value) {
+  const [year, month, day] = String(value).split("-").map(Number);
+  return new Date(year, month - 1, day);
+}
+
+function dateTextFromDate(date) {
+  return getLocalDateText(date);
+}
+
+function laterDateText(first, second) {
+  return parseDateText(first) > parseDateText(second) ? first : second;
+}
+
+function nextDateForSchedule(schedule) {
+  const targetDay = days.indexOf(schedule.dayOfWeek) + 1;
+  const baseDateText = laterDateText(today, schedule.effectiveFrom);
+  const date = parseDateText(baseDateText);
+  const normalizedTarget = targetDay === 7 ? 0 : targetDay;
+  const daysUntilTarget = (normalizedTarget - date.getDay() + 7) % 7;
+  date.setDate(date.getDate() + daysUntilTarget);
+  return dateTextFromDate(date);
+}
+
 export function DoctorSchedulePage({
   headerEyebrow = "Doctor workspace",
   headerTitle = "Schedule management",
-  headerDescription = "Set weekly clinic hours and record dates when you are unavailable.",
+  headerDescription = "Set weekly clinic hours and cancel appointments when needed.",
   headerClassName = "section-card",
 } = {}) {
   const [schedules, setSchedules] = useState([]);
-  const [unavailability, setUnavailability] = useState([]);
   const [scheduleForm, setScheduleForm] = useState(emptySchedule);
-  const [unavailableForm, setUnavailableForm] = useState(emptyUnavailable);
+  const [cancellationForm, setCancellationForm] = useState(emptyCancellation);
+  const [selectedCancellationSchedule, setSelectedCancellationSchedule] =
+    useState(null);
   const [editingId, setEditingId] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -60,12 +80,8 @@ export function DoctorSchedulePage({
 
   async function loadData() {
     try {
-      const [scheduleData, unavailableData] = await Promise.all([
-        getDoctorSchedules(),
-        getDoctorUnavailability(),
-      ]);
+      const scheduleData = await getDoctorSchedules();
       setSchedules(scheduleData);
-      setUnavailability(unavailableData);
     } catch (requestError) {
       setError(getApiError(requestError));
     }
@@ -113,6 +129,7 @@ export function DoctorSchedulePage({
       dayOfWeek: schedule.dayOfWeek,
       startTime: schedule.startTime,
       endTime: schedule.endTime,
+      patientBookingOpensAt: schedule.patientBookingOpensAt || "06:00",
       slotDurationMinutes: schedule.slotDurationMinutes,
       maxPatients: schedule.maxPatients,
       effectiveFrom: schedule.effectiveFrom,
@@ -133,34 +150,47 @@ export function DoctorSchedulePage({
     }
   }
 
-  async function saveUnavailability(event) {
+  function selectScheduleCancellation(schedule) {
+    setSelectedCancellationSchedule(schedule);
+    setCancellationForm({
+      appointmentDate: nextDateForSchedule(schedule),
+      scheduleId: schedule.id,
+    });
+    setMessage("");
+    setError("");
+  }
+
+  function clearScheduleCancellation() {
+    setSelectedCancellationSchedule(null);
+    setCancellationForm(emptyCancellation);
+  }
+
+  function updateCancellationField(event) {
+    const { name, value } = event.target;
+    setCancellationForm((current) => ({ ...current, [name]: value }));
+  }
+
+  async function cancelAppointments(event) {
     event.preventDefault();
+    if (!selectedCancellationSchedule) {
+      setError("Select a weekly schedule to cancel.");
+      return;
+    }
+
     setSaving(true);
     setError("");
     setMessage("");
 
     try {
-      const result = await addDoctorUnavailability(unavailableForm);
+      const result = await cancelDoctorAppointmentsByDate(cancellationForm);
       setMessage(result.message);
-      setUnavailableForm(emptyUnavailable);
+      setCancellationForm(emptyCancellation);
+      setSelectedCancellationSchedule(null);
       await loadData();
     } catch (requestError) {
       setError(getApiError(requestError));
     } finally {
       setSaving(false);
-    }
-  }
-
-  async function removeUnavailability(exceptionId) {
-    setError("");
-    try {
-      await removeDoctorUnavailability(exceptionId);
-      setMessage(
-        "Unavailable period removed. Previously cancelled appointments stay cancelled.",
-      );
-      await loadData();
-    } catch (requestError) {
-      setError(getApiError(requestError));
     }
   }
 
@@ -214,21 +244,6 @@ export function DoctorSchedulePage({
               </select>
             </label>
             <label className="text-sm font-medium text-slate-700">
-              Slot length
-              <select
-                name="slotDurationMinutes"
-                value={scheduleForm.slotDurationMinutes}
-                onChange={updateScheduleField}
-                className="aesthetic-input mt-1 py-2.5"
-              >
-                {[15, 20, 30, 45, 60].map((minutes) => (
-                  <option key={minutes} value={minutes}>
-                    {minutes} minutes
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="text-sm font-medium text-slate-700">
               Start time
               <input
                 required
@@ -251,6 +266,17 @@ export function DoctorSchedulePage({
               />
             </label>
             <label className="text-sm font-medium text-slate-700">
+              Patient booking opens
+              <input
+                required
+                type="time"
+                name="patientBookingOpensAt"
+                value={scheduleForm.patientBookingOpensAt}
+                onChange={updateScheduleField}
+                className="aesthetic-input mt-1 py-2.5"
+              />
+            </label>
+            <label className="text-sm font-medium text-slate-700">
               Effective from
               <input
                 required
@@ -267,19 +293,6 @@ export function DoctorSchedulePage({
                 type="date"
                 name="effectiveUntil"
                 value={scheduleForm.effectiveUntil}
-                onChange={updateScheduleField}
-                className="aesthetic-input mt-1 py-2.5"
-              />
-            </label>
-            <label className="text-sm font-medium text-slate-700">
-              Patients per slot
-              <input
-                required
-                min="1"
-                max="20"
-                type="number"
-                name="maxPatients"
-                value={scheduleForm.maxPatients}
                 onChange={updateScheduleField}
                 className="aesthetic-input mt-1 py-2.5"
               />
@@ -335,8 +348,11 @@ export function DoctorSchedulePage({
                         {formatDay(schedule.dayOfWeek)}
                       </p>
                       <p className="text-sm text-slate-600">
-                        {schedule.startTime} - {schedule.endTime} |{" "}
-                        {schedule.slotDurationMinutes}-minute slots
+                        {schedule.startTime} - {schedule.endTime}
+                      </p>
+                      <p className="mt-1 text-xs font-semibold text-amber-700">
+                        Patient booking opens at{" "}
+                        {schedule.patientBookingOpensAt || "06:00"}
                       </p>
                       <p className="mt-1 text-xs text-slate-500">
                         Effective {schedule.effectiveFrom}
@@ -372,131 +388,63 @@ export function DoctorSchedulePage({
                         Deactivate
                       </button>
                     ) : null}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        selectedCancellationSchedule?.id === schedule.id
+                          ? clearScheduleCancellation()
+                          : selectScheduleCancellation(schedule)
+                      }
+                      className="text-amber-700 hover:underline"
+                    >
+                      Cancel
+                    </button>
                   </div>
-                </article>
-              ))
-            )}
-          </div>
-        </div>
-      </div>
-
-      <div className="mt-6 grid gap-6 xl:grid-cols-[1fr_1.35fr]">
-        <form
-          onSubmit={saveUnavailability}
-          className="rounded-xl border border-amber-200 bg-gradient-to-br from-amber-50 to-white p-5 shadow-sm shadow-amber-950/5"
-        >
-          <h2 className="text-lg font-bold text-slate-900">
-            Mark as unavailable
-          </h2>
-          <p className="mt-1 text-sm text-slate-600">
-            Leave both times blank to block the full day.
-          </p>
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            <label className="text-sm font-medium text-slate-700 sm:col-span-2">
-              Date
-              <input
-                required
-                type="date"
-                min={today}
-                value={unavailableForm.exceptionDate}
-                onChange={(event) =>
-                  setUnavailableForm((current) => ({
-                    ...current,
-                    exceptionDate: event.target.value,
-                  }))
-                }
-                className="aesthetic-input mt-1 py-2.5"
-              />
-            </label>
-            <label className="text-sm font-medium text-slate-700">
-              Start (optional)
-              <input
-                type="time"
-                value={unavailableForm.startTime}
-                onChange={(event) =>
-                  setUnavailableForm((current) => ({
-                    ...current,
-                    startTime: event.target.value,
-                  }))
-                }
-                className="aesthetic-input mt-1 py-2.5"
-              />
-            </label>
-            <label className="text-sm font-medium text-slate-700">
-              End (optional)
-              <input
-                type="time"
-                value={unavailableForm.endTime}
-                onChange={(event) =>
-                  setUnavailableForm((current) => ({
-                    ...current,
-                    endTime: event.target.value,
-                  }))
-                }
-                className="aesthetic-input mt-1 py-2.5"
-              />
-            </label>
-            <label className="text-sm font-medium text-slate-700 sm:col-span-2">
-              Reason
-              <textarea
-                rows="2"
-                maxLength="500"
-                value={unavailableForm.reason}
-                onChange={(event) =>
-                  setUnavailableForm((current) => ({
-                    ...current,
-                    reason: event.target.value,
-                  }))
-                }
-                className="aesthetic-input mt-1 py-2.5"
-              />
-            </label>
-          </div>
-          <button
-            disabled={saving}
-            className="mt-4 rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-black text-white shadow-sm shadow-amber-700/20 transition hover:bg-amber-700 disabled:opacity-50"
-          >
-            Save unavailable period
-          </button>
-        </form>
-
-        <div className="rounded-xl border border-cyan-100 bg-white p-5 shadow-sm shadow-cyan-950/5">
-          <h2 className="text-lg font-bold text-slate-900">
-            Unavailable periods
-          </h2>
-          <div className="mt-4 grid gap-3">
-            {unavailability.length === 0 ? (
-              <p className="rounded-xl bg-slate-50 p-5 text-center text-slate-500">
-                No unavailable periods recorded.
-              </p>
-            ) : (
-              unavailability.map((period) => (
-                <article
-                  key={period.id}
-                  className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-slate-200 p-4"
-                >
-                  <div>
-                    <p className="font-bold text-slate-900">
-                      {period.exceptionDate}
-                    </p>
-                    <p className="text-sm text-slate-600">
-                      {period.startTime
-                        ? `${period.startTime} - ${period.endTime}`
-                        : "Full day"}
-                    </p>
-                    {period.reason ? (
-                      <p className="mt-1 text-sm text-slate-500">
-                        {period.reason}
+                  {selectedCancellationSchedule?.id === schedule.id ? (
+                    <form
+                      onSubmit={cancelAppointments}
+                      className="mt-4 rounded-xl border border-amber-100 bg-amber-50/80 p-4"
+                    >
+                      <h3 className="text-sm font-black text-amber-950">
+                        Cancel this clinic day
+                      </h3>
+                      <p className="mt-1 text-sm leading-6 text-amber-800">
+                        Choose the clinic date. Scheduled patients for this
+                        weekly schedule on that date will be cancelled and
+                        notified.
                       </p>
-                    ) : null}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => removeUnavailability(period.id)}
-                    className="text-sm font-semibold text-red-600 hover:underline"
-                  >
-                    Remove
-                  </button>
+                      <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+                        <label className="text-sm font-medium text-slate-700">
+                          Clinic date
+                          <input
+                            required
+                            type="date"
+                            min={laterDateText(today, schedule.effectiveFrom)}
+                            max={schedule.effectiveUntil || undefined}
+                            name="appointmentDate"
+                            value={cancellationForm.appointmentDate}
+                            onChange={updateCancellationField}
+                            className="aesthetic-input mt-1 py-2.5"
+                          />
+                        </label>
+                        <div className="flex gap-2">
+                          <button
+                            disabled={saving}
+                            className="rounded-xl bg-red-600 px-4 py-2.5 text-sm font-black text-white shadow-sm shadow-red-700/20 transition hover:bg-red-700 disabled:opacity-50"
+                          >
+                            Confirm
+                          </button>
+                          <button
+                            type="button"
+                            onClick={clearScheduleCancellation}
+                            className="quiet-action px-4 py-2.5 text-sm"
+                          >
+                            Close
+                          </button>
+                        </div>
+                      </div>
+                    </form>
+                  ) : null}
                 </article>
               ))
             )}

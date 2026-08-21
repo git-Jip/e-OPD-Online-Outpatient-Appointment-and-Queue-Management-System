@@ -4,6 +4,7 @@ import {
   cancelDoctorAppointment,
   getDoctorAppointments,
 } from "../../services/doctorModuleService.js";
+import { getLocalDateText } from "../../utils/date.js";
 
 const statuses = [
   "PENDING",
@@ -16,16 +17,20 @@ const statuses = [
   "NO_SHOW",
 ];
 const cancellable = ["PENDING", "CONFIRMED", "CHECKED_IN", "IN_QUEUE"];
+const today = getLocalDateText();
 
 export function DoctorAppointmentsPage({
   headerEyebrow = "Doctor workspace",
   headerTitle = "Appointment monitoring",
   headerDescription = "Review your patient list, queue status, and appointment state.",
   headerClassName = "section-card",
+  defaultDate = "",
+  showSecretaryViews = false,
 } = {}) {
   const [appointments, setAppointments] = useState([]);
   const [summary, setSummary] = useState({ total: 0 });
-  const [date, setDate] = useState("");
+  const [view, setView] = useState(showSecretaryViews ? "TODAY" : "FILTERS");
+  const [date, setDate] = useState(defaultDate);
   const [status, setStatus] = useState("");
   const [cancelId, setCancelId] = useState("");
   const [reason, setReason] = useState("");
@@ -36,7 +41,8 @@ export function DoctorAppointmentsPage({
     setError("");
     try {
       const result = await getDoctorAppointments({
-        ...(date ? { date } : {}),
+        ...(view === "HISTORY" ? { view: "HISTORY" } : {}),
+        ...(view !== "HISTORY" && date ? { date } : {}),
         ...(status ? { status } : {}),
       });
       setAppointments(result.appointments);
@@ -44,7 +50,7 @@ export function DoctorAppointmentsPage({
     } catch (requestError) {
       setError(getApiError(requestError));
     }
-  }, [date, status]);
+  }, [date, status, view]);
 
   useEffect(() => {
     loadAppointments();
@@ -89,10 +95,40 @@ export function DoctorAppointmentsPage({
         </div>
       ) : null}
 
+      {showSecretaryViews ? (
+        <div className="mt-6 flex flex-wrap gap-2 rounded-xl border border-cyan-100 bg-white p-2 shadow-sm shadow-cyan-950/5">
+          <button
+            type="button"
+            onClick={() => {
+              setView("TODAY");
+              setDate(today);
+            }}
+            className={`rounded-lg px-4 py-2 text-sm font-black transition ${
+              view === "TODAY"
+                ? "bg-cyan-700 text-white shadow-sm shadow-cyan-700/20"
+                : "text-slate-600 hover:bg-cyan-50 hover:text-cyan-800"
+            }`}
+          >
+            Today
+          </button>
+          <button
+            type="button"
+            onClick={() => setView("HISTORY")}
+            className={`rounded-lg px-4 py-2 text-sm font-black transition ${
+              view === "HISTORY"
+                ? "bg-cyan-700 text-white shadow-sm shadow-cyan-700/20"
+                : "text-slate-600 hover:bg-cyan-50 hover:text-cyan-800"
+            }`}
+          >
+            Appointment history
+          </button>
+        </div>
+      ) : null}
+
       <div className="mt-6 grid gap-4 sm:grid-cols-3">
         <div className="rounded-xl border border-cyan-100 bg-gradient-to-br from-cyan-50 to-white p-5 shadow-sm shadow-cyan-950/5">
           <p className="text-xs font-black uppercase tracking-wide text-cyan-700">
-            Matching appointments
+            {view === "HISTORY" ? "History records" : "Matching appointments"}
           </p>
           <p className="mt-1 text-3xl font-black text-cyan-900">
             {summary.total}
@@ -102,9 +138,15 @@ export function DoctorAppointmentsPage({
           Appointment date
           <input
             type="date"
+            disabled={view === "HISTORY"}
             value={date}
-            onChange={(event) => setDate(event.target.value)}
-            className="aesthetic-input mt-2 py-2.5"
+            onChange={(event) => {
+              setDate(event.target.value);
+              if (showSecretaryViews) {
+                setView("FILTERS");
+              }
+            }}
+            className="aesthetic-input mt-2 py-2.5 disabled:bg-slate-100 disabled:text-slate-400"
           />
         </label>
         <label className="rounded-xl border border-slate-200 bg-white p-4 text-sm font-bold text-slate-700 shadow-sm shadow-slate-950/5">
@@ -172,25 +214,31 @@ export function DoctorAppointmentsPage({
 
               {cancellable.includes(appointment.status) ? (
                 cancelId === appointment.id ? (
-                  <div className="mt-4 rounded-xl bg-red-50 p-4">
+                  <div className="mt-4 rounded-xl border border-red-100 bg-red-50/80 p-4">
+                    <p className="text-sm font-black text-red-900">
+                      Cancel this appointment
+                    </p>
+                    <p className="mt-1 text-sm leading-6 text-red-700">
+                      This cancels only this patient&apos;s appointment and
+                      sends them a notification.
+                    </p>
                     <label className="block text-sm font-medium text-slate-700">
-                      Reason for doctor cancellation
+                      Note for patient (optional)
                       <textarea
                         rows="2"
                         maxLength="500"
                         value={reason}
                         onChange={(event) => setReason(event.target.value)}
-                        className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2"
+                        className="aesthetic-input mt-2"
                       />
                     </label>
                     <div className="mt-3 flex gap-2">
                       <button
                         type="button"
-                        disabled={reason.trim().length < 3}
                         onClick={() => handleCancellation(appointment.id)}
-                        className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                        className="rounded-xl bg-red-600 px-4 py-2 text-sm font-black text-white shadow-sm shadow-red-700/20 transition hover:bg-red-700"
                       >
-                        Confirm cancellation
+                        Confirm
                       </button>
                       <button
                         type="button"
@@ -198,7 +246,7 @@ export function DoctorAppointmentsPage({
                           setCancelId("");
                           setReason("");
                         }}
-                        className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm"
+                        className="quiet-action px-4 py-2 text-sm"
                       >
                         Keep appointment
                       </button>

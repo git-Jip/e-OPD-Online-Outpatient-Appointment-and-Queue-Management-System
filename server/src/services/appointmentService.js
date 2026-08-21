@@ -60,6 +60,13 @@ export async function bookPatientAppointment(userId, input) {
     throw new AppError("Appointments cannot be booked in the past.", 400);
   }
 
+  if (input.appointmentDate !== getBusinessDateText()) {
+    throw new AppError(
+      "Patient booking opens on the clinic day only.",
+      409,
+    );
+  }
+
   const availability = await getDoctorAvailability(
     input.doctorId,
     input.appointmentDate,
@@ -69,7 +76,12 @@ export async function bookPatientAppointment(userId, input) {
   );
 
   if (!slot) {
-    throw new AppError("The selected appointment slot is no longer available.", 409);
+    throw new AppError(
+      availability.bookingStatus === "NOT_OPEN"
+        ? `Patient booking opens at ${availability.bookingOpensAt}.`
+        : "The selected appointment slot is no longer available.",
+      409,
+    );
   }
 
   try {

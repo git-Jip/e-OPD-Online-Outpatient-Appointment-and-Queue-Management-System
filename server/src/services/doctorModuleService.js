@@ -10,6 +10,18 @@ const cancellableStatuses = [
   "CHECKED_IN",
   "IN_QUEUE",
 ];
+const defaultAppointmentCancellationReason =
+  "Appointment was cancelled by the doctor.";
+const defaultDateCancellationReason = "Clinic schedule was cancelled.";
+const dayOfWeekByIndex = [
+  "SUNDAY",
+  "MONDAY",
+  "TUESDAY",
+  "WEDNESDAY",
+  "THURSDAY",
+  "FRIDAY",
+  "SATURDAY",
+];
 
 function fullName(person) {
   return [
@@ -32,6 +44,7 @@ function serializeSchedule(schedule) {
     dayOfWeek: schedule.dayOfWeek,
     startTime: schedule.startTime,
     endTime: schedule.endTime,
+    patientBookingOpensAt: schedule.patientBookingOpensAt,
     slotDurationMinutes: schedule.slotDurationMinutes,
     maxPatients: schedule.maxPatients,
     effectiveFrom: dateText(schedule.effectiveFrom),
@@ -127,6 +140,7 @@ function serializeDoctorProfile(doctor) {
     secretaryContactNumber: doctor.secretaryContactNumber ?? "",
     bio: doctor.bio ?? "",
     isAcceptingAppointments: doctor.isAcceptingAppointments,
+    bookingMode: doctor.bookingMode,
   };
 }
 
@@ -157,6 +171,7 @@ function normalizeScheduleInput(input) {
     dayOfWeek: input.dayOfWeek,
     startTime: input.startTime,
     endTime: input.endTime,
+    patientBookingOpensAt: input.patientBookingOpensAt,
     slotDurationMinutes: input.slotDurationMinutes,
     maxPatients: input.maxPatients,
     effectiveFrom: toDatabaseDate(input.effectiveFrom),
@@ -238,6 +253,7 @@ export async function updateDoctorModuleProfile(userId, input) {
             secretaryContactNumber: input.secretaryContactNumber || null,
             bio: input.bio || null,
             isAcceptingAppointments: input.isAcceptingAppointments,
+            bookingMode: input.bookingMode,
           },
         });
         return;
@@ -530,6 +546,97 @@ export async function addDoctorUnavailability(userId, input) {
   });
 }
 
+export async function cancelDoctorAppointmentsByDate(userId, input) {
+  const doctor = await getDoctorForUser(userId);
+  if (input.appointmentDate < getBusinessDateText()) {
+    throw new AppError("Appointments cannot be cancelled for a past date.", 400);
+  }
+
+  const appointmentDate = toDatabaseDate(input.appointmentDate);
+  const reason = input.reason || defaultDateCancellationReason;
+  if (input.scheduleId) {
+    const schedule = await prisma.doctorSchedule.findFirst({
+      where: { id: input.scheduleId, doctorId: doctor.id },
+    });
+
+    if (!schedule) {
+      throw new AppError("Schedule not found.", 404);
+    }
+
+    const requestedDay = dayOfWeekByIndex[appointmentDate.getUTCDay()];
+    if (requestedDay !== schedule.dayOfWeek) {
+      throw new AppError(
+        "Select a date that matches the weekly schedule day.",
+        400,
+      );
+    }
+
+    if (
+      appointmentDate < schedule.effectiveFrom ||
+      (schedule.effectiveUntil && appointmentDate > schedule.effectiveUntil)
+    ) {
+      throw new AppError(
+        "Select a date within the weekly schedule coverage.",
+        400,
+      );
+    }
+  }
+
+  const appointments = await prisma.appointment.findMany({
+    where: {
+      doctorId: doctor.id,
+      appointmentDate,
+      scheduleId: input.scheduleId,
+      status: { in: cancellableStatuses },
+    },
+    include: {
+      patient: {
+        select: {
+          userId: true,
+        },
+      },
+      queue: true,
+    },
+    orderBy: [{ startTime: "asc" }],
+  });
+
+  if (appointments.length === 0) {
+    return { cancelledAppointments: 0 };
+  }
+
+  await prisma.$transaction(async (transaction) => {
+    for (const appointment of appointments) {
+      await transaction.appointment.update({
+        where: { id: appointment.id },
+        data: {
+          status: "CANCELLED",
+          cancellationReason: reason,
+          cancelledById: userId,
+          cancelledAt: new Date(),
+        },
+      });
+
+      await cancelActiveQueueEntry(transaction, appointment.queue);
+
+      await transaction.notification.create({
+        data: {
+          userId: appointment.patient.userId,
+          appointmentId: appointment.id,
+          queueEntryId: appointment.queue?.id ?? null,
+          type: "DOCTOR_CANCELLATION",
+          channel: "IN_APP",
+          status: "SENT",
+          title: "Appointment cancelled by doctor",
+          message: `Your appointment on ${input.appointmentDate} at ${appointment.startTime} was cancelled. Reason: ${reason}`,
+          sentAt: new Date(),
+        },
+      });
+    }
+  });
+
+  return { cancelledAppointments: appointments.length };
+}
+
 export async function removeDoctorUnavailability(userId, exceptionId) {
   const doctor = await getDoctorForUser(userId);
   const exception = await prisma.scheduleException.findFirst({
@@ -549,19 +656,24 @@ export async function removeDoctorUnavailability(userId, exceptionId) {
 
 export async function listDoctorAppointments(userId, query) {
   const doctor = await getDoctorForUser(userId);
+  const isHistoryView = query.view === "HISTORY";
   const appointments = await prisma.appointment.findMany({
     where: {
       doctorId: doctor.id,
-      appointmentDate: query.date
-        ? toDatabaseDate(query.date)
-        : undefined,
+      appointmentDate: isHistoryView
+        ? { lt: toDatabaseDate(getBusinessDateText()) }
+        : query.date
+          ? toDatabaseDate(query.date)
+          : undefined,
       status: query.status,
     },
     include: {
       patient: { include: { user: true } },
       queue: true,
     },
-    orderBy: [{ appointmentDate: "asc" }, { startTime: "asc" }],
+    orderBy: isHistoryView
+      ? [{ appointmentDate: "desc" }, { startTime: "desc" }]
+      : [{ appointmentDate: "asc" }, { startTime: "asc" }],
   });
 
   const summary = appointments.reduce(
@@ -621,6 +733,7 @@ export async function cancelDoctorAppointment(
   reason,
 ) {
   const doctor = await getDoctorForUser(userId);
+  const cancellationReason = reason || defaultAppointmentCancellationReason;
   const appointment = await prisma.appointment.findFirst({
     where: { id: appointmentId, doctorId: doctor.id },
     include: {
@@ -645,7 +758,7 @@ export async function cancelDoctorAppointment(
       where: { id: appointment.id },
       data: {
         status: "CANCELLED",
-        cancellationReason: reason,
+        cancellationReason,
         cancelledById: userId,
         cancelledAt: new Date(),
       },
@@ -662,7 +775,7 @@ export async function cancelDoctorAppointment(
         channel: "IN_APP",
         status: "SENT",
         title: "Appointment cancelled by doctor",
-        message: `Your appointment on ${dateText(appointment.appointmentDate)} at ${appointment.startTime} was cancelled by your doctor. Reason: ${reason}`,
+        message: `Your appointment on ${dateText(appointment.appointmentDate)} at ${appointment.startTime} was cancelled by your doctor. Reason: ${cancellationReason}`,
         sentAt: new Date(),
       },
     });

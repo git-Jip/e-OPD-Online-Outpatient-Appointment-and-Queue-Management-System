@@ -79,7 +79,17 @@ function getDoctorTitle(name) {
 }
 
 function getDoctorDescription(doctor) {
+  if (doctor.bookingMode === "BY_APPOINTMENT") {
+    return `Accepts ${getDoctorField(doctor).toLowerCase()} OPD visits by appointment.`;
+  }
+
   return `Available for ${getDoctorField(doctor).toLowerCase()} OPD consultations.`;
+}
+
+function getBookingModeLabel(doctor) {
+  return doctor.bookingMode === "BY_APPOINTMENT"
+    ? "By appointment"
+    : "By schedule";
 }
 
 function doctorAccent(index) {
@@ -140,7 +150,11 @@ export function BookAppointmentPage() {
         const availableSlots = result.slots ?? [];
         setSlots(availableSlots);
         if (availableSlots.length === 0) {
-          setMessage("No available time slots were found for this date.");
+          setMessage(
+            result.bookingStatus === "NOT_OPEN"
+              ? `Patient booking opens at ${result.bookingOpensAt}.`
+              : "No available time slots were found for this date.",
+          );
         }
       })
       .catch((requestError) => {
@@ -236,6 +250,13 @@ export function BookAppointmentPage() {
 
   function startScheduling() {
     if (!doctorId) {
+      return;
+    }
+
+    if (selectedDoctor?.bookingMode === "BY_APPOINTMENT") {
+      setMessage(
+        "This doctor accepts by appointment. Please coordinate with OPD staff or the doctor's secretary.",
+      );
       return;
     }
 
@@ -403,6 +424,15 @@ export function BookAppointmentPage() {
                             .filter(Boolean)
                             .join(" - ") || "OPD clinic"}
                         </span>
+                        <span
+                          className={`mt-3 inline-flex rounded-full px-3 py-1 text-xs font-black uppercase ${
+                            doctor.bookingMode === "BY_APPOINTMENT"
+                              ? "bg-amber-100 text-amber-800"
+                              : "bg-emerald-100 text-emerald-800"
+                          }`}
+                        >
+                          {getBookingModeLabel(doctor)}
+                        </span>
                         {!isSelected ? (
                           <span className="mt-4 block rounded-full bg-cyan-700 px-4 py-2 text-center text-xs font-black uppercase tracking-wide text-white transition group-hover:bg-blue-700">
                             View profile
@@ -432,25 +462,32 @@ export function BookAppointmentPage() {
                           </div>
                           <div className="rounded-xl border border-emerald-100 bg-emerald-50/70 p-3">
                             <span className="block text-xs font-black uppercase tracking-wide text-slate-400">
-                              Clinic room
+                              Booking type
                             </span>
                             <span className="mt-1 block font-bold text-slate-900">
-                              {doctor.roomNumber ? `Room ${doctor.roomNumber}` : "To be assigned"}
+                              {getBookingModeLabel(doctor)}
                             </span>
                           </div>
                         </div>
                         <p className="mt-4 text-sm leading-6 text-slate-600">
-                          This doctor is available for outpatient consultation requests.
-                          Continue to scheduling to see open dates and appointment times.
+                          {doctor.bookingMode === "BY_APPOINTMENT"
+                            ? "This doctor accepts appointment-only visits. Please coordinate with OPD staff or the doctor's secretary before booking."
+                            : "This doctor accepts bookings through active clinic schedules. Continue to scheduling to see open dates and appointment times."}
                         </p>
                         <div className="mt-4 flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            onClick={startScheduling}
-                            className="primary-action w-full sm:w-auto"
-                          >
-                            Make schedule
-                          </button>
+                          {doctor.bookingMode === "BY_APPOINTMENT" ? (
+                            <span className="w-full rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-center text-sm font-black text-amber-800 sm:w-auto">
+                              By appointment only
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={startScheduling}
+                              className="primary-action w-full sm:w-auto"
+                            >
+                              Make schedule
+                            </button>
+                          )}
                         </div>
                       </div>
                     ) : null}
@@ -487,7 +524,8 @@ export function BookAppointmentPage() {
                     Schedule with {selectedDoctor ? getDoctorTitle(selectedDoctor.name) : "doctor"}
                   </h2>
                   <p className="mt-2 text-sm leading-6 text-slate-600">
-                    Available dates are highlighted. Choose a date to see open time slots.
+                    Same-day booking opens in the morning based on the doctor's
+                    clinic schedule.
                   </p>
                 </div>
                 {selectedDoctor ? (
@@ -543,6 +581,7 @@ export function BookAppointmentPage() {
                   const dateText = getLocalDateText(day);
                   const dayAvailability = availabilityByDate.get(dateText);
                   const hasAvailableSlots = dayAvailability?.available;
+                  const hasClinicSchedule = dayAvailability?.hasClinicSchedule;
                   const isKnownUnavailable =
                     doctorId && dayAvailability && !dayAvailability.available;
                   const isOutsideMonth = day.getMonth() !== calendarMonth.getMonth();
@@ -563,7 +602,9 @@ export function BookAppointmentPage() {
                   const availableStatus =
                     !isSelected && hasAvailableSlots
                       ? `${dayAvailability.slotCount} slots`
-                      : "";
+                      : !isSelected && hasClinicSchedule
+                        ? `Opens ${dayAvailability.bookingOpensAt || ""}`.trim()
+                        : "";
 
                   return (
                     <button
@@ -589,7 +630,11 @@ export function BookAppointmentPage() {
                       {selectedStatus || availableStatus ? (
                         <span
                           className={`mt-1 block text-[11px] font-semibold ${
-                            isSelected ? "text-cyan-50" : "text-emerald-700"
+                            isSelected
+                              ? "text-cyan-50"
+                              : hasAvailableSlots
+                                ? "text-emerald-700"
+                                : "text-slate-400"
                           }`}
                         >
                           {selectedStatus || availableStatus}
@@ -603,11 +648,11 @@ export function BookAppointmentPage() {
               <div className="mt-4 flex flex-wrap items-center gap-4 text-xs font-semibold text-slate-600">
                 <span className="inline-flex items-center gap-2">
                   <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
-                  Available
+                  Open today
                 </span>
                 <span className="inline-flex items-center gap-2">
                   <span className="h-2.5 w-2.5 rounded-full bg-slate-300" />
-                  No slots
+                  Not open
                 </span>
                 {checkingCalendar ? <span>Checking calendar...</span> : null}
               </div>

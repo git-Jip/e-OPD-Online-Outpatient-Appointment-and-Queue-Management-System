@@ -5,7 +5,7 @@ export function SecretarySchedulePage() {
     <DoctorSchedulePage
       headerEyebrow="Doctor secretary"
       headerTitle="Clinic schedule control"
-      headerDescription="Maintain the assigned doctor's clinic hours, patient slot limits, and unavailable periods."
+      headerDescription="Maintain the assigned doctor's clinic hours and appointment cancellations."
       headerClassName="secretary-hero-card"
     />
   );

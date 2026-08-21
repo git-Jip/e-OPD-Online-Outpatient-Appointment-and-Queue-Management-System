@@ -2,6 +2,7 @@ import { Router } from "express";
 import {
   addUnavailability,
   cancelAppointment,
+  cancelAppointmentsByDate,
   createSchedule,
   deleteMedicalRequestDocument,
   deactivateSchedule,
@@ -87,4 +88,5 @@ doctorModuleRouter.patch(
   authorizeRoles("DOCTOR_SECRETARY"),
   reviewPayment,
 );
+doctorModuleRouter.post("/appointment-cancellations", cancelAppointmentsByDate);
 doctorModuleRouter.patch("/appointments/:id/cancel", cancelAppointment);

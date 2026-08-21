@@ -30,6 +30,7 @@ const roleNavigation = {
     { label: "Dashboard", to: "/secretary/dashboard", icon: "dashboard" },
     { label: "Schedules", to: "/secretary/schedules", icon: "calendar" },
     { label: "Appointments", to: "/secretary/appointments", icon: "clipboard" },
+    { label: "Queue", to: "/secretary/queue", icon: "queue" },
     { label: "Patients", to: "/secretary/patients", icon: "users" },
     { label: "Medical requests", to: "/secretary/medical-requests", icon: "document" },
     { label: "Payments", to: "/secretary/payments", icon: "payment" },
