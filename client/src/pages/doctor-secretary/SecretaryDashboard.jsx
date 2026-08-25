@@ -8,9 +8,15 @@ const summaryItems = [
     tone: "from-cyan-50 to-blue-50 border-cyan-100 text-cyan-900",
   },
   {
+    label: "Queue",
+    value: "View",
+    description: "Track the assigned doctor's current queue movement.",
+    tone: "from-blue-50 to-white border-blue-100 text-blue-900",
+  },
+  {
     label: "Appointments",
     value: "Monitor",
-    description: "Follow bookings, queue movement, and patient updates.",
+    description: "Review booking status and patient visit details.",
     tone: "from-indigo-50 to-white border-indigo-100 text-indigo-900",
   },
   {
@@ -31,14 +37,20 @@ const actions = [
   {
     title: "Manage schedules",
     href: "/secretary/schedules",
-    description: "Update clinic hours, slot limits, and unavailable dates.",
+    description: "Update clinic hours and appointment cancellations.",
     accent: "bg-cyan-600",
   },
   {
     title: "Monitor appointments",
     href: "/secretary/appointments",
-    description: "Review appointment status, queues, and visit details.",
+    description: "Review appointment status and visit details.",
     accent: "bg-blue-700",
+  },
+  {
+    title: "View queue",
+    href: "/secretary/queue",
+    description: "Track waiting, called, serving, and completed patients.",
+    accent: "bg-indigo-600",
   },
   {
     title: "Review medical requests",
@@ -105,7 +117,7 @@ export function SecretaryDashboard() {
         </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         {summaryItems.map((item) => (
           <article
             key={item.label}

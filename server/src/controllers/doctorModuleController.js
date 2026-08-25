@@ -1,4 +1,5 @@
 import {
+  cancelAppointmentsByDateSchema,
   doctorAppointmentQuerySchema,
   doctorCancellationSchema,
   doctorModuleIdSchema,
@@ -13,6 +14,7 @@ import {
 import {
   addDoctorUnavailability,
   cancelDoctorAppointment,
+  cancelDoctorAppointmentsByDate,
   createDoctorSchedule,
   deactivateDoctorSchedule,
   getDoctorModuleProfile,
@@ -96,6 +98,18 @@ export async function addUnavailability(req, res) {
       result.cancelledAppointments > 0
         ? `Unavailable period saved. ${result.cancelledAppointments} appointment(s) were cancelled and the patients were notified.`
         : "Unavailable period saved.",
+    ...result,
+  });
+}
+
+export async function cancelAppointmentsByDate(req, res) {
+  const input = cancelAppointmentsByDateSchema.parse(req.body);
+  const result = await cancelDoctorAppointmentsByDate(req.auth.userId, input);
+  res.json({
+    message:
+      result.cancelledAppointments > 0
+        ? `${result.cancelledAppointments} appointment(s) were cancelled and the patients were notified.`
+        : "No active appointments matched that date.",
     ...result,
   });
 }

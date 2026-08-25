@@ -72,6 +72,7 @@ function serializeManagedUser(user) {
       user.administrator?.employeeNumber ??
       null,
     licenseNumber: user.doctor?.licenseNumber ?? null,
+    bookingMode: user.doctor?.bookingMode ?? null,
     position:
       user.doctorSecretary?.position ??
       user.opdStaff?.position ??
@@ -114,6 +115,7 @@ function profileCreateData(input) {
           specialization: input.specialization,
           department: input.department || "Outpatient Department",
           roomNumber: input.roomNumber || null,
+          bookingMode: input.bookingMode || "BY_SCHEDULE",
         },
       },
     };
@@ -447,6 +449,7 @@ export async function assignManagedUserRole(actor, userId, input) {
             specialization: input.specialization,
             department: input.department || "Outpatient Department",
             roomNumber: input.roomNumber || null,
+            bookingMode: input.bookingMode || "BY_SCHEDULE",
           },
         });
         profileCreated.doctor = true;

@@ -22,6 +22,7 @@ export const doctorScheduleSchema = z
     ]),
     startTime: timeSchema,
     endTime: timeSchema,
+    patientBookingOpensAt: timeSchema.default("06:00"),
     slotDurationMinutes: z.coerce.number().int().min(10).max(180),
     maxPatients: z.coerce.number().int().min(1).max(20),
     effectiveFrom: z.string().date(),
@@ -71,8 +72,15 @@ export const unavailablePeriodSchema = z
     },
   );
 
+export const cancelAppointmentsByDateSchema = z.object({
+  appointmentDate: z.string().date(),
+  scheduleId: z.string().uuid().optional(),
+  reason: optionalReason,
+});
+
 export const doctorAppointmentQuerySchema = z.object({
   date: z.string().date().optional(),
+  view: z.enum(["HISTORY"]).optional(),
   status: z
     .enum([
       "PENDING",
@@ -125,7 +133,7 @@ export const secretaryMedicalRequestReviewSchema = z
   );
 
 export const doctorCancellationSchema = z.object({
-  reason: z.string().trim().min(3).max(500),
+  reason: optionalReason,
 });
 
 export const doctorModuleIdSchema = z.object({
@@ -149,6 +157,7 @@ export const doctorProfileSchema = z.object({
   secretaryContactNumber: optionalText(30),
   bio: optionalText(1000),
   isAcceptingAppointments: z.boolean(),
+  bookingMode: z.enum(["BY_SCHEDULE", "BY_APPOINTMENT"]),
 });
 
 export const secretaryProfileSchema = z.object({

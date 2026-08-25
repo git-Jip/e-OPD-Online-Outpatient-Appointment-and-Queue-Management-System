@@ -237,7 +237,10 @@ export function WalkInRegistrationPage() {
               <select required name="doctorId" value={visit.doctorId} onChange={updateVisit} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2">
                 {doctors.map((doctor) => (
                   <option key={doctor.id} value={doctor.id}>
-                    {doctor.name} - {doctor.specialization}
+                    {doctor.name} - {doctor.specialization} -{" "}
+                    {doctor.bookingMode === "BY_APPOINTMENT"
+                      ? "By appointment"
+                      : "By schedule"}
                   </option>
                 ))}
               </select>

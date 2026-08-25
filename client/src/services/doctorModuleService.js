@@ -134,3 +134,8 @@ export async function cancelDoctorAppointment(appointmentId, reason) {
   );
   return response.data.appointment;
 }
+
+export async function cancelDoctorAppointmentsByDate(details) {
+  const response = await api.post("/doctor/appointment-cancellations", details);
+  return response.data;
+}

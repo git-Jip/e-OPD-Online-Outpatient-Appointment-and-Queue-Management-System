@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { hash } from "bcryptjs";
 import { app } from "../../src/app.js";
-import { getBusinessDateText } from "../../src/common/utils/date.js";
+import {
+  getBusinessDateText,
+  getBusinessTimeText,
+} from "../../src/common/utils/date.js";
 import { prisma } from "../../src/config/prisma.js";
 import { syncClerkUser } from "../../src/services/authService.js";
 import { ensureSystemRoles } from "../../src/services/roleService.js";
@@ -10,10 +13,18 @@ const stamp = Date.now().toString().slice(-8);
 const patientEmail = `patient-flow-${stamp}@eopd.test`;
 const doctorEmail = `doctor-flow-${stamp}@eopd.test`;
 const password = "PatientFlow123!";
-const tomorrow = new Date(`${getBusinessDateText()}T00:00:00.000Z`);
-tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
-const appointmentDate = tomorrow.toISOString().slice(0, 10);
-const followingDay = new Date(tomorrow);
+const currentTime = getBusinessTimeText();
+const currentMinutes = timeToMinutes(currentTime);
+const firstSlotStart = Math.min(
+  Math.ceil((currentMinutes + 10) / 5) * 5,
+  23 * 60 + 30,
+);
+const secondSlotStart = firstSlotStart + 10;
+const scheduleEnd = secondSlotStart + 10;
+const appointmentStartTime = minutesToTime(firstSlotStart);
+const nextAppointmentStartTime = minutesToTime(secondSlotStart);
+const appointmentDate = getBusinessDateText();
+const followingDay = new Date(`${appointmentDate}T00:00:00.000Z`);
 followingDay.setUTCDate(followingDay.getUTCDate() + 1);
 const nextAppointmentDate = followingDay.toISOString().slice(0, 10);
 const dayNames = [
@@ -34,6 +45,19 @@ let doctorUserId;
 let originalMedicalCertificatePriceRule;
 let medicalCertificatePriceRuleId;
 const queueSessionIds = [];
+
+function timeToMinutes(time) {
+  const [hours, minutes] = time.split(":").map(Number);
+  return hours * 60 + minutes;
+}
+
+function minutesToTime(totalMinutes) {
+  const hours = Math.floor(totalMinutes / 60)
+    .toString()
+    .padStart(2, "0");
+  const minutes = (totalMinutes % 60).toString().padStart(2, "0");
+  return `${hours}:${minutes}`;
+}
 
 async function request(path, options = {}) {
   const response = await fetch(`${baseUrl}${path}`, {
@@ -110,12 +134,16 @@ try {
   medicalCertificatePriceRuleId = certificatePriceRule.id;
 
   await prisma.doctorSchedule.createMany({
-    data: [tomorrow, followingDay].map((scheduleDate) => ({
+    data: [
+      new Date(`${appointmentDate}T00:00:00.000Z`),
+      followingDay,
+    ].map((scheduleDate) => ({
       doctorId: doctorUser.doctor.id,
       dayOfWeek: dayNames[scheduleDate.getUTCDay()],
-      startTime: "09:00",
-      endTime: "10:00",
-      slotDurationMinutes: 30,
+      startTime: appointmentStartTime,
+      endTime: minutesToTime(scheduleEnd),
+      patientBookingOpensAt: "00:00",
+      slotDurationMinutes: 10,
       maxPatients: 1,
       effectiveFrom: new Date("2026-01-01T00:00:00.000Z"),
       createdById: doctorUser.id,
@@ -229,7 +257,8 @@ try {
     `/doctors/${doctorUser.doctor.id}/availability?date=${appointmentDate}`,
     { headers: authHeaders },
   );
-  assert.equal(availability.slots[0].startTime, "09:00");
+  assert.equal(availability.bookingStatus, "OPEN");
+  assert.equal(availability.slots[0].startTime, appointmentStartTime);
 
   const monthlyAvailability = await request(
     `/doctors/${doctorUser.doctor.id}/monthly-availability?month=${appointmentDate.slice(0, 7)}`,
@@ -249,7 +278,7 @@ try {
         body: JSON.stringify({
           doctorId: doctorUser.doctor.id,
           appointmentDate,
-          startTime: "09:00",
+          startTime: appointmentStartTime,
           reasonForVisit: "",
         }),
       }),
@@ -262,7 +291,7 @@ try {
     body: JSON.stringify({
       doctorId: doctorUser.doctor.id,
       appointmentDate,
-      startTime: "09:00",
+      startTime: appointmentStartTime,
       reasonForVisit: "General outpatient consultation",
     }),
   });
@@ -274,22 +303,32 @@ try {
   });
   queueSessionIds.push(bookedQueue.queueSessionId);
 
-  const nextDayBooking = await request("/patient/appointments", {
+  await assert.rejects(
+    () =>
+      request("/patient/appointments", {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          doctorId: doctorUser.doctor.id,
+          appointmentDate: nextAppointmentDate,
+          startTime: appointmentStartTime,
+          reasonForVisit: "Follow-up outpatient consultation",
+        }),
+      }),
+    /409: Patient booking opens on the clinic day only\./,
+  );
+
+  const secondBooking = await request("/patient/appointments", {
     method: "POST",
     headers: authHeaders,
     body: JSON.stringify({
       doctorId: doctorUser.doctor.id,
-      appointmentDate: nextAppointmentDate,
-      startTime: "09:00",
+      appointmentDate,
+      startTime: nextAppointmentStartTime,
       reasonForVisit: "Follow-up outpatient consultation",
     }),
   });
-  assert.equal(nextDayBooking.appointment.queue.queueNumber, 1);
-
-  const nextDayQueue = await prisma.queue.findUniqueOrThrow({
-    where: { id: nextDayBooking.appointment.queue.id },
-  });
-  queueSessionIds.push(nextDayQueue.queueSessionId);
+  assert.equal(secondBooking.appointment.queue.queueNumber, 2);
 
   const appointments = await request("/patient/appointments", {
     headers: authHeaders,
@@ -300,8 +339,11 @@ try {
   assert.equal(listedAppointment.queue.queueNumber, 1);
 
   const queue = await request("/patient/queue", { headers: authHeaders });
-  assert.equal(queue.queues[0].queueNumber, 1);
-  assert.equal(queue.queues[0].peopleAhead, 0);
+  const listedQueue = queue.queues.find(
+    (entry) => entry.appointment.id === booking.appointment.id,
+  );
+  assert.equal(listedQueue.queueNumber, 1);
+  assert.equal(listedQueue.peopleAhead, 0);
 
   const paymentRecord = await prisma.paymentRecord.create({
     data: {

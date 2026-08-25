@@ -60,6 +60,7 @@ export async function listAvailableDoctors() {
     specialization: doctor.specialization,
     department: doctor.department,
     roomNumber: doctor.roomNumber,
+    bookingMode: doctor.bookingMode,
   }));
 }
 
@@ -86,6 +87,7 @@ function toDoctorSummary(doctor) {
       .filter(Boolean)
       .join(" "),
     specialization: doctor.specialization,
+    bookingMode: doctor.bookingMode,
   };
 }
 
@@ -138,6 +140,7 @@ export async function getDoctorAvailability(doctorId, dateString) {
     scheduleId: schedule.id,
     startTime: schedule.startTime,
     endTime: schedule.endTime,
+    patientBookingOpensAt: schedule.patientBookingOpensAt,
     slotDurationMinutes: schedule.slotDurationMinutes,
     maxPatients: schedule.maxPatients,
   }));
@@ -150,6 +153,7 @@ export async function getDoctorAvailability(doctorId, dateString) {
       scheduleId: null,
       startTime: exception.startTime,
       endTime: exception.endTime,
+      patientBookingOpensAt: "06:00",
       slotDurationMinutes: 30,
       maxPatients: 1,
     });
@@ -163,10 +167,18 @@ export async function getDoctorAvailability(doctorId, dateString) {
   const slots = [];
   const currentTime =
     dateString === currentDate ? getBusinessTimeText() : null;
+  const isFutureDate = dateString > currentDate;
+  const bookingOpensAt =
+    scheduleWindows
+      .map((window) => window.patientBookingOpensAt)
+      .sort((left, right) => left.localeCompare(right))[0] ?? null;
 
   for (const window of scheduleWindows) {
     let start = timeToMinutes(window.startTime);
     const windowEnd = timeToMinutes(window.endTime);
+    const isBookingOpen =
+      !isFutureDate &&
+      (!currentTime || currentTime >= window.patientBookingOpensAt);
 
     while (start + window.slotDurationMinutes <= windowEnd) {
       const startTime = minutesToTime(start);
@@ -178,6 +190,7 @@ export async function getDoctorAvailability(doctorId, dateString) {
 
       if (
         !isUnavailable &&
+        isBookingOpen &&
         booked < window.maxPatients &&
         (!currentTime || startTime > currentTime)
       ) {
@@ -200,6 +213,15 @@ export async function getDoctorAvailability(doctorId, dateString) {
   return {
     doctor: toDoctorSummary(doctor),
     date: dateString,
+    hasClinicSchedule: scheduleWindows.length > 0,
+    bookingOpensAt,
+    bookingStatus: isFutureDate
+      ? "FUTURE_DATE"
+      : slots.length > 0
+        ? "OPEN"
+        : bookingOpensAt && currentTime && currentTime < bookingOpensAt
+          ? "NOT_OPEN"
+          : "NO_SLOTS",
     slots: uniqueSlots,
   };
 }
@@ -228,6 +250,9 @@ export async function getDoctorMonthlyAvailability(doctorId, monthString) {
       date: dateText,
       available: availability.slots.length > 0,
       slotCount: availability.slots.length,
+      hasClinicSchedule: availability.hasClinicSchedule,
+      bookingOpensAt: availability.bookingOpensAt,
+      bookingStatus: availability.bookingStatus,
     });
   }
 

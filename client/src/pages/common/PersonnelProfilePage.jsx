@@ -49,6 +49,7 @@ function buildPayload(profile) {
       secretaryContactNumber: profile.secretaryContactNumber ?? "",
       bio: profile.bio ?? "",
       isAcceptingAppointments: Boolean(profile.isAcceptingAppointments),
+      bookingMode: profile.bookingMode || "BY_SCHEDULE",
     };
   }
 
@@ -145,6 +146,14 @@ export function PersonnelProfilePage({ roleLabel, loadProfile, saveProfile }) {
             <>
               <ReadOnlyInfo label="License number" value={profile.licenseNumber} />
               <ReadOnlyInfo label="Specialization" value={profile.specialization} />
+              <ReadOnlyInfo
+                label="Booking type"
+                value={
+                  profile.bookingMode === "BY_APPOINTMENT"
+                    ? "By appointment"
+                    : "By schedule"
+                }
+              />
               <ReadOnlyInfo label="Room" value={profile.roomNumber} />
             </>
           ) : (
@@ -262,6 +271,20 @@ export function PersonnelProfilePage({ roleLabel, loadProfile, saveProfile }) {
                   value={profile.secretaryContactNumber ?? ""}
                   onChange={updateField}
                 />
+                <label className="block">
+                  <span className="mb-1.5 block text-sm font-bold text-slate-700">
+                    Booking type
+                  </span>
+                  <select
+                    name="bookingMode"
+                    value={profile.bookingMode || "BY_SCHEDULE"}
+                    onChange={updateField}
+                    className="aesthetic-input"
+                  >
+                    <option value="BY_SCHEDULE">By schedule</option>
+                    <option value="BY_APPOINTMENT">By appointment</option>
+                  </select>
+                </label>
                 <label className="flex min-h-[3.25rem] items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm shadow-slate-950/5">
                   <input
                     type="checkbox"
@@ -275,7 +298,7 @@ export function PersonnelProfilePage({ roleLabel, loadProfile, saveProfile }) {
                       Accepting appointments
                     </span>
                     <span className="block text-xs font-semibold text-slate-500">
-                      Patients can book available schedule slots.
+                      Patients can see this doctor in the booking list.
                     </span>
                   </span>
                 </label>

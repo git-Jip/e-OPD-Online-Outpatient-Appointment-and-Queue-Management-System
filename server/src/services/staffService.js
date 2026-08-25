@@ -220,6 +220,7 @@ export async function listStaffDoctors() {
     specialization: doctor.specialization,
     roomNumber: doctor.roomNumber,
     isAcceptingAppointments: doctor.isAcceptingAppointments,
+    bookingMode: doctor.bookingMode,
   }));
 }
 

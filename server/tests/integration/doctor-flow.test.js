@@ -9,10 +9,13 @@ const stamp = Date.now().toString().slice(-8);
 const doctorEmail = `doctor-module-${stamp}@eopd.test`;
 const patientEmail = `doctor-patient-${stamp}@eopd.test`;
 const password = "DoctorFlow123!";
+const pastDate = new Date(`${getBusinessDateText()}T00:00:00.000Z`);
+pastDate.setUTCDate(pastDate.getUTCDate() - 1);
 const firstDate = new Date(`${getBusinessDateText()}T00:00:00.000Z`);
 firstDate.setUTCDate(firstDate.getUTCDate() + 2);
 const secondDate = new Date(firstDate);
-secondDate.setUTCDate(secondDate.getUTCDate() + 1);
+secondDate.setUTCDate(secondDate.getUTCDate() + 7);
+const pastDateText = pastDate.toISOString().slice(0, 10);
 const firstDateText = firstDate.toISOString().slice(0, 10);
 const secondDateText = secondDate.toISOString().slice(0, 10);
 const dayNames = [
@@ -132,6 +135,7 @@ try {
       secretaryContactNumber: "",
       bio: "Available for outpatient consultation.",
       isAcceptingAppointments: profile.profile.isAcceptingAppointments,
+      bookingMode: profile.profile.bookingMode,
     }),
   });
   assert.equal(updatedProfile.profile.roomNumber, "OPD-4");
@@ -166,6 +170,20 @@ try {
     },
   );
   assert.equal(updated.schedule.endTime, "11:00");
+
+  const pastAppointment = await prisma.appointment.create({
+    data: {
+      patientId: patientUser.patient.id,
+      doctorId,
+      appointmentDate: pastDate,
+      startTime: "08:00",
+      endTime: "08:30",
+      reasonForVisit: "Previous consultation",
+      source: "WALK_IN",
+      status: "COMPLETED",
+      bookedById: doctorUserId,
+    },
+  });
 
   const appointment = await prisma.appointment.create({
     data: {
@@ -210,15 +228,26 @@ try {
   assert.equal(monitored.appointments[0].patient.name, "Module Patient");
   assert.equal(monitored.appointments[0].queue.queueNumber, 1);
 
+  const history = await request("/doctor/appointments?view=HISTORY", {
+    headers: authHeaders,
+  });
+  assert.equal(history.summary.total, 1);
+  assert.equal(history.appointments[0].id, pastAppointment.id);
+  assert.equal(history.appointments[0].appointmentDate, pastDateText);
+
   const cancelled = await request(
     `/doctor/appointments/${appointment.id}/cancel`,
     {
       method: "PATCH",
       headers: authHeaders,
-      body: JSON.stringify({ reason: "Doctor emergency leave" }),
+      body: JSON.stringify({}),
     },
   );
   assert.equal(cancelled.appointment.status, "CANCELLED");
+  assert.equal(
+    cancelled.appointment.cancellationReason,
+    "Appointment was cancelled by the doctor.",
+  );
   assert.equal(cancelled.appointment.queue.status, "CANCELLED");
 
   const savedQueue = await prisma.queue.findUniqueOrThrow({
@@ -242,6 +271,7 @@ try {
     data: {
       patientId: patientUser.patient.id,
       doctorId,
+      scheduleId: created.schedule.id,
       appointmentDate: secondDate,
       startTime: "10:00",
       endTime: "10:30",
@@ -250,28 +280,58 @@ try {
       bookedById: patientUserId,
     },
   });
+  const sameDateAppointment = await prisma.appointment.create({
+    data: {
+      patientId: patientUser.patient.id,
+      doctorId,
+      appointmentDate: secondDate,
+      startTime: "10:30",
+      endTime: "11:00",
+      source: "WALK_IN",
+      status: "CONFIRMED",
+      bookedById: doctorUserId,
+    },
+  });
 
-  const unavailable = await request("/doctor/unavailability", {
+  const dateCancellation = await request("/doctor/appointment-cancellations", {
     method: "POST",
     headers: authHeaders,
     body: JSON.stringify({
-      exceptionDate: secondDateText,
-      startTime: "",
-      endTime: "",
-      reason: "Medical conference",
+      appointmentDate: secondDateText,
+      scheduleId: created.schedule.id,
     }),
   });
-  assert.equal(unavailable.cancelledAppointments, 1);
+  assert.equal(dateCancellation.cancelledAppointments, 1);
 
   const savedSecondAppointment = await prisma.appointment.findUniqueOrThrow({
     where: { id: secondAppointment.id },
   });
   assert.equal(savedSecondAppointment.status, "CANCELLED");
-
-  await request(`/doctor/unavailability/${unavailable.exception.id}`, {
-    method: "DELETE",
-    headers: authHeaders,
+  assert.equal(
+    savedSecondAppointment.cancellationReason,
+    "Clinic schedule was cancelled.",
+  );
+  const dateCancellationNotice = await prisma.notification.findFirst({
+    where: {
+      userId: patientUserId,
+      appointmentId: secondAppointment.id,
+      type: "DOCTOR_CANCELLATION",
+    },
   });
+  assert.ok(dateCancellationNotice);
+  assert.match(
+    dateCancellationNotice.message,
+    /Your appointment on .* was cancelled/,
+  );
+  const savedSameDateAppointment = await prisma.appointment.findUniqueOrThrow({
+    where: { id: sameDateAppointment.id },
+  });
+  assert.equal(savedSameDateAppointment.status, "CONFIRMED");
+
+  const exceptionCount = await prisma.scheduleException.count({
+    where: { doctorId, exceptionDate: secondDate },
+  });
+  assert.equal(exceptionCount, 0);
 
   const deactivated = await request(
     `/doctor/schedules/${created.schedule.id}`,
