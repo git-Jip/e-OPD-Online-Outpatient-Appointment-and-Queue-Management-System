@@ -1,5 +1,6 @@
 import { prisma } from "../config/prisma.js";
 import { AppError } from "../common/utils/AppError.js";
+import { getBusinessDateText } from "../common/utils/date.js";
 import { getPatientForUser } from "./patientService.js";
 
 const activeQueueStatuses = ["WAITING", "CALLED", "SERVING"];
@@ -8,6 +9,10 @@ function doctorName(doctor) {
   return [doctor.firstName, doctor.middleName, doctor.lastName, doctor.suffix]
     .filter(Boolean)
     .join(" ");
+}
+
+function toDatabaseDate(dateString) {
+  return new Date(`${dateString}T00:00:00.000Z`);
 }
 
 /**
@@ -120,10 +125,14 @@ export async function assignQueueEntry(
 
 export async function getPatientQueues(userId) {
   const patient = await getPatientForUser(userId);
+  const today = toDatabaseDate(getBusinessDateText());
   const queues = await prisma.queue.findMany({
     where: {
       patientId: patient.id,
       status: { in: ["WAITING", "CALLED", "SERVING"] },
+      queueSession: {
+        queueDate: today,
+      },
     },
     include: {
       appointment: true,

@@ -2,7 +2,7 @@ import { prisma } from "../config/prisma.js";
 import { AppError } from "../common/utils/AppError.js";
 import { getBusinessDateText } from "../common/utils/date.js";
 import { toDatabaseDate } from "./doctorService.js";
-import { cancelActiveQueueEntry } from "./queueService.js";
+import { assignQueueEntry, cancelActiveQueueEntry } from "./queueService.js";
 
 const cancellableStatuses = [
   "PENDING",
@@ -36,6 +36,14 @@ function fullName(person) {
 
 function dateText(date) {
   return date.toISOString().slice(0, 10);
+}
+
+function appointmentWhen(appointment, date = appointment.appointmentDate) {
+  const appointmentDate =
+    typeof date === "string" ? date : dateText(date);
+  return appointment.bookingPath === "SCHEDULE"
+    ? appointmentDate
+    : `${appointmentDate} at ${appointment.startTime}`;
 }
 
 function serializeSchedule(schedule) {
@@ -74,8 +82,12 @@ function serializeDoctorAppointment(appointment) {
     endTime: appointment.endTime,
     reasonForVisit: appointment.reasonForVisit,
     source: appointment.source,
+    bookingPath: appointment.bookingPath,
     status: appointment.status,
     cancellationReason: appointment.cancellationReason,
+    rejectionReason: appointment.rejectionReason,
+    reviewedAt: appointment.reviewedAt?.toISOString() ?? null,
+    confirmedAt: appointment.confirmedAt?.toISOString() ?? null,
     patient: {
       id: appointment.patient.id,
       name: fullName(appointment.patient),
@@ -87,6 +99,21 @@ function serializeDoctorAppointment(appointment) {
           id: appointment.queue.id,
           queueNumber: appointment.queue.queueNumber,
           status: appointment.queue.status,
+          priority: appointment.queue.priorityRequest
+            ? {
+                id: appointment.queue.priorityRequest.id,
+                category: appointment.queue.priorityRequest.category,
+                status: appointment.queue.priorityRequest.status,
+              }
+            : null,
+          session: appointment.queue.queueSession
+            ? {
+                id: appointment.queue.queueSession.id,
+                status: appointment.queue.queueSession.status,
+                currentlyServingNumber:
+                  appointment.queue.queueSession.currentlyServingNumber,
+              }
+            : null,
         }
       : null,
   };
@@ -104,6 +131,13 @@ function serializeDoctorPatient(patient) {
     addressLine: patient.addressLine,
     city: patient.city,
     province: patient.province,
+    postalCode: patient.postalCode,
+    isExistingHospitalPatient: patient.isExistingHospitalPatient,
+    hospitalPatientNumber: patient.hospitalPatientNumber,
+    lastHospitalVisitDate: patient.lastHospitalVisitDate
+      ? dateText(patient.lastHospitalVisitDate)
+      : null,
+    previousHospitalDoctor: patient.previousHospitalDoctor,
     appointmentCount: patient._count?.appointments ?? 0,
     latestAppointment: latestAppointment
       ? {
@@ -162,6 +196,7 @@ function serializeSecretaryProfile(secretary) {
       name: fullName(secretary.assignedDoctor),
       specialization: secretary.assignedDoctor.specialization,
       roomNumber: secretary.assignedDoctor.roomNumber,
+      bookingMode: secretary.assignedDoctor.bookingMode,
     },
   };
 }
@@ -290,6 +325,25 @@ export async function updateDoctorModuleProfile(userId, input) {
   return getDoctorModuleProfile(userId);
 }
 
+export async function updateDoctorBookingMode(userId, bookingMode) {
+  const doctor = await prisma.doctor.findUnique({
+    where: { userId },
+    select: { id: true },
+  });
+
+  if (!doctor) {
+    throw new AppError("Doctor profile not found for this account.", 404);
+  }
+
+  const updatedDoctor = await prisma.doctor.update({
+    where: { id: doctor.id },
+    data: { bookingMode },
+    select: { bookingMode: true },
+  });
+
+  return updatedDoctor.bookingMode;
+}
+
 export async function getDoctorForUser(userId) {
   const doctor = await prisma.doctor.findUnique({
     where: { userId },
@@ -393,7 +447,7 @@ export async function updateDoctorSchedule(userId, scheduleId, rawInput) {
   return serializeSchedule(schedule);
 }
 
-export async function deactivateDoctorSchedule(userId, scheduleId) {
+export async function deleteDoctorSchedule(userId, scheduleId) {
   const doctor = await getDoctorForUser(userId);
   const schedule = await prisma.doctorSchedule.findFirst({
     where: { id: scheduleId, doctorId: doctor.id },
@@ -403,11 +457,10 @@ export async function deactivateDoctorSchedule(userId, scheduleId) {
     throw new AppError("Schedule not found.", 404);
   }
 
-  const updated = await prisma.doctorSchedule.update({
+  const deleted = await prisma.doctorSchedule.delete({
     where: { id: scheduleId },
-    data: { isActive: false },
   });
-  return serializeSchedule(updated);
+  return serializeSchedule(deleted);
 }
 
 export async function listDoctorUnavailability(userId) {
@@ -533,7 +586,7 @@ export async function addDoctorUnavailability(userId, input) {
           channel: "IN_APP",
           status: "SENT",
           title: "Doctor schedule cancellation",
-          message: `Your appointment on ${input.exceptionDate} at ${appointment.startTime} was cancelled because the doctor is unavailable.`,
+          message: `Your appointment on ${appointmentWhen(appointment, input.exceptionDate)} was cancelled because the doctor is unavailable.`,
           sentAt: new Date(),
         },
       });
@@ -627,7 +680,7 @@ export async function cancelDoctorAppointmentsByDate(userId, input) {
           channel: "IN_APP",
           status: "SENT",
           title: "Appointment cancelled by doctor",
-          message: `Your appointment on ${input.appointmentDate} at ${appointment.startTime} was cancelled. Reason: ${reason}`,
+          message: `Your appointment on ${appointmentWhen(appointment, input.appointmentDate)} was cancelled. Reason: ${reason}`,
           sentAt: new Date(),
         },
       });
@@ -657,6 +710,8 @@ export async function removeDoctorUnavailability(userId, exceptionId) {
 export async function listDoctorAppointments(userId, query) {
   const doctor = await getDoctorForUser(userId);
   const isHistoryView = query.view === "HISTORY";
+  const isRequestView = query.view === "REQUESTS";
+  const isTodayView = query.view === "TODAY";
   const appointments = await prisma.appointment.findMany({
     where: {
       doctorId: doctor.id,
@@ -665,15 +720,17 @@ export async function listDoctorAppointments(userId, query) {
         : query.date
           ? toDatabaseDate(query.date)
           : undefined,
-      status: query.status,
+      status: isRequestView ? "PENDING" : query.status,
     },
     include: {
       patient: { include: { user: true } },
-      queue: true,
+      queue: { include: { priorityRequest: true, queueSession: true } },
     },
-    orderBy: isHistoryView
-      ? [{ appointmentDate: "desc" }, { startTime: "desc" }]
-      : [{ appointmentDate: "asc" }, { startTime: "asc" }],
+    orderBy: isRequestView || isTodayView
+      ? [{ createdAt: "desc" }, { id: "desc" }]
+      : isHistoryView
+        ? [{ appointmentDate: "desc" }, { startTime: "desc" }]
+        : [{ appointmentDate: "asc" }, { startTime: "asc" }],
   });
 
   const summary = appointments.reduce(
@@ -688,6 +745,604 @@ export async function listDoctorAppointments(userId, query) {
   return {
     appointments: appointments.map(serializeDoctorAppointment),
     summary,
+  };
+}
+
+export async function reviewDoctorAppointment(userId, appointmentId, input) {
+  const doctor = await getDoctorForUser(userId);
+  const reviewer = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { role: { select: { code: true } } },
+  });
+  const appointment = await prisma.appointment.findFirst({
+    where: { id: appointmentId, doctorId: doctor.id },
+    include: {
+      patient: { include: { user: true } },
+      queue: true,
+    },
+  });
+
+  if (!appointment) {
+    throw new AppError("Appointment not found.", 404);
+  }
+
+  if (appointment.status !== "PENDING") {
+    throw new AppError("Only pending appointment requests can be reviewed.", 409);
+  }
+
+  const reviewedAt = new Date();
+  const nextStatus = input.status;
+  const data = {
+    status: nextStatus,
+    reviewedById: userId,
+    reviewedAt,
+  };
+
+  if (nextStatus === "CONFIRMED") {
+    data.confirmedAt = reviewedAt;
+    data.rejectionReason = null;
+  }
+
+  if (nextStatus === "REJECTED") {
+    data.rejectionReason = input.rejectionReason || null;
+  }
+
+  await prisma.$transaction(async (transaction) => {
+    await transaction.appointment.update({
+      where: { id: appointment.id },
+      data,
+    });
+
+    if (
+      nextStatus === "CONFIRMED" &&
+      reviewer?.role.code === "DOCTOR_SECRETARY" &&
+      !appointment.queue &&
+      dateText(appointment.appointmentDate) === getBusinessDateText()
+    ) {
+      await assignQueueEntry(transaction, userId, appointment, null);
+    }
+
+    await transaction.notification.create({
+      data: {
+        userId: appointment.patient.userId,
+        appointmentId: appointment.id,
+        type: "APPOINTMENT_UPDATED",
+        channel: "IN_APP",
+        status: "SENT",
+        title:
+          nextStatus === "CONFIRMED"
+            ? "Appointment approved"
+            : "Appointment request rejected",
+        message:
+          nextStatus === "CONFIRMED"
+            ? `Your appointment on ${appointmentWhen(appointment)} was approved.`
+            : `Your appointment request on ${appointmentWhen(appointment)} was rejected.${
+                input.rejectionReason ? ` Reason: ${input.rejectionReason}` : ""
+              }`,
+        sentAt: reviewedAt,
+      },
+    });
+  });
+
+  const updated = await prisma.appointment.findUniqueOrThrow({
+    where: { id: appointment.id },
+    include: {
+      patient: { include: { user: true } },
+      queue: true,
+    },
+  });
+  return serializeDoctorAppointment(updated);
+}
+
+export async function assignSecretaryAppointmentToQueue(userId, appointmentId) {
+  const reviewer = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { role: { select: { code: true } } },
+  });
+
+  if (reviewer?.role.code !== "DOCTOR_SECRETARY") {
+    throw new AppError("Only the doctor's secretary can assign queue numbers.", 403);
+  }
+
+  const doctor = await getDoctorForUser(userId);
+  const appointment = await prisma.appointment.findFirst({
+    where: { id: appointmentId, doctorId: doctor.id },
+    include: {
+      patient: { include: { user: true } },
+      queue: true,
+    },
+  });
+
+  if (!appointment) {
+    throw new AppError("Appointment not found.", 404);
+  }
+
+  if (appointment.queue) {
+    return serializeDoctorAppointment(appointment);
+  }
+
+  if (!["CONFIRMED", "CHECKED_IN"].includes(appointment.status)) {
+    throw new AppError(
+      "Only confirmed appointments can be assigned to the queue.",
+      409,
+    );
+  }
+
+  if (dateText(appointment.appointmentDate) !== getBusinessDateText()) {
+    throw new AppError(
+      "Queue numbers can only be assigned on the appointment date.",
+      409,
+    );
+  }
+
+  let queue;
+  try {
+    queue = await prisma.$transaction((transaction) =>
+      assignQueueEntry(transaction, userId, appointment, null),
+    );
+  } catch (error) {
+    if (error.code === "P2002") {
+      throw new AppError("This appointment already has a queue number.", 409);
+    }
+    throw error;
+  }
+
+  await prisma.auditTrail.create({
+    data: {
+      actorUserId: userId,
+      action: "QUEUE_NUMBER_ASSIGNED",
+      entityType: "QUEUE",
+      entityId: queue.id,
+      newValues: {
+        appointmentId,
+        queueNumber: queue.queueNumber,
+        doctorId: doctor.id,
+      },
+    },
+  });
+
+  const updated = await prisma.appointment.findUniqueOrThrow({
+    where: { id: appointment.id },
+    include: {
+      patient: { include: { user: true } },
+      queue: true,
+    },
+  });
+  return serializeDoctorAppointment(updated);
+}
+
+export async function updateSecretaryQueueEntryStatus(
+  userId,
+  queueId,
+  status,
+) {
+  const doctor = await getDoctorForUser(userId);
+  const queue = await prisma.queue.findFirst({
+    where: {
+      id: queueId,
+      queueSession: { doctorId: doctor.id },
+    },
+    include: {
+      patient: true,
+      appointment: true,
+      queueSession: true,
+    },
+  });
+
+  if (!queue) {
+    throw new AppError("Queue entry not found.", 404);
+  }
+
+  if (queue.queueSession.status === "CLOSED") {
+    throw new AppError("A closed queue session cannot be changed.", 409);
+  }
+
+  if (status === "CALLED" && queue.queueSession.status !== "OPEN") {
+    throw new AppError("Resume the queue session before calling a patient.", 409);
+  }
+
+  const transitions = {
+    WAITING: ["CALLED", "SKIPPED", "CANCELLED"],
+    CALLED: ["SERVING", "SKIPPED", "CANCELLED"],
+    SERVING: ["COMPLETED", "CANCELLED"],
+    SKIPPED: ["CALLED", "CANCELLED"],
+  };
+  if (!(transitions[queue.status] ?? []).includes(status)) {
+    throw new AppError(
+      `Queue status cannot change from ${queue.status} to ${status}.`,
+      409,
+    );
+  }
+
+  const queueData = { status };
+  const appointmentData = {};
+  if (status === "CALLED") {
+    queueData.calledAt = new Date();
+    appointmentData.status = "IN_QUEUE";
+  }
+  if (status === "SERVING") {
+    queueData.serviceStartedAt = new Date();
+    appointmentData.status = "IN_CONSULTATION";
+  }
+  if (status === "COMPLETED") {
+    queueData.completedAt = new Date();
+    appointmentData.status = "COMPLETED";
+    appointmentData.completedAt = new Date();
+  }
+  if (status === "SKIPPED") {
+    queueData.skippedAt = new Date();
+    appointmentData.status = "NO_SHOW";
+  }
+  if (status === "CANCELLED") {
+    appointmentData.status = "CANCELLED";
+    appointmentData.cancelledAt = new Date();
+    appointmentData.cancelledById = userId;
+    appointmentData.cancellationReason =
+      "Cancelled by the doctor's secretary from queue.";
+  }
+
+  try {
+    await prisma.$transaction(
+      async (transaction) => {
+        if (["CALLED", "SERVING"].includes(status)) {
+          const activeEntry = await transaction.queue.findFirst({
+            where: {
+              queueSessionId: queue.queueSessionId,
+              id: { not: queue.id },
+              status: { in: ["CALLED", "SERVING"] },
+            },
+            select: { queueNumber: true },
+          });
+
+          if (activeEntry) {
+            throw new AppError(
+              `Finish queue number ${activeEntry.queueNumber} before calling another patient.`,
+              409,
+            );
+          }
+        }
+
+        await transaction.queue.update({
+          where: { id: queueId },
+          data: queueData,
+        });
+
+        if (queue.appointment && Object.keys(appointmentData).length > 0) {
+          await transaction.appointment.update({
+            where: { id: queue.appointment.id },
+            data: appointmentData,
+          });
+        }
+
+        if (["CALLED", "SERVING"].includes(status)) {
+          await transaction.queueSession.update({
+            where: { id: queue.queueSessionId },
+            data: { currentlyServingNumber: queue.queueNumber },
+          });
+        } else if (
+          ["COMPLETED", "SKIPPED", "CANCELLED"].includes(status) &&
+          queue.queueSession.currentlyServingNumber === queue.queueNumber
+        ) {
+          await transaction.queueSession.update({
+            where: { id: queue.queueSessionId },
+            data: { currentlyServingNumber: null },
+          });
+        }
+
+        await transaction.notification.create({
+          data: {
+            userId: queue.patient.userId,
+            appointmentId: queue.appointmentId,
+            queueEntryId: queue.id,
+            type: "QUEUE_UPDATE",
+            channel: "IN_APP",
+            status: "SENT",
+            title: "Queue status updated",
+            message: `Queue number ${queue.queueNumber} is now ${status.toLowerCase()}.`,
+            sentAt: new Date(),
+          },
+        });
+
+        await transaction.auditTrail.create({
+          data: {
+            actorUserId: userId,
+            action: "QUEUE_STATUS_CHANGED",
+            entityType: "QUEUE",
+            entityId: queueId,
+            newValues: {
+              from: queue.status,
+              to: status,
+              doctorId: doctor.id,
+            },
+          },
+        });
+      },
+      { isolationLevel: "Serializable" },
+    );
+  } catch (error) {
+    if (error.code === "P2034") {
+      throw new AppError(
+        "The queue changed while it was being updated. Refresh the queue.",
+        409,
+      );
+    }
+    throw error;
+  }
+
+  const updated = await prisma.queue.findUniqueOrThrow({
+    where: { id: queueId },
+    include: {
+      patient: true,
+      appointment: true,
+      priorityRequest: true,
+    },
+  });
+
+  return {
+    id: updated.id,
+    queueNumber: updated.queueNumber,
+    status: updated.status,
+  };
+}
+
+export async function updateSecretaryQueueSessionStatus(
+  userId,
+  sessionId,
+  status,
+) {
+  const doctor = await getDoctorForUser(userId);
+  const session = await prisma.queueSession.findFirst({
+    where: { id: sessionId, doctorId: doctor.id },
+  });
+  if (!session) {
+    throw new AppError("Queue session not found.", 404);
+  }
+  if (session.status === "CLOSED") {
+    throw new AppError("A closed queue session cannot be reopened.", 409);
+  }
+  if (status === "CLOSED") {
+    const activeEntries = await prisma.queue.count({
+      where: {
+        queueSessionId: sessionId,
+        status: { in: ["WAITING", "CALLED", "SERVING"] },
+      },
+    });
+    if (activeEntries > 0) {
+      throw new AppError(
+        "Complete, skip, or cancel all active queue entries before closing.",
+        409,
+      );
+    }
+  }
+
+  const updated = await prisma.queueSession.update({
+    where: { id: sessionId },
+    data: {
+      status,
+      closedById: status === "CLOSED" ? userId : null,
+      closedAt: status === "CLOSED" ? new Date() : null,
+    },
+  });
+  await prisma.auditTrail.create({
+    data: {
+      actorUserId: userId,
+      action: "QUEUE_SESSION_STATUS_CHANGED",
+      entityType: "QUEUE_SESSION",
+      entityId: sessionId,
+      newValues: { from: session.status, to: status, doctorId: doctor.id },
+    },
+  });
+  return { id: updated.id, status: updated.status };
+}
+
+function serializeSecretaryPriority(request) {
+  return {
+    id: request.id,
+    category: request.category,
+    status: request.status,
+    requestedAt: request.requestedAt.toISOString(),
+    verificationNote: request.verificationNote,
+    verifiedAt: request.verifiedAt?.toISOString() ?? null,
+    patient: {
+      id: request.patient.id,
+      name: fullName(request.patient),
+      contactNumber: request.patient.contactNumber,
+    },
+    queue: request.queue
+      ? {
+          id: request.queue.id,
+          queueNumber: request.queue.queueNumber,
+          status: request.queue.status,
+          queueDate: dateText(request.queue.queueSession.queueDate),
+          doctor: {
+            id: request.queue.queueSession.doctor.id,
+            name: fullName(request.queue.queueSession.doctor),
+          },
+        }
+      : null,
+  };
+}
+
+export async function createSecretaryPriorityRequest(userId, input) {
+  const doctor = await getDoctorForUser(userId);
+  const queue = await prisma.queue.findFirst({
+    where: {
+      id: input.queueEntryId,
+      queueSession: { doctorId: doctor.id },
+    },
+    include: { priorityRequest: true },
+  });
+  if (!queue) {
+    throw new AppError("Queue entry not found.", 404);
+  }
+  if (queue.priorityRequest) {
+    throw new AppError("This queue entry already has a priority request.", 409);
+  }
+  if (!["WAITING", "CALLED"].includes(queue.status)) {
+    throw new AppError(
+      "Priority can only be requested for a waiting or called patient.",
+      409,
+    );
+  }
+
+  const request = await prisma.priorityRequest.create({
+    data: {
+      patientId: queue.patientId,
+      appointmentId: queue.appointmentId,
+      queueEntryId: queue.id,
+      category: input.category,
+    },
+  });
+  await prisma.auditTrail.create({
+    data: {
+      actorUserId: userId,
+      action: "PRIORITY_REQUEST_CREATED",
+      entityType: "PRIORITY_REQUEST",
+      entityId: request.id,
+      newValues: { category: request.category, status: request.status },
+    },
+  });
+  return request;
+}
+
+export async function listSecretaryPriorityRequests(userId, query) {
+  const doctor = await getDoctorForUser(userId);
+  const requests = await prisma.priorityRequest.findMany({
+    where: {
+      status: query.status,
+      queue: {
+        queueSession: {
+          doctorId: doctor.id,
+          queueDate: query.date ? toDatabaseDate(query.date) : undefined,
+        },
+      },
+    },
+    include: {
+      patient: true,
+      queue: {
+        include: {
+          queueSession: { include: { doctor: true } },
+        },
+      },
+    },
+    orderBy: { requestedAt: "desc" },
+    take: 200,
+  });
+  return requests.map(serializeSecretaryPriority);
+}
+
+export async function verifySecretaryPriorityRequest(
+  userId,
+  requestId,
+  input,
+) {
+  const doctor = await getDoctorForUser(userId);
+  const existing = await prisma.priorityRequest.findFirst({
+    where: {
+      id: requestId,
+      queue: { queueSession: { doctorId: doctor.id } },
+    },
+  });
+  if (!existing) {
+    throw new AppError("Priority request not found.", 404);
+  }
+  if (existing.status !== "PENDING") {
+    throw new AppError("This priority request has already been reviewed.", 409);
+  }
+
+  const updated = await prisma.priorityRequest.update({
+    where: { id: requestId },
+    data: {
+      status: input.status,
+      verificationNote: input.verificationNote || null,
+      verifiedById: userId,
+      verifiedAt: new Date(),
+    },
+  });
+  await prisma.auditTrail.create({
+    data: {
+      actorUserId: userId,
+      action: "PRIORITY_REQUEST_VERIFIED",
+      entityType: "PRIORITY_REQUEST",
+      entityId: requestId,
+      newValues: {
+        category: existing.category,
+        status: input.status,
+        note: input.verificationNote || null,
+        doctorId: doctor.id,
+      },
+    },
+  });
+  return {
+    id: updated.id,
+    status: updated.status,
+    verificationNote: updated.verificationNote,
+  };
+}
+
+export async function notifySecretaryQueueEntry(userId, queueId, noticeType) {
+  const doctor = await getDoctorForUser(userId);
+  const queue = await prisma.queue.findFirst({
+    where: {
+      id: queueId,
+      queueSession: { doctorId: doctor.id },
+    },
+    include: {
+      patient: true,
+      appointment: true,
+      queueSession: true,
+    },
+  });
+
+  if (!queue) {
+    throw new AppError("Queue entry not found.", 404);
+  }
+
+  if (["COMPLETED", "CANCELLED"].includes(queue.status)) {
+    throw new AppError("Completed or cancelled queue entries cannot be notified.", 409);
+  }
+
+  const isNearNotice = noticeType === "NEAR";
+  const title = isNearNotice ? "Your turn is near" : "It is your turn";
+  const message = isNearNotice
+    ? `Queue number ${queue.queueNumber} is third in line. Please be ready near the clinic.`
+    : `Queue number ${queue.queueNumber} is being called. Please proceed to the clinic.`;
+
+  await prisma.$transaction(async (transaction) => {
+    await transaction.notification.create({
+      data: {
+        userId: queue.patient.userId,
+        appointmentId: queue.appointmentId,
+        queueEntryId: queue.id,
+        type: "QUEUE_UPDATE",
+        channel: "IN_APP",
+        status: "SENT",
+        title,
+        message,
+        sentAt: new Date(),
+      },
+    });
+
+    await transaction.auditTrail.create({
+      data: {
+        actorUserId: userId,
+        action: isNearNotice ? "QUEUE_NEAR_NOTICE_SENT" : "QUEUE_TURN_NOTICE_SENT",
+        entityType: "QUEUE",
+        entityId: queueId,
+        newValues: {
+          noticeType,
+          queueNumber: queue.queueNumber,
+          doctorId: doctor.id,
+        },
+      },
+    });
+  });
+
+  return {
+    id: queue.id,
+    queueNumber: queue.queueNumber,
+    status: queue.status,
+    noticeType,
   };
 }
 
@@ -775,7 +1430,7 @@ export async function cancelDoctorAppointment(
         channel: "IN_APP",
         status: "SENT",
         title: "Appointment cancelled by doctor",
-        message: `Your appointment on ${dateText(appointment.appointmentDate)} at ${appointment.startTime} was cancelled by your doctor. Reason: ${cancellationReason}`,
+        message: `Your appointment on ${appointmentWhen(appointment)} was cancelled by your doctor. Reason: ${cancellationReason}`,
         sentAt: new Date(),
       },
     });

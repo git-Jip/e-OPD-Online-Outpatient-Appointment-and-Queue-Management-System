@@ -38,19 +38,42 @@ function serializePatientPayment(payment) {
     paidAt: payment.paidAt?.toISOString() ?? null,
     verifiedAt: payment.verifiedAt?.toISOString() ?? null,
     rejectionReason: payment.rejectionReason ?? "",
-    appointment: {
-      id: payment.appointment.id,
-      appointmentDate: dateText(payment.appointment.appointmentDate),
-      startTime: payment.appointment.startTime,
-      endTime: payment.appointment.endTime,
-      status: payment.appointment.status,
-      doctor: {
-        id: payment.appointment.doctor.id,
-        name: fullName(payment.appointment.doctor),
-        specialization: payment.appointment.doctor.specialization,
-        roomNumber: payment.appointment.doctor.roomNumber,
-      },
-    },
+    appointment: payment.appointment
+      ? {
+          id: payment.appointment.id,
+          appointmentDate: dateText(payment.appointment.appointmentDate),
+          startTime: payment.appointment.startTime,
+          endTime: payment.appointment.endTime,
+          bookingPath: payment.appointment.bookingPath,
+          status: payment.appointment.status,
+          doctor: {
+            id: payment.appointment.doctor.id,
+            name: fullName(payment.appointment.doctor),
+            specialization: payment.appointment.doctor.specialization,
+            roomNumber: payment.appointment.doctor.roomNumber,
+          },
+        }
+      : null,
+    medicalRequest: payment.medicalRequest
+      ? {
+          id: payment.medicalRequest.id,
+          requestType: payment.medicalRequest.requestType,
+          status: payment.medicalRequest.status,
+          preferredDate:
+            payment.medicalRequest.preferredDate?.toISOString().slice(0, 10) ??
+            "",
+          doctor: payment.medicalRequest.appointment?.doctor
+            ? {
+                id: payment.medicalRequest.appointment.doctor.id,
+                name: fullName(payment.medicalRequest.appointment.doctor),
+                specialization:
+                  payment.medicalRequest.appointment.doctor.specialization,
+                roomNumber:
+                  payment.medicalRequest.appointment.doctor.roomNumber,
+              }
+            : null,
+        }
+      : null,
   };
 }
 
@@ -60,13 +83,24 @@ const patientPaymentInclude = {
       doctor: true,
     },
   },
+  medicalRequest: {
+    include: {
+      patient: { include: { user: true } },
+      appointment: { include: { doctor: true } },
+    },
+  },
   servicePriceRule: true,
 };
 
 export async function listPatientPayments(userId) {
   const patient = await getPatientForUser(userId);
   const payments = await prisma.paymentRecord.findMany({
-    where: { appointment: { patientId: patient.id } },
+    where: {
+      OR: [
+        { appointment: { patientId: patient.id } },
+        { medicalRequest: { patientId: patient.id } },
+      ],
+    },
     include: patientPaymentInclude,
     orderBy: { createdAt: "desc" },
     take: 100,
@@ -80,7 +114,10 @@ export async function submitPatientPayment(userId, paymentId, input) {
   const payment = await prisma.paymentRecord.findFirst({
     where: {
       id: paymentId,
-      appointment: { patientId: patient.id },
+      OR: [
+        { appointment: { patientId: patient.id } },
+        { medicalRequest: { patientId: patient.id } },
+      ],
     },
     include: patientPaymentInclude,
   });
@@ -122,11 +159,14 @@ export async function submitPatientPayment(userId, paymentId, input) {
         data: {
           userId,
           appointmentId: payment.appointmentId,
-          type: "APPOINTMENT_UPDATED",
+          medicalRequestId: payment.medicalRequestId,
+          type: payment.medicalRequestId ? "GENERAL" : "APPOINTMENT_UPDATED",
           channel: "IN_APP",
           status: "SENT",
           title: "Payment submitted",
-          message: "Your payment was submitted and is pending staff verification.",
+          message: payment.medicalRequestId
+            ? "Your medical request payment was submitted and is pending OPD staff verification."
+            : "Your consultation payment was submitted and is pending secretary verification.",
           sentAt: new Date(),
         },
       });

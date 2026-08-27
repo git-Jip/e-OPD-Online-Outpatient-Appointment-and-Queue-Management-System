@@ -32,6 +32,7 @@ function serializeAppointment(appointment) {
     status: appointment.status,
     reasonForVisit: appointment.reasonForVisit,
     cancellationReason: appointment.cancellationReason,
+    rejectionReason: appointment.rejectionReason,
     patient: {
       id: appointment.patient.id,
       name: fullName(appointment.patient),
@@ -259,6 +260,13 @@ export async function searchPatients(search) {
     addressLine: patient.addressLine,
     city: patient.city,
     province: patient.province,
+    postalCode: patient.postalCode,
+    isExistingHospitalPatient: patient.isExistingHospitalPatient,
+    hospitalPatientNumber: patient.hospitalPatientNumber,
+    lastHospitalVisitDate: patient.lastHospitalVisitDate
+      ? dateText(patient.lastHospitalVisitDate)
+      : null,
+    previousHospitalDoctor: patient.previousHospitalDoctor,
     appointmentCount: patient._count?.appointments ?? 0,
     latestAppointment: patient.appointments?.[0]
       ? {
@@ -443,7 +451,7 @@ export async function processStaffAppointment(
   }
 
   const allowed = {
-    PENDING: ["CONFIRMED", "CANCELLED"],
+    PENDING: ["CONFIRMED", "REJECTED", "CANCELLED"],
     CONFIRMED: ["CHECKED_IN", "CANCELLED"],
     CHECKED_IN: ["CANCELLED"],
   };
@@ -457,6 +465,14 @@ export async function processStaffAppointment(
   const data = { status: input.status };
   if (input.status === "CONFIRMED") {
     data.confirmedAt = new Date();
+    data.reviewedById = userId;
+    data.reviewedAt = data.confirmedAt;
+    data.rejectionReason = null;
+  }
+  if (input.status === "REJECTED") {
+    data.reviewedById = userId;
+    data.reviewedAt = new Date();
+    data.rejectionReason = input.cancellationReason;
   }
   if (input.status === "CHECKED_IN") {
     data.checkedInAt = new Date();
@@ -486,8 +502,14 @@ export async function processStaffAppointment(
             : "APPOINTMENT_UPDATED",
         channel: "IN_APP",
         status: "SENT",
-        title: "Appointment updated",
-        message: `Your appointment status is now ${input.status.toLowerCase().replaceAll("_", " ")}.`,
+        title:
+          input.status === "REJECTED"
+            ? "Appointment request rejected"
+            : "Appointment updated",
+        message:
+          input.status === "REJECTED"
+            ? `Your appointment request was rejected. Reason: ${input.cancellationReason}`
+            : `Your appointment status is now ${input.status.toLowerCase().replaceAll("_", " ")}.`,
         sentAt: new Date(),
       },
     });
@@ -510,49 +532,6 @@ export async function processStaffAppointment(
     { from: appointment.status, to: input.status },
   );
   return serializeAppointment(updated);
-}
-
-export async function assignAppointmentToQueue(userId, appointmentId) {
-  await getStaffForUser(userId);
-  const appointment = await prisma.appointment.findUnique({
-    where: { id: appointmentId },
-    include: { queue: true },
-  });
-  if (!appointment) {
-    throw new AppError("Appointment not found.", 404);
-  }
-  if (appointment.queue) {
-    throw new AppError("This appointment already has a queue number.", 409);
-  }
-  if (!["CONFIRMED", "CHECKED_IN"].includes(appointment.status)) {
-    throw new AppError(
-      "Only confirmed or checked-in appointments can enter the queue.",
-      409,
-    );
-  }
-  if (dateText(appointment.appointmentDate) !== getBusinessDateText()) {
-    throw new AppError("Only today's appointments can enter the queue.", 409);
-  }
-
-  let queue;
-  try {
-    queue = await prisma.$transaction((transaction) =>
-      assignQueueEntry(transaction, userId, appointment, null),
-    );
-  } catch (error) {
-    if (error.code === "P2002") {
-      throw new AppError("This appointment already has a queue number.", 409);
-    }
-    throw error;
-  }
-  await logStaffAction(
-    userId,
-    "QUEUE_NUMBER_ASSIGNED",
-    "QUEUE",
-    queue.id,
-    { queueNumber: queue.queueNumber },
-  );
-  return { id: queue.id, queueNumber: queue.queueNumber, status: queue.status };
 }
 
 export async function listQueueSessions(query) {

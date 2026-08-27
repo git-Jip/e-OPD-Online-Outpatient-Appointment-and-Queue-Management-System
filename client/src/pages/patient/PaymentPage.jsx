@@ -141,7 +141,11 @@ export function PaymentPage() {
         ...form,
         amountPaid: payment.amountDue,
       });
-      setMessage("Payment submitted. OPD staff will verify it.");
+      setMessage(
+        payment.medicalRequest
+          ? "Payment submitted. OPD staff will verify it."
+          : "Payment submitted. The doctor's secretary will verify it.",
+      );
       setActivePaymentId("");
       setForm(emptyPaymentForm);
       await loadPayments();
@@ -230,6 +234,9 @@ export function PaymentPage() {
           filteredPayments.map((payment) => {
             const canPay = ["UNPAID", "REJECTED"].includes(payment.status);
             const isActive = activePaymentId === payment.id;
+            const isMedicalRequest = Boolean(payment.medicalRequest);
+            const doctor =
+              payment.appointment?.doctor ?? payment.medicalRequest?.doctor;
 
             return (
               <article
@@ -251,12 +258,18 @@ export function PaymentPage() {
                       ) : null}
                     </div>
                     <h2 className="mt-3 font-black text-slate-950">
-                      {payment.appointment.doctor.name}
+                      {isMedicalRequest
+                        ? formatStatus(payment.medicalRequest.requestType)
+                        : doctor?.name ?? "OPD payment"}
                     </h2>
                     <p className="mt-1 text-sm text-slate-500">
-                      {payment.appointment.doctor.specialization} |{" "}
-                      {payment.appointment.appointmentDate} |{" "}
-                      {payment.appointment.startTime}-{payment.appointment.endTime}
+                      {isMedicalRequest
+                        ? `${doctor?.name ?? "Assigned doctor"} | Document request`
+                        : `${doctor?.specialization ?? "OPD consultation"} | ${payment.appointment?.appointmentDate ?? ""} | ${
+                            payment.appointment?.bookingPath === "SCHEDULE"
+                              ? "Clinic queue"
+                              : `${payment.appointment?.startTime ?? ""}-${payment.appointment?.endTime ?? ""}`
+                          }`}
                     </p>
                     {payment.servicePriceRule ? (
                       <p className="mt-1 text-sm font-semibold text-slate-600">

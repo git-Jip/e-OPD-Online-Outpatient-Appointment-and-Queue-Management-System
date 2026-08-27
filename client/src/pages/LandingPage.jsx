@@ -1,6 +1,8 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { getRoleDashboardPath } from "../utils/auth.js";
+import landingHospitalBg from "../assets/landing-hospital-bg.png";
 
 const navItems = [
   { label: "Features", href: "#features" },
@@ -57,67 +59,46 @@ const steps = [
   },
 ];
 
-function DoctorVisual() {
-  return (
-    <div className="relative min-h-[34rem]">
-      <div className="absolute inset-x-4 bottom-0 top-16 rounded-[2rem] bg-cyan-200/45 blur-sm" />
-      <div className="absolute inset-x-0 bottom-0 overflow-hidden rounded-[2.5rem] border border-white/75 bg-gradient-to-br from-white/95 via-cyan-50/90 to-blue-100/80 p-6 shadow-2xl shadow-blue-950/10 backdrop-blur">
-        <div className="relative h-[30rem] overflow-hidden rounded-[2rem] bg-gradient-to-br from-cyan-50 via-white to-blue-100">
-          <div className="orbital-grid absolute inset-0 opacity-80" />
-          <div className="absolute left-8 top-8 rounded-2xl border border-white/75 bg-white/75 px-4 py-3 shadow-lg shadow-blue-950/5 backdrop-blur">
-            <p className="text-xs font-black uppercase tracking-[0.18em] text-cyan-700">
-              Smart queue
-            </p>
-            <p className="mt-1 text-sm font-bold text-slate-600">Live OPD status</p>
-          </div>
-          <div className="absolute bottom-0 left-1/2 h-[25rem] w-[18rem] -translate-x-1/2 rounded-t-[9rem] bg-gradient-to-b from-slate-200 to-white shadow-inner" />
-          <div className="absolute bottom-0 left-1/2 h-[20rem] w-[22rem] -translate-x-1/2 rounded-t-[7rem] bg-gradient-to-b from-cyan-500 to-blue-700" />
-          <div className="absolute bottom-20 left-1/2 h-44 w-44 -translate-x-1/2 rounded-full bg-slate-200 ring-[1.4rem] ring-white" />
-          <div className="absolute bottom-52 left-1/2 h-28 w-28 -translate-x-1/2 rounded-full bg-[#d8b38c]" />
-          <div className="absolute bottom-44 left-1/2 h-16 w-36 -translate-x-1/2 rounded-t-full bg-cyan-950" />
-          <div className="absolute bottom-28 left-[42%] h-20 w-3 rounded-full bg-slate-700" />
-          <div className="absolute bottom-28 right-[42%] h-20 w-3 rounded-full bg-slate-700" />
-          <div className="absolute bottom-[10.5rem] left-[38%] h-7 w-7 rounded-full border-4 border-blue-700 bg-white" />
-          <div className="absolute bottom-[10.5rem] right-[38%] h-7 w-7 rounded-full border-4 border-blue-700 bg-white" />
-        </div>
-      </div>
-      <div className="absolute right-0 top-20 rounded-3xl border border-white/75 bg-white/85 p-5 shadow-2xl shadow-blue-950/10 backdrop-blur">
-        <p className="text-xs font-semibold text-slate-400">Next available</p>
-        <p className="mt-1 font-black text-slate-950">Today, 2:00 PM</p>
-        <div className="mt-2 flex items-center gap-1 text-sm font-bold text-amber-500">
-          4.9 rating
-        </div>
-      </div>
-      <div className="absolute bottom-12 left-0 rounded-3xl border border-white/75 bg-white/85 p-5 shadow-2xl shadow-blue-950/10 backdrop-blur">
-        <p className="text-xs font-semibold text-slate-400">Queue status</p>
-        <p className="mt-1 text-2xl font-black text-blue-600">#12</p>
-        <p className="text-sm text-slate-500">Now serving</p>
-      </div>
-    </div>
-  );
-}
-
 export function LandingPage() {
   const { user } = useAuth();
   const dashboardPath = user ? getRoleDashboardPath(user.role) : null;
+  const [isHeaderSticky, setIsHeaderSticky] = useState(false);
+
+  useEffect(() => {
+    const updateHeaderPosition = () => {
+      const stickyPoint = Math.min(window.innerHeight * 0.7, 540);
+      setIsHeaderSticky(window.scrollY > stickyPoint);
+    };
+
+    updateHeaderPosition();
+    window.addEventListener("scroll", updateHeaderPosition, { passive: true });
+    window.addEventListener("resize", updateHeaderPosition);
+
+    return () => {
+      window.removeEventListener("scroll", updateHeaderPosition);
+      window.removeEventListener("resize", updateHeaderPosition);
+    };
+  }, []);
 
   return (
-    <main className="min-h-screen overflow-x-hidden bg-[#edf6ff] pt-32 text-slate-950 lg:pt-24">
+    <main className="min-h-screen overflow-x-hidden bg-[#edf6ff] text-slate-950">
       <div className="pointer-events-none fixed inset-0">
         <div className="absolute -left-32 top-0 h-96 w-96 rounded-full bg-cyan-300/25 blur-3xl" />
         <div className="absolute right-0 top-16 h-[34rem] w-[34rem] rounded-full bg-blue-500/15 blur-3xl" />
         <div className="orbital-grid absolute inset-x-0 top-0 h-[38rem]" />
       </div>
 
-      <header className="fixed inset-x-0 top-0 z-50 border-b border-white/80 bg-white/90 shadow-lg shadow-blue-950/5 backdrop-blur-2xl">
+      <header
+        className={`${isHeaderSticky ? "fixed bg-slate-950/75 shadow-xl shadow-slate-950/20" : "absolute bg-slate-950/20 shadow-lg shadow-slate-950/10"} inset-x-0 top-0 z-50 border-b border-white/15 backdrop-blur-md transition-colors duration-300`}
+      >
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-3 sm:px-6 lg:px-8 lg:py-4">
           <Link to="/" className="flex min-w-0 items-center gap-3">
             <span className="brand-mark h-11 w-11 shrink-0 text-xl">+</span>
             <span className="min-w-0">
-              <span className="block text-lg font-black leading-5 tracking-tight text-slate-950 sm:text-xl">
+              <span className="block text-lg font-black leading-5 tracking-tight text-white sm:text-xl">
                 e-OPD
               </span>
-              <span className="hidden text-xs font-semibold uppercase tracking-[0.18em] text-cyan-700 sm:block">
+              <span className="hidden text-xs font-semibold uppercase tracking-[0.18em] text-cyan-100 sm:block">
                 Balayan Bayview Hospital and Medical Center
               </span>
             </span>
@@ -125,13 +106,13 @@ export function LandingPage() {
 
           <nav
             aria-label="Landing page navigation"
-            className="hidden rounded-full border border-slate-200/80 bg-white/75 p-1 shadow-sm shadow-blue-950/5 lg:flex"
+            className="hidden rounded-full border border-white/20 bg-white/15 p-1 shadow-sm shadow-slate-950/10 backdrop-blur lg:flex"
           >
             {navItems.map((item) => (
               <a
                 key={item.href}
                 href={item.href}
-                className="rounded-full px-4 py-2 text-sm font-semibold text-slate-600 transition hover:bg-cyan-50 hover:text-cyan-700"
+                className="rounded-full px-4 py-2 text-sm font-semibold text-white transition hover:bg-white/20"
               >
                 {item.label}
               </a>
@@ -147,7 +128,7 @@ export function LandingPage() {
               <>
                 <Link
                   to="/login"
-                  className="hidden rounded-xl px-4 py-2.5 text-sm font-black text-slate-700 transition hover:bg-cyan-50 hover:text-cyan-700 sm:inline-flex"
+                  className="hidden rounded-xl px-4 py-2.5 text-sm font-black text-white transition hover:bg-white/15 sm:inline-flex"
                 >
                   Sign In
                 </Link>
@@ -164,14 +145,14 @@ export function LandingPage() {
 
         <nav
           aria-label="Mobile landing page navigation"
-          className="border-t border-slate-200/70 bg-white/80 px-5 py-2 sm:px-6 lg:hidden"
+          className="border-t border-white/15 bg-slate-950/10 px-5 py-2 backdrop-blur sm:px-6 lg:hidden"
         >
           <div className="flex gap-2 overflow-x-auto">
             {navItems.map((item) => (
               <a
                 key={item.href}
                 href={item.href}
-                className="shrink-0 rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600 shadow-sm shadow-slate-950/5 transition hover:border-cyan-200 hover:bg-cyan-50 hover:text-cyan-700"
+                className="shrink-0 rounded-full border border-white/20 bg-white/15 px-4 py-2 text-xs font-bold text-white shadow-sm shadow-slate-950/10 transition hover:bg-white/25"
               >
                 {item.label}
               </a>
@@ -180,22 +161,31 @@ export function LandingPage() {
         </nav>
       </header>
 
-      <section className="relative">
-        <div className="mx-auto grid max-w-7xl items-center gap-10 px-5 py-14 sm:px-6 lg:grid-cols-[1fr_0.95fr] lg:px-8 lg:py-20">
+      <section
+        className="relative isolate min-h-[40rem] overflow-hidden bg-slate-950"
+        style={{
+          backgroundImage: `url(${landingHospitalBg})`,
+          backgroundPosition: "center 35%",
+          backgroundSize: "cover",
+        }}
+      >
+        <div className="absolute inset-0 bg-gradient-to-r from-slate-950/85 via-slate-950/55 to-slate-950/10" />
+
+        <div className="relative mx-auto max-w-7xl px-5 pb-16 pt-44 sm:px-6 lg:px-8 lg:pb-24 lg:pt-36">
           <div className="w-full max-w-[21.5rem] min-w-0 sm:max-w-2xl lg:max-w-none">
-            <div className="inline-flex items-center gap-2 rounded-full border border-white/70 bg-white/80 px-4 py-2 text-sm font-black text-slate-700 shadow-sm shadow-blue-950/5 backdrop-blur">
+            <div className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-white/15 px-4 py-2 text-sm font-black text-white shadow-sm shadow-blue-950/10 backdrop-blur">
               <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 shadow-lg shadow-emerald-400/40" />
               Live digital outpatient coordination
             </div>
 
-            <h1 className="mt-8 max-w-4xl text-4xl font-black leading-[1.05] tracking-tight text-slate-950 sm:text-6xl lg:text-7xl">
+            <h1 className="mt-8 max-w-4xl text-4xl font-black leading-[1.05] tracking-tight text-white drop-shadow-sm sm:text-6xl lg:text-7xl">
               Balayan Bayview Hospital and Medical Center{" "}
-              <span className="bg-gradient-to-r from-cyan-600 via-blue-600 to-indigo-700 bg-clip-text text-transparent">
+              <span className="text-cyan-200">
                 Online OPD
               </span>
             </h1>
 
-            <p className="mt-6 max-w-2xl text-lg leading-8 text-slate-600">
+            <p className="mt-6 max-w-2xl text-lg font-semibold leading-8 text-cyan-50/95">
               The official outpatient portal of Balayan Bayview Hospital and
               Medical Center for booking appointments, following queue updates,
               and managing OPD requests.
@@ -210,16 +200,14 @@ export function LandingPage() {
               </Link>
             </div>
           </div>
-
-          <DoctorVisual />
         </div>
       </section>
 
-      <section className="relative mx-auto max-w-7xl px-5 pb-8 sm:px-6 lg:px-8">
+      <section className="relative z-10 mx-auto -mt-8 max-w-7xl px-5 pb-8 sm:-mt-10 sm:px-6 lg:-mt-12 lg:px-8">
         <div className="grid gap-4 md:grid-cols-3">
           <Link
             to="/signup"
-            className="rounded-[1.5rem] border border-white/75 bg-white/85 p-5 shadow-xl shadow-blue-950/5 backdrop-blur transition hover:-translate-y-0.5 hover:border-cyan-300 hover:shadow-2xl hover:shadow-blue-950/10"
+            className="rounded-[1.5rem] border border-white/80 bg-white/95 p-5 shadow-xl shadow-blue-950/10 backdrop-blur transition hover:-translate-y-0.5 hover:border-cyan-300 hover:shadow-2xl hover:shadow-blue-950/15"
           >
             <p className="text-sm font-black uppercase tracking-[0.18em] text-cyan-700">
               New patients
@@ -235,7 +223,7 @@ export function LandingPage() {
 
           <Link
             to={dashboardPath ?? "/login"}
-            className="rounded-[1.5rem] border border-white/75 bg-white/85 p-5 shadow-xl shadow-blue-950/5 backdrop-blur transition hover:-translate-y-0.5 hover:border-cyan-300 hover:shadow-2xl hover:shadow-blue-950/10"
+            className="rounded-[1.5rem] border border-white/80 bg-white/95 p-5 shadow-xl shadow-blue-950/10 backdrop-blur transition hover:-translate-y-0.5 hover:border-cyan-300 hover:shadow-2xl hover:shadow-blue-950/15"
           >
             <p className="text-sm font-black uppercase tracking-[0.18em] text-blue-700">
               Returning patients
@@ -251,7 +239,7 @@ export function LandingPage() {
 
           <a
             href="#process"
-            className="rounded-[1.5rem] border border-white/75 bg-white/85 p-5 shadow-xl shadow-blue-950/5 backdrop-blur transition hover:-translate-y-0.5 hover:border-cyan-300 hover:shadow-2xl hover:shadow-blue-950/10"
+            className="rounded-[1.5rem] border border-white/80 bg-white/95 p-5 shadow-xl shadow-blue-950/10 backdrop-blur transition hover:-translate-y-0.5 hover:border-cyan-300 hover:shadow-2xl hover:shadow-blue-950/15"
           >
             <p className="text-sm font-black uppercase tracking-[0.18em] text-indigo-700">
               First time here?
@@ -393,7 +381,7 @@ export function LandingPage() {
               <h3 className="text-lg font-black text-slate-950">Hospital coordination</h3>
               <p className="mt-3 text-sm leading-6 text-slate-600">
                 The portal connects patient actions with hospital-managed
-                schedules, OPD staff verification, doctor availability, and visit
+                schedules, secretary payment verification, doctor availability, and visit
                 updates.
               </p>
             </div>

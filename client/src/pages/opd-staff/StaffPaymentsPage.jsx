@@ -1,29 +1,21 @@
-import { useCallback } from "react";
 import { PaymentWorkspacePage } from "../common/PaymentWorkspacePage.jsx";
 import {
-  getStaffAppointments,
-  getStaffPayments,
-  getStaffPriceRules,
-  saveStaffPayment,
-  verifyStaffPayment,
+  getStaffMedicalRequestPayments,
+  verifyStaffMedicalRequestPayment,
 } from "../../services/staffService.js";
 
 export function StaffPaymentsPage() {
-  const getBillableAppointments = useCallback(
-    async (filters) => getStaffAppointments(filters),
-    [],
-  );
-
   return (
     <PaymentWorkspacePage
-      getAppointmentsForBilling={getBillableAppointments}
-      getPaymentRecords={getStaffPayments}
-      getPriceRules={getStaffPriceRules}
-      savePaymentRecord={saveStaffPayment}
-      verifyPaymentRecord={verifyStaffPayment}
-      headerEyebrow="OPD billing"
-      headerTitle="Payment workspace"
-      headerDescription="Record appointment charges, apply approved service prices, and verify submitted payment references."
+      getPaymentRecords={getStaffMedicalRequestPayments}
+      verifyPaymentRecord={verifyStaffMedicalRequestPayment}
+      canRecordPayments={false}
+      filterPaymentsByDate={false}
+      autoRefreshMs={10000}
+      showHeaderControls={false}
+      headerEyebrow="OPD staff billing"
+      headerTitle="Medical request payment verification"
+      headerDescription="Verify patient-submitted payment references before prepared medical documents can be released."
     />
   );
 }

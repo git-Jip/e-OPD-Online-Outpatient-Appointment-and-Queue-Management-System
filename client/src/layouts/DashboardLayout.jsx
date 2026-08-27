@@ -25,12 +25,14 @@ const roleNavigation = {
     { label: "Dashboard", to: "/doctor/dashboard", icon: "dashboard" },
     { label: "Schedules", to: "/doctor/schedules", icon: "calendar" },
     { label: "Appointments", to: "/doctor/appointments", icon: "clipboard" },
+    { label: "Medical requests", to: "/doctor/medical-requests", icon: "document" },
   ],
   DOCTOR_SECRETARY: [
     { label: "Dashboard", to: "/secretary/dashboard", icon: "dashboard" },
     { label: "Schedules", to: "/secretary/schedules", icon: "calendar" },
     { label: "Appointments", to: "/secretary/appointments", icon: "clipboard" },
     { label: "Queue", to: "/secretary/queue", icon: "queue" },
+    { label: "Priority", to: "/secretary/priorities", icon: "shield" },
     { label: "Patients", to: "/secretary/patients", icon: "users" },
     { label: "Medical requests", to: "/secretary/medical-requests", icon: "document" },
     { label: "Payments", to: "/secretary/payments", icon: "payment" },
@@ -41,8 +43,6 @@ const roleNavigation = {
     { label: "Walk-ins", to: "/staff/walk-ins", icon: "userPlus" },
     { label: "Appointments", to: "/staff/appointments", icon: "calendar" },
     { label: "Payments", to: "/staff/payments", icon: "payment" },
-    { label: "Queue", to: "/staff/queue", icon: "queue" },
-    { label: "Priority", to: "/staff/priorities", icon: "shield" },
     { label: "Reports", to: "/staff/reports", icon: "chart" },
   ],
   ADMIN: [

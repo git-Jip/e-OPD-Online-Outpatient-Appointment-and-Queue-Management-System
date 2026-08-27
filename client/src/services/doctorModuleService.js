@@ -10,6 +10,11 @@ export async function updateDoctorModuleProfile(profile) {
   return response.data.profile;
 }
 
+export async function updateDoctorBookingMode(bookingMode) {
+  const response = await api.patch("/doctor/booking-mode", { bookingMode });
+  return response.data.bookingMode;
+}
+
 export async function getDoctorSchedules() {
   const response = await api.get("/doctor/schedules");
   return response.data.schedules;
@@ -25,7 +30,7 @@ export async function updateDoctorSchedule(scheduleId, schedule) {
   return response.data.schedule;
 }
 
-export async function deactivateDoctorSchedule(scheduleId) {
+export async function deleteDoctorSchedule(scheduleId) {
   const response = await api.delete(`/doctor/schedules/${scheduleId}`);
   return response.data.schedule;
 }
@@ -68,6 +73,13 @@ export async function getSecretaryMedicalRequests(filters = {}) {
   return response.data;
 }
 
+export async function getDoctorMedicalRequests(filters = {}) {
+  const response = await api.get("/doctor/medical-requests", {
+    params: filters,
+  });
+  return response.data;
+}
+
 export async function reviewSecretaryMedicalRequest(requestId, details) {
   const response = await api.patch(
     `/doctor/medical-requests/${requestId}`,
@@ -76,7 +88,7 @@ export async function reviewSecretaryMedicalRequest(requestId, details) {
   return response.data.request;
 }
 
-export async function uploadSecretaryMedicalRequestDocument(requestId, file) {
+export async function uploadDoctorMedicalRequestDocument(requestId, file) {
   const formData = new FormData();
   formData.append("document", file);
 
@@ -92,9 +104,16 @@ export async function uploadSecretaryMedicalRequestDocument(requestId, file) {
   return response.data.request;
 }
 
-export async function removeSecretaryMedicalRequestDocument(requestId) {
+export async function removeDoctorMedicalRequestDocument(requestId) {
   const response = await api.delete(
     `/doctor/medical-requests/${requestId}/document`,
+  );
+  return response.data.request;
+}
+
+export async function releaseDoctorMedicalRequest(requestId) {
+  const response = await api.patch(
+    `/doctor/medical-requests/${requestId}/release`,
   );
   return response.data.request;
 }
@@ -127,10 +146,68 @@ export async function verifySecretaryPayment(paymentId, details) {
   return response.data.payment;
 }
 
+export async function updateSecretaryQueueStatus(queueId, status) {
+  const response = await api.patch(`/doctor/queues/${queueId}/status`, {
+    status,
+  });
+  return response.data.queue;
+}
+
+export async function updateSecretaryQueueSessionStatus(sessionId, status) {
+  const response = await api.patch(
+    `/doctor/queue-sessions/${sessionId}/status`,
+    { status },
+  );
+  return response.data.session;
+}
+
+export async function createSecretaryPriorityRequest(queueEntryId, category) {
+  const response = await api.post("/doctor/priority-requests", {
+    queueEntryId,
+    category,
+  });
+  return response.data.request;
+}
+
+export async function getSecretaryPriorityRequests(filters = {}) {
+  const response = await api.get("/doctor/priority-requests", {
+    params: filters,
+  });
+  return response.data.requests;
+}
+
+export async function verifySecretaryPriorityRequest(requestId, details) {
+  const response = await api.patch(
+    `/doctor/priority-requests/${requestId}/verify`,
+    details,
+  );
+  return response.data.request;
+}
+
+export async function notifySecretaryQueuePatient(queueId, noticeType) {
+  const response = await api.post(`/doctor/queues/${queueId}/notify`, {
+    noticeType,
+  });
+  return response.data.queue;
+}
+
+export async function assignSecretaryAppointmentQueue(appointmentId) {
+  const response = await api.post(`/doctor/appointments/${appointmentId}/queue`);
+  return response.data.appointment;
+}
+
 export async function cancelDoctorAppointment(appointmentId, reason) {
   const response = await api.patch(
     `/doctor/appointments/${appointmentId}/cancel`,
     { reason },
+  );
+  return response.data.appointment;
+}
+
+export async function reviewDoctorAppointment(appointmentId, details) {
+  const response = await api.patch(
+    `/doctor/appointments/${appointmentId}/review`,
+    details,
   );
   return response.data.appointment;
 }

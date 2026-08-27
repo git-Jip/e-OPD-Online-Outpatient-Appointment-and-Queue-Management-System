@@ -3,8 +3,10 @@ import { getApiError } from "../../services/api.js";
 import {
   cancelDoctorAppointmentsByDate,
   createDoctorSchedule,
-  deactivateDoctorSchedule,
+  deleteDoctorSchedule,
+  getDoctorModuleProfile,
   getDoctorSchedules,
+  updateDoctorBookingMode,
   updateDoctorSchedule,
 } from "../../services/doctorModuleService.js";
 import { getLocalDateText } from "../../utils/date.js";
@@ -34,6 +36,24 @@ const emptySchedule = {
 const emptyCancellation = {
   appointmentDate: today,
 };
+
+const bookingModes = [
+  {
+    value: "BY_SCHEDULE",
+    label: "By schedule",
+    description: "Patients book only on published clinic days.",
+  },
+  {
+    value: "BY_APPOINTMENT",
+    label: "By appointment",
+    description: "Patients send a preferred date and time for review.",
+  },
+  {
+    value: "BOTH",
+    label: "Both",
+    description: "Accept clinic-day bookings and appointment requests.",
+  },
+];
 
 function formatDay(day) {
   return day.charAt(0) + day.slice(1).toLowerCase();
@@ -69,6 +89,7 @@ export function DoctorSchedulePage({
   headerClassName = "section-card",
 } = {}) {
   const [schedules, setSchedules] = useState([]);
+  const [profile, setProfile] = useState(null);
   const [scheduleForm, setScheduleForm] = useState(emptySchedule);
   const [cancellationForm, setCancellationForm] = useState(emptyCancellation);
   const [selectedCancellationSchedule, setSelectedCancellationSchedule] =
@@ -77,13 +98,47 @@ export function DoctorSchedulePage({
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [savingBookingMode, setSavingBookingMode] = useState(false);
 
   async function loadData() {
     try {
-      const scheduleData = await getDoctorSchedules();
+      const [scheduleData, profileData] = await Promise.all([
+        getDoctorSchedules(),
+        getDoctorModuleProfile(),
+      ]);
       setSchedules(scheduleData);
+      setProfile(profileData);
     } catch (requestError) {
       setError(getApiError(requestError));
+    }
+  }
+
+  const bookingMode =
+    profile?.role === "DOCTOR"
+      ? profile.bookingMode
+      : profile?.assignedDoctor?.bookingMode;
+  const canUpdateBookingMode = profile?.role === "DOCTOR";
+
+  async function changeBookingMode(nextBookingMode) {
+    if (!canUpdateBookingMode || nextBookingMode === bookingMode) {
+      return;
+    }
+
+    setSavingBookingMode(true);
+    setError("");
+    setMessage("");
+
+    try {
+      const updatedBookingMode = await updateDoctorBookingMode(nextBookingMode);
+      setProfile((current) => ({
+        ...current,
+        bookingMode: updatedBookingMode,
+      }));
+      setMessage("Booking method updated successfully.");
+    } catch (requestError) {
+      setError(getApiError(requestError));
+    } finally {
+      setSavingBookingMode(false);
     }
   }
 
@@ -139,11 +194,11 @@ export function DoctorSchedulePage({
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  async function deactivate(scheduleId) {
+  async function deleteSchedule(scheduleId) {
     setError("");
     try {
-      await deactivateDoctorSchedule(scheduleId);
-      setMessage("Schedule deactivated. Existing appointments were preserved.");
+      await deleteDoctorSchedule(scheduleId);
+      setMessage("Schedule deleted. Existing appointments were preserved.");
       await loadData();
     } catch (requestError) {
       setError(getApiError(requestError));
@@ -206,6 +261,53 @@ export function DoctorSchedulePage({
         <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600 sm:text-base">
           {headerDescription}
         </p>
+      </div>
+
+      <div className="mt-5 rounded-xl border border-slate-200 bg-white p-4 shadow-sm shadow-slate-950/5">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <p className="text-xs font-black uppercase tracking-[0.18em] text-cyan-700">
+              Booking method
+            </p>
+            <h2 className="mt-1 text-lg font-black text-slate-950">
+              How patients can request a visit
+            </h2>
+          </div>
+          {!canUpdateBookingMode && profile ? (
+            <span className="text-xs font-bold text-slate-500">
+              Set by the assigned doctor
+            </span>
+          ) : null}
+        </div>
+        <div
+          className="mt-4 grid gap-2 md:grid-cols-3"
+          role={canUpdateBookingMode ? "radiogroup" : undefined}
+          aria-label="Doctor booking method"
+        >
+          {bookingModes.map((mode) => {
+            const selected = bookingMode === mode.value;
+            return (
+              <button
+                key={mode.value}
+                type="button"
+                role={canUpdateBookingMode ? "radio" : undefined}
+                aria-checked={canUpdateBookingMode ? selected : undefined}
+                disabled={!canUpdateBookingMode || savingBookingMode || !profile}
+                onClick={() => changeBookingMode(mode.value)}
+                className={`min-h-24 rounded-lg border px-4 py-3 text-left transition ${
+                  selected
+                    ? "border-cyan-500 bg-cyan-50 text-cyan-950 shadow-sm"
+                    : "border-slate-200 bg-white text-slate-700"
+                } disabled:cursor-default disabled:opacity-100`}
+              >
+                <span className="block text-sm font-black">{mode.label}</span>
+                <span className="mt-1 block text-xs font-semibold leading-5 text-slate-500">
+                  {mode.description}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {message ? (
@@ -281,6 +383,7 @@ export function DoctorSchedulePage({
               <input
                 required
                 type="date"
+                min={editingId ? undefined : today}
                 name="effectiveFrom"
                 value={scheduleForm.effectiveFrom}
                 onChange={updateScheduleField}
@@ -291,6 +394,7 @@ export function DoctorSchedulePage({
               Effective until (optional)
               <input
                 type="date"
+                min={laterDateText(today, scheduleForm.effectiveFrom || today)}
                 name="effectiveUntil"
                 value={scheduleForm.effectiveUntil}
                 onChange={updateScheduleField}
@@ -382,10 +486,10 @@ export function DoctorSchedulePage({
                     {schedule.isActive ? (
                       <button
                         type="button"
-                        onClick={() => deactivate(schedule.id)}
+                        onClick={() => deleteSchedule(schedule.id)}
                         className="text-red-600 hover:underline"
                       >
-                        Deactivate
+                        Delete
                       </button>
                     ) : null}
                     <button

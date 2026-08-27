@@ -16,6 +16,7 @@ let baseUrl;
 let staffUserId;
 let patientUserId;
 let doctorUserId;
+let secretaryUserId;
 let appointmentId;
 let reportId;
 let reportPath;
@@ -45,6 +46,9 @@ try {
   });
   const doctorRole = await prisma.role.findUniqueOrThrow({
     where: { code: "DOCTOR" },
+  });
+  const secretaryRole = await prisma.role.findUniqueOrThrow({
+    where: { code: "DOCTOR_SECRETARY" },
   });
   const passwordHash = await hash(password, 4);
 
@@ -114,6 +118,26 @@ try {
     where: { userId: doctorUserId },
   });
 
+  const secretaryUser = await prisma.user.create({
+    data: {
+      email: `operations-secretary-${stamp}@eopd.test`,
+      passwordHash,
+      roleId: secretaryRole.id,
+      termsAcceptedAt: new Date(),
+      termsVersion: "1.0",
+      doctorSecretary: {
+        create: {
+          assignedDoctorId: doctor.id,
+          employeeNumber: `OPS-SEC-${stamp}`,
+          firstName: "Operations",
+          lastName: "Secretary",
+          contactNumber: `0912${stamp}`,
+        },
+      },
+    },
+  });
+  secretaryUserId = secretaryUser.id;
+
   const appointment = await prisma.appointment.create({
     data: {
       patientId: patient.id,
@@ -174,6 +198,16 @@ try {
   const staffHeaders = {
     Authorization: `Bearer ${staffLogin.accessToken}`,
   };
+  const secretaryLogin = await request("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({
+      email: `operations-secretary-${stamp}@eopd.test`,
+      password,
+    }),
+  });
+  const secretaryHeaders = {
+    Authorization: `Bearer ${secretaryLogin.accessToken}`,
+  };
   const priceRule = await prisma.servicePriceRule.create({
     data: {
       code: `OPS-CONSULT-${stamp}`,
@@ -185,39 +219,73 @@ try {
   });
   priceRuleId = priceRule.id;
 
-  const availablePriceRules = await request("/staff/price-rules", {
-    headers: staffHeaders,
+  const availablePriceRules = await request("/doctor/price-rules", {
+    headers: secretaryHeaders,
   });
   assert.equal(
     availablePriceRules.priceRules.some((rule) => rule.id === priceRuleId),
     true,
   );
 
+  await assert.rejects(
+    () =>
+      request(`/staff/appointments/${appointmentId}/payment`, {
+        method: "POST",
+        headers: staffHeaders,
+        body: JSON.stringify({
+          servicePriceRuleId: priceRuleId,
+          subtotal: 500,
+          totalDiscount: 50,
+          amountPaid: 0,
+          method: "CASH",
+          paymentProvider: "",
+          externalReference: "",
+        }),
+      }),
+    /404: Route not found/,
+  );
+
   const recordedPayment = await request(
-    `/staff/appointments/${appointmentId}/payment`,
+    `/doctor/appointments/${appointmentId}/payment`,
     {
       method: "POST",
-      headers: staffHeaders,
+      headers: secretaryHeaders,
       body: JSON.stringify({
         servicePriceRuleId: priceRuleId,
         subtotal: 500,
         totalDiscount: 50,
-        amountPaid: 450,
+        amountPaid: 0,
         method: "CASH",
         paymentProvider: "",
-        externalReference: `OPS-PAY-${stamp}`,
+        externalReference: "",
       }),
     },
   );
   assert.equal(recordedPayment.payment.amountDue, 450);
+  assert.equal(recordedPayment.payment.amountPaid, 0);
   assert.equal(recordedPayment.payment.servicePriceRule.id, priceRuleId);
-  assert.equal(recordedPayment.payment.status, "PENDING_VERIFICATION");
+  assert.equal(recordedPayment.payment.status, "UNPAID");
 
-  const verifiedPayment = await request(
-    `/staff/payments/${recordedPayment.payment.id}/verify`,
+  const submittedPayment = await request(
+    `/patient/payments/${recordedPayment.payment.id}/pay`,
     {
       method: "PATCH",
-      headers: staffHeaders,
+      headers: patientHeaders,
+      body: JSON.stringify({
+        amountPaid: 450,
+        method: "E_WALLET",
+        paymentProvider: "GCash",
+        externalReference: `OPS-PAY-${stamp}`,
+      }),
+    },
+  );
+  assert.equal(submittedPayment.payment.status, "PENDING_VERIFICATION");
+
+  const verifiedPayment = await request(
+    `/doctor/payments/${recordedPayment.payment.id}/verify`,
+    {
+      method: "PATCH",
+      headers: secretaryHeaders,
       body: JSON.stringify({
         status: "VERIFIED",
         rejectionReason: "",
@@ -226,12 +294,22 @@ try {
   );
   assert.equal(verifiedPayment.payment.status, "VERIFIED");
 
-  const payments = await request("/staff/payments?status=VERIFIED", {
-    headers: staffHeaders,
+  const payments = await request("/doctor/payments?status=VERIFIED", {
+    headers: secretaryHeaders,
   });
   assert.equal(
     payments.payments.some((payment) => payment.id === recordedPayment.payment.id),
     true,
+  );
+  const staffMedicalRequestPayments = await request(
+    "/staff/payments?status=VERIFIED",
+    { headers: staffHeaders },
+  );
+  assert.equal(
+    staffMedicalRequestPayments.payments.some(
+      (payment) => payment.id === recordedPayment.payment.id,
+    ),
+    false,
   );
 
   const generated = await request("/staff/reports", {
@@ -269,6 +347,11 @@ try {
   if (staffUserId) {
     await prisma.auditTrail.deleteMany({ where: { actorUserId: staffUserId } });
   }
+  if (secretaryUserId) {
+    await prisma.auditTrail.deleteMany({
+      where: { actorUserId: secretaryUserId },
+    });
+  }
   if (patientUserId) {
     await prisma.notification.deleteMany({ where: { userId: patientUserId } });
   }
@@ -280,6 +363,7 @@ try {
     await prisma.servicePriceRule.deleteMany({ where: { id: priceRuleId } });
   }
   if (patientUserId) await prisma.user.deleteMany({ where: { id: patientUserId } });
+  if (secretaryUserId) await prisma.user.deleteMany({ where: { id: secretaryUserId } });
   if (staffUserId) await prisma.user.deleteMany({ where: { id: staffUserId } });
   if (doctorUserId) await prisma.user.deleteMany({ where: { id: doctorUserId } });
   await prisma.$disconnect();

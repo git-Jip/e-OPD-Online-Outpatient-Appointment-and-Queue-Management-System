@@ -1,0 +1,293 @@
+# OPD Staff Modules
+
+The OPD Staff role provides operational control for patient intake, walk-in registration, appointment processing, payment verification, queue management, priority verification, reports, profile management, and notifications. OPD staff routes require OPD Operations permission and operate across OPD doctors and patients rather than a single assigned doctor.
+
+## 1.1 Staff Dashboard Module
+
+The Staff Dashboard Module gives OPD staff a date-based command view of appointment intake, queue activity, priority claims, payment work, and report output.
+
+### Figure 1: Hierarchical Diagram of Staff Dashboard Module
+
+```mermaid
+flowchart TB
+    M["Staff Dashboard<br/>1.1"]
+    M --> A["Dashboard Date Control<br/>1.1.1"]
+    M --> B["Operational Metrics<br/>1.1.2"]
+    M --> C["Action Items<br/>1.1.3"]
+    M --> D["Recent Activity Panels<br/>1.1.4"]
+```
+
+This figure illustrates the Staff Dashboard Module, which consists of Dashboard Date Control, Operational Metrics, Action Items, and Recent Activity Panels submodules.
+
+### 1.1.1 Dashboard Date Control
+
+The Dashboard Date Control submodule lets staff select the operational date used to load appointment, queue, and priority information.
+
+### 1.1.2 Operational Metrics
+
+The Operational Metrics submodule summarizes appointments, active queue entries, pending priority reviews, payment work, and report readiness for the selected date.
+
+### 1.1.3 Action Items
+
+The Action Items submodule links staff to request confirmation, patient check-in, queue assignment, priority verification, payment verification, and report preparation.
+
+### 1.1.4 Recent Activity Panels
+
+The Recent Activity Panels submodule presents current appointment rows, queue lanes, priority review items, and recent report records with automatic refresh behavior.
+
+## 1.2 Patients Module
+
+The Patients Module provides a searchable OPD-wide patient directory for staff.
+
+### Figure 2: Hierarchical Diagram of Patients Module
+
+```mermaid
+flowchart TB
+    M["Patients<br/>1.2"]
+    M --> A["Patient Search<br/>1.2.1"]
+    M --> B["Patient Name List<br/>1.2.2"]
+    M --> C["Patient Record Details<br/>1.2.3"]
+```
+
+This figure illustrates the Patients Module, which consists of Patient Search, Patient Name List, and Patient Record Details submodules.
+
+### 1.2.1 Patient Search
+
+The Patient Search submodule allows staff to search registered patients by name or related patient information.
+
+### 1.2.2 Patient Name List
+
+The Patient Name List submodule displays matching patients by patient name only, keeping the staff directory compact for scanning.
+
+### 1.2.3 Patient Record Details
+
+The Patient Record Details submodule opens after selecting a patient name and displays the patient's contact information, email address, birth date, hospital patient details, address, total OPD visits, and latest appointment information.
+
+## 1.3 Walk-ins Module
+
+The Walk-ins Module allows staff to register same-day OPD walk-in visits for existing or new patients.
+
+### Figure 3: Hierarchical Diagram of Walk-ins Module
+
+```mermaid
+flowchart TB
+    M["Walk-ins<br/>1.3"]
+    M --> A["Patient Selection Mode<br/>1.3.1"]
+    M --> B["New Patient Entry<br/>1.3.2"]
+    M --> C["Walk-in Visit Details<br/>1.3.3"]
+    M --> D["Immediate Queue Assignment<br/>1.3.4"]
+```
+
+This figure illustrates the Walk-ins Module, which consists of Patient Selection Mode, New Patient Entry, Walk-in Visit Details, and Immediate Queue Assignment submodules.
+
+### 1.3.1 Patient Selection Mode
+
+The Patient Selection Mode submodule lets staff choose whether the walk-in visit belongs to an existing patient found through search or a newly entered patient record.
+
+### 1.3.2 New Patient Entry
+
+The New Patient Entry submodule collects required patient identity, contact, address, and birth date information when the walk-in patient is not already registered.
+
+### 1.3.3 Walk-in Visit Details
+
+The Walk-in Visit Details submodule captures the doctor, same-day appointment date, start and end time, visit reason, and optional priority category for the walk-in visit.
+
+### 1.3.4 Immediate Queue Assignment
+
+The Immediate Queue Assignment submodule creates the walk-in appointment as checked in and assigns a queue number immediately when the doctor's queue can accept new entries.
+
+## 1.4 Appointments Module
+
+The Appointments Module allows staff to search, filter, approve, reject, check in, cancel, and assign queues for appointment records.
+
+### Figure 4: Hierarchical Diagram of Appointments Module
+
+```mermaid
+flowchart TB
+    M["Appointments<br/>1.4"]
+    M --> A["Appointment Filters<br/>1.4.1"]
+    M --> B["Appointment List<br/>1.4.2"]
+    M --> C["Appointment Processing<br/>1.4.3"]
+    M --> D["Queue Assignment<br/>1.4.4"]
+```
+
+This figure illustrates the Appointments Module, which consists of Appointment Filters, Appointment List, Appointment Processing, and Queue Assignment submodules.
+
+### 1.4.1 Appointment Filters
+
+The Appointment Filters submodule allows staff to filter appointments by date, doctor, and appointment status.
+
+### 1.4.2 Appointment List
+
+The Appointment List submodule displays appointment records with patient, doctor, appointment time, source, status, reason for visit, queue details, and priority information when present.
+
+### 1.4.3 Appointment Processing
+
+The Appointment Processing submodule supports valid status changes such as confirming or rejecting pending requests, checking in confirmed appointments for the current day, and cancelling eligible appointments with a required reason when applicable. Patient notifications are generated when appointments are updated.
+
+### 1.4.4 Queue Assignment
+
+The Queue Assignment submodule sends confirmed or checked-in appointments into the doctor's queue and returns the assigned queue number when the queue session is open.
+
+## 1.5 Payments Module
+
+The Payments Module allows staff to review payment records and verify patient-submitted payment references after charges are posted.
+
+### Figure 5: Hierarchical Diagram of Payments Module
+
+```mermaid
+flowchart TB
+    M["Payments<br/>1.5"]
+    M --> A["Payment Worklist<br/>1.5.1"]
+    M --> B["Payment Verification<br/>1.5.2"]
+```
+
+This figure illustrates the Payments Module, which consists of Payment Worklist and Payment Verification submodules.
+
+### 1.5.1 Payment Worklist
+
+The Payment Worklist submodule lists payment records by selected date and payment status, including patient, doctor, appointment, service, payment amounts, submitted method, provider, reference, and verification state.
+
+### 1.5.2 Payment Verification
+
+The Payment Verification submodule allows staff to verify or reject payments pending verification. Rejection requires a reason, and payment review sends patient notifications.
+
+## 1.6 Queue Module
+
+The Queue Module allows staff to manage doctor queue sessions and queue entry status movement.
+
+### Figure 6: Hierarchical Diagram of Queue Module
+
+```mermaid
+flowchart TB
+    M["Queue<br/>1.6"]
+    M --> A["Queue Filters<br/>1.6.1"]
+    M --> B["Queue Session Control<br/>1.6.2"]
+    M --> C["Queue Entry Actions<br/>1.6.3"]
+    M --> D["Priority Claim Submission<br/>1.6.4"]
+```
+
+This figure illustrates the Queue Module, which consists of Queue Filters, Queue Session Control, Queue Entry Actions, and Priority Claim Submission submodules.
+
+### 1.6.1 Queue Filters
+
+The Queue Filters submodule allows staff to view queue sessions by date and optionally by doctor.
+
+### 1.6.2 Queue Session Control
+
+The Queue Session Control submodule allows staff to pause, resume, or close a queue session. A queue session cannot be closed while active queue entries remain.
+
+### 1.6.3 Queue Entry Actions
+
+The Queue Entry Actions submodule allows staff to call, serve, complete, skip, or cancel queue entries according to valid queue transitions. Queue updates also update linked appointment status and notify the patient.
+
+### 1.6.4 Priority Claim Submission
+
+The Priority Claim Submission submodule lets staff submit a priority claim for waiting or called queue entries using senior citizen, PWD, or pregnant categories.
+
+## 1.7 Priority Module
+
+The Priority Module allows staff to manually review and verify priority claims before priority handling is applied.
+
+### Figure 7: Hierarchical Diagram of Priority Module
+
+```mermaid
+flowchart TB
+    M["Priority<br/>1.7"]
+    M --> A["Priority Request Filters<br/>1.7.1"]
+    M --> B["Priority Request List<br/>1.7.2"]
+    M --> C["Priority Verification Decision<br/>1.7.3"]
+```
+
+This figure illustrates the Priority Module, which consists of Priority Request Filters, Priority Request List, and Priority Verification Decision submodules.
+
+### 1.7.1 Priority Request Filters
+
+The Priority Request Filters submodule allows staff to filter priority requests by all, pending, approved, or rejected status.
+
+### 1.7.2 Priority Request List
+
+The Priority Request List submodule displays patient identity, contact number, priority category, linked queue number, doctor, queue date, current status, and verification note when available.
+
+### 1.7.3 Priority Verification Decision
+
+The Priority Verification Decision submodule allows staff to approve or reject pending priority requests. Rejection requires a note explaining the reason.
+
+## 1.8 Reports Module
+
+The Reports Module allows staff to generate and download CSV reports for OPD operations.
+
+### Figure 8: Hierarchical Diagram of Reports Module
+
+```mermaid
+flowchart TB
+    M["Reports<br/>1.8"]
+    M --> A["Report Generation Form<br/>1.8.1"]
+    M --> B["Report Register<br/>1.8.2"]
+    M --> C["Report Download<br/>1.8.3"]
+```
+
+This figure illustrates the Reports Module, which consists of Report Generation Form, Report Register, and Report Download submodules.
+
+### 1.8.1 Report Generation Form
+
+The Report Generation Form submodule lets staff generate CSV reports for appointments, queue, payments, doctor schedules, and completed patient visits, with optional date range filters.
+
+### 1.8.2 Report Register
+
+The Report Register submodule displays generated report records with type, creation time, status, file information, and error messages when generation fails.
+
+### 1.8.3 Report Download
+
+The Report Download submodule allows staff to download CSV files for reports that are ready.
+
+## 1.9 Staff Profile Module
+
+The Staff Profile Module lets OPD staff maintain personal and position information used by hospital personnel.
+
+### Figure 9: Hierarchical Diagram of Staff Profile Module
+
+```mermaid
+flowchart TB
+    M["Staff Profile<br/>1.9"]
+    M --> A["Profile Summary<br/>1.9.1"]
+    M --> B["Editable Profile Form<br/>1.9.2"]
+```
+
+This figure illustrates the Staff Profile Module, which consists of Profile Summary and Editable Profile Form submodules.
+
+### 1.9.1 Profile Summary
+
+The Profile Summary submodule displays the staff member's employee number, position, name, email, and contact details.
+
+### 1.9.2 Editable Profile Form
+
+The Editable Profile Form submodule allows staff to update personal contact information and position details, while locked identifiers remain controlled by the administrator.
+
+## 1.10 Notifications Module
+
+The Notifications Module provides in-app notification access for updates associated with the authenticated OPD staff account.
+
+### Figure 10: Hierarchical Diagram of Notifications Module
+
+```mermaid
+flowchart TB
+    M["Notifications<br/>1.10"]
+    M --> A["Notification Dropdown<br/>1.10.1"]
+    M --> B["Notification List<br/>1.10.2"]
+    M --> C["Read Status Management<br/>1.10.3"]
+```
+
+This figure illustrates the Notifications Module, which consists of Notification Dropdown, Notification List, and Read Status Management submodules.
+
+### 1.10.1 Notification Dropdown
+
+The Notification Dropdown submodule displays recent notifications from the top navigation and provides quick access to related records where available.
+
+### 1.10.2 Notification List
+
+The Notification List submodule displays persisted notifications for the staff account, including unread filtering and notification details.
+
+### 1.10.3 Read Status Management
+
+The Read Status Management submodule allows staff to mark individual notifications as read or mark all notifications as read.

@@ -12,6 +12,7 @@ import { ensureSystemRoles } from "../../src/services/roleService.js";
 const stamp = Date.now().toString().slice(-8);
 const patientEmail = `patient-flow-${stamp}@eopd.test`;
 const doctorEmail = `doctor-flow-${stamp}@eopd.test`;
+const secretaryEmail = `secretary-flow-${stamp}@eopd.test`;
 const password = "PatientFlow123!";
 const currentTime = getBusinessTimeText();
 const currentMinutes = timeToMinutes(currentTime);
@@ -22,11 +23,15 @@ const firstSlotStart = Math.min(
 const secondSlotStart = firstSlotStart + 10;
 const scheduleEnd = secondSlotStart + 10;
 const appointmentStartTime = minutesToTime(firstSlotStart);
-const nextAppointmentStartTime = minutesToTime(secondSlotStart);
+const manualQueueStartTime = "23:55";
+const manualQueueEndTime = "23:59";
 const appointmentDate = getBusinessDateText();
 const followingDay = new Date(`${appointmentDate}T00:00:00.000Z`);
 followingDay.setUTCDate(followingDay.getUTCDate() + 1);
 const nextAppointmentDate = followingDay.toISOString().slice(0, 10);
+const pastQueueDate = new Date(`${appointmentDate}T00:00:00.000Z`);
+pastQueueDate.setUTCDate(pastQueueDate.getUTCDate() - 3);
+const pastQueueDateText = pastQueueDate.toISOString().slice(0, 10);
 const dayNames = [
   "SUNDAY",
   "MONDAY",
@@ -36,13 +41,27 @@ const dayNames = [
   "FRIDAY",
   "SATURDAY",
 ];
+const clinicDayOrder = [
+  "MONDAY",
+  "TUESDAY",
+  "WEDNESDAY",
+  "THURSDAY",
+  "FRIDAY",
+  "SATURDAY",
+  "SUNDAY",
+];
 
 let server;
 let baseUrl;
 let patientUserId;
 let incompleteGooglePatientUserId;
 let doctorUserId;
+let secretaryUserId;
+let originalConsultationPriceRule;
+let originalScheduleConsultationPriceRule;
 let originalMedicalCertificatePriceRule;
+let consultationPriceRuleId;
+let scheduleConsultationPriceRuleId;
 let medicalCertificatePriceRuleId;
 const queueSessionIds = [];
 
@@ -81,6 +100,9 @@ try {
   const doctorRole = await prisma.role.findUniqueOrThrow({
     where: { code: "DOCTOR" },
   });
+  const secretaryRole = await prisma.role.findUniqueOrThrow({
+    where: { code: "DOCTOR_SECRETARY" },
+  });
   const passwordHash = await hash(password, 4);
 
   const doctorUser = await prisma.user.create({
@@ -105,6 +127,81 @@ try {
   });
 
   doctorUserId = doctorUser.id;
+
+  const secretaryUser = await prisma.user.create({
+    data: {
+      email: secretaryEmail,
+      passwordHash,
+      roleId: secretaryRole.id,
+      termsAcceptedAt: new Date(),
+      termsVersion: "1.0",
+      doctorSecretary: {
+        create: {
+          assignedDoctorId: doctorUser.doctor.id,
+          employeeNumber: `SEC-FLOW-${stamp}`,
+          firstName: "Flow",
+          lastName: "Secretary",
+          contactNumber: `0916${stamp}`,
+        },
+      },
+    },
+  });
+
+  secretaryUserId = secretaryUser.id;
+
+  originalConsultationPriceRule = await prisma.servicePriceRule.findUnique({
+    where: { code: "OPD_CONSULTATION" },
+  });
+  const consultationPriceRule = originalConsultationPriceRule
+    ? await prisma.servicePriceRule.update({
+        where: { id: originalConsultationPriceRule.id },
+        data: {
+          name: "OPD consultation",
+          description: "Standard outpatient appointment consultation fee.",
+          amount: 650,
+          isActive: true,
+          updatedById: doctorUser.id,
+        },
+      })
+    : await prisma.servicePriceRule.create({
+        data: {
+          code: "OPD_CONSULTATION",
+          name: "OPD consultation",
+          description: "Standard outpatient appointment consultation fee.",
+          amount: 650,
+          isActive: true,
+          createdById: doctorUser.id,
+          updatedById: doctorUser.id,
+        },
+      });
+  consultationPriceRuleId = consultationPriceRule.id;
+
+  originalScheduleConsultationPriceRule = await prisma.servicePriceRule.findUnique({
+    where: { code: "OPD_SCHEDULE_CONSULTATION" },
+  });
+  const scheduleConsultationPriceRule = originalScheduleConsultationPriceRule
+    ? await prisma.servicePriceRule.update({
+        where: { id: originalScheduleConsultationPriceRule.id },
+        data: {
+          name: "By schedule consultation",
+          description: "Standard consultation fee for clinic schedule bookings.",
+          amount: 450,
+          isActive: true,
+          updatedById: doctorUser.id,
+        },
+      })
+    : await prisma.servicePriceRule.create({
+        data: {
+          code: "OPD_SCHEDULE_CONSULTATION",
+          name: "By schedule consultation",
+          description: "Standard consultation fee for clinic schedule bookings.",
+          amount: 450,
+          isActive: true,
+          createdById: doctorUser.id,
+          updatedById: doctorUser.id,
+        },
+      });
+  scheduleConsultationPriceRuleId = scheduleConsultationPriceRule.id;
 
   originalMedicalCertificatePriceRule = await prisma.servicePriceRule.findUnique({
     where: { code: "REQUEST_MEDICAL_CERTIFICATE" },
@@ -176,6 +273,50 @@ try {
   patientUserId = signup.user.id;
   assert.equal(signup.user.displayName, "Flow Patient");
   const authHeaders = { Authorization: `Bearer ${signup.accessToken}` };
+
+  const patientRecord = await prisma.patient.findUniqueOrThrow({
+    where: { userId: patientUserId },
+    select: { id: true },
+  });
+  const staleAppointment = await prisma.appointment.create({
+    data: {
+      patientId: patientRecord.id,
+      doctorId: doctorUser.doctor.id,
+      appointmentDate: pastQueueDate,
+      startTime: "07:00",
+      endTime: "07:10",
+      reasonForVisit: "Past queue should only appear in history",
+      source: "ONLINE",
+      status: "IN_QUEUE",
+      bookedById: patientUserId,
+      reviewedById: secretaryUserId,
+      reviewedAt: new Date(),
+      confirmedAt: new Date(),
+      checkedInAt: new Date(),
+    },
+  });
+  const staleQueueSession = await prisma.queueSession.create({
+    data: {
+      doctorId: doctorUser.doctor.id,
+      queueDate: pastQueueDate,
+      status: "OPEN",
+      lastIssuedNumber: 1,
+      currentlyServingNumber: 1,
+      openedById: secretaryUserId,
+    },
+  });
+  queueSessionIds.push(staleQueueSession.id);
+  await prisma.queue.create({
+    data: {
+      queueSessionId: staleQueueSession.id,
+      appointmentId: staleAppointment.id,
+      patientId: patientRecord.id,
+      queueNumber: 1,
+      status: "CALLED",
+      createdById: secretaryUserId,
+      calledAt: new Date(),
+    },
+  });
 
   const incompleteGooglePatient = await syncClerkUser(
     {
@@ -252,6 +393,31 @@ try {
 
   const doctors = await request("/doctors", { headers: authHeaders });
   assert.equal(doctors.doctors.length >= 1, true);
+  const listedDoctor = doctors.doctors.find(
+    (doctor) => doctor.id === doctorUser.doctor.id,
+  );
+  const expectedClinicDays = [
+    dayNames[new Date(`${appointmentDate}T00:00:00.000Z`).getUTCDay()],
+    dayNames[followingDay.getUTCDay()],
+  ].sort(
+    (left, right) =>
+      clinicDayOrder.indexOf(left) - clinicDayOrder.indexOf(right),
+  );
+  assert.deepEqual(listedDoctor.clinicDays, expectedClinicDays);
+  assert.deepEqual(
+    listedDoctor.clinicSchedule,
+    expectedClinicDays.map((dayOfWeek) => ({
+      dayOfWeek,
+      bookingOpensAt: "00:00",
+    })),
+  );
+  assert.equal(listedDoctor.consultationPriceRule.code, "OPD_CONSULTATION");
+  assert.equal(listedDoctor.consultationPriceRule.amount, 650);
+  assert.equal(
+    listedDoctor.scheduleConsultationPriceRule.code,
+    "OPD_SCHEDULE_CONSULTATION",
+  );
+  assert.equal(listedDoctor.scheduleConsultationPriceRule.amount, 450);
 
   const availability = await request(
     `/doctors/${doctorUser.doctor.id}/availability?date=${appointmentDate}`,
@@ -291,17 +457,29 @@ try {
     body: JSON.stringify({
       doctorId: doctorUser.doctor.id,
       appointmentDate,
-      startTime: appointmentStartTime,
+      bookingPath: "SCHEDULE",
       reasonForVisit: "General outpatient consultation",
     }),
   });
-  assert.equal(booking.appointment.status, "IN_QUEUE");
-  assert.equal(booking.appointment.queue.queueNumber, 1);
+  assert.equal(booking.appointment.status, "PENDING");
+  assert.equal(booking.appointment.bookingPath, "SCHEDULE");
+  assert.equal(booking.appointment.queue, null);
 
-  const bookedQueue = await prisma.queue.findUniqueOrThrow({
-    where: { id: booking.appointment.queue.id },
-  });
-  queueSessionIds.push(bookedQueue.queueSessionId);
+  await assert.rejects(
+    () =>
+      request("/patient/appointments", {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          doctorId: doctorUser.doctor.id,
+          appointmentDate,
+          startTime: "15:00",
+          bookingPath: "APPOINTMENT",
+          reasonForVisit: "Appointment request outside schedule mode",
+        }),
+      }),
+    /409: This doctor does not accept appointment requests\./,
+  );
 
   await assert.rejects(
     () =>
@@ -318,32 +496,137 @@ try {
     /409: Patient booking opens on the clinic day only\./,
   );
 
-  const secondBooking = await request("/patient/appointments", {
+  await prisma.doctor.update({
+    where: { id: doctorUser.doctor.id },
+    data: { bookingMode: "BOTH" },
+  });
+
+  const bothModeBooking = await request("/patient/appointments", {
     method: "POST",
     headers: authHeaders,
     body: JSON.stringify({
       doctorId: doctorUser.doctor.id,
-      appointmentDate,
-      startTime: nextAppointmentStartTime,
-      reasonForVisit: "Follow-up outpatient consultation",
+      appointmentDate: nextAppointmentDate,
+      startTime: "15:00",
+      bookingPath: "APPOINTMENT",
+      reasonForVisit: "Preferred appointment request",
     }),
   });
-  assert.equal(secondBooking.appointment.queue.queueNumber, 2);
+  assert.equal(bothModeBooking.appointment.status, "PENDING");
+
+  await assert.rejects(
+    () =>
+      request("/patient/appointments", {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          doctorId: doctorUser.doctor.id,
+          appointmentDate,
+          bookingPath: "SCHEDULE",
+          reasonForVisit: "Duplicate clinic-list request",
+        }),
+      }),
+    /409: You already joined this doctor's clinic list for today\./,
+  );
 
   const appointments = await request("/patient/appointments", {
     headers: authHeaders,
   });
+  const staleListedAppointment = appointments.appointments.find(
+    (appointment) => appointment.id === staleAppointment.id,
+  );
+  assert.equal(staleListedAppointment.appointmentDate, pastQueueDateText);
+  assert.equal(staleListedAppointment.queue.queueNumber, 1);
   const listedAppointment = appointments.appointments.find(
     (appointment) => appointment.id === booking.appointment.id,
   );
-  assert.equal(listedAppointment.queue.queueNumber, 1);
+  assert.equal(listedAppointment.status, "PENDING");
+  assert.equal(listedAppointment.queue, null);
 
   const queue = await request("/patient/queue", { headers: authHeaders });
-  const listedQueue = queue.queues.find(
-    (entry) => entry.appointment.id === booking.appointment.id,
+  assert.equal(queue.queues.length, 0);
+
+  const secretaryLogin = await request("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email: secretaryEmail, password }),
+  });
+  const secretaryHeaders = {
+    Authorization: `Bearer ${secretaryLogin.accessToken}`,
+  };
+
+  const approvedFutureAppointment = await request(
+    `/doctor/appointments/${bothModeBooking.appointment.id}/review`,
+    {
+      method: "PATCH",
+      headers: secretaryHeaders,
+      body: JSON.stringify({ status: "CONFIRMED" }),
+    },
   );
-  assert.equal(listedQueue.queueNumber, 1);
-  assert.equal(listedQueue.peopleAhead, 0);
+  assert.equal(approvedFutureAppointment.appointment.status, "CONFIRMED");
+  assert.equal(approvedFutureAppointment.appointment.queue, null);
+  await assert.rejects(
+    () =>
+      request(`/doctor/appointments/${bothModeBooking.appointment.id}/queue`, {
+        method: "POST",
+        headers: secretaryHeaders,
+      }),
+    /409: Queue numbers can only be assigned on the appointment date\./,
+  );
+
+  const approvedAppointment = await request(
+    `/doctor/appointments/${booking.appointment.id}/review`,
+    {
+      method: "PATCH",
+      headers: secretaryHeaders,
+      body: JSON.stringify({ status: "CONFIRMED" }),
+    },
+  );
+  assert.equal(approvedAppointment.appointment.status, "IN_QUEUE");
+  assert.equal(approvedAppointment.appointment.queue.queueNumber, 1);
+  assert.match(approvedAppointment.message, /Queue #1 was assigned/);
+
+  const assignedQueue = await prisma.queue.findUniqueOrThrow({
+    where: { appointmentId: booking.appointment.id },
+    select: { queueSessionId: true },
+  });
+  queueSessionIds.push(assignedQueue.queueSessionId);
+
+  const queueAfterApproval = await request("/patient/queue", {
+    headers: authHeaders,
+  });
+  assert.equal(queueAfterApproval.queues.length, 1);
+  assert.equal(queueAfterApproval.queues[0].queueNumber, 1);
+
+  const manualQueueAppointment = await prisma.appointment.create({
+    data: {
+      patientId: patientRecord.id,
+      doctorId: doctorUser.doctor.id,
+      appointmentDate: new Date(`${appointmentDate}T00:00:00.000Z`),
+      startTime: manualQueueStartTime,
+      endTime: manualQueueEndTime,
+      reasonForVisit: "Secretary queue assignment check",
+      source: "ONLINE",
+      status: "CONFIRMED",
+      bookedById: patientUserId,
+      reviewedById: secretaryUserId,
+      reviewedAt: new Date(),
+      confirmedAt: new Date(),
+    },
+  });
+  const manuallyQueuedAppointment = await request(
+    `/doctor/appointments/${manualQueueAppointment.id}/queue`,
+    {
+      method: "POST",
+      headers: secretaryHeaders,
+    },
+  );
+  assert.equal(manuallyQueuedAppointment.appointment.status, "IN_QUEUE");
+  assert.equal(manuallyQueuedAppointment.appointment.queue.queueNumber, 2);
+  const manuallyAssignedQueue = await prisma.queue.findUniqueOrThrow({
+    where: { appointmentId: manualQueueAppointment.id },
+    select: { queueSessionId: true },
+  });
+  queueSessionIds.push(manuallyAssignedQueue.queueSessionId);
 
   const paymentRecord = await prisma.paymentRecord.create({
     data: {
@@ -373,6 +656,22 @@ try {
     (entry) => entry.requestType === "MEDICAL_CERTIFICATE",
   );
   assert.equal(certificatePrice.priceRule.amount, 125);
+
+  await assert.rejects(
+    () =>
+      request("/patient/medical-requests", {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          appointmentId: booking.appointment.id,
+          requestType: "MEDICAL_CERTIFICATE",
+          purpose: "School requirement",
+          details: "This should not accept an old preferred release date.",
+          preferredDate: pastQueueDateText,
+        }),
+      }),
+    /400: Preferred release date cannot be in the past\./,
+  );
 
   const submittedPayment = await request(
     `/patient/payments/${paymentRecord.id}/pay`,
@@ -466,7 +765,7 @@ try {
   );
 
   console.log(
-    "Patient profile, booking, medical requests, cancellation, and queue viewing are correct.",
+    "Patient profile, pending appointment requests, medical requests, cancellation, and queue viewing are correct.",
   );
 } finally {
   if (server) {
@@ -518,7 +817,49 @@ try {
     await prisma.user.deleteMany({ where: { id: incompleteGooglePatientUserId } });
   }
 
+  if (secretaryUserId) {
+    await prisma.user.deleteMany({ where: { id: secretaryUserId } });
+  }
+
   if (doctorUserId) {
+    if (consultationPriceRuleId) {
+      if (originalConsultationPriceRule) {
+        await prisma.servicePriceRule.update({
+          where: { id: originalConsultationPriceRule.id },
+          data: {
+            name: originalConsultationPriceRule.name,
+            description: originalConsultationPriceRule.description,
+            amount: originalConsultationPriceRule.amount,
+            isActive: originalConsultationPriceRule.isActive,
+            updatedById: originalConsultationPriceRule.updatedById,
+          },
+        });
+      } else {
+        await prisma.servicePriceRule.deleteMany({
+          where: { id: consultationPriceRuleId },
+        });
+      }
+    }
+
+    if (scheduleConsultationPriceRuleId) {
+      if (originalScheduleConsultationPriceRule) {
+        await prisma.servicePriceRule.update({
+          where: { id: originalScheduleConsultationPriceRule.id },
+          data: {
+            name: originalScheduleConsultationPriceRule.name,
+            description: originalScheduleConsultationPriceRule.description,
+            amount: originalScheduleConsultationPriceRule.amount,
+            isActive: originalScheduleConsultationPriceRule.isActive,
+            updatedById: originalScheduleConsultationPriceRule.updatedById,
+          },
+        });
+      } else {
+        await prisma.servicePriceRule.deleteMany({
+          where: { id: scheduleConsultationPriceRuleId },
+        });
+      }
+    }
+
     if (medicalCertificatePriceRuleId) {
       if (originalMedicalCertificatePriceRule) {
         await prisma.servicePriceRule.update({

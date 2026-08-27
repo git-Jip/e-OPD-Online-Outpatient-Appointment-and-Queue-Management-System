@@ -1,6 +1,7 @@
 import axios from "axios";
 
 export const sessionExpiredEvent = "eopd:session-expired";
+const expiredSessionMessage = "Your session is invalid or expired.";
 
 export const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL ?? "http://localhost:4000/api",
@@ -41,11 +42,11 @@ api.interceptors.response.use(
       requestUrl.startsWith(path),
     );
 
-    if (
+    const isExpiredSession =
       error.response?.status === 401 &&
-      isAuthenticatedRequest &&
-      !isPublicAuthRequest
-    ) {
+      error.response?.data?.message === expiredSessionMessage;
+
+    if (isExpiredSession && isAuthenticatedRequest && !isPublicAuthRequest) {
       localStorage.removeItem("eopd_access_token");
       window.dispatchEvent(new Event(sessionExpiredEvent));
     }
@@ -53,6 +54,13 @@ api.interceptors.response.use(
     return Promise.reject(error);
   },
 );
+
+export function isExpiredSessionError(error) {
+  return (
+    error.response?.status === 401 &&
+    error.response?.data?.message === expiredSessionMessage
+  );
+}
 
 export function getApiError(error) {
   const response = error.response?.data;

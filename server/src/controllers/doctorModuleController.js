@@ -1,11 +1,19 @@
 import {
   cancelAppointmentsByDateSchema,
+  doctorAppointmentReviewSchema,
   doctorAppointmentQuerySchema,
+  doctorBookingModeUpdateSchema,
   doctorCancellationSchema,
   doctorModuleIdSchema,
   doctorPatientQuerySchema,
   doctorProfileSchema,
   doctorScheduleSchema,
+  secretaryQueueNotificationSchema,
+  secretaryPriorityQuerySchema,
+  secretaryPriorityRequestSchema,
+  secretaryPriorityReviewSchema,
+  secretaryQueueSessionStatusSchema,
+  secretaryQueueStatusSchema,
   secretaryMedicalRequestQuerySchema,
   secretaryMedicalRequestReviewSchema,
   secretaryProfileSchema,
@@ -13,18 +21,27 @@ import {
 } from "../common/validators/doctorModuleSchemas.js";
 import {
   addDoctorUnavailability,
+  assignSecretaryAppointmentToQueue,
+  createSecretaryPriorityRequest,
   cancelDoctorAppointment,
   cancelDoctorAppointmentsByDate,
   createDoctorSchedule,
-  deactivateDoctorSchedule,
+  deleteDoctorSchedule,
   getDoctorModuleProfile,
   listDoctorAppointments,
   listDoctorPatients,
   listDoctorSchedules,
   listDoctorUnavailability,
+  notifySecretaryQueueEntry,
+  listSecretaryPriorityRequests,
   removeDoctorUnavailability,
+  reviewDoctorAppointment,
+  updateSecretaryQueueEntryStatus,
+  updateSecretaryQueueSessionStatus,
   updateDoctorModuleProfile,
+  updateDoctorBookingMode,
   updateDoctorSchedule,
+  verifySecretaryPriorityRequest,
 } from "../services/doctorModuleService.js";
 import {
   operationIdSchema,
@@ -33,10 +50,12 @@ import {
   verifyPaymentSchema,
 } from "../common/validators/operationsSchemas.js";
 import {
+  listDoctorMedicalRequests,
   listSecretaryMedicalRequests,
-  removeSecretaryMedicalRequestDocument,
+  releaseDoctorMedicalRequest,
+  removeDoctorMedicalRequestDocument,
   reviewSecretaryMedicalRequest,
-  saveSecretaryMedicalRequestDocument,
+  saveDoctorMedicalRequestDocument,
 } from "../services/medicalRequestService.js";
 import {
   listActiveServicePriceRules,
@@ -61,6 +80,18 @@ export async function updateProfile(req, res) {
   res.json({ message: "Profile updated successfully.", profile });
 }
 
+export async function updateBookingMode(req, res) {
+  const { bookingMode } = doctorBookingModeUpdateSchema.parse(req.body);
+  const updatedBookingMode = await updateDoctorBookingMode(
+    req.auth.userId,
+    bookingMode,
+  );
+  res.json({
+    message: "Booking method updated successfully.",
+    bookingMode: updatedBookingMode,
+  });
+}
+
 export async function getSchedules(req, res) {
   const schedules = await listDoctorSchedules(req.auth.userId);
   res.json({ schedules });
@@ -79,10 +110,10 @@ export async function updateSchedule(req, res) {
   res.json({ message: "Schedule updated successfully.", schedule });
 }
 
-export async function deactivateSchedule(req, res) {
+export async function deleteSchedule(req, res) {
   const { id } = doctorModuleIdSchema.parse(req.params);
-  const schedule = await deactivateDoctorSchedule(req.auth.userId, id);
-  res.json({ message: "Schedule deactivated successfully.", schedule });
+  const schedule = await deleteDoctorSchedule(req.auth.userId, id);
+  res.json({ message: "Schedule deleted successfully.", schedule });
 }
 
 export async function getUnavailability(req, res) {
@@ -134,7 +165,10 @@ export async function getPatients(req, res) {
 
 export async function getMedicalRequests(req, res) {
   const query = secretaryMedicalRequestQuerySchema.parse(req.query);
-  const result = await listSecretaryMedicalRequests(req.auth.userId, query);
+  const result =
+    req.auth.role === "DOCTOR"
+      ? await listDoctorMedicalRequests(req.auth.userId, query)
+      : await listSecretaryMedicalRequests(req.auth.userId, query);
   res.json(result);
 }
 
@@ -151,7 +185,7 @@ export async function reviewMedicalRequest(req, res) {
 
 export async function uploadMedicalRequestDocument(req, res) {
   const { id } = doctorModuleIdSchema.parse(req.params);
-  const request = await saveSecretaryMedicalRequestDocument(
+  const request = await saveDoctorMedicalRequestDocument(
     req.auth.userId,
     id,
     req.file,
@@ -164,7 +198,7 @@ export async function uploadMedicalRequestDocument(req, res) {
 
 export async function deleteMedicalRequestDocument(req, res) {
   const { id } = doctorModuleIdSchema.parse(req.params);
-  const request = await removeSecretaryMedicalRequestDocument(
+  const request = await removeDoctorMedicalRequestDocument(
     req.auth.userId,
     id,
   );
@@ -172,6 +206,12 @@ export async function deleteMedicalRequestDocument(req, res) {
     message: "Medical request document removed successfully.",
     request,
   });
+}
+
+export async function releaseMedicalRequest(req, res) {
+  const { id } = doctorModuleIdSchema.parse(req.params);
+  const request = await releaseDoctorMedicalRequest(req.auth.userId, id);
+  res.json({ message: "Medical request released to the patient.", request });
 }
 
 export async function getPayments(req, res) {
@@ -199,6 +239,92 @@ export async function reviewPayment(req, res) {
   res.json({ message: "Payment verification completed.", payment });
 }
 
+export async function callQueue(req, res) {
+  const { id } = doctorModuleIdSchema.parse(req.params);
+  const { status } = secretaryQueueStatusSchema.parse(req.body);
+  const queue = await updateSecretaryQueueEntryStatus(
+    req.auth.userId,
+    id,
+    status,
+  );
+  res.json({
+    message: `Queue number ${queue.queueNumber} marked ${status.toLowerCase()}.`,
+    queue,
+  });
+}
+
+export async function updateQueueSession(req, res) {
+  const { id } = doctorModuleIdSchema.parse(req.params);
+  const { status } = secretaryQueueSessionStatusSchema.parse(req.body);
+  const session = await updateSecretaryQueueSessionStatus(
+    req.auth.userId,
+    id,
+    status,
+  );
+  res.json({ message: "Queue session updated.", session });
+}
+
+export async function addPriorityRequest(req, res) {
+  const input = secretaryPriorityRequestSchema.parse(req.body);
+  const request = await createSecretaryPriorityRequest(
+    req.auth.userId,
+    input,
+  );
+  res.status(201).json({
+    message: "Priority request created for secretary verification.",
+    request,
+  });
+}
+
+export async function getPriorityRequests(req, res) {
+  const query = secretaryPriorityQuerySchema.parse(req.query);
+  const requests = await listSecretaryPriorityRequests(
+    req.auth.userId,
+    query,
+  );
+  res.json({ requests });
+}
+
+export async function verifyPriority(req, res) {
+  const { id } = doctorModuleIdSchema.parse(req.params);
+  const input = secretaryPriorityReviewSchema.parse(req.body);
+  const request = await verifySecretaryPriorityRequest(
+    req.auth.userId,
+    id,
+    input,
+  );
+  res.json({ message: "Priority request reviewed.", request });
+}
+
+export async function notifyQueue(req, res) {
+  const { id } = doctorModuleIdSchema.parse(req.params);
+  const { noticeType } = secretaryQueueNotificationSchema.parse(req.body);
+  const queue = await notifySecretaryQueueEntry(
+    req.auth.userId,
+    id,
+    noticeType,
+  );
+  res.json({
+    message:
+      noticeType === "NEAR"
+        ? `Queue number ${queue.queueNumber} was notified that their turn is near.`
+        : `Queue number ${queue.queueNumber} was notified that it is their turn.`,
+    queue,
+  });
+}
+
+export async function assignAppointmentQueue(req, res) {
+  const { id } = doctorModuleIdSchema.parse(req.params);
+  const appointment = await assignSecretaryAppointmentToQueue(
+    req.auth.userId,
+    id,
+  );
+  res.status(201).json({
+    message: `Queue #${appointment.queue.queueNumber} was assigned and the patient was notified.`,
+    appointment,
+  });
+}
+
 export async function cancelAppointment(req, res) {
   const { id } = doctorModuleIdSchema.parse(req.params);
   const { reason } = doctorCancellationSchema.parse(req.body);
@@ -209,6 +335,25 @@ export async function cancelAppointment(req, res) {
   );
   res.json({
     message: "Appointment cancelled and the patient was notified.",
+    appointment,
+  });
+}
+
+export async function reviewAppointment(req, res) {
+  const { id } = doctorModuleIdSchema.parse(req.params);
+  const input = doctorAppointmentReviewSchema.parse(req.body);
+  const appointment = await reviewDoctorAppointment(
+    req.auth.userId,
+    id,
+    input,
+  );
+  res.json({
+    message:
+      input.status === "CONFIRMED"
+        ? appointment.queue
+          ? `Appointment approved. Queue #${appointment.queue.queueNumber} was assigned and the patient was notified.`
+          : "Appointment approved and the patient was notified."
+        : "Appointment rejected and the patient was notified.",
     appointment,
   });
 }

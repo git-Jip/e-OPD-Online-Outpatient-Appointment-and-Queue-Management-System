@@ -20,21 +20,21 @@ import { SecretaryDashboard } from "./pages/doctor-secretary/SecretaryDashboard.
 import { SecretaryMedicalRequestsPage } from "./pages/doctor-secretary/SecretaryMedicalRequestsPage.jsx";
 import { SecretaryPatientsPage } from "./pages/doctor-secretary/SecretaryPatientsPage.jsx";
 import { SecretaryPaymentsPage } from "./pages/doctor-secretary/SecretaryPaymentsPage.jsx";
+import { SecretaryPriorityPage } from "./pages/doctor-secretary/SecretaryPriorityPage.jsx";
 import { SecretaryProfilePage } from "./pages/doctor-secretary/SecretaryProfilePage.jsx";
 import { SecretaryQueuePage } from "./pages/doctor-secretary/SecretaryQueuePage.jsx";
 import { SecretarySchedulePage } from "./pages/doctor-secretary/SecretarySchedulePage.jsx";
 import { DoctorAppointmentsPage } from "./pages/doctor/DoctorAppointmentsPage.jsx";
+import { DoctorMedicalRequestsPage } from "./pages/doctor/DoctorMedicalRequestsPage.jsx";
 import { DoctorDashboard } from "./pages/doctor/DoctorDashboard.jsx";
 import { DoctorProfilePage } from "./pages/doctor/DoctorProfilePage.jsx";
 import { DoctorSchedulePage } from "./pages/doctor/DoctorSchedulePage.jsx";
-import { PriorityVerificationPage } from "./pages/opd-staff/PriorityVerificationPage.jsx";
 import { StaffAppointmentsPage } from "./pages/opd-staff/StaffAppointmentsPage.jsx";
 import { StaffDashboard } from "./pages/opd-staff/StaffDashboard.jsx";
 import { StaffPatientsPage } from "./pages/opd-staff/StaffPatientsPage.jsx";
-import { StaffPaymentsPage } from "./pages/opd-staff/StaffPaymentsPage.jsx";
 import { StaffProfilePage } from "./pages/opd-staff/StaffProfilePage.jsx";
-import { StaffQueuePage } from "./pages/opd-staff/StaffQueuePage.jsx";
 import { StaffReportsPage } from "./pages/opd-staff/StaffReportsPage.jsx";
+import { StaffPaymentsPage } from "./pages/opd-staff/StaffPaymentsPage.jsx";
 import { WalkInRegistrationPage } from "./pages/opd-staff/WalkInRegistrationPage.jsx";
 import { AppointmentListPage } from "./pages/patient/AppointmentListPage.jsx";
 import { BookAppointmentPage } from "./pages/patient/BookAppointmentPage.jsx";
@@ -64,6 +64,7 @@ export function App() {
           <Route path="/patient/profile" element={<PatientProfilePage />} />
           <Route path="/patient/appointments" element={<AppointmentListPage />} />
           <Route path="/patient/appointments/new" element={<BookAppointmentPage />} />
+          <Route path="/patient/appointments/new/:doctorId" element={<BookAppointmentPage />} />
           <Route path="/patient/medical-requests" element={<MedicalRequestsPage />} />
           <Route path="/patient/payments" element={<PaymentPage />} />
           <Route path="/patient/queue" element={<QueuePage />} />
@@ -75,6 +76,7 @@ export function App() {
           <Route path="/doctor/profile" element={<DoctorProfilePage />} />
           <Route path="/doctor/schedules" element={<DoctorSchedulePage />} />
           <Route path="/doctor/appointments" element={<DoctorAppointmentsPage />} />
+          <Route path="/doctor/medical-requests" element={<DoctorMedicalRequestsPage />} />
         </Route>
       </Route>
       <Route element={<ProtectedRoute allowedRoles={["DOCTOR_SECRETARY"]} />}>
@@ -87,6 +89,7 @@ export function App() {
           <Route path="/secretary/patients" element={<SecretaryPatientsPage />} />
           <Route path="/secretary/medical-requests" element={<SecretaryMedicalRequestsPage />} />
           <Route path="/secretary/payments" element={<SecretaryPaymentsPage />} />
+          <Route path="/secretary/priorities" element={<SecretaryPriorityPage />} />
         </Route>
       </Route>
       <Route element={<ProtectedRoute allowedRoles={["OPD_STAFF"]} />}>
@@ -97,8 +100,6 @@ export function App() {
           <Route path="/staff/walk-ins" element={<WalkInRegistrationPage />} />
           <Route path="/staff/appointments" element={<StaffAppointmentsPage />} />
           <Route path="/staff/payments" element={<StaffPaymentsPage />} />
-          <Route path="/staff/queue" element={<StaffQueuePage />} />
-          <Route path="/staff/priorities" element={<PriorityVerificationPage />} />
           <Route path="/staff/reports" element={<StaffReportsPage />} />
         </Route>
       </Route>

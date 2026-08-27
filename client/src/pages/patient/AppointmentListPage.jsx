@@ -18,6 +18,7 @@ function appointmentStatusTone(status) {
     IN_QUEUE: "border-cyan-200 bg-cyan-50 text-cyan-800",
     CONFIRMED: "border-blue-200 bg-blue-50 text-blue-800",
     PENDING: "border-amber-200 bg-amber-50 text-amber-800",
+    REJECTED: "border-red-200 bg-red-50 text-red-700",
     COMPLETED: "border-emerald-200 bg-emerald-50 text-emerald-800",
     CANCELLED: "border-red-200 bg-red-50 text-red-700",
     NO_SHOW: "border-slate-200 bg-slate-100 text-slate-600",
@@ -169,12 +170,19 @@ export function AppointmentListPage() {
                     {appointment.doctor.specialization}
                   </p>
                   <p className="mt-3 font-bold text-slate-700">
-                    {appointment.appointmentDate} | {appointment.startTime}-
-                    {appointment.endTime}
+                    {appointment.appointmentDate} |{" "}
+                    {appointment.bookingPath === "SCHEDULE"
+                      ? "Clinic queue"
+                      : `${appointment.startTime}-${appointment.endTime}`}
                   </p>
                   {appointment.reasonForVisit ? (
                     <p className="mt-2 text-sm text-slate-600">
                       {appointment.reasonForVisit}
+                    </p>
+                  ) : null}
+                  {appointment.rejectionReason ? (
+                    <p className="mt-2 text-sm font-semibold text-red-700">
+                      Rejection: {appointment.rejectionReason}
                     </p>
                   ) : null}
                 </div>
@@ -248,7 +256,9 @@ export function AppointmentListPage() {
                   <p className="text-sm text-slate-500">
                     {payment.appointment.doctor.specialization} |{" "}
                     {payment.appointment.appointmentDate} |{" "}
-                    {payment.appointment.startTime}-{payment.appointment.endTime}
+                    {payment.appointment.bookingPath === "SCHEDULE"
+                      ? "Clinic queue"
+                      : `${payment.appointment.startTime}-${payment.appointment.endTime}`}
                   </p>
                 </div>
                 <span className={`rounded-full border px-3 py-1 text-sm font-bold ${paymentStatusTone(payment.status)}`}>

@@ -1,13 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { FormField } from "../../components/common/FormField.jsx";
 import { getApiError } from "../../services/api.js";
 import {
   cancelMedicalRequest,
   createMedicalRequest,
+  downloadMedicalRequestDocument,
   getAppointments,
   getMedicalRequestPriceRules,
   getMedicalRequests,
 } from "../../services/patientService.js";
+import { getLocalDateText } from "../../utils/date.js";
+
+const today = getLocalDateText();
 
 const initialForm = {
   appointmentId: "",
@@ -55,6 +60,20 @@ function formatLabel(value) {
     .replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
+function requestStatusLabel(request) {
+  if (request.status !== "READY_FOR_RELEASE" || !request.payment) {
+    return formatLabel(request.status);
+  }
+
+  const labels = {
+    UNPAID: "Payment required",
+    REJECTED: "Payment correction needed",
+    PENDING_VERIFICATION: "Payment under review",
+    VERIFIED: "Ready for release",
+  };
+  return labels[request.payment.status] ?? formatLabel(request.status);
+}
+
 function money(value) {
   return new Intl.NumberFormat("en-PH", {
     style: "currency",
@@ -74,6 +93,14 @@ function displayDate(value) {
   });
 }
 
+function appointmentReference(appointment) {
+  const visitOrder =
+    appointment.bookingPath === "SCHEDULE"
+      ? "Clinic queue"
+      : appointment.startTime;
+  return `${appointment.appointmentDate} ${visitOrder} with ${appointment.doctor.name}`;
+}
+
 export function MedicalRequestsPage() {
   const [form, setForm] = useState(initialForm);
   const [requests, setRequests] = useState([]);
@@ -82,6 +109,7 @@ export function MedicalRequestsPage() {
   const [activeStatus, setActiveStatus] = useState("ALL");
   const [cancelId, setCancelId] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [downloadingId, setDownloadingId] = useState("");
   const [loadingRequests, setLoadingRequests] = useState(true);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -195,6 +223,11 @@ export function MedicalRequestsPage() {
         return;
       }
 
+      if (form.preferredDate && form.preferredDate < today) {
+        setError("Preferred release date cannot be in the past.");
+        return;
+      }
+
       await createMedicalRequest({
         ...requestPayload,
         details:
@@ -228,6 +261,24 @@ export function MedicalRequestsPage() {
       loadRequests();
     } catch (requestError) {
       setError(getApiError(requestError));
+    }
+  }
+
+  async function downloadDocument(request) {
+    setDownloadingId(request.id);
+    setError("");
+    try {
+      const blob = await downloadMedicalRequestDocument(request.id);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = request.document?.fileName || "medical-request-document";
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (requestError) {
+      setError(getApiError(requestError));
+    } finally {
+      setDownloadingId("");
     }
   }
 
@@ -295,7 +346,7 @@ export function MedicalRequestsPage() {
               </h2>
             </div>
             <span className="rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-black uppercase text-blue-800">
-              Secretary review
+              Doctor approval
             </span>
           </div>
 
@@ -324,12 +375,12 @@ export function MedicalRequestsPage() {
                 value={form.appointmentId}
                 onChange={updateField}
                 className="aesthetic-input mt-1.5 border-slate-200 focus:border-blue-500 focus:ring-blue-100"
+                required
               >
-                <option value="">No related appointment</option>
+                <option value="">Select appointment</option>
                 {appointments.map((appointment) => (
                   <option key={appointment.id} value={appointment.id}>
-                    {appointment.appointmentDate} {appointment.startTime} -{" "}
-                    {appointment.doctor.name}
+                    {appointmentReference(appointment)}
                   </option>
                 ))}
               </select>
@@ -365,6 +416,7 @@ export function MedicalRequestsPage() {
               label="Preferred release date"
               name="preferredDate"
               type="date"
+              min={today}
               value={form.preferredDate}
               onChange={updateField}
             />
@@ -378,7 +430,7 @@ export function MedicalRequestsPage() {
               maxLength={form.requestType === "OTHER" ? "760" : "1000"}
               value={form.details}
               onChange={updateField}
-              placeholder="Add supporting details for the doctor's secretary, if needed."
+              placeholder="Add supporting details for the doctor and secretary, if needed."
               className="aesthetic-input mt-1.5 border-slate-200 focus:border-blue-500 focus:ring-blue-100"
             />
           </label>
@@ -417,8 +469,8 @@ export function MedicalRequestsPage() {
             <p className="text-sm font-bold text-slate-500">Appointment</p>
             <p className="mt-1 text-sm font-black leading-6 text-slate-800">
               {selectedAppointment
-                ? `${selectedAppointment.appointmentDate} ${selectedAppointment.startTime} with ${selectedAppointment.doctor.name}`
-                : "No appointment linked"}
+                ? appointmentReference(selectedAppointment)
+                : "Select an appointment"}
             </p>
           </div>
           <div className="pt-4">
@@ -485,7 +537,7 @@ export function MedicalRequestsPage() {
                         {formatLabel(request.requestType)}
                       </p>
                       <span className={`rounded-full border px-3 py-1 text-xs font-black uppercase ${requestTone(request.status)}`}>
-                        {formatLabel(request.status)}
+                        {requestStatusLabel(request)}
                       </span>
                     </div>
                     <p className="mt-1 text-sm font-semibold text-slate-500">
@@ -520,7 +572,7 @@ export function MedicalRequestsPage() {
                     <dt className="font-bold text-slate-400">Related visit</dt>
                     <dd className="mt-1 font-black text-slate-800">
                       {request.appointment
-                        ? `${request.appointment.appointmentDate} ${request.appointment.startTime} with ${request.appointment.doctor.name}`
+                        ? appointmentReference(request.appointment)
                         : "No appointment linked"}
                     </dd>
                   </div>
@@ -541,6 +593,37 @@ export function MedicalRequestsPage() {
                   <p className="mt-3 border-t border-red-100 pt-3 text-sm font-semibold text-red-600">
                     Rejected: {request.rejectionReason}
                   </p>
+                ) : null}
+
+                {request.payment ? (
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 text-sm">
+                    <div>
+                      <p className="font-bold text-slate-500">
+                        Medical request payment
+                      </p>
+                      <p className="mt-1 font-black text-slate-900">
+                        {money(request.payment.amountDue)} |{" "}
+                        {formatLabel(request.payment.status)}
+                      </p>
+                    </div>
+                    {["UNPAID", "REJECTED"].includes(request.payment.status) ? (
+                      <Link to="/patient/payments" className="primary-action">
+                        Pay now
+                      </Link>
+                    ) : null}
+                    {request.status === "RELEASED" && request.document ? (
+                      <button
+                        type="button"
+                        disabled={downloadingId === request.id}
+                        onClick={() => downloadDocument(request)}
+                        className="primary-action disabled:opacity-50"
+                      >
+                        {downloadingId === request.id
+                          ? "Downloading..."
+                          : "Download document"}
+                      </button>
+                    ) : null}
+                  </div>
                 ) : null}
 
                 {cancellableStatuses.includes(request.status) ? (

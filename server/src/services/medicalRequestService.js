@@ -1,5 +1,6 @@
 import path from "node:path";
 import { AppError } from "../common/utils/AppError.js";
+import { getBusinessDateText } from "../common/utils/date.js";
 import { prisma } from "../config/prisma.js";
 import {
   deleteMedicalRequestDocument,
@@ -29,6 +30,22 @@ function serializeMedicalRequestPriceRule(rule, requestType) {
     requestType,
     name: rule.name,
     amount: Number(rule.amount),
+  };
+}
+
+function serializeMedicalRequestPayment(payment) {
+  if (!payment) {
+    return null;
+  }
+
+  return {
+    id: payment.id,
+    amountDue: Number(payment.amountDue),
+    amountPaid: Number(payment.amountPaid),
+    status: payment.status,
+    paidAt: payment.paidAt?.toISOString() ?? null,
+    verifiedAt: payment.verifiedAt?.toISOString() ?? null,
+    rejectionReason: payment.rejectionReason ?? "",
   };
 }
 
@@ -67,14 +84,13 @@ function serializeMedicalRequest(request, priceRulesByRequestType = new Map()) {
             ? Number(request.documentFileSize)
             : null,
           uploadedAt: request.documentUploadedAt?.toISOString() ?? null,
-          uploadedBySecretary: request.documentUploadedBySecretary
+          uploadedByDoctor: request.documentUploadedByDoctor
             ? {
-                id: request.documentUploadedBySecretary.id,
+                id: request.documentUploadedByDoctor.id,
                 name: [
-                  request.documentUploadedBySecretary.firstName,
-                  request.documentUploadedBySecretary.middleName,
-                  request.documentUploadedBySecretary.lastName,
-                  request.documentUploadedBySecretary.suffix,
+                  request.documentUploadedByDoctor.firstName,
+                  request.documentUploadedByDoctor.middleName,
+                  request.documentUploadedByDoctor.lastName,
                 ]
                   .filter(Boolean)
                   .join(" "),
@@ -93,7 +109,9 @@ function serializeMedicalRequest(request, priceRulesByRequestType = new Map()) {
     preferredDate: request.preferredDate?.toISOString().slice(0, 10) ?? "",
     rejectionReason: request.rejectionReason ?? "",
     reviewedAt: request.reviewedAt?.toISOString() ?? null,
+    approvedAt: request.approvedAt?.toISOString() ?? null,
     releasedAt: request.releasedAt?.toISOString() ?? null,
+    payment: serializeMedicalRequestPayment(request.paymentRecord),
     document,
     cancellationReason: request.cancellationReason ?? "",
     cancelledAt: request.cancelledAt?.toISOString() ?? null,
@@ -121,6 +139,8 @@ function serializeMedicalRequest(request, priceRulesByRequestType = new Map()) {
             .toISOString()
             .slice(0, 10),
           startTime: request.appointment.startTime,
+          endTime: request.appointment.endTime,
+          bookingPath: request.appointment.bookingPath,
           status: request.appointment.status,
           doctor: {
             name: `Dr. ${request.appointment.doctor.firstName} ${request.appointment.doctor.lastName}`,
@@ -141,14 +161,13 @@ function serializeMedicalRequest(request, priceRulesByRequestType = new Map()) {
             .join(" "),
         }
       : null,
-    releasedBySecretary: request.releasedBySecretary
+    releasedByDoctor: request.releasedByDoctor
       ? {
-          id: request.releasedBySecretary.id,
+          id: request.releasedByDoctor.id,
           name: [
-            request.releasedBySecretary.firstName,
-            request.releasedBySecretary.middleName,
-            request.releasedBySecretary.lastName,
-            request.releasedBySecretary.suffix,
+            request.releasedByDoctor.firstName,
+            request.releasedByDoctor.middleName,
+            request.releasedByDoctor.lastName,
           ]
             .filter(Boolean)
             .join(" "),
@@ -169,26 +188,29 @@ const medicalRequestInclude = {
     },
   },
   reviewedBySecretary: true,
-  releasedBySecretary: true,
-  documentUploadedBySecretary: true,
+  releasedByDoctor: true,
+  documentUploadedByDoctor: true,
+  paymentRecord: {
+    include: {
+      servicePriceRule: true,
+    },
+  },
 };
 
 const allowedSecretaryTransitions = {
   PENDING: ["IN_REVIEW", "REJECTED"],
-  IN_REVIEW: ["READY_FOR_RELEASE", "REJECTED"],
-  READY_FOR_RELEASE: ["RELEASED"],
 };
 
 function medicalRequestNotification(status, request) {
   const requestLabel = request.requestType.toLowerCase().replaceAll("_", " ");
   const messages = {
     IN_REVIEW: {
-      title: "Medical request is in review",
-      message: `Your ${requestLabel} request is now being reviewed by the doctor's secretary.`,
+      title: "Medical request approved",
+      message: `Your ${requestLabel} request was approved by the doctor's secretary and was sent to the doctor for preparation.`,
     },
     READY_FOR_RELEASE: {
-      title: "Medical request ready for release",
-      message: `Your ${requestLabel} request is ready for release.`,
+      title: "Medical request ready for payment",
+      message: `Your ${requestLabel} is prepared. Payment must be verified before the document can be released.`,
     },
     RELEASED: {
       title: "Medical request released",
@@ -214,6 +236,16 @@ async function getActiveSecretaryForUser(userId) {
   }
 
   return secretary;
+}
+
+async function getActiveDoctorForUser(userId) {
+  const doctor = await prisma.doctor.findUnique({ where: { userId } });
+
+  if (!doctor) {
+    throw new AppError("Doctor profile not found.", 404);
+  }
+
+  return doctor;
 }
 
 function safeOriginalFileName(fileName) {
@@ -276,9 +308,39 @@ export async function listSecretaryMedicalRequests(userId, query = {}) {
   };
 }
 
+export async function listDoctorMedicalRequests(userId, query = {}) {
+  const doctor = await getActiveDoctorForUser(userId);
+  const requests = await prisma.medicalRequest.findMany({
+    where: {
+      status: query.status,
+      appointment: { doctorId: doctor.id },
+    },
+    include: medicalRequestInclude,
+    orderBy: [{ createdAt: "desc" }],
+  });
+
+  const summary = requests.reduce(
+    (counts, request) => {
+      counts.total += 1;
+      counts[request.status] = (counts[request.status] ?? 0) + 1;
+      return counts;
+    },
+    { total: 0 },
+  );
+
+  return {
+    requests: requests.map((request) => serializeMedicalRequest(request)),
+    summary,
+  };
+}
+
 export async function createPatientMedicalRequest(userId, input) {
   const patient = await getPatientForUser(userId);
   const appointmentId = input.appointmentId || null;
+
+  if (input.preferredDate && input.preferredDate < getBusinessDateText()) {
+    throw new AppError("Preferred release date cannot be in the past.", 400);
+  }
 
   if (appointmentId) {
     const appointment = await prisma.appointment.findFirst({
@@ -344,29 +406,9 @@ export async function reviewSecretaryMedicalRequest(
     status: input.status,
   };
 
-  if (
-    input.status === "READY_FOR_RELEASE" &&
-    !existing.documentStoragePath
-  ) {
-    throw new AppError(
-      "Upload the prepared document before marking this request ready.",
-      409,
-    );
-  }
-
-  if (["IN_REVIEW", "READY_FOR_RELEASE", "REJECTED"].includes(input.status)) {
-    data.reviewedBySecretaryId = secretary.id;
-    data.reviewedAt = existing.reviewedAt ?? now;
-  }
-
-  if (input.status === "READY_FOR_RELEASE") {
-    data.rejectionReason = null;
-  }
-
-  if (input.status === "RELEASED") {
-    data.releasedBySecretaryId = secretary.id;
-    data.releasedAt = now;
-  }
+  data.reviewedBySecretaryId = secretary.id;
+  data.reviewedAt = now;
+  data.approvedAt = input.status === "IN_REVIEW" ? now : null;
 
   if (input.status === "REJECTED") {
     data.rejectionReason = input.rejectionReason.trim();
@@ -385,6 +427,7 @@ export async function reviewSecretaryMedicalRequest(
         data: {
           userId: request.patient.userId,
           appointmentId: request.appointmentId,
+          medicalRequestId: request.id,
           type: "GENERAL",
           channel: "IN_APP",
           status: "SENT",
@@ -401,7 +444,7 @@ export async function reviewSecretaryMedicalRequest(
   return serializeMedicalRequest(updated);
 }
 
-export async function saveSecretaryMedicalRequestDocument(
+export async function saveDoctorMedicalRequestDocument(
   userId,
   requestId,
   file,
@@ -410,12 +453,12 @@ export async function saveSecretaryMedicalRequestDocument(
     throw new AppError("Upload a medical request document.", 400);
   }
 
-  const secretary = await getActiveSecretaryForUser(userId);
+  const doctor = await getActiveDoctorForUser(userId);
   const existing = await prisma.medicalRequest.findFirst({
     where: {
       id: requestId,
       appointment: {
-        doctorId: secretary.assignedDoctorId,
+        doctorId: doctor.id,
       },
     },
     include: medicalRequestInclude,
@@ -429,7 +472,7 @@ export async function saveSecretaryMedicalRequestDocument(
   if (existing.status === "PENDING") {
     await deleteMedicalRequestDocument(file.path);
     throw new AppError(
-      "Start review before uploading the prepared document.",
+      "The doctor's secretary must approve this request before document preparation.",
       409,
     );
   }
@@ -442,26 +485,54 @@ export async function saveSecretaryMedicalRequestDocument(
     );
   }
 
+  const priceRulesByRequestType = await getActiveMedicalRequestPriceRuleMap();
+  const priceRule = priceRulesByRequestType.get(existing.requestType);
+  if (!priceRule) {
+    await deleteMedicalRequestDocument(file.path);
+    throw new AppError(
+      "An active price must be configured before this request can be prepared.",
+      409,
+    );
+  }
+
   const now = new Date();
   const storedDocument = await storeMedicalRequestDocument(existing.id, file);
 
   try {
     const updated = await prisma.$transaction(async (transaction) => {
-      const request = await transaction.medicalRequest.update({
+      await transaction.medicalRequest.update({
         where: { id: existing.id },
         data: {
           status: "READY_FOR_RELEASE",
-          reviewedBySecretaryId: secretary.id,
-          reviewedAt: existing.reviewedAt ?? now,
           documentFileName:
             safeOriginalFileName(file.originalname) || file.filename,
           documentMimeType: file.mimetype,
           documentFileSize: BigInt(file.size),
           documentStoragePath: storedDocument.storagePath,
           documentUploadedAt: now,
-          documentUploadedBySecretaryId: secretary.id,
+          documentUploadedByDoctorId: doctor.id,
           rejectionReason: null,
         },
+      });
+
+      await transaction.paymentRecord.upsert({
+        where: { medicalRequestId: existing.id },
+        create: {
+          medicalRequestId: existing.id,
+          servicePriceRuleId: priceRule.id,
+          subtotal: priceRule.amount,
+          totalDiscount: 0,
+          amountDue: priceRule.amount,
+          amountPaid: 0,
+          method: "ONLINE",
+          status: "UNPAID",
+          recordedById: userId,
+        },
+        update: {},
+      });
+
+      const request = await transaction.medicalRequest.findUniqueOrThrow({
+        where: { id: existing.id },
         include: medicalRequestInclude,
       });
 
@@ -469,11 +540,12 @@ export async function saveSecretaryMedicalRequestDocument(
         data: {
           userId: request.patient.userId,
           appointmentId: request.appointmentId,
+          medicalRequestId: request.id,
           type: "GENERAL",
           channel: "IN_APP",
           status: "SENT",
-          title: "Medical request document uploaded",
-          message: `Your ${request.requestType.toLowerCase().replaceAll("_", " ")} document is ready for download.`,
+          title: "Medical request ready for payment",
+          message: `Your ${request.requestType.toLowerCase().replaceAll("_", " ")} is prepared. Pay PHP ${Number(priceRule.amount).toFixed(2)} and wait for OPD staff verification before release.`,
           sentAt: now,
         },
       });
@@ -490,13 +562,13 @@ export async function saveSecretaryMedicalRequestDocument(
   }
 }
 
-export async function removeSecretaryMedicalRequestDocument(userId, requestId) {
-  const secretary = await getActiveSecretaryForUser(userId);
+export async function removeDoctorMedicalRequestDocument(userId, requestId) {
+  const doctor = await getActiveDoctorForUser(userId);
   const existing = await prisma.medicalRequest.findFirst({
     where: {
       id: requestId,
       appointment: {
-        doctorId: secretary.assignedDoctorId,
+        doctorId: doctor.id,
       },
     },
     include: medicalRequestInclude,
@@ -517,11 +589,21 @@ export async function removeSecretaryMedicalRequestDocument(userId, requestId) {
     );
   }
 
+  if (
+    existing.paymentRecord &&
+    !["UNPAID", "REJECTED"].includes(existing.paymentRecord.status)
+  ) {
+    throw new AppError(
+      "A document cannot be removed while its payment is under review or already verified.",
+      409,
+    );
+  }
+
   const now = new Date();
   const nextStatus =
     existing.status === "READY_FOR_RELEASE" ? "IN_REVIEW" : existing.status;
   const updated = await prisma.$transaction(async (transaction) => {
-    const request = await transaction.medicalRequest.update({
+    await transaction.medicalRequest.update({
       where: { id: existing.id },
       data: {
         status: nextStatus,
@@ -530,8 +612,18 @@ export async function removeSecretaryMedicalRequestDocument(userId, requestId) {
         documentFileSize: null,
         documentStoragePath: null,
         documentUploadedAt: null,
-        documentUploadedBySecretaryId: null,
+        documentUploadedByDoctorId: null,
       },
+    });
+
+    if (existing.paymentRecord) {
+      await transaction.paymentRecord.delete({
+        where: { id: existing.paymentRecord.id },
+      });
+    }
+
+    const request = await transaction.medicalRequest.findUniqueOrThrow({
+      where: { id: existing.id },
       include: medicalRequestInclude,
     });
 
@@ -540,12 +632,13 @@ export async function removeSecretaryMedicalRequestDocument(userId, requestId) {
         data: {
           userId: request.patient.userId,
           appointmentId: request.appointmentId,
+          medicalRequestId: request.id,
           type: "GENERAL",
           channel: "IN_APP",
           status: "SENT",
           title: "Medical request document is being updated",
           message:
-            "Your medical request document is being updated by the doctor's secretary.",
+            "Your medical request document is being updated by your doctor.",
           sentAt: now,
         },
       });
@@ -559,6 +652,67 @@ export async function removeSecretaryMedicalRequestDocument(userId, requestId) {
   return serializeMedicalRequest(updated);
 }
 
+export async function releaseDoctorMedicalRequest(userId, requestId) {
+  const doctor = await getActiveDoctorForUser(userId);
+  const existing = await prisma.medicalRequest.findFirst({
+    where: {
+      id: requestId,
+      appointment: { doctorId: doctor.id },
+    },
+    include: medicalRequestInclude,
+  });
+
+  if (!existing) {
+    throw new AppError("Medical request not found.", 404);
+  }
+
+  if (existing.status !== "READY_FOR_RELEASE" || !existing.documentStoragePath) {
+    throw new AppError(
+      "Only prepared medical requests can be released.",
+      409,
+    );
+  }
+
+  if (existing.paymentRecord?.status !== "VERIFIED") {
+    throw new AppError(
+      "The medical request payment must be verified before release.",
+      409,
+    );
+  }
+
+  const now = new Date();
+  const updated = await prisma.$transaction(async (transaction) => {
+    const request = await transaction.medicalRequest.update({
+      where: { id: existing.id },
+      data: {
+        status: "RELEASED",
+        releasedByDoctorId: doctor.id,
+        releasedAt: now,
+      },
+      include: medicalRequestInclude,
+    });
+    const notification = medicalRequestNotification("RELEASED", request);
+
+    await transaction.notification.create({
+      data: {
+        userId: request.patient.userId,
+        appointmentId: request.appointmentId,
+        medicalRequestId: request.id,
+        type: "GENERAL",
+        channel: "IN_APP",
+        status: "SENT",
+        title: notification.title,
+        message: notification.message,
+        sentAt: now,
+      },
+    });
+
+    return request;
+  });
+
+  return serializeMedicalRequest(updated);
+}
+
 export async function getPatientMedicalRequestDocument(userId, requestId) {
   const patient = await getPatientForUser(userId);
   const request = await prisma.medicalRequest.findFirst({
@@ -566,7 +720,7 @@ export async function getPatientMedicalRequestDocument(userId, requestId) {
       id: requestId,
       patientId: patient.id,
       status: {
-        in: ["READY_FOR_RELEASE", "RELEASED"],
+        in: ["RELEASED"],
       },
     },
     select: {

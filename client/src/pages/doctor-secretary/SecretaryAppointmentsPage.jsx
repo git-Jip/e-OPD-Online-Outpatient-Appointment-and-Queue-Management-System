@@ -5,8 +5,8 @@ export function SecretaryAppointmentsPage() {
   return (
     <DoctorAppointmentsPage
       headerEyebrow="Doctor secretary"
-      headerTitle="Appointment coordination"
-      headerDescription="Review today's appointments and past appointment records for the assigned doctor."
+      headerTitle="Appointment requests"
+      headerDescription="Approve or reject patient appointment requests, then monitor today's approved appointments and history."
       headerClassName="secretary-hero-card"
       defaultDate={getLocalDateText()}
       showSecretaryViews

@@ -8,6 +8,15 @@ const optionalTime = timeSchema.optional().or(z.literal(""));
 const optionalReason = z.string().trim().max(500).optional().or(z.literal(""));
 const optionalText = (maximum) =>
   z.string().trim().max(maximum).optional().or(z.literal(""));
+const doctorBookingModeSchema = z.enum([
+  "BY_SCHEDULE",
+  "BY_APPOINTMENT",
+  "BOTH",
+]);
+
+export const doctorBookingModeUpdateSchema = z.object({
+  bookingMode: doctorBookingModeSchema,
+});
 
 export const doctorScheduleSchema = z
   .object({
@@ -80,10 +89,11 @@ export const cancelAppointmentsByDateSchema = z.object({
 
 export const doctorAppointmentQuerySchema = z.object({
   date: z.string().date().optional(),
-  view: z.enum(["HISTORY"]).optional(),
+  view: z.enum(["HISTORY", "REQUESTS", "TODAY"]).optional(),
   status: z
     .enum([
       "PENDING",
+      "REJECTED",
       "CONFIRMED",
       "CHECKED_IN",
       "IN_QUEUE",
@@ -114,12 +124,7 @@ export const secretaryMedicalRequestQuerySchema = z.object({
 
 export const secretaryMedicalRequestReviewSchema = z
   .object({
-    status: z.enum([
-      "IN_REVIEW",
-      "READY_FOR_RELEASE",
-      "RELEASED",
-      "REJECTED",
-    ]),
+    status: z.enum(["IN_REVIEW", "REJECTED"]),
     rejectionReason: optionalText(500),
   })
   .refine(
@@ -135,6 +140,52 @@ export const secretaryMedicalRequestReviewSchema = z
 export const doctorCancellationSchema = z.object({
   reason: optionalReason,
 });
+
+export const doctorAppointmentReviewSchema = z.object({
+  status: z.enum(["CONFIRMED", "REJECTED"]),
+  rejectionReason: optionalReason,
+});
+
+export const secretaryQueueStatusSchema = z.object({
+  status: z.enum(["CALLED", "SERVING", "COMPLETED", "SKIPPED", "CANCELLED"]),
+});
+
+export const secretaryQueueNotificationSchema = z.object({
+  noticeType: z.enum(["TURN", "NEAR"]),
+});
+
+export const secretaryQueueSessionStatusSchema = z.object({
+  status: z.enum(["OPEN", "PAUSED", "CLOSED"]),
+});
+
+export const secretaryPriorityRequestSchema = z.object({
+  queueEntryId: z.string().uuid(),
+  category: z.enum([
+    "SENIOR_CITIZEN",
+    "PERSON_WITH_DISABILITY",
+    "PREGNANT",
+  ]),
+});
+
+export const secretaryPriorityQuerySchema = z.object({
+  status: z.enum(["PENDING", "APPROVED", "REJECTED"]).optional(),
+  date: z.string().date().optional(),
+});
+
+export const secretaryPriorityReviewSchema = z
+  .object({
+    status: z.enum(["APPROVED", "REJECTED"]),
+    verificationNote: optionalText(500),
+  })
+  .refine(
+    (input) =>
+      input.status !== "REJECTED" ||
+      (input.verificationNote?.trim().length ?? 0) >= 3,
+    {
+      path: ["verificationNote"],
+      message: "Add a note explaining why the request was rejected.",
+    },
+  );
 
 export const doctorModuleIdSchema = z.object({
   id: z.string().uuid(),
@@ -157,7 +208,7 @@ export const doctorProfileSchema = z.object({
   secretaryContactNumber: optionalText(30),
   bio: optionalText(1000),
   isAcceptingAppointments: z.boolean(),
-  bookingMode: z.enum(["BY_SCHEDULE", "BY_APPOINTMENT"]),
+  bookingMode: doctorBookingModeSchema,
 });
 
 export const secretaryProfileSchema = z.object({

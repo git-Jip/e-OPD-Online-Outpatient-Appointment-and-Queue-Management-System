@@ -12,8 +12,8 @@ import {
   verifyPrioritySchema,
   walkInRegistrationSchema,
 } from "../common/validators/staffSchemas.js";
+import { AppError } from "../common/utils/AppError.js";
 import {
-  assignAppointmentToQueue,
   createPriorityRequest,
   listPriorityRequests,
   listQueueSessions,
@@ -77,15 +77,6 @@ export async function processAppointment(req, res) {
   res.json({ message: "Appointment processed successfully.", appointment });
 }
 
-export async function assignQueue(req, res) {
-  const { id } = staffIdSchema.parse(req.params);
-  const queue = await assignAppointmentToQueue(req.auth.userId, id);
-  res.status(201).json({
-    message: `Queue number ${queue.queueNumber} assigned.`,
-    queue,
-  });
-}
-
 export async function getQueues(req, res) {
   const query = queueQuerySchema.parse(req.query);
   const sessions = await listQueueSessions(query);
@@ -95,6 +86,9 @@ export async function getQueues(req, res) {
 export async function updateQueue(req, res) {
   const { id } = staffIdSchema.parse(req.params);
   const { status } = queueStatusSchema.parse(req.body);
+  if (status === "CALLED") {
+    throw new AppError("Only the doctor's secretary can call a patient.", 403);
+  }
   const queue = await updateQueueEntryStatus(req.auth.userId, id, status);
   res.json({ message: "Queue status updated.", queue });
 }

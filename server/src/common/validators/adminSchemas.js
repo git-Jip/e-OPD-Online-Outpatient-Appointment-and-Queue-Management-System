@@ -11,6 +11,10 @@ const optionalText = (maximum) =>
   z.string().trim().max(maximum).optional().or(z.literal(""));
 
 const optionalUuid = z.string().uuid().optional().or(z.literal(""));
+const doctorBookingModeSchema = z
+  .enum(["BY_SCHEDULE", "BY_APPOINTMENT", "BOTH"])
+  .optional()
+  .or(z.literal(""));
 
 export const adminUserQuerySchema = z.object({
   search: optionalText(100),
@@ -43,10 +47,7 @@ export const createManagedUserSchema = z
     specialization: optionalText(150),
     department: optionalText(150),
     roomNumber: optionalText(50),
-    bookingMode: z
-      .enum(["BY_SCHEDULE", "BY_APPOINTMENT"])
-      .optional()
-      .or(z.literal("")),
+    bookingMode: doctorBookingModeSchema,
     assignedDoctorId: optionalUuid,
   })
   .superRefine((input, context) => {
@@ -108,10 +109,7 @@ export const assignUserRoleSchema = z
     specialization: optionalText(150),
     department: optionalText(150),
     roomNumber: optionalText(50),
-    bookingMode: z
-      .enum(["BY_SCHEDULE", "BY_APPOINTMENT"])
-      .optional()
-      .or(z.literal("")),
+    bookingMode: doctorBookingModeSchema,
     assignedDoctorId: optionalUuid,
   });
 
