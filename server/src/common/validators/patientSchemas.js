@@ -44,12 +44,24 @@ export const monthlyAvailabilityQuerySchema = z.object({
 export const bookAppointmentSchema = z.object({
   doctorId: z.string().uuid(),
   appointmentDate: z.string().date(),
-  startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  startTime: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+    .optional(),
+  bookingPath: z.enum(["SCHEDULE", "APPOINTMENT"]).optional(),
   reasonForVisit: z
     .string()
     .trim()
     .min(5, "Reason for visit must contain at least 5 characters.")
     .max(500),
+}).superRefine((input, context) => {
+  if (input.bookingPath === "APPOINTMENT" && !input.startTime) {
+    context.addIssue({
+      code: "custom",
+      path: ["startTime"],
+      message: "Select a preferred appointment time.",
+    });
+  }
 });
 
 export const cancelAppointmentSchema = z.object({
@@ -57,7 +69,7 @@ export const cancelAppointmentSchema = z.object({
 });
 
 export const createMedicalRequestSchema = z.object({
-  appointmentId: z.string().uuid().optional().or(z.literal("")),
+  appointmentId: z.string().uuid(),
   requestType: z.enum([
     "MEDICAL_CERTIFICATE",
     "MEDICAL_ABSTRACT",

@@ -22,6 +22,12 @@ const serviceTemplates = [
     description: "Standard outpatient appointment consultation fee.",
   },
   {
+    group: "Appointments",
+    code: "OPD_SCHEDULE_CONSULTATION",
+    name: "By schedule consultation",
+    description: "Standard consultation fee for clinic schedule bookings.",
+  },
+  {
     group: "Medical requests",
     code: "REQUEST_MEDICAL_CERTIFICATE",
     name: "Medical certificate",

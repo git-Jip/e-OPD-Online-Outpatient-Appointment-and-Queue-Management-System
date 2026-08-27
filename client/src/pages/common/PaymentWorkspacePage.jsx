@@ -15,15 +15,8 @@ const emptyForm = {
   externalReference: "",
 };
 
-const emptyPriceRuleLoader = async () => [];
-
-const statusTabs = [
-  { value: "", label: "All" },
-  { value: "PENDING_VERIFICATION", label: "Review" },
-  { value: "UNPAID", label: "Unpaid" },
-  { value: "VERIFIED", label: "Verified" },
-  { value: "REJECTED", label: "Rejected" },
-];
+const emptyListLoader = async () => [];
+const defaultBillableStatuses = [];
 
 const statusLabels = {
   PENDING_VERIFICATION: "For review",
@@ -91,6 +84,36 @@ function formatSyncTime(date) {
     : "Not synced";
 }
 
+function asList(value) {
+  return Array.isArray(value) ? value : [];
+}
+
+function appointmentPatientName(appointment) {
+  return appointment?.patient?.name ?? "Unknown patient";
+}
+
+function doctorName(appointment) {
+  return appointment?.doctor?.name ?? "Unknown doctor";
+}
+
+function paymentPatientName(payment) {
+  return (
+    payment.appointment?.patient?.name ??
+    payment.medicalRequest?.patient?.name ??
+    "Unknown patient"
+  );
+}
+
+function paymentContext(payment) {
+  if (payment.medicalRequest) {
+    const requestType = formatStatus(payment.medicalRequest.requestType);
+    const doctor = payment.medicalRequest.doctor?.name ?? "Assigned doctor";
+    return `${requestType} | ${doctor}`;
+  }
+
+  return `${doctorName(payment.appointment)} | ${payment.appointment?.startTime ?? "No time"}`;
+}
+
 function StatusBadge({ status }) {
   return (
     <span
@@ -153,59 +176,24 @@ function SummaryRail({ summary }) {
   );
 }
 
-function StatusTabs({ status, onChange, summary }) {
-  const counts = {
-    "": summary.records,
-    PENDING_VERIFICATION: summary.review,
-    REJECTED: summary.rejected,
-    UNPAID: summary.unpaid,
-    VERIFIED: summary.verifiedCount,
-  };
-
-  return (
-    <div className="flex gap-2 overflow-x-auto">
-      {statusTabs.map((tab) => {
-        const isActive = status === tab.value;
-
-        return (
-          <button
-            key={tab.label}
-            type="button"
-            onClick={() => onChange(tab.value)}
-            className={`flex shrink-0 items-center gap-2 rounded-md border px-3 py-2 text-sm transition ${
-              isActive
-                ? "border-cyan-600 bg-gradient-to-r from-cyan-600 to-blue-700 text-white shadow-sm shadow-blue-700/20"
-                : "border-slate-200 bg-white text-slate-600 hover:border-cyan-300 hover:text-cyan-800"
-            }`}
-          >
-            <span>{tab.label}</span>
-            <span
-              className={`rounded-full px-2 py-0.5 text-xs ${
-                isActive ? "bg-white/15 text-white" : "bg-slate-100 text-slate-600"
-              }`}
-            >
-              {counts[tab.value] ?? 0}
-            </span>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 function PaymentRow({
   payment,
+  canVerifyPayment,
   isRejecting,
   rejectionReason,
   onBeginReject,
   onCancelReject,
   onChangeRejectionReason,
   onReview,
+  pendingActionLabel,
 }) {
   const amountDue = Number(payment.amountDue ?? 0);
   const amountPaid = Number(payment.amountPaid ?? 0);
   const balance = Math.max(amountDue - amountPaid, 0);
-  const reference = payment.externalReference || payment.paymentProvider || "No reference";
+  const hasPaymentReference = Boolean(payment.paidAt);
+  const reference = hasPaymentReference
+    ? payment.externalReference || payment.paymentProvider || "No reference"
+    : "Waiting for patient payment";
   const serviceLabel = payment.servicePriceRule?.name ?? "Manual charge";
 
   return (
@@ -213,10 +201,10 @@ function PaymentRow({
       <div className="grid gap-4 px-5 py-4 lg:grid-cols-[1.35fr_0.9fr_1fr_0.8fr_auto] lg:items-center">
         <div className="min-w-0">
           <p className="truncate text-sm text-slate-950">
-            {payment.appointment.patient.name}
+            {paymentPatientName(payment)}
           </p>
           <p className="mt-1 truncate text-sm text-slate-500">
-            {payment.appointment.doctor.name} | {payment.appointment.startTime}
+            {paymentContext(payment)}
           </p>
         </div>
 
@@ -233,7 +221,7 @@ function PaymentRow({
 
         <div className="min-w-0">
           <p className="text-sm text-slate-950">
-            {methodLabel(payment.method)}
+            {hasPaymentReference ? methodLabel(payment.method) : "Not paid yet"}
           </p>
           <p className="mt-1 truncate text-sm text-slate-500">{reference}</p>
         </div>
@@ -243,7 +231,7 @@ function PaymentRow({
         </div>
 
         <div className="flex justify-start gap-2 lg:justify-end">
-          {payment.status === "PENDING_VERIFICATION" ? (
+          {payment.status === "PENDING_VERIFICATION" && canVerifyPayment ? (
             <>
               <button
                 type="button"
@@ -261,7 +249,11 @@ function PaymentRow({
               </button>
             </>
           ) : (
-            <span className="text-sm text-slate-400">No action</span>
+            <span className="text-sm text-slate-400">
+              {payment.status === "PENDING_VERIFICATION"
+                ? pendingActionLabel
+                : "No action"}
+            </span>
           )}
         </div>
       </div>
@@ -305,18 +297,51 @@ function PaymentRow({
   );
 }
 
+function comparePayments(left, right) {
+  const priority = {
+    PENDING_VERIFICATION: 0,
+    UNPAID: 1,
+    REJECTED: 2,
+    VERIFIED: 3,
+  };
+
+  const leftPriority = priority[left.status] ?? 4;
+  const rightPriority = priority[right.status] ?? 4;
+
+  if (leftPriority !== rightPriority) {
+    return leftPriority - rightPriority;
+  }
+
+  return String(
+    left.appointment?.startTime ?? left.medicalRequest?.preferredDate ?? "",
+  ).localeCompare(
+    String(
+      right.appointment?.startTime ??
+        right.medicalRequest?.preferredDate ??
+        "",
+    ),
+  );
+}
+
 export function PaymentWorkspacePage({
-  getAppointmentsForBilling,
+  getAppointmentsForBilling = emptyListLoader,
   getPaymentRecords,
-  savePaymentRecord,
-  verifyPaymentRecord,
-  getPriceRules = emptyPriceRuleLoader,
+  savePaymentRecord = emptyListLoader,
+  verifyPaymentRecord = emptyListLoader,
+  getPriceRules = emptyListLoader,
+  canRecordPayments = true,
+  canVerifyPayments = true,
+  recordMode = "PAYMENT",
+  billableStatuses = defaultBillableStatuses,
   headerEyebrow = "OPD billing",
   headerTitle = "Payment workspace",
   headerDescription = "Review posted payments, verify references, and record outpatient charges.",
+  pendingActionLabel = "No action",
+  showHeaderControls = true,
+  filterPaymentsByDate = true,
+  autoRefreshMs = 0,
 }) {
   const [date, setDate] = useState(today);
-  const [status, setStatus] = useState("");
   const [appointments, setAppointments] = useState([]);
   const [payments, setPayments] = useState([]);
   const [priceRules, setPriceRules] = useState([]);
@@ -329,24 +354,31 @@ export function PaymentWorkspacePage({
   const [rejectingPaymentId, setRejectingPaymentId] = useState("");
   const [rejectionReason, setRejectionReason] = useState("");
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async ({ silent = false } = {}) => {
     setError("");
-    setLoading(true);
+    if (!silent) {
+      setLoading(true);
+    }
 
     try {
       const [appointmentsForDate, paymentsForDate, activePriceRules] =
         await Promise.all([
-          getAppointmentsForBilling({ date }),
-          getPaymentRecords(date ? { date } : {}),
-          getPriceRules(),
+          canRecordPayments
+            ? getAppointmentsForBilling({ date })
+            : emptyListLoader(),
+          getPaymentRecords(filterPaymentsByDate && date ? { date } : {}),
+          canRecordPayments ? getPriceRules() : emptyListLoader(),
         ]);
-      const billable = appointmentsForDate.filter(
-        (appointment) => appointment.status !== "CANCELLED",
+      const billable = asList(appointmentsForDate).filter(
+        (appointment) =>
+          appointment.status !== "CANCELLED" &&
+          (billableStatuses.length === 0 ||
+            billableStatuses.includes(appointment.status)),
       );
 
       setAppointments(billable);
-      setPayments(paymentsForDate);
-      setPriceRules(activePriceRules);
+      setPayments(asList(paymentsForDate));
+      setPriceRules(asList(activePriceRules));
       setLastUpdated(new Date());
       setForm((current) => {
         const stillAvailable = billable.some(
@@ -363,13 +395,37 @@ export function PaymentWorkspacePage({
     } catch (requestError) {
       setError(getApiError(requestError));
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
-  }, [date, getAppointmentsForBilling, getPaymentRecords, getPriceRules]);
+  }, [
+    filterPaymentsByDate,
+    billableStatuses,
+    canRecordPayments,
+    date,
+    getAppointmentsForBilling,
+    getPaymentRecords,
+    getPriceRules,
+  ]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (!autoRefreshMs) {
+      return undefined;
+    }
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        loadData({ silent: true });
+      }
+    }, autoRefreshMs);
+
+    return () => window.clearInterval(intervalId);
+  }, [autoRefreshMs, loadData]);
 
   const summary = useMemo(
     () =>
@@ -410,11 +466,8 @@ export function PaymentWorkspacePage({
   );
 
   const filteredPayments = useMemo(
-    () =>
-      status
-        ? payments.filter((payment) => payment.status === status)
-        : payments,
-    [payments, status],
+    () => [...payments].sort(comparePayments),
+    [payments],
   );
 
   const selectedAppointment = useMemo(
@@ -434,6 +487,7 @@ export function PaymentWorkspacePage({
   const paidAmount = Number(form.amountPaid || 0);
   const balance = Math.max(computedDue - paidAmount, 0);
   const overpayment = Math.max(paidAmount - computedDue, 0);
+  const isChargeOnly = recordMode === "CHARGE_ONLY";
 
   function updateForm(event) {
     const { name, value } = event.target;
@@ -460,11 +514,14 @@ export function PaymentWorkspacePage({
     try {
       await savePaymentRecord(form.appointmentId, {
         ...form,
-        amountPaid: Number(form.amountPaid),
+        amountPaid: isChargeOnly ? 0 : Number(form.amountPaid),
+        method: isChargeOnly ? "CASH" : form.method,
+        paymentProvider: isChargeOnly ? "" : form.paymentProvider,
+        externalReference: isChargeOnly ? "" : form.externalReference,
         subtotal: Number(form.subtotal),
         totalDiscount: Number(form.totalDiscount),
       });
-      setMessage("Payment record saved.");
+      setMessage(isChargeOnly ? "Charge saved." : "Payment record saved.");
       setForm((current) => ({
         ...emptyForm,
         appointmentId: current.appointmentId,
@@ -503,7 +560,13 @@ export function PaymentWorkspacePage({
   return (
     <section className="space-y-4">
       <div className="secretary-hero-card">
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
+        <div
+          className={`grid gap-4 ${
+            showHeaderControls
+              ? "lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end"
+              : ""
+          }`}
+        >
           <div>
             <p className="text-xs uppercase tracking-[0.18em] text-cyan-700">
               {headerEyebrow}
@@ -516,26 +579,28 @@ export function PaymentWorkspacePage({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-end gap-3 lg:justify-end">
-            <label className="w-44">
-              <FieldLabel>Visit date</FieldLabel>
-              <input
-                type="date"
-                value={date}
-                onChange={(event) => setDate(event.target.value)}
-                className="aesthetic-input mt-1 py-2.5"
-              />
-            </label>
-            <button
-              type="button"
-              onClick={loadData}
-              disabled={loading}
-              className="quiet-action inline-flex items-center gap-2 rounded-lg py-2.5 disabled:opacity-50"
-            >
-              <LineIcon name="refresh" className="h-4 w-4" />
-              {loading ? "Refreshing" : "Refresh"}
-            </button>
-          </div>
+          {showHeaderControls ? (
+            <div className="flex flex-wrap items-end gap-3 lg:justify-end">
+              <label className="w-44">
+                <FieldLabel>Visit date</FieldLabel>
+                <input
+                  type="date"
+                  value={date}
+                  onChange={(event) => setDate(event.target.value)}
+                  className="aesthetic-input mt-1 py-2.5"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => loadData()}
+                disabled={loading}
+                className="quiet-action inline-flex items-center gap-2 rounded-lg py-2.5 disabled:opacity-50"
+              >
+                <LineIcon name="refresh" className="h-4 w-4" />
+                {loading ? "Refreshing" : "Refresh"}
+              </button>
+            </div>
+          ) : null}
         </div>
 
         <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 text-xs text-slate-500">
@@ -543,14 +608,20 @@ export function PaymentWorkspacePage({
           <span className="h-1 w-1 rounded-full bg-slate-300" />
           <span>{summary.review} for review</span>
           <span className="h-1 w-1 rounded-full bg-slate-300" />
-          <span>{filteredPayments.length} shown</span>
+          <span>{filteredPayments.length} records</span>
         </div>
       </div>
 
       {message ? <div className="status-success">{message}</div> : null}
       {error ? <div className="status-error">{error}</div> : null}
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.45fr)_minmax(23rem,0.85fr)] xl:items-start">
+      <div
+        className={`grid gap-5 xl:items-start ${
+          canRecordPayments
+            ? "xl:grid-cols-[minmax(0,1.45fr)_minmax(23rem,0.85fr)]"
+            : ""
+        }`}
+      >
         <section className="overflow-hidden rounded-xl border border-cyan-100 bg-white shadow-sm shadow-cyan-950/5">
           <div className="space-y-4 border-b border-slate-100 p-5">
             <div className="flex flex-wrap items-start justify-between gap-4">
@@ -569,7 +640,6 @@ export function PaymentWorkspacePage({
             </div>
 
             <SummaryRail summary={summary} />
-            <StatusTabs status={status} onChange={setStatus} summary={summary} />
           </div>
 
           <div className="hidden grid-cols-[1.35fr_0.9fr_1fr_0.8fr_auto] gap-4 border-b border-slate-100 bg-slate-50 px-5 py-3 text-xs uppercase tracking-wide text-slate-500 lg:grid">
@@ -588,7 +658,9 @@ export function PaymentWorkspacePage({
             <div className="p-10 text-center">
               <p className="text-sm text-slate-700">No payment records found.</p>
               <p className="mt-1 text-sm text-slate-500">
-                Change the date or status filter.
+                {showHeaderControls
+                  ? "Change the date or refresh the worklist."
+                  : "Records will appear here after consultation charges are saved."}
               </p>
             </div>
           ) : (
@@ -596,8 +668,10 @@ export function PaymentWorkspacePage({
               <PaymentRow
                 key={payment.id}
                 payment={payment}
+                canVerifyPayment={canVerifyPayments}
                 isRejecting={rejectingPaymentId === payment.id}
                 rejectionReason={rejectionReason}
+                pendingActionLabel={pendingActionLabel}
                 onBeginReject={() => {
                   setRejectingPaymentId(payment.id);
                   setRejectionReason("");
@@ -613,20 +687,23 @@ export function PaymentWorkspacePage({
           )}
         </section>
 
-        <form
-          onSubmit={submitPayment}
-          className="rounded-xl border border-cyan-100 bg-gradient-to-br from-white to-cyan-50/35 shadow-sm shadow-cyan-950/5 xl:sticky xl:top-24"
-        >
+        {canRecordPayments ? (
+          <form
+            onSubmit={submitPayment}
+            className="rounded-xl border border-cyan-100 bg-gradient-to-br from-white to-cyan-50/35 shadow-sm shadow-cyan-950/5 xl:sticky xl:top-24"
+          >
           <div className="border-b border-slate-100 p-5">
             <div>
               <p className="text-xs uppercase tracking-[0.18em] text-slate-500">
                 Payment entry
               </p>
               <h2 className="mt-1 text-xl font-medium tracking-tight text-slate-950">
-                New receipt
+                {isChargeOnly ? "New charge" : "New receipt"}
               </h2>
               <p className="mt-2 text-sm leading-6 text-slate-500">
-                Select the visit, enter the charge, then save the payment record.
+                {isChargeOnly
+                  ? "Select a completed visit and record the final charge for the patient."
+                  : "Select the visit, enter the charge, then save the payment record."}
               </p>
             </div>
           </div>
@@ -644,8 +721,8 @@ export function PaymentWorkspacePage({
                 <option value="">Select appointment</option>
                 {appointments.map((appointment) => (
                   <option key={appointment.id} value={appointment.id}>
-                    {appointment.startTime} | {appointment.patient.name} |{" "}
-                    {appointment.doctor.name}
+                    {appointment.startTime} | {appointmentPatientName(appointment)} |{" "}
+                    {doctorName(appointment)}
                   </option>
                 ))}
               </select>
@@ -655,10 +732,10 @@ export function PaymentWorkspacePage({
               {selectedAppointment ? (
                 <>
                   <p className="truncate text-sm text-slate-950">
-                    {selectedAppointment.patient.name}
+                    {appointmentPatientName(selectedAppointment)}
                   </p>
                   <p className="mt-1 truncate text-xs text-slate-500">
-                    {selectedAppointment.doctor.name} |{" "}
+                    {doctorName(selectedAppointment)} |{" "}
                     {selectedAppointment.startTime} - {selectedAppointment.endTime}
                   </p>
                 </>
@@ -720,38 +797,43 @@ export function PaymentWorkspacePage({
                   />
                 </label>
 
-                <label>
-                  <FieldLabel>Amount paid</FieldLabel>
-                  <input
-                    required
-                    min="0"
-                    step="0.01"
-                    type="number"
-                    name="amountPaid"
-                    value={form.amountPaid}
-                    onChange={updateForm}
-                    className="aesthetic-input mt-1 rounded-lg"
-                  />
-                </label>
+                {!isChargeOnly ? (
+                  <>
+                    <label>
+                      <FieldLabel>Amount paid</FieldLabel>
+                      <input
+                        required
+                        min="0"
+                        step="0.01"
+                        type="number"
+                        name="amountPaid"
+                        value={form.amountPaid}
+                        onChange={updateForm}
+                        className="aesthetic-input mt-1 rounded-lg"
+                      />
+                    </label>
 
-                <label>
-                  <FieldLabel>Method</FieldLabel>
-                  <select
-                    name="method"
-                    value={form.method}
-                    onChange={updateForm}
-                    className="aesthetic-input mt-1 rounded-lg"
-                  >
-                    <option value="CASH">Cash</option>
-                    <option value="CARD">Card</option>
-                    <option value="E_WALLET">E-wallet</option>
-                    <option value="ONLINE">Online</option>
-                  </select>
-                </label>
+                    <label>
+                      <FieldLabel>Method</FieldLabel>
+                      <select
+                        name="method"
+                        value={form.method}
+                        onChange={updateForm}
+                        className="aesthetic-input mt-1 rounded-lg"
+                      >
+                        <option value="CASH">Cash</option>
+                        <option value="CARD">Card</option>
+                        <option value="E_WALLET">E-wallet</option>
+                        <option value="ONLINE">Online</option>
+                      </select>
+                    </label>
+                  </>
+                ) : null}
               </div>
             </div>
 
-            <div>
+            {!isChargeOnly ? (
+              <div>
               <p className="text-xs uppercase tracking-wide text-slate-500">
                 Reference
               </p>
@@ -779,6 +861,12 @@ export function PaymentWorkspacePage({
                 </label>
               </div>
             </div>
+            ) : (
+              <div className="rounded-lg border border-amber-100 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                Patient payment details are submitted by the patient after this
+                charge is saved. The doctor's secretary verifies the submitted payment.
+              </div>
+            )}
 
             <div className="border-t border-slate-200 pt-4">
               <div className="flex items-center justify-between gap-4">
@@ -787,28 +875,35 @@ export function PaymentWorkspacePage({
                   {money(computedDue)}
                 </span>
               </div>
-              <div className="mt-2 flex items-center justify-between gap-4 text-sm">
-                <span className="text-slate-500">
-                  {overpayment > 0 ? "Overpayment" : "Balance"}
-                </span>
-                <span
-                  className={`tabular-nums ${
-                    balance > 0 ? "text-amber-700" : "text-emerald-700"
-                  }`}
-                >
-                  {money(overpayment > 0 ? overpayment : balance)}
-                </span>
-              </div>
+              {!isChargeOnly ? (
+                <div className="mt-2 flex items-center justify-between gap-4 text-sm">
+                  <span className="text-slate-500">
+                    {overpayment > 0 ? "Overpayment" : "Balance"}
+                  </span>
+                  <span
+                    className={`tabular-nums ${
+                      balance > 0 ? "text-amber-700" : "text-emerald-700"
+                    }`}
+                  >
+                    {money(overpayment > 0 ? overpayment : balance)}
+                  </span>
+                </div>
+              ) : null}
 
               <button
                 disabled={saving || !form.appointmentId}
                 className="primary-action mt-4 w-full rounded-lg py-3 text-sm disabled:opacity-60"
               >
-                {saving ? "Saving..." : "Save record"}
+                {saving
+                  ? "Saving..."
+                  : isChargeOnly
+                    ? "Save charge"
+                    : "Save record"}
               </button>
             </div>
           </div>
         </form>
+        ) : null}
       </div>
     </section>
   );

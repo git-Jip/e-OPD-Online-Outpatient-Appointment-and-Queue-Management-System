@@ -24,6 +24,7 @@ const initialForm = {
   specialization: "",
   department: "Outpatient Department",
   roomNumber: "",
+  bookingMode: "BY_SCHEDULE",
   assignedDoctorId: "",
 };
 
@@ -46,6 +47,7 @@ const initialRoleAssignmentForm = {
   specialization: "",
   department: "Outpatient Department",
   roomNumber: "",
+  bookingMode: "BY_SCHEDULE",
   assignedDoctorId: "",
 };
 
@@ -85,6 +87,24 @@ function DoctorSelect({ form, doctors, onChange }) {
             {doctor.specialization ? ` - ${doctor.specialization}` : ""}
           </option>
         ))}
+      </select>
+    </label>
+  );
+}
+
+function BookingModeSelect({ form, onChange }) {
+  return (
+    <label className="text-sm font-medium text-slate-700">
+      Booking type
+      <select
+        name="bookingMode"
+        value={form.bookingMode || "BY_SCHEDULE"}
+        onChange={onChange}
+        className={inputClassName}
+      >
+        <option value="BY_SCHEDULE">By schedule</option>
+        <option value="BY_APPOINTMENT">By appointment</option>
+        <option value="BOTH">By schedule and appointment</option>
       </select>
     </label>
   );
@@ -503,6 +523,10 @@ export function AdminUsersPage() {
                     form={roleAssignmentForm}
                     onChange={updateRoleAssignmentForm}
                   />
+                  <BookingModeSelect
+                    form={roleAssignmentForm}
+                    onChange={updateRoleAssignmentForm}
+                  />
                 </>
               ) : roleAssignmentForm.role === "DOCTOR_SECRETARY" ? (
                 <>
@@ -667,6 +691,7 @@ export function AdminUsersPage() {
                   form={form}
                   onChange={updateForm}
                 />
+                <BookingModeSelect form={form} onChange={updateForm} />
               </>
             ) : form.role === "DOCTOR_SECRETARY" ? (
               <>

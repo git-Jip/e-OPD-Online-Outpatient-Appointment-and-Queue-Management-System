@@ -16,6 +16,16 @@ function ReadOnlyInfo({ label, value }) {
   );
 }
 
+function bookingModeLabel(mode) {
+  const labels = {
+    BOTH: "By schedule and appointment",
+    BY_APPOINTMENT: "By appointment",
+    BY_SCHEDULE: "By schedule",
+  };
+
+  return labels[mode] ?? "By schedule";
+}
+
 function ProfileLoading({ roleLabel }) {
   return (
     <section className="mx-auto max-w-5xl">
@@ -148,11 +158,7 @@ export function PersonnelProfilePage({ roleLabel, loadProfile, saveProfile }) {
               <ReadOnlyInfo label="Specialization" value={profile.specialization} />
               <ReadOnlyInfo
                 label="Booking type"
-                value={
-                  profile.bookingMode === "BY_APPOINTMENT"
-                    ? "By appointment"
-                    : "By schedule"
-                }
+                value={bookingModeLabel(profile.bookingMode)}
               />
               <ReadOnlyInfo label="Room" value={profile.roomNumber} />
             </>
@@ -283,6 +289,7 @@ export function PersonnelProfilePage({ roleLabel, loadProfile, saveProfile }) {
                   >
                     <option value="BY_SCHEDULE">By schedule</option>
                     <option value="BY_APPOINTMENT">By appointment</option>
+                    <option value="BOTH">By schedule and appointment</option>
                   </select>
                 </label>
                 <label className="flex min-h-[3.25rem] items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm shadow-slate-950/5">

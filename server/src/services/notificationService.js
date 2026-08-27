@@ -13,6 +13,7 @@ function serializeNotification(notification) {
     createdAt: notification.createdAt.toISOString(),
     appointmentId: notification.appointmentId,
     queueEntryId: notification.queueEntryId,
+    medicalRequestId: notification.medicalRequestId,
   };
 }
 

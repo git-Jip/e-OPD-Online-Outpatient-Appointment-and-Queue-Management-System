@@ -40,6 +40,7 @@ enum ScheduleExceptionType {
 enum DoctorBookingMode {
   BY_SCHEDULE
   BY_APPOINTMENT
+  BOTH
 }
 
 enum AppointmentSource {
@@ -47,8 +48,14 @@ enum AppointmentSource {
   WALK_IN
 }
 
+enum AppointmentBookingPath {
+  SCHEDULE
+  APPOINTMENT
+}
+
 enum AppointmentStatus {
   PENDING
+  REJECTED
   CONFIRMED
   CHECKED_IN
   IN_QUEUE
@@ -246,6 +253,7 @@ model User {
   schedulesCreated          DoctorSchedule[]     @relation("ScheduleCreatedBy")
   scheduleExceptionsCreated ScheduleException[]  @relation("ScheduleExceptionCreatedBy")
   appointmentsBooked        Appointment[]        @relation("AppointmentBookedBy")
+  appointmentsReviewed      Appointment[]        @relation("AppointmentReviewedBy")
   appointmentsCancelled     Appointment[]        @relation("AppointmentCancelledBy")
   queueSessionsOpened       QueueSession[]       @relation("QueueSessionOpenedBy")
   queueSessionsClosed       QueueSession[]       @relation("QueueSessionClosedBy")
@@ -329,30 +337,32 @@ model Patient {
 }
 
 model Doctor {
-  id                      String              @id @default(uuid()) @db.Uuid
-  userId                  String              @unique @db.Uuid
-  firstName               String              @db.VarChar(100)
-  middleName              String?             @db.VarChar(100)
-  lastName                String              @db.VarChar(100)
-  suffix                  String?             @db.VarChar(20)
-  contactNumber           String              @unique @db.VarChar(30)
-  licenseNumber           String              @unique @db.VarChar(100)
-  specialization          String              @db.VarChar(150)
-  department              String              @default("Outpatient Department") @db.VarChar(150)
-  roomNumber              String?             @db.VarChar(50)
-  secretaryName           String?             @db.VarChar(150)
-  secretaryContactNumber  String?             @db.VarChar(30)
-  bio                     String?             @db.VarChar(1000)
-  isAcceptingAppointments Boolean             @default(true)
-  bookingMode             DoctorBookingMode   @default(BY_SCHEDULE)
-  createdAt               DateTime            @default(now())
-  updatedAt               DateTime            @updatedAt
-  user                    User                @relation(fields: [userId], references: [id], onDelete: Cascade)
-  schedules               DoctorSchedule[]
-  scheduleExceptions      ScheduleException[]
-  appointments            Appointment[]
-  queueSessions           QueueSession[]
-  secretaries             DoctorSecretary[]
+  id                              String              @id @default(uuid()) @db.Uuid
+  userId                          String              @unique @db.Uuid
+  firstName                       String              @db.VarChar(100)
+  middleName                      String?             @db.VarChar(100)
+  lastName                        String              @db.VarChar(100)
+  suffix                          String?             @db.VarChar(20)
+  contactNumber                   String              @unique @db.VarChar(30)
+  licenseNumber                   String              @unique @db.VarChar(100)
+  specialization                  String              @db.VarChar(150)
+  department                      String              @default("Outpatient Department") @db.VarChar(150)
+  roomNumber                      String?             @db.VarChar(50)
+  secretaryName                   String?             @db.VarChar(150)
+  secretaryContactNumber          String?             @db.VarChar(30)
+  bio                             String?             @db.VarChar(1000)
+  isAcceptingAppointments         Boolean             @default(true)
+  bookingMode                     DoctorBookingMode   @default(BY_SCHEDULE)
+  createdAt                       DateTime            @default(now())
+  updatedAt                       DateTime            @updatedAt
+  user                            User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  schedules                       DoctorSchedule[]
+  scheduleExceptions              ScheduleException[]
+  appointments                    Appointment[]
+  queueSessions                   QueueSession[]
+  secretaries                     DoctorSecretary[]
+  medicalRequestsReleased         MedicalRequest[]    @relation("MedicalRequestReleasedByDoctor")
+  medicalRequestDocumentsUploaded MedicalRequest[]    @relation("MedicalRequestDocumentUploadedByDoctor")
 
   @@index([lastName, firstName])
   @@index([specialization, isAcceptingAppointments, bookingMode])
@@ -360,24 +370,22 @@ model Doctor {
 }
 
 model DoctorSecretary {
-  id                              String           @id @default(uuid()) @db.Uuid
-  userId                          String           @unique @db.Uuid
-  assignedDoctorId                String           @db.Uuid
-  employeeNumber                  String           @unique @db.VarChar(50)
-  firstName                       String           @db.VarChar(100)
-  middleName                      String?          @db.VarChar(100)
-  lastName                        String           @db.VarChar(100)
-  suffix                          String?          @db.VarChar(20)
-  contactNumber                   String           @unique @db.VarChar(30)
-  position                        String           @default("Doctor Secretary") @db.VarChar(100)
-  isActive                        Boolean          @default(true)
-  createdAt                       DateTime         @default(now())
-  updatedAt                       DateTime         @updatedAt
-  user                            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  assignedDoctor                  Doctor           @relation(fields: [assignedDoctorId], references: [id], onDelete: Restrict)
-  medicalRequestsReviewed         MedicalRequest[] @relation("MedicalRequestReviewedBySecretary")
-  medicalRequestsReleased         MedicalRequest[] @relation("MedicalRequestReleasedBySecretary")
-  medicalRequestDocumentsUploaded MedicalRequest[] @relation("MedicalRequestDocumentUploadedBySecretary")
+  id                      String           @id @default(uuid()) @db.Uuid
+  userId                  String           @unique @db.Uuid
+  assignedDoctorId        String           @db.Uuid
+  employeeNumber          String           @unique @db.VarChar(50)
+  firstName               String           @db.VarChar(100)
+  middleName              String?          @db.VarChar(100)
+  lastName                String           @db.VarChar(100)
+  suffix                  String?          @db.VarChar(20)
+  contactNumber           String           @unique @db.VarChar(30)
+  position                String           @default("Doctor Secretary") @db.VarChar(100)
+  isActive                Boolean          @default(true)
+  createdAt               DateTime         @default(now())
+  updatedAt               DateTime         @updatedAt
+  user                    User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assignedDoctor          Doctor           @relation(fields: [assignedDoctorId], references: [id], onDelete: Restrict)
+  medicalRequestsReviewed MedicalRequest[] @relation("MedicalRequestReviewedBySecretary")
 
   @@index([assignedDoctorId, isActive])
   @@index([lastName, firstName])
@@ -461,30 +469,35 @@ model ScheduleException {
 }
 
 model Appointment {
-  id                 String            @id @default(uuid()) @db.Uuid
-  patientId          String            @db.Uuid
-  doctorId           String            @db.Uuid
-  scheduleId         String?           @db.Uuid
-  appointmentDate    DateTime          @db.Date
-  startTime          String            @db.VarChar(5)
-  endTime            String            @db.VarChar(5)
-  reasonForVisit     String?           @db.VarChar(500)
+  id                 String                 @id @default(uuid()) @db.Uuid
+  patientId          String                 @db.Uuid
+  doctorId           String                 @db.Uuid
+  scheduleId         String?                @db.Uuid
+  appointmentDate    DateTime               @db.Date
+  startTime          String                 @db.VarChar(5)
+  endTime            String                 @db.VarChar(5)
+  reasonForVisit     String?                @db.VarChar(500)
   source             AppointmentSource
-  status             AppointmentStatus @default(PENDING)
-  bookedById         String            @db.Uuid
-  cancelledById      String?           @db.Uuid
-  cancellationReason String?           @db.VarChar(500)
+  bookingPath        AppointmentBookingPath @default(APPOINTMENT)
+  status             AppointmentStatus      @default(PENDING)
+  bookedById         String                 @db.Uuid
+  reviewedById       String?                @db.Uuid
+  cancelledById      String?                @db.Uuid
+  cancellationReason String?                @db.VarChar(500)
+  rejectionReason    String?                @db.VarChar(500)
   cancelledAt        DateTime?
+  reviewedAt         DateTime?
   confirmedAt        DateTime?
   checkedInAt        DateTime?
   completedAt        DateTime?
-  createdAt          DateTime          @default(now())
-  updatedAt          DateTime          @updatedAt
-  patient            Patient           @relation(fields: [patientId], references: [id], onDelete: Restrict)
-  doctor             Doctor            @relation(fields: [doctorId], references: [id], onDelete: Restrict)
-  schedule           DoctorSchedule?   @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
-  bookedBy           User              @relation("AppointmentBookedBy", fields: [bookedById], references: [id], onDelete: Restrict)
-  cancelledBy        User?             @relation("AppointmentCancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull)
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+  patient            Patient                @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  doctor             Doctor                 @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  schedule           DoctorSchedule?        @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
+  bookedBy           User                   @relation("AppointmentBookedBy", fields: [bookedById], references: [id], onDelete: Restrict)
+  reviewedBy         User?                  @relation("AppointmentReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+  cancelledBy        User?                  @relation("AppointmentCancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull)
   queue              Queue?
   priorityRequest    PriorityRequest?
   paymentRecord      PaymentRecord?
@@ -494,6 +507,7 @@ model Appointment {
   @@unique([patientId, doctorId, appointmentDate, startTime])
   @@index([doctorId, appointmentDate, status])
   @@index([patientId, appointmentDate])
+  @@index([reviewedById])
 }
 
 model QueueSession {
@@ -568,68 +582,75 @@ model PriorityRequest {
 }
 
 model MedicalRequest {
-  id                            String               @id @default(uuid()) @db.Uuid
-  patientId                     String               @db.Uuid
-  appointmentId                 String?              @db.Uuid
-  reviewedBySecretaryId         String?              @db.Uuid
-  releasedBySecretaryId         String?              @db.Uuid
-  requestType                   MedicalRequestType
-  status                        MedicalRequestStatus @default(PENDING)
-  purpose                       String               @db.VarChar(500)
-  details                       String?              @db.VarChar(1000)
-  preferredDate                 DateTime?            @db.Date
-  documentFileName              String?              @db.VarChar(255)
-  documentMimeType              String?              @db.VarChar(100)
-  documentFileSize              BigInt?
-  documentStoragePath           String?              @db.VarChar(500)
-  documentUploadedAt            DateTime?
-  documentUploadedBySecretaryId String?              @db.Uuid
-  rejectionReason               String?              @db.VarChar(500)
-  reviewedAt                    DateTime?
-  releasedAt                    DateTime?
-  cancellationReason            String?              @db.VarChar(500)
-  cancelledAt                   DateTime?
-  createdAt                     DateTime             @default(now())
-  updatedAt                     DateTime             @updatedAt
-  patient                       Patient              @relation(fields: [patientId], references: [id], onDelete: Restrict)
-  appointment                   Appointment?         @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
-  reviewedBySecretary           DoctorSecretary?     @relation("MedicalRequestReviewedBySecretary", fields: [reviewedBySecretaryId], references: [id], onDelete: SetNull)
-  releasedBySecretary           DoctorSecretary?     @relation("MedicalRequestReleasedBySecretary", fields: [releasedBySecretaryId], references: [id], onDelete: SetNull)
-  documentUploadedBySecretary   DoctorSecretary?     @relation("MedicalRequestDocumentUploadedBySecretary", fields: [documentUploadedBySecretaryId], references: [id], onDelete: SetNull)
+  id                         String               @id @default(uuid()) @db.Uuid
+  patientId                  String               @db.Uuid
+  appointmentId              String?              @db.Uuid
+  reviewedBySecretaryId      String?              @db.Uuid
+  releasedByDoctorId         String?              @db.Uuid
+  requestType                MedicalRequestType
+  status                     MedicalRequestStatus @default(PENDING)
+  purpose                    String               @db.VarChar(500)
+  details                    String?              @db.VarChar(1000)
+  preferredDate              DateTime?            @db.Date
+  documentFileName           String?              @db.VarChar(255)
+  documentMimeType           String?              @db.VarChar(100)
+  documentFileSize           BigInt?
+  documentStoragePath        String?              @db.VarChar(500)
+  documentUploadedAt         DateTime?
+  documentUploadedByDoctorId String?              @db.Uuid
+  rejectionReason            String?              @db.VarChar(500)
+  reviewedAt                 DateTime?
+  approvedAt                 DateTime?
+  releasedAt                 DateTime?
+  cancellationReason         String?              @db.VarChar(500)
+  cancelledAt                DateTime?
+  createdAt                  DateTime             @default(now())
+  updatedAt                  DateTime             @updatedAt
+  patient                    Patient              @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  appointment                Appointment?         @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  reviewedBySecretary        DoctorSecretary?     @relation("MedicalRequestReviewedBySecretary", fields: [reviewedBySecretaryId], references: [id], onDelete: SetNull)
+  releasedByDoctor           Doctor?              @relation("MedicalRequestReleasedByDoctor", fields: [releasedByDoctorId], references: [id], onDelete: SetNull)
+  documentUploadedByDoctor   Doctor?              @relation("MedicalRequestDocumentUploadedByDoctor", fields: [documentUploadedByDoctorId], references: [id], onDelete: SetNull)
+  paymentRecord              PaymentRecord?
+  notifications              Notification[]
 
   @@index([patientId, status, createdAt])
   @@index([appointmentId])
   @@index([reviewedBySecretaryId])
-  @@index([releasedBySecretaryId])
-  @@index([documentUploadedBySecretaryId])
+  @@index([releasedByDoctorId])
+  @@index([documentUploadedByDoctorId])
 }
 
 model Notification {
-  id            String              @id @default(uuid()) @db.Uuid
-  userId        String              @db.Uuid
-  appointmentId String?             @db.Uuid
-  queueEntryId  String?             @db.Uuid
-  type          NotificationType
-  channel       NotificationChannel
-  status        NotificationStatus  @default(PENDING)
-  title         String              @db.VarChar(200)
-  message       String              @db.VarChar(1000)
-  recipient     String?             @db.VarChar(255)
-  sentAt        DateTime?
-  readAt        DateTime?
-  failureReason String?             @db.VarChar(500)
-  createdAt     DateTime            @default(now())
-  user          User                @relation(fields: [userId], references: [id], onDelete: Cascade)
-  appointment   Appointment?        @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
-  queue         Queue?              @relation(fields: [queueEntryId], references: [id], onDelete: SetNull)
+  id               String              @id @default(uuid()) @db.Uuid
+  userId           String              @db.Uuid
+  appointmentId    String?             @db.Uuid
+  queueEntryId     String?             @db.Uuid
+  medicalRequestId String?             @db.Uuid
+  type             NotificationType
+  channel          NotificationChannel
+  status           NotificationStatus  @default(PENDING)
+  title            String              @db.VarChar(200)
+  message          String              @db.VarChar(1000)
+  recipient        String?             @db.VarChar(255)
+  sentAt           DateTime?
+  readAt           DateTime?
+  failureReason    String?             @db.VarChar(500)
+  createdAt        DateTime            @default(now())
+  user             User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  appointment      Appointment?        @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  queue            Queue?              @relation(fields: [queueEntryId], references: [id], onDelete: SetNull)
+  medicalRequest   MedicalRequest?     @relation(fields: [medicalRequestId], references: [id], onDelete: SetNull)
 
   @@index([userId, readAt, createdAt])
   @@index([status, channel])
+  @@index([medicalRequestId])
 }
 
 model PaymentRecord {
   id                 String            @id @default(uuid()) @db.Uuid
-  appointmentId      String            @unique @db.Uuid
+  appointmentId      String?           @unique @db.Uuid
+  medicalRequestId   String?           @unique @db.Uuid
   servicePriceRuleId String?           @db.Uuid
   subtotal           Decimal           @db.Decimal(10, 2)
   totalDiscount      Decimal           @default(0) @db.Decimal(10, 2)
@@ -646,7 +667,8 @@ model PaymentRecord {
   rejectionReason    String?           @db.VarChar(500)
   createdAt          DateTime          @default(now())
   updatedAt          DateTime          @updatedAt
-  appointment        Appointment       @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  appointment        Appointment?      @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  medicalRequest     MedicalRequest?   @relation(fields: [medicalRequestId], references: [id], onDelete: Cascade)
   servicePriceRule   ServicePriceRule? @relation(fields: [servicePriceRuleId], references: [id], onDelete: SetNull)
   recordedBy         User?             @relation("PaymentRecordedBy", fields: [recordedById], references: [id], onDelete: SetNull)
   verifiedBy         User?             @relation("PaymentVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)

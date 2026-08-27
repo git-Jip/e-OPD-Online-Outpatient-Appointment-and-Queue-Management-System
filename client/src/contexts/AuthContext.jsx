@@ -5,7 +5,10 @@ import {
   signUpPatient,
   syncClerkSession,
 } from "../services/authService.js";
-import { sessionExpiredEvent } from "../services/api.js";
+import {
+  isExpiredSessionError,
+  sessionExpiredEvent,
+} from "../services/api.js";
 
 const AuthContext = createContext(null);
 const tokenKey = "eopd_access_token";
@@ -34,7 +37,11 @@ export function AuthProvider({ children }) {
 
     getCurrentUser()
       .then((result) => setUser(result.user))
-      .catch(clearSession)
+      .catch((error) => {
+        if (isExpiredSessionError(error)) {
+          clearSession();
+        }
+      })
       .finally(() => setLoading(false));
 
     return () => window.removeEventListener(sessionExpiredEvent, clearSession);

@@ -141,6 +141,18 @@ try {
   assert.equal(updatedProfile.profile.roomNumber, "OPD-4");
   assert.equal(updatedProfile.profile.secretaryName, "Front Desk Secretary");
 
+  const updatedBookingMode = await request("/doctor/booking-mode", {
+    method: "PATCH",
+    headers: authHeaders,
+    body: JSON.stringify({ bookingMode: "BOTH" }),
+  });
+  assert.equal(updatedBookingMode.bookingMode, "BOTH");
+
+  const profileWithBookingMode = await request("/doctor/profile", {
+    headers: authHeaders,
+  });
+  assert.equal(profileWithBookingMode.profile.bookingMode, "BOTH");
+
   const created = await request("/doctor/schedules", {
     method: "POST",
     headers: authHeaders,
@@ -170,6 +182,53 @@ try {
     },
   );
   assert.equal(updated.schedule.endTime, "11:00");
+
+  const olderRequest = await prisma.appointment.create({
+    data: {
+      patientId: patientUser.patient.id,
+      doctorId,
+      appointmentDate: firstDate,
+      startTime: "10:00",
+      endTime: "10:30",
+      reasonForVisit: "Older pending request",
+      source: "ONLINE",
+      status: "PENDING",
+      bookedById: patientUserId,
+      createdAt: new Date(Date.now() - 60_000),
+    },
+  });
+  const newerRequest = await prisma.appointment.create({
+    data: {
+      patientId: patientUser.patient.id,
+      doctorId,
+      appointmentDate: firstDate,
+      startTime: "10:30",
+      endTime: "11:00",
+      reasonForVisit: "Newer pending request",
+      source: "ONLINE",
+      status: "PENDING",
+      bookedById: patientUserId,
+      createdAt: new Date(),
+    },
+  });
+
+  const requests = await request("/doctor/appointments?view=REQUESTS", {
+    headers: authHeaders,
+  });
+  assert.equal(requests.summary.total, 2);
+  assert.equal(requests.appointments[0].id, newerRequest.id);
+  assert.equal(requests.appointments[1].id, olderRequest.id);
+
+  const todayView = await request(
+    `/doctor/appointments?view=TODAY&date=${firstDateText}`,
+    { headers: authHeaders },
+  );
+  assert.equal(todayView.summary.total, 2);
+  assert.equal(todayView.appointments[0].id, newerRequest.id);
+  assert.equal(todayView.appointments[1].id, olderRequest.id);
+  await prisma.appointment.deleteMany({
+    where: { id: { in: [olderRequest.id, newerRequest.id] } },
+  });
 
   const pastAppointment = await prisma.appointment.create({
     data: {
@@ -333,14 +392,18 @@ try {
   });
   assert.equal(exceptionCount, 0);
 
-  const deactivated = await request(
+  const deleted = await request(
     `/doctor/schedules/${created.schedule.id}`,
     {
       method: "DELETE",
       headers: authHeaders,
     },
   );
-  assert.equal(deactivated.schedule.isActive, false);
+  assert.equal(deleted.message, "Schedule deleted successfully.");
+  const deletedSchedule = await prisma.doctorSchedule.findUnique({
+    where: { id: created.schedule.id },
+  });
+  assert.equal(deletedSchedule, null);
 
   console.log(
     "Doctor schedules, appointment monitoring, cancellation, queue updates, and patient alerts are correct.",

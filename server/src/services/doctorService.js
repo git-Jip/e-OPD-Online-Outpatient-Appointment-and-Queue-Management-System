@@ -14,9 +14,31 @@ const days = [
   "FRIDAY",
   "SATURDAY",
 ];
+const clinicDayOrder = [
+  "MONDAY",
+  "TUESDAY",
+  "WEDNESDAY",
+  "THURSDAY",
+  "FRIDAY",
+  "SATURDAY",
+  "SUNDAY",
+];
 
 export function toDatabaseDate(dateString) {
   return new Date(`${dateString}T00:00:00.000Z`);
+}
+
+function serializeConsultationPriceRule(rule) {
+  if (!rule) {
+    return null;
+  }
+
+  return {
+    id: rule.id,
+    code: rule.code,
+    name: rule.name,
+    amount: Number(rule.amount),
+  };
 }
 
 function timeToMinutes(time) {
@@ -44,24 +66,83 @@ function overlaps(startTime, endTime, exception) {
 }
 
 export async function listAvailableDoctors() {
-  const doctors = await prisma.doctor.findMany({
-    where: {
-      isAcceptingAppointments: true,
-      user: { status: "ACTIVE" },
-    },
-    orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
-  });
+  const currentDate = toDatabaseDate(getBusinessDateText());
+  const [doctors, consultationPriceRules] = await Promise.all([
+    prisma.doctor.findMany({
+      where: {
+        isAcceptingAppointments: true,
+        user: { status: "ACTIVE" },
+      },
+      include: {
+        schedules: {
+          where: {
+            isActive: true,
+            OR: [
+              { effectiveUntil: null },
+              { effectiveUntil: { gte: currentDate } },
+            ],
+          },
+          select: {
+            dayOfWeek: true,
+            patientBookingOpensAt: true,
+          },
+        },
+      },
+      orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
+    }),
+    prisma.servicePriceRule.findMany({
+      where: {
+        code: { in: ["OPD_CONSULTATION", "OPD_SCHEDULE_CONSULTATION"] },
+        isActive: true,
+      },
+    }),
+  ]);
+  const consultationPriceRuleByCode = new Map(
+    consultationPriceRules.map((rule) => [
+      rule.code,
+      serializeConsultationPriceRule(rule),
+    ]),
+  );
 
-  return doctors.map((doctor) => ({
-    id: doctor.id,
-    name: [doctor.firstName, doctor.middleName, doctor.lastName, doctor.suffix]
-      .filter(Boolean)
-      .join(" "),
-    specialization: doctor.specialization,
-    department: doctor.department,
-    roomNumber: doctor.roomNumber,
-    bookingMode: doctor.bookingMode,
-  }));
+  return doctors.map((doctor) => {
+    const bookingOpensByDay = new Map();
+    for (const schedule of doctor.schedules) {
+      const currentOpening = bookingOpensByDay.get(schedule.dayOfWeek);
+      if (
+        !currentOpening ||
+        schedule.patientBookingOpensAt < currentOpening
+      ) {
+        bookingOpensByDay.set(
+          schedule.dayOfWeek,
+          schedule.patientBookingOpensAt,
+        );
+      }
+    }
+
+    const clinicSchedule = clinicDayOrder
+      .filter((dayOfWeek) => bookingOpensByDay.has(dayOfWeek))
+      .map((dayOfWeek) => ({
+        dayOfWeek,
+        bookingOpensAt: bookingOpensByDay.get(dayOfWeek),
+      }));
+
+    return {
+      id: doctor.id,
+      name: [doctor.firstName, doctor.middleName, doctor.lastName, doctor.suffix]
+        .filter(Boolean)
+        .join(" "),
+      specialization: doctor.specialization,
+      department: doctor.department,
+      roomNumber: doctor.roomNumber,
+      bookingMode: doctor.bookingMode,
+      clinicDays: clinicSchedule.map((schedule) => schedule.dayOfWeek),
+      clinicSchedule,
+      consultationPriceRule:
+        consultationPriceRuleByCode.get("OPD_CONSULTATION") ?? null,
+      scheduleConsultationPriceRule:
+        consultationPriceRuleByCode.get("OPD_SCHEDULE_CONSULTATION") ?? null,
+    };
+  });
 }
 
 async function findBookableDoctor(doctorId) {
@@ -118,7 +199,7 @@ export async function getDoctorAvailability(doctorId, dateString) {
       where: {
         doctorId,
         appointmentDate: date,
-        status: { notIn: ["CANCELLED", "NO_SHOW"] },
+        status: { notIn: ["CANCELLED", "NO_SHOW", "REJECTED"] },
       },
       select: { startTime: true },
     }),

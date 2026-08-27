@@ -12,6 +12,7 @@ const doctorEmail = `secretary-request-doctor-${stamp}@eopd.test`;
 const otherDoctorEmail = `secretary-request-other-doctor-${stamp}@eopd.test`;
 const secretaryEmail = `secretary-request-secretary-${stamp}@eopd.test`;
 const otherSecretaryEmail = `secretary-request-other-secretary-${stamp}@eopd.test`;
+const staffEmail = `secretary-request-staff-${stamp}@eopd.test`;
 
 let server;
 let baseUrl;
@@ -20,7 +21,10 @@ let doctorUserId;
 let otherDoctorUserId;
 let secretaryUserId;
 let otherSecretaryUserId;
+let staffUserId;
 let priceRuleId;
+let medicalRequestPriceRuleId;
+let createdMedicalRequestPriceRule = false;
 
 async function request(path, options = {}) {
   const response = await fetch(`${baseUrl}${path}`, {
@@ -84,10 +88,11 @@ async function downloadPatientDocument(requestId, headers) {
 
 try {
   await ensureSystemRoles();
-  const [patientRole, doctorRole, secretaryRole] = await Promise.all([
+  const [patientRole, doctorRole, secretaryRole, staffRole] = await Promise.all([
     prisma.role.findUniqueOrThrow({ where: { code: "PATIENT" } }),
     prisma.role.findUniqueOrThrow({ where: { code: "DOCTOR" } }),
     prisma.role.findUniqueOrThrow({ where: { code: "DOCTOR_SECRETARY" } }),
+    prisma.role.findUniqueOrThrow({ where: { code: "OPD_STAFF" } }),
   ]);
   const passwordHash = await hash(password, 4);
 
@@ -196,6 +201,26 @@ try {
   });
   otherSecretaryUserId = otherSecretaryUser.id;
 
+  const staffUser = await prisma.user.create({
+    data: {
+      email: staffEmail,
+      passwordHash,
+      roleId: staffRole.id,
+      termsAcceptedAt: new Date(),
+      termsVersion: "1.0",
+      opdStaff: {
+        create: {
+          employeeNumber: `SEC-MR-STAFF-${stamp}`,
+          firstName: "Payment",
+          lastName: "Staff",
+          contactNumber: `0922${stamp}`,
+          position: "Cashier",
+        },
+      },
+    },
+  });
+  staffUserId = staffUser.id;
+
   const priceRule = await prisma.servicePriceRule.create({
     data: {
       code: `SEC-CONSULT-${stamp}`,
@@ -207,6 +232,23 @@ try {
   });
   priceRuleId = priceRule.id;
 
+  let medicalRequestPriceRule = await prisma.servicePriceRule.findUnique({
+    where: { code: "REQUEST_MEDICAL_CERTIFICATE" },
+  });
+  if (!medicalRequestPriceRule) {
+    medicalRequestPriceRule = await prisma.servicePriceRule.create({
+      data: {
+        code: "REQUEST_MEDICAL_CERTIFICATE",
+        name: "Medical certificate",
+        amount: 200,
+        createdById: secretaryUserId,
+        updatedById: secretaryUserId,
+      },
+    });
+    createdMedicalRequestPriceRule = true;
+  }
+  medicalRequestPriceRuleId = medicalRequestPriceRule.id;
+
   const appointment = await prisma.appointment.create({
     data: {
       patientId: patientUser.patient.id,
@@ -216,8 +258,9 @@ try {
       endTime: "09:30",
       reasonForVisit: "Medical certificate request",
       source: "ONLINE",
-      status: "CONFIRMED",
+      status: "COMPLETED",
       bookedById: patientUser.id,
+      completedAt: new Date(),
     },
   });
 
@@ -231,6 +274,20 @@ try {
       reasonForVisit: "Other doctor request",
       source: "ONLINE",
       status: "CONFIRMED",
+      bookedById: patientUser.id,
+    },
+  });
+
+  const pendingAppointment = await prisma.appointment.create({
+    data: {
+      patientId: patientUser.patient.id,
+      doctorId: doctorUser.doctor.id,
+      appointmentDate: new Date("2026-08-21T00:00:00.000Z"),
+      startTime: "08:00",
+      endTime: "08:30",
+      reasonForVisit: "Pending secretary approval",
+      source: "ONLINE",
+      status: "PENDING",
       bookedById: patientUser.id,
     },
   });
@@ -277,6 +334,48 @@ try {
   const secretaryHeaders = {
     Authorization: `Bearer ${secretaryLogin.accessToken}`,
   };
+  const staffLogin = await request("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email: staffEmail, password }),
+  });
+  const staffHeaders = {
+    Authorization: `Bearer ${staffLogin.accessToken}`,
+  };
+  const patientLogin = await request("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email: patientEmail, password }),
+  });
+  const patientHeaders = {
+    Authorization: `Bearer ${patientLogin.accessToken}`,
+  };
+
+  const pendingAppointments = await request(
+    "/doctor/appointments?status=PENDING",
+    { headers: secretaryHeaders },
+  );
+  assert.equal(
+    pendingAppointments.appointments.some(
+      (item) => item.id === pendingAppointment.id,
+    ),
+    true,
+  );
+
+  const approvedAppointment = await request(
+    `/doctor/appointments/${pendingAppointment.id}/review`,
+    {
+      method: "PATCH",
+      headers: secretaryHeaders,
+      body: JSON.stringify({ status: "CONFIRMED" }),
+    },
+  );
+  assert.equal(approvedAppointment.appointment.status, "CONFIRMED");
+  assert.equal(approvedAppointment.appointment.queue, null);
+
+  const savedPendingAppointment = await prisma.appointment.findUniqueOrThrow({
+    where: { id: pendingAppointment.id },
+  });
+  assert.equal(savedPendingAppointment.reviewedById, secretaryUserId);
+  assert.ok(savedPendingAppointment.reviewedAt);
 
   const doctorLogin = await request("/auth/login", {
     method: "POST",
@@ -286,11 +385,16 @@ try {
     Authorization: `Bearer ${doctorLogin.accessToken}`,
   };
 
-  await assert.rejects(
-    request("/doctor/medical-requests", {
-      headers: doctorHeaders,
-    }),
-    /403: You do not have permission to access this page/,
+  const doctorRequests = await request("/doctor/medical-requests", {
+    headers: doctorHeaders,
+  });
+  assert.equal(
+    doctorRequests.requests.some((item) => item.id === visibleRequest.id),
+    true,
+  );
+  assert.equal(
+    doctorRequests.requests.some((item) => item.id === scopedOutRequest.id),
+    false,
   );
   await assert.rejects(
     request("/doctor/payments", {
@@ -322,18 +426,19 @@ try {
         servicePriceRuleId: priceRuleId,
         subtotal: 600,
         totalDiscount: 50,
-        amountPaid: 550,
-        method: "E_WALLET",
-        paymentProvider: "GCash",
-        externalReference: `SEC-PAY-${stamp}`,
+        amountPaid: 0,
+        method: "CASH",
+        paymentProvider: "",
+        externalReference: "",
       }),
     },
   );
-  assert.equal(recordedPayment.payment.status, "PENDING_VERIFICATION");
+  assert.equal(recordedPayment.payment.status, "UNPAID");
+  assert.equal(recordedPayment.payment.amountPaid, 0);
   assert.equal(recordedPayment.payment.servicePriceRule.id, priceRuleId);
 
   const listedPayments = await request(
-    "/doctor/payments?status=PENDING_VERIFICATION",
+    "/doctor/payments?status=UNPAID",
     { headers: secretaryHeaders },
   );
   assert.equal(
@@ -360,6 +465,30 @@ try {
     /404: Appointment not found/,
   );
 
+  await assert.rejects(
+    request(`/doctor/payments/${recordedPayment.payment.id}/verify`, {
+      method: "PATCH",
+      headers: secretaryHeaders,
+      body: JSON.stringify({ status: "VERIFIED", rejectionReason: "" }),
+    }),
+    /409: Only payments pending verification can be reviewed\./,
+  );
+
+  const submittedPayment = await request(
+    `/patient/payments/${recordedPayment.payment.id}/pay`,
+    {
+      method: "PATCH",
+      headers: patientHeaders,
+      body: JSON.stringify({
+        amountPaid: 550,
+        method: "E_WALLET",
+        paymentProvider: "GCash",
+        externalReference: `SEC-PAY-${stamp}`,
+      }),
+    },
+  );
+  assert.equal(submittedPayment.payment.status, "PENDING_VERIFICATION");
+
   const verifiedPayment = await request(
     `/doctor/payments/${recordedPayment.payment.id}/verify`,
     {
@@ -369,6 +498,14 @@ try {
     },
   );
   assert.equal(verifiedPayment.payment.status, "VERIFIED");
+  await assert.rejects(
+    request(`/staff/payments/${recordedPayment.payment.id}/verify`, {
+      method: "PATCH",
+      headers: staffHeaders,
+      body: JSON.stringify({ status: "VERIFIED", rejectionReason: "" }),
+    }),
+    /404: Payment record not found/,
+  );
 
   const listed = await request("/doctor/medical-requests", {
     headers: secretaryHeaders,
@@ -376,6 +513,12 @@ try {
   assert.equal(
     listed.requests.some((requestRecord) => requestRecord.id === visibleRequest.id),
     true,
+  );
+  assert.equal(
+    listed.requests.find(
+      (requestRecord) => requestRecord.id === visibleRequest.id,
+    ).appointment.endTime,
+    "09:30",
   );
   assert.equal(
     listed.requests.some((requestRecord) => requestRecord.id === scopedOutRequest.id),
@@ -386,50 +529,74 @@ try {
     request(`/doctor/medical-requests/${scopedOutRequest.id}`, {
       method: "PATCH",
       headers: secretaryHeaders,
-      body: JSON.stringify({ status: "IN_REVIEW" }),
+      body: JSON.stringify({
+        status: "REJECTED",
+        rejectionReason: "This request belongs to another doctor.",
+      }),
     }),
     /404: Medical request not found/,
   );
 
   await assert.rejects(
-    request(`/doctor/medical-requests/${visibleRequest.id}`, {
-      method: "PATCH",
-      headers: secretaryHeaders,
-      body: JSON.stringify({ status: "READY_FOR_RELEASE" }),
-    }),
-    /409: Medical request cannot change/,
-  );
-  await assert.rejects(
     uploadMedicalDocument(visibleRequest.id, secretaryHeaders),
-    /409: Start review before uploading/,
+    /403: You do not have permission to access this page/,
+  );
+  await assert.rejects(
+    uploadMedicalDocument(visibleRequest.id, doctorHeaders),
+    /409: The doctor's secretary must approve this request before document preparation/,
   );
 
-  const inReview = await request(`/doctor/medical-requests/${visibleRequest.id}`, {
-    method: "PATCH",
-    headers: secretaryHeaders,
-    body: JSON.stringify({ status: "IN_REVIEW" }),
-  });
+  const inReview = await request(
+    `/doctor/medical-requests/${visibleRequest.id}`,
+    {
+      method: "PATCH",
+      headers: secretaryHeaders,
+      body: JSON.stringify({ status: "IN_REVIEW" }),
+    },
+  );
   assert.equal(inReview.request.status, "IN_REVIEW");
-  assert.equal(Boolean(inReview.request.reviewedAt), true);
+  assert.equal(Boolean(inReview.request.approvedAt), true);
+  assert.equal(inReview.request.reviewedBySecretary.name, "Assigned Secretary");
 
   await assert.rejects(
     request(`/doctor/medical-requests/${visibleRequest.id}`, {
       method: "PATCH",
-      headers: secretaryHeaders,
-      body: JSON.stringify({ status: "READY_FOR_RELEASE" }),
+      headers: doctorHeaders,
+      body: JSON.stringify({ status: "REJECTED", rejectionReason: "No." }),
     }),
-    /409: Upload the prepared document/,
+    /403: You do not have permission to access this page/,
   );
 
-  const ready = await uploadMedicalDocument(visibleRequest.id, secretaryHeaders);
+  const ready = await uploadMedicalDocument(visibleRequest.id, doctorHeaders);
   assert.equal(ready.request.status, "READY_FOR_RELEASE");
   assert.equal(ready.request.document.fileName, "medical-certificate.pdf");
+  assert.equal(ready.request.document.uploadedByDoctor.name, "Assigned Doctor");
+  assert.equal(ready.request.payment.status, "UNPAID");
+
+  await assert.rejects(
+    request(`/doctor/medical-requests/${visibleRequest.id}/release`, {
+      method: "PATCH",
+      headers: doctorHeaders,
+    }),
+    /409: The medical request payment must be verified before release/,
+  );
+  await assert.rejects(
+    request(`/doctor/medical-requests/${visibleRequest.id}/release`, {
+      method: "PATCH",
+      headers: secretaryHeaders,
+    }),
+    /403: You do not have permission to access this page/,
+  );
+  await assert.rejects(
+    downloadPatientDocument(visibleRequest.id, patientHeaders),
+    /404: Medical request document is not available/,
+  );
 
   const removedDocument = await request(
     `/doctor/medical-requests/${visibleRequest.id}/document`,
     {
       method: "DELETE",
-      headers: secretaryHeaders,
+      headers: doctorHeaders,
     },
   );
   assert.equal(removedDocument.request.status, "IN_REVIEW");
@@ -437,7 +604,7 @@ try {
 
   const replacementReady = await uploadMedicalDocument(
     visibleRequest.id,
-    secretaryHeaders,
+    doctorHeaders,
     "updated-medical-certificate.pdf",
   );
   assert.equal(replacementReady.request.status, "READY_FOR_RELEASE");
@@ -446,13 +613,62 @@ try {
     "updated-medical-certificate.pdf",
   );
 
-  const released = await request(`/doctor/medical-requests/${visibleRequest.id}`, {
+  const medicalRequestPayment = replacementReady.request.payment;
+  const submittedMedicalRequestPayment = await request(
+    `/patient/payments/${medicalRequestPayment.id}/pay`,
+    {
+      method: "PATCH",
+      headers: patientHeaders,
+      body: JSON.stringify({
+        amountPaid: medicalRequestPayment.amountDue,
+        method: "E_WALLET",
+        paymentProvider: "GCash",
+        externalReference: `MED-REQ-PAY-${stamp}`,
+      }),
+    },
+  );
+  assert.equal(
+    submittedMedicalRequestPayment.payment.status,
+    "PENDING_VERIFICATION",
+  );
+
+  await assert.rejects(
+    request(`/doctor/payments/${medicalRequestPayment.id}/verify`, {
+      method: "PATCH",
+      headers: secretaryHeaders,
+      body: JSON.stringify({ status: "VERIFIED", rejectionReason: "" }),
+    }),
+    /404: Payment record not found/,
+  );
+
+  const staffPaymentList = await request(
+    "/staff/payments?status=PENDING_VERIFICATION",
+    { headers: staffHeaders },
+  );
+  assert.equal(
+    staffPaymentList.payments.some(
+      (paymentRecord) => paymentRecord.id === medicalRequestPayment.id,
+    ),
+    true,
+  );
+
+  const staffVerifiedPayment = await request(
+    `/staff/payments/${medicalRequestPayment.id}/verify`,
+    {
+      method: "PATCH",
+      headers: staffHeaders,
+      body: JSON.stringify({ status: "VERIFIED", rejectionReason: "" }),
+    },
+  );
+  assert.equal(staffVerifiedPayment.payment.status, "VERIFIED");
+
+  const released = await request(`/doctor/medical-requests/${visibleRequest.id}/release`, {
     method: "PATCH",
-    headers: secretaryHeaders,
-    body: JSON.stringify({ status: "RELEASED" }),
+    headers: doctorHeaders,
   });
   assert.equal(released.request.status, "RELEASED");
   assert.equal(Boolean(released.request.releasedAt), true);
+  assert.equal(released.request.releasedByDoctor.name, "Assigned Doctor");
 
   await assert.rejects(
     request(`/doctor/medical-requests/${rejectableRequest.id}`, {
@@ -463,25 +679,23 @@ try {
     /400: Please check the submitted information/,
   );
 
-  const rejected = await request(`/doctor/medical-requests/${rejectableRequest.id}`, {
-    method: "PATCH",
-    headers: secretaryHeaders,
-    body: JSON.stringify({
-      status: "REJECTED",
-      rejectionReason: "The selected document type is not available.",
-    }),
-  });
+  const rejected = await request(
+    `/doctor/medical-requests/${rejectableRequest.id}`,
+    {
+      method: "PATCH",
+      headers: secretaryHeaders,
+      body: JSON.stringify({
+        status: "REJECTED",
+        rejectionReason: "The selected document type is not available.",
+      }),
+    },
+  );
   assert.equal(rejected.request.status, "REJECTED");
   assert.equal(
     rejected.request.rejectionReason,
     "The selected document type is not available.",
   );
 
-  const patientLogin = await request("/auth/login", {
-    method: "POST",
-    body: JSON.stringify({ email: patientEmail, password }),
-  });
-  const patientHeaders = { Authorization: `Bearer ${patientLogin.accessToken}` };
   const patientRequests = await request("/patient/medical-requests", {
     headers: patientHeaders,
   });
@@ -509,7 +723,7 @@ try {
   );
 
   console.log(
-    "Secretary medical request scoping, document upload, release, rejection, and patient download are correct.",
+    "Secretary medical request review, doctor document preparation and release, payment verification, and patient download are correct.",
   );
 } finally {
   if (server) {
@@ -549,10 +763,27 @@ try {
   if (priceRuleId) {
     await prisma.servicePriceRule.deleteMany({ where: { id: priceRuleId } });
   }
+  if (createdMedicalRequestPriceRule && medicalRequestPriceRuleId) {
+    await prisma.servicePriceRule.deleteMany({
+      where: { id: medicalRequestPriceRuleId },
+    });
+  }
+
+  const auditUserIds = [secretaryUserId, staffUserId].filter(Boolean);
+  if (auditUserIds.length > 0) {
+    await prisma.auditTrail.deleteMany({
+      where: {
+        actorUserId: {
+          in: auditUserIds,
+        },
+      },
+    });
+  }
 
   for (const userId of [
     secretaryUserId,
     otherSecretaryUserId,
+    staffUserId,
     patientUserId,
     doctorUserId,
     otherDoctorUserId,

@@ -1,26 +1,36 @@
 import { Router } from "express";
 import {
   addUnavailability,
+  addPriorityRequest,
+  assignAppointmentQueue,
+  callQueue,
   cancelAppointment,
   cancelAppointmentsByDate,
   createSchedule,
   deleteMedicalRequestDocument,
-  deactivateSchedule,
+  deleteSchedule,
   getAppointments,
   getMedicalRequests,
   getPayments,
+  getPriorityRequests,
   getActivePriceRules,
   getPatients,
   getProfile,
   getSchedules,
   getUnavailability,
+  notifyQueue,
+  releaseMedicalRequest,
   removeUnavailability,
+  reviewAppointment,
   reviewMedicalRequest,
   reviewPayment,
   savePayment,
   uploadMedicalRequestDocument,
   updateProfile,
+  updateBookingMode,
+  updateQueueSession,
   updateSchedule,
+  verifyPriority,
 } from "../controllers/doctorModuleController.js";
 import { uploadMedicalRequestDocument as uploadDocument } from "../middleware/upload.js";
 import {
@@ -38,10 +48,15 @@ doctorModuleRouter.use(
 );
 doctorModuleRouter.get("/profile", getProfile);
 doctorModuleRouter.put("/profile", updateProfile);
+doctorModuleRouter.patch(
+  "/booking-mode",
+  authorizeRoles("DOCTOR"),
+  updateBookingMode,
+);
 doctorModuleRouter.get("/schedules", getSchedules);
 doctorModuleRouter.post("/schedules", createSchedule);
 doctorModuleRouter.put("/schedules/:id", updateSchedule);
-doctorModuleRouter.delete("/schedules/:id", deactivateSchedule);
+doctorModuleRouter.delete("/schedules/:id", deleteSchedule);
 doctorModuleRouter.get("/unavailability", getUnavailability);
 doctorModuleRouter.post("/unavailability", addUnavailability);
 doctorModuleRouter.delete("/unavailability/:id", removeUnavailability);
@@ -49,7 +64,6 @@ doctorModuleRouter.get("/appointments", getAppointments);
 doctorModuleRouter.get("/patients", getPatients);
 doctorModuleRouter.get(
   "/medical-requests",
-  authorizeRoles("DOCTOR_SECRETARY"),
   getMedicalRequests,
 );
 doctorModuleRouter.patch(
@@ -59,14 +73,19 @@ doctorModuleRouter.patch(
 );
 doctorModuleRouter.post(
   "/medical-requests/:id/document",
-  authorizeRoles("DOCTOR_SECRETARY"),
+  authorizeRoles("DOCTOR"),
   uploadDocument.single("document"),
   uploadMedicalRequestDocument,
 );
 doctorModuleRouter.delete(
   "/medical-requests/:id/document",
-  authorizeRoles("DOCTOR_SECRETARY"),
+  authorizeRoles("DOCTOR"),
   deleteMedicalRequestDocument,
+);
+doctorModuleRouter.patch(
+  "/medical-requests/:id/release",
+  authorizeRoles("DOCTOR"),
+  releaseMedicalRequest,
 );
 doctorModuleRouter.get(
   "/payments",
@@ -88,5 +107,41 @@ doctorModuleRouter.patch(
   authorizeRoles("DOCTOR_SECRETARY"),
   reviewPayment,
 );
+doctorModuleRouter.patch(
+  "/queues/:id/status",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  callQueue,
+);
+doctorModuleRouter.patch(
+  "/queue-sessions/:id/status",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  updateQueueSession,
+);
+doctorModuleRouter.post(
+  "/queues/:id/notify",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  notifyQueue,
+);
+doctorModuleRouter.get(
+  "/priority-requests",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  getPriorityRequests,
+);
+doctorModuleRouter.post(
+  "/priority-requests",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  addPriorityRequest,
+);
+doctorModuleRouter.patch(
+  "/priority-requests/:id/verify",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  verifyPriority,
+);
+doctorModuleRouter.post(
+  "/appointments/:id/queue",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  assignAppointmentQueue,
+);
 doctorModuleRouter.post("/appointment-cancellations", cancelAppointmentsByDate);
+doctorModuleRouter.patch("/appointments/:id/review", reviewAppointment);
 doctorModuleRouter.patch("/appointments/:id/cancel", cancelAppointment);

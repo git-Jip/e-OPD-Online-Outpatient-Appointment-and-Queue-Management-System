@@ -9,6 +9,7 @@ import { toDatabaseDate } from "../../src/services/doctorService.js";
 const stamp = Date.now().toString().slice(-8);
 const staffEmail = `staff-flow-${stamp}@eopd.test`;
 const doctorEmail = `staff-doctor-${stamp}@eopd.test`;
+const secretaryEmail = `staff-secretary-${stamp}@eopd.test`;
 const password = "StaffFlow123!";
 const dateText = getBusinessDateText();
 const today = toDatabaseDate(dateText);
@@ -17,6 +18,7 @@ let server;
 let baseUrl;
 let staffUserId;
 let doctorUserId;
+let secretaryUserId;
 let walkInUserId;
 let nonPatientProfileUserId;
 let queueSessionId;
@@ -43,6 +45,9 @@ try {
   });
   const doctorRole = await prisma.role.findUniqueOrThrow({
     where: { code: "DOCTOR" },
+  });
+  const secretaryRole = await prisma.role.findUniqueOrThrow({
+    where: { code: "DOCTOR_SECRETARY" },
   });
   const passwordHash = await hash(password, 4);
 
@@ -88,6 +93,27 @@ try {
   });
   doctorUserId = doctorUser.id;
 
+  const secretaryUser = await prisma.user.create({
+    data: {
+      email: secretaryEmail,
+      passwordHash,
+      roleId: secretaryRole.id,
+      termsAcceptedAt: new Date(),
+      termsVersion: "1.0",
+      doctorSecretary: {
+        create: {
+          assignedDoctorId: doctorUser.doctor.id,
+          employeeNumber: `SEC-${stamp}`,
+          firstName: "Queue",
+          lastName: "Secretary",
+          contactNumber: `0912${stamp}`,
+          position: "Doctor Secretary",
+        },
+      },
+    },
+  });
+  secretaryUserId = secretaryUser.id;
+
   const nonPatientProfileUser = await prisma.user.create({
     data: {
       email: `non-patient-profile-${stamp}@eopd.test`,
@@ -117,6 +143,13 @@ try {
     body: JSON.stringify({ email: staffEmail, password }),
   });
   const authHeaders = { Authorization: `Bearer ${login.accessToken}` };
+  const secretaryLogin = await request("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email: secretaryEmail, password }),
+  });
+  const secretaryHeaders = {
+    Authorization: `Bearer ${secretaryLogin.accessToken}`,
+  };
 
   const profile = await request("/staff/profile", { headers: authHeaders });
   assert.equal(profile.profile.role, "OPD_STAFF");
@@ -208,17 +241,17 @@ try {
   assert.equal(nonPatientSearch.patients.length, 0);
 
   const pendingPriority = await request(
-    "/staff/priority-requests?status=PENDING",
-    { headers: authHeaders },
+    "/doctor/priority-requests?status=PENDING",
+    { headers: secretaryHeaders },
   );
   const priorityId = pendingPriority.requests.find(
     (item) => item.patient.id === walkInAppointment.patientId,
   ).id;
   const verified = await request(
-    `/staff/priority-requests/${priorityId}/verify`,
+    `/doctor/priority-requests/${priorityId}/verify`,
     {
       method: "PATCH",
-      headers: authHeaders,
+      headers: secretaryHeaders,
       body: JSON.stringify({
         status: "APPROVED",
         verificationNote: "Senior citizen ID verified",
@@ -227,16 +260,37 @@ try {
   );
   assert.equal(verified.request.status, "APPROVED");
 
-  const queueBoard = await request(`/staff/queues?date=${dateText}`, {
-    headers: authHeaders,
+  const queueBoard = await request(`/doctor/appointments?date=${dateText}`, {
+    headers: secretaryHeaders,
   });
-  assert.equal(queueBoard.sessions[0].entries[0].priority.status, "APPROVED");
-  const queueId = queueBoard.sessions[0].entries[0].id;
+  const walkInQueueRecord = queueBoard.appointments.find(
+    (item) => item.id === walkIn.appointmentId,
+  );
+  assert.equal(walkInQueueRecord.queue.priority.status, "APPROVED");
+  const queueId = walkInQueueRecord.queue.id;
 
-  for (const status of ["CALLED", "SERVING", "COMPLETED"]) {
-    const update = await request(`/staff/queues/${queueId}/status`, {
-      method: "PATCH",
+  await assert.rejects(
+    request(`/staff/queues?date=${dateText}`, {
       headers: authHeaders,
+    }),
+    /404: Route not found/,
+  );
+  await assert.rejects(
+    request("/staff/priority-requests", { headers: authHeaders }),
+    /404: Route not found/,
+  );
+
+  const calledBySecretary = await request(`/doctor/queues/${queueId}/status`, {
+    method: "PATCH",
+    headers: secretaryHeaders,
+    body: JSON.stringify({ status: "CALLED" }),
+  });
+  assert.equal(calledBySecretary.queue.status, "CALLED");
+
+  for (const status of ["SERVING", "COMPLETED"]) {
+    const update = await request(`/doctor/queues/${queueId}/status`, {
+      method: "PATCH",
+      headers: secretaryHeaders,
       body: JSON.stringify({ status }),
     });
     assert.equal(update.queue.status, status);
@@ -247,9 +301,9 @@ try {
   });
   assert.equal(completedAppointment.status, "COMPLETED");
   await assert.rejects(
-    request("/staff/priority-requests", {
+    request("/doctor/priority-requests", {
       method: "POST",
-      headers: authHeaders,
+      headers: secretaryHeaders,
       body: JSON.stringify({
         queueEntryId: queueId,
         category: "SENIOR_CITIZEN",
@@ -292,22 +346,20 @@ try {
   assert.equal(checkedIn.appointment.status, "CHECKED_IN");
 
   const assigned = await request(
-    `/staff/appointments/${onlineAppointment.id}/queue`,
+    `/doctor/appointments/${onlineAppointment.id}/queue`,
     {
       method: "POST",
-      headers: authHeaders,
+      headers: secretaryHeaders,
     },
   );
-  assert.equal(assigned.queue.queueNumber, 2);
+  assert.equal(assigned.appointment.queue.queueNumber, 2);
+  const assignedQueue = assigned.appointment.queue;
 
-  await request(
-    `/staff/queues/${assigned.queue.id}/status`,
-    {
-      method: "PATCH",
-      headers: authHeaders,
-      body: JSON.stringify({ status: "CALLED" }),
-    },
-  );
+  await request(`/doctor/queues/${assignedQueue.id}/status`, {
+    method: "PATCH",
+    headers: secretaryHeaders,
+    body: JSON.stringify({ status: "CALLED" }),
+  });
 
   const waitingAppointment = await prisma.appointment.create({
     data: {
@@ -322,31 +374,31 @@ try {
     },
   });
   const waitingQueue = await request(
-    `/staff/appointments/${waitingAppointment.id}/queue`,
+    `/doctor/appointments/${waitingAppointment.id}/queue`,
     {
       method: "POST",
-      headers: authHeaders,
+      headers: secretaryHeaders,
     },
   );
   await assert.rejects(
-    request(`/staff/queues/${waitingQueue.queue.id}/status`, {
+    request(`/doctor/queues/${waitingQueue.appointment.queue.id}/status`, {
       method: "PATCH",
-      headers: authHeaders,
+      headers: secretaryHeaders,
       body: JSON.stringify({ status: "CALLED" }),
     }),
     /409: Finish queue number 2 before calling another patient/,
   );
-  await request(`/staff/queues/${waitingQueue.queue.id}/status`, {
+  await request(`/doctor/queues/${waitingQueue.appointment.queue.id}/status`, {
     method: "PATCH",
-    headers: authHeaders,
+    headers: secretaryHeaders,
     body: JSON.stringify({ status: "CANCELLED" }),
   });
   await assert.rejects(
-    request("/staff/priority-requests", {
+    request("/doctor/priority-requests", {
       method: "POST",
-      headers: authHeaders,
+      headers: secretaryHeaders,
       body: JSON.stringify({
-        queueEntryId: waitingQueue.queue.id,
+        queueEntryId: waitingQueue.appointment.queue.id,
         category: "SENIOR_CITIZEN",
       }),
     }),
@@ -354,10 +406,10 @@ try {
   );
 
   const skipped = await request(
-    `/staff/queues/${assigned.queue.id}/status`,
+    `/doctor/queues/${assignedQueue.id}/status`,
     {
       method: "PATCH",
-      headers: authHeaders,
+      headers: secretaryHeaders,
       body: JSON.stringify({ status: "SKIPPED" }),
     },
   );
@@ -368,29 +420,29 @@ try {
   });
   assert.equal(skippedSession.currentlyServingNumber, null);
 
-  await request(`/staff/queue-sessions/${queueSessionId}/status`, {
+  await request(`/doctor/queue-sessions/${queueSessionId}/status`, {
     method: "PATCH",
-    headers: authHeaders,
+    headers: secretaryHeaders,
     body: JSON.stringify({ status: "PAUSED" }),
   });
   await assert.rejects(
-    request(`/staff/queues/${assigned.queue.id}/status`, {
+    request(`/doctor/queues/${assignedQueue.id}/status`, {
       method: "PATCH",
-      headers: authHeaders,
+      headers: secretaryHeaders,
       body: JSON.stringify({ status: "CALLED" }),
     }),
     /409: Resume the queue session before calling a patient/,
   );
 
-  await request(`/staff/queue-sessions/${queueSessionId}/status`, {
+  await request(`/doctor/queue-sessions/${queueSessionId}/status`, {
     method: "PATCH",
-    headers: authHeaders,
+    headers: secretaryHeaders,
     body: JSON.stringify({ status: "CLOSED" }),
   });
   await assert.rejects(
-    request(`/staff/queues/${assigned.queue.id}/status`, {
+    request(`/doctor/queues/${assignedQueue.id}/status`, {
       method: "PATCH",
-      headers: authHeaders,
+      headers: secretaryHeaders,
       body: JSON.stringify({ status: "CALLED" }),
     }),
     /409: A closed queue session cannot be changed/,
@@ -402,7 +454,7 @@ try {
   assert.equal(skippedAppointment.status, "NO_SHOW");
 
   console.log(
-    "Walk-in registration, appointment processing, queue management, and manual priority verification are correct.",
+    "Staff intake and secretary-owned queue and priority workflows are correct.",
   );
 } finally {
   if (server) {
@@ -411,6 +463,11 @@ try {
 
   if (staffUserId) {
     await prisma.auditTrail.deleteMany({ where: { actorUserId: staffUserId } });
+  }
+  if (secretaryUserId) {
+    await prisma.auditTrail.deleteMany({
+      where: { actorUserId: secretaryUserId },
+    });
   }
   if (walkInUserId) {
     await prisma.notification.deleteMany({ where: { userId: walkInUserId } });
@@ -435,6 +492,9 @@ try {
   }
   if (staffUserId) {
     await prisma.user.deleteMany({ where: { id: staffUserId } });
+  }
+  if (secretaryUserId) {
+    await prisma.user.deleteMany({ where: { id: secretaryUserId } });
   }
   if (doctorUserId) {
     await prisma.user.deleteMany({ where: { id: doctorUserId } });

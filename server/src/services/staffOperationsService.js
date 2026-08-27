@@ -43,21 +43,44 @@ function serializePayment(payment) {
     paidAt: payment.paidAt?.toISOString() ?? null,
     verifiedAt: payment.verifiedAt?.toISOString() ?? null,
     rejectionReason: payment.rejectionReason,
-    appointment: {
-      id: payment.appointment.id,
-      appointmentDate: dateText(payment.appointment.appointmentDate),
-      startTime: payment.appointment.startTime,
-      status: payment.appointment.status,
-      patient: {
-        id: payment.appointment.patient.id,
-        name: fullName(payment.appointment.patient),
-        contactNumber: payment.appointment.patient.contactNumber,
-      },
-      doctor: {
-        id: payment.appointment.doctor.id,
-        name: fullName(payment.appointment.doctor),
-      },
-    },
+    appointment: payment.appointment
+      ? {
+          id: payment.appointment.id,
+          appointmentDate: dateText(payment.appointment.appointmentDate),
+          startTime: payment.appointment.startTime,
+          status: payment.appointment.status,
+          patient: {
+            id: payment.appointment.patient.id,
+            name: fullName(payment.appointment.patient),
+            contactNumber: payment.appointment.patient.contactNumber,
+          },
+          doctor: {
+            id: payment.appointment.doctor.id,
+            name: fullName(payment.appointment.doctor),
+          },
+        }
+      : null,
+    medicalRequest: payment.medicalRequest
+      ? {
+          id: payment.medicalRequest.id,
+          requestType: payment.medicalRequest.requestType,
+          status: payment.medicalRequest.status,
+          preferredDate:
+            payment.medicalRequest.preferredDate?.toISOString().slice(0, 10) ??
+            "",
+          patient: {
+            id: payment.medicalRequest.patient.id,
+            name: fullName(payment.medicalRequest.patient),
+            contactNumber: payment.medicalRequest.patient.contactNumber,
+          },
+          doctor: payment.medicalRequest.appointment?.doctor
+            ? {
+                id: payment.medicalRequest.appointment.doctor.id,
+                name: fullName(payment.medicalRequest.appointment.doctor),
+              }
+            : null,
+        }
+      : null,
   };
 }
 
@@ -66,6 +89,12 @@ const paymentInclude = {
     include: {
       patient: true,
       doctor: true,
+    },
+  },
+  medicalRequest: {
+    include: {
+      patient: true,
+      appointment: { include: { doctor: true } },
     },
   },
   servicePriceRule: true,
@@ -155,9 +184,7 @@ export async function listPayments(userId, query) {
   const payments = await prisma.paymentRecord.findMany({
     where: {
       status: query.status,
-      appointment: query.date
-        ? { appointmentDate: toDatabaseDate(query.date) }
-        : undefined,
+      medicalRequestId: { not: null },
     },
     include: paymentInclude,
     orderBy: { createdAt: "desc" },
@@ -184,106 +211,13 @@ export async function listSecretaryPayments(userId, query) {
 }
 
 export async function recordPayment(userId, appointmentId, input) {
+  void appointmentId;
+  void input;
   await getStaffForUser(userId);
-  const appointment = await prisma.appointment.findUnique({
-    where: { id: appointmentId },
-    include: { patient: true },
-  });
-  if (!appointment) {
-    throw new AppError("Appointment not found.", 404);
-  }
-  if (appointment.status === "CANCELLED") {
-    throw new AppError("A cancelled appointment cannot be billed.", 409);
-  }
-
-  const existing = await prisma.paymentRecord.findUnique({
-    where: { appointmentId },
-  });
-  if (existing?.status === "VERIFIED") {
-    throw new AppError("A verified payment cannot be edited.", 409);
-  }
-
-  const billing = await resolveBillingInput(input);
-  const amountDue = billing.amountDue;
-  const status =
-    input.amountPaid >= amountDue && amountDue > 0
-      ? "PENDING_VERIFICATION"
-      : "UNPAID";
-
-  let paymentId;
-  try {
-    paymentId = await prisma.$transaction(async (transaction) => {
-      const payment = await transaction.paymentRecord.upsert({
-        where: { appointmentId },
-        update: {
-          servicePriceRuleId: billing.servicePriceRuleId,
-          subtotal: billing.subtotal,
-          totalDiscount: billing.totalDiscount,
-          amountDue,
-          amountPaid: input.amountPaid,
-          method: input.method,
-          status,
-          paymentProvider: input.paymentProvider || null,
-          externalReference: input.externalReference || null,
-          paidAt: input.amountPaid > 0 ? new Date() : null,
-          recordedById: userId,
-          verifiedById: null,
-          verifiedAt: null,
-          rejectionReason: null,
-        },
-        create: {
-          appointmentId,
-          servicePriceRuleId: billing.servicePriceRuleId,
-          subtotal: billing.subtotal,
-          totalDiscount: billing.totalDiscount,
-          amountDue,
-          amountPaid: input.amountPaid,
-          method: input.method,
-          status,
-          paymentProvider: input.paymentProvider || null,
-          externalReference: input.externalReference || null,
-          paidAt: input.amountPaid > 0 ? new Date() : null,
-          recordedById: userId,
-        },
-      });
-      await transaction.notification.create({
-        data: {
-          userId: appointment.patient.userId,
-          appointmentId,
-          type: "APPOINTMENT_UPDATED",
-          channel: "IN_APP",
-          status: "SENT",
-          title: "Payment record updated",
-          message:
-            status === "PENDING_VERIFICATION"
-              ? "Your payment was recorded and is pending verification."
-              : `Your current amount due is PHP ${amountDue.toFixed(2)}.`,
-          sentAt: new Date(),
-        },
-      });
-      return payment.id;
-    });
-  } catch (error) {
-    if (error.code === "P2002") {
-      throw new AppError(
-        "That external payment reference is already recorded.",
-        409,
-      );
-    }
-    throw error;
-  }
-
-  const payment = await prisma.paymentRecord.findUniqueOrThrow({
-    where: { id: paymentId },
-    include: paymentInclude,
-  });
-  await writeAudit(userId, "PAYMENT_RECORDED", "PAYMENT", payment.id, {
-    servicePriceRuleId: billing.servicePriceRuleId,
-    amountDue,
-    amountPaid: input.amountPaid,
-    status,
-  });
-  return serializePayment(payment);
+  throw new AppError(
+    "Appointment charges must be recorded by the doctor's secretary.",
+    403,
+  );
 }
 
 export async function recordSecretaryPayment(userId, appointmentId, input) {
@@ -302,6 +236,22 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
   if (appointment.status === "CANCELLED") {
     throw new AppError("A cancelled appointment cannot be billed.", 409);
   }
+  if (appointment.status !== "COMPLETED") {
+    throw new AppError(
+      "Record the consultation charge after the appointment is completed.",
+      409,
+    );
+  }
+  if (
+    input.amountPaid > 0 ||
+    input.paymentProvider?.trim() ||
+    input.externalReference?.trim()
+  ) {
+    throw new AppError(
+      "The doctor's secretary records the charge first. Patient payment must be submitted separately before secretary verification.",
+      400,
+    );
+  }
 
   const existing = await prisma.paymentRecord.findUnique({
     where: { appointmentId },
@@ -309,13 +259,16 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
   if (existing?.status === "VERIFIED") {
     throw new AppError("A verified payment cannot be edited.", 409);
   }
+  if (existing?.status === "PENDING_VERIFICATION") {
+    throw new AppError(
+      "A payment pending verification cannot be edited.",
+      409,
+    );
+  }
 
   const billing = await resolveBillingInput(input);
   const amountDue = billing.amountDue;
-  const status =
-    input.amountPaid >= amountDue && amountDue > 0
-      ? "PENDING_VERIFICATION"
-      : "UNPAID";
+  const status = "UNPAID";
 
   let paymentId;
   try {
@@ -327,12 +280,12 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
           subtotal: billing.subtotal,
           totalDiscount: billing.totalDiscount,
           amountDue,
-          amountPaid: input.amountPaid,
-          method: input.method,
+          amountPaid: 0,
+          method: "CASH",
           status,
-          paymentProvider: input.paymentProvider || null,
-          externalReference: input.externalReference || null,
-          paidAt: input.amountPaid > 0 ? new Date() : null,
+          paymentProvider: null,
+          externalReference: null,
+          paidAt: null,
           recordedById: userId,
           verifiedById: null,
           verifiedAt: null,
@@ -344,11 +297,11 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
           subtotal: billing.subtotal,
           totalDiscount: billing.totalDiscount,
           amountDue,
-          amountPaid: input.amountPaid,
-          method: input.method,
-          paymentProvider: input.paymentProvider || null,
-          externalReference: input.externalReference || null,
-          paidAt: input.amountPaid > 0 ? new Date() : null,
+          amountPaid: 0,
+          method: "CASH",
+          paymentProvider: null,
+          externalReference: null,
+          paidAt: null,
           recordedById: userId,
           status,
         },
@@ -361,10 +314,7 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
           channel: "IN_APP",
           status: "SENT",
           title: "Payment record updated",
-          message:
-            status === "PENDING_VERIFICATION"
-              ? "Your payment was recorded and is pending verification."
-              : `Your current amount due is PHP ${amountDue.toFixed(2)}.`,
+          message: `Your current amount due is PHP ${amountDue.toFixed(2)}.`,
           sentAt: new Date(),
         },
       });
@@ -387,21 +337,13 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
   await writeAudit(userId, "PAYMENT_RECORDED", "PAYMENT", payment.id, {
     servicePriceRuleId: billing.servicePriceRuleId,
     amountDue,
-    amountPaid: input.amountPaid,
+    amountPaid: 0,
     status,
   });
   return serializePayment(payment);
 }
 
-export async function verifyPayment(userId, paymentId, input) {
-  await getStaffForUser(userId);
-  const payment = await prisma.paymentRecord.findUnique({
-    where: { id: paymentId },
-    include: paymentInclude,
-  });
-  if (!payment) {
-    throw new AppError("Payment record not found.", 404);
-  }
+async function verifyPaymentRecord(userId, payment, input) {
   if (payment.status !== "PENDING_VERIFICATION") {
     throw new AppError(
       "Only payments pending verification can be reviewed.",
@@ -417,7 +359,7 @@ export async function verifyPayment(userId, paymentId, input) {
 
   await prisma.$transaction(async (transaction) => {
     await transaction.paymentRecord.update({
-      where: { id: paymentId },
+      where: { id: payment.id },
       data: {
         status: input.status,
         verifiedById: userId,
@@ -426,11 +368,19 @@ export async function verifyPayment(userId, paymentId, input) {
           input.status === "REJECTED" ? input.rejectionReason : null,
       },
     });
+    const patientUserId =
+      payment.appointment?.patient.userId ??
+      payment.medicalRequest?.patient.userId;
+    if (!patientUserId) {
+      throw new AppError("Payment patient could not be identified.", 409);
+    }
+
     await transaction.notification.create({
       data: {
-        userId: payment.appointment.patient.userId,
+        userId: patientUserId,
         appointmentId: payment.appointmentId,
-        type: "APPOINTMENT_UPDATED",
+        medicalRequestId: payment.medicalRequestId,
+        type: payment.medicalRequestId ? "GENERAL" : "APPOINTMENT_UPDATED",
         channel: "IN_APP",
         status: "SENT",
         title:
@@ -439,7 +389,9 @@ export async function verifyPayment(userId, paymentId, input) {
             : "Payment verification rejected",
         message:
           input.status === "VERIFIED"
-            ? "Your OPD payment has been verified."
+            ? payment.medicalRequestId
+              ? "Your medical request payment has been verified. The document can now be released by the doctor's secretary."
+              : "Your OPD payment has been verified."
             : `Payment verification was rejected: ${input.rejectionReason}`,
         sentAt: new Date(),
       },
@@ -447,13 +399,25 @@ export async function verifyPayment(userId, paymentId, input) {
   });
 
   const updated = await prisma.paymentRecord.findUniqueOrThrow({
-    where: { id: paymentId },
+    where: { id: payment.id },
     include: paymentInclude,
   });
-  await writeAudit(userId, "PAYMENT_VERIFIED", "PAYMENT", paymentId, {
+  await writeAudit(userId, "PAYMENT_VERIFIED", "PAYMENT", payment.id, {
     status: input.status,
   });
   return serializePayment(updated);
+}
+
+export async function verifyPayment(userId, paymentId, input) {
+  await getStaffForUser(userId);
+  const payment = await prisma.paymentRecord.findFirst({
+    where: { id: paymentId, medicalRequestId: { not: null } },
+    include: paymentInclude,
+  });
+  if (!payment) {
+    throw new AppError("Payment record not found.", 404);
+  }
+  return verifyPaymentRecord(userId, payment, input);
 }
 
 export async function verifySecretaryPayment(userId, paymentId, input) {
@@ -461,68 +425,14 @@ export async function verifySecretaryPayment(userId, paymentId, input) {
   const payment = await prisma.paymentRecord.findFirst({
     where: {
       id: paymentId,
-      appointment: {
-        doctorId: secretary.assignedDoctorId,
-      },
+      appointment: { doctorId: secretary.assignedDoctorId },
     },
     include: paymentInclude,
   });
-
   if (!payment) {
     throw new AppError("Payment record not found.", 404);
   }
-  if (payment.status !== "PENDING_VERIFICATION") {
-    throw new AppError(
-      "Only payments pending verification can be reviewed.",
-      409,
-    );
-  }
-  if (
-    input.status === "VERIFIED" &&
-    Number(payment.amountPaid) < Number(payment.amountDue)
-  ) {
-    throw new AppError("The full amount due must be paid before verification.", 409);
-  }
-
-  await prisma.$transaction(async (transaction) => {
-    await transaction.paymentRecord.update({
-      where: { id: paymentId },
-      data: {
-        status: input.status,
-        verifiedById: userId,
-        verifiedAt: new Date(),
-        rejectionReason:
-          input.status === "REJECTED" ? input.rejectionReason : null,
-      },
-    });
-    await transaction.notification.create({
-      data: {
-        userId: payment.appointment.patient.userId,
-        appointmentId: payment.appointmentId,
-        type: "APPOINTMENT_UPDATED",
-        channel: "IN_APP",
-        status: "SENT",
-        title:
-          input.status === "VERIFIED"
-            ? "Payment verified"
-            : "Payment verification rejected",
-        message:
-          input.status === "VERIFIED"
-            ? "Your OPD payment has been verified."
-            : `Payment verification was rejected: ${input.rejectionReason}`,
-        sentAt: new Date(),
-      },
-    });
-  });
-
-  const updated = await prisma.paymentRecord.findUniqueOrThrow({
-    where: { id: paymentId },
-    include: paymentInclude,
-  });
-  await writeAudit(userId, "PAYMENT_VERIFIED", "PAYMENT", paymentId, {
-    status: input.status,
-  });
-  return serializePayment(updated);
+  return verifyPaymentRecord(userId, payment, input);
 }
 
 function exportDirectory() {

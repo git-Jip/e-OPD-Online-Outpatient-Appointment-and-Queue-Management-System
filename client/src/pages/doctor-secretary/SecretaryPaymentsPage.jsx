@@ -24,9 +24,16 @@ export function SecretaryPaymentsPage() {
       getPriceRules={getDoctorPriceRules}
       savePaymentRecord={saveSecretaryPayment}
       verifyPaymentRecord={verifySecretaryPayment}
+      canVerifyPayments
+      recordMode="CHARGE_ONLY"
+      billableStatuses={["COMPLETED"]}
+      pendingActionLabel="Verify payment"
+      showHeaderControls={false}
+      filterPaymentsByDate={false}
+      autoRefreshMs={10000}
       headerEyebrow="Doctor secretary billing"
-      headerTitle="Payment review"
-      headerDescription="Record and verify OPD payments for patients under your assigned doctor."
+      headerTitle="Charges and payment verification"
+      headerDescription="Record final charges after consultation, then verify patient-submitted payment references for the assigned doctor."
     />
   );
 }

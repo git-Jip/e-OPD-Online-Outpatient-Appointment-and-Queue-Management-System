@@ -8,6 +8,16 @@ import {
 import { formatLongDate, getLocalDateText } from "../../utils/date.js";
 
 const today = getLocalDateText();
+
+function bookingModeLabel(mode) {
+  const labels = {
+    BOTH: "By schedule and appointment",
+    BY_APPOINTMENT: "By appointment",
+    BY_SCHEDULE: "By schedule",
+  };
+
+  return labels[mode] ?? "By schedule";
+}
 const emptyPatient = {
   firstName: "",
   middleName: "",
@@ -238,9 +248,7 @@ export function WalkInRegistrationPage() {
                 {doctors.map((doctor) => (
                   <option key={doctor.id} value={doctor.id}>
                     {doctor.name} - {doctor.specialization} -{" "}
-                    {doctor.bookingMode === "BY_APPOINTMENT"
-                      ? "By appointment"
-                      : "By schedule"}
+                    {bookingModeLabel(doctor.bookingMode)}
                   </option>
                 ))}
               </select>
@@ -273,8 +281,8 @@ export function WalkInRegistrationPage() {
           </div>
           {visit.priorityCategory ? (
             <p className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
-              Priority remains pending until an OPD staff member manually
-              verifies the patient's supporting ID or condition.
+              Priority remains pending until the doctor's secretary verifies
+              the patient's supporting ID or condition.
             </p>
           ) : null}
           <button

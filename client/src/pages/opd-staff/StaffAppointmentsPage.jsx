@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { getApiError } from "../../services/api.js";
 import {
-  assignAppointmentQueue,
   getStaffAppointments,
   getStaffDoctors,
   processStaffAppointment,
@@ -11,6 +10,7 @@ import { getLocalDateText } from "../../utils/date.js";
 const today = getLocalDateText();
 const statuses = [
   "PENDING",
+  "REJECTED",
   "CONFIRMED",
   "CHECKED_IN",
   "IN_QUEUE",
@@ -56,8 +56,13 @@ export function StaffAppointmentsPage() {
 
   async function process(appointmentId, status) {
     let cancellationReason = "";
-    if (status === "CANCELLED") {
-      cancellationReason = window.prompt("Enter the cancellation reason:") ?? "";
+    if (["CANCELLED", "REJECTED"].includes(status)) {
+      cancellationReason =
+        window.prompt(
+          status === "REJECTED"
+            ? "Enter the rejection reason:"
+            : "Enter the cancellation reason:",
+        ) ?? "";
       if (cancellationReason.trim().length < 3) return;
     }
     setError("");
@@ -73,24 +78,13 @@ export function StaffAppointmentsPage() {
     }
   }
 
-  async function assignQueue(appointmentId) {
-    setError("");
-    try {
-      const queue = await assignAppointmentQueue(appointmentId);
-      setMessage(`Queue number ${queue.queueNumber} assigned.`);
-      await loadAppointments();
-    } catch (requestError) {
-      setError(getApiError(requestError));
-    }
-  }
-
   return (
     <section>
       <h1 className="text-3xl font-bold text-slate-900">
         Appointment processing
       </h1>
       <p className="mt-2 text-slate-600">
-        Confirm requests, check patients in, and send them to the queue.
+        Confirm requests and check patients in. Doctor secretaries assign queue numbers.
       </p>
       {message ? <div className="mt-5 rounded-xl bg-emerald-50 p-3 text-emerald-700">{message}</div> : null}
       {error ? <div className="mt-5 rounded-xl bg-red-50 p-3 text-red-700">{error}</div> : null}
@@ -123,9 +117,9 @@ export function StaffAppointmentsPage() {
             </div>
             <div className="mt-4 flex flex-wrap gap-2">
               {appointment.status === "PENDING" ? <button type="button" onClick={() => process(appointment.id, "CONFIRMED")} className="rounded-lg bg-cyan-700 px-3 py-2 text-sm font-semibold text-white">Confirm</button> : null}
+              {appointment.status === "PENDING" ? <button type="button" onClick={() => process(appointment.id, "REJECTED")} className="rounded-lg border border-red-300 px-3 py-2 text-sm font-semibold text-red-600">Reject</button> : null}
               {appointment.status === "CONFIRMED" ? <button type="button" onClick={() => process(appointment.id, "CHECKED_IN")} className="rounded-lg bg-cyan-700 px-3 py-2 text-sm font-semibold text-white">Check in</button> : null}
-              {["CONFIRMED", "CHECKED_IN"].includes(appointment.status) && !appointment.queue ? <button type="button" onClick={() => assignQueue(appointment.id)} className="rounded-lg border border-cyan-700 px-3 py-2 text-sm font-semibold text-cyan-700">Assign queue</button> : null}
-              {["PENDING", "CONFIRMED", "CHECKED_IN"].includes(appointment.status) ? <button type="button" onClick={() => process(appointment.id, "CANCELLED")} className="rounded-lg border border-red-300 px-3 py-2 text-sm font-semibold text-red-600">Cancel</button> : null}
+              {["CONFIRMED", "CHECKED_IN"].includes(appointment.status) ? <button type="button" onClick={() => process(appointment.id, "CANCELLED")} className="rounded-lg border border-red-300 px-3 py-2 text-sm font-semibold text-red-600">Cancel</button> : null}
             </div>
           </article>
         ))}

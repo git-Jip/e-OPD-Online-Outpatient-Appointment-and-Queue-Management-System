@@ -65,6 +65,7 @@ export const staffAppointmentQuerySchema = z.object({
   status: z
     .enum([
       "PENDING",
+      "REJECTED",
       "CONFIRMED",
       "CHECKED_IN",
       "IN_QUEUE",
@@ -78,16 +79,16 @@ export const staffAppointmentQuerySchema = z.object({
 
 export const processAppointmentSchema = z
   .object({
-    status: z.enum(["CONFIRMED", "CHECKED_IN", "CANCELLED"]),
+    status: z.enum(["CONFIRMED", "REJECTED", "CHECKED_IN", "CANCELLED"]),
     cancellationReason: optionalText(500),
   })
   .refine(
     (input) =>
-      input.status !== "CANCELLED" ||
+      !["CANCELLED", "REJECTED"].includes(input.status) ||
       (input.cancellationReason?.trim().length ?? 0) >= 3,
     {
       path: ["cancellationReason"],
-      message: "A cancellation reason is required.",
+      message: "A reason is required.",
     },
   );
 

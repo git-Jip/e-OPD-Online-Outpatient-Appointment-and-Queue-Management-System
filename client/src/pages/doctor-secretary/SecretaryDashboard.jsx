@@ -27,9 +27,15 @@ const summaryItems = [
   },
   {
     label: "Payments",
-    value: "Verify",
-    description: "Record charges and confirm submitted payment references.",
+    value: "Manage",
+    description: "Record charges and verify submitted payment references.",
     tone: "from-amber-50 to-white border-amber-100 text-amber-900",
+  },
+  {
+    label: "Priority",
+    value: "Verify",
+    description: "Review priority claims for the assigned doctor's queue.",
+    tone: "from-violet-50 to-white border-violet-100 text-violet-900",
   },
 ];
 
@@ -53,15 +59,21 @@ const actions = [
     accent: "bg-indigo-600",
   },
   {
+    title: "Verify priority claims",
+    href: "/secretary/priorities",
+    description: "Review senior citizen, PWD, and pregnancy priority claims.",
+    accent: "bg-violet-600",
+  },
+  {
     title: "Review medical requests",
     href: "/secretary/medical-requests",
     description: "Move requests through review, ready, released, or rejected.",
     accent: "bg-emerald-600",
   },
   {
-    title: "Review payments",
+    title: "Manage payments",
     href: "/secretary/payments",
-    description: "Record OPD charges and verify payment references.",
+    description: "Record charges and verify payments for assigned doctor visits.",
     accent: "bg-amber-500",
   },
 ];
@@ -90,7 +102,7 @@ export function SecretaryDashboard() {
             </h1>
             <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-600 sm:text-base">
               Manage schedules, review patient requests, monitor visits, and
-              keep payment review in one focused workspace.
+              keep consultation charges in one focused workspace.
             </p>
           </div>
 
@@ -99,7 +111,7 @@ export function SecretaryDashboard() {
               Today's focus
             </p>
             <div className="mt-4 space-y-3">
-              {["Queue visibility", "Document readiness", "Payment review"].map(
+              {["Queue visibility", "Document readiness", "Charge entry"].map(
                 (item) => (
                   <div
                     key={item}
@@ -117,7 +129,7 @@ export function SecretaryDashboard() {
         </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {summaryItems.map((item) => (
           <article
             key={item.label}

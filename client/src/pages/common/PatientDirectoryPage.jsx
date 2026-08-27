@@ -6,148 +6,237 @@ function formatStatus(status) {
   return status?.replaceAll("_", " ") ?? "No visits";
 }
 
-function PatientCard({ patient, mode }) {
-  const latest = patient.latestAppointment;
-  const isSecretary = mode === "secretary";
-
+function formatAddress(patient) {
   return (
-    <article
-      className={`rounded-xl border bg-white p-5 shadow-sm transition hover:-translate-y-0.5 ${
-        isSecretary
-          ? "border-cyan-100 shadow-cyan-950/5 hover:border-cyan-300 hover:shadow-cyan-950/10"
-          : "border-slate-200 shadow-slate-950/5 hover:border-slate-300"
-      }`}
-    >
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          <p className="text-lg font-black text-slate-950">{patient.name}</p>
-          <p className="mt-1 text-sm font-semibold text-slate-500">
-            {patient.contactNumber} | {patient.email}
-          </p>
-          <p className="mt-1 text-sm text-slate-500">
-            {formatLongDate(patient.dateOfBirth)}
-          </p>
-        </div>
-        <span className="rounded-full border border-cyan-200 bg-cyan-50 px-3 py-1 text-xs font-black uppercase text-cyan-800">
-          {patient.appointmentCount} visit{patient.appointmentCount === 1 ? "" : "s"}
-        </span>
-      </div>
-
-      <div
-        className={`mt-4 rounded-xl border p-4 ${
-          isSecretary
-            ? "border-cyan-100 bg-gradient-to-br from-cyan-50/80 to-white"
-            : "border-slate-200 bg-slate-50"
-        }`}
-      >
-        <p className="text-xs font-black uppercase tracking-wide text-slate-500">
-          Latest OPD visit
-        </p>
-        {latest ? (
-          <div className="mt-2">
-            <p className="font-black text-slate-950">
-              {latest.appointmentDate} | {latest.startTime}
-            </p>
-            <p className="mt-1 text-sm font-semibold text-slate-600">
-              {mode === "staff" && latest.doctor
-                ? `${latest.doctor.name} | ${latest.doctor.specialization}`
-                : formatStatus(latest.status)}
-            </p>
-            <p className="mt-1 text-sm text-cyan-700">
-              {latest.queue
-                ? `Queue #${latest.queue.queueNumber} (${latest.queue.status})`
-                : formatStatus(latest.status)}
-            </p>
-          </div>
-        ) : (
-          <p className="mt-2 text-sm font-semibold text-slate-500">
-            No OPD visit recorded yet.
-          </p>
-        )}
-      </div>
-
-      <p className="mt-4 text-sm text-slate-500">
-        {[patient.addressLine, patient.city, patient.province]
-          .filter(Boolean)
-          .join(", ") || "No address recorded"}
-      </p>
-    </article>
+    [patient.addressLine, patient.city, patient.province, patient.postalCode]
+      .filter(Boolean)
+      .join(", ") || "No address recorded"
   );
 }
 
-function PatientVisitSummary({ latest, mode }) {
+function getInitials(name) {
+  return (
+    name
+      ?.split(" ")
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0])
+      .join("")
+      .toUpperCase() || "P"
+  );
+}
+
+function formatPatientType(patient) {
+  return patient.isExistingHospitalPatient
+    ? "Existing hospital patient"
+    : "New hospital patient";
+}
+
+function DetailRow({ label, value }) {
+  return (
+    <div className="grid gap-1 border-b border-slate-100 py-2.5 last:border-b-0 xl:grid-cols-[10rem_minmax(0,1fr)] xl:gap-3">
+      <dt className="text-xs font-black uppercase tracking-wide text-slate-500 xl:text-sm xl:normal-case xl:tracking-normal">
+        {label}
+      </dt>
+      <dd className="min-w-0 break-words text-sm font-bold leading-5 text-slate-950">
+        {value || "Not recorded"}
+      </dd>
+    </div>
+  );
+}
+
+function RecordSection({ title, children }) {
+  return (
+    <section>
+      <h3 className="border-b border-slate-200 pb-2 text-sm font-black uppercase tracking-[0.16em] text-slate-500">
+        {title}
+      </h3>
+      <dl className="mt-1">{children}</dl>
+    </section>
+  );
+}
+
+function LatestVisitSummary({ latest, mode }) {
   if (!latest) {
     return (
-      <span className="text-sm font-semibold text-slate-500">
+      <p className="py-3 text-sm font-semibold text-slate-500">
         No OPD visit recorded yet.
-      </span>
+      </p>
     );
   }
 
   return (
-    <span>
-      <span className="block text-slate-950">
-        {latest.appointmentDate} | {latest.startTime}
-      </span>
-      <span className="mt-1 block text-sm text-slate-600">
-        {mode === "staff" && latest.doctor
-          ? `${latest.doctor.name} | ${latest.doctor.specialization}`
-          : formatStatus(latest.status)}
-      </span>
-      <span className="mt-1 block text-sm text-cyan-700">
-        {latest.queue
-          ? `Queue #${latest.queue.queueNumber} (${latest.queue.status})`
-          : formatStatus(latest.status)}
-      </span>
+    <dl className="mt-1 grid gap-x-6 md:grid-cols-2">
+      <DetailRow
+        label="Schedule"
+        value={`${latest.appointmentDate} | ${latest.startTime}`}
+      />
+      {mode === "staff" && latest.doctor ? (
+        <DetailRow
+          label="Doctor"
+          value={`${latest.doctor.name} | ${latest.doctor.specialization}`}
+        />
+      ) : null}
+      <DetailRow label="Status" value={formatStatus(latest.status)} />
+      <DetailRow
+        label="Queue"
+        value={
+          latest.queue
+            ? `Queue #${latest.queue.queueNumber} (${latest.queue.status})`
+            : "No queue record"
+        }
+      />
+    </dl>
+  );
+}
+
+function PatientRecordModal({ patient, mode, onClose }) {
+  if (!patient) {
+    return null;
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/45 px-3 py-3 sm:px-5 sm:py-5">
+      <section className="mx-auto flex max-h-[calc(100dvh-1.5rem)] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl shadow-slate-950/20 sm:max-h-[calc(100dvh-2.5rem)]">
+        <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-slate-100 bg-white px-4 py-3 sm:gap-4 sm:px-5 sm:py-4">
+          <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+            <div className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-gradient-to-br from-cyan-500 to-blue-700 text-sm font-black text-white shadow-sm shadow-blue-950/20 sm:h-14 sm:w-14 sm:text-lg">
+              {getInitials(patient.name)}
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-black uppercase tracking-[0.16em] text-cyan-700 sm:tracking-[0.2em]">
+                Patient record
+              </p>
+              <h2 className="mt-1 break-words text-xl font-black tracking-tight text-slate-950 sm:text-2xl">
+                {patient.name}
+              </h2>
+              <p className="mt-1 text-sm font-semibold text-slate-500">
+                {formatPatientType(patient)}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-slate-200 bg-white text-lg font-black text-slate-500 transition hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+            aria-label="Close patient record"
+            title="Close"
+          >
+            X
+          </button>
+        </div>
+
+        <div className="grid min-h-0 flex-1 gap-x-8 gap-y-5 overflow-y-auto px-4 py-4 sm:px-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          <RecordSection title="Personal details">
+            <DetailRow label="Contact number" value={patient.contactNumber} />
+            <DetailRow label="Email address" value={patient.email} />
+            <DetailRow
+              label="Date of birth"
+              value={formatLongDate(patient.dateOfBirth)}
+            />
+            <DetailRow label="Address" value={formatAddress(patient)} />
+          </RecordSection>
+
+          <div className="grid gap-5">
+            <RecordSection title="Hospital details">
+              <DetailRow label="Patient type" value={formatPatientType(patient)} />
+              <DetailRow
+                label="Hospital patient number"
+                value={patient.hospitalPatientNumber}
+              />
+              <DetailRow
+                label="Total OPD visits"
+                value={`${patient.appointmentCount ?? 0}`}
+              />
+              <DetailRow
+                label="Last hospital visit"
+                value={
+                  patient.lastHospitalVisitDate
+                    ? formatLongDate(patient.lastHospitalVisitDate)
+                    : ""
+                }
+              />
+              <DetailRow
+                label="Previous doctor"
+                value={patient.previousHospitalDoctor}
+              />
+            </RecordSection>
+
+            <section>
+              <h3 className="border-b border-slate-200 pb-2 text-sm font-black uppercase tracking-[0.16em] text-slate-500">
+                Latest OPD visit
+              </h3>
+              <LatestVisitSummary latest={patient.latestAppointment} mode={mode} />
+            </section>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function PatientMeta({ children }) {
+  if (!children) {
+    return null;
+  }
+
+  return (
+    <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-600">
+      {children}
     </span>
   );
 }
 
-function PatientRow({ patient, mode }) {
-  const address =
-    [patient.addressLine, patient.city, patient.province]
-      .filter(Boolean)
-      .join(", ") || "No address recorded";
+function PatientNameItem({ patient, isSelected, onClick }) {
+  const latest = patient.latestAppointment;
 
   return (
-    <article className="grid gap-4 border-t border-slate-100 px-5 py-4 first:border-t-0 lg:grid-cols-[1.15fr_0.95fr_1.25fr_auto] lg:items-center">
-      <div className="min-w-0">
-        <p className="text-slate-950">{patient.name}</p>
-        <p className="mt-1 break-words text-sm text-slate-500">
-          {patient.contactNumber} | {patient.email}
-        </p>
-      </div>
+    <button
+      type="button"
+      onClick={onClick}
+      className={`group w-full border-t border-slate-100 px-5 py-4 text-left transition first:border-t-0 ${
+        isSelected
+          ? "bg-cyan-50 text-cyan-900"
+          : "bg-white text-slate-950 hover:bg-slate-50"
+      }`}
+    >
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
+        <div className="flex min-w-0 items-start gap-3 sm:items-center">
+          <span
+            className={`grid h-11 w-11 shrink-0 place-items-center rounded-full text-sm font-black ${
+              isSelected
+                ? "bg-cyan-600 text-white"
+                : "bg-slate-100 text-slate-700 group-hover:bg-cyan-100 group-hover:text-cyan-900"
+            }`}
+          >
+            {getInitials(patient.name)}
+          </span>
+          <div className="min-w-0">
+            <p className="break-words text-base font-black">{patient.name}</p>
+            <p className="mt-1 break-words text-sm font-semibold text-slate-500">
+              {patient.contactNumber || patient.email || "No contact recorded"}
+            </p>
+          </div>
+        </div>
 
-      <div className="min-w-0">
-        <p className="text-sm text-slate-950">
-          {formatLongDate(patient.dateOfBirth)}
-        </p>
-        <p className="mt-1 line-clamp-2 text-sm leading-6 text-slate-500">
-          {address}
-        </p>
+        <div className="flex min-w-0 flex-wrap items-center gap-2 lg:justify-end">
+          <PatientMeta>{formatPatientType(patient)}</PatientMeta>
+          <PatientMeta>{`${patient.appointmentCount ?? 0} OPD visits`}</PatientMeta>
+          {latest ? (
+            <PatientMeta>{formatStatus(latest.status)}</PatientMeta>
+          ) : null}
+          <span className="text-sm font-black text-cyan-700 transition group-hover:text-cyan-900">
+            View record
+          </span>
+        </div>
       </div>
-
-      <div className="min-w-0">
-        <PatientVisitSummary latest={patient.latestAppointment} mode={mode} />
-      </div>
-
-      <div className="flex items-center lg:justify-end">
-        <span className="rounded-full border border-cyan-200 bg-cyan-50 px-3 py-1 text-xs uppercase text-cyan-800">
-          {patient.appointmentCount} visit{patient.appointmentCount === 1 ? "" : "s"}
-        </span>
-      </div>
-    </article>
+    </button>
   );
 }
 
-export function PatientDirectoryPage({
-  title,
-  subtitle,
-  mode,
-  loadPatients,
-  layout = "cards",
-}) {
+export function PatientDirectoryPage({ title, subtitle, mode, loadPatients }) {
   const [patients, setPatients] = useState([]);
+  const [selectedPatient, setSelectedPatient] = useState(null);
   const [search, setSearch] = useState("");
   const [submittedSearch, setSubmittedSearch] = useState("");
   const [loading, setLoading] = useState(true);
@@ -159,10 +248,14 @@ export function PatientDirectoryPage({
     setError("");
 
     try {
-      setPatients(
-        await loadPatients({
-          ...(submittedSearch ? { search: submittedSearch } : {}),
-        }),
+      const nextPatients = await loadPatients({
+        ...(submittedSearch ? { search: submittedSearch } : {}),
+      });
+      setPatients(nextPatients);
+      setSelectedPatient((current) =>
+        current
+          ? nextPatients.find((patient) => patient.id === current.id) ?? null
+          : null,
       );
       setLastUpdated(new Date());
     } catch (requestError) {
@@ -262,38 +355,28 @@ export function PatientDirectoryPage({
         </button>
       </div>
 
-      {layout === "rows" ? (
-        <div className="mt-4 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-slate-950/5">
-          <div className="hidden grid-cols-[1.15fr_0.95fr_1.25fr_auto] gap-4 border-b border-slate-100 bg-slate-50 px-5 py-3 text-xs uppercase tracking-wide text-slate-400 lg:grid">
-            <span>Patient</span>
-            <span>Birthdate and address</span>
-            <span>Latest OPD visit</span>
-            <span className="text-right">Visits</span>
+      <div className="mt-4 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-slate-950/5">
+        {!loading && patients.length === 0 ? (
+          <div className="p-8 text-center text-slate-500">
+            No patients match this view.
           </div>
+        ) : (
+          patients.map((patient) => (
+            <PatientNameItem
+              key={patient.id}
+              patient={patient}
+              isSelected={selectedPatient?.id === patient.id}
+              onClick={() => setSelectedPatient(patient)}
+            />
+          ))
+        )}
+      </div>
 
-          {!loading && patients.length === 0 ? (
-            <div className="p-8 text-center text-slate-500">
-              No patients match this view.
-            </div>
-          ) : (
-            patients.map((patient) => (
-              <PatientRow key={patient.id} patient={patient} mode={mode} />
-            ))
-          )}
-        </div>
-      ) : (
-        <div className="mt-4 grid gap-4 xl:grid-cols-2">
-          {!loading && patients.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-cyan-200 bg-white p-8 text-center text-slate-500 shadow-sm shadow-slate-950/5 xl:col-span-2">
-              No patients match this view.
-            </div>
-          ) : (
-            patients.map((patient) => (
-              <PatientCard key={patient.id} patient={patient} mode={mode} />
-            ))
-          )}
-        </div>
-      )}
+      <PatientRecordModal
+        patient={selectedPatient}
+        mode={mode}
+        onClose={() => setSelectedPatient(null)}
+      />
     </section>
   );
 }

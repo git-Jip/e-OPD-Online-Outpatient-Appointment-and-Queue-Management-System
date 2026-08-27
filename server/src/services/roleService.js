@@ -17,12 +17,14 @@ export const permissionDefinitions = [
   {
     code: "DOCTOR_MODULE_ACCESS",
     name: "Doctor module access",
-    description: "Use doctor schedules and appointment monitoring.",
+    description:
+      "Use doctor and secretary schedules, appointments, queues, priorities, and billing features.",
   },
   {
     code: "OPD_OPERATIONS_ACCESS",
     name: "OPD operations access",
-    description: "Use OPD staff operational features.",
+    description:
+      "Use OPD patient intake, walk-in registration, appointments, and reports.",
   },
   {
     code: "MANAGE_USERS",
