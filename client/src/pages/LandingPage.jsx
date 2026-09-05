@@ -81,12 +81,7 @@ export function LandingPage() {
   }, []);
 
   return (
-    <main className="min-h-screen overflow-x-hidden bg-[#edf6ff] text-slate-950">
-      <div className="pointer-events-none fixed inset-0">
-        <div className="absolute -left-32 top-0 h-96 w-96 rounded-full bg-cyan-300/25 blur-3xl" />
-        <div className="absolute right-0 top-16 h-[34rem] w-[34rem] rounded-full bg-blue-500/15 blur-3xl" />
-        <div className="orbital-grid absolute inset-x-0 top-0 h-[38rem]" />
-      </div>
+    <main className="min-h-screen overflow-x-hidden bg-white text-slate-950">
 
       <header
         className={`${isHeaderSticky ? "fixed bg-slate-950/75 shadow-xl shadow-slate-950/20" : "absolute bg-slate-950/20 shadow-lg shadow-slate-950/10"} inset-x-0 top-0 z-50 border-b border-white/15 backdrop-blur-md transition-colors duration-300`}
@@ -162,36 +157,36 @@ export function LandingPage() {
       </header>
 
       <section
-        className="relative isolate min-h-[40rem] overflow-hidden bg-slate-950"
+        className="landing-hero relative isolate overflow-hidden bg-slate-950"
         style={{
           backgroundImage: `url(${landingHospitalBg})`,
           backgroundPosition: "center 35%",
           backgroundSize: "cover",
         }}
       >
-        <div className="absolute inset-0 bg-gradient-to-r from-slate-950/85 via-slate-950/55 to-slate-950/10" />
+        <div className="absolute inset-0 bg-gradient-to-r from-slate-950/80 via-slate-950/50 to-slate-950/10" />
 
-        <div className="relative mx-auto max-w-7xl px-5 pb-16 pt-44 sm:px-6 lg:px-8 lg:pb-24 lg:pt-36">
+        <div className="relative mx-auto max-w-7xl px-5 pb-20 pt-32 sm:px-6 sm:pb-24 sm:pt-36 lg:px-8 lg:pb-32 lg:pt-36">
           <div className="w-full max-w-[21.5rem] min-w-0 sm:max-w-2xl lg:max-w-none">
             <div className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-white/15 px-4 py-2 text-sm font-black text-white shadow-sm shadow-blue-950/10 backdrop-blur">
               <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 shadow-lg shadow-emerald-400/40" />
               Live digital outpatient coordination
             </div>
 
-            <h1 className="mt-8 max-w-4xl text-4xl font-black leading-[1.05] tracking-tight text-white drop-shadow-sm sm:text-6xl lg:text-7xl">
+            <h1 className="mt-7 max-w-5xl text-4xl font-black leading-[1.05] tracking-tight text-white drop-shadow-sm sm:text-5xl lg:text-7xl">
               Balayan Bayview Hospital and Medical Center{" "}
               <span className="text-cyan-200">
                 Online OPD
               </span>
             </h1>
 
-            <p className="mt-6 max-w-2xl text-lg font-semibold leading-8 text-cyan-50/95">
+            <p className="mt-5 max-w-2xl text-base font-semibold leading-7 text-cyan-50/95 sm:text-lg sm:leading-8">
               The official outpatient portal of Balayan Bayview Hospital and
               Medical Center for booking appointments, following queue updates,
               and managing OPD requests.
             </p>
 
-            <div className="mt-9 flex">
+            <div className="mt-7 flex">
               <Link
                 to={dashboardPath ?? "/signup"}
                 className="primary-action w-full px-7 py-4 text-center sm:w-auto sm:min-w-52"
@@ -203,58 +198,60 @@ export function LandingPage() {
         </div>
       </section>
 
-      <section className="relative z-10 mx-auto -mt-8 max-w-7xl px-5 pb-8 sm:-mt-10 sm:px-6 lg:-mt-12 lg:px-8">
-        <div className="grid gap-4 md:grid-cols-3">
-          <Link
-            to="/signup"
-            className="rounded-[1.5rem] border border-white/80 bg-white/95 p-5 shadow-xl shadow-blue-950/10 backdrop-blur transition hover:-translate-y-0.5 hover:border-cyan-300 hover:shadow-2xl hover:shadow-blue-950/15"
-          >
-            <p className="text-sm font-black uppercase tracking-[0.18em] text-cyan-700">
-              New patients
-            </p>
-            <h2 className="mt-2 text-xl font-black text-slate-950">
-              Register first
-            </h2>
-            <p className="mt-2 text-sm leading-6 text-slate-600">
-              Create your patient profile so appointment requests can be reviewed
-              with the right details.
-            </p>
-          </Link>
+      <section className="relative z-10">
+        <div className="mx-auto max-w-7xl px-5 py-12 sm:px-6 lg:px-8">
+          <div className="grid gap-4 md:grid-cols-3">
+            <Link
+              to="/signup"
+              className="rounded-[1.5rem] border border-white/80 bg-white/95 p-5 shadow-xl shadow-blue-950/10 backdrop-blur transition hover:-translate-y-0.5 hover:border-cyan-300 hover:shadow-2xl hover:shadow-blue-950/15"
+            >
+              <p className="text-sm font-black uppercase tracking-[0.18em] text-cyan-700">
+                New patients
+              </p>
+              <h2 className="mt-2 text-xl font-black text-slate-950">
+                Register first
+              </h2>
+              <p className="mt-2 text-sm leading-6 text-slate-600">
+                Create your patient profile so appointment requests can be
+                reviewed with the right details.
+              </p>
+            </Link>
 
-          <Link
-            to={dashboardPath ?? "/login"}
-            className="rounded-[1.5rem] border border-white/80 bg-white/95 p-5 shadow-xl shadow-blue-950/10 backdrop-blur transition hover:-translate-y-0.5 hover:border-cyan-300 hover:shadow-2xl hover:shadow-blue-950/15"
-          >
-            <p className="text-sm font-black uppercase tracking-[0.18em] text-blue-700">
-              Returning patients
-            </p>
-            <h2 className="mt-2 text-xl font-black text-slate-950">
-              Sign in to continue
-            </h2>
-            <p className="mt-2 text-sm leading-6 text-slate-600">
-              Open your account to view appointments, queue updates, payments,
-              and medical requests.
-            </p>
-          </Link>
+            <Link
+              to={dashboardPath ?? "/login"}
+              className="rounded-[1.5rem] border border-white/80 bg-white/95 p-5 shadow-xl shadow-blue-950/10 backdrop-blur transition hover:-translate-y-0.5 hover:border-cyan-300 hover:shadow-2xl hover:shadow-blue-950/15"
+            >
+              <p className="text-sm font-black uppercase tracking-[0.18em] text-blue-700">
+                Returning patients
+              </p>
+              <h2 className="mt-2 text-xl font-black text-slate-950">
+                Sign in to continue
+              </h2>
+              <p className="mt-2 text-sm leading-6 text-slate-600">
+                Open your account to view appointments, queue updates, payments,
+                and medical requests.
+              </p>
+            </Link>
 
-          <a
-            href="#process"
-            className="rounded-[1.5rem] border border-white/80 bg-white/95 p-5 shadow-xl shadow-blue-950/10 backdrop-blur transition hover:-translate-y-0.5 hover:border-cyan-300 hover:shadow-2xl hover:shadow-blue-950/15"
-          >
-            <p className="text-sm font-black uppercase tracking-[0.18em] text-indigo-700">
-              First time here?
-            </p>
-            <h2 className="mt-2 text-xl font-black text-slate-950">
-              Review the OPD flow
-            </h2>
-            <p className="mt-2 text-sm leading-6 text-slate-600">
-              See what happens after submitting an appointment request.
-            </p>
-          </a>
+            <a
+              href="#process"
+              className="rounded-[1.5rem] border border-white/80 bg-white/95 p-5 shadow-xl shadow-blue-950/10 backdrop-blur transition hover:-translate-y-0.5 hover:border-cyan-300 hover:shadow-2xl hover:shadow-blue-950/15"
+            >
+              <p className="text-sm font-black uppercase tracking-[0.18em] text-indigo-700">
+                First time here?
+              </p>
+              <h2 className="mt-2 text-xl font-black text-slate-950">
+                Review the OPD flow
+              </h2>
+              <p className="mt-2 text-sm leading-6 text-slate-600">
+                See what happens after submitting an appointment request.
+              </p>
+            </a>
+          </div>
         </div>
       </section>
 
-      <section id="features" className="relative mx-auto max-w-7xl scroll-mt-32 px-5 py-16 sm:px-6 lg:scroll-mt-28 lg:px-8">
+      <section id="features" className="relative mx-auto max-w-7xl scroll-mt-32 px-5 py-14 sm:px-6 lg:scroll-mt-28 lg:px-8">
         <div className="mx-auto max-w-2xl text-center">
           <p className="text-sm font-black uppercase tracking-[0.22em] text-blue-600">
             Features
@@ -287,8 +284,6 @@ export function LandingPage() {
 
       <section id="services" className="relative scroll-mt-32 overflow-hidden bg-gradient-to-br from-cyan-700 via-blue-700 to-indigo-700 px-5 py-16 text-white sm:px-6 lg:scroll-mt-28 lg:px-8">
         <div className="pointer-events-none absolute inset-0">
-          <div className="absolute left-1/4 top-0 h-72 w-72 rounded-full bg-cyan-400/20 blur-3xl" />
-          <div className="absolute bottom-0 right-0 h-80 w-80 rounded-full bg-blue-600/20 blur-3xl" />
           <div className="orbital-grid absolute inset-0 opacity-45" />
         </div>
 

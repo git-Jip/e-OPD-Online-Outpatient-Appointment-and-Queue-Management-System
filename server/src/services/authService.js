@@ -175,6 +175,7 @@ export async function signUpPatient(input) {
             lastName: input.lastName,
             suffix: input.suffix || null,
             contactNumber: input.contactNumber,
+            gender: input.gender || null,
             addressLine: input.addressLine,
             city: input.city || null,
             province: input.province || null,

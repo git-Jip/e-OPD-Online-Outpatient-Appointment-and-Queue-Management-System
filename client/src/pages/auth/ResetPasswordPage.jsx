@@ -98,12 +98,12 @@ export function ResetPasswordPage() {
       </p>
 
       {!token ? (
-        <div className="status-error mt-5">
+        <div className="status-error">
           This reset link is missing a token. Please request a new password reset.
         </div>
       ) : null}
-      {message ? <div className="status-success mt-5">{message}</div> : null}
-      {error ? <div className="status-error mt-5">{error}</div> : null}
+      {message ? <div className="status-success">{message}</div> : null}
+      {error ? <div className="status-error">{error}</div> : null}
 
       {!message ? (
         <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>

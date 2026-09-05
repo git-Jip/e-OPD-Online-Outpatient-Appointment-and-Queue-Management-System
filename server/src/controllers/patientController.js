@@ -25,7 +25,9 @@ import {
   listPatientMedicalRequests,
 } from "../services/medicalRequestService.js";
 import {
+  createPatientPayMongoCheckout,
   listPatientPayments,
+  syncPatientOnlinePayment,
   submitPatientPayment,
 } from "../services/paymentService.js";
 
@@ -80,6 +82,24 @@ export async function payPayment(req, res) {
   const input = submitPatientPaymentSchema.parse(req.body);
   const payment = await submitPatientPayment(req.auth.userId, id, input);
   res.json({ message: "Payment submitted for verification.", payment });
+}
+
+export async function createPayMongoCheckout(req, res) {
+  const { id } = idParamSchema.parse(req.params);
+  const checkout = await createPatientPayMongoCheckout(req.auth.userId, id);
+  res.status(201).json({
+    message: "Online checkout created.",
+    checkout,
+  });
+}
+
+export async function syncOnlinePayment(req, res) {
+  const { id } = idParamSchema.parse(req.params);
+  const payment = await syncPatientOnlinePayment(req.auth.userId, id);
+  res.json({
+    message: "Online payment status checked.",
+    payment,
+  });
 }
 
 export async function getMedicalRequests(req, res) {

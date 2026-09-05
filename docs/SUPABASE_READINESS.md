@@ -66,7 +66,7 @@ Before using Supabase for real hospital data:
 - Confirm all Prisma migrations apply cleanly.
 - Confirm the storage bucket is private.
 - Confirm the service role key is server-only.
-- Test secretary upload, replacement, removal, release, and patient download.
+- Test doctor upload, replacement, removal, release, and patient download.
 - Test that a patient cannot download another patient's document.
 - Test that a secretary cannot access another doctor's request.
 

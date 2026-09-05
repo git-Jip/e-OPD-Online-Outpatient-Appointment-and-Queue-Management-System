@@ -59,8 +59,8 @@ export function SecretaryPriorityPage() {
         </p>
       </div>
 
-      {message ? <div className="status-success mt-5">{message}</div> : null}
-      {error ? <div className="status-error mt-5">{error}</div> : null}
+      {message ? <div className="status-success">{message}</div> : null}
+      {error ? <div className="status-error">{error}</div> : null}
 
       <div className="mt-6 max-w-xs">
         <label className="text-sm font-bold text-slate-700">

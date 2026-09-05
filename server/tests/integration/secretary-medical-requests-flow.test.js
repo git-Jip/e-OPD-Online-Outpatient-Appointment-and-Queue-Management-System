@@ -416,6 +416,10 @@ try {
     priceRules.priceRules.some((rule) => rule.id === priceRuleId),
     true,
   );
+  assert.equal(
+    priceRules.priceRules.some((rule) => rule.id === medicalRequestPriceRuleId),
+    true,
+  );
 
   const recordedPayment = await request(
     `/doctor/appointments/${appointment.id}/payment`,
@@ -436,6 +440,7 @@ try {
   assert.equal(recordedPayment.payment.status, "UNPAID");
   assert.equal(recordedPayment.payment.amountPaid, 0);
   assert.equal(recordedPayment.payment.servicePriceRule.id, priceRuleId);
+  assert.equal(recordedPayment.payment.isPosted, true);
 
   const listedPayments = await request(
     "/doctor/payments?status=UNPAID",
@@ -475,15 +480,18 @@ try {
   );
 
   const submittedPayment = await request(
-    `/patient/payments/${recordedPayment.payment.id}/pay`,
+    `/doctor/appointments/${appointment.id}/payment`,
     {
-      method: "PATCH",
-      headers: patientHeaders,
+      method: "POST",
+      headers: secretaryHeaders,
       body: JSON.stringify({
+        servicePriceRuleId: priceRuleId,
+        subtotal: 600,
+        totalDiscount: 50,
         amountPaid: 550,
-        method: "E_WALLET",
-        paymentProvider: "GCash",
-        externalReference: `SEC-PAY-${stamp}`,
+        method: "CASH",
+        paymentProvider: "",
+        externalReference: "",
       }),
     },
   );
@@ -504,7 +512,7 @@ try {
       headers: staffHeaders,
       body: JSON.stringify({ status: "VERIFIED", rejectionReason: "" }),
     }),
-    /404: Payment record not found/,
+    /403: Payment review is handled by the doctor's secretary\./,
   );
 
   const listed = await request("/doctor/medical-requests", {
@@ -572,6 +580,7 @@ try {
   assert.equal(ready.request.document.fileName, "medical-certificate.pdf");
   assert.equal(ready.request.document.uploadedByDoctor.name, "Assigned Doctor");
   assert.equal(ready.request.payment.status, "UNPAID");
+  assert.equal(ready.request.payment.isPosted, false);
 
   await assert.rejects(
     request(`/doctor/medical-requests/${visibleRequest.id}/release`, {
@@ -614,16 +623,66 @@ try {
   );
 
   const medicalRequestPayment = replacementReady.request.payment;
-  const submittedMedicalRequestPayment = await request(
-    `/patient/payments/${medicalRequestPayment.id}/pay`,
-    {
+  assert.equal(medicalRequestPayment.isPosted, false);
+  await assert.rejects(
+    request(`/patient/payments/${medicalRequestPayment.id}/pay`, {
       method: "PATCH",
       headers: patientHeaders,
       body: JSON.stringify({
-        amountPaid: medicalRequestPayment.amountDue,
+        amountPaid: 200,
         method: "E_WALLET",
         paymentProvider: "GCash",
-        externalReference: `MED-REQ-PAY-${stamp}`,
+        externalReference: `MED-REQ-DRAFT-${stamp}`,
+      }),
+    }),
+    /404: Payment record not found\./,
+  );
+
+  const secretaryMedicalRequestPayments = await request(
+    "/doctor/payments?status=UNPAID&type=MEDICAL_REQUEST",
+    { headers: secretaryHeaders },
+  );
+  assert.equal(
+    secretaryMedicalRequestPayments.payments.some(
+      (paymentRecord) =>
+        paymentRecord.id === medicalRequestPayment.id &&
+        paymentRecord.isPosted === false,
+    ),
+    true,
+  );
+
+  const postedMedicalRequestPayment = await request(
+    `/doctor/medical-requests/${visibleRequest.id}/payment`,
+    {
+      method: "POST",
+      headers: secretaryHeaders,
+      body: JSON.stringify({
+        servicePriceRuleId: medicalRequestPriceRuleId,
+        subtotal: 125,
+        totalDiscount: 0,
+        amountPaid: 0,
+        method: "CASH",
+        paymentProvider: "",
+        externalReference: "",
+      }),
+    },
+  );
+  assert.equal(postedMedicalRequestPayment.payment.status, "UNPAID");
+  assert.equal(postedMedicalRequestPayment.payment.isPosted, true);
+
+  const submittedMedicalRequestPayment = await request(
+    `/doctor/medical-requests/${visibleRequest.id}/payment`,
+    {
+      method: "POST",
+      headers: secretaryHeaders,
+      body: JSON.stringify({
+        servicePriceRuleId: medicalRequestPriceRuleId,
+        subtotal: 125,
+        totalDiscount: 0,
+        amountPaid: postedMedicalRequestPayment.payment.amountDue,
+        method: "CASH",
+        paymentProvider: "",
+        externalReference: "",
       }),
     },
   );
@@ -632,35 +691,36 @@ try {
     "PENDING_VERIFICATION",
   );
 
-  await assert.rejects(
-    request(`/doctor/payments/${medicalRequestPayment.id}/verify`, {
-      method: "PATCH",
-      headers: secretaryHeaders,
-      body: JSON.stringify({ status: "VERIFIED", rejectionReason: "" }),
-    }),
-    /404: Payment record not found/,
-  );
-
   const staffPaymentList = await request(
     "/staff/payments?status=PENDING_VERIFICATION",
     { headers: staffHeaders },
   );
   assert.equal(
     staffPaymentList.payments.some(
-      (paymentRecord) => paymentRecord.id === medicalRequestPayment.id,
+      (paymentRecord) =>
+        paymentRecord.id === postedMedicalRequestPayment.payment.id,
     ),
     true,
   );
 
-  const staffVerifiedPayment = await request(
-    `/staff/payments/${medicalRequestPayment.id}/verify`,
-    {
+  await assert.rejects(
+    request(`/staff/payments/${postedMedicalRequestPayment.payment.id}/verify`, {
       method: "PATCH",
       headers: staffHeaders,
       body: JSON.stringify({ status: "VERIFIED", rejectionReason: "" }),
+    }),
+    /403: Payment review is handled by the doctor's secretary\./,
+  );
+
+  const secretaryVerifiedPayment = await request(
+    `/doctor/payments/${postedMedicalRequestPayment.payment.id}/verify`,
+    {
+      method: "PATCH",
+      headers: secretaryHeaders,
+      body: JSON.stringify({ status: "VERIFIED", rejectionReason: "" }),
     },
   );
-  assert.equal(staffVerifiedPayment.payment.status, "VERIFIED");
+  assert.equal(secretaryVerifiedPayment.payment.status, "VERIFIED");
 
   const released = await request(`/doctor/medical-requests/${visibleRequest.id}/release`, {
     method: "PATCH",

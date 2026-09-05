@@ -65,6 +65,10 @@ function requestStatusLabel(request) {
     return formatLabel(request.status);
   }
 
+  if (!request.payment.isPosted) {
+    return "Billing review";
+  }
+
   const labels = {
     UNPAID: "Payment required",
     REJECTED: "Payment correction needed",
@@ -327,8 +331,8 @@ export function MedicalRequestsPage() {
         </div>
       </div>
 
-      {message ? <div className="status-success mt-5">{message}</div> : null}
-      {error ? <div className="status-error mt-5">{error}</div> : null}
+      {message ? <div className="status-success">{message}</div> : null}
+      {error ? <div className="status-error">{error}</div> : null}
 
       <div className="mt-6 grid gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <form
@@ -602,11 +606,13 @@ export function MedicalRequestsPage() {
                         Medical request payment
                       </p>
                       <p className="mt-1 font-black text-slate-900">
-                        {money(request.payment.amountDue)} |{" "}
-                        {formatLabel(request.payment.status)}
+                        {request.payment.isPosted
+                          ? `${money(request.payment.amountDue)} | ${formatLabel(request.payment.status)}`
+                          : "Billing review"}
                       </p>
                     </div>
-                    {["UNPAID", "REJECTED"].includes(request.payment.status) ? (
+                    {request.payment.isPosted &&
+                    ["UNPAID", "REJECTED"].includes(request.payment.status) ? (
                       <Link to="/patient/payments" className="primary-action">
                         Pay now
                       </Link>

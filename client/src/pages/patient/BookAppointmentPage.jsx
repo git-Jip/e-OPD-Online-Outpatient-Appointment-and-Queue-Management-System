@@ -279,8 +279,8 @@ export function BookAppointmentPage() {
         </div>
       ) : null}
 
-      {error ? <div className="status-error mt-5">{error}</div> : null}
-      {message ? <div className="status-warning mt-5">{message}</div> : null}
+      {error ? <div className="status-error">{error}</div> : null}
+      {message ? <div className="status-warning">{message}</div> : null}
 
       <form onSubmit={handleSubmit} className="mt-6 space-y-6">
         {!routeDoctorId ? (
@@ -674,7 +674,7 @@ export function BookAppointmentPage() {
             {appointmentDate ? (
               <section className="section-card bg-gradient-to-br from-white to-emerald-50/40">
                 <label className="block">
-                  <span className="mb-1.5 block text-sm font-medium text-slate-700">Reason for visit</span>
+                  <span className="mb-1.5 block text-sm font-medium text-slate-700">What is the checkup for?</span>
                   <textarea
                     rows="4"
                     required
@@ -683,7 +683,7 @@ export function BookAppointmentPage() {
                     value={reasonForVisit}
                     onChange={(event) => setReasonForVisit(event.target.value)}
                     className="aesthetic-input"
-                    placeholder="Briefly describe the reason for your outpatient visit."
+                    placeholder="Example: fever, follow-up checkup, medicine refill, medical certificate, or general consultation."
                   />
                 </label>
 

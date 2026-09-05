@@ -21,7 +21,7 @@ const quickActions = [
   },
   {
     title: "Payments",
-    description: "View OPD charges and submit payment details for verification.",
+    description: "View OPD charges, pay online, or choose cash onsite.",
     href: "/patient/payments",
     label: "Pay",
     tone: "border-emerald-200 bg-emerald-50 text-emerald-800",
@@ -89,7 +89,7 @@ function QueueMonitor({ queues, error, lastUpdated, loading }) {
         </div>
       </div>
 
-      {error ? <div className="status-error mt-4">{error}</div> : null}
+      {error ? <div className="status-error">{error}</div> : null}
 
       {loading && !activeQueue ? (
         <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-6 text-center text-sm font-semibold text-slate-500">

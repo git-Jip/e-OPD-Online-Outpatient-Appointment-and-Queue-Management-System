@@ -86,8 +86,8 @@ export function StaffAppointmentsPage() {
       <p className="mt-2 text-slate-600">
         Confirm requests and check patients in. Doctor secretaries assign queue numbers.
       </p>
-      {message ? <div className="mt-5 rounded-xl bg-emerald-50 p-3 text-emerald-700">{message}</div> : null}
-      {error ? <div className="mt-5 rounded-xl bg-red-50 p-3 text-red-700">{error}</div> : null}
+      {message ? <div className="status-success">{message}</div> : null}
+      {error ? <div className="status-error">{error}</div> : null}
 
       <div className="mt-6 grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-3">
         <input type="date" value={filters.date} onChange={(event) => setFilters((current) => ({ ...current, date: event.target.value }))} className="rounded-xl border border-slate-300 px-3 py-2" />

@@ -33,14 +33,15 @@ export function errorHandler(error, _req, res, _next) {
   }
 
   const statusCode = error.statusCode ?? 500;
+  const isOperationalError = error instanceof AppError;
 
-  if (statusCode >= 500) {
+  if (statusCode >= 500 && !isOperationalError) {
     console.error(error);
   }
 
   return res.status(statusCode).json({
     message:
-      statusCode >= 500
+      statusCode >= 500 && !isOperationalError
         ? "An unexpected error occurred."
         : (error.message ?? "The request could not be completed."),
     details: statusCode < 500 ? error.details : undefined,

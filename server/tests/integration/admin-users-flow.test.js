@@ -175,6 +175,60 @@ try {
     true,
   );
 
+  const pendingDoctorRecords = await request(
+    "/doctor/patients?records=COMPLETED",
+    { headers: { Authorization: `Bearer ${secretaryLogin.accessToken}` } },
+  );
+  assert.equal(
+    pendingDoctorRecords.patients.some(
+      (patient) => patient.id === assignedPatient.id,
+    ),
+    false,
+  );
+
+  await prisma.appointment.update({
+    where: { id: secretaryScopedAppointment.id },
+    data: {
+      status: "COMPLETED",
+      diagnosis: "Completed consultation record check",
+    },
+  });
+
+  const managedDoctorLogin = await request("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email: doctorEmail, password }),
+  });
+  const doctorRecords = await request(
+    `/doctor/patients?records=COMPLETED&search=${encodeURIComponent(
+      assignedPatient.lastName,
+    )}`,
+    { headers: { Authorization: `Bearer ${managedDoctorLogin.accessToken}` } },
+  );
+  const doctorRecord = doctorRecords.patients.find(
+    (patient) => patient.id === assignedPatient.id,
+  );
+  assert.equal(Boolean(doctorRecord), true);
+  assert.equal(doctorRecord.latestAppointment.status, "COMPLETED");
+  assert.equal(
+    doctorRecord.visitHistory.some(
+      (visit) => visit.diagnosis === "Completed consultation record check",
+    ),
+    true,
+  );
+
+  const secretaryCompletedRecords = await request(
+    "/doctor/patients?records=COMPLETED",
+    { headers: { Authorization: `Bearer ${secretaryLogin.accessToken}` } },
+  );
+  assert.equal(
+    secretaryCompletedRecords.patients.some(
+      (patient) =>
+        patient.id === assignedPatient.id &&
+        patient.latestAppointment.status === "COMPLETED",
+    ),
+    true,
+  );
+
   await prisma.appointment.delete({
     where: { id: secretaryScopedAppointment.id },
   });

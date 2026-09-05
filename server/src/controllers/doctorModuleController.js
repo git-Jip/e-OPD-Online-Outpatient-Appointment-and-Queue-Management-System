@@ -1,5 +1,6 @@
 import {
   cancelAppointmentsByDateSchema,
+  doctorAppointmentDiagnosisSchema,
   doctorAppointmentReviewSchema,
   doctorAppointmentQuerySchema,
   doctorBookingModeUpdateSchema,
@@ -16,11 +17,13 @@ import {
   secretaryQueueStatusSchema,
   secretaryMedicalRequestQuerySchema,
   secretaryMedicalRequestReviewSchema,
+  secretaryQueueAutoAssignSchema,
   secretaryProfileSchema,
   unavailablePeriodSchema,
 } from "../common/validators/doctorModuleSchemas.js";
 import {
   addDoctorUnavailability,
+  autoAssignSecretaryQueueNumbers,
   assignSecretaryAppointmentToQueue,
   createSecretaryPriorityRequest,
   cancelDoctorAppointment,
@@ -34,6 +37,7 @@ import {
   listDoctorUnavailability,
   notifySecretaryQueueEntry,
   listSecretaryPriorityRequests,
+  recordDoctorAppointmentDiagnosis,
   removeDoctorUnavailability,
   reviewDoctorAppointment,
   updateSecretaryQueueEntryStatus,
@@ -60,6 +64,7 @@ import {
 import {
   listActiveServicePriceRules,
   listSecretaryPayments,
+  recordSecretaryMedicalRequestPayment,
   recordSecretaryPayment,
   verifySecretaryPayment,
 } from "../services/staffOperationsService.js";
@@ -163,6 +168,17 @@ export async function getPatients(req, res) {
   res.json({ patients });
 }
 
+export async function saveAppointmentDiagnosis(req, res) {
+  const { id } = doctorModuleIdSchema.parse(req.params);
+  const input = doctorAppointmentDiagnosisSchema.parse(req.body);
+  const appointment = await recordDoctorAppointmentDiagnosis(
+    req.auth.userId,
+    id,
+    input,
+  );
+  res.json({ message: "Diagnosis saved to the patient record.", appointment });
+}
+
 export async function getMedicalRequests(req, res) {
   const query = secretaryMedicalRequestQuerySchema.parse(req.query);
   const result =
@@ -232,6 +248,17 @@ export async function savePayment(req, res) {
   res.status(201).json({ message: "Payment record saved.", payment });
 }
 
+export async function saveMedicalRequestPayment(req, res) {
+  const { id } = doctorModuleIdSchema.parse(req.params);
+  const input = recordPaymentSchema.parse(req.body);
+  const payment = await recordSecretaryMedicalRequestPayment(
+    req.auth.userId,
+    id,
+    input,
+  );
+  res.status(201).json({ message: "Payment record saved.", payment });
+}
+
 export async function reviewPayment(req, res) {
   const { id } = operationIdSchema.parse(req.params);
   const input = verifyPaymentSchema.parse(req.body);
@@ -262,6 +289,18 @@ export async function updateQueueSession(req, res) {
     status,
   );
   res.json({ message: "Queue session updated.", session });
+}
+
+export async function autoAssignQueues(req, res) {
+  const input = secretaryQueueAutoAssignSchema.parse(req.body);
+  const result = await autoAssignSecretaryQueueNumbers(req.auth.userId, input);
+  res.status(201).json({
+    message:
+      result.assignedAppointments.length > 0
+        ? `${result.assignedAppointments.length} queue number(s) assigned.`
+        : "No ready appointments need queue numbers.",
+    ...result,
+  });
 }
 
 export async function addPriorityRequest(req, res) {

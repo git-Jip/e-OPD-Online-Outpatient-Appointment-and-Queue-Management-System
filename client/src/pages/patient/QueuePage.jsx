@@ -57,7 +57,7 @@ export function QueuePage() {
         </div>
       </div>
 
-      {error ? <div className="status-error mt-5">{error}</div> : null}
+      {error ? <div className="status-error">{error}</div> : null}
 
       <div className="mt-6 grid gap-5 lg:grid-cols-2">
         {queues.length === 0 ? (

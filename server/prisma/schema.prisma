@@ -234,6 +234,7 @@ model User {
   passwordHash              String?              @db.VarChar(255)
   firebaseUid               String?              @unique @db.VarChar(128)
   status                    UserStatus           @default(ACTIVE)
+  isDemo                    Boolean              @default(false)
   emailVerifiedAt           DateTime?
   termsAcceptedAt           DateTime
   termsVersion              String               @db.VarChar(30)
@@ -278,6 +279,7 @@ model User {
   syncOperations            SyncOperation[]
 
   @@index([roleId, status])
+  @@index([isDemo])
   @@index([deletedAt])
 }
 
@@ -315,6 +317,7 @@ model Patient {
   lastName                  String            @db.VarChar(100)
   suffix                    String?           @db.VarChar(20)
   contactNumber             String            @unique @db.VarChar(30)
+  gender                    String?           @db.VarChar(30)
   addressLine               String            @db.VarChar(255)
   city                      String?           @db.VarChar(100)
   province                  String?           @db.VarChar(100)
@@ -477,6 +480,7 @@ model Appointment {
   startTime          String                 @db.VarChar(5)
   endTime            String                 @db.VarChar(5)
   reasonForVisit     String?                @db.VarChar(500)
+  diagnosis          String?                @db.VarChar(1000)
   source             AppointmentSource
   bookingPath        AppointmentBookingPath @default(APPOINTMENT)
   status             AppointmentStatus      @default(PENDING)
@@ -648,36 +652,58 @@ model Notification {
 }
 
 model PaymentRecord {
-  id                 String            @id @default(uuid()) @db.Uuid
-  appointmentId      String?           @unique @db.Uuid
-  medicalRequestId   String?           @unique @db.Uuid
-  servicePriceRuleId String?           @db.Uuid
-  subtotal           Decimal           @db.Decimal(10, 2)
-  totalDiscount      Decimal           @default(0) @db.Decimal(10, 2)
-  amountDue          Decimal           @db.Decimal(10, 2)
-  amountPaid         Decimal           @default(0) @db.Decimal(10, 2)
-  method             PaymentMethod
-  status             PaymentStatus     @default(UNPAID)
-  paymentProvider    String?           @db.VarChar(100)
-  externalReference  String?           @unique @db.VarChar(150)
-  paidAt             DateTime?
-  recordedById       String?           @db.Uuid
-  verifiedById       String?           @db.Uuid
-  verifiedAt         DateTime?
-  rejectionReason    String?           @db.VarChar(500)
-  createdAt          DateTime          @default(now())
-  updatedAt          DateTime          @updatedAt
-  appointment        Appointment?      @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
-  medicalRequest     MedicalRequest?   @relation(fields: [medicalRequestId], references: [id], onDelete: Cascade)
-  servicePriceRule   ServicePriceRule? @relation(fields: [servicePriceRuleId], references: [id], onDelete: SetNull)
-  recordedBy         User?             @relation("PaymentRecordedBy", fields: [recordedById], references: [id], onDelete: SetNull)
-  verifiedBy         User?             @relation("PaymentVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
-  discounts          PaymentDiscount[]
+  id                        String            @id @default(uuid()) @db.Uuid
+  appointmentId             String?           @unique @db.Uuid
+  medicalRequestId          String?           @unique @db.Uuid
+  servicePriceRuleId        String?           @db.Uuid
+  subtotal                  Decimal           @db.Decimal(10, 2)
+  totalDiscount             Decimal           @default(0) @db.Decimal(10, 2)
+  amountDue                 Decimal           @db.Decimal(10, 2)
+  amountPaid                Decimal           @default(0) @db.Decimal(10, 2)
+  method                    PaymentMethod
+  status                    PaymentStatus     @default(UNPAID)
+  isPosted                  Boolean           @default(false)
+  paymentProvider           String?           @db.VarChar(100)
+  externalReference         String?           @unique @db.VarChar(150)
+  paymongoCheckoutSessionId String?           @unique @db.VarChar(100)
+  paymongoCheckoutUrl       String?           @db.VarChar(1000)
+  paymongoPaymentId         String?           @unique @db.VarChar(100)
+  paymongoPaymentIntentId   String?           @db.VarChar(100)
+  paymongoStatus            String?           @db.VarChar(50)
+  paymongoWebhookEventId    String?           @unique @db.VarChar(100)
+  paymongoCheckoutCreatedAt DateTime?
+  paidAt                    DateTime?
+  onsitePaymentRequestedAt  DateTime?
+  recordedById              String?           @db.Uuid
+  verifiedById              String?           @db.Uuid
+  verifiedAt                DateTime?
+  rejectionReason           String?           @db.VarChar(500)
+  createdAt                 DateTime          @default(now())
+  updatedAt                 DateTime          @updatedAt
+  appointment               Appointment?      @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  medicalRequest            MedicalRequest?   @relation(fields: [medicalRequestId], references: [id], onDelete: Cascade)
+  servicePriceRule          ServicePriceRule? @relation(fields: [servicePriceRuleId], references: [id], onDelete: SetNull)
+  recordedBy                User?             @relation("PaymentRecordedBy", fields: [recordedById], references: [id], onDelete: SetNull)
+  verifiedBy                User?             @relation("PaymentVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
+  lineItems                 PaymentLineItem[]
+  discounts                 PaymentDiscount[]
 
   @@index([status, createdAt])
   @@index([servicePriceRuleId])
   @@index([recordedById])
   @@map("Payment")
+}
+
+model PaymentLineItem {
+  id        String        @id @default(uuid()) @db.Uuid
+  paymentId String        @db.Uuid
+  label     String        @db.VarChar(150)
+  amount    Decimal       @db.Decimal(10, 2)
+  sortOrder Int           @default(0)
+  createdAt DateTime      @default(now())
+  payment   PaymentRecord @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@index([paymentId, sortOrder])
 }
 
 model ServicePriceRule {

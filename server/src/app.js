@@ -10,6 +10,7 @@ import { doctorRouter } from "./routes/doctorRoutes.js";
 import { doctorModuleRouter } from "./routes/doctorModuleRoutes.js";
 import { notificationRouter } from "./routes/notificationRoutes.js";
 import { patientRouter } from "./routes/patientRoutes.js";
+import { payMongoWebhookRouter } from "./routes/payMongoWebhookRoutes.js";
 import { staffRouter } from "./routes/staffRoutes.js";
 import { errorHandler, notFound } from "./middleware/errorHandler.js";
 
@@ -50,12 +51,14 @@ app.use(
     },
   }),
 );
-app.use(express.json({ limit: "1mb" }));
 app.use(morgan(env.NODE_ENV === "production" ? "combined" : "dev"));
 
 app.get("/api/health", (_req, res) => {
   res.json({ status: "ok", service: "e-OPD API" });
 });
+
+app.use("/api/webhooks", payMongoWebhookRouter);
+app.use(express.json({ limit: "1mb" }));
 
 app.use("/api/auth", authRouter);
 app.use("/api/dashboard", dashboardRouter);

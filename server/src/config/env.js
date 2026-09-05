@@ -9,6 +9,10 @@ function isRealSecretKey(value) {
   return /^sk_(test|live)_/.test(value ?? "");
 }
 
+function isRealWebhookSecret(value) {
+  return /^whsec_/.test(value ?? "") || (value?.length ?? 0) >= 16;
+}
+
 const envSchema = z
   .object({
     DATABASE_URL: z.string().min(1),
@@ -36,6 +40,17 @@ const envSchema = z
       .min(1)
       .default("e-opd-medical-requests"),
     SUPABASE_SIGNED_URL_TTL_SECONDS: z.coerce.number().int().positive().default(300),
+    PAYMONGO_SECRET_KEY: z.string().min(1).optional(),
+    PAYMONGO_PUBLIC_KEY: z.string().min(1).optional(),
+    PAYMONGO_WEBHOOK_SECRET: z.string().min(1).optional(),
+    PAYMONGO_PAYMENT_METHOD_TYPES: z
+      .string()
+      .min(1)
+      .default("card,gcash,grab_pay,paymaya"),
+    PAYMONGO_API_BASE_URL: z
+      .string()
+      .url()
+      .default("https://api.paymongo.com/v1"),
     NODE_ENV: z
       .enum(["development", "test", "production"])
       .default("development"),
@@ -80,6 +95,22 @@ const envSchema = z
         }
       }
     }
+
+    if (input.NODE_ENV === "production" && input.PAYMONGO_SECRET_KEY) {
+      const missingPayMongoFields = [
+        "PAYMONGO_PUBLIC_KEY",
+        "PAYMONGO_WEBHOOK_SECRET",
+      ].filter((field) => !input[field]);
+
+      for (const field of missingPayMongoFields) {
+        context.addIssue({
+          code: "custom",
+          path: [field],
+          message:
+            "Payment gateway public key and webhook secret are required when online payments are enabled in production.",
+        });
+      }
+    }
   });
 
 export const env = envSchema.parse(process.env);
@@ -94,4 +125,12 @@ export const mailEnv = {
   isConfigured: Boolean(
     env.SMTP_HOST && env.SMTP_USER && env.SMTP_PASS && env.SMTP_FROM,
   ),
+};
+
+export const payMongoEnv = {
+  isConfigured: isRealSecretKey(env.PAYMONGO_SECRET_KEY),
+  hasWebhookSecret: isRealWebhookSecret(env.PAYMONGO_WEBHOOK_SECRET),
+  paymentMethodTypes: env.PAYMONGO_PAYMENT_METHOD_TYPES.split(",")
+    .map((method) => method.trim())
+    .filter(Boolean),
 };

@@ -90,6 +90,7 @@ export const cancelAppointmentsByDateSchema = z.object({
 export const doctorAppointmentQuerySchema = z.object({
   date: z.string().date().optional(),
   view: z.enum(["HISTORY", "REQUESTS", "TODAY"]).optional(),
+  scope: z.enum(["ACTIVE"]).optional(),
   status: z
     .enum([
       "PENDING",
@@ -107,6 +108,7 @@ export const doctorAppointmentQuerySchema = z.object({
 
 export const doctorPatientQuerySchema = z.object({
   search: z.string().trim().max(100).optional().or(z.literal("")),
+  records: z.enum(["ALL", "COMPLETED"]).optional(),
 });
 
 export const secretaryMedicalRequestQuerySchema = z.object({
@@ -146,12 +148,20 @@ export const doctorAppointmentReviewSchema = z.object({
   rejectionReason: optionalReason,
 });
 
+export const doctorAppointmentDiagnosisSchema = z.object({
+  diagnosis: z.string().trim().min(3).max(1000),
+});
+
 export const secretaryQueueStatusSchema = z.object({
   status: z.enum(["CALLED", "SERVING", "COMPLETED", "SKIPPED", "CANCELLED"]),
 });
 
 export const secretaryQueueNotificationSchema = z.object({
   noticeType: z.enum(["TURN", "NEAR"]),
+});
+
+export const secretaryQueueAutoAssignSchema = z.object({
+  date: z.string().date(),
 });
 
 export const secretaryQueueSessionStatusSchema = z.object({

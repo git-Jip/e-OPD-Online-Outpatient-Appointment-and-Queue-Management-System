@@ -25,6 +25,7 @@ const roleNavigation = {
     { label: "Dashboard", to: "/doctor/dashboard", icon: "dashboard" },
     { label: "Schedules", to: "/doctor/schedules", icon: "calendar" },
     { label: "Appointments", to: "/doctor/appointments", icon: "clipboard" },
+    { label: "Patients", to: "/doctor/patients", icon: "users" },
     { label: "Medical requests", to: "/doctor/medical-requests", icon: "document" },
   ],
   DOCTOR_SECRETARY: [
@@ -365,7 +366,7 @@ function NotificationDropdown() {
           </div>
 
           {error ? (
-            <div className="m-3 rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</div>
+            <div className="status-error">{error}</div>
           ) : null}
 
           <div className="max-h-[28rem] overflow-y-auto p-2">
@@ -545,7 +546,7 @@ function PatientMailboxDropdown() {
           </div>
 
           {error ? (
-            <div className="m-3 rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</div>
+            <div className="status-error">{error}</div>
           ) : null}
 
           <div className="max-h-[28rem] overflow-y-auto p-2">

@@ -5,6 +5,7 @@ import {
   cancelDoctorAppointment,
   getDoctorAppointments,
   reviewDoctorAppointment,
+  saveDoctorAppointmentDiagnosis,
 } from "../../services/doctorModuleService.js";
 import { getLocalDateText } from "../../utils/date.js";
 
@@ -20,8 +21,16 @@ const statuses = [
   "NO_SHOW",
 ];
 const cancellable = ["PENDING", "CONFIRMED", "CHECKED_IN", "IN_QUEUE"];
+const diagnosable = [
+  "CONFIRMED",
+  "CHECKED_IN",
+  "IN_QUEUE",
+  "IN_CONSULTATION",
+  "COMPLETED",
+];
 const queueAssignableStatuses = ["CONFIRMED", "CHECKED_IN"];
 const today = getLocalDateText();
+const defaultDoctorView = "TODAY";
 
 function statusTone(status) {
   const tones = {
@@ -44,12 +53,14 @@ export function DoctorAppointmentsPage({
   headerTitle = "Appointment monitoring",
   headerDescription = "Review your patient list, queue status, and appointment state.",
   headerClassName = "section-card",
-  defaultDate = "",
+  defaultDate = today,
   showSecretaryViews = false,
 } = {}) {
   const [appointments, setAppointments] = useState([]);
   const [summary, setSummary] = useState({ total: 0 });
-  const [view, setView] = useState(showSecretaryViews ? "REQUESTS" : "FILTERS");
+  const [view, setView] = useState(
+    showSecretaryViews ? "REQUESTS" : defaultDoctorView,
+  );
   const [date, setDate] = useState(defaultDate);
   const [status, setStatus] = useState("");
   const [cancelId, setCancelId] = useState("");
@@ -58,6 +69,8 @@ export function DoctorAppointmentsPage({
   const [rejectionReason, setRejectionReason] = useState("");
   const [suggestedDate, setSuggestedDate] = useState("");
   const [suggestedTime, setSuggestedTime] = useState("");
+  const [diagnosisId, setDiagnosisId] = useState("");
+  const [diagnosis, setDiagnosis] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [assigningAppointmentId, setAssigningAppointmentId] = useState("");
@@ -65,9 +78,12 @@ export function DoctorAppointmentsPage({
   const loadAppointments = useCallback(async () => {
     setError("");
     try {
+      const useActiveScope =
+        !status && (view === "TODAY" || view === "FILTERS");
       const result = await getDoctorAppointments({
         ...(["HISTORY", "REQUESTS", "TODAY"].includes(view) ? { view } : {}),
-        ...(view !== "HISTORY" && view !== "REQUESTS" && date ? { date } : {}),
+        ...(view === "FILTERS" && date ? { date } : {}),
+        ...(useActiveScope ? { scope: "ACTIVE" } : {}),
         ...(view === "REQUESTS"
           ? { status: "PENDING" }
           : status
@@ -157,6 +173,21 @@ export function DoctorAppointmentsPage({
     }
   }
 
+  async function handleDiagnosis(appointmentId) {
+    setError("");
+    setMessage("");
+
+    try {
+      await saveDoctorAppointmentDiagnosis(appointmentId, diagnosis);
+      setMessage("Diagnosis saved to the patient record.");
+      setDiagnosisId("");
+      setDiagnosis("");
+      await loadAppointments();
+    } catch (requestError) {
+      setError(getApiError(requestError));
+    }
+  }
+
   return (
     <section>
       <div className={headerClassName}>
@@ -172,12 +203,12 @@ export function DoctorAppointmentsPage({
       </div>
 
       {message ? (
-        <div className="status-success mt-5">
+        <div className="status-success">
           {message}
         </div>
       ) : null}
       {error ? (
-        <div className="status-error mt-5">
+        <div className="status-error">
           {error}
         </div>
       ) : null}
@@ -224,12 +255,55 @@ export function DoctorAppointmentsPage({
             Appointment history
           </button>
         </div>
-      ) : null}
+      ) : (
+        <div className="mt-6 flex flex-wrap gap-2 rounded-xl border border-cyan-100 bg-white p-2 shadow-sm shadow-cyan-950/5">
+          <button
+            type="button"
+            onClick={() => {
+              setView("TODAY");
+              setDate(today);
+            }}
+            className={`rounded-lg px-4 py-2 text-sm font-black transition ${
+              view === "TODAY"
+                ? "bg-cyan-700 text-white shadow-sm shadow-cyan-700/20"
+                : "text-slate-600 hover:bg-cyan-50 hover:text-cyan-800"
+            }`}
+          >
+            Today
+          </button>
+          <button
+            type="button"
+            onClick={() => setView("FILTERS")}
+            className={`rounded-lg px-4 py-2 text-sm font-black transition ${
+              view === "FILTERS"
+                ? "bg-cyan-700 text-white shadow-sm shadow-cyan-700/20"
+                : "text-slate-600 hover:bg-cyan-50 hover:text-cyan-800"
+            }`}
+          >
+            Other date
+          </button>
+          <button
+            type="button"
+            onClick={() => setView("HISTORY")}
+            className={`rounded-lg px-4 py-2 text-sm font-black transition ${
+              view === "HISTORY"
+                ? "bg-cyan-700 text-white shadow-sm shadow-cyan-700/20"
+                : "text-slate-600 hover:bg-cyan-50 hover:text-cyan-800"
+            }`}
+          >
+            History
+          </button>
+        </div>
+      )}
 
       <div className="mt-6 grid gap-4 sm:grid-cols-3">
         <div className="rounded-xl border border-cyan-100 bg-gradient-to-br from-cyan-50 to-white p-5 shadow-sm shadow-cyan-950/5">
           <p className="text-xs font-black uppercase tracking-wide text-cyan-700">
-            {view === "HISTORY" ? "History records" : "Matching appointments"}
+            {view === "HISTORY"
+              ? "History records"
+              : view === "TODAY"
+                ? "Today's appointments"
+                : "Matching appointments"}
           </p>
           <p className="mt-1 text-3xl font-black text-cyan-900">
             {summary.total}
@@ -239,13 +313,15 @@ export function DoctorAppointmentsPage({
           Appointment date
           <input
             type="date"
-            disabled={view === "HISTORY" || view === "REQUESTS"}
+            disabled={
+              showSecretaryViews
+                ? view === "HISTORY" || view === "REQUESTS"
+                : view !== "FILTERS"
+            }
             value={date}
             onChange={(event) => {
               setDate(event.target.value);
-              if (showSecretaryViews) {
-                setView("FILTERS");
-              }
+              setView("FILTERS");
             }}
             className="aesthetic-input mt-2 py-2.5 disabled:bg-slate-100 disabled:text-slate-400"
           />
@@ -259,7 +335,11 @@ export function DoctorAppointmentsPage({
             className="aesthetic-input mt-2 py-2.5 disabled:bg-slate-100 disabled:text-slate-400"
           >
             <option value="">
-              {view === "REQUESTS" ? "Pending requests" : "All statuses"}
+              {view === "REQUESTS"
+                ? "Pending requests"
+                : view === "HISTORY"
+                  ? "All history statuses"
+                  : "Active statuses"}
             </option>
             {statuses.map((item) => (
               <option key={item} value={item}>
@@ -311,7 +391,12 @@ export function DoctorAppointmentsPage({
                   </p>
                   {appointment.reasonForVisit ? (
                     <p className="mt-2 text-sm text-slate-600">
-                      Reason: {appointment.reasonForVisit}
+                      Checkup concern: {appointment.reasonForVisit}
+                    </p>
+                  ) : null}
+                  {appointment.diagnosis ? (
+                    <p className="mt-2 rounded-lg border border-emerald-100 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">
+                      Diagnosis: {appointment.diagnosis}
                     </p>
                   ) : null}
                   {appointment.cancellationReason ? (
@@ -331,7 +416,63 @@ export function DoctorAppointmentsPage({
                 </p>
               ) : null}
 
-              {showSecretaryViews && appointment.status === "PENDING" ? (
+              {!showSecretaryViews && diagnosable.includes(appointment.status) ? (
+                diagnosisId === appointment.id ? (
+                  <div className="mt-4 rounded-xl border border-emerald-100 bg-emerald-50/80 p-4">
+                    <p className="text-sm font-black text-emerald-900">
+                      Record diagnosis
+                    </p>
+                    <p className="mt-1 text-sm leading-6 text-emerald-700">
+                      Save the doctor&apos;s diagnosis for this OPD visit.
+                    </p>
+                    <label className="block text-sm font-medium text-slate-700">
+                      Diagnosis
+                      <textarea
+                        rows="3"
+                        maxLength="1000"
+                        required
+                        value={diagnosis}
+                        onChange={(event) => setDiagnosis(event.target.value)}
+                        className="aesthetic-input mt-2"
+                        placeholder="Enter the doctor's diagnosis after checking the patient."
+                      />
+                    </label>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleDiagnosis(appointment.id)}
+                        disabled={diagnosis.trim().length < 3}
+                        className="primary-action rounded-xl px-4 py-2 text-sm disabled:opacity-60"
+                      >
+                        Save diagnosis
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDiagnosisId("");
+                          setDiagnosis("");
+                        }}
+                        className="quiet-action px-4 py-2 text-sm"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDiagnosisId(appointment.id);
+                        setDiagnosis(appointment.diagnosis ?? "");
+                      }}
+                      className="primary-action rounded-xl px-4 py-2 text-sm"
+                    >
+                      {appointment.diagnosis ? "Edit diagnosis" : "Record diagnosis"}
+                    </button>
+                  </div>
+                )
+              ) : showSecretaryViews && appointment.status === "PENDING" ? (
                 rejectId === appointment.id ? (
                   <div className="mt-4 rounded-xl border border-red-100 bg-red-50/80 p-4">
                     <p className="text-sm font-black text-red-900">

@@ -1,6 +1,6 @@
 # Doctor Secretary Modules
 
-The Doctor Secretary role provides schedule control, appointment request review, queue monitoring and patient notification actions, patient directory access, medical request processing, post-consultation charge entry, profile management, and notifications for the assigned doctor. Doctor secretary access uses Doctor Module permission and secretary-only routes for medical requests and assigned-doctor charge records.
+The Doctor Secretary role provides schedule control, appointment request review, queue monitoring and patient notification actions, patient directory access, medical request intake review, post-consultation charge entry, payment verification, profile management, and notifications for the assigned doctor. Doctor secretary access uses Doctor Module permission and secretary-only routes for assigned-doctor requests and charge records.
 
 ## 1.1 Secretary Dashboard Module
 
@@ -24,11 +24,11 @@ The Daily Focus Summary submodule highlights queue visibility, document readines
 
 ### 1.1.2 Operational Summary Cards
 
-The Operational Summary Cards submodule presents the major secretary work areas, including clinic calendar synchronization, assigned doctor queue visibility, appointment monitoring, medical request review, and charge entry.
+The Operational Summary Cards submodule presents the major secretary work areas, including clinic calendar synchronization, assigned doctor queue visibility, appointment monitoring, medical request intake review, payment verification, and charge entry.
 
 ### 1.1.3 Workspace Shortcuts
 
-The Workspace Shortcuts submodule links the secretary to schedule control, appointment monitoring, queue viewing, medical request review, and consultation charge entry.
+The Workspace Shortcuts submodule links the secretary to schedule control, appointment monitoring, queue viewing, medical request review, payment verification, and consultation charge entry.
 
 ## 1.2 Schedules Module
 
@@ -82,7 +82,7 @@ This figure illustrates the Appointments Module, which consists of Appointment R
 
 ### 1.3.1 Appointment Request List
 
-The Appointment Request List submodule displays pending appointment requests and appointment records for the assigned doctor with patient contact details, appointment date and time, request source, reason for visit, status, and queue information when available.
+The Appointment Request List submodule displays pending appointment requests and active appointment records for the assigned doctor with patient contact details, appointment date and time, request source, checkup concern, status, and queue information when available. Completed consultations leave the default appointment worklist and continue in Patient Records and Payments.
 
 ### 1.3.2 Approval and Rejection Review
 
@@ -90,7 +90,7 @@ The Approval and Rejection Review submodule allows the secretary to approve pend
 
 ### 1.3.3 Today and History Views
 
-The Today and History Views submodule provides views for pending requests, today's appointments, and appointment history, with date and status filters for appointment monitoring.
+The Today and History Views submodule provides views for pending requests, today's active appointments, and appointment history, with date and status filters for appointment monitoring. Completed, cancelled, rejected, and no-show appointments remain available through explicit status filters or history.
 
 ### 1.3.4 Appointment Cancellation
 
@@ -116,19 +116,19 @@ This figure illustrates the Queue Module, which consists of Queue Date Selector,
 
 ### 1.4.1 Queue Date Selector
 
-The Queue Date Selector submodule lets the secretary select the queue date to monitor for the assigned doctor's appointments.
+The Queue Date Selector submodule lets the secretary select the queue date to monitor for the assigned doctor's appointments. Today's queue opens on the current date by default and automatically assigns generated queue numbers to confirmed or checked-in appointments that are ready for today's queue.
 
 ### 1.4.2 Queue Summary
 
-The Queue Summary submodule displays counts for queued, waiting, called, and completed queue entries for the selected date.
+The Queue Summary submodule displays counts for active line, ready-to-assign fallback items, waiting, and completed queue entries for the selected date.
 
 ### 1.4.3 Now Serving Panel
 
-The Now Serving Panel submodule shows the currently serving queue number, patient name, appointment time, reason for visit, and active queue count when a patient is in service.
+The Now Serving Panel submodule shows the currently serving queue number, patient name, appointment time, checkup concern, and active queue count when a patient is in service.
 
 ### 1.4.4 Queue Board
 
-The Queue Board submodule lists queued appointments by queue number with patient details, appointment time, appointment status, queue status, and active line position when available. The board refreshes automatically.
+The Queue Board submodule lists queued appointments by queue number with patient details, appointment time, appointment status, queue status, and active line position when available. The board refreshes automatically and performs same-day automatic queue-number assignment for eligible confirmed or checked-in appointments.
 
 ### 1.4.5 Queue Call and Notification Actions
 
@@ -160,11 +160,11 @@ The Patient Name List submodule displays matching patients by patient name only,
 
 ### 1.5.3 Patient Record Details
 
-The Patient Record Details submodule opens after selecting a patient name and displays the patient's contact information, email address, birth date, hospital patient details, address, total OPD visits, and latest appointment information for the assigned doctor.
+The Patient Record Details submodule opens after selecting a patient name and displays the patient's contact information, email address, gender when provided, birth date, hospital patient details, address, total OPD visits, latest checkup concern, doctor's diagnosis when available, and latest appointment status for the assigned doctor.
 
 ## 1.6 Medical Requests Module
 
-The Medical Requests Module allows the secretary to review and process patient medical document requests connected to the assigned doctor's appointments.
+The Medical Requests Module allows the secretary to review patient medical document requests connected to the assigned doctor's appointments and send approved requests to the doctor for document preparation.
 
 ### Figure 6: Hierarchical Diagram of Medical Requests Module
 
@@ -173,11 +173,11 @@ flowchart TB
     M["Medical Requests<br/>1.6"]
     M --> A["Request Summary and Filters<br/>1.6.1"]
     M --> B["Request Review Cards<br/>1.6.2"]
-    M --> C["Document Preparation<br/>1.6.3"]
+    M --> C["Preparation Handoff<br/>1.6.3"]
     M --> D["Request Status Actions<br/>1.6.4"]
 ```
 
-This figure illustrates the Medical Requests Module, which consists of Request Summary and Filters, Request Review Cards, Document Preparation, and Request Status Actions submodules.
+This figure illustrates the Medical Requests Module, which consists of Request Summary and Filters, Request Review Cards, Preparation Handoff, and Request Status Actions submodules.
 
 ### 1.6.1 Request Summary and Filters
 
@@ -187,13 +187,13 @@ The Request Summary and Filters submodule displays counts for matching, pending,
 
 The Request Review Cards submodule displays each medical request with request type, patient contact information, purpose, preferred release date, linked appointment information, details, current status, and rejection reason when present.
 
-### 1.6.3 Document Preparation
+### 1.6.3 Preparation Handoff
 
-The Document Preparation submodule allows the secretary to upload a PDF, JPG, or PNG prepared document for in-review or ready requests. Uploading a document can mark the request ready for release, and an uploaded document can be replaced or removed while the request remains editable.
+The Preparation Handoff submodule sends approved requests to the assigned doctor for document upload, replacement, removal, and release. Secretary-side payment verification is still required before the doctor can release a prepared document.
 
 ### 1.6.4 Request Status Actions
 
-The Request Status Actions submodule supports moving requests from pending to in review, from in review to ready for release or rejected, and from ready for release to released. Rejection requires a reason for the patient.
+The Request Status Actions submodule supports moving pending requests to in review or rejected. Rejection requires a reason for the patient.
 
 ## 1.7 Payments Module
 
@@ -212,11 +212,11 @@ This figure illustrates the Payments Module, which consists of Payment Worklist 
 
 ### 1.7.1 Payment Worklist
 
-The Payment Worklist submodule lists assigned-doctor payment records by selected date and payment status, including patient, appointment, charge amounts, submitted method, provider, reference, and verification state.
+The Payment Worklist submodule lists assigned-doctor payment records by active worklist or history view, payment type, and patient-name search text, using compact rows that show patient context, amount due, posted state, pay-onsite requests, checkout state when present, and verification state. The table has no separate action column; selecting an eligible worklist row opens the patient review panel. The single History button switches to verified payment records.
 
 ### 1.7.2 Charge Entry Form
 
-The Charge Entry Form submodule lets the secretary select a completed appointment under the assigned doctor, choose a service price rule when available, enter subtotal and discount information, and save the unpaid charge for patient payment. Payment verification remains outside the secretary workflow and is completed by OPD staff.
+The Charge Entry Form submodule lets the secretary select a completed patient visit or submitted medical request from the payment worklist and review a compact patient and bill summary first. Completed consultations begin as secretary-only draft bills so the secretary can add additional services or discounts before the patient sees the bill. Saving the final charge posts the bill to the patient. Bill line items stay behind a bill-breakdown control, while charge editing fields, additional service rows, discount entry, and onsite payment fields open in focused dialogs only when the secretary chooses to edit the bill or record an onsite payment. Pending secretary-recorded onsite payments open in the same selected patient panel with reference details so the secretary can verify or reject them before verified payments move to history. Online paid records may enter history automatically after a valid paid webhook verifies the posted amount.
 
 ## 1.8 Secretary Profile Module
 

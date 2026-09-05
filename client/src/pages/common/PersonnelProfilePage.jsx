@@ -196,8 +196,8 @@ export function PersonnelProfilePage({ roleLabel, loadProfile, saveProfile }) {
           </p>
         </div>
 
-        {message ? <div className="status-success mt-5">{message}</div> : null}
-        {error ? <div className="status-error mt-5">{error}</div> : null}
+        {message ? <div className="status-success">{message}</div> : null}
+        {error ? <div className="status-error">{error}</div> : null}
 
         {profile ? (
           <form onSubmit={handleSubmit} className="section-card mt-6 grid gap-4 sm:grid-cols-2">

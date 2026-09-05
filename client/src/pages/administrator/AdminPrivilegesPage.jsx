@@ -91,12 +91,12 @@ export function AdminPrivilegesPage() {
       </div>
 
       {message ? (
-        <div className="status-success mt-5">
+        <div className="status-success">
           {message}
         </div>
       ) : null}
       {error ? (
-        <div className="status-error mt-5">
+        <div className="status-error">
           {error}
         </div>
       ) : null}

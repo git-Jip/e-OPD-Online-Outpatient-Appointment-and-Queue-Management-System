@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { getApiError } from "../../services/api.js";
 import {
@@ -60,6 +60,38 @@ function money(value) {
   }).format(value);
 }
 
+function paymentTitle(payment) {
+  if (payment.medicalRequest) {
+    return formatStatus(payment.medicalRequest.requestType);
+  }
+
+  return payment.appointment ? "OPD consultation" : "OPD payment";
+}
+
+function paymentContext(payment) {
+  if (payment.medicalRequest) {
+    const doctor = payment.medicalRequest.doctor?.name ?? "Assigned doctor";
+    return `${doctor} | Document request`;
+  }
+
+  const appointment = payment.appointment;
+  if (!appointment) {
+    return "Payment record";
+  }
+
+  const time =
+    appointment.bookingPath === "SCHEDULE"
+      ? "Clinic queue"
+      : `${appointment.startTime}-${appointment.endTime}`;
+  return `${appointment.doctor?.specialization ?? "OPD consultation"} | ${
+    appointment.appointmentDate
+  } | ${time}`;
+}
+
+function visiblePaymentProvider(provider) {
+  return provider === "PayMongo" ? "" : provider;
+}
+
 export function AppointmentListPage() {
   const location = useLocation();
   const [appointments, setAppointments] = useState([]);
@@ -69,6 +101,11 @@ export function AppointmentListPage() {
   const [message, setMessage] = useState(location.state?.message ?? "");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+
+  const verifiedPayments = useMemo(
+    () => payments.filter((payment) => payment.status === "VERIFIED"),
+    [payments],
+  );
 
   const loadHistory = useCallback(async () => {
     setError("");
@@ -117,13 +154,14 @@ export function AppointmentListPage() {
         </p>
       </div>
 
-      {message ? <div className="status-success mt-5">{message}</div> : null}
-      {error ? <div className="status-error mt-5">{error}</div> : null}
+      {message ? <div className="status-success">{message}</div> : null}
+      {error ? <div className="status-error">{error}</div> : null}
 
       <div className="mt-6 flex flex-wrap gap-2">
         {historyTabs.map((tab) => {
           const selected = activeTab === tab.value;
-          const count = tab.value === "VISITS" ? appointments.length : payments.length;
+          const count =
+            tab.value === "VISITS" ? appointments.length : verifiedPayments.length;
 
           return (
             <button
@@ -177,7 +215,12 @@ export function AppointmentListPage() {
                   </p>
                   {appointment.reasonForVisit ? (
                     <p className="mt-2 text-sm text-slate-600">
-                      {appointment.reasonForVisit}
+                      Checkup concern: {appointment.reasonForVisit}
+                    </p>
+                  ) : null}
+                  {appointment.diagnosis ? (
+                    <p className="mt-2 rounded-lg border border-emerald-100 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">
+                      Diagnosis: {appointment.diagnosis}
                     </p>
                   ) : null}
                   {appointment.rejectionReason ? (
@@ -237,77 +280,84 @@ export function AppointmentListPage() {
               ) : null}
             </article>
           ))
-        ) : payments.length === 0 ? (
+        ) : verifiedPayments.length === 0 ? (
           <div className="patient-empty-state">
-            You have no payment records yet.
+            You have no verified payment records yet.
           </div>
         ) : (
-          payments.map((payment) => (
-            <article key={payment.id} className="patient-card overflow-hidden bg-gradient-to-br from-white to-emerald-50/45">
-              <span className="mb-5 block h-1 w-24 rounded-full bg-gradient-to-r from-emerald-500 to-cyan-600" />
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="min-w-0">
-                  <p className="text-xs font-black uppercase tracking-[0.18em] text-cyan-700">
-                    OPD payment
-                  </p>
-                  <p className="text-lg font-black text-slate-950">
-                    {payment.appointment.doctor.name}
-                  </p>
-                  <p className="text-sm text-slate-500">
-                    {payment.appointment.doctor.specialization} |{" "}
-                    {payment.appointment.appointmentDate} |{" "}
-                    {payment.appointment.bookingPath === "SCHEDULE"
-                      ? "Clinic queue"
-                      : `${payment.appointment.startTime}-${payment.appointment.endTime}`}
-                  </p>
-                </div>
-                <span className={`rounded-full border px-3 py-1 text-sm font-bold ${paymentStatusTone(payment.status)}`}>
-                  {formatStatus(payment.status)}
-                </span>
-              </div>
+          verifiedPayments.map((payment) => {
+            const provider = visiblePaymentProvider(payment.paymentProvider);
 
-              <dl className="mt-4 grid gap-3 rounded-xl border border-emerald-100 bg-white/80 p-4 text-sm shadow-sm shadow-emerald-900/5 sm:grid-cols-3">
-                <div>
-                  <dt className="font-semibold text-slate-400">Amount due</dt>
-                  <dd className="mt-1 font-black text-slate-950">
-                    {money(payment.amountDue)}
-                  </dd>
+            return (
+              <article
+                key={payment.id}
+                className="patient-card overflow-hidden bg-gradient-to-br from-white to-emerald-50/45"
+              >
+                <span className="mb-5 block h-1 w-24 rounded-full bg-gradient-to-r from-emerald-500 to-cyan-600" />
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="min-w-0">
+                    <p className="text-xs font-black uppercase tracking-[0.18em] text-cyan-700">
+                      OPD payment
+                    </p>
+                    <p className="text-lg font-black text-slate-950">
+                      {paymentTitle(payment)}
+                    </p>
+                    <p className="text-sm text-slate-500">
+                      {paymentContext(payment)}
+                    </p>
+                  </div>
+                  <span className={`rounded-full border px-3 py-1 text-sm font-bold ${paymentStatusTone(payment.status)}`}>
+                    {formatStatus(payment.status)}
+                  </span>
                 </div>
-                <div>
-                  <dt className="font-semibold text-slate-400">Amount paid</dt>
-                  <dd className="mt-1 font-black text-slate-950">
-                    {money(payment.amountPaid)}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="font-semibold text-slate-400">Method</dt>
-                  <dd className="mt-1 font-black text-slate-950">
-                    {methodLabel(payment.method)}
-                  </dd>
-                </div>
-              </dl>
 
-              {payment.paidAt || payment.paymentProvider || payment.externalReference ? (
-                <div className="mt-4 rounded-xl border border-cyan-100 bg-cyan-50/70 p-4 text-sm font-semibold text-slate-700">
-                  {payment.paidAt ? (
-                    <p>Paid on {new Date(payment.paidAt).toLocaleString()}</p>
-                  ) : null}
-                  {payment.paymentProvider ? (
-                    <p>Provider: {payment.paymentProvider}</p>
-                  ) : null}
-                  {payment.externalReference ? (
-                    <p>Reference: {payment.externalReference}</p>
-                  ) : null}
-                </div>
-              ) : null}
+                <dl className="mt-4 grid gap-3 rounded-xl border border-emerald-100 bg-white/80 p-4 text-sm shadow-sm shadow-emerald-900/5 sm:grid-cols-3">
+                  <div>
+                    <dt className="font-semibold text-slate-400">Amount due</dt>
+                    <dd className="mt-1 font-black text-slate-950">
+                      {money(payment.amountDue)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="font-semibold text-slate-400">
+                      Amount paid
+                    </dt>
+                    <dd className="mt-1 font-black text-slate-950">
+                      {money(payment.amountPaid)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="font-semibold text-slate-400">Method</dt>
+                    <dd className="mt-1 font-black text-slate-950">
+                      {methodLabel(payment.method)}
+                    </dd>
+                  </div>
+                </dl>
 
-              {payment.rejectionReason ? (
-                <p className="mt-3 text-sm font-semibold text-red-700">
-                  {payment.rejectionReason}
-                </p>
-              ) : null}
-            </article>
-          ))
+                {payment.paidAt ||
+                payment.paymentProvider ||
+                payment.externalReference ? (
+                  <div className="mt-4 rounded-xl border border-cyan-100 bg-cyan-50/70 p-4 text-sm font-semibold text-slate-700">
+                    {payment.paidAt ? (
+                      <p>
+                        Paid on {new Date(payment.paidAt).toLocaleString()}
+                      </p>
+                    ) : null}
+                    {provider ? <p>Provider: {provider}</p> : null}
+                    {payment.externalReference ? (
+                      <p>Reference: {payment.externalReference}</p>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {payment.rejectionReason ? (
+                  <p className="mt-3 text-sm font-semibold text-red-700">
+                    {payment.rejectionReason}
+                  </p>
+                ) : null}
+              </article>
+            );
+          })
         )}
       </div>
     </section>

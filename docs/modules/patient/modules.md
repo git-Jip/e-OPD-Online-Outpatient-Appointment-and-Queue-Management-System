@@ -61,11 +61,11 @@ The Time Slot Selection submodule displays available appointment times for the s
 
 ### 1.2.4 Appointment Request Submission
 
-The Appointment Request Submission submodule records the selected doctor, date, time, and reason for visit. Submitted patient bookings are saved as pending appointment requests and do not enter the active queue until approved.
+The Appointment Request Submission submodule records the selected doctor, date, time, and checkup concern. Submitted patient bookings are saved as pending appointment requests and do not enter the active queue until approved.
 
 ## 1.3 Appointment History Module
 
-The Appointment History Module allows the patient to review appointment requests, confirmed visits, cancellations, rejections, queue details, and appointment status history.
+The Appointment History Module allows the patient to review appointment requests, confirmed visits, cancellations, rejections, queue details, appointment status history, and verified payment history.
 
 ### Figure 3: Hierarchical Diagram of Appointment History Module
 
@@ -75,13 +75,14 @@ flowchart TB
     M --> A["Appointment List<br/>1.3.1"]
     M --> B["Appointment Status Details<br/>1.3.2"]
     M --> C["Patient Cancellation<br/>1.3.3"]
+    M --> D["Payment History<br/>1.3.4"]
 ```
 
-This figure illustrates the Appointment History Module, which consists of Appointment List, Appointment Status Details, and Patient Cancellation submodules.
+This figure illustrates the Appointment History Module, which consists of Appointment List, Appointment Status Details, Patient Cancellation, and Payment History submodules.
 
 ### 1.3.1 Appointment List
 
-The Appointment List submodule displays the patient's own appointments with doctor information, appointment date and time, source, reason for visit, and current status.
+The Appointment List submodule displays the patient's own appointments with doctor information, appointment date and time, source, checkup concern, and current status.
 
 ### 1.3.2 Appointment Status Details
 
@@ -90,6 +91,10 @@ The Appointment Status Details submodule shows supporting appointment informatio
 ### 1.3.3 Patient Cancellation
 
 The Patient Cancellation submodule allows the patient to cancel eligible pending, confirmed, or waiting queue appointments with an optional reason. Cancellation updates the appointment and clears any active queue entry.
+
+### 1.3.4 Payment History
+
+The Payment History submodule lists verified payment records from consultations and medical requests as read-only history. It shows payment source, doctor context when available, amount due, amount paid, method, paid date, and reference details when present.
 
 ## 1.4 Medical Requests Module
 
@@ -126,7 +131,7 @@ The Document Download and Cancellation submodule lets the patient download a pre
 
 ## 1.5 Payments Module
 
-The Payments Module allows the patient to view existing OPD charges and submit payment details for staff verification.
+The Payments Module allows the patient to view existing OPD charges, open online checkout when configured, or request cash payment onsite.
 
 ### Figure 5: Hierarchical Diagram of Payments Module
 
@@ -142,15 +147,15 @@ This figure illustrates the Payments Module, which consists of Payment List, Amo
 
 ### 1.5.1 Payment List
 
-The Payment List submodule displays the patient's payment records with appointment, doctor, service price rule, method, provider, reference, paid date, rejection reason, and verification status.
+The Payment List submodule displays only payment records posted by the secretary, with appointment, walk-in, or medical request context, doctor, service price rule, bill line items, method, provider, reference, checkout state when present, rejection reason, and verification status. The default payment list shows active unpaid, pending, and rejected bills only; verified payments are excluded from the Payments page and appear only through the patient History module's Payment history tab. Consultation and medical request draft bills remain hidden until the secretary posts the final bill.
 
 ### 1.5.2 Amount Due Details
 
-The Amount Due Details submodule presents subtotal, discount, and amount due for each recorded charge so the patient pays only the existing amount due.
+The Amount Due Details submodule presents bill breakdown, subtotal, discount, and amount due for each recorded charge so the patient can review the final amount before paying.
 
 ### 1.5.3 Payment Submission
 
-The Payment Submission submodule allows the patient to submit payment method, provider, and external reference details for unpaid or rejected payment records. Submitted payments move to pending verification.
+The Payment Submission submodule allows the patient to choose online payment or cash onsite from a compact two-option selector for unpaid or rejected posted bills. If the patient chooses Cash, the system records a pay-onsite request only; the payment remains unpaid until the secretary records the received cash. Onsite payments recorded by a secretary move to pending secretary verification, while valid paid webhooks verify online payments automatically when the amount covers the posted bill. After a successful hosted checkout redirect, the patient payment page also asks the server to re-check the checkout session status so local tunnel or webhook delivery delays do not leave paid bills marked unpaid.
 
 ## 1.6 Queue Module
 
@@ -202,7 +207,7 @@ The Patient Type Selection submodule appears when profile completion is required
 
 ### 1.7.2 Patient Information Form
 
-The Patient Information Form submodule collects and updates the patient's name, email, contact number, date of birth, address, city, province, and postal code.
+The Patient Information Form submodule collects and updates the patient's name, email, contact number, gender when provided, date of birth, address, city, province, and postal code.
 
 ### 1.7.3 Hospital History Fields
 

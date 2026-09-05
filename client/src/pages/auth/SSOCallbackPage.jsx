@@ -129,7 +129,7 @@ export function SSOCallbackPage() {
         Please wait while we connect your Google account to e-OPD.
       </p>
       {error ? (
-        <div className="status-error mx-auto mt-5 max-w-md text-left">
+        <div className="status-error">
           {error}
           <button
             type="button"

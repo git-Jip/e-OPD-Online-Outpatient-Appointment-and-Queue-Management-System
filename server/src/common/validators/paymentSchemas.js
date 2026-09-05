@@ -3,9 +3,37 @@ import { z } from "zod";
 const optionalText = (maximum) =>
   z.string().trim().max(maximum).optional().or(z.literal(""));
 
-export const submitPatientPaymentSchema = z.object({
-  amountPaid: z.coerce.number().positive().max(1_000_000),
-  method: z.enum(["CARD", "E_WALLET", "ONLINE"]),
-  paymentProvider: z.string().trim().min(2).max(100),
-  externalReference: optionalText(150),
-});
+export const submitPatientPaymentSchema = z
+  .object({
+    amountPaid: z.coerce.number().nonnegative().max(1_000_000),
+    method: z.enum(["CASH", "CARD", "E_WALLET", "ONLINE"]),
+    paymentProvider: optionalText(100),
+    externalReference: optionalText(150),
+  })
+  .superRefine((input, context) => {
+    if (input.method === "CASH") {
+      if (input.amountPaid > 0) {
+        context.addIssue({
+          code: "custom",
+          message: "Cash payments must be recorded by the secretary onsite.",
+          path: ["amountPaid"],
+        });
+      }
+      return;
+    }
+
+    if (input.amountPaid <= 0) {
+      context.addIssue({
+        code: "custom",
+        message: "Enter the amount paid.",
+        path: ["amountPaid"],
+      });
+    }
+    if (!input.paymentProvider?.trim()) {
+      context.addIssue({
+        code: "custom",
+        message: "Enter the payment provider.",
+        path: ["paymentProvider"],
+      });
+    }
+  });

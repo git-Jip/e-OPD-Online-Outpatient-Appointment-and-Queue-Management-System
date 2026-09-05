@@ -119,7 +119,7 @@ export function LoginPage() {
         <ClerkSessionBridge onError={setError} onStatus={setNotice} />
       ) : null}
 
-      {error ? <div className="status-error mt-5">{error}</div> : null}
+      {error ? <div className="status-error">{error}</div> : null}
       {notice ? (
         <div className="mt-5 rounded-xl border border-blue-100 bg-blue-50 p-3 text-sm font-bold text-blue-800">
           {notice}

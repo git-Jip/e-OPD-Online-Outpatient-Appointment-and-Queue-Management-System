@@ -24,6 +24,7 @@ const emptyPatient = {
   lastName: "",
   suffix: "",
   contactNumber: "",
+  gender: "",
   addressLine: "",
   city: "Balayan",
   province: "Batangas",
@@ -119,12 +120,10 @@ export function WalkInRegistrationPage() {
       </p>
 
       {message ? (
-        <div className="mt-5 rounded-xl bg-emerald-50 p-3 text-emerald-700">
-          {message}
-        </div>
+        <div className="status-success">{message}</div>
       ) : null}
       {error ? (
-        <div className="mt-5 rounded-xl bg-red-50 p-3 text-red-700">{error}</div>
+        <div className="status-error">{error}</div>
       ) : null}
 
       <form onSubmit={submitWalkIn} className="mt-6 grid gap-6 lg:grid-cols-2">
@@ -220,6 +219,14 @@ export function WalkInRegistrationPage() {
                 <input required name="contactNumber" value={newPatient.contactNumber} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2" />
               </label>
               <label className="text-sm font-medium text-slate-700">
+                Gender
+                <select name="gender" value={newPatient.gender} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2">
+                  <option value="">Prefer not to say</option>
+                  <option value="Female">Female</option>
+                  <option value="Male">Male</option>
+                </select>
+              </label>
+              <label className="text-sm font-medium text-slate-700">
                 Date of birth
                 <input required type="date" max={today} name="dateOfBirth" value={newPatient.dateOfBirth} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2" />
               </label>
@@ -275,7 +282,7 @@ export function WalkInRegistrationPage() {
               <input required type="time" name="endTime" value={visit.endTime} onChange={updateVisit} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2" />
             </label>
             <label className="text-sm font-medium text-slate-700 sm:col-span-2">
-              Reason for visit
+              Checkup concern
               <textarea rows="3" name="reasonForVisit" value={visit.reasonForVisit} onChange={updateVisit} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2" />
             </label>
           </div>

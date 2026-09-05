@@ -2,6 +2,7 @@ import { Router } from "express";
 import {
   addUnavailability,
   addPriorityRequest,
+  autoAssignQueues,
   assignAppointmentQueue,
   callQueue,
   cancelAppointment,
@@ -24,6 +25,8 @@ import {
   reviewAppointment,
   reviewMedicalRequest,
   reviewPayment,
+  saveAppointmentDiagnosis,
+  saveMedicalRequestPayment,
   savePayment,
   uploadMedicalRequestDocument,
   updateProfile,
@@ -61,6 +64,11 @@ doctorModuleRouter.get("/unavailability", getUnavailability);
 doctorModuleRouter.post("/unavailability", addUnavailability);
 doctorModuleRouter.delete("/unavailability/:id", removeUnavailability);
 doctorModuleRouter.get("/appointments", getAppointments);
+doctorModuleRouter.patch(
+  "/appointments/:id/diagnosis",
+  authorizeRoles("DOCTOR"),
+  saveAppointmentDiagnosis,
+);
 doctorModuleRouter.get("/patients", getPatients);
 doctorModuleRouter.get(
   "/medical-requests",
@@ -102,6 +110,11 @@ doctorModuleRouter.post(
   authorizeRoles("DOCTOR_SECRETARY"),
   savePayment,
 );
+doctorModuleRouter.post(
+  "/medical-requests/:id/payment",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  saveMedicalRequestPayment,
+);
 doctorModuleRouter.patch(
   "/payments/:id/verify",
   authorizeRoles("DOCTOR_SECRETARY"),
@@ -116,6 +129,11 @@ doctorModuleRouter.patch(
   "/queue-sessions/:id/status",
   authorizeRoles("DOCTOR_SECRETARY"),
   updateQueueSession,
+);
+doctorModuleRouter.post(
+  "/queues/auto-assign",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  autoAssignQueues,
 );
 doctorModuleRouter.post(
   "/queues/:id/notify",
