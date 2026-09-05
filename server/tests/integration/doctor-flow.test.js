@@ -211,6 +211,56 @@ try {
       createdAt: new Date(),
     },
   });
+  const todayAppointment = await prisma.appointment.create({
+    data: {
+      patientId: patientUser.patient.id,
+      doctorId,
+      appointmentDate: new Date(`${getBusinessDateText()}T00:00:00.000Z`),
+      startTime: "07:00",
+      endTime: "07:30",
+      reasonForVisit: "Today's automatic appointment list",
+      source: "ONLINE",
+      status: "CONFIRMED",
+      bookedById: patientUserId,
+      reviewedById: doctorUserId,
+      reviewedAt: new Date(),
+      confirmedAt: new Date(),
+    },
+  });
+  const completedTodayAppointment = await prisma.appointment.create({
+    data: {
+      patientId: patientUser.patient.id,
+      doctorId,
+      appointmentDate: new Date(`${getBusinessDateText()}T00:00:00.000Z`),
+      startTime: "07:30",
+      endTime: "08:00",
+      reasonForVisit: "Completed consultation moved to records",
+      source: "ONLINE",
+      status: "COMPLETED",
+      bookedById: patientUserId,
+      reviewedById: doctorUserId,
+      reviewedAt: new Date(),
+      confirmedAt: new Date(),
+      diagnosis: "Resolved visit",
+    },
+  });
+  const cancelledTodayAppointment = await prisma.appointment.create({
+    data: {
+      patientId: patientUser.patient.id,
+      doctorId,
+      appointmentDate: new Date(`${getBusinessDateText()}T00:00:00.000Z`),
+      startTime: "08:00",
+      endTime: "08:30",
+      reasonForVisit: "Cancelled appointment hidden by default",
+      source: "ONLINE",
+      status: "CANCELLED",
+      bookedById: patientUserId,
+      reviewedById: doctorUserId,
+      reviewedAt: new Date(),
+      confirmedAt: new Date(),
+      cancellationReason: "Patient rescheduled.",
+    },
+  });
 
   const requests = await request("/doctor/appointments?view=REQUESTS", {
     headers: authHeaders,
@@ -220,14 +270,33 @@ try {
   assert.equal(requests.appointments[1].id, olderRequest.id);
 
   const todayView = await request(
-    `/doctor/appointments?view=TODAY&date=${firstDateText}`,
+    "/doctor/appointments?view=TODAY&scope=ACTIVE",
     { headers: authHeaders },
   );
-  assert.equal(todayView.summary.total, 2);
-  assert.equal(todayView.appointments[0].id, newerRequest.id);
-  assert.equal(todayView.appointments[1].id, olderRequest.id);
+  assert.equal(todayView.summary.total, 1);
+  assert.equal(todayView.appointments[0].id, todayAppointment.id);
+
+  const completedStatusView = await request(
+    "/doctor/appointments?view=TODAY&status=COMPLETED",
+    { headers: authHeaders },
+  );
+  assert.equal(completedStatusView.summary.total, 1);
+  assert.equal(
+    completedStatusView.appointments[0].id,
+    completedTodayAppointment.id,
+  );
   await prisma.appointment.deleteMany({
-    where: { id: { in: [olderRequest.id, newerRequest.id] } },
+    where: {
+      id: {
+        in: [
+          olderRequest.id,
+          newerRequest.id,
+          todayAppointment.id,
+          completedTodayAppointment.id,
+          cancelledTodayAppointment.id,
+        ],
+      },
+    },
   });
 
   const pastAppointment = await prisma.appointment.create({

@@ -17,6 +17,11 @@ export function DoctorDashboard() {
           description: "Review bookings, queue status, and cancellation activity.",
         },
         {
+          label: "Patient records",
+          value: "Completed",
+          description: "Review completed consultations and saved diagnoses.",
+        },
+        {
           label: "Availability",
           value: "Live",
           description: "Patient calendars use your active schedule in real time.",
@@ -32,6 +37,11 @@ export function DoctorDashboard() {
           title: "Monitor appointments",
           href: "/doctor/appointments",
           description: "Review patient bookings, queue status, and cancellations.",
+        },
+        {
+          title: "Review patient records",
+          href: "/doctor/patients",
+          description: "Open patients with completed consultations and diagnosis history.",
         },
       ]}
     />

@@ -3,6 +3,7 @@ import { AppError } from "../common/utils/AppError.js";
 import { getBusinessDateText } from "../common/utils/date.js";
 import { toDatabaseDate } from "./doctorService.js";
 import { assignQueueEntry, cancelActiveQueueEntry } from "./queueService.js";
+import { ensureConsultationCharge } from "./consultationBillingService.js";
 
 const cancellableStatuses = [
   "PENDING",
@@ -10,6 +11,14 @@ const cancellableStatuses = [
   "CHECKED_IN",
   "IN_QUEUE",
 ];
+const activeAppointmentWorklistStatuses = [
+  "PENDING",
+  "CONFIRMED",
+  "CHECKED_IN",
+  "IN_QUEUE",
+  "IN_CONSULTATION",
+];
+const queueAssignableStatuses = ["CONFIRMED", "CHECKED_IN"];
 const defaultAppointmentCancellationReason =
   "Appointment was cancelled by the doctor.";
 const defaultDateCancellationReason = "Clinic schedule was cancelled.";
@@ -84,6 +93,7 @@ function serializeDoctorAppointment(appointment) {
     source: appointment.source,
     bookingPath: appointment.bookingPath,
     status: appointment.status,
+    diagnosis: appointment.diagnosis,
     cancellationReason: appointment.cancellationReason,
     rejectionReason: appointment.rejectionReason,
     reviewedAt: appointment.reviewedAt?.toISOString() ?? null,
@@ -121,12 +131,29 @@ function serializeDoctorAppointment(appointment) {
 
 function serializeDoctorPatient(patient) {
   const latestAppointment = patient.appointments?.[0] ?? null;
+  const visitHistory = (patient.appointments ?? []).map((appointment) => ({
+    id: appointment.id,
+    appointmentDate: dateText(appointment.appointmentDate),
+    startTime: appointment.startTime,
+    endTime: appointment.endTime,
+    bookingPath: appointment.bookingPath,
+    reasonForVisit: appointment.reasonForVisit,
+    diagnosis: appointment.diagnosis,
+    status: appointment.status,
+    queue: appointment.queue
+      ? {
+          queueNumber: appointment.queue.queueNumber,
+          status: appointment.queue.status,
+        }
+      : null,
+  }));
 
   return {
     id: patient.id,
     name: fullName(patient),
     contactNumber: patient.contactNumber,
     email: patient.user.email,
+    gender: patient.gender,
     dateOfBirth: dateText(patient.dateOfBirth),
     addressLine: patient.addressLine,
     city: patient.city,
@@ -139,11 +166,14 @@ function serializeDoctorPatient(patient) {
       : null,
     previousHospitalDoctor: patient.previousHospitalDoctor,
     appointmentCount: patient._count?.appointments ?? 0,
+    visitHistory,
     latestAppointment: latestAppointment
       ? {
           id: latestAppointment.id,
           appointmentDate: dateText(latestAppointment.appointmentDate),
           startTime: latestAppointment.startTime,
+          reasonForVisit: latestAppointment.reasonForVisit,
+          diagnosis: latestAppointment.diagnosis,
           status: latestAppointment.status,
           queue: latestAppointment.queue
             ? {
@@ -712,15 +742,25 @@ export async function listDoctorAppointments(userId, query) {
   const isHistoryView = query.view === "HISTORY";
   const isRequestView = query.view === "REQUESTS";
   const isTodayView = query.view === "TODAY";
+  const statusFilter = isRequestView
+    ? "PENDING"
+    : query.status
+      ? query.status
+      : query.scope === "ACTIVE"
+        ? { in: activeAppointmentWorklistStatuses }
+        : undefined;
+  const appointmentDate = isHistoryView
+    ? { lt: toDatabaseDate(getBusinessDateText()) }
+    : isTodayView
+      ? toDatabaseDate(getBusinessDateText())
+      : query.date
+        ? toDatabaseDate(query.date)
+        : undefined;
   const appointments = await prisma.appointment.findMany({
     where: {
       doctorId: doctor.id,
-      appointmentDate: isHistoryView
-        ? { lt: toDatabaseDate(getBusinessDateText()) }
-        : query.date
-          ? toDatabaseDate(query.date)
-          : undefined,
-      status: isRequestView ? "PENDING" : query.status,
+      appointmentDate,
+      status: statusFilter,
     },
     include: {
       patient: { include: { user: true } },
@@ -834,6 +874,72 @@ export async function reviewDoctorAppointment(userId, appointmentId, input) {
   return serializeDoctorAppointment(updated);
 }
 
+export async function recordDoctorAppointmentDiagnosis(
+  userId,
+  appointmentId,
+  input,
+) {
+  const doctor = await getDoctorForUser(userId);
+  const appointment = await prisma.appointment.findFirst({
+    where: { id: appointmentId, doctorId: doctor.id },
+    include: {
+      patient: { include: { user: true } },
+      queue: true,
+    },
+  });
+
+  if (!appointment) {
+    throw new AppError("Appointment not found.", 404);
+  }
+
+  if (
+    ![
+      "CONFIRMED",
+      "CHECKED_IN",
+      "IN_QUEUE",
+      "IN_CONSULTATION",
+      "COMPLETED",
+    ].includes(appointment.status)
+  ) {
+    throw new AppError(
+      "Diagnosis can only be recorded after an appointment is approved.",
+      409,
+    );
+  }
+
+  const updated = await prisma.$transaction(async (transaction) => {
+    const savedAppointment = await transaction.appointment.update({
+      where: { id: appointment.id },
+      data: { diagnosis: input.diagnosis },
+      include: {
+        patient: { include: { user: true } },
+        queue: true,
+      },
+    });
+
+    if (savedAppointment.status === "COMPLETED") {
+      await ensureConsultationCharge(transaction, userId, savedAppointment.id);
+    }
+
+    await transaction.auditTrail.create({
+      data: {
+        actorUserId: userId,
+        action: "APPOINTMENT_DIAGNOSIS_RECORDED",
+        entityType: "APPOINTMENT",
+        entityId: appointment.id,
+        newValues: {
+          appointmentId: appointment.id,
+          doctorId: doctor.id,
+        },
+      },
+    });
+
+    return savedAppointment;
+  });
+
+  return serializeDoctorAppointment(updated);
+}
+
 export async function assignSecretaryAppointmentToQueue(userId, appointmentId) {
   const reviewer = await prisma.user.findUnique({
     where: { id: userId },
@@ -909,6 +1015,108 @@ export async function assignSecretaryAppointmentToQueue(userId, appointmentId) {
     },
   });
   return serializeDoctorAppointment(updated);
+}
+
+export async function autoAssignSecretaryQueueNumbers(userId, input) {
+  const reviewer = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { role: { select: { code: true } } },
+  });
+
+  if (reviewer?.role.code !== "DOCTOR_SECRETARY") {
+    throw new AppError("Only the doctor's secretary can assign queue numbers.", 403);
+  }
+
+  if (input.date !== getBusinessDateText()) {
+    throw new AppError(
+      "Queue numbers can only be assigned on the appointment date.",
+      409,
+    );
+  }
+
+  const doctor = await getDoctorForUser(userId);
+  const appointmentDate = toDatabaseDate(input.date);
+  const readyAppointments = await prisma.appointment.findMany({
+    where: {
+      doctorId: doctor.id,
+      appointmentDate,
+      status: { in: queueAssignableStatuses },
+      queue: { is: null },
+    },
+    orderBy: [{ startTime: "asc" }, { createdAt: "asc" }],
+  });
+
+  if (readyAppointments.length === 0) {
+    return { assignedAppointments: [] };
+  }
+
+  let assignedAppointmentIds;
+  try {
+    assignedAppointmentIds = await prisma.$transaction(async (transaction) => {
+      const ids = [];
+
+      for (const appointment of readyAppointments) {
+        const freshAppointment = await transaction.appointment.findFirst({
+          where: {
+            id: appointment.id,
+            doctorId: doctor.id,
+            appointmentDate,
+            status: { in: queueAssignableStatuses },
+            queue: { is: null },
+          },
+        });
+
+        if (!freshAppointment) {
+          continue;
+        }
+
+        const queue = await assignQueueEntry(
+          transaction,
+          userId,
+          freshAppointment,
+          null,
+        );
+        ids.push(freshAppointment.id);
+
+        await transaction.auditTrail.create({
+          data: {
+            actorUserId: userId,
+            action: "QUEUE_NUMBER_AUTO_ASSIGNED",
+            entityType: "QUEUE",
+            entityId: queue.id,
+            newValues: {
+              appointmentId: freshAppointment.id,
+              queueNumber: queue.queueNumber,
+              doctorId: doctor.id,
+            },
+          },
+        });
+      }
+
+      return ids;
+    });
+  } catch (error) {
+    if (error.code === "P2002") {
+      throw new AppError("One or more appointments already have queue numbers.", 409);
+    }
+    throw error;
+  }
+
+  const assignedAppointments =
+    assignedAppointmentIds.length > 0
+      ? await prisma.appointment.findMany({
+          where: { id: { in: assignedAppointmentIds } },
+          include: {
+            patient: { include: { user: true } },
+            queue: { include: { priorityRequest: true, queueSession: true } },
+          },
+          orderBy: [{ startTime: "asc" }, { createdAt: "asc" }],
+        })
+      : [];
+
+  return {
+    assignedAppointments: assignedAppointments.map(serializeDoctorAppointment),
+  };
 }
 
 export async function updateSecretaryQueueEntryStatus(
@@ -1012,6 +1220,13 @@ export async function updateSecretaryQueueEntryStatus(
             where: { id: queue.appointment.id },
             data: appointmentData,
           });
+          if (appointmentData.status === "COMPLETED") {
+            await ensureConsultationCharge(
+              transaction,
+              userId,
+              queue.appointment.id,
+            );
+          }
         }
 
         if (["CALLED", "SERVING"].includes(status)) {
@@ -1349,9 +1564,14 @@ export async function notifySecretaryQueueEntry(userId, queueId, noticeType) {
 export async function listDoctorPatients(userId, query) {
   const doctor = await getDoctorForUser(userId);
   const search = query.search?.trim() ?? "";
+  const completedOnly = query.records === "COMPLETED";
+  const appointmentScope = {
+    doctorId: doctor.id,
+    ...(completedOnly ? { status: "COMPLETED" } : {}),
+  };
   const patients = await prisma.patient.findMany({
     where: {
-      appointments: { some: { doctorId: doctor.id } },
+      appointments: { some: appointmentScope },
       OR: search
         ? [
             { firstName: { contains: search, mode: "insensitive" } },
@@ -1364,14 +1584,14 @@ export async function listDoctorPatients(userId, query) {
     include: {
       user: true,
       appointments: {
-        where: { doctorId: doctor.id },
+        where: appointmentScope,
         include: { queue: true },
         orderBy: [{ appointmentDate: "desc" }, { startTime: "desc" }],
-        take: 1,
+        take: completedOnly ? 25 : 1,
       },
       _count: {
         select: {
-          appointments: { where: { doctorId: doctor.id } },
+          appointments: { where: appointmentScope },
         },
       },
     },

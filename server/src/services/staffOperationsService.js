@@ -40,14 +40,29 @@ function serializePayment(payment) {
     status: payment.status,
     paymentProvider: payment.paymentProvider,
     externalReference: payment.externalReference,
+    paymongoCheckoutSessionId: payment.paymongoCheckoutSessionId,
+    paymongoCheckoutUrl: payment.paymongoCheckoutUrl,
+    paymongoPaymentId: payment.paymongoPaymentId,
+    paymongoStatus: payment.paymongoStatus,
+    isPosted: payment.isPosted,
     paidAt: payment.paidAt?.toISOString() ?? null,
+    onsitePaymentRequestedAt:
+      payment.onsitePaymentRequestedAt?.toISOString() ?? null,
     verifiedAt: payment.verifiedAt?.toISOString() ?? null,
     rejectionReason: payment.rejectionReason,
+    lineItems: (payment.lineItems ?? []).map((item) => ({
+      id: item.id,
+      label: item.label,
+      amount: Number(item.amount),
+      sortOrder: item.sortOrder,
+    })),
     appointment: payment.appointment
       ? {
           id: payment.appointment.id,
           appointmentDate: dateText(payment.appointment.appointmentDate),
           startTime: payment.appointment.startTime,
+          endTime: payment.appointment.endTime,
+          bookingPath: payment.appointment.bookingPath,
           status: payment.appointment.status,
           patient: {
             id: payment.appointment.patient.id,
@@ -98,6 +113,9 @@ const paymentInclude = {
     },
   },
   servicePriceRule: true,
+  lineItems: {
+    orderBy: { sortOrder: "asc" },
+  },
 };
 
 async function writeAudit(userId, action, entityType, entityId, values) {
@@ -135,9 +153,14 @@ function serializeServicePriceRule(rule) {
   };
 }
 
-export async function listActiveServicePriceRules() {
+export async function listActiveServicePriceRules(options = {}) {
   const rules = await prisma.servicePriceRule.findMany({
-    where: { isActive: true },
+    where: {
+      isActive: true,
+      NOT: options.excludeMedicalRequestRules
+        ? { code: { startsWith: "REQUEST_" } }
+        : undefined,
+    },
     orderBy: { name: "asc" },
     take: 200,
   });
@@ -146,12 +169,33 @@ export async function listActiveServicePriceRules() {
 }
 
 async function resolveBillingInput(input) {
+  const additionalLineItems = input.lineItems.map((item, index) => ({
+    label: item.label.trim(),
+    amount: item.amount,
+    sortOrder: index + 1,
+  }));
+  const additionalSubtotal = additionalLineItems.reduce(
+    (sum, item) => sum + item.amount,
+    0,
+  );
+
   if (!input.servicePriceRuleId) {
+    const baseAmount = input.subtotal - additionalSubtotal;
+    if (baseAmount < 0) {
+      throw new AppError("Additional services cannot exceed the subtotal.", 400);
+    }
+
     return {
       servicePriceRuleId: null,
       subtotal: input.subtotal,
       totalDiscount: input.totalDiscount,
       amountDue: input.subtotal - input.totalDiscount,
+      lineItems: [
+        ...(baseAmount > 0
+          ? [{ label: "Manual charge", amount: baseAmount, sortOrder: 0 }]
+          : []),
+        ...additionalLineItems,
+      ],
     };
   }
 
@@ -166,7 +210,7 @@ async function resolveBillingInput(input) {
     throw new AppError("Select an active service price rule.", 400);
   }
 
-  const subtotal = Number(rule.amount);
+  const subtotal = Number(rule.amount) + additionalSubtotal;
   if (input.totalDiscount > subtotal) {
     throw new AppError("Discount cannot exceed the subtotal.", 400);
   }
@@ -176,15 +220,25 @@ async function resolveBillingInput(input) {
     subtotal,
     totalDiscount: input.totalDiscount,
     amountDue: subtotal - input.totalDiscount,
+    lineItems: [
+      { label: rule.name, amount: Number(rule.amount), sortOrder: 0 },
+      ...additionalLineItems,
+    ],
   };
 }
 
 export async function listPayments(userId, query) {
   await getStaffForUser(userId);
+  const sourceFilter = {
+    APPOINTMENT: { appointment: { bookingPath: "APPOINTMENT" } },
+    CONSULTATION: { appointmentId: { not: null } },
+    SCHEDULE: { appointment: { bookingPath: "SCHEDULE" } },
+    MEDICAL_REQUEST: { medicalRequestId: { not: null } },
+  }[query.type];
   const payments = await prisma.paymentRecord.findMany({
     where: {
       status: query.status,
-      medicalRequestId: { not: null },
+      ...sourceFilter,
     },
     include: paymentInclude,
     orderBy: { createdAt: "desc" },
@@ -195,13 +249,39 @@ export async function listPayments(userId, query) {
 
 export async function listSecretaryPayments(userId, query) {
   const secretary = await getActiveSecretaryForUser(userId);
+  const bookingPathFilter = {
+    APPOINTMENT: "APPOINTMENT",
+    SCHEDULE: "SCHEDULE",
+  }[query.type];
+  const appointmentDate = query.date ? toDatabaseDate(query.date) : undefined;
+  const appointmentPaymentFilter = {
+    appointment: {
+      doctorId: secretary.assignedDoctorId,
+      appointmentDate,
+      bookingPath: bookingPathFilter,
+    },
+  };
+  const medicalRequestPaymentFilter = {
+    medicalRequest: {
+      appointment: {
+        doctorId: secretary.assignedDoctorId,
+        appointmentDate,
+      },
+    },
+  };
+  const sourceFilter = {
+    APPOINTMENT: appointmentPaymentFilter,
+    CONSULTATION: appointmentPaymentFilter,
+    SCHEDULE: appointmentPaymentFilter,
+    MEDICAL_REQUEST: medicalRequestPaymentFilter,
+  }[query.type] ?? {
+    OR: [appointmentPaymentFilter, medicalRequestPaymentFilter],
+  };
+
   const payments = await prisma.paymentRecord.findMany({
     where: {
       status: query.status,
-      appointment: {
-        doctorId: secretary.assignedDoctorId,
-        appointmentDate: query.date ? toDatabaseDate(query.date) : undefined,
-      },
+      ...sourceFilter,
     },
     include: paymentInclude,
     orderBy: { createdAt: "desc" },
@@ -242,17 +322,6 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
       409,
     );
   }
-  if (
-    input.amountPaid > 0 ||
-    input.paymentProvider?.trim() ||
-    input.externalReference?.trim()
-  ) {
-    throw new AppError(
-      "The doctor's secretary records the charge first. Patient payment must be submitted separately before secretary verification.",
-      400,
-    );
-  }
-
   const existing = await prisma.paymentRecord.findUnique({
     where: { appointmentId },
   });
@@ -268,7 +337,12 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
 
   const billing = await resolveBillingInput(input);
   const amountDue = billing.amountDue;
-  const status = "UNPAID";
+  if (input.amountPaid > 0 && input.amountPaid < amountDue) {
+    throw new AppError("Onsite payments must cover the full amount due.", 400);
+  }
+
+  const onsitePaymentSubmitted = input.amountPaid > 0;
+  const status = onsitePaymentSubmitted ? "PENDING_VERIFICATION" : "UNPAID";
 
   let paymentId;
   try {
@@ -280,16 +354,33 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
           subtotal: billing.subtotal,
           totalDiscount: billing.totalDiscount,
           amountDue,
-          amountPaid: 0,
-          method: "CASH",
+          amountPaid: onsitePaymentSubmitted ? input.amountPaid : 0,
+          method: onsitePaymentSubmitted ? input.method : "CASH",
           status,
-          paymentProvider: null,
-          externalReference: null,
-          paidAt: null,
+          paymentProvider: onsitePaymentSubmitted
+            ? input.paymentProvider || null
+            : null,
+          externalReference: onsitePaymentSubmitted
+            ? input.externalReference || null
+            : null,
+          paymongoCheckoutSessionId: null,
+          paymongoCheckoutUrl: null,
+          paymongoPaymentId: null,
+          paymongoPaymentIntentId: null,
+          paymongoStatus: null,
+          paymongoWebhookEventId: null,
+          paymongoCheckoutCreatedAt: null,
+          paidAt: onsitePaymentSubmitted ? new Date() : null,
+          onsitePaymentRequestedAt: null,
           recordedById: userId,
+          isPosted: true,
           verifiedById: null,
           verifiedAt: null,
           rejectionReason: null,
+          lineItems: {
+            deleteMany: {},
+            create: billing.lineItems,
+          },
         },
         create: {
           appointmentId,
@@ -297,13 +388,29 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
           subtotal: billing.subtotal,
           totalDiscount: billing.totalDiscount,
           amountDue,
-          amountPaid: 0,
-          method: "CASH",
-          paymentProvider: null,
-          externalReference: null,
-          paidAt: null,
+          amountPaid: onsitePaymentSubmitted ? input.amountPaid : 0,
+          method: onsitePaymentSubmitted ? input.method : "CASH",
+          paymentProvider: onsitePaymentSubmitted
+            ? input.paymentProvider || null
+            : null,
+          externalReference: onsitePaymentSubmitted
+            ? input.externalReference || null
+            : null,
+          paymongoCheckoutSessionId: null,
+          paymongoCheckoutUrl: null,
+          paymongoPaymentId: null,
+          paymongoPaymentIntentId: null,
+          paymongoStatus: null,
+          paymongoWebhookEventId: null,
+          paymongoCheckoutCreatedAt: null,
+          paidAt: onsitePaymentSubmitted ? new Date() : null,
+          onsitePaymentRequestedAt: null,
           recordedById: userId,
+          isPosted: true,
           status,
+          lineItems: {
+            create: billing.lineItems,
+          },
         },
       });
       await transaction.notification.create({
@@ -313,8 +420,12 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
           type: "APPOINTMENT_UPDATED",
           channel: "IN_APP",
           status: "SENT",
-          title: "Payment record updated",
-          message: `Your current amount due is PHP ${amountDue.toFixed(2)}.`,
+          title: onsitePaymentSubmitted
+            ? "Onsite payment submitted"
+            : "Payment record updated",
+          message: onsitePaymentSubmitted
+            ? `Your onsite payment of PHP ${Number(input.amountPaid).toFixed(2)} is pending secretary verification.`
+            : `Your current amount due is PHP ${amountDue.toFixed(2)}.`,
           sentAt: new Date(),
         },
       });
@@ -337,7 +448,174 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
   await writeAudit(userId, "PAYMENT_RECORDED", "PAYMENT", payment.id, {
     servicePriceRuleId: billing.servicePriceRuleId,
     amountDue,
-    amountPaid: 0,
+    amountPaid: onsitePaymentSubmitted ? input.amountPaid : 0,
+    lineItems: billing.lineItems,
+    status,
+  });
+  return serializePayment(payment);
+}
+
+export async function recordSecretaryMedicalRequestPayment(
+  userId,
+  medicalRequestId,
+  input,
+) {
+  const secretary = await getActiveSecretaryForUser(userId);
+  const request = await prisma.medicalRequest.findFirst({
+    where: {
+      id: medicalRequestId,
+      appointment: {
+        doctorId: secretary.assignedDoctorId,
+      },
+    },
+    include: {
+      patient: true,
+      appointment: { include: { doctor: true } },
+    },
+  });
+
+  if (!request) {
+    throw new AppError("Medical request not found.", 404);
+  }
+  if (["CANCELLED", "REJECTED", "RELEASED"].includes(request.status)) {
+    throw new AppError(
+      "Cancelled, rejected, or released medical requests cannot be billed.",
+      409,
+    );
+  }
+
+  const existing = await prisma.paymentRecord.findUnique({
+    where: { medicalRequestId },
+  });
+  if (existing?.status === "VERIFIED") {
+    throw new AppError("A verified payment cannot be edited.", 409);
+  }
+  if (existing?.status === "PENDING_VERIFICATION") {
+    throw new AppError(
+      "A payment pending verification cannot be edited.",
+      409,
+    );
+  }
+
+  const billing = await resolveBillingInput(input);
+  const amountDue = billing.amountDue;
+  if (input.amountPaid > 0 && input.amountPaid < amountDue) {
+    throw new AppError("Onsite payments must cover the full amount due.", 400);
+  }
+
+  const onsitePaymentSubmitted = input.amountPaid > 0;
+  const status = onsitePaymentSubmitted ? "PENDING_VERIFICATION" : "UNPAID";
+
+  let paymentId;
+  try {
+    paymentId = await prisma.$transaction(async (transaction) => {
+      const payment = await transaction.paymentRecord.upsert({
+        where: { medicalRequestId },
+        update: {
+          servicePriceRuleId: billing.servicePriceRuleId,
+          subtotal: billing.subtotal,
+          totalDiscount: billing.totalDiscount,
+          amountDue,
+          amountPaid: onsitePaymentSubmitted ? input.amountPaid : 0,
+          method: onsitePaymentSubmitted ? input.method : "CASH",
+          status,
+          paymentProvider: onsitePaymentSubmitted
+            ? input.paymentProvider || null
+            : null,
+          externalReference: onsitePaymentSubmitted
+            ? input.externalReference || null
+            : null,
+          paymongoCheckoutSessionId: null,
+          paymongoCheckoutUrl: null,
+          paymongoPaymentId: null,
+          paymongoPaymentIntentId: null,
+          paymongoStatus: null,
+          paymongoWebhookEventId: null,
+          paymongoCheckoutCreatedAt: null,
+          paidAt: onsitePaymentSubmitted ? new Date() : null,
+          onsitePaymentRequestedAt: null,
+          recordedById: userId,
+          isPosted: true,
+          verifiedById: null,
+          verifiedAt: null,
+          rejectionReason: null,
+          lineItems: {
+            deleteMany: {},
+            create: billing.lineItems,
+          },
+        },
+        create: {
+          medicalRequestId,
+          servicePriceRuleId: billing.servicePriceRuleId,
+          subtotal: billing.subtotal,
+          totalDiscount: billing.totalDiscount,
+          amountDue,
+          amountPaid: onsitePaymentSubmitted ? input.amountPaid : 0,
+          method: onsitePaymentSubmitted ? input.method : "CASH",
+          paymentProvider: onsitePaymentSubmitted
+            ? input.paymentProvider || null
+            : null,
+          externalReference: onsitePaymentSubmitted
+            ? input.externalReference || null
+            : null,
+          paymongoCheckoutSessionId: null,
+          paymongoCheckoutUrl: null,
+          paymongoPaymentId: null,
+          paymongoPaymentIntentId: null,
+          paymongoStatus: null,
+          paymongoWebhookEventId: null,
+          paymongoCheckoutCreatedAt: null,
+          paidAt: onsitePaymentSubmitted ? new Date() : null,
+          onsitePaymentRequestedAt: null,
+          recordedById: userId,
+          isPosted: true,
+          status,
+          lineItems: {
+            create: billing.lineItems,
+          },
+        },
+      });
+
+      await transaction.notification.create({
+        data: {
+          userId: request.patient.userId,
+          appointmentId: request.appointmentId,
+          medicalRequestId,
+          type: "GENERAL",
+          channel: "IN_APP",
+          status: "SENT",
+          title: onsitePaymentSubmitted
+            ? "Medical request onsite payment submitted"
+            : "Medical request bill posted",
+          message: onsitePaymentSubmitted
+            ? `Your onsite medical request payment of PHP ${Number(input.amountPaid).toFixed(2)} is pending secretary verification.`
+            : `Your medical request amount due is PHP ${amountDue.toFixed(2)}.`,
+          sentAt: new Date(),
+        },
+      });
+
+      return payment.id;
+    });
+  } catch (error) {
+    if (error.code === "P2002") {
+      throw new AppError(
+        "That external payment reference is already recorded.",
+        409,
+      );
+    }
+    throw error;
+  }
+
+  const payment = await prisma.paymentRecord.findUniqueOrThrow({
+    where: { id: paymentId },
+    include: paymentInclude,
+  });
+  await writeAudit(userId, "PAYMENT_RECORDED", "PAYMENT", payment.id, {
+    medicalRequestId,
+    servicePriceRuleId: billing.servicePriceRuleId,
+    amountDue,
+    amountPaid: onsitePaymentSubmitted ? input.amountPaid : 0,
+    lineItems: billing.lineItems,
     status,
   });
   return serializePayment(payment);
@@ -390,7 +668,7 @@ async function verifyPaymentRecord(userId, payment, input) {
         message:
           input.status === "VERIFIED"
             ? payment.medicalRequestId
-              ? "Your medical request payment has been verified. The document can now be released by the doctor's secretary."
+              ? "Your medical request payment has been verified. The document can now be released by your doctor."
               : "Your OPD payment has been verified."
             : `Payment verification was rejected: ${input.rejectionReason}`,
         sentAt: new Date(),
@@ -409,15 +687,10 @@ async function verifyPaymentRecord(userId, payment, input) {
 }
 
 export async function verifyPayment(userId, paymentId, input) {
+  void paymentId;
+  void input;
   await getStaffForUser(userId);
-  const payment = await prisma.paymentRecord.findFirst({
-    where: { id: paymentId, medicalRequestId: { not: null } },
-    include: paymentInclude,
-  });
-  if (!payment) {
-    throw new AppError("Payment record not found.", 404);
-  }
-  return verifyPaymentRecord(userId, payment, input);
+  throw new AppError("Payment review is handled by the doctor's secretary.", 403);
 }
 
 export async function verifySecretaryPayment(userId, paymentId, input) {
@@ -425,7 +698,14 @@ export async function verifySecretaryPayment(userId, paymentId, input) {
   const payment = await prisma.paymentRecord.findFirst({
     where: {
       id: paymentId,
-      appointment: { doctorId: secretary.assignedDoctorId },
+      OR: [
+        { appointment: { doctorId: secretary.assignedDoctorId } },
+        {
+          medicalRequest: {
+            appointment: { doctorId: secretary.assignedDoctorId },
+          },
+        },
+      ],
     },
     include: paymentInclude,
   });

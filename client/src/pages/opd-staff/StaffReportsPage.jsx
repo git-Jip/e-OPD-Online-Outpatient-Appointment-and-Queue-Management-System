@@ -61,8 +61,8 @@ export function StaffReportsPage() {
       <p className="mt-2 text-slate-600">
         Generate downloadable CSV reports for OPD operations.
       </p>
-      {message ? <div className="mt-5 rounded-xl bg-emerald-50 p-3 text-emerald-700">{message}</div> : null}
-      {error ? <div className="mt-5 rounded-xl bg-red-50 p-3 text-red-700">{error}</div> : null}
+      {message ? <div className="status-success">{message}</div> : null}
+      {error ? <div className="status-error">{error}</div> : null}
 
       <form onSubmit={submitReport} className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="grid gap-4 sm:grid-cols-3">

@@ -19,6 +19,7 @@ export const updatePatientProfileSchema = z.object({
     .string()
     .trim()
     .regex(/^\+?[0-9]{10,15}$/, "Enter a valid contact number."),
+  gender: optionalText(30),
   addressLine: z.string().trim().min(5).max(255),
   city: optionalText(100),
   province: optionalText(100),
@@ -52,7 +53,7 @@ export const bookAppointmentSchema = z.object({
   reasonForVisit: z
     .string()
     .trim()
-    .min(5, "Reason for visit must contain at least 5 characters.")
+    .min(5, "Checkup concern must contain at least 5 characters.")
     .max(500),
 }).superRefine((input, context) => {
   if (input.bookingPath === "APPOINTMENT" && !input.startTime) {

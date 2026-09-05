@@ -138,11 +138,11 @@ export function PatientProfilePage() {
       </div>
 
       {message ? (
-        <div className="status-success mt-5">
+        <div className="status-success">
           {message}
         </div>
       ) : null}
-      {error ? <div className="status-error mt-5">{error}</div> : null}
+      {error ? <div className="status-error">{error}</div> : null}
 
       {profile && needsPatientTypeChoice ? (
         <section className="mt-6 rounded-xl border border-cyan-100 bg-gradient-to-br from-white to-cyan-50/45 p-5 shadow-sm shadow-cyan-900/5">
@@ -206,6 +206,19 @@ export function PatientProfilePage() {
           <FormField label="Suffix" name="suffix" value={profile.suffix} onChange={updateField} />
           <FormField label="Email address" name="email" type="email" required value={profile.email} onChange={updateField} />
           <FormField label="Contact number" name="contactNumber" required value={profile.contactNumber} onChange={updateField} />
+          <label className="text-sm font-bold text-slate-700">
+            Gender
+            <select
+              name="gender"
+              value={profile.gender ?? ""}
+              onChange={updateField}
+              className="aesthetic-input mt-1"
+            >
+              <option value="">Prefer not to say</option>
+              <option value="Female">Female</option>
+              <option value="Male">Male</option>
+            </select>
+          </label>
           <FormField label="Date of birth" name="dateOfBirth" type="date" max={today} required value={profile.dateOfBirth} onChange={updateField} />
           <FormField label="Postal code" name="postalCode" value={profile.postalCode} onChange={updateField} />
           {shouldShowHospitalFields ? (

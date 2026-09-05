@@ -23,6 +23,7 @@ export const signUpSchema = z.object({
     .string()
     .trim()
     .regex(/^\+?[0-9]{10,15}$/, "Enter a valid contact number."),
+  gender: z.string().trim().max(30).optional().or(z.literal("")),
   addressLine: z.string().trim().min(5).max(255),
   city: z.string().trim().max(100).optional().or(z.literal("")),
   province: z.string().trim().max(100).optional().or(z.literal("")),

@@ -39,6 +39,7 @@ function serializeAppointment(appointment) {
     startTime: appointment.startTime,
     endTime: appointment.endTime,
     reasonForVisit: appointment.reasonForVisit,
+    diagnosis: appointment.diagnosis,
     status: appointment.status,
     source: appointment.source,
     bookingPath: appointment.bookingPath,

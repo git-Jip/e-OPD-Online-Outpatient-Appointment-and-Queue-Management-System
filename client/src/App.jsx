@@ -27,6 +27,7 @@ import { SecretarySchedulePage } from "./pages/doctor-secretary/SecretarySchedul
 import { DoctorAppointmentsPage } from "./pages/doctor/DoctorAppointmentsPage.jsx";
 import { DoctorMedicalRequestsPage } from "./pages/doctor/DoctorMedicalRequestsPage.jsx";
 import { DoctorDashboard } from "./pages/doctor/DoctorDashboard.jsx";
+import { DoctorPatientsPage } from "./pages/doctor/DoctorPatientsPage.jsx";
 import { DoctorProfilePage } from "./pages/doctor/DoctorProfilePage.jsx";
 import { DoctorSchedulePage } from "./pages/doctor/DoctorSchedulePage.jsx";
 import { StaffAppointmentsPage } from "./pages/opd-staff/StaffAppointmentsPage.jsx";
@@ -76,6 +77,7 @@ export function App() {
           <Route path="/doctor/profile" element={<DoctorProfilePage />} />
           <Route path="/doctor/schedules" element={<DoctorSchedulePage />} />
           <Route path="/doctor/appointments" element={<DoctorAppointmentsPage />} />
+          <Route path="/doctor/patients" element={<DoctorPatientsPage />} />
           <Route path="/doctor/medical-requests" element={<DoctorMedicalRequestsPage />} />
         </Route>
       </Route>

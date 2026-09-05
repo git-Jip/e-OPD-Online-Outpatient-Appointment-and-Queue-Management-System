@@ -1,21 +1,22 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { getApiError } from "../../services/api.js";
 import {
+  createPayMongoCheckout as createOnlineCheckout,
   getPatientPayments,
+  syncOnlinePayment,
   submitPatientPayment,
 } from "../../services/patientService.js";
 
 const emptyPaymentForm = {
-  paymentProvider: "",
-  externalReference: "",
-  method: "E_WALLET",
+  method: "ONLINE_CHECKOUT",
 };
 
 const filters = [
   { label: "All", value: "ALL" },
   { label: "To pay", value: "PAYABLE" },
   { label: "Pending", value: "PENDING_VERIFICATION" },
-  { label: "Verified", value: "VERIFIED" },
+  { label: "Needs correction", value: "REJECTED" },
 ];
 
 function money(value) {
@@ -51,6 +52,14 @@ function methodLabel(method) {
   return labels[method] ?? method.replaceAll("_", " ");
 }
 
+function paymentLineItems(payment) {
+  return Array.isArray(payment.lineItems) ? payment.lineItems : [];
+}
+
+function visiblePaymentProvider(provider) {
+  return provider === "PayMongo" ? "" : provider;
+}
+
 function SummaryItem({ label, value }) {
   return (
     <div>
@@ -63,6 +72,7 @@ function SummaryItem({ label, value }) {
 }
 
 export function PaymentPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [payments, setPayments] = useState([]);
   const [activePaymentId, setActivePaymentId] = useState("");
   const [activeFilter, setActiveFilter] = useState("ALL");
@@ -71,6 +81,9 @@ export function PaymentPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [startingCheckoutId, setStartingCheckoutId] = useState("");
+  const [syncingPaymentId, setSyncingPaymentId] = useState("");
+  const handledCheckoutReturnRef = useRef("");
 
   const loadPayments = useCallback(async () => {
     setError("");
@@ -87,6 +100,54 @@ export function PaymentPage() {
     loadPayments();
   }, [loadPayments]);
 
+  useEffect(() => {
+    const checkoutStatus = searchParams.get("checkout");
+    const paymentId = searchParams.get("payment");
+    const returnKey = `${checkoutStatus ?? ""}:${paymentId ?? ""}`;
+
+    if (!checkoutStatus || handledCheckoutReturnRef.current === returnKey) {
+      return;
+    }
+
+    handledCheckoutReturnRef.current = returnKey;
+
+    if (checkoutStatus === "cancelled") {
+      setMessage("Online payment was cancelled.");
+      setSearchParams({}, { replace: true });
+      return;
+    }
+
+    if (checkoutStatus !== "success" || !paymentId) {
+      setSearchParams({}, { replace: true });
+      return;
+    }
+
+    async function syncReturnedPayment() {
+      setSyncingPaymentId(paymentId);
+      setError("");
+      setMessage("Checking online payment status...");
+
+      try {
+        const syncedPayment = await syncOnlinePayment(paymentId);
+        if (syncedPayment.status === "VERIFIED") {
+          setMessage("Payment verified. You can find it in History.");
+          setActivePaymentId("");
+        } else {
+          setMessage("Payment received and is waiting for review.");
+        }
+        await loadPayments();
+      } catch (requestError) {
+        setError(getApiError(requestError));
+        setMessage("");
+      } finally {
+        setSyncingPaymentId("");
+        setSearchParams({}, { replace: true });
+      }
+    }
+
+    syncReturnedPayment();
+  }, [loadPayments, searchParams, setSearchParams]);
+
   const summary = useMemo(
     () =>
       payments.reduce(
@@ -97,31 +158,31 @@ export function PaymentPage() {
             pending:
               totals.pending +
               (payment.status === "PENDING_VERIFICATION" ? payment.amountDue : 0),
-            verified:
-              totals.verified +
-              (payment.status === "VERIFIED" ? payment.amountPaid : 0),
           };
         },
-        { balance: 0, pending: 0, verified: 0 },
+        { balance: 0, pending: 0 },
       ),
     [payments],
   );
 
   const filteredPayments = useMemo(() => {
+    const activePayments = payments.filter(
+      (payment) => payment.status !== "VERIFIED",
+    );
+
     if (activeFilter === "ALL") {
-      return payments;
+      return activePayments;
     }
     if (activeFilter === "PAYABLE") {
-      return payments.filter((payment) =>
+      return activePayments.filter((payment) =>
         ["UNPAID", "REJECTED"].includes(payment.status),
       );
     }
-    return payments.filter((payment) => payment.status === activeFilter);
+    return activePayments.filter((payment) => payment.status === activeFilter);
   }, [payments, activeFilter]);
 
-  function updateForm(event) {
-    const { name, value } = event.target;
-    setForm((current) => ({ ...current, [name]: value }));
+  function selectPaymentMethod(method) {
+    setForm((current) => ({ ...current, method }));
   }
 
   function startPayment(paymentId) {
@@ -138,13 +199,13 @@ export function PaymentPage() {
 
     try {
       await submitPatientPayment(payment.id, {
-        ...form,
-        amountPaid: payment.amountDue,
+        amountPaid: 0,
+        method: "CASH",
+        paymentProvider: "",
+        externalReference: "",
       });
       setMessage(
-        payment.medicalRequest
-          ? "Payment submitted. OPD staff will verify it."
-          : "Payment submitted. The doctor's secretary will verify it.",
+        "Pay onsite selected. Please pay cash at the OPD desk.",
       );
       setActivePaymentId("");
       setForm(emptyPaymentForm);
@@ -154,6 +215,30 @@ export function PaymentPage() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  async function payOnline(payment) {
+    setStartingCheckoutId(payment.id);
+    setError("");
+    setMessage("");
+
+    try {
+      const checkout = await createOnlineCheckout(payment.id);
+      window.location.assign(checkout.checkoutUrl);
+    } catch (requestError) {
+      setError(getApiError(requestError));
+    } finally {
+      setStartingCheckoutId("");
+    }
+  }
+
+  function submitSelectedPayment(payment) {
+    if (form.method === "ONLINE_CHECKOUT") {
+      payOnline(payment);
+      return;
+    }
+
+    pay(payment);
   }
 
   return (
@@ -167,8 +252,7 @@ export function PaymentPage() {
             Payments
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600 sm:text-base">
-            Review your OPD bill, submit payment details, and monitor staff
-            verification.
+            Review your OPD bill, pay online, or choose cash payment onsite.
           </p>
         </div>
         <div className="rounded-xl border border-blue-100 bg-white/90 p-5 shadow-sm shadow-blue-900/5">
@@ -184,19 +268,16 @@ export function PaymentPage() {
         </div>
       </div>
 
-      {message ? <div className="status-success mt-5">{message}</div> : null}
-      {error ? <div className="status-error mt-5">{error}</div> : null}
+      {message ? <div className="status-success">{message}</div> : null}
+      {error ? <div className="status-error">{error}</div> : null}
 
       <div className="mt-6 rounded-xl border border-cyan-100 bg-white p-4 shadow-sm shadow-cyan-900/5">
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2">
           <div className="rounded-xl border border-amber-100 bg-amber-50/70 p-4">
             <SummaryItem label="To pay" value={money(summary.balance)} />
           </div>
           <div className="rounded-xl border border-blue-100 bg-blue-50/70 p-4">
             <SummaryItem label="Under review" value={money(summary.pending)} />
-          </div>
-          <div className="rounded-xl border border-emerald-100 bg-emerald-50/70 p-4">
-            <SummaryItem label="Verified paid" value={money(summary.verified)} />
           </div>
         </div>
       </div>
@@ -208,7 +289,10 @@ export function PaymentPage() {
             <button
               key={filter.value}
               type="button"
-              onClick={() => setActiveFilter(filter.value)}
+              onClick={() => {
+                setActiveFilter(filter.value);
+                setActivePaymentId("");
+              }}
               className={`rounded-xl border px-4 py-2 text-sm font-black transition ${
                 selected
                   ? "border-cyan-600 bg-gradient-to-r from-cyan-600 to-blue-700 text-white shadow-sm shadow-blue-700/20"
@@ -228,15 +312,25 @@ export function PaymentPage() {
           </div>
         ) : filteredPayments.length === 0 ? (
           <div className="patient-empty-state m-5">
-            No payment records match this view.
+            No active payment records match this view.
           </div>
         ) : (
           filteredPayments.map((payment) => {
-            const canPay = ["UNPAID", "REJECTED"].includes(payment.status);
+            const canPay =
+              ["UNPAID", "REJECTED"].includes(payment.status);
             const isActive = activePaymentId === payment.id;
             const isMedicalRequest = Boolean(payment.medicalRequest);
             const doctor =
               payment.appointment?.doctor ?? payment.medicalRequest?.doctor;
+            const isStartingCheckout = startingCheckoutId === payment.id;
+            const isSyncing = syncingPaymentId === payment.id;
+            const isWorking =
+              form.method === "ONLINE_CHECKOUT"
+                ? isStartingCheckout || isSyncing
+                : submitting;
+            const paymentProvider = visiblePaymentProvider(
+              payment.paymentProvider,
+            );
 
             return (
               <article
@@ -254,6 +348,12 @@ export function PaymentPage() {
                       {payment.rejectionReason ? (
                         <span className="text-xs font-bold text-red-600">
                           Needs correction
+                        </span>
+                      ) : null}
+                      {payment.onsitePaymentRequestedAt &&
+                      payment.status === "UNPAID" ? (
+                        <span className="text-xs font-bold text-amber-700">
+                          Pay onsite selected
                         </span>
                       ) : null}
                     </div>
@@ -280,6 +380,28 @@ export function PaymentPage() {
                       <p className="mt-2 text-sm font-semibold text-red-700">
                         {payment.rejectionReason}
                       </p>
+                    ) : null}
+                    {paymentLineItems(payment).length > 0 ? (
+                      <div className="mt-3 max-w-xl rounded-xl border border-slate-100 bg-slate-50/80 p-3">
+                        <p className="text-xs font-black uppercase tracking-wide text-slate-400">
+                          Bill breakdown
+                        </p>
+                        <div className="mt-2 space-y-1 text-sm">
+                          {paymentLineItems(payment).map((item) => (
+                            <div
+                              key={item.id ?? `${item.label}-${item.sortOrder}`}
+                              className="flex items-center justify-between gap-3"
+                            >
+                              <span className="min-w-0 truncate text-slate-600">
+                                {item.label}
+                              </span>
+                              <span className="shrink-0 font-bold tabular-nums text-slate-900">
+                                {money(item.amount)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
                     ) : null}
                   </div>
 
@@ -324,7 +446,7 @@ export function PaymentPage() {
                 {payment.paidAt ? (
                   <div className="border-t border-slate-100 bg-slate-50 px-5 py-3 text-sm font-semibold text-slate-600">
                     Paid via {methodLabel(payment.method)}
-                    {payment.paymentProvider ? ` | ${payment.paymentProvider}` : ""}
+                    {paymentProvider ? ` | ${paymentProvider}` : ""}
                     {payment.externalReference
                       ? ` | Ref ${payment.externalReference}`
                       : ""}
@@ -332,52 +454,64 @@ export function PaymentPage() {
                 ) : null}
 
                 {isActive ? (
-                  <div className="border-t border-cyan-100 bg-cyan-50/60 p-5">
-                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                      <label className="text-sm font-bold text-slate-700">
-                        Method
-                        <select
-                          name="method"
-                          value={form.method}
-                          onChange={updateForm}
-                          className="aesthetic-input mt-1"
+                  <div className="border-t border-cyan-100 bg-cyan-50/60 px-5 py-4">
+                    <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                      <div className="min-w-0">
+                        <p className="text-sm font-black text-slate-950">
+                          Payment method
+                        </p>
+                        <div
+                          className="mt-2 inline-flex rounded-lg border border-slate-200 bg-white p-1"
+                          role="radiogroup"
+                          aria-label="Payment method"
                         >
-                          <option value="E_WALLET">E-wallet</option>
-                          <option value="CARD">Card</option>
-                          <option value="ONLINE">Online banking</option>
-                        </select>
-                      </label>
-                      <label className="text-sm font-bold text-slate-700">
-                        Provider
-                        <input
-                          required
-                          name="paymentProvider"
-                          value={form.paymentProvider}
-                          onChange={updateForm}
-                          className="aesthetic-input mt-1"
-                          placeholder="GCash, Maya, bank"
-                        />
-                      </label>
-                      <label className="text-sm font-bold text-slate-700">
-                        Reference
-                        <input
-                          name="externalReference"
-                          value={form.externalReference}
-                          onChange={updateForm}
-                          className="aesthetic-input mt-1"
-                          placeholder="Optional"
-                        />
-                      </label>
-                      <div className="flex items-end">
+                          <button
+                            type="button"
+                            onClick={() => selectPaymentMethod("ONLINE_CHECKOUT")}
+                            className={`rounded-md px-3 py-2 text-sm font-black transition ${
+                              form.method === "ONLINE_CHECKOUT"
+                                ? "bg-cyan-600 text-white shadow-sm"
+                                : "text-slate-600 hover:text-cyan-700"
+                            }`}
+                            aria-pressed={form.method === "ONLINE_CHECKOUT"}
+                          >
+                            Online
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => selectPaymentMethod("CASH")}
+                            className={`rounded-md px-3 py-2 text-sm font-black transition ${
+                              form.method === "CASH"
+                                ? "bg-cyan-600 text-white shadow-sm"
+                                : "text-slate-600 hover:text-cyan-700"
+                            }`}
+                            aria-pressed={form.method === "CASH"}
+                          >
+                            Cash onsite
+                          </button>
+                        </div>
+                        <p className="mt-2 text-xs font-semibold text-slate-500">
+                          {form.method === "ONLINE_CHECKOUT"
+                            ? "Pay by card, e-wallet, or online banking."
+                            : "The secretary records the cash after you pay onsite."}
+                        </p>
+                      </div>
+                      <div className="md:w-52">
                         <button
                           type="button"
-                          disabled={
-                            submitting || form.paymentProvider.trim().length < 2
-                          }
-                          onClick={() => pay(payment)}
+                          disabled={isWorking}
+                          onClick={() => submitSelectedPayment(payment)}
                           className="primary-action w-full"
                         >
-                          {submitting ? "Submitting..." : "Submit payment"}
+                          {isWorking
+                            ? form.method === "ONLINE_CHECKOUT"
+                              ? "Opening..."
+                              : "Submitting..."
+                            : form.method === "ONLINE_CHECKOUT"
+                              ? payment.paymongoCheckoutUrl
+                                ? "Continue payment"
+                                : "Pay online"
+                              : "Choose pay onsite"}
                         </button>
                       </div>
                     </div>

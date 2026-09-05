@@ -39,6 +39,7 @@ const initialForm = {
   lastName: "",
   suffix: "",
   contactNumber: "",
+  gender: "",
   addressLine: "",
   city: "",
   province: "",
@@ -151,6 +152,7 @@ function validatePatientInformationForm(form) {
   if (!contactNumberPattern.test(form.contactNumber.trim())) {
     errors.contactNumber = "Enter a valid 10 to 15 digit contact number.";
   }
+  errors.gender = validateOptionalLength(form.gender, 30, "Gender");
 
   if (!dateOfBirth || Number.isNaN(dateOfBirth.getTime())) {
     errors.dateOfBirth = "Date of birth is required.";
@@ -318,6 +320,7 @@ export function SignUpPage() {
         lastName: form.lastName.trim(),
         suffix: form.suffix.trim(),
         contactNumber: form.contactNumber.trim(),
+        gender: form.gender.trim(),
         addressLine: form.addressLine.trim(),
         city: form.city.trim(),
         province: form.province.trim(),
@@ -372,7 +375,7 @@ export function SignUpPage() {
       ) : null}
 
       {error ? (
-        <div className="status-error mt-5">
+        <div className="status-error">
           {error}
           {isExistingAccountError(error) ? (
             <Link
@@ -541,6 +544,24 @@ export function SignUpPage() {
               value={form.contactNumber}
               onChange={updateField}
             />
+            <label className="text-sm font-bold text-slate-700">
+              Gender
+              <select
+                name="gender"
+                value={form.gender}
+                onChange={updateField}
+                className="aesthetic-input mt-1"
+              >
+                <option value="">Prefer not to say</option>
+                <option value="Female">Female</option>
+                <option value="Male">Male</option>
+              </select>
+              {errors.gender ? (
+                <span className="mt-1 block text-sm text-red-600">
+                  {errors.gender}
+                </span>
+              ) : null}
+            </label>
             <FormField
               label="Date of birth"
               name="dateOfBirth"

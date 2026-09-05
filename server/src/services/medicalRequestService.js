@@ -37,15 +37,20 @@ function serializeMedicalRequestPayment(payment) {
   if (!payment) {
     return null;
   }
+  const isPosted = payment.isPosted;
 
   return {
     id: payment.id,
-    amountDue: Number(payment.amountDue),
-    amountPaid: Number(payment.amountPaid),
+    isPosted,
+    amountDue: isPosted ? Number(payment.amountDue) : 0,
+    amountPaid: isPosted ? Number(payment.amountPaid) : 0,
     status: payment.status,
-    paidAt: payment.paidAt?.toISOString() ?? null,
-    verifiedAt: payment.verifiedAt?.toISOString() ?? null,
-    rejectionReason: payment.rejectionReason ?? "",
+    paidAt: isPosted ? payment.paidAt?.toISOString() ?? null : null,
+    onsitePaymentRequestedAt: isPosted
+      ? payment.onsitePaymentRequestedAt?.toISOString() ?? null
+      : null,
+    verifiedAt: isPosted ? payment.verifiedAt?.toISOString() ?? null : null,
+    rejectionReason: isPosted ? payment.rejectionReason ?? "" : "",
   };
 }
 
@@ -209,8 +214,8 @@ function medicalRequestNotification(status, request) {
       message: `Your ${requestLabel} request was approved by the doctor's secretary and was sent to the doctor for preparation.`,
     },
     READY_FOR_RELEASE: {
-      title: "Medical request ready for payment",
-      message: `Your ${requestLabel} is prepared. Payment must be verified before the document can be released.`,
+      title: "Medical request prepared",
+      message: `Your ${requestLabel} is prepared. Wait for the secretary to post the final bill before payment.`,
     },
     RELEASED: {
       title: "Medical request released",
@@ -337,6 +342,8 @@ export async function listDoctorMedicalRequests(userId, query = {}) {
 export async function createPatientMedicalRequest(userId, input) {
   const patient = await getPatientForUser(userId);
   const appointmentId = input.appointmentId || null;
+  const priceRulesByRequestType = await getActiveMedicalRequestPriceRuleMap();
+  const priceRule = priceRulesByRequestType.get(input.requestType);
 
   if (input.preferredDate && input.preferredDate < getBusinessDateText()) {
     throw new AppError("Preferred release date cannot be in the past.", 400);
@@ -364,11 +371,32 @@ export async function createPatientMedicalRequest(userId, input) {
       purpose: input.purpose,
       details: input.details || null,
       preferredDate: input.preferredDate ? new Date(input.preferredDate) : null,
+      paymentRecord: {
+        create: {
+          servicePriceRuleId: priceRule?.id ?? null,
+          subtotal: priceRule?.amount ?? 0,
+          totalDiscount: 0,
+          amountDue: priceRule?.amount ?? 0,
+          amountPaid: 0,
+          method: "CASH",
+          status: "UNPAID",
+          recordedById: null,
+          isPosted: false,
+          lineItems: priceRule
+            ? {
+                create: {
+                  label: priceRule.name,
+                  amount: priceRule.amount,
+                  sortOrder: 0,
+                },
+              }
+            : undefined,
+        },
+      },
     },
     include: medicalRequestInclude,
   });
 
-  const priceRulesByRequestType = await getActiveMedicalRequestPriceRuleMap();
   return serializeMedicalRequest(request, priceRulesByRequestType);
 }
 
@@ -524,9 +552,17 @@ export async function saveDoctorMedicalRequestDocument(
           totalDiscount: 0,
           amountDue: priceRule.amount,
           amountPaid: 0,
-          method: "ONLINE",
+          method: "CASH",
           status: "UNPAID",
-          recordedById: userId,
+          recordedById: null,
+          isPosted: false,
+          lineItems: {
+            create: {
+              label: priceRule.name,
+              amount: priceRule.amount,
+              sortOrder: 0,
+            },
+          },
         },
         update: {},
       });
@@ -544,8 +580,8 @@ export async function saveDoctorMedicalRequestDocument(
           type: "GENERAL",
           channel: "IN_APP",
           status: "SENT",
-          title: "Medical request ready for payment",
-          message: `Your ${request.requestType.toLowerCase().replaceAll("_", " ")} is prepared. Pay PHP ${Number(priceRule.amount).toFixed(2)} and wait for OPD staff verification before release.`,
+          title: "Medical request prepared",
+          message: `Your ${request.requestType.toLowerCase().replaceAll("_", " ")} is prepared. Wait for the secretary to post the final bill before payment.`,
           sentAt: now,
         },
       });
@@ -617,8 +653,21 @@ export async function removeDoctorMedicalRequestDocument(userId, requestId) {
     });
 
     if (existing.paymentRecord) {
-      await transaction.paymentRecord.delete({
+      await transaction.paymentRecord.update({
         where: { id: existing.paymentRecord.id },
+        data: {
+          amountPaid: 0,
+          method: "CASH",
+          status: "UNPAID",
+          paymentProvider: null,
+          externalReference: null,
+          paidAt: null,
+          recordedById: null,
+          isPosted: false,
+          verifiedById: null,
+          verifiedAt: null,
+          rejectionReason: null,
+        },
       });
     }
 
@@ -764,14 +813,36 @@ export async function cancelPatientMedicalRequest(userId, requestId, reason) {
     );
   }
 
-  const updated = await prisma.medicalRequest.update({
-    where: { id: request.id },
-    data: {
-      status: "CANCELLED",
-      cancellationReason: reason || null,
-      cancelledAt: new Date(),
-    },
-    include: medicalRequestInclude,
+  if (
+    request.paymentRecord &&
+    !["UNPAID", "REJECTED"].includes(request.paymentRecord.status)
+  ) {
+    throw new AppError(
+      "This request cannot be cancelled while its payment is under review or already verified.",
+      409,
+    );
+  }
+
+  const updated = await prisma.$transaction(async (transaction) => {
+    await transaction.medicalRequest.update({
+      where: { id: request.id },
+      data: {
+        status: "CANCELLED",
+        cancellationReason: reason || null,
+        cancelledAt: new Date(),
+      },
+    });
+
+    if (request.paymentRecord) {
+      await transaction.paymentRecord.delete({
+        where: { id: request.paymentRecord.id },
+      });
+    }
+
+    return transaction.medicalRequest.findUniqueOrThrow({
+      where: { id: request.id },
+      include: medicalRequestInclude,
+    });
   });
 
   return serializeMedicalRequest(updated);

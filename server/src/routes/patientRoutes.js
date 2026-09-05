@@ -3,6 +3,7 @@ import {
   bookAppointment,
   cancelAppointment,
   cancelMedicalRequest,
+  createPayMongoCheckout,
   createMedicalRequest,
   downloadMedicalRequestDocument,
   getAppointments,
@@ -12,6 +13,7 @@ import {
   getProfile,
   getQueue,
   payPayment,
+  syncOnlinePayment,
   updateProfile,
 } from "../controllers/patientController.js";
 import {
@@ -36,6 +38,8 @@ patientRouter.post("/appointments", bookAppointment);
 patientRouter.patch("/appointments/:id/cancel", cancelAppointment);
 patientRouter.get("/queue", getQueue);
 patientRouter.get("/payments", getPayments);
+patientRouter.post("/payments/:id/paymongo-checkout", createPayMongoCheckout);
+patientRouter.post("/payments/:id/online-payment-sync", syncOnlinePayment);
 patientRouter.patch("/payments/:id/pay", payPayment);
 patientRouter.get("/medical-request-price-rules", getMedicalRequestPriceRules);
 patientRouter.get("/medical-requests", getMedicalRequests);

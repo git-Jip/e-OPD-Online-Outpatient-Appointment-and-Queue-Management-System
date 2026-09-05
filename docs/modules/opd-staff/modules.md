@@ -1,10 +1,10 @@
 # OPD Staff Modules
 
-The OPD Staff role provides operational control for patient intake, walk-in registration, appointment processing, payment verification, queue management, priority verification, reports, profile management, and notifications. OPD staff routes require OPD Operations permission and operate across OPD doctors and patients rather than a single assigned doctor.
+The OPD Staff role provides operational control for patient intake, walk-in registration, appointment processing, payment monitoring, queue management, priority verification, reports, profile management, and notifications. OPD staff routes require OPD Operations permission and operate across OPD doctors and patients rather than a single assigned doctor.
 
 ## 1.1 Staff Dashboard Module
 
-The Staff Dashboard Module gives OPD staff a date-based command view of appointment intake, queue activity, priority claims, payment work, and report output.
+The Staff Dashboard Module gives OPD staff a date-based command view of appointment intake, queue activity, priority claims, payment monitoring, and report output.
 
 ### Figure 1: Hierarchical Diagram of Staff Dashboard Module
 
@@ -29,7 +29,7 @@ The Operational Metrics submodule summarizes appointments, active queue entries,
 
 ### 1.1.3 Action Items
 
-The Action Items submodule links staff to request confirmation, patient check-in, queue assignment, priority verification, payment verification, and report preparation.
+The Action Items submodule links staff to request confirmation, patient check-in, queue assignment, priority verification, payment monitoring, and report preparation.
 
 ### 1.1.4 Recent Activity Panels
 
@@ -61,7 +61,7 @@ The Patient Name List submodule displays matching patients by patient name only,
 
 ### 1.2.3 Patient Record Details
 
-The Patient Record Details submodule opens after selecting a patient name and displays the patient's contact information, email address, birth date, hospital patient details, address, total OPD visits, and latest appointment information.
+The Patient Record Details submodule opens after selecting a patient name and displays the patient's contact information, email address, gender when provided, birth date, hospital patient details, address, total OPD visits, latest checkup concern, doctor's diagnosis when available, and latest appointment status.
 
 ## 1.3 Walk-ins Module
 
@@ -119,7 +119,7 @@ The Appointment Filters submodule allows staff to filter appointments by date, d
 
 ### 1.4.2 Appointment List
 
-The Appointment List submodule displays appointment records with patient, doctor, appointment time, source, status, reason for visit, queue details, and priority information when present.
+The Appointment List submodule displays appointment records with patient, doctor, appointment time, source, status, checkup concern, queue details, and priority information when present.
 
 ### 1.4.3 Appointment Processing
 
@@ -131,7 +131,7 @@ The Queue Assignment submodule sends confirmed or checked-in appointments into t
 
 ## 1.5 Payments Module
 
-The Payments Module allows staff to review payment records and verify patient-submitted payment references after charges are posted.
+The Payments Module allows staff to monitor payment records after charges are posted, including payments pending secretary review and verified payment history.
 
 ### Figure 5: Hierarchical Diagram of Payments Module
 
@@ -139,18 +139,18 @@ The Payments Module allows staff to review payment records and verify patient-su
 flowchart TB
     M["Payments<br/>1.5"]
     M --> A["Payment Worklist<br/>1.5.1"]
-    M --> B["Payment Verification<br/>1.5.2"]
+    M --> B["Payment History<br/>1.5.2"]
 ```
 
-This figure illustrates the Payments Module, which consists of Payment Worklist and Payment Verification submodules.
+This figure illustrates the Payments Module, which consists of Payment Worklist and Payment History submodules.
 
 ### 1.5.1 Payment Worklist
 
-The Payment Worklist submodule lists payment records by selected date and payment status, including patient, doctor, appointment, service, payment amounts, submitted method, provider, reference, and verification state.
+The Payment Worklist submodule lists payments pending secretary review by payment type and patient-name search text, using compact rows that show patient context, amount due, and verification state. The staff view is read-only and has no row action column.
 
-### 1.5.2 Payment Verification
+### 1.5.2 Payment History
 
-The Payment Verification submodule allows staff to verify or reject payments pending verification. Rejection requires a reason, and payment review sends patient notifications.
+The Payment History submodule lists verified payments as read-only records for monitoring and reporting reference through the History control.
 
 ## 1.6 Queue Module
 

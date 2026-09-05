@@ -4,6 +4,7 @@ import {
   getDoctorAppointments,
   getDoctorPriceRules,
   getSecretaryPayments,
+  saveSecretaryMedicalRequestPayment,
   saveSecretaryPayment,
   verifySecretaryPayment,
 } from "../../services/doctorModuleService.js";
@@ -22,18 +23,18 @@ export function SecretaryPaymentsPage() {
       getAppointmentsForBilling={getBillableAppointments}
       getPaymentRecords={getSecretaryPayments}
       getPriceRules={getDoctorPriceRules}
+      saveMedicalRequestPaymentRecord={saveSecretaryMedicalRequestPayment}
       savePaymentRecord={saveSecretaryPayment}
       verifyPaymentRecord={verifySecretaryPayment}
       canVerifyPayments
       recordMode="CHARGE_ONLY"
       billableStatuses={["COMPLETED"]}
-      pendingActionLabel="Verify payment"
       showHeaderControls={false}
       filterPaymentsByDate={false}
       autoRefreshMs={10000}
       headerEyebrow="Doctor secretary billing"
-      headerTitle="Charges and payment verification"
-      headerDescription="Record final charges after consultation, then verify patient-submitted payment references for the assigned doctor."
+      headerTitle="Payments"
+      headerDescription="Search by patient name, review consultation or medical request bills, and verify submitted payments for the assigned doctor."
     />
   );
 }

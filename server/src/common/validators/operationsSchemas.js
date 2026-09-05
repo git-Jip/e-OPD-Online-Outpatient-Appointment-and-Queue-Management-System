@@ -16,10 +16,59 @@ export const recordPaymentSchema = z
     paymentProvider: optionalText(100),
     externalReference: optionalText(150),
     servicePriceRuleId: z.uuid().optional().or(z.literal("")),
+    lineItems: z
+      .array(
+        z.object({
+          label: z.string().trim().min(2).max(150),
+          amount: z.coerce.number().positive().max(1_000_000),
+        }),
+      )
+      .max(20)
+      .default([]),
   })
-  .refine((input) => input.totalDiscount <= input.subtotal, {
-    path: ["totalDiscount"],
-    message: "Discount cannot exceed the subtotal.",
+  .superRefine((input, context) => {
+    if (input.totalDiscount > input.subtotal) {
+      context.addIssue({
+        code: "custom",
+        path: ["totalDiscount"],
+        message: "Discount cannot exceed the subtotal.",
+      });
+    }
+
+    if (
+      input.amountPaid > 0 &&
+      input.amountPaid < input.subtotal - input.totalDiscount
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["amountPaid"],
+        message: "Onsite payments must cover the full amount due.",
+      });
+    }
+
+    if (
+      input.amountPaid > 0 &&
+      input.method === "CASH" &&
+      input.paymentProvider?.trim()
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["paymentProvider"],
+        message: "Cash payments should not include a payment provider.",
+      });
+    }
+
+    if (
+      input.amountPaid > 0 &&
+      input.method !== "CASH" &&
+      !input.paymentProvider?.trim()
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["paymentProvider"],
+        message: "Enter the provider for non-cash onsite payments.",
+      });
+    }
   });
 
 export const paymentQuerySchema = z.object({
@@ -33,6 +82,10 @@ export const paymentQuerySchema = z.object({
     ])
     .optional(),
   date: z.iso.date().optional(),
+  type: z
+    .enum(["ALL", "APPOINTMENT", "SCHEDULE", "CONSULTATION", "MEDICAL_REQUEST"])
+    .optional()
+    .default("ALL"),
 });
 
 export const verifyPaymentSchema = z

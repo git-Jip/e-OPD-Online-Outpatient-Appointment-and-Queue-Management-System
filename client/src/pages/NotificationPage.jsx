@@ -63,7 +63,7 @@ export function NotificationPage() {
         </button>
       </div>
       {error ? (
-        <div className="mt-5 rounded-xl bg-red-50 p-3 text-red-700">{error}</div>
+        <div className="status-error">{error}</div>
       ) : null}
       <label className="mt-5 flex items-center gap-2 text-sm font-medium text-slate-700">
         <input

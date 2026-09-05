@@ -59,6 +59,18 @@ export async function submitPatientPayment(paymentId, details) {
   return response.data.payment;
 }
 
+export async function createPayMongoCheckout(paymentId) {
+  const response = await api.post(`/patient/payments/${paymentId}/paymongo-checkout`);
+  return response.data.checkout;
+}
+
+export async function syncOnlinePayment(paymentId) {
+  const response = await api.post(
+    `/patient/payments/${paymentId}/online-payment-sync`,
+  );
+  return response.data.payment;
+}
+
 export async function getMedicalRequests() {
   const response = await api.get("/patient/medical-requests");
   return response.data.requests;

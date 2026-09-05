@@ -53,9 +53,7 @@ export function AdminAuditPage() {
       </p>
 
       {error ? (
-        <div className="mt-5 rounded-xl bg-red-50 p-3 text-sm text-red-700">
-          {error}
-        </div>
+        <div className="status-error">{error}</div>
       ) : null}
 
       <form

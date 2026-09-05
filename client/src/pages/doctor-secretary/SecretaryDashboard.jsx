@@ -22,7 +22,7 @@ const summaryItems = [
   {
     label: "Medical requests",
     value: "Review",
-    description: "Prepare document requests before doctor release.",
+    description: "Approve valid document requests for doctor preparation.",
     tone: "from-emerald-50 to-white border-emerald-100 text-emerald-900",
   },
   {
@@ -67,7 +67,7 @@ const actions = [
   {
     title: "Review medical requests",
     href: "/secretary/medical-requests",
-    description: "Move requests through review, ready, released, or rejected.",
+    description: "Approve requests for preparation or reject invalid requests.",
     accent: "bg-emerald-600",
   },
   {

@@ -98,8 +98,8 @@ export function ForgotPasswordPage() {
         </div>
       </div>
 
-      {message ? <div className="status-success mt-5">{message}</div> : null}
-      {error ? <div className="status-error mt-5">{error}</div> : null}
+      {message ? <div className="status-success">{message}</div> : null}
+      {error ? <div className="status-error">{error}</div> : null}
 
       {step === "find" ? (
         <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>

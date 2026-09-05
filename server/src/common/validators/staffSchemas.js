@@ -16,6 +16,7 @@ const newWalkInPatientSchema = z.object({
     .string()
     .trim()
     .regex(/^\+?[0-9]{10,15}$/, "Enter a valid contact number."),
+  gender: optionalText(30),
   addressLine: z.string().trim().min(5).max(255),
   city: optionalText(100),
   province: optionalText(100),

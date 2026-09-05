@@ -22,6 +22,8 @@ let secretaryUserId;
 let walkInUserId;
 let nonPatientProfileUserId;
 let queueSessionId;
+let consultationPriceRuleId;
+let consultationPriceRuleSnapshot;
 
 async function request(path, options = {}) {
   const response = await fetch(`${baseUrl}${path}`, {
@@ -70,6 +72,42 @@ try {
     },
   });
   staffUserId = staffUser.id;
+
+  const existingConsultationPriceRule =
+    await prisma.servicePriceRule.findUnique({
+      where: { code: "OPD_CONSULTATION" },
+    });
+
+  if (existingConsultationPriceRule) {
+    consultationPriceRuleId = existingConsultationPriceRule.id;
+    consultationPriceRuleSnapshot = {
+      amount: existingConsultationPriceRule.amount,
+      description: existingConsultationPriceRule.description,
+      isActive: existingConsultationPriceRule.isActive,
+      name: existingConsultationPriceRule.name,
+      updatedById: existingConsultationPriceRule.updatedById,
+    };
+    await prisma.servicePriceRule.update({
+      where: { id: consultationPriceRuleId },
+      data: {
+        amount: 650,
+        isActive: true,
+        updatedById: staffUserId,
+      },
+    });
+  } else {
+    const consultationPriceRule = await prisma.servicePriceRule.create({
+      data: {
+        code: "OPD_CONSULTATION",
+        name: "OPD consultation",
+        description: "Standard outpatient appointment consultation fee.",
+        amount: 650,
+        createdById: staffUserId,
+        updatedById: staffUserId,
+      },
+    });
+    consultationPriceRuleId = consultationPriceRule.id;
+  }
 
   const doctorUser = await prisma.user.create({
     data: {
@@ -298,8 +336,29 @@ try {
 
   const completedAppointment = await prisma.appointment.findUniqueOrThrow({
     where: { id: walkIn.appointmentId },
+    include: { paymentRecord: true },
   });
   assert.equal(completedAppointment.status, "COMPLETED");
+  assert.equal(completedAppointment.paymentRecord.status, "UNPAID");
+  assert.equal(Number(completedAppointment.paymentRecord.amountDue), 650);
+  assert.equal(
+    completedAppointment.paymentRecord.servicePriceRuleId,
+    consultationPriceRuleId,
+  );
+  assert.equal(completedAppointment.paymentRecord.recordedById, null);
+
+  const secretaryDraftPayments = await request(
+    "/doctor/payments?status=UNPAID&type=CONSULTATION",
+    { headers: secretaryHeaders },
+  );
+  assert.equal(
+    secretaryDraftPayments.payments.some(
+      (payment) =>
+        payment.id === completedAppointment.paymentRecord.id &&
+        payment.isPosted === false,
+    ),
+    true,
+  );
   await assert.rejects(
     request("/doctor/priority-requests", {
       method: "POST",
@@ -405,6 +464,35 @@ try {
     /409: Priority can only be requested for a waiting or called patient/,
   );
 
+  const autoQueuedAppointment = await prisma.appointment.create({
+    data: {
+      patientId: walkInAppointment.patientId,
+      doctorId: doctorUser.doctor.id,
+      appointmentDate: today,
+      startTime: "10:00",
+      endTime: "10:30",
+      source: "ONLINE",
+      status: "CONFIRMED",
+      bookedById: walkInUserId,
+    },
+  });
+  const autoAssigned = await request("/doctor/queues/auto-assign", {
+    method: "POST",
+    headers: secretaryHeaders,
+    body: JSON.stringify({ date: dateText }),
+  });
+  const autoAssignedAppointment = autoAssigned.assignedAppointments.find(
+    (appointment) => appointment.id === autoQueuedAppointment.id,
+  );
+  assert.ok(autoAssignedAppointment);
+  assert.equal(autoAssignedAppointment.status, "IN_QUEUE");
+  assert.ok(autoAssignedAppointment.queue.queueNumber);
+  await request(`/doctor/queues/${autoAssignedAppointment.queue.id}/status`, {
+    method: "PATCH",
+    headers: secretaryHeaders,
+    body: JSON.stringify({ status: "CANCELLED" }),
+  });
+
   const skipped = await request(
     `/doctor/queues/${assignedQueue.id}/status`,
     {
@@ -483,6 +571,18 @@ try {
     await prisma.appointment.deleteMany({
       where: { doctor: { userId: doctorUserId } },
     });
+  }
+  if (consultationPriceRuleId) {
+    if (consultationPriceRuleSnapshot) {
+      await prisma.servicePriceRule.update({
+        where: { id: consultationPriceRuleId },
+        data: consultationPriceRuleSnapshot,
+      });
+    } else {
+      await prisma.servicePriceRule.deleteMany({
+        where: { id: consultationPriceRuleId },
+      });
+    }
   }
   if (walkInUserId) {
     await prisma.user.deleteMany({ where: { id: walkInUserId } });

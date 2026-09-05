@@ -4,6 +4,7 @@ import { AppError } from "../common/utils/AppError.js";
 import { getBusinessDateText } from "../common/utils/date.js";
 import { toDatabaseDate } from "./doctorService.js";
 import { assignQueueEntry, cancelActiveQueueEntry } from "./queueService.js";
+import { ensureConsultationCharge } from "./consultationBillingService.js";
 
 const activeQueueStatuses = ["WAITING", "CALLED", "SERVING"];
 
@@ -256,6 +257,7 @@ export async function searchPatients(search) {
     name: fullName(patient),
     contactNumber: patient.contactNumber,
     email: patient.user.email,
+    gender: patient.gender,
     dateOfBirth: dateText(patient.dateOfBirth),
     addressLine: patient.addressLine,
     city: patient.city,
@@ -273,6 +275,8 @@ export async function searchPatients(search) {
           id: patient.appointments[0].id,
           appointmentDate: dateText(patient.appointments[0].appointmentDate),
           startTime: patient.appointments[0].startTime,
+          reasonForVisit: patient.appointments[0].reasonForVisit,
+          diagnosis: patient.appointments[0].diagnosis,
           status: patient.appointments[0].status,
           doctor: {
             id: patient.appointments[0].doctor.id,
@@ -313,6 +317,7 @@ async function createWalkInPatient(transaction, input) {
             lastName: input.lastName,
             suffix: input.suffix || null,
             contactNumber: input.contactNumber,
+            gender: input.gender || null,
             addressLine: input.addressLine,
             city: input.city || null,
             province: input.province || null,
@@ -666,6 +671,13 @@ export async function updateQueueEntryStatus(userId, queueId, status) {
             where: { id: queue.appointment.id },
             data: appointmentData,
           });
+          if (appointmentData.status === "COMPLETED") {
+            await ensureConsultationCharge(
+              transaction,
+              userId,
+              queue.appointment.id,
+            );
+          }
         }
 
         if (["CALLED", "SERVING"].includes(status)) {

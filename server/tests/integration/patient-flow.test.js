@@ -628,6 +628,37 @@ try {
   });
   queueSessionIds.push(manuallyAssignedQueue.queueSessionId);
 
+  const draftBillingAppointment = await prisma.appointment.create({
+    data: {
+      patientId: patientRecord.id,
+      doctorId: doctorUser.doctor.id,
+      appointmentDate: new Date(`${appointmentDate}T00:00:00.000Z`),
+      startTime: "22:45",
+      endTime: "23:15",
+      reasonForVisit: "Draft billing visibility check",
+      source: "ONLINE",
+      status: "COMPLETED",
+      bookedById: patientUserId,
+      reviewedById: secretaryUserId,
+      reviewedAt: new Date(),
+      confirmedAt: new Date(),
+      completedAt: new Date(),
+    },
+  });
+  const draftPaymentRecord = await prisma.paymentRecord.create({
+    data: {
+      appointmentId: draftBillingAppointment.id,
+      subtotal: 1000,
+      totalDiscount: 0,
+      amountDue: 1000,
+      amountPaid: 0,
+      method: "CASH",
+      status: "UNPAID",
+      recordedById: null,
+      isPosted: false,
+    },
+  });
+
   const paymentRecord = await prisma.paymentRecord.create({
     data: {
       appointmentId: booking.appointment.id,
@@ -637,6 +668,8 @@ try {
       amountPaid: 0,
       method: "ONLINE",
       status: "UNPAID",
+      recordedById: secretaryUserId,
+      isPosted: true,
     },
   });
 
@@ -645,6 +678,160 @@ try {
   });
   assert.equal(payments.payments[0].id, paymentRecord.id);
   assert.equal(payments.payments[0].amountDue, 700);
+  assert.equal(
+    payments.payments.some((payment) => payment.id === draftPaymentRecord.id),
+    false,
+  );
+
+  if (!process.env.PAYMONGO_SECRET_KEY) {
+    await assert.rejects(
+      () =>
+        request(`/patient/payments/${paymentRecord.id}/paymongo-checkout`, {
+          method: "POST",
+          headers: authHeaders,
+        }),
+      /503: Online payment is not configured yet\. Add the payment gateway keys first\./,
+    );
+  }
+
+  await assert.rejects(
+    () =>
+      request(`/patient/payments/${draftPaymentRecord.id}/pay`, {
+        method: "PATCH",
+        headers: authHeaders,
+        body: JSON.stringify({
+          amountPaid: 1000,
+          method: "E_WALLET",
+          paymentProvider: "GCash",
+          externalReference: `DRAFT-PAY-${stamp}`,
+        }),
+      }),
+    /404: Payment record not found\./,
+  );
+
+  const onsiteRequest = await request(
+    `/patient/payments/${paymentRecord.id}/pay`,
+    {
+      method: "PATCH",
+      headers: authHeaders,
+      body: JSON.stringify({
+        amountPaid: 0,
+        method: "CASH",
+        paymentProvider: "",
+        externalReference: "",
+      }),
+    },
+  );
+  assert.equal(onsiteRequest.payment.status, "UNPAID");
+  assert.equal(onsiteRequest.payment.amountPaid, 0);
+  assert.ok(onsiteRequest.payment.onsitePaymentRequestedAt);
+
+  const paymentsAfterOnsiteRequest = await request("/patient/payments", {
+    headers: authHeaders,
+  });
+  assert.ok(paymentsAfterOnsiteRequest.payments[0].onsitePaymentRequestedAt);
+  const secretaryPaymentWorklist = await request(
+    "/doctor/payments?status=UNPAID",
+    { headers: secretaryHeaders },
+  );
+  assert.equal(
+    secretaryPaymentWorklist.payments.some(
+      (payment) =>
+        payment.id === paymentRecord.id && payment.onsitePaymentRequestedAt,
+    ),
+    true,
+  );
+
+  const onlineSyncAppointment = await prisma.appointment.create({
+    data: {
+      patientId: patientRecord.id,
+      doctorId: doctorUser.doctor.id,
+      appointmentDate: new Date(`${appointmentDate}T00:00:00.000Z`),
+      startTime: "23:15",
+      endTime: "23:45",
+      reasonForVisit: "Online payment sync check",
+      source: "ONLINE",
+      status: "COMPLETED",
+      bookedById: patientUserId,
+      reviewedById: secretaryUserId,
+      reviewedAt: new Date(),
+      confirmedAt: new Date(),
+      completedAt: new Date(),
+    },
+  });
+  const onlineSyncPayment = await prisma.paymentRecord.create({
+    data: {
+      appointmentId: onlineSyncAppointment.id,
+      subtotal: 125,
+      totalDiscount: 0,
+      amountDue: 125,
+      amountPaid: 0,
+      method: "ONLINE",
+      status: "UNPAID",
+      recordedById: secretaryUserId,
+      isPosted: true,
+      paymongoCheckoutSessionId: `cs_patient_flow_${stamp}`,
+      paymongoStatus: "active",
+    },
+  });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    if (String(url).includes(onlineSyncPayment.paymongoCheckoutSessionId)) {
+      return new Response(
+        JSON.stringify({
+          data: {
+            id: onlineSyncPayment.paymongoCheckoutSessionId,
+            type: "checkout_session",
+            attributes: {
+              status: "active",
+              metadata: {
+                payment_record_id: onlineSyncPayment.id,
+                patient_id: patientRecord.id,
+              },
+              payment_intent: {
+                attributes: {
+                  status: "succeeded",
+                  payments: [
+                    {
+                      id: `pay_patient_flow_${stamp}`,
+                      type: "payment",
+                      attributes: {
+                        amount: 12500,
+                        paid_at: Math.floor(Date.now() / 1000),
+                        payment_intent_id: `pi_patient_flow_${stamp}`,
+                        source: { type: "gcash" },
+                        status: "paid",
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          },
+        }),
+        {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        },
+      );
+    }
+
+    return originalFetch(url, options);
+  };
+  try {
+    const syncedPayment = await request(
+      `/patient/payments/${onlineSyncPayment.id}/online-payment-sync`,
+      {
+        method: "POST",
+        headers: authHeaders,
+      },
+    );
+    assert.equal(syncedPayment.payment.status, "VERIFIED");
+    assert.equal(syncedPayment.payment.amountPaid, 125);
+    assert.equal(syncedPayment.payment.method, "E_WALLET");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 
   const medicalRequestPrices = await request(
     "/patient/medical-request-price-rules",
@@ -673,9 +860,8 @@ try {
     /400: Preferred release date cannot be in the past\./,
   );
 
-  const submittedPayment = await request(
-    `/patient/payments/${paymentRecord.id}/pay`,
-    {
+  await assert.rejects(
+    request(`/patient/payments/${paymentRecord.id}/pay`, {
       method: "PATCH",
       headers: authHeaders,
       body: JSON.stringify({
@@ -684,10 +870,9 @@ try {
         paymentProvider: "GCash",
         externalReference: `PAY-${stamp}`,
       }),
-    },
+    }),
+    /409: Patients can only choose online payment or cash onsite\./,
   );
-  assert.equal(submittedPayment.payment.status, "PENDING_VERIFICATION");
-  assert.equal(submittedPayment.payment.amountPaid, 700);
 
   const medicalRequest = await request("/patient/medical-requests", {
     method: "POST",
@@ -703,6 +888,8 @@ try {
   assert.equal(medicalRequest.request.status, "PENDING");
   assert.equal(medicalRequest.request.appointment.id, booking.appointment.id);
   assert.equal(medicalRequest.request.priceRule.amount, 125);
+  assert.equal(medicalRequest.request.payment.status, "UNPAID");
+  assert.equal(medicalRequest.request.payment.isPosted, false);
 
   const medicalRequests = await request("/patient/medical-requests", {
     headers: authHeaders,

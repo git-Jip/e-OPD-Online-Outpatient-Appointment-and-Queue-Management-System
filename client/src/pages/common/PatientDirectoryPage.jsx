@@ -56,6 +56,19 @@ function RecordSection({ title, children }) {
   );
 }
 
+function LatestVisitRow({ label, value }) {
+  return (
+    <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3">
+      <dt className="text-xs font-black uppercase tracking-wide text-slate-500">
+        {label}
+      </dt>
+      <dd className="mt-1 break-words text-sm font-black leading-5 text-slate-950">
+        {value || "Not recorded"}
+      </dd>
+    </div>
+  );
+}
+
 function LatestVisitSummary({ latest, mode }) {
   if (!latest) {
     return (
@@ -66,19 +79,30 @@ function LatestVisitSummary({ latest, mode }) {
   }
 
   return (
-    <dl className="mt-1 grid gap-x-6 md:grid-cols-2">
-      <DetailRow
+    <dl
+      className={`mt-3 grid gap-3 ${
+        mode === "staff" && latest.doctor
+          ? "sm:grid-cols-2 xl:grid-cols-5"
+          : "sm:grid-cols-2 xl:grid-cols-4"
+      }`}
+    >
+      <LatestVisitRow
         label="Schedule"
         value={`${latest.appointmentDate} | ${latest.startTime}`}
       />
       {mode === "staff" && latest.doctor ? (
-        <DetailRow
+        <LatestVisitRow
           label="Doctor"
           value={`${latest.doctor.name} | ${latest.doctor.specialization}`}
         />
       ) : null}
-      <DetailRow label="Status" value={formatStatus(latest.status)} />
-      <DetailRow
+      <LatestVisitRow
+        label="Checkup concern"
+        value={latest.reasonForVisit}
+      />
+      <LatestVisitRow label="Diagnosis" value={latest.diagnosis} />
+      <LatestVisitRow label="Status" value={formatStatus(latest.status)} />
+      <LatestVisitRow
         label="Queue"
         value={
           latest.queue
@@ -90,7 +114,55 @@ function LatestVisitSummary({ latest, mode }) {
   );
 }
 
-function PatientRecordModal({ patient, mode, onClose }) {
+function VisitHistory({ visits }) {
+  if (!visits?.length) {
+    return (
+      <p className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-500">
+        No completed consultation history recorded yet.
+      </p>
+    );
+  }
+
+  return (
+    <div className="mt-3 divide-y divide-slate-100 overflow-hidden rounded-lg border border-slate-200 bg-white">
+      {visits.map((visit) => (
+        <article
+          key={visit.id}
+          className="grid gap-3 px-4 py-3 md:grid-cols-[11rem_minmax(0,1fr)_minmax(0,1fr)]"
+        >
+          <div>
+            <p className="text-sm font-black text-slate-950">
+              {formatLongDate(visit.appointmentDate)}
+            </p>
+            <p className="mt-1 text-xs font-semibold text-slate-500">
+              {visit.bookingPath === "SCHEDULE"
+                ? "By schedule"
+                : `${visit.startTime} - ${visit.endTime}`}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs font-black uppercase tracking-wide text-slate-500">
+              Checkup concern
+            </p>
+            <p className="mt-1 text-sm font-semibold leading-5 text-slate-700">
+              {visit.reasonForVisit || "Not recorded"}
+            </p>
+          </div>
+          <div>
+            <p className="text-xs font-black uppercase tracking-wide text-slate-500">
+              Diagnosis
+            </p>
+            <p className="mt-1 text-sm font-semibold leading-5 text-slate-950">
+              {visit.diagnosis || "Not recorded"}
+            </p>
+          </div>
+        </article>
+      ))}
+    </div>
+  );
+}
+
+function PatientRecordModal({ patient, mode, onClose, showVisitHistory }) {
   if (!patient) {
     return null;
   }
@@ -130,6 +202,7 @@ function PatientRecordModal({ patient, mode, onClose }) {
           <RecordSection title="Personal details">
             <DetailRow label="Contact number" value={patient.contactNumber} />
             <DetailRow label="Email address" value={patient.email} />
+            <DetailRow label="Gender" value={patient.gender} />
             <DetailRow
               label="Date of birth"
               value={formatLongDate(patient.dateOfBirth)}
@@ -137,38 +210,45 @@ function PatientRecordModal({ patient, mode, onClose }) {
             <DetailRow label="Address" value={formatAddress(patient)} />
           </RecordSection>
 
-          <div className="grid gap-5">
-            <RecordSection title="Hospital details">
-              <DetailRow label="Patient type" value={formatPatientType(patient)} />
-              <DetailRow
-                label="Hospital patient number"
-                value={patient.hospitalPatientNumber}
-              />
-              <DetailRow
-                label="Total OPD visits"
-                value={`${patient.appointmentCount ?? 0}`}
-              />
-              <DetailRow
-                label="Last hospital visit"
-                value={
-                  patient.lastHospitalVisitDate
-                    ? formatLongDate(patient.lastHospitalVisitDate)
-                    : ""
-                }
-              />
-              <DetailRow
-                label="Previous doctor"
-                value={patient.previousHospitalDoctor}
-              />
-            </RecordSection>
+          <RecordSection title="Hospital details">
+            <DetailRow label="Patient type" value={formatPatientType(patient)} />
+            <DetailRow
+              label="Hospital patient number"
+              value={patient.hospitalPatientNumber}
+            />
+            <DetailRow
+              label="Total OPD visits"
+              value={`${patient.appointmentCount ?? 0}`}
+            />
+            <DetailRow
+              label="Last hospital visit"
+              value={
+                patient.lastHospitalVisitDate
+                  ? formatLongDate(patient.lastHospitalVisitDate)
+                  : ""
+              }
+            />
+            <DetailRow
+              label="Previous doctor"
+              value={patient.previousHospitalDoctor}
+            />
+          </RecordSection>
 
-            <section>
+          <section className="md:col-span-2">
+            <h3 className="border-b border-slate-200 pb-2 text-sm font-black uppercase tracking-[0.16em] text-slate-500">
+              Latest OPD visit
+            </h3>
+            <LatestVisitSummary latest={patient.latestAppointment} mode={mode} />
+          </section>
+
+          {showVisitHistory ? (
+            <section className="md:col-span-2">
               <h3 className="border-b border-slate-200 pb-2 text-sm font-black uppercase tracking-[0.16em] text-slate-500">
-                Latest OPD visit
+                Completed consultation history
               </h3>
-              <LatestVisitSummary latest={patient.latestAppointment} mode={mode} />
+              <VisitHistory visits={patient.visitHistory} />
             </section>
-          </div>
+          ) : null}
         </div>
       </section>
     </div>
@@ -234,7 +314,14 @@ function PatientNameItem({ patient, isSelected, onClick }) {
   );
 }
 
-export function PatientDirectoryPage({ title, subtitle, mode, loadPatients }) {
+export function PatientDirectoryPage({
+  eyebrow = "Patient directory",
+  title,
+  subtitle,
+  mode,
+  loadPatients,
+  showVisitHistory = false,
+}) {
   const [patients, setPatients] = useState([]);
   const [selectedPatient, setSelectedPatient] = useState(null);
   const [search, setSearch] = useState("");
@@ -294,7 +381,7 @@ export function PatientDirectoryPage({ title, subtitle, mode, loadPatients }) {
     <section>
       <div className={mode === "secretary" ? "secretary-hero-card" : "section-card"}>
         <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-700">
-          Patient directory
+          {eyebrow}
         </p>
         <h1 className="mt-2 text-3xl font-black tracking-tight text-slate-950">
           {title}
@@ -302,7 +389,7 @@ export function PatientDirectoryPage({ title, subtitle, mode, loadPatients }) {
         <p className="mt-2 max-w-3xl text-slate-600">{subtitle}</p>
       </div>
 
-      {error ? <div className="status-error mt-5">{error}</div> : null}
+      {error ? <div className="status-error">{error}</div> : null}
 
       <form
         onSubmit={submitSearch}
@@ -375,6 +462,7 @@ export function PatientDirectoryPage({ title, subtitle, mode, loadPatients }) {
       <PatientRecordModal
         patient={selectedPatient}
         mode={mode}
+        showVisitHistory={showVisitHistory}
         onClose={() => setSelectedPatient(null)}
       />
     </section>

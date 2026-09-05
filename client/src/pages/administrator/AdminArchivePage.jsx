@@ -53,14 +53,10 @@ export function AdminArchivePage() {
       </p>
 
       {message ? (
-        <div className="mt-5 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700">
-          {message}
-        </div>
+        <div className="status-success">{message}</div>
       ) : null}
       {error ? (
-        <div className="mt-5 rounded-xl bg-red-50 p-3 text-sm text-red-700">
-          {error}
-        </div>
+        <div className="status-error">{error}</div>
       ) : null}
 
       <div className="mt-6 grid gap-4">

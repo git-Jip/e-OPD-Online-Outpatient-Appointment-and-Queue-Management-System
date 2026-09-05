@@ -138,6 +138,14 @@ export async function saveSecretaryPayment(appointmentId, payment) {
   return response.data.payment;
 }
 
+export async function saveSecretaryMedicalRequestPayment(requestId, payment) {
+  const response = await api.post(
+    `/doctor/medical-requests/${requestId}/payment`,
+    payment,
+  );
+  return response.data.payment;
+}
+
 export async function verifySecretaryPayment(paymentId, details) {
   const response = await api.patch(
     `/doctor/payments/${paymentId}/verify`,
@@ -159,6 +167,11 @@ export async function updateSecretaryQueueSessionStatus(sessionId, status) {
     { status },
   );
   return response.data.session;
+}
+
+export async function autoAssignSecretaryQueues(date) {
+  const response = await api.post("/doctor/queues/auto-assign", { date });
+  return response.data.assignedAppointments;
 }
 
 export async function createSecretaryPriorityRequest(queueEntryId, category) {
@@ -208,6 +221,14 @@ export async function reviewDoctorAppointment(appointmentId, details) {
   const response = await api.patch(
     `/doctor/appointments/${appointmentId}/review`,
     details,
+  );
+  return response.data.appointment;
+}
+
+export async function saveDoctorAppointmentDiagnosis(appointmentId, diagnosis) {
+  const response = await api.patch(
+    `/doctor/appointments/${appointmentId}/diagnosis`,
+    { diagnosis },
   );
   return response.data.appointment;
 }

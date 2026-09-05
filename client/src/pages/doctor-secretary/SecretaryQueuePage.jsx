@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getApiError } from "../../services/api.js";
 import {
   assignSecretaryAppointmentQueue,
+  autoAssignSecretaryQueues,
   createSecretaryPriorityRequest,
   getDoctorAppointments,
   notifySecretaryQueuePatient,
@@ -57,13 +58,47 @@ export function SecretaryQueuePage() {
   const [assigningAppointmentId, setAssigningAppointmentId] = useState("");
   const [updatingQueueAction, setUpdatingQueueAction] = useState("");
   const [updatingSession, setUpdatingSession] = useState(false);
+  const [autoAssigning, setAutoAssigning] = useState(false);
   const [prioritySelections, setPrioritySelections] = useState({});
+  const autoAssigningRef = useRef(false);
 
   const loadQueue = useCallback(async () => {
     setError("");
     try {
       const result = await getDoctorAppointments({ date });
-      setAppointments(result.appointments);
+      const readyForAutoAssignment = result.appointments.filter(
+        (appointment) =>
+          !appointment.queue &&
+          queueAssignableStatuses.includes(appointment.status),
+      );
+
+      if (
+        date === today &&
+        readyForAutoAssignment.length > 0 &&
+        !autoAssigningRef.current
+      ) {
+        autoAssigningRef.current = true;
+        setAutoAssigning(true);
+
+        try {
+          const assignedAppointments = await autoAssignSecretaryQueues(date);
+          if (assignedAppointments.length > 0) {
+            const refreshed = await getDoctorAppointments({ date });
+            setAppointments(refreshed.appointments);
+          } else {
+            setAppointments(result.appointments);
+          }
+        } catch (assignmentError) {
+          setAppointments(result.appointments);
+          throw assignmentError;
+        } finally {
+          autoAssigningRef.current = false;
+          setAutoAssigning(false);
+        }
+      } else {
+        setAppointments(result.appointments);
+      }
+
       setLastUpdatedAt(new Date());
     } catch (requestError) {
       setError(getApiError(requestError));
@@ -218,12 +253,12 @@ export function SecretaryQueuePage() {
         </div>
       </div>
 
-      {error ? <div className="status-error mt-4">{error}</div> : null}
-      {message ? <div className="status-success mt-4">{message}</div> : null}
+      {error ? <div className="status-error">{error}</div> : null}
+      {message ? <div className="status-success">{message}</div> : null}
 
       <div className="surface-card mt-5 grid overflow-hidden sm:grid-cols-4">
         <QueueMetric label="Active line" value={activeQueue.length} />
-        <QueueMetric label="Ready to assign" value={queueReadyAppointments.length} />
+        <QueueMetric label="Ready to assign" value={autoAssigning ? "..." : queueReadyAppointments.length} />
         <QueueMetric label="Waiting" value={waitingCount} />
         <QueueMetric label="Completed" value={completedCount} />
       </div>
@@ -284,10 +319,10 @@ export function SecretaryQueuePage() {
                 <button
                   type="button"
                   onClick={() => assignQueue(appointment.id)}
-                  disabled={!canAssignForSelectedDate || assigningAppointmentId === appointment.id}
+                  disabled={!canAssignForSelectedDate || assigningAppointmentId === appointment.id || autoAssigning}
                   className="primary-action px-4 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {assigningAppointmentId === appointment.id ? "Assigning..." : canAssignForSelectedDate ? "Assign number" : "Available on visit day"}
+                  {assigningAppointmentId === appointment.id || autoAssigning ? "Assigning..." : canAssignForSelectedDate ? "Assign number" : "Available on visit day"}
                 </button>
               </article>
             ))}

@@ -18,6 +18,7 @@ let patientUserId;
 let doctorUserId;
 let secretaryUserId;
 let appointmentId;
+let scheduleAppointmentId;
 let reportId;
 let reportPath;
 let priceRuleId;
@@ -252,34 +253,54 @@ try {
       headers: secretaryHeaders,
       body: JSON.stringify({
         servicePriceRuleId: priceRuleId,
-        subtotal: 500,
+        subtotal: 800,
         totalDiscount: 50,
-        amountPaid: 0,
+        amountPaid: 750,
         method: "CASH",
         paymentProvider: "",
         externalReference: "",
+        lineItems: [{ label: "Nebulization", amount: 300 }],
       }),
     },
   );
-  assert.equal(recordedPayment.payment.amountDue, 450);
-  assert.equal(recordedPayment.payment.amountPaid, 0);
+  assert.equal(recordedPayment.payment.amountDue, 750);
+  assert.equal(recordedPayment.payment.amountPaid, 750);
   assert.equal(recordedPayment.payment.servicePriceRule.id, priceRuleId);
-  assert.equal(recordedPayment.payment.status, "UNPAID");
-
-  const submittedPayment = await request(
-    `/patient/payments/${recordedPayment.payment.id}/pay`,
-    {
-      method: "PATCH",
-      headers: patientHeaders,
-      body: JSON.stringify({
-        amountPaid: 450,
-        method: "E_WALLET",
-        paymentProvider: "GCash",
-        externalReference: `OPS-PAY-${stamp}`,
-      }),
-    },
+  assert.equal(recordedPayment.payment.status, "PENDING_VERIFICATION");
+  assert.deepEqual(
+    recordedPayment.payment.lineItems.map((item) => [
+      item.label,
+      item.amount,
+      item.sortOrder,
+    ]),
+    [
+      ["Operations consultation", 500, 0],
+      ["Nebulization", 300, 1],
+    ],
   );
-  assert.equal(submittedPayment.payment.status, "PENDING_VERIFICATION");
+
+  const staffPendingConsultationPayments = await request(
+    "/staff/payments?status=PENDING_VERIFICATION&type=CONSULTATION",
+    { headers: staffHeaders },
+  );
+  assert.equal(
+    staffPendingConsultationPayments.payments.some(
+      (payment) => payment.id === recordedPayment.payment.id,
+    ),
+    true,
+  );
+
+  await assert.rejects(
+    request(`/staff/payments/${recordedPayment.payment.id}/verify`, {
+      method: "PATCH",
+      headers: staffHeaders,
+      body: JSON.stringify({
+        status: "VERIFIED",
+        rejectionReason: "",
+      }),
+    }),
+    /403: Payment review is handled by the doctor's secretary\./,
+  );
 
   const verifiedPayment = await request(
     `/doctor/payments/${recordedPayment.payment.id}/verify`,
@@ -294,6 +315,45 @@ try {
   );
   assert.equal(verifiedPayment.payment.status, "VERIFIED");
 
+  const scheduleAppointment = await prisma.appointment.create({
+    data: {
+      patientId: patient.id,
+      doctorId: doctor.id,
+      appointmentDate,
+      startTime: "11:00",
+      endTime: "11:30",
+      bookingPath: "SCHEDULE",
+      source: "ONLINE",
+      status: "COMPLETED",
+      bookedById: patientUserId,
+      completedAt: new Date(),
+      paymentRecord: {
+        create: {
+          servicePriceRuleId: priceRuleId,
+          subtotal: 500,
+          totalDiscount: 0,
+          amountDue: 500,
+          amountPaid: 500,
+          method: "CASH",
+          status: "VERIFIED",
+          recordedById: secretaryUserId,
+          isPosted: true,
+          verifiedById: secretaryUserId,
+          verifiedAt: new Date(),
+          paidAt: new Date(),
+          lineItems: {
+            create: {
+              label: "Operations schedule consultation",
+              amount: 500,
+              sortOrder: 0,
+            },
+          },
+        },
+      },
+    },
+  });
+  scheduleAppointmentId = scheduleAppointment.id;
+
   const payments = await request("/doctor/payments?status=VERIFIED", {
     headers: secretaryHeaders,
   });
@@ -301,8 +361,60 @@ try {
     payments.payments.some((payment) => payment.id === recordedPayment.payment.id),
     true,
   );
-  const staffMedicalRequestPayments = await request(
+  const staffPayments = await request(
     "/staff/payments?status=VERIFIED",
+    { headers: staffHeaders },
+  );
+  assert.equal(
+    staffPayments.payments.some(
+      (payment) => payment.id === recordedPayment.payment.id,
+    ),
+    true,
+  );
+  const staffAppointmentPayments = await request(
+    "/staff/payments?status=VERIFIED&type=APPOINTMENT",
+    { headers: staffHeaders },
+  );
+  assert.equal(
+    staffAppointmentPayments.payments.some(
+      (payment) => payment.id === recordedPayment.payment.id,
+    ),
+    true,
+  );
+  assert.equal(
+    staffAppointmentPayments.payments.some(
+      (payment) => payment.appointment?.id === scheduleAppointmentId,
+    ),
+    false,
+  );
+  const staffSchedulePayments = await request(
+    "/staff/payments?status=VERIFIED&type=SCHEDULE",
+    { headers: staffHeaders },
+  );
+  assert.equal(
+    staffSchedulePayments.payments.some(
+      (payment) => payment.appointment?.id === scheduleAppointmentId,
+    ),
+    true,
+  );
+  assert.equal(
+    staffSchedulePayments.payments.some(
+      (payment) => payment.id === recordedPayment.payment.id,
+    ),
+    false,
+  );
+  const secretarySchedulePayments = await request(
+    "/doctor/payments?status=VERIFIED&type=SCHEDULE",
+    { headers: secretaryHeaders },
+  );
+  assert.equal(
+    secretarySchedulePayments.payments.some(
+      (payment) => payment.appointment?.id === scheduleAppointmentId,
+    ),
+    true,
+  );
+  const staffMedicalRequestPayments = await request(
+    "/staff/payments?status=VERIFIED&type=MEDICAL_REQUEST",
     { headers: staffHeaders },
   );
   assert.equal(
@@ -358,6 +470,14 @@ try {
   if (appointmentId) {
     await prisma.paymentRecord.deleteMany({ where: { appointmentId } });
     await prisma.appointment.deleteMany({ where: { id: appointmentId } });
+  }
+  if (scheduleAppointmentId) {
+    await prisma.paymentRecord.deleteMany({
+      where: { appointmentId: scheduleAppointmentId },
+    });
+    await prisma.appointment.deleteMany({
+      where: { id: scheduleAppointmentId },
+    });
   }
   if (priceRuleId) {
     await prisma.servicePriceRule.deleteMany({ where: { id: priceRuleId } });

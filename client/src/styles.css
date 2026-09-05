@@ -86,6 +86,21 @@ textarea {
   background: rgba(37, 99, 235, 0.2);
 }
 
+@keyframes toast-dismiss {
+  0%,
+  78% {
+    opacity: 1;
+    transform: translateY(0);
+    visibility: visible;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translateY(-0.5rem);
+    visibility: hidden;
+  }
+}
+
 @layer components {
   .surface-card {
     @apply rounded-xl border border-slate-200 bg-white shadow-sm shadow-slate-950/5;
@@ -104,19 +119,35 @@ textarea {
   }
 
   .status-success {
-    @apply rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-bold text-emerald-800 shadow-sm shadow-emerald-900/5;
+    @apply fixed right-4 top-24 z-50 max-w-sm rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-bold text-emerald-800 shadow-lg shadow-emerald-900/10 sm:right-6;
+    animation: toast-dismiss 4.5s ease forwards;
+    margin-top: 0 !important;
   }
 
   .status-error {
-    @apply rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-bold text-red-700 shadow-sm shadow-red-900/5;
+    @apply fixed right-4 top-24 z-50 max-w-sm rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-bold text-red-700 shadow-lg shadow-red-900/10 sm:right-6;
+    animation: toast-dismiss 5.5s ease forwards;
+    margin-top: 0 !important;
   }
 
   .status-warning {
-    @apply rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-bold text-amber-800 shadow-sm shadow-amber-900/5;
+    @apply fixed right-4 top-24 z-50 max-w-sm rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm font-bold text-amber-800 shadow-lg shadow-amber-900/10 sm:right-6;
+    animation: toast-dismiss 5s ease forwards;
+    margin-top: 0 !important;
   }
 
   .brand-mark {
     @apply grid place-items-center rounded-xl bg-gradient-to-br from-cyan-500 to-blue-700 font-black text-white shadow-sm shadow-blue-700/20 ring-1 ring-cyan-200/70;
+  }
+
+  .landing-hero {
+    min-height: clamp(38rem, 94svh, 54rem);
+  }
+
+  @media (max-height: 760px) {
+    .landing-hero {
+      min-height: clamp(34rem, 90svh, 40rem);
+    }
   }
 
   .aesthetic-input {

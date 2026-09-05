@@ -49,15 +49,18 @@ export async function processStaffAppointment(appointmentId, details) {
   return response.data.appointment;
 }
 
-export async function getStaffMedicalRequestPayments(filters = {}) {
+export async function getStaffPayments(filters = {}) {
   const response = await api.get("/staff/payments", { params: filters });
   return response.data.payments;
 }
 
-export async function verifyStaffMedicalRequestPayment(paymentId, details) {
+export async function verifyStaffPayment(paymentId, details) {
   const response = await api.patch(
     `/staff/payments/${paymentId}/verify`,
     details,
   );
   return response.data.payment;
 }
+
+export const getStaffMedicalRequestPayments = getStaffPayments;
+export const verifyStaffMedicalRequestPayment = verifyStaffPayment;

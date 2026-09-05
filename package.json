@@ -17,6 +17,7 @@
     "db:generate": "npm --prefix server run prisma:generate",
     "db:studio": "npm --prefix server run prisma:studio",
     "seed": "npm --prefix server run seed",
+    "seed:demo": "npm --prefix server run seed:demo",
     "admin:create": "npm --prefix server run admin:create"
   },
   "engines": {
