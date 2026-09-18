@@ -233,11 +233,11 @@ export function SecretaryQueuePage() {
       <div className="secretary-hero-card">
         <div className="grid gap-4 md:grid-cols-[1fr_auto] md:items-end">
           <div>
-            <p className="text-xs font-black uppercase tracking-[0.18em] text-cyan-700">Doctor secretary</p>
-            <h1 className="mt-1 text-2xl font-black tracking-tight text-slate-950">Queue</h1>
-            <p className="mt-1 text-sm text-slate-600">Call patients and move the assigned doctor's line.</p>
+            <p className="text-xs font-black uppercase tracking-[0.18em] text-cyan-300">Doctor secretary</p>
+            <h1 className="mt-1 text-2xl font-black tracking-tight text-white">Queue</h1>
+            <p className="mt-1 text-sm text-slate-300">Call patients and move the assigned doctor's line.</p>
           </div>
-          <label className="block min-w-56 text-sm font-bold text-slate-700">
+          <label className="block min-w-56 text-sm font-bold text-slate-200">
             Queue date
             <input
               type="date"
@@ -271,19 +271,23 @@ export function SecretaryQueuePage() {
             {lastUpdatedAt ? <p className="mt-1 text-xs font-semibold text-slate-500">Updated {lastUpdatedAt.toLocaleTimeString()}</p> : null}
           </div>
           {queueSession ? (
-            <div className="flex items-center gap-2">
-              <span className={`rounded-full border px-3 py-1 text-xs font-black uppercase ${queueSession.status === "OPEN" ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-slate-200 bg-slate-50 text-slate-600"}`}>
-                {queueSession.status}
-              </span>
-              {queueSession.status === "OPEN" ? (
-                <button type="button" disabled={updatingSession} onClick={() => changeSession(queueSession.id, "PAUSED")} className="quiet-action px-3 py-2 text-xs disabled:opacity-50">Pause</button>
-              ) : null}
-              {queueSession.status === "PAUSED" ? (
-                <button type="button" disabled={updatingSession} onClick={() => changeSession(queueSession.id, "OPEN")} className="quiet-action px-3 py-2 text-xs disabled:opacity-50">Resume</button>
-              ) : null}
-              {queueSession.status !== "CLOSED" ? (
-                <button type="button" disabled={updatingSession} onClick={() => changeSession(queueSession.id, "CLOSED")} className="rounded-lg border border-red-200 px-3 py-2 text-xs font-black text-red-700 disabled:opacity-50">Close</button>
-              ) : null}
+            <div className="flex flex-col items-end gap-1.5">
+              <div className="flex items-center gap-2">
+                <span className={`rounded-full border px-3 py-1 text-xs font-black uppercase ${queueSession.status === "OPEN" ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-slate-200 bg-slate-50 text-slate-600"}`}>
+                  {queueSession.status}
+                </span>
+                {queueSession.status === "OPEN" ? (
+                  <button type="button" disabled={updatingSession} onClick={() => changeSession(queueSession.id, "PAUSED")} className="quiet-action px-3 py-2 text-xs disabled:opacity-50">Pause</button>
+                ) : null}
+                {queueSession.status === "PAUSED" ? (
+                  <button type="button" disabled={updatingSession} onClick={() => changeSession(queueSession.id, "OPEN")} className="quiet-action px-3 py-2 text-xs disabled:opacity-50">Resume</button>
+                ) : null}
+              </div>
+              <p className="text-xs font-semibold text-slate-500">
+                {queueSession.status === "CLOSED"
+                  ? "Closed automatically after clinic hours."
+                  : "Closes automatically after clinic hours when the active line is clear."}
+              </p>
             </div>
           ) : null}
         </div>
@@ -371,7 +375,29 @@ export function SecretaryQueuePage() {
                       <button type="button" onClick={() => changeQueueStatus(queueId, "SERVING")} disabled={updatingQueueAction === `${queueId}:SERVING`} className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-black text-white disabled:opacity-50">Start visit</button>
                     ) : null}
                     {queueStatus === "SERVING" ? (
-                      <button type="button" onClick={() => changeQueueStatus(queueId, "COMPLETED")} disabled={updatingQueueAction === `${queueId}:COMPLETED`} className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-black text-white disabled:opacity-50">Complete</button>
+                      <button
+                        type="button"
+                        onClick={() => changeQueueStatus(queueId, "COMPLETED")}
+                        disabled={
+                          !appointment.diagnosis?.trim() ||
+                          updatingQueueAction === `${queueId}:COMPLETED`
+                        }
+                        title={
+                          appointment.diagnosis?.trim()
+                            ? "Mark the appointment completed"
+                            : "The doctor must record a diagnosis first"
+                        }
+                        className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-black text-white disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {updatingQueueAction === `${queueId}:COMPLETED`
+                          ? "Updating..."
+                          : "Complete"}
+                      </button>
+                    ) : null}
+                    {queueStatus === "SERVING" && !appointment.diagnosis?.trim() ? (
+                      <span className="text-xs font-bold text-amber-700">
+                        Waiting for doctor&apos;s diagnosis
+                      </span>
                     ) : null}
 
                     {hasMoreActions ? (

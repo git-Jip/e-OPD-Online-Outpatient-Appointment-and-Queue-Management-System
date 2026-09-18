@@ -93,6 +93,13 @@ export async function cancelMedicalRequest(requestId) {
   return response.data.request;
 }
 
+export async function markMedicalRequestRead(requestId) {
+  const response = await api.patch(
+    `/patient/medical-requests/${requestId}/read`,
+  );
+  return response.data.request;
+}
+
 export async function downloadMedicalRequestDocument(requestId) {
   const response = await api.get(`/patient/medical-requests/${requestId}/document`, {
     responseType: "blob",

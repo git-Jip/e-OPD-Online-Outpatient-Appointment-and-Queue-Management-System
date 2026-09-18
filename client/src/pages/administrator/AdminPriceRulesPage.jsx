@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  getSensitiveActionError,
+  useReverifiedAction,
+} from "../../hooks/useReverifiedAction.js";
+import {
   createServicePriceRule,
   getServicePriceRules,
   updateServicePriceRule,
@@ -74,6 +78,12 @@ function groupTemplates(templates) {
 }
 
 export function AdminPriceRulesPage() {
+  const createRuleWithVerification = useReverifiedAction(
+    createServicePriceRule,
+  );
+  const updateRuleWithVerification = useReverifiedAction(
+    updateServicePriceRule,
+  );
   const [priceRules, setPriceRules] = useState([]);
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState("");
@@ -155,16 +165,16 @@ export function AdminPriceRulesPage() {
 
     try {
       if (editingId) {
-        await updateServicePriceRule(editingId, payload);
+        await updateRuleWithVerification(editingId, payload);
         setMessage("Price rule updated.");
       } else {
-        await createServicePriceRule(payload);
+        await createRuleWithVerification(payload);
         setMessage("Price rule created.");
       }
       resetForm();
       await loadPriceRules();
     } catch (requestError) {
-      setError(getApiError(requestError));
+      setError(getSensitiveActionError(requestError));
     } finally {
       setSaving(false);
     }
@@ -172,14 +182,14 @@ export function AdminPriceRulesPage() {
 
   return (
     <section className="space-y-5">
-      <div className="section-card">
-        <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-700">
+      <div className="module-hero-card">
+        <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-300">
           Billing setup
         </p>
-        <h1 className="mt-2 text-3xl font-black tracking-tight text-slate-950">
+        <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
           Price rules
         </h1>
-        <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600 sm:text-base">
+        <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300 sm:text-base">
           Maintain the standard OPD service prices that billing staff and doctor
           secretaries can apply to appointment charges and medical request fees.
         </p>

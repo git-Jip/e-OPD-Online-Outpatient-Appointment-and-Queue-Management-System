@@ -1,4 +1,8 @@
-import { HandleSSOCallback, useAuth as useClerkAuth } from "@clerk/react";
+import {
+  HandleSSOCallback,
+  useAuth as useClerkAuth,
+  useClerk,
+} from "@clerk/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext.jsx";
@@ -22,7 +26,8 @@ function wait(milliseconds) {
 
 export function SSOCallbackPage() {
   const navigate = useNavigate();
-  const { getToken, isLoaded, isSignedIn } = useClerkAuth();
+  const clerk = useClerk();
+  const { isLoaded, isSignedIn } = useClerkAuth();
   const { completeClerkSession } = useAuth();
   const [error, setError] = useState("");
   const syncingRef = useRef(false);
@@ -39,7 +44,7 @@ export function SSOCallbackPage() {
     [navigate],
   );
 
-  const completeGoogleSignIn = useCallback(async () => {
+  const completeGoogleSignIn = useCallback(async ({ session } = {}) => {
     if (syncingRef.current) {
       return;
     }
@@ -47,12 +52,16 @@ export function SSOCallbackPage() {
     syncingRef.current = true;
 
     try {
-      let token = await getToken();
+      if (!session) {
+        throw new Error("Clerk did not return a completed session. Please try again.");
+      }
+
+      let token = await session.getToken();
       const tokenDeadline = Date.now() + callbackTimeoutMs;
 
       while (!token && Date.now() < tokenDeadline) {
         await wait(tokenRetryIntervalMs);
-        token = await getToken();
+        token = await session.getToken();
       }
 
       if (!token) {
@@ -78,13 +87,15 @@ export function SSOCallbackPage() {
 
       setError(message);
     }
-  }, [completeClerkSession, getToken, navigate, returnToAuthPage]);
+  }, [completeClerkSession, navigate, returnToAuthPage]);
 
   useEffect(() => {
-    if (isLoaded && isSignedIn) {
-      void completeGoogleSignIn();
+    if (!isLoaded || !isSignedIn || !clerk.session) {
+      return;
     }
-  }, [completeGoogleSignIn, isLoaded, isSignedIn]);
+
+    void completeGoogleSignIn({ session: clerk.session });
+  }, [clerk.session, completeGoogleSignIn, isLoaded, isSignedIn]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);

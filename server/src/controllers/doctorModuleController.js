@@ -62,10 +62,12 @@ import {
   saveDoctorMedicalRequestDocument,
 } from "../services/medicalRequestService.js";
 import {
+  generateSecretaryPaymentQr,
   listActiveServicePriceRules,
   listSecretaryPayments,
   recordSecretaryMedicalRequestPayment,
   recordSecretaryPayment,
+  syncSecretaryPaymentQr,
   verifySecretaryPayment,
 } from "../services/staffOperationsService.js";
 
@@ -205,6 +207,7 @@ export async function uploadMedicalRequestDocument(req, res) {
     req.auth.userId,
     id,
     req.file,
+    req.body,
   );
   res.status(201).json({
     message: "Medical request document uploaded successfully.",
@@ -264,6 +267,23 @@ export async function reviewPayment(req, res) {
   const input = verifyPaymentSchema.parse(req.body);
   const payment = await verifySecretaryPayment(req.auth.userId, id, input);
   res.json({ message: "Payment verification completed.", payment });
+}
+
+export async function generatePaymentQr(req, res) {
+  const { id } = operationIdSchema.parse(req.params);
+  const result = await generateSecretaryPaymentQr(req.auth.userId, id);
+  res.json({
+    message: result.qr.reused
+      ? "Active payment QR reopened."
+      : "Payment QR generated.",
+    ...result,
+  });
+}
+
+export async function getPaymentQrStatus(req, res) {
+  const { id } = operationIdSchema.parse(req.params);
+  const result = await syncSecretaryPaymentQr(req.auth.userId, id);
+  res.json(result);
 }
 
 export async function callQueue(req, res) {

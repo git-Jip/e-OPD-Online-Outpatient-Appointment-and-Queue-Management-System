@@ -86,7 +86,7 @@ export function DoctorSchedulePage({
   headerEyebrow = "Doctor workspace",
   headerTitle = "Schedule management",
   headerDescription = "Set weekly clinic hours and cancel appointments when needed.",
-  headerClassName = "section-card",
+  headerClassName = "module-hero-card",
 } = {}) {
   const [schedules, setSchedules] = useState([]);
   const [profile, setProfile] = useState(null);
@@ -252,13 +252,13 @@ export function DoctorSchedulePage({
   return (
     <section>
       <div className={headerClassName}>
-        <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-700">
+        <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-300">
           {headerEyebrow}
         </p>
-        <h1 className="mt-2 text-3xl font-black tracking-tight text-slate-950">
+        <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
           {headerTitle}
         </h1>
-        <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600 sm:text-base">
+        <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300 sm:text-base">
           {headerDescription}
         </p>
       </div>

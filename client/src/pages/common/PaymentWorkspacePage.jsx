@@ -1,4 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
+import {
+  getSensitiveActionError,
+  useReverifiedAction,
+} from "../../hooks/useReverifiedAction.js";
 import { getApiError } from "../../services/api.js";
 import { getLocalDateText } from "../../utils/date.js";
 
@@ -18,6 +23,7 @@ const emptyForm = {
 };
 
 const emptyListLoader = async () => [];
+const emptyMutation = async () => null;
 const defaultBillableStatuses = [];
 const defaultHistoryPaymentStatuses = ["VERIFIED"];
 const defaultWorklistPaymentStatuses = [
@@ -54,6 +60,7 @@ const iconPaths = {
   check: "M20 6 9 17l-5-5",
   money: "M4 7h16v10H4V7Zm0 3h16M7 14h4",
   plus: "M12 5v14M5 12h14",
+  qr: "M4 4h6v6H4V4Zm10 0h6v6h-6V4ZM4 14h6v6H4v-6Zm10 0h2v2h-2v-2Zm4 0h2v6h-2v-6Zm-4 4h2v2h-2v-2Z",
   refresh: "M20 6v5h-5M4 18v-5h5M18.2 9A7 7 0 0 0 6.3 6.8M5.8 15a7 7 0 0 0 11.9 2.2",
   review: "M9 5h6M9 13h6M9 17h4M8 3h8l1 3h2v14H5V6h2l1-3Z",
   trash: "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3",
@@ -103,6 +110,34 @@ function formatSyncTime(date) {
     : "Not synced";
 }
 
+function formatDateTime(value) {
+  if (!value) return "Not recorded";
+
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Not recorded";
+
+  return date.toLocaleString("en-PH", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
+function formatCountdown(milliseconds) {
+  const totalSeconds = Math.max(0, Math.ceil(milliseconds / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
+
+function isPaymentQrActive(payment) {
+  const expiresAt = new Date(payment?.paymentQr?.expiresAt ?? 0).getTime();
+  return (
+    Boolean(payment?.paymentQr?.active) &&
+    Number.isFinite(expiresAt) &&
+    expiresAt > Date.now()
+  );
+}
+
 function asList(value) {
   return Array.isArray(value) ? value : [];
 }
@@ -145,6 +180,40 @@ function paymentTypeLabel(payment) {
     paymentTypeFilters.find((filter) => filter.value === paymentType(payment))
       ?.label ?? "Payment"
   );
+}
+
+function paymentDoctorName(payment) {
+  return (
+    payment.appointment?.doctor?.name ??
+    payment.medicalRequest?.doctor?.name ??
+    "Assigned doctor"
+  );
+}
+
+function paymentVisitLabel(payment) {
+  if (payment.appointment) {
+    const timeLabel =
+      payment.appointment.bookingPath === "SCHEDULE"
+        ? "Clinic queue"
+        : [payment.appointment.startTime, payment.appointment.endTime]
+            .filter(Boolean)
+            .join(" - ");
+
+    return [payment.appointment.appointmentDate, timeLabel]
+      .filter(Boolean)
+      .join(" | ");
+  }
+
+  if (payment.medicalRequest) {
+    const requestType = formatStatus(payment.medicalRequest.requestType);
+    const preferredDate = payment.medicalRequest.preferredDate
+      ? `Preferred ${payment.medicalRequest.preferredDate}`
+      : "No preferred date";
+
+    return `${requestType} | ${preferredDate}`;
+  }
+
+  return "Visit details unavailable";
 }
 
 function paymentLineItems(payment) {
@@ -272,7 +341,9 @@ function PaymentRow({
   const balance = Math.max(amountDue - amountPaid, 0);
   const helperText =
     payment.status === "UNPAID"
-      ? payment.onsitePaymentRequestedAt
+      ? isPaymentQrActive(payment)
+        ? "QR payment pending"
+        : payment.onsitePaymentRequestedAt
         ? "Pay onsite selected"
         : payment.isPosted
           ? "Posted for patient payment"
@@ -343,6 +414,413 @@ function PaymentRow({
   );
 }
 
+function PaymentQrModal({
+  payment,
+  qr,
+  loading,
+  syncing,
+  now,
+  error,
+  onClose,
+  onRefresh,
+  onRegenerate,
+}) {
+  if (!payment) return null;
+
+  const expiresAt = new Date(qr?.expiresAt ?? 0).getTime();
+  const remaining = Number.isFinite(expiresAt) ? expiresAt - now : 0;
+  const isPaid = qr?.status === "paid" || payment.status === "VERIFIED";
+  const isPending = qr?.status === "pending" && remaining > 0;
+  const isExpired = !loading && !isPaid && !isPending;
+
+  return (
+    <div
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-[90] flex items-center justify-center overflow-hidden bg-slate-950/55 p-3 backdrop-blur-[2px] sm:p-6"
+    >
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="payment-qr-title"
+        className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl shadow-slate-950/25 sm:max-h-[calc(100dvh-3rem)]"
+      >
+        <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-100 px-5 py-4 sm:px-6">
+          <div className="flex min-w-0 items-start gap-3">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-cyan-50 text-cyan-700 ring-1 ring-cyan-100">
+              <LineIcon name="qr" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-black uppercase tracking-[0.16em] text-cyan-700">
+                QR Ph payment
+              </p>
+              <h2
+                id="payment-qr-title"
+                className="mt-1 text-xl font-black tracking-tight text-slate-950"
+              >
+                Scan to pay
+              </h2>
+              <p className="mt-1 truncate text-sm font-medium text-slate-500">
+                {paymentPatientName(payment)} | {paymentTypeLabel(payment)}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close payment QR"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-xl font-medium text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+          >
+            ×
+          </button>
+        </header>
+
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
+          {error ? (
+            <p className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
+              {error}
+            </p>
+          ) : null}
+
+          <div className="grid gap-5 md:grid-cols-[minmax(17rem,0.9fr)_minmax(0,1.1fr)] md:items-center">
+            <div className="grid min-h-80 place-items-center rounded-2xl border border-slate-200 bg-slate-50 p-5">
+              {loading ? (
+                <div className="text-center">
+                  <span className="mx-auto block h-10 w-10 animate-spin rounded-full border-4 border-cyan-100 border-t-cyan-700" />
+                  <p className="mt-4 text-sm font-bold text-slate-600">
+                    Generating secure QR...
+                  </p>
+                </div>
+              ) : isPaid ? (
+                <div className="text-center text-emerald-700">
+                  <span className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-emerald-100">
+                    <LineIcon name="check" className="h-8 w-8" />
+                  </span>
+                  <p className="mt-4 text-lg font-black">Payment received</p>
+                  <p className="mt-1 text-sm font-medium text-emerald-700">
+                    PayMongo confirmed this transaction.
+                  </p>
+                </div>
+              ) : isPending && qr?.imageUrl ? (
+                <img
+                  src={qr.imageUrl}
+                  alt={`QR Ph payment code for ${paymentPatientName(payment)}`}
+                  className="aspect-square w-full max-w-72 rounded-xl border border-slate-200 bg-white object-contain p-3 shadow-sm"
+                />
+              ) : (
+                <div className="text-center text-amber-700">
+                  <span className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-amber-100">
+                    <LineIcon name="refresh" className="h-8 w-8" />
+                  </span>
+                  <p className="mt-4 text-lg font-black">QR no longer active</p>
+                  <p className="mt-1 text-sm font-medium text-amber-700">
+                    Generate a new code before the patient pays.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-4">
+              <div className="rounded-2xl bg-gradient-to-br from-cyan-950 to-blue-900 p-5 text-white">
+                <p className="text-xs font-black uppercase tracking-[0.15em] text-cyan-200">
+                  Exact amount
+                </p>
+                <p className="mt-2 text-4xl font-black tabular-nums">
+                  {money(payment.amountDue)}
+                </p>
+                <div className="mt-4 flex items-center justify-between gap-3 border-t border-white/15 pt-4">
+                  <span className="text-sm font-semibold text-cyan-100">
+                    {isPaid
+                      ? "Confirmed"
+                      : isPending
+                        ? "Time remaining"
+                        : "Expired"}
+                  </span>
+                  <span className="font-mono text-lg font-black tabular-nums">
+                    {isPaid ? "PAID" : formatCountdown(remaining)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 p-4">
+                <p className="text-sm font-black text-slate-900">
+                  Patient instructions
+                </p>
+                <ol className="mt-3 space-y-2 text-sm font-medium leading-6 text-slate-600">
+                  <li>1. Open a participating bank or e-wallet app.</li>
+                  <li>2. Scan the QR Ph code and confirm the encoded amount.</li>
+                  <li>3. Keep this window open until payment is confirmed.</li>
+                </ol>
+              </div>
+
+              {qr?.expiresAt && !isPaid ? (
+                <p className="text-xs font-semibold text-slate-500">
+                  Expires {formatDateTime(qr.expiresAt)}. The same active code is
+                  reused if this window is reopened.
+                </p>
+              ) : null}
+            </div>
+          </div>
+        </div>
+
+        <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-4 sm:px-6">
+          <p className="max-w-md text-xs font-semibold leading-5 text-slate-500">
+            QR payments are confirmed by PayMongo. Do not record the same payment
+            manually while this code is active.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {isExpired ? (
+              <button
+                type="button"
+                onClick={onRegenerate}
+                disabled={loading}
+                className="primary-action disabled:opacity-60"
+              >
+                Generate new QR
+              </button>
+            ) : !isPaid ? (
+              <button
+                type="button"
+                onClick={onRefresh}
+                disabled={syncing || loading}
+                className="quiet-action disabled:opacity-60"
+              >
+                {syncing ? "Checking..." : "Check payment status"}
+              </button>
+            ) : null}
+            <button type="button" onClick={onClose} className="quiet-action">
+              {isPaid ? "Done" : "Close"}
+            </button>
+          </div>
+        </footer>
+      </section>
+    </div>
+  );
+}
+
+function PaymentReceiptModal({ payment, onClose }) {
+  if (!payment) return null;
+
+  const billItems = paymentBillItems(payment);
+  const amountDue = Number(payment.amountDue ?? 0);
+  const amountPaid = Number(payment.amountPaid ?? 0);
+  const discount = Number(payment.totalDiscount ?? 0);
+  const balance = Math.max(amountDue - amountPaid, 0);
+  const paymentMethod = [
+    methodLabel(payment.method),
+    payment.paymentProvider,
+  ]
+    .filter(Boolean)
+    .join(" | ");
+
+  return (
+    <div
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) {
+          onClose();
+        }
+      }}
+      className="fixed inset-0 z-[80] flex items-center justify-center overflow-hidden bg-slate-950/55 p-3 backdrop-blur-[2px] sm:p-6"
+    >
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="payment-receipt-title"
+        className="flex h-[calc(100dvh-1.5rem)] w-full max-w-7xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl shadow-slate-950/25 sm:h-[calc(100dvh-3rem)]"
+      >
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-100 px-5 py-4 sm:px-6">
+          <div className="flex min-w-0 items-start gap-3">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100">
+              <LineIcon name="check" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-black uppercase tracking-[0.16em] text-emerald-700">
+                Verified transaction
+              </p>
+              <h2
+                id="payment-receipt-title"
+                className="mt-1 text-xl font-black tracking-tight text-slate-950"
+              >
+                Payment receipt
+              </h2>
+              <p className="mt-1 truncate text-sm font-medium text-slate-500">
+                {paymentPatientName(payment)} | {paymentTypeLabel(payment)}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close payment receipt"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-xl font-medium text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+          >
+            ×
+          </button>
+        </div>
+
+        <div className="min-h-0 flex-1 overscroll-contain overflow-y-auto px-5 py-5 sm:px-6">
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:items-start">
+            <div className="space-y-5">
+              <div className="rounded-xl border border-emerald-100 bg-emerald-50/70 px-4 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-bold text-emerald-950">
+                      Payment completed
+                    </p>
+                    <p className="mt-1 text-xs font-medium text-emerald-700">
+                      Paid {formatDateTime(payment.paidAt ?? payment.verifiedAt)}
+                    </p>
+                  </div>
+                  <p className="text-2xl font-black tabular-nums text-emerald-800">
+                    {money(amountPaid)}
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <h3 className="text-sm font-black uppercase tracking-wide text-slate-800">
+                  Transaction details
+                </h3>
+                <dl className="mt-3 grid gap-x-5 gap-y-4 rounded-xl border border-slate-200 p-4 sm:grid-cols-2">
+                  <div className="sm:col-span-2">
+                    <dt className="text-xs font-black uppercase tracking-wide text-slate-400">
+                      Transaction ID
+                    </dt>
+                    <dd className="mt-1 break-all font-mono text-xs font-bold text-slate-700">
+                      {payment.id}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs font-black uppercase tracking-wide text-slate-400">
+                      Patient
+                    </dt>
+                    <dd className="mt-1 text-sm font-bold text-slate-800">
+                      {paymentPatientName(payment)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs font-black uppercase tracking-wide text-slate-400">
+                      Doctor
+                    </dt>
+                    <dd className="mt-1 text-sm font-semibold text-slate-700">
+                      {paymentDoctorName(payment)}
+                    </dd>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <dt className="text-xs font-black uppercase tracking-wide text-slate-400">
+                      Visit or request
+                    </dt>
+                    <dd className="mt-1 text-sm font-semibold text-slate-700">
+                      {paymentVisitLabel(payment)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs font-black uppercase tracking-wide text-slate-400">
+                      Payment method
+                    </dt>
+                    <dd className="mt-1 text-sm font-semibold text-slate-700">
+                      {paymentMethod}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs font-black uppercase tracking-wide text-slate-400">
+                      Reference
+                    </dt>
+                    <dd className="mt-1 break-all text-sm font-semibold text-slate-700">
+                      {payment.externalReference || "No external reference"}
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-black uppercase tracking-[0.16em] text-cyan-700">
+                    Receipt breakdown
+                  </p>
+                  <h3 className="mt-1 text-lg font-black text-slate-950">
+                    Itemized charges
+                  </h3>
+                </div>
+                <StatusBadge status={payment.status} />
+              </div>
+
+              <div className="mt-4 overflow-hidden rounded-lg border border-slate-200 bg-white">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-4 border-b border-slate-100 bg-slate-50 px-4 py-2.5 text-xs font-black uppercase tracking-wide text-slate-400">
+                  <span>Description</span>
+                  <span>Amount</span>
+                </div>
+                <div className="divide-y divide-slate-100">
+                  {billItems.map((item) => (
+                    <div
+                      key={item.id ?? `${item.label}-${item.sortOrder}`}
+                      className="grid grid-cols-[minmax(0,1fr)_auto] gap-4 px-4 py-3 text-sm"
+                    >
+                      <span className="min-w-0 break-words font-medium text-slate-700">
+                        {item.label}
+                      </span>
+                      <span className="font-bold tabular-nums text-slate-950">
+                        {money(item.amount)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <dl className="mt-4 grid gap-2.5 text-sm">
+                <div className="flex items-center justify-between gap-4">
+                  <dt className="text-slate-500">Subtotal</dt>
+                  <dd className="font-bold tabular-nums text-slate-800">
+                    {money(payment.subtotal)}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-4">
+                  <dt className="text-slate-500">Discount</dt>
+                  <dd className="font-bold tabular-nums text-slate-800">
+                    {discount > 0 ? `-${money(discount)}` : money(0)}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-4 border-t border-slate-200 pt-3">
+                  <dt className="font-bold text-slate-700">Total bill</dt>
+                  <dd className="text-lg font-black tabular-nums text-slate-950">
+                    {money(amountDue)}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-4">
+                  <dt className="font-bold text-emerald-700">Amount paid</dt>
+                  <dd className="text-lg font-black tabular-nums text-emerald-700">
+                    {money(amountPaid)}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-4 border-t border-slate-200 pt-3">
+                  <dt className="font-bold text-slate-700">Balance</dt>
+                  <dd className="font-black tabular-nums text-slate-950">
+                    {money(balance)}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-4 sm:px-6">
+          <p className="text-xs font-semibold text-slate-500">
+            This verified transaction is read-only.
+          </p>
+          <button type="button" onClick={onClose} className="quiet-action">
+            Close receipt
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
 function comparePayments(left, right) {
   const priority = {
     PENDING_VERIFICATION: 0,
@@ -372,6 +850,8 @@ function comparePayments(left, right) {
 export function PaymentWorkspacePage({
   getAppointmentsForBilling = emptyListLoader,
   getPaymentRecords,
+  generatePaymentQr = null,
+  getPaymentQrStatus = null,
   saveMedicalRequestPaymentRecord = emptyListLoader,
   savePaymentRecord = emptyListLoader,
   verifyPaymentRecord = emptyListLoader,
@@ -389,6 +869,16 @@ export function PaymentWorkspacePage({
   worklistPaymentStatuses = defaultWorklistPaymentStatuses,
   historyPaymentStatuses = defaultHistoryPaymentStatuses,
 }) {
+  const generateQrWithVerification = useReverifiedAction(
+    generatePaymentQr ?? emptyMutation,
+  );
+  const saveMedicalRequestPaymentWithVerification = useReverifiedAction(
+    saveMedicalRequestPaymentRecord,
+  );
+  const savePaymentWithVerification = useReverifiedAction(savePaymentRecord);
+  const verifyPaymentWithVerification = useReverifiedAction(
+    verifyPaymentRecord,
+  );
   const [date, setDate] = useState(today);
   const [appointments, setAppointments] = useState([]);
   const [payments, setPayments] = useState([]);
@@ -409,6 +899,11 @@ export function PaymentWorkspacePage({
   const [billBreakdownOpen, setBillBreakdownOpen] = useState(false);
   const [searchDraft, setSearchDraft] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
+  const [qrDialog, setQrDialog] = useState(null);
+  const [qrLoading, setQrLoading] = useState(false);
+  const [qrSyncing, setQrSyncing] = useState(false);
+  const [qrError, setQrError] = useState("");
+  const [qrNow, setQrNow] = useState(Date.now());
 
   const loadData = useCallback(async ({ silent = false } = {}) => {
     setError("");
@@ -440,12 +935,14 @@ export function PaymentWorkspacePage({
       setPayments(paymentRecords);
       setPriceRules(asList(activePriceRules));
       setLastUpdated(new Date());
-      const selectedPaymentStillActive = paymentRecords.some(
+      const selectedPaymentStillVisible = paymentRecords.some(
         (payment) =>
           payment.id === selectedPaymentId &&
-          worklistPaymentStatuses.includes(payment.status),
+          (paymentView === "HISTORY"
+            ? historyPaymentStatuses.includes(payment.status)
+            : worklistPaymentStatuses.includes(payment.status)),
       );
-      if (recordMode === "CHARGE_ONLY" && !selectedPaymentStillActive) {
+      if (recordMode === "CHARGE_ONLY" && !selectedPaymentStillVisible) {
         setSelectedPaymentId("");
         setChargeEditorOpen(false);
         setOnsitePaymentOpen(false);
@@ -457,7 +954,7 @@ export function PaymentWorkspacePage({
         );
 
         if (recordMode === "CHARGE_ONLY") {
-          return selectedPaymentStillActive ? current : emptyForm;
+          return selectedPaymentStillVisible ? current : emptyForm;
         }
 
         return {
@@ -483,6 +980,8 @@ export function PaymentWorkspacePage({
     getAppointmentsForBilling,
     getPaymentRecords,
     getPriceRules,
+    historyPaymentStatuses,
+    paymentView,
     recordMode,
     selectedPaymentId,
     worklistPaymentStatuses,
@@ -567,6 +1066,94 @@ export function PaymentWorkspacePage({
       null,
     [form.appointmentId, payments, selectedPaymentId],
   );
+  const selectedReceiptPayment =
+    paymentView === "HISTORY" &&
+    selectedReviewPayment &&
+    historyPaymentStatuses.includes(selectedReviewPayment.status)
+      ? selectedReviewPayment
+      : null;
+  const selectedReceiptPaymentId = selectedReceiptPayment?.id ?? "";
+
+  useEffect(() => {
+    if (!selectedReceiptPaymentId) return undefined;
+
+    const previousBodyOverflow = document.body.style.overflow;
+
+    function closeOnEscape(event) {
+      if (event.key === "Escape") {
+        setSelectedPaymentId("");
+      }
+    }
+
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", closeOnEscape);
+
+    return () => {
+      document.body.style.overflow = previousBodyOverflow;
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [selectedReceiptPaymentId]);
+
+  useEffect(() => {
+    if (!qrDialog?.payment?.id) return undefined;
+
+    const previousBodyOverflow = document.body.style.overflow;
+    function closeOnEscape(event) {
+      if (event.key === "Escape") setQrDialog(null);
+    }
+
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.body.style.overflow = previousBodyOverflow;
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [qrDialog?.payment?.id]);
+
+  useEffect(() => {
+    if (!qrDialog?.payment?.id) return undefined;
+
+    setQrNow(Date.now());
+    const intervalId = window.setInterval(() => setQrNow(Date.now()), 1000);
+    return () => window.clearInterval(intervalId);
+  }, [qrDialog?.payment?.id]);
+
+  useEffect(() => {
+    const paymentId = qrDialog?.payment?.id;
+    if (!paymentId || !qrDialog?.qr?.active || !getPaymentQrStatus) {
+      return undefined;
+    }
+
+    let stopped = false;
+    let checking = false;
+    const poll = async () => {
+      if (checking) return;
+      checking = true;
+      try {
+        const result = await getPaymentQrStatus(paymentId);
+        if (stopped) return;
+        setQrDialog(result);
+        setPayments((current) =>
+          current.map((payment) =>
+            payment.id === result.payment.id ? result.payment : payment,
+          ),
+        );
+        if (result.qr.status === "paid") {
+          setMessage("QR payment confirmed and moved to History.");
+        }
+      } catch {
+        // Keep the QR visible; the manual status button can retry a transient error.
+      } finally {
+        checking = false;
+      }
+    };
+
+    const intervalId = window.setInterval(poll, 5000);
+    return () => {
+      stopped = true;
+      window.clearInterval(intervalId);
+    };
+  }, [getPaymentQrStatus, qrDialog?.payment?.id, qrDialog?.qr?.active]);
 
   const summary = useMemo(
     () =>
@@ -628,9 +1215,15 @@ export function PaymentWorkspacePage({
     paymentView === "WORKLIST" &&
     canVerifyPayments &&
     selectedReviewPayment?.status === "PENDING_VERIFICATION";
+  const selectedPaymentIsPosted = Boolean(selectedReviewPayment?.isPosted);
+  const selectedPaymentHasActiveQr = isPaymentQrActive(
+    selectedReviewPayment,
+  );
   const showChargeEditor = selectedPaymentCanEditCharge && chargeEditorOpen;
   const showOnsitePaymentForm =
-    selectedPaymentCanEditCharge && onsitePaymentOpen;
+    selectedPaymentCanEditCharge &&
+    selectedPaymentIsPosted &&
+    onsitePaymentOpen;
   const hasSelectedReviewTarget = Boolean(
     selectedReviewPayment || selectedAppointment,
   );
@@ -866,6 +1459,12 @@ export function PaymentWorkspacePage({
   }
 
   function openOnsitePayment() {
+    if (!selectedPaymentIsPosted) {
+      setError("Post the bill before recording a received payment.");
+      return;
+    }
+
+    setError("");
     setChargeEditorOpen(false);
     setOnsitePaymentOpen(true);
     setForm((current) => ({
@@ -880,7 +1479,7 @@ export function PaymentWorkspacePage({
     resetSelectedChargeForm();
   }
 
-  function selectPaymentForChargeReview(payment) {
+  function selectPayment(payment) {
     setSelectedPaymentId(payment.id);
     setChargeEditorOpen(false);
     setOnsitePaymentOpen(false);
@@ -905,11 +1504,81 @@ export function PaymentWorkspacePage({
     setForm(emptyForm);
   }
 
+  function closeReceiptModal() {
+    setSelectedPaymentId("");
+    setBillBreakdownOpen(false);
+  }
+
+  async function openPaymentQr(payment = selectedReviewPayment) {
+    if (!payment?.id || !generatePaymentQr) return;
+
+    setQrDialog((current) => ({
+      payment,
+      qr: current?.payment?.id === payment.id ? current.qr : null,
+    }));
+    setQrLoading(true);
+    setQrError("");
+    setError("");
+    setMessage("");
+
+    try {
+      const result = await generateQrWithVerification(payment.id);
+      setQrDialog(result);
+      setQrNow(Date.now());
+      setPayments((current) =>
+        current.map((entry) =>
+          entry.id === result.payment.id ? result.payment : entry,
+        ),
+      );
+      if (result.qr.status === "paid") {
+        setMessage("QR payment confirmed and moved to History.");
+      }
+    } catch (requestError) {
+      setQrError(getSensitiveActionError(requestError));
+    } finally {
+      setQrLoading(false);
+    }
+  }
+
+  async function checkPaymentQrStatus() {
+    const paymentId = qrDialog?.payment?.id;
+    if (!paymentId || !getPaymentQrStatus) return;
+
+    setQrSyncing(true);
+    setQrError("");
+    try {
+      const result = await getPaymentQrStatus(paymentId);
+      setQrDialog(result);
+      setQrNow(Date.now());
+      setPayments((current) =>
+        current.map((entry) =>
+          entry.id === result.payment.id ? result.payment : entry,
+        ),
+      );
+      if (result.qr.status === "paid") {
+        setMessage("QR payment confirmed and moved to History.");
+      }
+    } catch (requestError) {
+      setQrError(getApiError(requestError));
+    } finally {
+      setQrSyncing(false);
+    }
+  }
+
+  function closePaymentQr() {
+    setQrDialog(null);
+    setQrError("");
+    setQrLoading(false);
+    setQrSyncing(false);
+    loadData({ silent: true });
+  }
+
   async function submitPayment(event) {
     event.preventDefault();
     setSaving(true);
     setError("");
     setMessage("");
+    const wasPostedBeforeSave = Boolean(selectedReviewPayment?.isPosted);
 
     try {
       const additionalServices = form.additionalServices
@@ -934,16 +1603,20 @@ export function PaymentWorkspacePage({
       };
 
       if (selectedReviewPayment?.medicalRequest?.id) {
-        await saveMedicalRequestPaymentRecord(
+        await saveMedicalRequestPaymentWithVerification(
           selectedReviewPayment.medicalRequest.id,
           paymentPayload,
         );
       } else {
-        await savePaymentRecord(form.appointmentId, paymentPayload);
+        await savePaymentWithVerification(form.appointmentId, paymentPayload);
       }
       setMessage(
         isChargeOnly
-          ? "Charge saved. The patient payment total has been updated."
+          ? form.paidOnsite
+            ? "Payment recorded and verified. It is now in History."
+            : wasPostedBeforeSave
+              ? "Bill updated. The patient can pay the updated balance."
+              : "Bill posted. The patient can now pay from the Payments page."
           : "Payment record saved.",
       );
       setForm((current) => ({
@@ -956,7 +1629,7 @@ export function PaymentWorkspacePage({
       setBillBreakdownOpen(false);
       await loadData();
     } catch (requestError) {
-      setError(getApiError(requestError));
+      setError(getSensitiveActionError(requestError));
     } finally {
       setSaving(false);
     }
@@ -972,7 +1645,7 @@ export function PaymentWorkspacePage({
     setMessage("");
 
     try {
-      await verifyPaymentRecord(paymentId, {
+      await verifyPaymentWithVerification(paymentId, {
         rejectionReason: reason,
         status: decision,
       });
@@ -988,12 +1661,13 @@ export function PaymentWorkspacePage({
       setRejectionReason("");
       await loadData();
     } catch (requestError) {
-      setError(getApiError(requestError));
+      setError(getSensitiveActionError(requestError));
     }
   }
 
   return (
-    <section className="space-y-4">
+    <>
+      <section className="space-y-4">
       <div className="secretary-hero-card">
         <div
           className={`grid gap-4 ${
@@ -1003,13 +1677,13 @@ export function PaymentWorkspacePage({
           }`}
         >
           <div>
-            <p className="text-xs uppercase tracking-[0.18em] text-cyan-700">
+            <p className="text-xs uppercase tracking-[0.18em] text-cyan-300">
               {headerEyebrow}
             </p>
-            <h1 className="mt-1 text-2xl font-medium tracking-tight text-slate-950">
+            <h1 className="mt-1 text-2xl font-medium tracking-tight text-white">
               {headerTitle}
             </h1>
-            <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-500">
+            <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300">
               {headerDescription}
             </p>
           </div>
@@ -1038,7 +1712,7 @@ export function PaymentWorkspacePage({
           ) : null}
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 text-xs text-slate-500">
+        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-white/10 pt-3 text-xs text-slate-300">
           <span>Updated {formatSyncTime(lastUpdated)}</span>
           <span className="h-1 w-1 rounded-full bg-slate-300" />
           <span>{summary.review} for review</span>
@@ -1056,7 +1730,7 @@ export function PaymentWorkspacePage({
 
       <div
         className={`grid gap-5 xl:items-start ${
-          canRecordPayments
+          canRecordPayments && paymentView !== "HISTORY"
             ? "xl:grid-cols-[minmax(0,1.45fr)_minmax(23rem,0.85fr)]"
             : ""
         }`}
@@ -1066,10 +1740,14 @@ export function PaymentWorkspacePage({
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <p className="text-xs uppercase tracking-[0.18em] text-slate-500">
-                  Payment worklist
+                  {paymentView === "HISTORY"
+                    ? "Transaction history"
+                    : "Payment worklist"}
                 </p>
                 <h2 className="mt-1 text-xl font-medium tracking-tight text-slate-950">
-                  Records and verification
+                  {paymentView === "HISTORY"
+                    ? "Verified transactions"
+                    : "Records and verification"}
                 </h2>
               </div>
 
@@ -1142,7 +1820,9 @@ export function PaymentWorkspacePage({
               </div>
             </div>
 
-            <SummaryRail summary={summary} />
+            {paymentView === "WORKLIST" ? (
+              <SummaryRail summary={summary} />
+            ) : null}
           </div>
 
           <div className="hidden grid-cols-[minmax(0,1.5fr)_0.8fr_auto] gap-4 border-b border-slate-100 bg-slate-50 px-5 py-3 text-xs uppercase tracking-wide text-slate-500 lg:grid">
@@ -1172,20 +1852,21 @@ export function PaymentWorkspacePage({
                 key={payment.id}
                 payment={payment}
                 canSelect={
-                  paymentView === "WORKLIST" &&
-                  isChargeOnly &&
-                  ["UNPAID", "PENDING_VERIFICATION", "REJECTED"].includes(
-                    payment.status,
-                  )
+                  paymentView === "HISTORY"
+                    ? historyPaymentStatuses.includes(payment.status)
+                    : isChargeOnly &&
+                      ["UNPAID", "PENDING_VERIFICATION", "REJECTED"].includes(
+                        payment.status,
+                      )
                 }
                 isSelected={payment.id === selectedPaymentId}
-                onSelect={selectPaymentForChargeReview}
+                onSelect={selectPayment}
               />
             ))
           )}
         </section>
 
-        {canRecordPayments ? (
+        {canRecordPayments && paymentView !== "HISTORY" ? (
           <form
             onSubmit={submitPayment}
             className="rounded-xl border border-cyan-100 bg-gradient-to-br from-white to-cyan-50/35 shadow-sm shadow-cyan-950/5 xl:sticky xl:top-24"
@@ -1193,15 +1874,23 @@ export function PaymentWorkspacePage({
           <div className="border-b border-slate-100 p-5">
             <div>
               <p className="text-xs uppercase tracking-[0.18em] text-slate-500">
-                Payment entry
+                {paymentView === "HISTORY"
+                  ? "Transaction record"
+                  : "Payment entry"}
               </p>
               <h2 className="mt-1 text-xl font-medium tracking-tight text-slate-950">
-                {isChargeOnly ? "Charge review" : "New receipt"}
+                {paymentView === "HISTORY"
+                  ? "Receipt and breakdown"
+                  : isChargeOnly
+                    ? "Charge review"
+                    : "New receipt"}
               </h2>
               <p className="mt-2 text-sm leading-6 text-slate-500">
-                {isChargeOnly
-                  ? "Select a patient from the payment worklist to review and adjust the final charge."
-                  : "Select the visit, enter the charge, then save the payment record."}
+                {paymentView === "HISTORY"
+                  ? "Select a verified transaction to view its read-only receipt and itemized charges."
+                  : isChargeOnly
+                    ? "Select a patient from the payment worklist to review and adjust the final charge."
+                    : "Select the visit, enter the charge, then save the payment record."}
               </p>
             </div>
           </div>
@@ -1235,7 +1924,9 @@ export function PaymentWorkspacePage({
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="text-xs uppercase tracking-wide text-slate-500">
-                        Patient review
+                        {paymentView === "HISTORY"
+                          ? "Payment receipt"
+                          : "Patient review"}
                       </p>
                       <p className="mt-1 truncate text-sm font-bold text-slate-950">
                         {selectedPatientName}
@@ -1248,6 +1939,49 @@ export function PaymentWorkspacePage({
                       {selectedTypeLabel}
                     </span>
                   </div>
+                  {paymentView === "HISTORY" && selectedReviewPayment ? (
+                    <dl className="mt-4 grid gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm sm:grid-cols-2">
+                      <div className="sm:col-span-2">
+                        <dt className="text-xs uppercase tracking-wide text-slate-500">
+                          Transaction ID
+                        </dt>
+                        <dd className="mt-1 break-all font-mono text-xs font-bold text-slate-800">
+                          {selectedReviewPayment.id}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs uppercase tracking-wide text-slate-500">
+                          Paid on
+                        </dt>
+                        <dd className="mt-1 font-semibold text-slate-800">
+                          {formatDateTime(
+                            selectedReviewPayment.paidAt ??
+                              selectedReviewPayment.verifiedAt,
+                          )}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs uppercase tracking-wide text-slate-500">
+                          Payment method
+                        </dt>
+                        <dd className="mt-1 font-semibold text-slate-800">
+                          {methodLabel(selectedReviewPayment.method)}
+                          {selectedReviewPayment.paymentProvider
+                            ? ` | ${selectedReviewPayment.paymentProvider}`
+                            : ""}
+                        </dd>
+                      </div>
+                      <div className="sm:col-span-2">
+                        <dt className="text-xs uppercase tracking-wide text-slate-500">
+                          Reference
+                        </dt>
+                        <dd className="mt-1 break-all font-semibold text-slate-800">
+                          {selectedReviewPayment.externalReference ||
+                            "No external reference"}
+                        </dd>
+                      </div>
+                    </dl>
+                  ) : null}
                   {selectedReviewPayment ? (
                     <div className="mt-4 rounded-lg border border-slate-100 bg-white p-3">
                       <div className="flex items-center justify-between gap-3">
@@ -1259,8 +1993,27 @@ export function PaymentWorkspacePage({
                       {selectedReviewPayment.status === "UNPAID" &&
                       !selectedReviewPayment.isPosted ? (
                         <p className="mt-3 rounded-lg border border-amber-100 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800">
-                          Not visible in the patient's payment list until the
-                          bill is saved.
+                          Review and post this bill so it appears in the
+                          patient&apos;s Payments page.
+                        </p>
+                      ) : selectedReviewPayment.status === "UNPAID" &&
+                        selectedPaymentHasActiveQr ? (
+                        <p className="mt-3 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-800">
+                          QR payment pending until {formatDateTime(
+                            selectedReviewPayment.paymentQr.expiresAt,
+                          )}. Open the QR to monitor payment.
+                        </p>
+                      ) : selectedReviewPayment.status === "UNPAID" &&
+                        selectedReviewPayment.onsitePaymentRequestedAt ? (
+                        <p className="mt-3 rounded-lg border border-amber-100 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800">
+                          The patient chose Pay onsite. Record payment only
+                          after the clinic receives it.
+                        </p>
+                      ) : selectedReviewPayment.status === "UNPAID" &&
+                        selectedReviewPayment.isPosted ? (
+                        <p className="mt-3 rounded-lg border border-cyan-100 bg-cyan-50 px-3 py-2 text-sm font-semibold text-cyan-800">
+                          Bill posted. The patient can now pay online or choose
+                          Pay onsite, or you can present a payment QR.
                         </p>
                       ) : null}
                       <div className="mt-3 flex items-end justify-between gap-4">
@@ -1299,8 +2052,14 @@ export function PaymentWorkspacePage({
                         className="mt-3 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50"
                       >
                         {billBreakdownOpen
-                          ? "Hide breakdown"
-                          : `View breakdown (${paymentBillItems(selectedReviewPayment).length})`}
+                          ? paymentView === "HISTORY"
+                            ? "Hide receipt breakdown"
+                            : "Hide breakdown"
+                          : `${
+                              paymentView === "HISTORY"
+                                ? "View receipt breakdown"
+                                : "View breakdown"
+                            } (${paymentBillItems(selectedReviewPayment).length})`}
                       </button>
                       {billBreakdownOpen ? (
                         <div className="mt-3 space-y-3 border-t border-slate-100 pt-3 text-sm">
@@ -1321,6 +2080,40 @@ export function PaymentWorkspacePage({
                               ),
                             )}
                           </div>
+                          <dl className="grid gap-2 border-t border-slate-100 pt-3">
+                            <div className="flex items-center justify-between gap-3">
+                              <dt className="text-slate-500">Subtotal</dt>
+                              <dd className="font-bold tabular-nums text-slate-800">
+                                {money(selectedReviewPayment.subtotal)}
+                              </dd>
+                            </div>
+                            <div className="flex items-center justify-between gap-3">
+                              <dt className="text-slate-500">Discount</dt>
+                              <dd className="font-bold tabular-nums text-slate-800">
+                                {Number(selectedReviewPayment.totalDiscount) > 0
+                                  ? `-${money(selectedReviewPayment.totalDiscount)}`
+                                  : money(0)}
+                              </dd>
+                            </div>
+                            <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-2">
+                              <dt className="font-bold text-slate-700">
+                                Total bill
+                              </dt>
+                              <dd className="font-black tabular-nums text-slate-950">
+                                {money(selectedReviewPayment.amountDue)}
+                              </dd>
+                            </div>
+                            {paymentView === "HISTORY" ? (
+                              <div className="flex items-center justify-between gap-3">
+                                <dt className="font-bold text-emerald-700">
+                                  Amount paid
+                                </dt>
+                                <dd className="font-black tabular-nums text-emerald-700">
+                                  {money(selectedReviewPayment.amountPaid)}
+                                </dd>
+                              </div>
+                            ) : null}
+                          </dl>
                           <div className="grid gap-1 border-t border-slate-100 pt-2">
                             <span className="text-xs uppercase tracking-wide text-slate-500">
                               Reference
@@ -1328,6 +2121,8 @@ export function PaymentWorkspacePage({
                             <span className="text-slate-700">
                               {selectedReviewPayment.paidAt
                                 ? methodLabel(selectedReviewPayment.method)
+                                : selectedPaymentHasActiveQr
+                                  ? "QR payment pending"
                                 : selectedReviewPayment.onsitePaymentRequestedAt
                                   ? "Pay onsite selected"
                                   : "Not paid yet"}
@@ -1342,21 +2137,48 @@ export function PaymentWorkspacePage({
                   ) : null}
 
                   {selectedPaymentCanEditCharge ? (
-                    <div className="mt-4 grid gap-2 sm:grid-cols-2">
+                    <div
+                      className={`mt-4 grid gap-2 ${
+                        selectedPaymentIsPosted && generatePaymentQr
+                          ? "sm:grid-cols-3"
+                          : selectedPaymentIsPosted
+                            ? "sm:grid-cols-2"
+                            : ""
+                      }`}
+                    >
                       <button
                         type="button"
                         onClick={openChargeEditor}
                         className="rounded-lg border border-cyan-200 bg-white px-3 py-2 text-sm font-bold text-cyan-700 hover:bg-cyan-50"
                       >
-                        Edit bill
+                        {selectedPaymentIsPosted
+                          ? "Edit bill"
+                          : "Review and post bill"}
                       </button>
-                      <button
-                        type="button"
-                        onClick={openOnsitePayment}
-                        className="rounded-lg border border-amber-200 bg-white px-3 py-2 text-sm font-bold text-amber-700 hover:bg-amber-50"
-                      >
-                        Record payment
-                      </button>
+                      {selectedPaymentIsPosted ? (
+                        generatePaymentQr ? (
+                          <button
+                            type="button"
+                            onClick={() => openPaymentQr(selectedReviewPayment)}
+                            className="rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm font-bold text-blue-700 hover:bg-blue-50"
+                          >
+                            {selectedPaymentHasActiveQr
+                              ? "View payment QR"
+                              : selectedReviewPayment.paymentQr
+                                ? "Generate new QR"
+                                : "Generate payment QR"}
+                          </button>
+                        ) : null
+                      ) : null}
+                      {selectedPaymentIsPosted ? (
+                        <button
+                          type="button"
+                          onClick={openOnsitePayment}
+                          className="rounded-lg border border-amber-200 bg-white px-3 py-2 text-sm font-bold text-amber-700 hover:bg-amber-50"
+                        >
+                          Record payment received
+                        </button>
+                      ) : null}
                     </div>
                   ) : null}
 
@@ -1368,8 +2190,8 @@ export function PaymentWorkspacePage({
                             Payment review
                           </p>
                           <p className="mt-1 text-sm text-amber-900">
-                            Confirm or reject the payment submitted by the
-                            patient.
+                            Confirm or reject this exceptional payment that
+                            requires manual review.
                           </p>
                         </div>
                         <div className="flex gap-2">
@@ -1440,7 +2262,9 @@ export function PaymentWorkspacePage({
                 </>
               ) : (
                 <p className="text-sm text-slate-500">
-                  Select a patient visit to review and adjust the charge.
+                  {paymentView === "HISTORY"
+                    ? "Select a transaction to view its receipt and itemized breakdown."
+                    : "Select a patient visit to review and adjust the charge."}
                 </p>
               )}
             </div>
@@ -1456,7 +2280,7 @@ export function PaymentWorkspacePage({
                 <div className="flex items-start justify-between gap-4 border-b border-slate-100 p-5">
                   <div>
                     <p className="text-xs uppercase tracking-[0.18em] text-cyan-700">
-                      Edit bill
+                      {selectedPaymentIsPosted ? "Edit bill" : "Post bill"}
                     </p>
                     <h3 className="mt-1 text-lg font-bold text-slate-950">
                       {selectedPatientName}
@@ -1474,6 +2298,12 @@ export function PaymentWorkspacePage({
                 </div>
 
                 <div className="space-y-5 p-5">
+                  {selectedPaymentHasActiveQr ? (
+                    <p className="rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-800">
+                      Saving bill changes will cancel the active payment QR. A
+                      new QR must be generated for the updated amount.
+                    </p>
+                  ) : null}
                   <div>
                     <p className="text-xs uppercase tracking-wide text-slate-500">
                       Bill details
@@ -1619,6 +2449,13 @@ export function PaymentWorkspacePage({
                     </div>
                   </div>
 
+                  {!selectedPaymentIsPosted ? (
+                    <p className="rounded-lg border border-cyan-100 bg-cyan-50 px-3 py-2 text-sm font-semibold text-cyan-800">
+                      Posting makes this bill visible in the patient&apos;s
+                      Payments page without marking it paid.
+                    </p>
+                  ) : null}
+
                   <div className="flex justify-end gap-2">
                     <button
                       type="button"
@@ -1631,7 +2468,11 @@ export function PaymentWorkspacePage({
                       disabled={saving || !canSaveSelectedCharge}
                       className="primary-action rounded-lg px-5 py-2.5 text-sm disabled:opacity-60"
                     >
-                      {saving ? "Saving..." : "Save bill"}
+                      {saving
+                        ? "Saving..."
+                        : selectedPaymentIsPosted
+                          ? "Save bill changes"
+                          : "Post bill to patient"}
                     </button>
                   </div>
                 </div>
@@ -1649,7 +2490,7 @@ export function PaymentWorkspacePage({
                 <div className="flex items-start justify-between gap-4 border-b border-slate-100 p-5">
                   <div>
                     <p className="text-xs uppercase tracking-[0.18em] text-amber-700">
-                      Onsite payment
+                      Record received payment
                     </p>
                     <h3 className="mt-1 text-lg font-bold text-slate-950">
                       {selectedPatientName}
@@ -1659,7 +2500,7 @@ export function PaymentWorkspacePage({
                     type="button"
                     onClick={closeOnsitePayment}
                     className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-50"
-                    aria-label="Close onsite payment"
+                    aria-label="Close received payment entry"
                     title="Close"
                   >
                     <LineIcon name="x" className="h-4 w-4" />
@@ -1667,6 +2508,13 @@ export function PaymentWorkspacePage({
                 </div>
 
                 <div className="space-y-5 p-5">
+                  <p className="rounded-lg border border-amber-100 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900">
+                    Use this only after the clinic has received the full
+                    payment. Confirming it will mark the bill paid and verified
+                    {selectedPaymentHasActiveQr
+                      ? " and cancel the active QR to prevent duplicate payment."
+                      : "."}
+                  </p>
                   <div className="rounded-lg bg-amber-50 p-3">
                     <div className="flex items-center justify-between gap-4">
                       <span className="text-sm text-amber-900">Amount due</span>
@@ -1740,7 +2588,7 @@ export function PaymentWorkspacePage({
                       disabled={saving || !canSaveSelectedCharge}
                       className="primary-action rounded-lg px-5 py-2.5 text-sm disabled:opacity-60"
                     >
-                      {saving ? "Saving..." : "Save payment"}
+                      {saving ? "Saving..." : "Confirm payment received"}
                     </button>
                   </div>
                 </div>
@@ -1750,6 +2598,32 @@ export function PaymentWorkspacePage({
         </form>
         ) : null}
       </div>
-    </section>
+      </section>
+      {selectedReceiptPayment
+        ? createPortal(
+            <PaymentReceiptModal
+              payment={selectedReceiptPayment}
+              onClose={closeReceiptModal}
+            />,
+            document.body,
+          )
+        : null}
+      {qrDialog
+        ? createPortal(
+            <PaymentQrModal
+              payment={qrDialog.payment}
+              qr={qrDialog.qr}
+              loading={qrLoading}
+              syncing={qrSyncing}
+              now={qrNow}
+              error={qrError}
+              onClose={closePaymentQr}
+              onRefresh={checkPaymentQrStatus}
+              onRegenerate={() => openPaymentQr(qrDialog.payment)}
+            />,
+            document.body,
+          )
+        : null}
+    </>
   );
 }

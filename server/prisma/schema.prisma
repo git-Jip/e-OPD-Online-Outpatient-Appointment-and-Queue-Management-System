@@ -63,6 +63,7 @@ enum AppointmentStatus {
   COMPLETED
   CANCELLED
   NO_SHOW
+  EXPIRED
 }
 
 enum QueueSessionStatus {
@@ -602,10 +603,13 @@ model MedicalRequest {
   documentStoragePath        String?              @db.VarChar(500)
   documentUploadedAt         DateTime?
   documentUploadedByDoctorId String?              @db.Uuid
+  documentIssuedDate         DateTime?            @db.Date
+  documentValidUntil         DateTime?            @db.Date
   rejectionReason            String?              @db.VarChar(500)
   reviewedAt                 DateTime?
   approvedAt                 DateTime?
   releasedAt                 DateTime?
+  mailboxReadAt              DateTime?
   cancellationReason         String?              @db.VarChar(500)
   cancelledAt                DateTime?
   createdAt                  DateTime             @default(now())
@@ -669,9 +673,12 @@ model PaymentRecord {
   paymongoCheckoutUrl       String?           @db.VarChar(1000)
   paymongoPaymentId         String?           @unique @db.VarChar(100)
   paymongoPaymentIntentId   String?           @db.VarChar(100)
+  paymongoQrPaymentMethodId String?           @unique @db.VarChar(100)
   paymongoStatus            String?           @db.VarChar(50)
   paymongoWebhookEventId    String?           @unique @db.VarChar(100)
   paymongoCheckoutCreatedAt DateTime?
+  paymongoQrGeneratedAt     DateTime?
+  paymongoQrExpiresAt       DateTime?
   paidAt                    DateTime?
   onsitePaymentRequestedAt  DateTime?
   recordedById              String?           @db.Uuid
@@ -691,6 +698,7 @@ model PaymentRecord {
   @@index([status, createdAt])
   @@index([servicePriceRuleId])
   @@index([recordedById])
+  @@index([paymongoPaymentIntentId])
   @@map("Payment")
 }
 

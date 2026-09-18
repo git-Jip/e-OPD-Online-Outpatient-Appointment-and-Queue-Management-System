@@ -84,15 +84,15 @@ export function SecretaryMedicalRequestsPage() {
   return (
     <section className="space-y-5">
       <div className="secretary-hero-card">
-        <p className="text-xs uppercase tracking-[0.18em] text-cyan-700">Doctor secretary</p>
+        <p className="text-xs uppercase tracking-[0.18em] text-cyan-300">Doctor secretary</p>
         <div className="mt-1 flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-medium tracking-tight text-slate-950">Medical request review</h1>
-            <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-500">
+            <h1 className="text-2xl font-medium tracking-tight text-white">Medical request review</h1>
+            <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300">
               Approve valid patient requests for the assigned doctor, or reject them with a clear reason.
             </p>
           </div>
-          <label className="min-w-56 text-sm text-slate-600">
+          <label className="min-w-56 text-sm text-slate-200">
             Show
             <select value={view} onChange={(event) => setView(event.target.value)} className="aesthetic-input mt-1 rounded-lg">
               <option value="PENDING">Needs review ({pendingCount})</option>

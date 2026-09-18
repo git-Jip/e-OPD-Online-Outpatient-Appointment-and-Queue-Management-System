@@ -1,6 +1,10 @@
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext.jsx";
-import { getRoleDashboardPath, getUserHomePath } from "../utils/auth.js";
+import {
+  getRoleDashboardPath,
+  getUserHomePath,
+  personnelMfaEnrollmentPath,
+} from "../utils/auth.js";
 
 export function ProtectedRoute({ allowedRoles }) {
   const { user, loading } = useAuth();
@@ -14,6 +18,10 @@ export function ProtectedRoute({ allowedRoles }) {
 
   if (!user) {
     return <Navigate to="/login" replace />;
+  }
+
+  if (user.mfa?.accessBlocked) {
+    return <Navigate to={personnelMfaEnrollmentPath} replace />;
   }
 
   if (allowedRoles && !allowedRoles.includes(user.role)) {

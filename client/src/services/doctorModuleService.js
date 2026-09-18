@@ -88,9 +88,20 @@ export async function reviewSecretaryMedicalRequest(requestId, details) {
   return response.data.request;
 }
 
-export async function uploadDoctorMedicalRequestDocument(requestId, file) {
+export async function uploadDoctorMedicalRequestDocument(
+  requestId,
+  file,
+  metadata,
+  onProgress,
+) {
   const formData = new FormData();
   formData.append("document", file);
+  if (metadata?.issueDate) {
+    formData.append("issueDate", metadata.issueDate);
+  }
+  if (metadata?.validUntil) {
+    formData.append("validUntil", metadata.validUntil);
+  }
 
   const response = await api.post(
     `/doctor/medical-requests/${requestId}/document`,
@@ -98,6 +109,17 @@ export async function uploadDoctorMedicalRequestDocument(requestId, file) {
     {
       headers: {
         "Content-Type": "multipart/form-data",
+      },
+      timeout: 120000,
+      onUploadProgress: (event) => {
+        if (!onProgress) return;
+
+        const ratio = event.total
+          ? event.loaded / event.total
+          : event.progress;
+        if (typeof ratio === "number") {
+          onProgress(Math.min(100, Math.round(ratio * 100)));
+        }
       },
     },
   );
@@ -152,6 +174,16 @@ export async function verifySecretaryPayment(paymentId, details) {
     details,
   );
   return response.data.payment;
+}
+
+export async function generateSecretaryPaymentQr(paymentId) {
+  const response = await api.post(`/doctor/payments/${paymentId}/qr`);
+  return response.data;
+}
+
+export async function getSecretaryPaymentQrStatus(paymentId) {
+  const response = await api.get(`/doctor/payments/${paymentId}/qr`);
+  return response.data;
 }
 
 export async function updateSecretaryQueueStatus(queueId, status) {

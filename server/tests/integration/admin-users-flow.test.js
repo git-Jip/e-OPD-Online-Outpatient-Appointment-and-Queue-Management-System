@@ -216,6 +216,21 @@ try {
     true,
   );
 
+  const secretaryPatientRecords = await request(
+    `/doctor/patients?search=${encodeURIComponent(assignedPatient.lastName)}`,
+    { headers: { Authorization: `Bearer ${secretaryLogin.accessToken}` } },
+  );
+  const secretaryPatientRecord = secretaryPatientRecords.patients.find(
+    (patient) => patient.id === assignedPatient.id,
+  );
+  assert.equal(Boolean(secretaryPatientRecord), true);
+  assert.equal(
+    secretaryPatientRecord.visitHistory.some(
+      (visit) => visit.diagnosis === "Completed consultation record check",
+    ),
+    true,
+  );
+
   const secretaryCompletedRecords = await request(
     "/doctor/patients?records=COMPLETED",
     { headers: { Authorization: `Bearer ${secretaryLogin.accessToken}` } },
@@ -379,6 +394,17 @@ try {
       }),
     }),
     /409: You cannot change your own role/,
+  );
+
+  await assert.rejects(
+    request(`/admin/users/${adminUserId}/mfa-recovery`, {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({
+        reason: "Identity checked in person at the OPD desk.",
+      }),
+    }),
+    /409: You cannot reset your own MFA methods/,
   );
 
   const auditActions = await prisma.auditTrail.findMany({

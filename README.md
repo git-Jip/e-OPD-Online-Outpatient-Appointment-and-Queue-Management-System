@@ -11,8 +11,9 @@ Hospital and Medical Center.
 
 ## Start development
 
-Make sure PostgreSQL is running and `server/.env` contains the correct
-`DATABASE_URL`, then run from this root folder:
+Make sure PostgreSQL is running, Clerk is configured in `client/.env` and
+`server/.env`, and `server/.env` contains the correct `DATABASE_URL`. Then run
+from this root folder:
 
 ```powershell
 npm.cmd run dev
@@ -40,4 +41,5 @@ npm.cmd run db:studio
 Project documentation is available in:
 
 - `docs/PROJECT_STRUCTURE.md`
+- `docs/CLERK_SECURITY_SETUP.md`
 - `docs/SUPABASE_READINESS.md`

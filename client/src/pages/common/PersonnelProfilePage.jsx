@@ -29,9 +29,9 @@ function bookingModeLabel(mode) {
 function ProfileLoading({ roleLabel }) {
   return (
     <section className="mx-auto max-w-5xl">
-      <div className="section-card">
-        <p className="font-black text-slate-900">Loading profile...</p>
-        <p className="mt-1 text-sm text-slate-600">
+      <div className="module-hero-card">
+        <p className="font-black text-white">Loading profile...</p>
+        <p className="mt-1 text-sm text-slate-300">
           Please wait while we get your {roleLabel.toLowerCase()} details.
         </p>
       </div>
@@ -189,9 +189,11 @@ export function PersonnelProfilePage({ roleLabel, loadProfile, saveProfile }) {
       </aside>
 
       <div>
-        <div>
-          <h1 className="page-title">{roleLabel} profile</h1>
-          <p className="page-subtitle">
+        <div className="module-hero-card">
+          <h1 className="text-3xl font-black tracking-tight text-white">
+            {roleLabel} profile
+          </h1>
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300 sm:text-base">
             Keep the information used by patients and hospital personnel accurate.
           </p>
         </div>

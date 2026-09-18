@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { FormField } from "../../components/common/FormField.jsx";
 import { useAuth } from "../../contexts/AuthContext.jsx";
+import {
+  getSensitiveActionError,
+  useReverifiedAction,
+} from "../../hooks/useReverifiedAction.js";
 import { getApiError } from "../../services/api.js";
 import {
   getPatientProfile,
@@ -12,6 +16,7 @@ const today = getLocalDateText();
 
 export function PatientProfilePage() {
   const { refreshUser } = useAuth();
+  const savePatientProfile = useReverifiedAction(updatePatientProfile);
   const [profile, setProfile] = useState(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -86,11 +91,11 @@ export function PatientProfilePage() {
     setSaving(true);
 
     try {
-      setProfile(await updatePatientProfile(profile));
+      setProfile(await savePatientProfile(profile));
       await refreshUser();
       setMessage("Profile updated successfully.");
     } catch (requestError) {
-      setError(getApiError(requestError));
+      setError(getSensitiveActionError(requestError));
     } finally {
       setSaving(false);
     }
@@ -100,13 +105,13 @@ export function PatientProfilePage() {
     return (
       <section className="mx-auto max-w-4xl">
         <div className="patient-hero-card">
-          <p className="text-sm font-black uppercase tracking-[0.2em] text-cyan-700">
+          <p className="text-sm font-black uppercase tracking-[0.2em] text-cyan-300">
             Patient profile
           </p>
-          <p className="mt-3 text-2xl font-black tracking-tight text-slate-950">
+          <p className="mt-3 text-2xl font-black tracking-tight text-white">
             Loading profile...
           </p>
-          <p className="mt-2 text-sm font-semibold leading-6 text-slate-600">
+          <p className="mt-2 text-sm font-semibold leading-6 text-slate-300">
             Please wait while we get your patient details.
           </p>
         </div>
@@ -122,15 +127,15 @@ export function PatientProfilePage() {
   return (
     <section className="mx-auto max-w-4xl">
       <div className="patient-hero-card">
-        <p className="text-sm font-black uppercase tracking-[0.22em] text-cyan-700">
+        <p className="text-sm font-black uppercase tracking-[0.22em] text-cyan-300">
           {profile?.needsCompletion ? "Profile required" : "Patient access"}
         </p>
-        <h1 className="mt-3 text-4xl font-black tracking-tight text-slate-950">
+        <h1 className="mt-3 text-4xl font-black tracking-tight text-white">
           {profile?.needsCompletion
             ? "Complete your patient profile"
             : "Patient profile"}
         </h1>
-        <p className="mt-3 text-sm font-semibold leading-6 text-slate-600">
+        <p className="mt-3 text-sm font-semibold leading-6 text-slate-300">
           {profile?.needsCompletion
             ? "Your Google account is connected. Complete your patient profile before booking appointments."
             : "Keep your contact and address information current."}

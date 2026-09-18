@@ -2,7 +2,7 @@ import { compare, hash } from "bcryptjs";
 import crypto from "node:crypto";
 import jwt from "jsonwebtoken";
 import { prisma } from "../config/prisma.js";
-import { env } from "../config/env.js";
+import { env, isLegacyPasswordAuthEnabled } from "../config/env.js";
 import { AppError } from "../common/utils/AppError.js";
 import {
   getPasswordResetUrl,
@@ -47,6 +47,46 @@ function createAccessToken(user) {
 
 function getClerkIdentityId(clerkUserId) {
   return `${clerkIdentityPrefix}${clerkUserId}`;
+}
+
+function getVerifiedPrimaryEmail(clerkUser) {
+  const primaryEmailAddress =
+    clerkUser.primaryEmailAddress ??
+    clerkUser.emailAddresses?.find(
+      (emailAddress) => emailAddress.id === clerkUser.primaryEmailAddressId,
+    );
+
+  if (!primaryEmailAddress?.emailAddress) {
+    throw new AppError("Your Clerk account does not have an email address.", 400);
+  }
+
+  if (primaryEmailAddress.verification?.status !== "verified") {
+    throw new AppError(
+      "Verify your primary email address before accessing e-OPD.",
+      403,
+    );
+  }
+
+  return primaryEmailAddress.emailAddress.trim().toLowerCase();
+}
+
+function getLegalAcceptedAt(clerkUser) {
+  if (!clerkUser.legalAcceptedAt) {
+    throw new AppError(
+      "Accept the e-OPD Terms and Conditions and Privacy Notice before creating an account.",
+      403,
+    );
+  }
+
+  const acceptedAt = new Date(clerkUser.legalAcceptedAt);
+  if (Number.isNaN(acceptedAt.getTime())) {
+    throw new AppError(
+      "Your legal-consent record could not be verified. Please restart registration.",
+      403,
+    );
+  }
+
+  return acceptedAt;
 }
 
 function getDisplayName(user) {
@@ -247,40 +287,65 @@ export async function login(input) {
 }
 
 export async function syncClerkUser(clerkUser, options = {}) {
-  const primaryEmail =
-    clerkUser.primaryEmailAddress?.emailAddress ??
-    clerkUser.emailAddresses?.find((emailAddress) => emailAddress.emailAddress)
-      ?.emailAddress;
-
-  if (!primaryEmail) {
-    throw new AppError("Your Clerk account does not have an email address.", 400);
-  }
-
-  const email = primaryEmail.trim().toLowerCase();
+  const email = getVerifiedPrimaryEmail(clerkUser);
   const clerkIdentityId = getClerkIdentityId(clerkUser.id);
 
-  let user = await prisma.user.findFirst({
-    where: {
-      OR: [{ firebaseUid: clerkIdentityId }, { email }],
-    },
-    include: userWithProfile,
-  });
+  const [identityUser, matchingEmailUsers] = await Promise.all([
+    prisma.user.findUnique({
+      where: { firebaseUid: clerkIdentityId },
+      include: userWithProfile,
+    }),
+    prisma.user.findMany({
+      where: { email: { equals: email, mode: "insensitive" } },
+      include: userWithProfile,
+      take: 2,
+    }),
+  ]);
 
-  if (user && options.mode === "sign-up") {
+  if (matchingEmailUsers.length > 1) {
+    throw new AppError(
+      "Multiple local accounts use this email address. Contact an administrator before signing in.",
+      409,
+    );
+  }
+
+  const emailUser = matchingEmailUsers[0] ?? null;
+  if (identityUser && emailUser && identityUser.id !== emailUser.id) {
+    throw new AppError(
+      "This Clerk account and email address are linked to different e-OPD accounts.",
+      409,
+    );
+  }
+
+  if (
+    emailUser?.firebaseUid &&
+    emailUser.firebaseUid !== clerkIdentityId
+  ) {
+    throw new AppError(
+      "This email address is already linked to another Clerk account.",
+      409,
+    );
+  }
+
+  let user = identityUser ?? emailUser;
+  const isAlreadyLinked = Boolean(identityUser);
+
+  if (!isAlreadyLinked && emailUser && options.mode === "sign-up") {
     throw new AppError(
       "This email already has an account. Please sign in instead.",
       409,
     );
   }
 
-  if (user?.firebaseUid && user.firebaseUid !== clerkIdentityId) {
+  if (!user && options.mode !== "sign-up") {
     throw new AppError(
-      "This email address is already linked to another external sign-in account.",
-      409,
+      "No e-OPD account is linked to this sign-in. Create a patient account first or contact the hospital administrator.",
+      403,
     );
   }
 
   if (!user) {
+    const legalAcceptedAt = getLegalAcceptedAt(clerkUser);
     const patientRole = await prisma.role.findUnique({
       where: { code: "PATIENT" },
     });
@@ -289,17 +354,28 @@ export async function syncClerkUser(clerkUser, options = {}) {
       throw new AppError("Patient registration is currently unavailable.", 403);
     }
 
-    const createdUser = await prisma.user.create({
-      data: {
-        email,
-        firebaseUid: clerkIdentityId,
-        roleId: patientRole.id,
-        emailVerifiedAt: new Date(),
-        termsAcceptedAt: new Date(),
-        termsVersion: "1.0",
-        lastLoginAt: new Date(),
-      },
-    });
+    let createdUser;
+    try {
+      createdUser = await prisma.user.create({
+        data: {
+          email,
+          firebaseUid: clerkIdentityId,
+          roleId: patientRole.id,
+          emailVerifiedAt: new Date(),
+          termsAcceptedAt: legalAcceptedAt,
+          termsVersion: "1.0",
+          lastLoginAt: new Date(),
+        },
+      });
+    } catch (error) {
+      if (error.code === "P2002") {
+        throw new AppError(
+          "This email or Clerk account was linked while the request was being processed. Please sign in again.",
+          409,
+        );
+      }
+      throw error;
+    }
 
     user = await prisma.user.findUniqueOrThrow({
       where: { id: createdUser.id },
@@ -315,21 +391,43 @@ export async function syncClerkUser(clerkUser, options = {}) {
     throw new AppError("This account role is not active.", 403);
   }
 
-  user = await prisma.user.update({
-    where: { id: user.id },
-    data: {
-      email,
-      firebaseUid: user.firebaseUid ?? clerkIdentityId,
-      emailVerifiedAt: user.emailVerifiedAt ?? new Date(),
-      lastLoginAt: new Date(),
-    },
-    include: userWithProfile,
-  });
+  try {
+    user = await prisma.$transaction(async (transaction) => {
+      await transaction.passwordResetToken.deleteMany({
+        where: { userId: user.id },
+      });
+      await transaction.userSession.deleteMany({
+        where: { userId: user.id },
+      });
+
+      return transaction.user.update({
+        where: { id: user.id },
+        data: {
+          email,
+          firebaseUid: clerkIdentityId,
+          passwordHash: null,
+          emailVerifiedAt: user.emailVerifiedAt ?? new Date(),
+          lastLoginAt: new Date(),
+        },
+        include: userWithProfile,
+      });
+    });
+  } catch (error) {
+    if (error.code === "P2002") {
+      throw new AppError(
+        "This email address or Clerk account is already linked to another e-OPD account.",
+        409,
+      );
+    }
+    throw error;
+  }
 
   const serializedUser = serializeUser(user);
 
   return {
-    accessToken: createAccessToken(user),
+    ...(isLegacyPasswordAuthEnabled()
+      ? { accessToken: createAccessToken(user) }
+      : {}),
     user: serializedUser,
     redirectPath:
       user.role.code === "PATIENT" && !serializedUser.profileComplete

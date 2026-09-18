@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import {
+  getSensitiveActionError,
+  useReverifiedAction,
+} from "../../hooks/useReverifiedAction.js";
+import {
   archiveManagedUser,
   assignManagedUserRole,
   createManagedUser,
   getManagedUsers,
+  recoverManagedUserMfa,
   updateManagedUserStatus,
 } from "../../services/adminService.js";
 import { getApiError } from "../../services/api.js";
@@ -12,7 +17,6 @@ import { getApiError } from "../../services/api.js";
 const initialForm = {
   role: "DOCTOR",
   email: "",
-  password: "",
   firstName: "",
   middleName: "",
   lastName: "",
@@ -112,6 +116,17 @@ function BookingModeSelect({ form, onChange }) {
 
 export function AdminUsersPage() {
   const { user: currentUser } = useAuth();
+  const archiveUserWithVerification = useReverifiedAction(archiveManagedUser);
+  const assignRoleWithVerification = useReverifiedAction(
+    assignManagedUserRole,
+  );
+  const createUserWithVerification = useReverifiedAction(createManagedUser);
+  const recoverMfaWithVerification = useReverifiedAction(
+    recoverManagedUserMfa,
+  );
+  const updateStatusWithVerification = useReverifiedAction(
+    updateManagedUserStatus,
+  );
   const [users, setUsers] = useState([]);
   const [filters, setFilters] = useState(initialFilters);
   const [form, setForm] = useState(initialForm);
@@ -248,7 +263,7 @@ export function AdminUsersPage() {
     setError("");
 
     try {
-      const updatedUser = await assignManagedUserRole(
+      const updatedUser = await assignRoleWithVerification(
         roleSearchResult.id,
         roleAssignmentForm,
       );
@@ -261,7 +276,7 @@ export function AdminUsersPage() {
       );
       await loadUsers(filters);
     } catch (requestError) {
-      setError(getApiError(requestError));
+      setError(getSensitiveActionError(requestError));
     } finally {
       setRoleAssigning(false);
     }
@@ -274,13 +289,17 @@ export function AdminUsersPage() {
     setError("");
 
     try {
-      await createManagedUser(form);
-      setMessage("Personnel account created successfully.");
+      const createdUser = await createUserWithVerification(form);
+      setMessage(
+        createdUser.invitationSent
+          ? "Personnel account created. Clerk sent a secure account invitation to the user."
+          : "Personnel account created and linked to the user's existing Clerk account.",
+      );
       setForm(initialForm);
       setShowForm(false);
       await loadUsers(filters);
     } catch (requestError) {
-      setError(getApiError(requestError));
+      setError(getSensitiveActionError(requestError));
     } finally {
       setSaving(false);
     }
@@ -297,13 +316,13 @@ export function AdminUsersPage() {
     setError("");
 
     try {
-      const updatedUser = await updateManagedUserStatus(userId, status);
+      const updatedUser = await updateStatusWithVerification(userId, status);
       setUsers((current) =>
         current.map((user) => (user.id === userId ? updatedUser : user)),
       );
       setMessage("User status updated successfully.");
     } catch (requestError) {
-      setError(getApiError(requestError));
+      setError(getSensitiveActionError(requestError));
     } finally {
       setUpdatingId("");
     }
@@ -321,11 +340,36 @@ export function AdminUsersPage() {
     setMessage("");
     setError("");
     try {
-      await archiveManagedUser(userId, reason);
+      await archiveUserWithVerification(userId, reason);
       setMessage("User account archived successfully.");
       await loadUsers(filters);
     } catch (requestError) {
-      setError(getApiError(requestError));
+      setError(getSensitiveActionError(requestError));
+    } finally {
+      setUpdatingId("");
+    }
+  }
+
+  async function recoverMfa(user) {
+    const reason = window.prompt(
+      `Confirm how ${user.name}'s identity was verified before resetting MFA. This signs the user out of every active device:`,
+    );
+    if (!reason?.trim()) {
+      return;
+    }
+
+    setUpdatingId(user.id);
+    setMessage("");
+    setError("");
+    try {
+      await recoverMfaWithVerification(user.id, reason.trim());
+      setMessage(
+        user.role === "PATIENT"
+          ? "MFA methods were reset and all active Clerk sessions were revoked. Authenticator MFA is optional for patients, so the patient may sign in and enroll again from Account Security."
+          : "MFA methods were reset and all active Clerk sessions were revoked. Personnel access remains blocked until the user enrolls an authenticator again and signs in with it.",
+      );
+    } catch (requestError) {
+      setError(getSensitiveActionError(requestError));
     } finally {
       setUpdatingId("");
     }
@@ -333,17 +377,20 @@ export function AdminUsersPage() {
 
   return (
     <section>
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="module-hero-card flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-slate-900">User management</h1>
-          <p className="mt-2 text-slate-600">
+          <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-300">
+            Administration
+          </p>
+          <h1 className="mt-2 text-3xl font-black tracking-tight text-white">User management</h1>
+          <p className="mt-2 text-slate-300">
             Create personnel accounts and control access to the e-OPD system.
           </p>
         </div>
         <button
           type="button"
           onClick={() => setShowForm((visible) => !visible)}
-          className="rounded-xl bg-cyan-700 px-4 py-2 font-semibold text-white hover:bg-cyan-800"
+          className="primary-action"
         >
           {showForm ? "Close form" : "Add personnel"}
         </button>
@@ -648,16 +695,11 @@ export function AdminUsersPage() {
               type="email"
               required
             />
-            <Field
-              label="Temporary password"
-              name="password"
-              form={form}
-              onChange={updateForm}
-              type="password"
-              minLength={8}
-              placeholder="Uppercase, lowercase, and number"
-              required
-            />
+            <div className="rounded-xl border border-cyan-200 bg-cyan-50 p-3 text-sm leading-6 text-cyan-900 sm:col-span-2">
+              Clerk sends the personnel member a secure invitation. They create
+              their own password and enroll in the required multi-factor
+              authentication during account setup.
+            </div>
 
             {form.role === "DOCTOR" ? (
               <>
@@ -841,7 +883,7 @@ export function AdminUsersPage() {
                           Manage in Archives
                         </span>
                       ) : (
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <select
                             aria-label={`Status for ${user.name}`}
                             value={user.status}
@@ -862,6 +904,21 @@ export function AdminUsersPage() {
                             className="font-semibold text-red-600 hover:underline disabled:opacity-50"
                           >
                             Archive
+                          </button>
+                          <button
+                            type="button"
+                            disabled={
+                              updatingId === user.id || !user.clerkLinked
+                            }
+                            onClick={() => recoverMfa(user)}
+                            className="font-semibold text-cyan-700 hover:underline disabled:cursor-not-allowed disabled:text-slate-400 disabled:no-underline"
+                            title={
+                              user.clerkLinked
+                                ? "Reset MFA after verifying the user's identity"
+                                : "The user must accept the Clerk invitation first"
+                            }
+                          >
+                            Reset MFA
                           </button>
                         </div>
                       )}

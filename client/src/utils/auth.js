@@ -6,11 +6,17 @@ export const roleDashboardPaths = {
   ADMIN: "/admin/dashboard",
 };
 
+export const personnelMfaEnrollmentPath = "/account/mfa-enrollment";
+
 export function getRoleDashboardPath(role) {
   return roleDashboardPaths[role] ?? "/login";
 }
 
 export function getUserHomePath(user) {
+  if (user?.mfa?.accessBlocked) {
+    return personnelMfaEnrollmentPath;
+  }
+
   if (user?.role === "PATIENT" && !user.profileComplete) {
     return "/patient/profile";
   }

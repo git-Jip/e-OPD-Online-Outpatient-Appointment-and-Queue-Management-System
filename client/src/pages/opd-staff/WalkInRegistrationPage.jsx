@@ -112,12 +112,17 @@ export function WalkInRegistrationPage() {
 
   return (
     <section>
-      <h1 className="text-3xl font-bold text-slate-900">
-        Walk-in registration
-      </h1>
-      <p className="mt-2 text-slate-600">
-        Register a walk-in visit and issue a queue number immediately.
-      </p>
+      <div className="module-hero-card">
+        <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-300">
+          OPD staff
+        </p>
+        <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
+          Walk-in registration
+        </h1>
+        <p className="mt-2 text-slate-300">
+          Register a walk-in visit and issue a queue number immediately.
+        </p>
+      </div>
 
       {message ? (
         <div className="status-success">{message}</div>

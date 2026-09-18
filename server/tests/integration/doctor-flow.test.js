@@ -363,6 +363,21 @@ try {
   assert.equal(history.appointments[0].id, pastAppointment.id);
   assert.equal(history.appointments[0].appointmentDate, pastDateText);
 
+  const selectedHistoryDate = await request(
+    `/doctor/appointments?view=HISTORY&date=${pastDateText}`,
+    { headers: authHeaders },
+  );
+  assert.equal(selectedHistoryDate.summary.total, 1);
+  assert.equal(selectedHistoryDate.appointments[0].id, pastAppointment.id);
+
+  const emptyHistoryDate = new Date(pastDate);
+  emptyHistoryDate.setUTCDate(emptyHistoryDate.getUTCDate() - 1);
+  const emptyHistory = await request(
+    `/doctor/appointments?view=HISTORY&date=${emptyHistoryDate.toISOString().slice(0, 10)}`,
+    { headers: authHeaders },
+  );
+  assert.equal(emptyHistory.summary.total, 0);
+
   const cancelled = await request(
     `/doctor/appointments/${appointment.id}/cancel`,
     {

@@ -12,6 +12,7 @@ import {
   getServicePriceRules,
   getUsers,
   makeBackup,
+  recoverUserMfa,
   restoreDatabaseBackup,
   restoreArchivedUser,
   updatePriceRule,
@@ -22,26 +23,41 @@ import {
   authenticate,
   authorizePermission,
   authorizeRoles,
+  requireReverification,
 } from "../middleware/auth.js";
 
 export const adminRouter = Router();
 
 adminRouter.use(authenticate, authorizeRoles("ADMIN"));
 adminRouter.get("/users", authorizePermission("MANAGE_USERS"), getUsers);
-adminRouter.post("/users", authorizePermission("MANAGE_USERS"), createUser);
+adminRouter.post(
+  "/users",
+  authorizePermission("MANAGE_USERS"),
+  requireReverification,
+  createUser,
+);
 adminRouter.patch(
   "/users/:id/status",
   authorizePermission("MANAGE_USERS"),
+  requireReverification,
   updateUserStatus,
 );
 adminRouter.patch(
   "/users/:id/role",
   authorizePermission("MANAGE_USERS"),
+  requireReverification,
   assignUserRole,
+);
+adminRouter.post(
+  "/users/:id/mfa-recovery",
+  authorizePermission("MANAGE_USERS"),
+  requireReverification,
+  recoverUserMfa,
 );
 adminRouter.post(
   "/users/:id/archive",
   authorizePermission("MANAGE_ARCHIVES"),
+  requireReverification,
   archiveUserAccount,
 );
 
@@ -53,6 +69,7 @@ adminRouter.get(
 adminRouter.put(
   "/permissions/:roleCode",
   authorizePermission("MANAGE_ACCESS_PRIVILEGES"),
+  requireReverification,
   updatePermissions,
 );
 
@@ -64,11 +81,13 @@ adminRouter.get(
 adminRouter.post(
   "/price-rules",
   authorizePermission("MANAGE_PRICE_RULES"),
+  requireReverification,
   createPriceRule,
 );
 adminRouter.put(
   "/price-rules/:id",
   authorizePermission("MANAGE_PRICE_RULES"),
+  requireReverification,
   updatePriceRule,
 );
 
@@ -86,16 +105,19 @@ adminRouter.get(
 adminRouter.post(
   "/backups",
   authorizePermission("MANAGE_BACKUPS"),
+  requireReverification,
   makeBackup,
 );
 adminRouter.get(
   "/backups/:id/download",
   authorizePermission("MANAGE_BACKUPS"),
+  requireReverification,
   downloadBackup,
 );
 adminRouter.post(
   "/backups/:id/restore",
   authorizePermission("MANAGE_BACKUPS"),
+  requireReverification,
   restoreDatabaseBackup,
 );
 
@@ -107,5 +129,6 @@ adminRouter.get(
 adminRouter.patch(
   "/archives/:id/restore",
   authorizePermission("MANAGE_ARCHIVES"),
+  requireReverification,
   restoreArchivedUser,
 );

@@ -1,4 +1,4 @@
-import { Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes } from "react-router-dom";
 import { AuthLayout } from "./layouts/AuthLayout.jsx";
 import { DashboardLayout } from "./layouts/DashboardLayout.jsx";
 import { LandingPage } from "./pages/LandingPage.jsx";
@@ -10,11 +10,15 @@ import { AdminDashboard } from "./pages/administrator/AdminDashboard.jsx";
 import { AdminPrivilegesPage } from "./pages/administrator/AdminPrivilegesPage.jsx";
 import { AdminPriceRulesPage } from "./pages/administrator/AdminPriceRulesPage.jsx";
 import { AdminUsersPage } from "./pages/administrator/AdminUsersPage.jsx";
-import { ForgotPasswordPage } from "./pages/auth/ForgotPasswordPage.jsx";
 import { LoginPage } from "./pages/auth/LoginPage.jsx";
-import { ResetPasswordPage } from "./pages/auth/ResetPasswordPage.jsx";
-import { SSOCallbackPage } from "./pages/auth/SSOCallbackPage.jsx";
 import { SignUpPage } from "./pages/auth/SignUpPage.jsx";
+import {
+  AccountSecurityPage,
+  AuthCompletePage,
+  PersonnelMfaEnrollmentPage,
+  ResetPasswordTaskPage,
+  SetupMfaTaskPage,
+} from "./pages/auth/ClerkSecurityPages.jsx";
 import { SecretaryAppointmentsPage } from "./pages/doctor-secretary/SecretaryAppointmentsPage.jsx";
 import { SecretaryDashboard } from "./pages/doctor-secretary/SecretaryDashboard.jsx";
 import { SecretaryMedicalRequestsPage } from "./pages/doctor-secretary/SecretaryMedicalRequestsPage.jsx";
@@ -44,27 +48,39 @@ import { PatientDashboard } from "./pages/patient/PatientDashboard.jsx";
 import { PaymentPage } from "./pages/patient/PaymentPage.jsx";
 import { PatientProfilePage } from "./pages/patient/PatientProfilePage.jsx";
 import { QueuePage } from "./pages/patient/QueuePage.jsx";
+import { PrivacyPage, TermsPage } from "./pages/legal/LegalPages.jsx";
 import { ProtectedRoute, RoleRedirect } from "./routes/ProtectedRoute.jsx";
 
 export function App() {
   return (
     <Routes>
       <Route path="/" element={<LandingPage />} />
+      <Route path="/terms" element={<TermsPage />} />
+      <Route path="/privacy" element={<PrivacyPage />} />
       <Route element={<AuthLayout />}>
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/signup" element={<SignUpPage />} />
-        <Route path="/signup/patient" element={<SignUpPage />} />
-        <Route path="/sso-callback" element={<SSOCallbackPage />} />
-        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-        <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/login/*" element={<LoginPage />} />
+        <Route path="/signup/patient" element={<Navigate to="/signup" replace />} />
+        <Route path="/signup/*" element={<SignUpPage />} />
+        <Route path="/auth/complete" element={<AuthCompletePage />} />
+        <Route
+          path="/account/mfa-enrollment"
+          element={<PersonnelMfaEnrollmentPage />}
+        />
+        <Route path="/tasks/setup-mfa" element={<SetupMfaTaskPage />} />
+        <Route path="/tasks/reset-password" element={<ResetPasswordTaskPage />} />
+        <Route path="/sso-callback" element={<Navigate to="/auth/complete" replace />} />
+        <Route path="/forgot-password" element={<Navigate to="/login" replace />} />
+        <Route path="/reset-password" element={<Navigate to="/login" replace />} />
       </Route>
 
       <Route element={<ProtectedRoute allowedRoles={["PATIENT"]} />}>
         <Route element={<DashboardLayout />}>
           <Route path="/patient/dashboard" element={<PatientDashboard />} />
           <Route path="/patient/profile" element={<PatientProfilePage />} />
+          <Route path="/patient/doctors" element={<BookAppointmentPage directoryMode />} />
+          <Route path="/patient/doctors/:doctorId" element={<BookAppointmentPage directoryMode />} />
           <Route path="/patient/appointments" element={<AppointmentListPage />} />
-          <Route path="/patient/appointments/new" element={<BookAppointmentPage />} />
+          <Route path="/patient/appointments/new" element={<Navigate to="/patient/doctors" replace />} />
           <Route path="/patient/appointments/new/:doctorId" element={<BookAppointmentPage />} />
           <Route path="/patient/medical-requests" element={<MedicalRequestsPage />} />
           <Route path="/patient/payments" element={<PaymentPage />} />
@@ -131,6 +147,7 @@ export function App() {
       >
         <Route element={<DashboardLayout />}>
           <Route path="/notifications" element={<NotificationPage />} />
+          <Route path="/account/security/*" element={<AccountSecurityPage />} />
         </Route>
       </Route>
       <Route path="*" element={<RoleRedirect />} />

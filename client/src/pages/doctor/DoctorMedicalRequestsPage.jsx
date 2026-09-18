@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  getSensitiveActionError,
+  useReverifiedAction,
+} from "../../hooks/useReverifiedAction.js";
 import { getApiError } from "../../services/api.js";
 import {
   getDoctorMedicalRequests,
@@ -8,6 +12,12 @@ import {
 } from "../../services/doctorModuleService.js";
 
 const workStatuses = new Set(["IN_REVIEW", "READY_FOR_RELEASE"]);
+const allowedDocumentTypes = new Set([
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+]);
+const maximumDocumentSize = 5 * 1024 * 1024;
 
 function label(value) {
   return value
@@ -44,6 +54,31 @@ function formatFileSize(size) {
   return `${(size / 1024 / 1024).toFixed(1)} MB`;
 }
 
+function getHospitalDateText(date = new Date()) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: "Asia/Manila",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    })
+      .formatToParts(date)
+      .filter((part) => part.type !== "literal")
+      .map((part) => [part.type, part.value]),
+  );
+
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+function formatDateOnly(value) {
+  if (!value) return "Not set";
+  return new Date(`${value}T00:00:00`).toLocaleDateString("en-PH", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
 function formatAppointment(appointment) {
   if (!appointment) return "No appointment";
   return `${appointment.appointmentDate} | ${appointment.startTime}${
@@ -56,11 +91,23 @@ function formatPaymentAmount(payment) {
 }
 
 export function DoctorMedicalRequestsPage() {
+  const uploadDocument = useReverifiedAction(
+    uploadDoctorMedicalRequestDocument,
+  );
+  const removeDocumentWithVerification = useReverifiedAction(
+    removeDoctorMedicalRequestDocument,
+  );
+  const releaseDocument = useReverifiedAction(releaseDoctorMedicalRequest);
   const [requests, setRequests] = useState([]);
   const [view, setView] = useState("WORK");
   const [expandedRequestIds, setExpandedRequestIds] = useState(() => new Set());
   const [selectedFiles, setSelectedFiles] = useState({});
+  const [certificateIssueDates, setCertificateIssueDates] = useState({});
+  const [certificateValidUntilDates, setCertificateValidUntilDates] = useState(
+    {},
+  );
   const [busyId, setBusyId] = useState("");
+  const [uploadProgress, setUploadProgress] = useState(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -84,12 +131,12 @@ export function DoctorMedicalRequestsPage() {
 
   useEffect(() => {
     const intervalId = window.setInterval(() => {
-      if (document.visibilityState === "visible") {
+      if (document.visibilityState === "visible" && !busyId) {
         loadRequests({ silent: true });
       }
     }, 10000);
     return () => window.clearInterval(intervalId);
-  }, [loadRequests]);
+  }, [busyId, loadRequests]);
 
   const workCount = requests.filter((request) =>
     workStatuses.has(request.status),
@@ -124,37 +171,131 @@ export function DoctorMedicalRequestsPage() {
     });
   }
 
-  async function upload(requestId) {
+  function selectDocument(requestId, event) {
+    const file = event.target.files?.[0] ?? null;
+    setError("");
+    setMessage("");
+
+    if (!file) {
+      setSelectedFiles((current) => ({ ...current, [requestId]: null }));
+      return;
+    }
+
+    if (!allowedDocumentTypes.has(file.type)) {
+      event.target.value = "";
+      setSelectedFiles((current) => ({ ...current, [requestId]: null }));
+      setError("Choose a PDF, JPG, or PNG medical document.");
+      return;
+    }
+
+    if (file.size > maximumDocumentSize) {
+      event.target.value = "";
+      setSelectedFiles((current) => ({ ...current, [requestId]: null }));
+      setError("Medical request documents must be 5 MB or smaller.");
+      return;
+    }
+
+    setSelectedFiles((current) => ({ ...current, [requestId]: file }));
+  }
+
+  async function upload(request) {
+    const requestId = request.id;
     const file = selectedFiles[requestId];
     if (!file) {
       setError("Choose a PDF, JPG, or PNG document before uploading.");
       return;
     }
+
+    const today = getHospitalDateText();
+    const issueDate =
+      certificateIssueDates[requestId] ??
+      request.document?.issuedDate ??
+      today;
+    const validUntil =
+      certificateValidUntilDates[requestId] ??
+      request.document?.validUntil ??
+      "";
+
+    if (request.requestType === "MEDICAL_CERTIFICATE") {
+      if (!issueDate) {
+        setError("Enter the certificate issue date.");
+        return;
+      }
+      if (issueDate > today) {
+        setError("The certificate issue date cannot be in the future.");
+        return;
+      }
+      if (validUntil && validUntil < issueDate) {
+        setError("The valid until date cannot be earlier than the issue date.");
+        return;
+      }
+      if (validUntil && validUntil < today) {
+        setError("The valid until date cannot be in the past.");
+        return;
+      }
+    }
+
     setBusyId(requestId);
+    setUploadProgress(0);
     setError("");
     setMessage("");
     try {
-      await uploadDoctorMedicalRequestDocument(requestId, file);
+      await uploadDocument(
+        requestId,
+        file,
+        request.requestType === "MEDICAL_CERTIFICATE"
+          ? { issueDate, validUntil }
+          : {},
+        (progress) => {
+          setUploadProgress(progress);
+        },
+      );
       setSelectedFiles((current) => ({ ...current, [requestId]: null }));
+      setCertificateIssueDates((current) => {
+        const next = { ...current };
+        delete next[requestId];
+        return next;
+      });
+      setCertificateValidUntilDates((current) => {
+        const next = { ...current };
+        delete next[requestId];
+        return next;
+      });
       setMessage("Document prepared. The patient was notified to pay.");
       await loadRequests();
     } catch (requestError) {
-      setError(getApiError(requestError));
+      setError(
+        requestError.code === "ECONNABORTED"
+          ? "The upload took too long. The selected file is still available so you can try again."
+          : getSensitiveActionError(requestError),
+      );
     } finally {
+      setUploadProgress(null);
       setBusyId("");
     }
   }
 
   async function removeDocument(requestId) {
     setBusyId(requestId);
+    setUploadProgress(null);
     setError("");
     setMessage("");
     try {
-      await removeDoctorMedicalRequestDocument(requestId);
+      await removeDocumentWithVerification(requestId);
+      setCertificateIssueDates((current) => {
+        const next = { ...current };
+        delete next[requestId];
+        return next;
+      });
+      setCertificateValidUntilDates((current) => {
+        const next = { ...current };
+        delete next[requestId];
+        return next;
+      });
       setMessage("Document removed. The request returned to preparation.");
       await loadRequests();
     } catch (requestError) {
-      setError(getApiError(requestError));
+      setError(getSensitiveActionError(requestError));
     } finally {
       setBusyId("");
     }
@@ -162,14 +303,15 @@ export function DoctorMedicalRequestsPage() {
 
   async function release(requestId) {
     setBusyId(requestId);
+    setUploadProgress(null);
     setError("");
     setMessage("");
     try {
-      await releaseDoctorMedicalRequest(requestId);
+      await releaseDocument(requestId);
       setMessage("Document released to the patient.");
       await loadRequests();
     } catch (requestError) {
-      setError(getApiError(requestError));
+      setError(getSensitiveActionError(requestError));
     } finally {
       setBusyId("");
     }
@@ -178,20 +320,20 @@ export function DoctorMedicalRequestsPage() {
   return (
     <section className="space-y-5">
       <div className="secretary-hero-card">
-        <p className="text-xs uppercase tracking-[0.18em] text-cyan-700">
+        <p className="text-xs uppercase tracking-[0.18em] text-cyan-300">
           Doctor workspace
         </p>
         <div className="mt-1 flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-medium tracking-tight text-slate-950">
+            <h1 className="text-2xl font-medium tracking-tight text-white">
               Medical request preparation
             </h1>
-            <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-500">
+            <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300">
               Prepare requests approved by your secretary, then release the
               document after the secretary verifies payment.
             </p>
           </div>
-          <label className="min-w-56 text-sm text-slate-600">
+          <label className="min-w-56 text-sm text-slate-200">
             Show
             <select
               value={view}
@@ -222,6 +364,16 @@ export function DoctorMedicalRequestsPage() {
         ) : (
           visibleRequests.map((request) => {
             const selectedFile = selectedFiles[request.id];
+            const isMedicalCertificate =
+              request.requestType === "MEDICAL_CERTIFICATE";
+            const certificateIssueDate =
+              certificateIssueDates[request.id] ??
+              request.document?.issuedDate ??
+              getHospitalDateText();
+            const certificateValidUntil =
+              certificateValidUntilDates[request.id] ??
+              request.document?.validUntil ??
+              "";
             const canEditDocument = workStatuses.has(request.status);
             const canRelease =
               request.status === "READY_FOR_RELEASE" &&
@@ -355,6 +507,14 @@ export function DoctorMedicalRequestsPage() {
                             ? ` | ${formatFileSize(request.document.fileSize)}`
                             : ""}
                         </p>
+                        {isMedicalCertificate ? (
+                          <p className="mt-1 text-xs font-medium text-slate-500">
+                            Issued {formatDateOnly(request.document.issuedDate)}
+                            {request.document.validUntil
+                              ? ` | Valid until ${formatDateOnly(request.document.validUntil)}`
+                              : " | No validity date set"}
+                          </p>
+                        ) : null}
                       </div>
                     ) : null}
 
@@ -368,36 +528,85 @@ export function DoctorMedicalRequestsPage() {
 
                     {canEditDocument ? (
                       <div className="mt-4 border-t border-slate-100 pt-4">
-                        <label className="block text-sm text-slate-700">
-                          {request.document
-                            ? "Replace document"
-                            : "Upload document"}
-                          <input
-                            key={`${request.id}-${
-                              selectedFile?.name ??
-                              request.document?.uploadedAt ??
-                              "empty"
-                            }`}
-                            type="file"
-                            accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
-                            onChange={(event) =>
-                              setSelectedFiles((current) => ({
-                                ...current,
-                                [request.id]: event.target.files?.[0] ?? null,
-                              }))
-                            }
-                            className="mt-1.5 block w-full max-w-xl rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-cyan-700 file:px-3 file:py-2 file:text-white"
-                          />
-                        </label>
+                        <div
+                          className={`grid gap-4 ${isMedicalCertificate ? "lg:grid-cols-[minmax(0,1fr)_16rem_16rem]" : ""}`}
+                        >
+                          <label className="block text-sm text-slate-700">
+                            {request.document
+                              ? "Replace document"
+                              : "Upload document"}
+                            <input
+                              key={`${request.id}-${
+                                request.document?.uploadedAt ?? "empty"
+                              }`}
+                              type="file"
+                              accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                              onChange={(event) =>
+                                selectDocument(request.id, event)
+                              }
+                              className="mt-1.5 block w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-cyan-700 file:px-3 file:py-2 file:text-white"
+                            />
+                          </label>
+                          {isMedicalCertificate ? (
+                            <>
+                              <label className="block text-sm text-slate-700">
+                                Certificate issue date
+                                <input
+                                  type="date"
+                                  required
+                                  max={getHospitalDateText()}
+                                  value={certificateIssueDate}
+                                  onChange={(event) =>
+                                    setCertificateIssueDates((current) => ({
+                                      ...current,
+                                      [request.id]: event.target.value,
+                                    }))
+                                  }
+                                  className="aesthetic-input mt-1.5 rounded-lg"
+                                />
+                              </label>
+                              <label className="block text-sm text-slate-700">
+                                Valid until (optional)
+                                <input
+                                  type="date"
+                                  min={certificateIssueDate}
+                                  value={certificateValidUntil}
+                                  onChange={(event) =>
+                                    setCertificateValidUntilDates((current) => ({
+                                      ...current,
+                                      [request.id]: event.target.value,
+                                    }))
+                                  }
+                                  className="aesthetic-input mt-1.5 rounded-lg"
+                                />
+                                <span className="mt-1 block text-xs text-slate-500">
+                                  Leave blank when no specific validity period
+                                  applies.
+                                </span>
+                              </label>
+                            </>
+                          ) : null}
+                        </div>
+                        <p
+                          className={`mt-2 text-xs font-semibold ${
+                            selectedFile ? "text-emerald-700" : "text-slate-500"
+                          }`}
+                        >
+                          {selectedFile
+                            ? `${selectedFile.name} (${formatFileSize(selectedFile.size)}) is ready to upload.`
+                            : "PDF, JPG, or PNG up to 5 MB."}
+                        </p>
                         <div className="mt-3 flex flex-wrap gap-2">
                           <button
                             type="button"
                             disabled={!selectedFile || busyId === request.id}
-                            onClick={() => upload(request.id)}
+                            onClick={() => upload(request)}
                             className="primary-action disabled:opacity-50"
                           >
                             {busyId === request.id
-                              ? "Working..."
+                              ? uploadProgress !== null && uploadProgress < 100
+                                ? `Uploading ${uploadProgress}%`
+                                : "Saving document..."
                               : request.document
                                 ? "Upload replacement"
                                 : "Upload and notify patient"}

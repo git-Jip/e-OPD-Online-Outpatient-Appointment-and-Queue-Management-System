@@ -8,8 +8,9 @@ import {
   getDoctorAvailability,
   toDatabaseDate,
 } from "./doctorService.js";
+import { expirePastAppointments } from "./appointmentExpiryService.js";
 import { getPatientForUser } from "./patientService.js";
-import { cancelActiveQueueEntry } from "./queueService.js";
+import { assignQueueEntry, cancelActiveQueueEntry } from "./queueService.js";
 
 function timeToMinutes(time) {
   const [hours, minutes] = time.split(":").map(Number);
@@ -45,8 +46,12 @@ function serializeAppointment(appointment) {
     bookingPath: appointment.bookingPath,
     cancellationReason: appointment.cancellationReason,
     rejectionReason: appointment.rejectionReason,
+    createdAt: appointment.createdAt.toISOString(),
+    updatedAt: appointment.updatedAt.toISOString(),
+    cancelledAt: appointment.cancelledAt?.toISOString() ?? null,
     reviewedAt: appointment.reviewedAt?.toISOString() ?? null,
     confirmedAt: appointment.confirmedAt?.toISOString() ?? null,
+    completedAt: appointment.completedAt?.toISOString() ?? null,
     queue: appointment.queue
       ? {
           id: appointment.queue.id,
@@ -72,10 +77,15 @@ function serializeAppointment(appointment) {
 
 export async function listPatientAppointments(userId) {
   const patient = await getPatientForUser(userId);
+  await expirePastAppointments({ patientId: patient.id });
   const appointments = await prisma.appointment.findMany({
     where: { patientId: patient.id },
     include: { doctor: true, queue: true },
-    orderBy: [{ appointmentDate: "desc" }, { startTime: "desc" }],
+    orderBy: [
+      { createdAt: "desc" },
+      { appointmentDate: "desc" },
+      { startTime: "desc" },
+    ],
   });
 
   return appointments.map(serializeAppointment);
@@ -103,6 +113,7 @@ export async function bookPatientAppointment(userId, input) {
   const bookingPath =
     input.bookingPath ??
     (doctor.bookingMode === "BY_APPOINTMENT" ? "APPOINTMENT" : "SCHEDULE");
+  const joinsClinicQueueImmediately = bookingPath === "SCHEDULE";
 
   if (bookingPath === "SCHEDULE" && !supportsScheduleBooking(doctor)) {
     throw new AppError("This doctor does not accept schedule bookings.", 409);
@@ -163,117 +174,159 @@ export async function bookPatientAppointment(userId, input) {
   }
 
   try {
-    const appointmentId = await prisma.$transaction(
-      async (transaction) => {
-        if (bookingPath === "SCHEDULE") {
-          const existingScheduleBooking =
-            await transaction.appointment.findFirst({
+    let appointmentId;
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        appointmentId = await prisma.$transaction(
+          async (transaction) => {
+            if (bookingPath === "SCHEDULE") {
+              const existingScheduleBooking =
+                await transaction.appointment.findFirst({
+                  where: {
+                    patientId: patient.id,
+                    doctorId: input.doctorId,
+                    appointmentDate,
+                    status: {
+                      notIn: [
+                        "CANCELLED",
+                        "NO_SHOW",
+                        "REJECTED",
+                        "EXPIRED",
+                      ],
+                    },
+                  },
+                  select: { id: true },
+                });
+
+              if (existingScheduleBooking) {
+                throw new AppError(
+                  "You already joined this doctor's clinic list for today.",
+                  409,
+                );
+              }
+            }
+
+            const schedule = slot.scheduleId
+              ? await transaction.doctorSchedule.findFirst({
+                  where: {
+                    id: slot.scheduleId,
+                    doctorId: input.doctorId,
+                    isActive: true,
+                  },
+                  select: { maxPatients: true },
+                })
+              : null;
+            if (slot.scheduleId && !schedule) {
+              throw new AppError(
+                "The selected appointment slot is no longer available.",
+                409,
+              );
+            }
+
+            const unavailablePeriods =
+              await transaction.scheduleException.count({
+                where: {
+                  doctorId: input.doctorId,
+                  exceptionDate: appointmentDate,
+                  type: "UNAVAILABLE",
+                  OR: [
+                    { startTime: null, endTime: null },
+                    {
+                      startTime: { lt: slot.endTime },
+                      endTime: { gt: slot.startTime },
+                    },
+                  ],
+                },
+              });
+            if (unavailablePeriods > 0) {
+              throw new AppError(
+                "The selected appointment slot is no longer available.",
+                409,
+              );
+            }
+
+            const bookedCount = await transaction.appointment.count({
               where: {
-                patientId: patient.id,
                 doctorId: input.doctorId,
                 appointmentDate,
-                status: { notIn: ["CANCELLED", "NO_SHOW", "REJECTED"] },
+                startTime: slot.startTime,
+                status: {
+                  notIn: ["CANCELLED", "NO_SHOW", "REJECTED", "EXPIRED"],
+                },
               },
-              select: { id: true },
+            });
+            if (bookedCount >= (schedule?.maxPatients ?? 1)) {
+              throw new AppError(
+                "The selected appointment slot is no longer available.",
+                409,
+              );
+            }
+
+            const createdAppointment = await transaction.appointment.create({
+              data: {
+                patientId: patient.id,
+                doctorId: input.doctorId,
+                scheduleId: slot.scheduleId,
+                appointmentDate,
+                startTime: slot.startTime,
+                endTime: slot.endTime,
+                reasonForVisit: input.reasonForVisit,
+                source: "ONLINE",
+                bookingPath,
+                status: joinsClinicQueueImmediately ? "CONFIRMED" : "PENDING",
+                bookedById: userId,
+                confirmedAt: joinsClinicQueueImmediately ? new Date() : null,
+              },
             });
 
-          if (existingScheduleBooking) {
-            throw new AppError(
-              "You already joined this doctor's clinic list for today.",
-              409,
-            );
-          }
-        }
+            if (joinsClinicQueueImmediately) {
+              const queue = await assignQueueEntry(
+                transaction,
+                userId,
+                createdAppointment,
+                null,
+              );
+              await transaction.auditTrail.create({
+                data: {
+                  actorUserId: userId,
+                  action: "PATIENT_CLINIC_QUEUE_JOINED",
+                  entityType: "QUEUE",
+                  entityId: queue.id,
+                  newValues: {
+                    appointmentId: createdAppointment.id,
+                    queueNumber: queue.queueNumber,
+                    doctorId: createdAppointment.doctorId,
+                  },
+                },
+              });
+            } else {
+              await transaction.notification.create({
+                data: {
+                  userId,
+                  appointmentId: createdAppointment.id,
+                  type: "APPOINTMENT_CONFIRMATION",
+                  channel: "IN_APP",
+                  status: "SENT",
+                  title: "Appointment request received",
+                  message: `Your appointment request for ${input.appointmentDate} at ${slot.startTime} has been received and is waiting for approval.`,
+                  sentAt: new Date(),
+                },
+              });
+            }
 
-        const schedule = slot.scheduleId
-          ? await transaction.doctorSchedule.findFirst({
-              where: {
-                id: slot.scheduleId,
-                doctorId: input.doctorId,
-                isActive: true,
-              },
-              select: { maxPatients: true },
-            })
-          : null;
-        if (slot.scheduleId && !schedule) {
-          throw new AppError(
-            "The selected appointment slot is no longer available.",
-            409,
-          );
-        }
-
-        const unavailablePeriods = await transaction.scheduleException.count({
-          where: {
-            doctorId: input.doctorId,
-            exceptionDate: appointmentDate,
-            type: "UNAVAILABLE",
-            OR: [
-              { startTime: null, endTime: null },
-              {
-                startTime: { lt: slot.endTime },
-                endTime: { gt: slot.startTime },
-              },
-            ],
+            return createdAppointment.id;
           },
-        });
-        if (unavailablePeriods > 0) {
-          throw new AppError(
-            "The selected appointment slot is no longer available.",
-            409,
-          );
+          { isolationLevel: "Serializable" },
+        );
+        break;
+      } catch (transactionError) {
+        if (transactionError.code === "P2034" && attempt < 2) {
+          continue;
         }
-
-        const bookedCount = await transaction.appointment.count({
-          where: {
-            doctorId: input.doctorId,
-            appointmentDate,
-            startTime: slot.startTime,
-            status: { notIn: ["CANCELLED", "NO_SHOW", "REJECTED"] },
-          },
-        });
-        if (bookedCount >= (schedule?.maxPatients ?? 1)) {
-          throw new AppError(
-            "The selected appointment slot is no longer available.",
-            409,
-          );
-        }
-
-        const createdAppointment = await transaction.appointment.create({
-          data: {
-            patientId: patient.id,
-            doctorId: input.doctorId,
-            scheduleId: slot.scheduleId,
-            appointmentDate,
-            startTime: slot.startTime,
-            endTime: slot.endTime,
-            reasonForVisit: input.reasonForVisit,
-            source: "ONLINE",
-            bookingPath,
-            status: "PENDING",
-            bookedById: userId,
-          },
-        });
-
-        await transaction.notification.create({
-          data: {
-            userId,
-            appointmentId: createdAppointment.id,
-            type: "APPOINTMENT_CONFIRMATION",
-            channel: "IN_APP",
-            status: "SENT",
-            title: "Appointment request received",
-            message:
-              bookingPath === "SCHEDULE"
-                ? `Your clinic schedule request for ${input.appointmentDate} has been received and is waiting for approval.`
-                : `Your appointment request for ${input.appointmentDate} at ${slot.startTime} has been received and is waiting for approval.`,
-            sentAt: new Date(),
-          },
-        });
-
-        return createdAppointment.id;
-      },
-      { isolationLevel: "Serializable" },
-    );
+        throw transactionError;
+      }
+    }
 
     const appointment = await prisma.appointment.findUniqueOrThrow({
       where: { id: appointmentId },
@@ -289,7 +342,7 @@ export async function bookPatientAppointment(userId, input) {
     }
     if (error.code === "P2034") {
       throw new AppError(
-        "The selected appointment slot is no longer available.",
+        "The appointment list changed while booking. Please try again.",
         409,
       );
     }
@@ -300,6 +353,7 @@ export async function bookPatientAppointment(userId, input) {
 
 export async function cancelPatientAppointment(userId, appointmentId, reason) {
   const patient = await getPatientForUser(userId);
+  await expirePastAppointments({ patientId: patient.id, appointmentId });
   const appointment = await prisma.appointment.findFirst({
     where: { id: appointmentId, patientId: patient.id },
     include: { doctor: true, queue: true },

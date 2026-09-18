@@ -27,7 +27,7 @@ The Management Shortcuts submodule provides direct navigation to user management
 
 ## 1.2 User Management Module
 
-The User Management Module allows administrators to create personnel accounts, assign staff roles to existing accounts, search user records, filter by role or status, update account status, and send accounts to archive when appropriate.
+The User Management Module allows administrators to create personnel accounts through Clerk invitations, assign staff roles to existing accounts, search user records, filter by role or status, update account status, assist with verified MFA recovery, and send accounts to archive when appropriate.
 
 ### Figure 2: Hierarchical Diagram of User Management Module
 
@@ -39,9 +39,10 @@ flowchart TB
     M --> C["Existing Account Role Assignment<br/>1.2.3"]
     M --> D["Account Status Control<br/>1.2.4"]
     M --> E["Account Archiving<br/>1.2.5"]
+    M --> F["MFA Recovery<br/>1.2.6"]
 ```
 
-This figure illustrates the User Management Module, which consists of User Directory, Personnel Account Creation, Existing Account Role Assignment, Account Status Control, and Account Archiving submodules.
+This figure illustrates the User Management Module, which consists of User Directory, Personnel Account Creation, Existing Account Role Assignment, Account Status Control, Account Archiving, and MFA Recovery submodules.
 
 ### 1.2.1 User Directory
 
@@ -49,11 +50,11 @@ The User Directory submodule displays managed user accounts with the user's name
 
 ### 1.2.2 Personnel Account Creation
 
-The Personnel Account Creation submodule allows administrators to create Doctor, Doctor Secretary, OPD Staff, and Administrator accounts. The form collects account credentials and the role-specific profile information required by the selected role, including doctor license and specialization details, employee information for staff roles, and assigned doctor selection for doctor secretaries.
+The Personnel Account Creation submodule allows administrators to create Doctor, Doctor Secretary, OPD Staff, and Administrator accounts. The form collects the user's email address and role-specific profile information, including doctor license and specialization details, employee information for staff roles, and assigned doctor selection for doctor secretaries. Clerk sends a seven-day invitation so the user chooses their username and password and completes required authenticator enrollment; administrators do not choose or view a temporary password. Personnel workspace and protected API access remain blocked until the invited user verifies the second factor in the current session.
 
 ### 1.2.3 Existing Account Role Assignment
 
-The Existing Account Role Assignment submodule allows administrators to search an existing account by email and assign a Doctor, Doctor Secretary, or OPD Staff role. The workflow shows the current account, current role, status, and existing linked profiles before requiring the profile details needed for the selected staff role.
+The Existing Account Role Assignment submodule allows administrators to search an existing account by email and assign a Doctor, Doctor Secretary, or OPD Staff role. The workflow shows the current account, current role, status, and existing linked profiles before requiring the profile details needed for the selected staff role. Once a personnel role is assigned, the account must enroll an authenticator and verify the second factor before personnel workspace or protected API access.
 
 ### 1.2.4 Account Status Control
 
@@ -62,6 +63,10 @@ The Account Status Control submodule allows administrators to change eligible ac
 ### 1.2.5 Account Archiving
 
 The Account Archiving submodule allows administrators to archive user accounts after recording a reason. Archiving changes the account status to Archived, records a snapshot for later review, clears active sessions for that user, and prevents self-archiving or archiving the last active administrator.
+
+### 1.2.6 MFA Recovery
+
+The MFA Recovery submodule allows a different administrator to reset a Clerk-linked user's MFA only after the hospital has verified that user's identity. The administrator records how identity was verified, completes strict MFA reverification for the recovery action, and then removes the target user's enrolled MFA methods and revokes every active Clerk session. A patient may sign in without reenrolling and may add an authenticator again from Account Security. Personnel access remains blocked until the user enrolls an authenticator again and signs in with the second factor. The action is written to the audit trail, self-reset is blocked, and unlinked or unavailable accounts cannot use this workflow.
 
 ## 1.3 Access Privileges Module
 
@@ -235,3 +240,36 @@ The Notification List submodule displays the administrator's notifications on th
 ### 1.8.3 Read Status Management
 
 The Read Status Management submodule allows administrators to mark one notification as read or mark all unread notifications as read. Notification records are scoped to the authenticated user, so administrators manage only notifications addressed to their own account.
+
+## 1.9 Account Security Module
+
+The Account Security Module provides Clerk-managed username, sign-in, and security settings for the administrator's own account. Authenticator-app MFA is required, and the administrator cannot access the personnel workspace or protected APIs until an authenticator is enrolled and the current session has verified the second factor.
+
+### Figure 9: Hierarchical Diagram of Account Security Module
+
+```mermaid
+flowchart TB
+    M["Account Security<br/>1.9"]
+    M --> A["MFA and Backup Codes<br/>1.9.1"]
+    M --> B["Sign-in Methods and Active Sessions<br/>1.9.2"]
+    M --> C["Sensitive-Action Reverification<br/>1.9.3"]
+    M --> D["Email-Verified Password Change<br/>1.9.4"]
+```
+
+This figure illustrates the Account Security Module, which consists of MFA and Backup Codes, Sign-in Methods and Active Sessions, Sensitive-Action Reverification, and Email-Verified Password Change submodules.
+
+### 1.9.1 MFA and Backup Codes
+
+The MFA and Backup Codes submodule provides required authenticator-app enrollment, replacement backup-code generation, and supported sign-in credential updates through Clerk. Administrator access remains blocked until authenticator enrollment and second-factor sign-in are complete.
+
+### 1.9.2 Sign-in Methods and Active Sessions
+
+The Sign-in Methods and Active Sessions submodule lets the administrator manage passwords and connected accounts and review or revoke active devices and sessions.
+
+### 1.9.3 Sensitive-Action Reverification
+
+The Sensitive-Action Reverification submodule requires recent strict multi-factor proof before user changes, MFA recovery, permission changes, price-rule changes, account archiving or restoration, and backup creation, download, or restoration are performed.
+
+### 1.9.4 Email-Verified Password Change
+
+The Email-Verified Password Change submodule sends a six-digit Clerk code to the administrator's verified primary email before accepting the current and replacement passwords. A successful change revokes the administrator's other sessions.

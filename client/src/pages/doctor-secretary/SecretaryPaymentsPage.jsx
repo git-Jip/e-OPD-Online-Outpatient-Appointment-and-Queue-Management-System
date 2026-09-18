@@ -1,8 +1,10 @@
 import { useCallback } from "react";
 import { PaymentWorkspacePage } from "../common/PaymentWorkspacePage.jsx";
 import {
+  generateSecretaryPaymentQr,
   getDoctorAppointments,
   getDoctorPriceRules,
+  getSecretaryPaymentQrStatus,
   getSecretaryPayments,
   saveSecretaryMedicalRequestPayment,
   saveSecretaryPayment,
@@ -22,6 +24,8 @@ export function SecretaryPaymentsPage() {
     <PaymentWorkspacePage
       getAppointmentsForBilling={getBillableAppointments}
       getPaymentRecords={getSecretaryPayments}
+      generatePaymentQr={generateSecretaryPaymentQr}
+      getPaymentQrStatus={getSecretaryPaymentQrStatus}
       getPriceRules={getDoctorPriceRules}
       saveMedicalRequestPaymentRecord={saveSecretaryMedicalRequestPayment}
       savePaymentRecord={saveSecretaryPayment}
@@ -34,7 +38,7 @@ export function SecretaryPaymentsPage() {
       autoRefreshMs={10000}
       headerEyebrow="Doctor secretary billing"
       headerTitle="Payments"
-      headerDescription="Search by patient name, review consultation or medical request bills, and verify submitted payments for the assigned doctor."
+      headerDescription="Review bills, record received payments, and resolve exceptional online payments for the assigned doctor."
     />
   );
 }

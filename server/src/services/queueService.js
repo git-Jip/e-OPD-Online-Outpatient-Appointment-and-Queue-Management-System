@@ -2,6 +2,7 @@ import { prisma } from "../config/prisma.js";
 import { AppError } from "../common/utils/AppError.js";
 import { getBusinessDateText } from "../common/utils/date.js";
 import { getPatientForUser } from "./patientService.js";
+import { expirePastAppointments } from "./appointmentExpiryService.js";
 
 const activeQueueStatuses = ["WAITING", "CALLED", "SERVING"];
 
@@ -125,6 +126,7 @@ export async function assignQueueEntry(
 
 export async function getPatientQueues(userId) {
   const patient = await getPatientForUser(userId);
+  await expirePastAppointments({ patientId: patient.id });
   const today = toDatabaseDate(getBusinessDateText());
   const queues = await prisma.queue.findMany({
     where: {

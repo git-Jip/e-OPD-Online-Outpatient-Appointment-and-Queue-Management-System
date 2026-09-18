@@ -46,10 +46,13 @@ export function NotificationPage() {
 
   return (
     <section>
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="module-hero-card flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-slate-900">Notifications</h1>
-          <p className="mt-2 text-slate-600">
+          <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-300">
+            Updates
+          </p>
+          <h1 className="mt-2 text-3xl font-black tracking-tight text-white">Notifications</h1>
+          <p className="mt-2 text-slate-300">
             Appointment, queue, doctor cancellation, and payment updates.
           </p>
         </div>
@@ -57,7 +60,7 @@ export function NotificationPage() {
           type="button"
           disabled={unreadCount === 0}
           onClick={readAll}
-          className="rounded-xl border border-cyan-700 px-4 py-2 font-semibold text-cyan-700 disabled:opacity-40"
+          className="rounded-xl border border-cyan-300/25 bg-cyan-400/10 px-4 py-2 font-semibold text-cyan-100 transition hover:bg-cyan-400/20 disabled:opacity-40"
         >
           Mark all read ({unreadCount})
         </button>

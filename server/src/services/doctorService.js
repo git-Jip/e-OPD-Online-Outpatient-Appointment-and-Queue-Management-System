@@ -199,7 +199,7 @@ export async function getDoctorAvailability(doctorId, dateString) {
       where: {
         doctorId,
         appointmentDate: date,
-        status: { notIn: ["CANCELLED", "NO_SHOW", "REJECTED"] },
+        status: { notIn: ["CANCELLED", "NO_SHOW", "REJECTED", "EXPIRED"] },
       },
       select: { startTime: true },
     }),

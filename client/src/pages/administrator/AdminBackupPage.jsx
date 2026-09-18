@@ -1,5 +1,9 @@
 import { useEffect, useState } from "react";
 import {
+  getSensitiveActionError,
+  useReverifiedAction,
+} from "../../hooks/useReverifiedAction.js";
+import {
   createBackup,
   downloadBackup,
   getBackups,
@@ -23,6 +27,9 @@ function formatBytes(value) {
 }
 
 export function AdminBackupPage() {
+  const createWithVerification = useReverifiedAction(createBackup);
+  const downloadWithVerification = useReverifiedAction(downloadBackup);
+  const restoreWithVerification = useReverifiedAction(restoreDatabaseBackup);
   const [backups, setBackups] = useState([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
@@ -51,11 +58,11 @@ export function AdminBackupPage() {
     setMessage("");
     setError("");
     try {
-      await createBackup();
+      await createWithVerification();
       setMessage("Application-data backup created successfully.");
       await loadBackups();
     } catch (requestError) {
-      setError(getApiError(requestError));
+      setError(getSensitiveActionError(requestError));
     } finally {
       setCreating(false);
     }
@@ -64,9 +71,17 @@ export function AdminBackupPage() {
   async function download(record) {
     setError("");
     try {
-      await downloadBackup(record);
+      const { blob, fileName } = await downloadWithVerification(record);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
     } catch (requestError) {
-      setError(getApiError(requestError));
+      setError(getSensitiveActionError(requestError));
     }
   }
 
@@ -85,13 +100,13 @@ export function AdminBackupPage() {
     setMessage("");
     setError("");
     try {
-      await restoreDatabaseBackup(record.id, confirmation);
+      await restoreWithVerification(record.id, confirmation);
       setMessage(
         "Database restored successfully. Sign in again if your session changed.",
       );
       await loadBackups();
     } catch (requestError) {
-      setError(getApiError(requestError));
+      setError(getSensitiveActionError(requestError));
     } finally {
       setRestoringId("");
     }
@@ -99,10 +114,13 @@ export function AdminBackupPage() {
 
   return (
     <section>
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="module-hero-card flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-slate-900">Backups</h1>
-          <p className="mt-2 max-w-3xl text-slate-600">
+          <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-300">
+            Administration
+          </p>
+          <h1 className="mt-2 text-3xl font-black tracking-tight text-white">Backups</h1>
+          <p className="mt-2 max-w-3xl text-slate-300">
             Create encrypted PostgreSQL backups containing the complete
             database. Keep the encryption key safe; a backup cannot be restored
             without it.
@@ -112,7 +130,7 @@ export function AdminBackupPage() {
           type="button"
           disabled={creating}
           onClick={makeBackup}
-          className="rounded-xl bg-cyan-700 px-4 py-2 font-semibold text-white disabled:opacity-50"
+          className="primary-action disabled:opacity-50"
         >
           {creating ? "Creating backup..." : "Create backup"}
         </button>
