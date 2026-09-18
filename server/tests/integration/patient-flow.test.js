@@ -390,9 +390,23 @@ try {
     body: JSON.stringify({
       ...profile.profile,
       city: "Balayan Municipality",
+      priorityCategory: "SENIOR_CITIZEN",
     }),
   });
   assert.equal(updatedProfile.profile.city, "Balayan Municipality");
+  assert.equal(updatedProfile.profile.priorityCategory, "SENIOR_CITIZEN");
+  await assert.rejects(
+    () =>
+      request("/patient/profile", {
+        method: "PUT",
+        headers: authHeaders,
+        body: JSON.stringify({
+          ...updatedProfile.profile,
+          priorityCategory: "VIP",
+        }),
+      }),
+    /400: Please check the submitted information\./,
+  );
 
   const doctors = await request("/doctors", { headers: authHeaders });
   assert.equal(doctors.doctors.length >= 1, true);
@@ -467,6 +481,12 @@ try {
   assert.equal(booking.appointment.status, "IN_QUEUE");
   assert.equal(booking.appointment.bookingPath, "SCHEDULE");
   assert.equal(booking.appointment.queue.queueNumber, 1);
+  const declaredPriorityClaim = await prisma.priorityRequest.findUniqueOrThrow({
+    where: { appointmentId: booking.appointment.id },
+  });
+  assert.equal(declaredPriorityClaim.category, "SENIOR_CITIZEN");
+  assert.equal(declaredPriorityClaim.status, "PENDING");
+  assert.ok(declaredPriorityClaim.queueEntryId);
 
   const secondPatientSignup = await request("/auth/signup", {
     method: "POST",
@@ -499,6 +519,12 @@ try {
   });
   assert.equal(secondBooking.appointment.status, "IN_QUEUE");
   assert.equal(secondBooking.appointment.queue.queueNumber, 2);
+  assert.equal(
+    await prisma.priorityRequest.count({
+      where: { appointmentId: secondBooking.appointment.id },
+    }),
+    0,
+  );
 
   await assert.rejects(
     () =>
@@ -590,6 +616,10 @@ try {
   const queue = await request("/patient/queue", { headers: authHeaders });
   assert.equal(queue.queues.length, 1);
   assert.equal(queue.queues[0].queueNumber, 1);
+  assert.deepEqual(queue.queues[0].priority, {
+    category: "SENIOR_CITIZEN",
+    verificationStatus: "PENDING",
+  });
 
   const secretaryLogin = await request("/auth/login", {
     method: "POST",
@@ -598,6 +628,36 @@ try {
   const secretaryHeaders = {
     Authorization: `Bearer ${secretaryLogin.accessToken}`,
   };
+
+  const pendingPriorityClaims = await request(
+    "/doctor/priority-requests?status=PENDING",
+    { headers: secretaryHeaders },
+  );
+  assert.ok(
+    pendingPriorityClaims.requests.some(
+      (claim) => claim.id === declaredPriorityClaim.id,
+    ),
+  );
+  await request(`/doctor/priority-requests/${declaredPriorityClaim.id}/verify`, {
+    method: "PATCH",
+    headers: secretaryHeaders,
+    body: JSON.stringify({ status: "APPROVED" }),
+  });
+  const priorityNotification = await prisma.notification.findFirst({
+    where: {
+      userId: patientUserId,
+      queueEntryId: declaredPriorityClaim.queueEntryId,
+      title: "Priority approved",
+    },
+  });
+  assert.ok(priorityNotification);
+  const queueAfterPriority = await request("/patient/queue", {
+    headers: authHeaders,
+  });
+  assert.equal(
+    queueAfterPriority.queues[0].priority.verificationStatus,
+    "APPROVED",
+  );
 
   const approvedFutureAppointment = await request(
     `/doctor/appointments/${bothModeBooking.appointment.id}/review`,

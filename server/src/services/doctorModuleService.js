@@ -1357,6 +1357,12 @@ export async function updateSecretaryQueueSessionStatus(
   return { id: updated.id, status: updated.status };
 }
 
+const priorityCategoryLabels = {
+  SENIOR_CITIZEN: "senior citizen",
+  PERSON_WITH_DISABILITY: "person with disability",
+  PREGNANT: "pregnancy",
+};
+
 function serializeSecretaryPriority(request) {
   return {
     id: request.id,
@@ -1464,6 +1470,7 @@ export async function verifySecretaryPriorityRequest(
       id: requestId,
       queue: { queueSession: { doctorId: doctor.id } },
     },
+    include: { patient: true },
   });
   if (!existing) {
     throw new AppError("Priority request not found.", 404);
@@ -1472,28 +1479,52 @@ export async function verifySecretaryPriorityRequest(
     throw new AppError("This priority request has already been reviewed.", 409);
   }
 
-  const updated = await prisma.priorityRequest.update({
-    where: { id: requestId },
-    data: {
-      status: input.status,
-      verificationNote: input.verificationNote || null,
-      verifiedById: userId,
-      verifiedAt: new Date(),
-    },
-  });
-  await prisma.auditTrail.create({
-    data: {
-      actorUserId: userId,
-      action: "PRIORITY_REQUEST_VERIFIED",
-      entityType: "PRIORITY_REQUEST",
-      entityId: requestId,
-      newValues: {
-        category: existing.category,
+  const isApproved = input.status === "APPROVED";
+  const categoryLabel = priorityCategoryLabels[existing.category];
+  const note = input.verificationNote?.trim() || null;
+  const title = isApproved ? "Priority approved" : "Priority not approved";
+  const message = isApproved
+    ? `Your ${categoryLabel} priority was verified. You are now placed ahead of regular waiting patients.`
+    : `Your ${categoryLabel} priority could not be verified${note ? `: ${note}` : "."}`;
+
+  const updated = await prisma.$transaction(async (transaction) => {
+    const request = await transaction.priorityRequest.update({
+      where: { id: requestId },
+      data: {
         status: input.status,
-        note: input.verificationNote || null,
-        doctorId: doctor.id,
+        verificationNote: note,
+        verifiedById: userId,
+        verifiedAt: new Date(),
       },
-    },
+    });
+    await transaction.auditTrail.create({
+      data: {
+        actorUserId: userId,
+        action: "PRIORITY_REQUEST_VERIFIED",
+        entityType: "PRIORITY_REQUEST",
+        entityId: requestId,
+        newValues: {
+          category: existing.category,
+          status: input.status,
+          note,
+          doctorId: doctor.id,
+        },
+      },
+    });
+    await transaction.notification.create({
+      data: {
+        userId: existing.patient.userId,
+        appointmentId: existing.appointmentId,
+        queueEntryId: existing.queueEntryId,
+        type: "QUEUE_UPDATE",
+        channel: "IN_APP",
+        status: "SENT",
+        title,
+        message,
+        sentAt: new Date(),
+      },
+    });
+    return request;
   });
   return {
     id: updated.id,

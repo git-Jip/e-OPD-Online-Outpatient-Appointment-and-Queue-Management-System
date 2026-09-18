@@ -31,6 +31,13 @@ export const updatePatientProfileSchema = z.object({
   hospitalPatientNumber: optionalText(50),
   lastHospitalVisitDate: optionalPastDate,
   previousHospitalDoctor: optionalText(100),
+  priorityCategory: z.preprocess(
+    (value) => (value === "" ? null : value),
+    z
+      .enum(["SENIOR_CITIZEN", "PERSON_WITH_DISABILITY", "PREGNANT"])
+      .nullable()
+      .optional(),
+  ),
   email: z.string().trim().toLowerCase().email(),
 });
 

@@ -1,6 +1,6 @@
 # OPD Staff Modules
 
-The OPD Staff role provides operational control for patient intake, walk-in registration, appointment processing, payment monitoring, queue management, priority verification, reports, profile management, and notifications. OPD staff routes require OPD Operations permission and operate across OPD doctors and patients rather than a single assigned doctor.
+The OPD Staff role provides operational control for patient intake, walk-in registration, appointment processing, payment monitoring, reports, profile management, and notifications. OPD staff routes require OPD Operations permission and operate across OPD doctors and patients rather than a single assigned doctor.
 
 ## 1.1 Staff Dashboard Module
 
@@ -157,170 +157,109 @@ The Payment Worklist submodule lists payments pending secretary review by paymen
 
 The Payment History submodule lists verified payments as read-only records for monitoring and reporting reference through the History control. Selecting a transaction opens the same near-full-screen, read-only receipt modal used by the secretary, including transaction metadata and the itemized charge breakdown.
 
-## 1.6 Queue Module
-
-The Queue Module allows staff to manage doctor queue sessions and queue entry status movement.
-
-### Figure 6: Hierarchical Diagram of Queue Module
-
-```mermaid
-flowchart TB
-    M["Queue<br/>1.6"]
-    M --> A["Queue Filters<br/>1.6.1"]
-    M --> B["Queue Session Control<br/>1.6.2"]
-    M --> C["Queue Entry Actions<br/>1.6.3"]
-    M --> D["Priority Claim Submission<br/>1.6.4"]
-```
-
-This figure illustrates the Queue Module, which consists of Queue Filters, Queue Session Control, Queue Entry Actions, and Priority Claim Submission submodules.
-
-### 1.6.1 Queue Filters
-
-The Queue Filters submodule allows staff to view queue sessions by date and optionally by doctor.
-
-### 1.6.2 Queue Session Control
-
-The Queue Session Control submodule allows staff to pause, resume, or close a queue session. A queue session cannot be closed while active queue entries remain.
-
-### 1.6.3 Queue Entry Actions
-
-The Queue Entry Actions submodule allows staff to call, serve, complete, skip, or cancel queue entries according to valid queue transitions. Queue updates also update linked appointment status and notify the patient.
-
-### 1.6.4 Priority Claim Submission
-
-The Priority Claim Submission submodule lets staff submit a priority claim for waiting or called queue entries using senior citizen, PWD, or pregnant categories.
-
-## 1.7 Priority Module
-
-The Priority Module allows staff to manually review and verify priority claims before priority handling is applied.
-
-### Figure 7: Hierarchical Diagram of Priority Module
-
-```mermaid
-flowchart TB
-    M["Priority<br/>1.7"]
-    M --> A["Priority Request Filters<br/>1.7.1"]
-    M --> B["Priority Request List<br/>1.7.2"]
-    M --> C["Priority Verification Decision<br/>1.7.3"]
-```
-
-This figure illustrates the Priority Module, which consists of Priority Request Filters, Priority Request List, and Priority Verification Decision submodules.
-
-### 1.7.1 Priority Request Filters
-
-The Priority Request Filters submodule allows staff to filter priority requests by all, pending, approved, or rejected status.
-
-### 1.7.2 Priority Request List
-
-The Priority Request List submodule displays patient identity, contact number, priority category, linked queue number, doctor, queue date, current status, and verification note when available.
-
-### 1.7.3 Priority Verification Decision
-
-The Priority Verification Decision submodule allows staff to approve or reject pending priority requests. Rejection requires a note explaining the reason.
-
-## 1.8 Reports Module
+## 1.6 Reports Module
 
 The Reports Module allows staff to generate and download CSV reports for OPD operations.
 
-### Figure 8: Hierarchical Diagram of Reports Module
+### Figure 6: Hierarchical Diagram of Reports Module
 
 ```mermaid
 flowchart TB
-    M["Reports<br/>1.8"]
-    M --> A["Report Generation Form<br/>1.8.1"]
-    M --> B["Report Register<br/>1.8.2"]
-    M --> C["Report Download<br/>1.8.3"]
+    M["Reports<br/>1.6"]
+    M --> A["Report Generation Form<br/>1.6.1"]
+    M --> B["Report Register<br/>1.6.2"]
+    M --> C["Report Download<br/>1.6.3"]
 ```
 
 This figure illustrates the Reports Module, which consists of Report Generation Form, Report Register, and Report Download submodules.
 
-### 1.8.1 Report Generation Form
+### 1.6.1 Report Generation Form
 
 The Report Generation Form submodule lets staff generate CSV reports for appointments, queue, payments, doctor schedules, and completed patient visits, with optional date range filters.
 
-### 1.8.2 Report Register
+### 1.6.2 Report Register
 
 The Report Register submodule displays generated report records with type, creation time, status, file information, and error messages when generation fails.
 
-### 1.8.3 Report Download
+### 1.6.3 Report Download
 
 The Report Download submodule allows staff to download CSV files for reports that are ready.
 
-## 1.9 Staff Profile Module
+## 1.7 Staff Profile Module
 
 The Staff Profile Module lets OPD staff maintain personal and position information used by hospital personnel.
 
-### Figure 9: Hierarchical Diagram of Staff Profile Module
+### Figure 7: Hierarchical Diagram of Staff Profile Module
 
 ```mermaid
 flowchart TB
-    M["Staff Profile<br/>1.9"]
-    M --> A["Profile Summary<br/>1.9.1"]
-    M --> B["Editable Profile Form<br/>1.9.2"]
+    M["Staff Profile<br/>1.7"]
+    M --> A["Profile Summary<br/>1.7.1"]
+    M --> B["Editable Profile Form<br/>1.7.2"]
 ```
 
 This figure illustrates the Staff Profile Module, which consists of Profile Summary and Editable Profile Form submodules.
 
-### 1.9.1 Profile Summary
+### 1.7.1 Profile Summary
 
 The Profile Summary submodule displays the staff member's employee number, position, name, email, and contact details.
 
-### 1.9.2 Editable Profile Form
+### 1.7.2 Editable Profile Form
 
 The Editable Profile Form submodule allows staff to update personal contact information and position details, while locked identifiers remain controlled by the administrator.
 
-## 1.10 Notifications Module
+## 1.8 Notifications Module
 
 The Notifications Module provides in-app notification access for updates associated with the authenticated OPD staff account.
 
-### Figure 10: Hierarchical Diagram of Notifications Module
+### Figure 8: Hierarchical Diagram of Notifications Module
 
 ```mermaid
 flowchart TB
-    M["Notifications<br/>1.10"]
-    M --> A["Notification Dropdown<br/>1.10.1"]
-    M --> B["Notification List<br/>1.10.2"]
-    M --> C["Read Status Management<br/>1.10.3"]
+    M["Notifications<br/>1.8"]
+    M --> A["Notification Dropdown<br/>1.8.1"]
+    M --> B["Notification List<br/>1.8.2"]
+    M --> C["Read Status Management<br/>1.8.3"]
 ```
 
 This figure illustrates the Notifications Module, which consists of Notification Dropdown, Notification List, and Read Status Management submodules.
 
-### 1.10.1 Notification Dropdown
+### 1.8.1 Notification Dropdown
 
 The Notification Dropdown submodule displays recent notifications from the top navigation and provides quick access to related records where available.
 
-### 1.10.2 Notification List
+### 1.8.2 Notification List
 
 The Notification List submodule displays persisted notifications for the staff account, including unread filtering and notification details.
 
-### 1.10.3 Read Status Management
+### 1.8.3 Read Status Management
 
 The Read Status Management submodule allows staff to mark individual notifications as read or mark all notifications as read.
 
-## 1.11 Account Security Module
+## 1.9 Account Security Module
 
 The Account Security Module lets OPD staff manage a Clerk username, sign-in methods, required authenticator-app MFA, backup codes, passwords, connected accounts, and active sessions. OPD staff cannot access the personnel workspace or protected APIs until an authenticator is enrolled and the current session has verified the second factor. Protected personnel actions require recent strict multi-factor reverification. OPD staff retain read-only payment monitoring; payment verification remains with the assigned doctor's secretary.
 
-### Figure 11: Hierarchical Diagram of Account Security Module
+### Figure 9: Hierarchical Diagram of Account Security Module
 
 ```mermaid
 flowchart TB
-    M["Account Security<br/>1.11"]
-    M --> A["MFA and Recovery Codes<br/>1.11.1"]
-    M --> B["Sign-in Methods and Sessions<br/>1.11.2"]
-    M --> C["Email-Verified Password Change<br/>1.11.3"]
+    M["Account Security<br/>1.9"]
+    M --> A["MFA and Recovery Codes<br/>1.9.1"]
+    M --> B["Sign-in Methods and Sessions<br/>1.9.2"]
+    M --> C["Email-Verified Password Change<br/>1.9.3"]
 ```
 
 This figure illustrates the Account Security Module, which consists of MFA and Recovery Codes, Sign-in Methods and Sessions, and Email-Verified Password Change submodules.
 
-### 1.11.1 MFA and Recovery Codes
+### 1.9.1 MFA and Recovery Codes
 
 The MFA and Recovery Codes submodule provides the required authenticator-app enrollment and one-time backup-code management through Clerk. OPD Staff access remains blocked until authenticator enrollment and second-factor sign-in are complete.
 
-### 1.11.2 Sign-in Methods and Sessions
+### 1.9.2 Sign-in Methods and Sessions
 
 The Sign-in Methods and Sessions submodule supports password and connected-account management plus active-session review or revocation.
 
-### 1.11.3 Email-Verified Password Change
+### 1.9.3 Email-Verified Password Change
 
 The Email-Verified Password Change submodule sends a six-digit Clerk code to the staff member's verified primary email before accepting the current and replacement passwords. A successful change revokes the staff member's other sessions.

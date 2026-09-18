@@ -193,11 +193,11 @@ The Queue Position Details submodule shows people ahead and the currently servin
 
 ### 1.6.3 Priority Status Display
 
-The Priority Status Display submodule shows priority verification status when a priority request exists for the patient's queue entry.
+The Priority Status Display submodule shows the priority category and verification status when a priority claim exists for the patient's queue entry, such as a senior citizen claim that is pending verification at the clinic, approved, or not approved. A claim is created automatically when a patient with a declared priority lane joins a doctor's queue, and the patient receives an in-app notification when the assigned doctor's secretary approves or rejects it, including the secretary's note for a rejected claim.
 
 ## 1.7 Patient Profile Module
 
-The Patient Profile Module allows the patient to complete or update the personal, contact, address, and hospital record information required for patient portal use.
+The Patient Profile Module allows the patient to complete or update the personal, contact, address, hospital record, and priority lane information required for patient portal use.
 
 ### Figure 7: Hierarchical Diagram of Patient Profile Module
 
@@ -207,9 +207,10 @@ flowchart TB
     M --> A["Patient Type Selection<br/>1.7.1"]
     M --> B["Patient Information Form<br/>1.7.2"]
     M --> C["Hospital History Fields<br/>1.7.3"]
+    M --> D["Priority Declaration<br/>1.7.4"]
 ```
 
-This figure illustrates the Patient Profile Module, which consists of Patient Type Selection, Patient Information Form, and Hospital History Fields submodules.
+This figure illustrates the Patient Profile Module, which consists of Patient Type Selection, Patient Information Form, Hospital History Fields, and Priority Declaration submodules.
 
 ### 1.7.1 Patient Type Selection
 
@@ -222,6 +223,10 @@ The Patient Information Form submodule collects and updates the patient's name, 
 ### 1.7.3 Hospital History Fields
 
 The Hospital History Fields submodule appears for existing hospital patients and captures prior hospital visit information such as last visit date and previous doctor.
+
+### 1.7.4 Priority Declaration
+
+The Priority Declaration submodule allows the patient to declare a priority lane of senior citizen, person with disability, or pregnancy during sign-up profile completion and to change or remove it later. During sign-up, the senior citizen lane is suggested automatically when the date of birth indicates an age of sixty or older until the patient makes a different choice. The declaration does not grant priority by itself; each time the patient joins a doctor's queue, it becomes a pending priority claim that the assigned doctor's secretary verifies against the patient's physical identification or maternal record at the clinic.
 
 ## 1.8 Notifications Module
 

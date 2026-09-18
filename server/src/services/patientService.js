@@ -58,6 +58,7 @@ export async function getPatientProfileForUser(userId) {
     hospitalPatientNumber: "",
     lastHospitalVisitDate: "",
     previousHospitalDoctor: "",
+    priorityCategory: "",
     needsCompletion: true,
   };
 }
@@ -82,6 +83,7 @@ export function serializePatientProfile(patient) {
     lastHospitalVisitDate:
       patient.lastHospitalVisitDate?.toISOString().slice(0, 10) ?? "",
     previousHospitalDoctor: patient.previousHospitalDoctor ?? "",
+    priorityCategory: patient.priorityCategory ?? "",
   };
 }
 
@@ -119,6 +121,9 @@ export async function updatePatientProfile(userId, input) {
         previousHospitalDoctor: input.isExistingHospitalPatient
           ? input.previousHospitalDoctor || null
           : null,
+        ...(input.priorityCategory !== undefined && {
+          priorityCategory: input.priorityCategory,
+        }),
       };
 
       if (existingPatient) {

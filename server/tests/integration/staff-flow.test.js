@@ -305,6 +305,10 @@ try {
     },
   );
   assert.equal(verified.request.status, "APPROVED");
+  const priorityDecisionNotice = await prisma.notification.findFirst({
+    where: { userId: walkInUserId, title: "Priority approved" },
+  });
+  assert.match(priorityDecisionNotice.message, /senior citizen priority was verified/);
 
   const queueBoard = await request(`/doctor/appointments?date=${dateText}`, {
     headers: secretaryHeaders,

@@ -13,6 +13,16 @@ import {
 import { getLocalDateText } from "../../utils/date.js";
 
 const today = getLocalDateText();
+const seniorCitizenAge = 60;
+
+function getAgeOn(dateOfBirth, dateText) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth ?? "")) {
+    return null;
+  }
+
+  const years = Number(dateText.slice(0, 4)) - Number(dateOfBirth.slice(0, 4));
+  return dateText.slice(5) < dateOfBirth.slice(5) ? years - 1 : years;
+}
 
 export function PatientProfilePage() {
   const { refreshUser } = useAuth();
@@ -23,6 +33,7 @@ export function PatientProfilePage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [patientRegistrationType, setPatientRegistrationType] = useState("");
+  const [priorityTouched, setPriorityTouched] = useState(false);
 
   const loadProfile = useCallback(async () => {
     setLoading(true);
@@ -56,10 +67,29 @@ export function PatientProfilePage() {
   }, [loadProfile]);
 
   function updateField(event) {
-    setProfile((current) => ({
-      ...current,
-      [event.target.name]: event.target.value,
-    }));
+    const { name, value } = event.target;
+
+    if (name === "priorityCategory") {
+      setPriorityTouched(true);
+    }
+
+    setProfile((current) => {
+      const next = { ...current, [name]: value };
+
+      // During sign-up, suggest the senior citizen lane from the birth date
+      // until the patient makes their own choice; the secretary still
+      // verifies it at the clinic.
+      if (name === "dateOfBirth" && current.needsCompletion && !priorityTouched) {
+        const isSenior = (getAgeOn(value, today) ?? 0) >= seniorCitizenAge;
+        if (isSenior && !current.priorityCategory) {
+          next.priorityCategory = "SENIOR_CITIZEN";
+        } else if (!isSenior && current.priorityCategory === "SENIOR_CITIZEN") {
+          next.priorityCategory = "";
+        }
+      }
+
+      return next;
+    });
   }
 
   function updateExistingHospitalPatient(value) {
@@ -235,6 +265,27 @@ export function PatientProfilePage() {
           <FormField label="Address" name="addressLine" required value={profile.addressLine} onChange={updateField} className="sm:col-span-2" />
           <FormField label="City / Municipality" name="city" value={profile.city} onChange={updateField} />
           <FormField label="Province" name="province" value={profile.province} onChange={updateField} />
+          <div className="sm:col-span-2">
+            <label className="text-sm font-bold text-slate-700">
+              Priority lane
+              <select
+                name="priorityCategory"
+                value={profile.priorityCategory ?? ""}
+                onChange={updateField}
+                className="aesthetic-input mt-1"
+              >
+                <option value="">None</option>
+                <option value="SENIOR_CITIZEN">Senior citizen</option>
+                <option value="PERSON_WITH_DISABILITY">Person with disability</option>
+                <option value="PREGNANT">Pregnant</option>
+              </select>
+            </label>
+            <p className="mt-2 text-sm font-semibold leading-6 text-slate-500">
+              Bring your Senior Citizen ID, PWD ID, or maternal record. The
+              doctor&apos;s secretary verifies it at each visit before priority
+              applies.
+            </p>
+          </div>
           <button disabled={saving} className="primary-action w-full sm:col-span-2">
             {saving
               ? "Saving..."

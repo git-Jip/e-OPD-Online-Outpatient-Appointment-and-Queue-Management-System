@@ -2,6 +2,18 @@ import { useEffect, useState } from "react";
 import { getApiError } from "../../services/api.js";
 import { getPatientQueue } from "../../services/patientService.js";
 
+const priorityCategoryLabels = {
+  SENIOR_CITIZEN: "Senior citizen",
+  PERSON_WITH_DISABILITY: "Person with disability",
+  PREGNANT: "Pregnancy",
+};
+
+const priorityStatusLabels = {
+  PENDING: "Pending verification at the clinic",
+  APPROVED: "Approved",
+  REJECTED: "Not approved",
+};
+
 export function QueuePage() {
   const [queues, setQueues] = useState([]);
   const [error, setError] = useState("");
@@ -103,7 +115,8 @@ export function QueuePage() {
                 <p className="text-sm text-slate-500">{queue.doctor.specialization}</p>
                 {queue.priority.verificationStatus ? (
                   <p className="mt-2 text-xs font-bold text-amber-700">
-                    Priority request: {queue.priority.verificationStatus.replaceAll("_", " ")}
+                    {priorityCategoryLabels[queue.priority.category] ?? "Priority"} priority:{" "}
+                    {priorityStatusLabels[queue.priority.verificationStatus] ?? queue.priority.verificationStatus}
                   </p>
                 ) : null}
               </div>

@@ -33,6 +33,22 @@ function queueTone(status) {
   return tones[status] ?? tones.WAITING;
 }
 
+const queueBoardStatusRank = { SERVING: 0, CALLED: 1, WAITING: 2 };
+
+// Board order: active entries, then waiting entries with verified priority
+// ahead of regular patients, then finished entries; each by queue number.
+function compareQueueBoardEntries(left, right) {
+  const rank = ({ queue }) => [
+    queueBoardStatusRank[queue.status] ?? 3,
+    queue.status === "WAITING" && queue.priority?.status === "APPROVED" ? 0 : 1,
+    queue.queueNumber,
+  ];
+  const leftRank = rank(left);
+  const rightRank = rank(right);
+  const index = leftRank.findIndex((value, position) => value !== rightRank[position]);
+  return index === -1 ? 0 : leftRank[index] - rightRank[index];
+}
+
 function formatStatus(status) {
   return status.replaceAll("_", " ");
 }
@@ -207,7 +223,7 @@ export function SecretaryQueuePage() {
   const queuedAppointments = useMemo(
     () => appointments
       .filter((appointment) => appointment.queue)
-      .sort((left, right) => (left.queue?.queueNumber ?? Number.MAX_SAFE_INTEGER) - (right.queue?.queueNumber ?? Number.MAX_SAFE_INTEGER)),
+      .sort(compareQueueBoardEntries),
     [appointments],
   );
   const queueReadyAppointments = useMemo(

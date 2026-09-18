@@ -93,20 +93,24 @@ export async function assignQueueEntry(
     },
   });
 
-  if (priorityCategory) {
+  const patient = await transaction.patient.findUniqueOrThrow({
+    where: { id: appointment.patientId },
+  });
+
+  // An explicit walk-in claim wins; otherwise the patient's declared category
+  // becomes a pending claim for the secretary to verify at this visit.
+  const claimedCategory = priorityCategory || patient.priorityCategory;
+  if (claimedCategory) {
     await transaction.priorityRequest.create({
       data: {
         patientId: appointment.patientId,
         appointmentId: appointment.id,
         queueEntryId: queue.id,
-        category: priorityCategory,
+        category: claimedCategory,
       },
     });
   }
 
-  const patient = await transaction.patient.findUniqueOrThrow({
-    where: { id: appointment.patientId },
-  });
   await transaction.notification.create({
     data: {
       userId: patient.userId,
