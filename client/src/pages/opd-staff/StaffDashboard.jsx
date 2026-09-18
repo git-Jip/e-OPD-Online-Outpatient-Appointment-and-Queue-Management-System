@@ -16,6 +16,7 @@ const statusTones = {
   COMPLETED: "border-emerald-200 bg-emerald-50 text-emerald-800",
   CANCELLED: "border-red-200 bg-red-50 text-red-700",
   NO_SHOW: "border-slate-200 bg-slate-50 text-slate-700",
+  EXPIRED: "border-slate-200 bg-slate-50 text-slate-700",
   REJECTED: "border-red-200 bg-red-50 text-red-700",
 };
 
@@ -114,21 +115,21 @@ export function StaffDashboard() {
 
   return (
     <section className="space-y-6">
-      <div className="section-card">
+      <div className="module-hero-card">
         <div className="grid gap-5 lg:grid-cols-[1fr_auto] lg:items-end">
           <div>
-            <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-700">
+            <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-300">
               OPD staff workspace
             </p>
-            <h1 className="mt-2 text-3xl font-black tracking-tight text-slate-950 sm:text-4xl">
+            <h1 className="mt-2 text-3xl font-black tracking-tight text-white sm:text-4xl">
               Patient intake dashboard
             </h1>
-            <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-600 sm:text-base">
+            <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-300 sm:text-base">
               Register walk-ins, review appointment intake, maintain patient
               records, and prepare operational reports.
             </p>
           </div>
-          <label className="text-sm font-bold text-slate-700">
+          <label className="text-sm font-bold text-slate-200">
             Dashboard date
             <input
               type="date"
@@ -141,7 +142,7 @@ export function StaffDashboard() {
             />
           </label>
         </div>
-        <p className="mt-4 border-t border-slate-100 pt-3 text-sm font-semibold text-slate-500">
+        <p className="mt-4 border-t border-white/10 pt-3 text-sm font-semibold text-slate-300">
           {lastUpdated
             ? `Updated ${lastUpdated.toLocaleTimeString()}`
             : "Loading current records"}

@@ -1,13 +1,20 @@
+import { useCallback } from "react";
 import { PatientDirectoryPage } from "../common/PatientDirectoryPage.jsx";
 import { getDoctorPatients } from "../../services/doctorModuleService.js";
 
 export function SecretaryPatientsPage() {
+  const loadCompletedPatients = useCallback(
+    (filters) => getDoctorPatients({ ...filters, records: "COMPLETED" }),
+    [],
+  );
+
   return (
     <PatientDirectoryPage
       title="Doctor's patients"
-      subtitle="Only patients connected to your assigned doctor's OPD appointments are shown here."
+      subtitle="Patients with completed consultations under your assigned doctor are shown here."
       mode="secretary"
-      loadPatients={getDoctorPatients}
+      loadPatients={loadCompletedPatients}
+      showVisitHistory
     />
   );
 }

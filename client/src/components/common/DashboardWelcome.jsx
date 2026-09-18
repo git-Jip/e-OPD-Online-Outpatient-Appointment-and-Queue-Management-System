@@ -19,20 +19,20 @@ export function DashboardWelcome({
 }) {
   return (
     <section className="space-y-6">
-      <div className="section-card">
+      <div className="dashboard-hero-card">
         <div className="flex flex-wrap items-end justify-between gap-5">
           <div className="max-w-3xl">
-            <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-700">
+            <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-300">
               Workspace
             </p>
-            <h1 className="mt-2 text-3xl font-black tracking-tight text-slate-950 sm:text-4xl">
+            <h1 className="mt-2 text-3xl font-black tracking-tight text-white sm:text-4xl">
               {title}
             </h1>
-            <p className="mt-3 text-sm leading-6 text-slate-600 sm:text-base">
+            <p className="mt-3 text-sm leading-6 text-slate-300 sm:text-base">
               {description}
             </p>
           </div>
-          <div className="rounded-full border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-black uppercase tracking-wide text-emerald-800">
+          <div className="rounded-full border border-emerald-300/20 bg-emerald-400/10 px-4 py-2 text-xs font-black uppercase tracking-wide text-emerald-200">
             System ready
           </div>
         </div>

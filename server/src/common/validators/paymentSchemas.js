@@ -22,6 +22,10 @@ export const submitPatientPaymentSchema = z
       return;
     }
 
+    if (input.method === "ONLINE" && input.amountPaid === 0) {
+      return;
+    }
+
     if (input.amountPaid <= 0) {
       context.addIssue({
         code: "custom",

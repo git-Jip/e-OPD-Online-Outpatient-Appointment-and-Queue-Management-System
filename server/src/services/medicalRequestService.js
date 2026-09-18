@@ -19,6 +19,70 @@ const medicalRequestPriceRuleCodes = {
   OTHER: "REQUEST_OTHER",
 };
 
+function parseDocumentDate(value, fieldLabel) {
+  const dateText = typeof value === "string" ? value.trim() : "";
+
+  if (!dateText || !/^\d{4}-\d{2}-\d{2}$/.test(dateText)) {
+    throw new AppError(`Use a valid ${fieldLabel.toLowerCase()}.`, 400);
+  }
+
+  const date = new Date(`${dateText}T00:00:00.000Z`);
+  if (
+    Number.isNaN(date.getTime()) ||
+    date.toISOString().slice(0, 10) !== dateText
+  ) {
+    throw new AppError(`Use a valid ${fieldLabel.toLowerCase()}.`, 400);
+  }
+
+  return { date, dateText };
+}
+
+function parseMedicalCertificateDates(requestType, metadata = {}) {
+  const issueDateText =
+    typeof metadata.issueDate === "string" ? metadata.issueDate.trim() : "";
+  const validUntilText =
+    typeof metadata.validUntil === "string"
+      ? metadata.validUntil.trim()
+      : "";
+
+  if (requestType !== "MEDICAL_CERTIFICATE") {
+    if (issueDateText || validUntilText) {
+      throw new AppError(
+        "Issue and validity dates can only be set for medical certificates.",
+        400,
+      );
+    }
+
+    return { documentIssuedDate: null, documentValidUntil: null };
+  }
+
+  const today = getBusinessDateText();
+  const issued = parseDocumentDate(issueDateText || today, "Issue date");
+
+  if (issued.dateText > today) {
+    throw new AppError("The issue date cannot be in the future.", 400);
+  }
+
+  let validUntil = null;
+  if (validUntilText) {
+    validUntil = parseDocumentDate(validUntilText, "Valid until date");
+    if (validUntil.dateText < issued.dateText) {
+      throw new AppError(
+        "The valid until date cannot be earlier than the issue date.",
+        400,
+      );
+    }
+    if (validUntil.dateText < today) {
+      throw new AppError("The valid until date cannot be in the past.", 400);
+    }
+  }
+
+  return {
+    documentIssuedDate: issued.date,
+    documentValidUntil: validUntil?.date ?? null,
+  };
+}
+
 function serializeMedicalRequestPriceRule(rule, requestType) {
   if (!rule) {
     return null;
@@ -89,6 +153,10 @@ function serializeMedicalRequest(request, priceRulesByRequestType = new Map()) {
             ? Number(request.documentFileSize)
             : null,
           uploadedAt: request.documentUploadedAt?.toISOString() ?? null,
+          issuedDate:
+            request.documentIssuedDate?.toISOString().slice(0, 10) ?? null,
+          validUntil:
+            request.documentValidUntil?.toISOString().slice(0, 10) ?? null,
           uploadedByDoctor: request.documentUploadedByDoctor
             ? {
                 id: request.documentUploadedByDoctor.id,
@@ -116,6 +184,7 @@ function serializeMedicalRequest(request, priceRulesByRequestType = new Map()) {
     reviewedAt: request.reviewedAt?.toISOString() ?? null,
     approvedAt: request.approvedAt?.toISOString() ?? null,
     releasedAt: request.releasedAt?.toISOString() ?? null,
+    mailboxReadAt: request.mailboxReadAt?.toISOString() ?? null,
     payment: serializeMedicalRequestPayment(request.paymentRecord),
     document,
     cancellationReason: request.cancellationReason ?? "",
@@ -275,6 +344,41 @@ export async function listPatientMedicalRequests(userId) {
   return requests.map((request) =>
     serializeMedicalRequest(request, priceRulesByRequestType),
   );
+}
+
+export async function markPatientMedicalRequestRead(userId, requestId) {
+  const patient = await getPatientForUser(userId);
+  const existing = await prisma.medicalRequest.findFirst({
+    where: {
+      id: requestId,
+      patientId: patient.id,
+    },
+    include: medicalRequestInclude,
+  });
+
+  if (!existing) {
+    throw new AppError("Medical request not found.", 404);
+  }
+
+  if (
+    existing.status !== "RELEASED" ||
+    !existing.documentStoragePath ||
+    !existing.documentFileName
+  ) {
+    throw new AppError("Only released documents can be marked as read.", 409);
+  }
+
+  if (existing.mailboxReadAt) {
+    return serializeMedicalRequest(existing);
+  }
+
+  const updated = await prisma.medicalRequest.update({
+    where: { id: existing.id },
+    data: { mailboxReadAt: new Date() },
+    include: medicalRequestInclude,
+  });
+
+  return serializeMedicalRequest(updated);
 }
 
 export async function listMedicalRequestPriceRules() {
@@ -476,6 +580,7 @@ export async function saveDoctorMedicalRequestDocument(
   userId,
   requestId,
   file,
+  metadata = {},
 ) {
   if (!file) {
     throw new AppError("Upload a medical request document.", 400);
@@ -513,6 +618,17 @@ export async function saveDoctorMedicalRequestDocument(
     );
   }
 
+  let certificateDates;
+  try {
+    certificateDates = parseMedicalCertificateDates(
+      existing.requestType,
+      metadata,
+    );
+  } catch (error) {
+    await deleteMedicalRequestDocument(file.path);
+    throw error;
+  }
+
   const priceRulesByRequestType = await getActiveMedicalRequestPriceRuleMap();
   const priceRule = priceRulesByRequestType.get(existing.requestType);
   if (!priceRule) {
@@ -539,6 +655,7 @@ export async function saveDoctorMedicalRequestDocument(
           documentStoragePath: storedDocument.storagePath,
           documentUploadedAt: now,
           documentUploadedByDoctorId: doctor.id,
+          ...certificateDates,
           rejectionReason: null,
         },
       });
@@ -649,6 +766,8 @@ export async function removeDoctorMedicalRequestDocument(userId, requestId) {
         documentStoragePath: null,
         documentUploadedAt: null,
         documentUploadedByDoctorId: null,
+        documentIssuedDate: null,
+        documentValidUntil: null,
       },
     });
 
@@ -737,6 +856,7 @@ export async function releaseDoctorMedicalRequest(userId, requestId) {
         status: "RELEASED",
         releasedByDoctorId: doctor.id,
         releasedAt: now,
+        mailboxReadAt: null,
       },
       include: medicalRequestInclude,
     });

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import { hash } from "bcryptjs";
 import { app } from "../../src/app.js";
+import { getBusinessDateText } from "../../src/common/utils/date.js";
 import { prisma } from "../../src/config/prisma.js";
 import { ensureSystemRoles } from "../../src/services/roleService.js";
 
@@ -13,6 +14,16 @@ const otherDoctorEmail = `secretary-request-other-doctor-${stamp}@eopd.test`;
 const secretaryEmail = `secretary-request-secretary-${stamp}@eopd.test`;
 const otherSecretaryEmail = `secretary-request-other-secretary-${stamp}@eopd.test`;
 const staffEmail = `secretary-request-staff-${stamp}@eopd.test`;
+const pendingAppointmentDate = new Date();
+pendingAppointmentDate.setUTCDate(pendingAppointmentDate.getUTCDate() + 7);
+pendingAppointmentDate.setUTCHours(0, 0, 0, 0);
+const certificateIssueDate = getBusinessDateText();
+const certificatePastDate = getBusinessDateText(
+  new Date(Date.now() - 24 * 60 * 60 * 1000),
+);
+const certificateValidUntilDate = getBusinessDateText(
+  new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+);
 
 let server;
 let baseUrl;
@@ -47,6 +58,7 @@ async function uploadMedicalDocument(
   requestId,
   headers,
   fileName = "medical-certificate.pdf",
+  metadata = {},
 ) {
   const form = new FormData();
   form.append(
@@ -54,6 +66,12 @@ async function uploadMedicalDocument(
     new Blob(["Prepared medical certificate"], { type: "application/pdf" }),
     fileName,
   );
+  if (metadata.issueDate) {
+    form.append("issueDate", metadata.issueDate);
+  }
+  if (metadata.validUntil) {
+    form.append("validUntil", metadata.validUntil);
+  }
 
   const response = await fetch(
     `${baseUrl}/doctor/medical-requests/${requestId}/document`,
@@ -282,7 +300,7 @@ try {
     data: {
       patientId: patientUser.patient.id,
       doctorId: doctorUser.doctor.id,
-      appointmentDate: new Date("2026-08-21T00:00:00.000Z"),
+      appointmentDate: pendingAppointmentDate,
       startTime: "08:00",
       endTime: "08:30",
       reasonForVisit: "Pending secretary approval",
@@ -495,24 +513,24 @@ try {
       }),
     },
   );
-  assert.equal(submittedPayment.payment.status, "PENDING_VERIFICATION");
+  assert.equal(submittedPayment.payment.status, "VERIFIED");
+  assert.ok(submittedPayment.payment.verifiedAt);
 
-  const verifiedPayment = await request(
-    `/doctor/payments/${recordedPayment.payment.id}/verify`,
-    {
+  await assert.rejects(
+    request(`/doctor/payments/${recordedPayment.payment.id}/verify`, {
       method: "PATCH",
       headers: secretaryHeaders,
       body: JSON.stringify({ status: "VERIFIED", rejectionReason: "" }),
-    },
+    }),
+    /409: Only payments pending verification can be reviewed\./,
   );
-  assert.equal(verifiedPayment.payment.status, "VERIFIED");
   await assert.rejects(
     request(`/staff/payments/${recordedPayment.payment.id}/verify`, {
       method: "PATCH",
       headers: staffHeaders,
       body: JSON.stringify({ status: "VERIFIED", rejectionReason: "" }),
     }),
-    /403: Payment review is handled by the doctor's secretary\./,
+    /404: Route not found: PATCH \/api\/staff\/payments\//,
   );
 
   const listed = await request("/doctor/medical-requests", {
@@ -575,9 +593,24 @@ try {
     /403: You do not have permission to access this page/,
   );
 
+  await assert.rejects(
+    uploadMedicalDocument(
+      visibleRequest.id,
+      doctorHeaders,
+      "expired-medical-certificate.pdf",
+      {
+        issueDate: certificateIssueDate,
+        validUntil: certificatePastDate,
+      },
+    ),
+    /400: The valid until date cannot be earlier than the issue date\./,
+  );
+
   const ready = await uploadMedicalDocument(visibleRequest.id, doctorHeaders);
   assert.equal(ready.request.status, "READY_FOR_RELEASE");
   assert.equal(ready.request.document.fileName, "medical-certificate.pdf");
+  assert.equal(ready.request.document.issuedDate, certificateIssueDate);
+  assert.equal(ready.request.document.validUntil, null);
   assert.equal(ready.request.document.uploadedByDoctor.name, "Assigned Doctor");
   assert.equal(ready.request.payment.status, "UNPAID");
   assert.equal(ready.request.payment.isPosted, false);
@@ -615,11 +648,23 @@ try {
     visibleRequest.id,
     doctorHeaders,
     "updated-medical-certificate.pdf",
+    {
+      issueDate: certificateIssueDate,
+      validUntil: certificateValidUntilDate,
+    },
   );
   assert.equal(replacementReady.request.status, "READY_FOR_RELEASE");
   assert.equal(
     replacementReady.request.document.fileName,
     "updated-medical-certificate.pdf",
+  );
+  assert.equal(
+    replacementReady.request.document.issuedDate,
+    certificateIssueDate,
+  );
+  assert.equal(
+    replacementReady.request.document.validUntil,
+    certificateValidUntilDate,
   );
 
   const medicalRequestPayment = replacementReady.request.payment;
@@ -688,8 +733,9 @@ try {
   );
   assert.equal(
     submittedMedicalRequestPayment.payment.status,
-    "PENDING_VERIFICATION",
+    "VERIFIED",
   );
+  assert.ok(submittedMedicalRequestPayment.payment.verifiedAt);
 
   const staffPaymentList = await request(
     "/staff/payments?status=PENDING_VERIFICATION",
@@ -700,7 +746,7 @@ try {
       (paymentRecord) =>
         paymentRecord.id === postedMedicalRequestPayment.payment.id,
     ),
-    true,
+    false,
   );
 
   await assert.rejects(
@@ -709,18 +755,20 @@ try {
       headers: staffHeaders,
       body: JSON.stringify({ status: "VERIFIED", rejectionReason: "" }),
     }),
-    /403: Payment review is handled by the doctor's secretary\./,
+    /404: Route not found: PATCH \/api\/staff\/payments\//,
   );
 
-  const secretaryVerifiedPayment = await request(
-    `/doctor/payments/${postedMedicalRequestPayment.payment.id}/verify`,
-    {
+  await assert.rejects(
+    request(
+      `/doctor/payments/${postedMedicalRequestPayment.payment.id}/verify`,
+      {
       method: "PATCH",
       headers: secretaryHeaders,
       body: JSON.stringify({ status: "VERIFIED", rejectionReason: "" }),
-    },
+      },
+    ),
+    /409: Only payments pending verification can be reviewed\./,
   );
-  assert.equal(secretaryVerifiedPayment.payment.status, "VERIFIED");
 
   const released = await request(`/doctor/medical-requests/${visibleRequest.id}/release`, {
     method: "PATCH",
@@ -728,6 +776,12 @@ try {
   });
   assert.equal(released.request.status, "RELEASED");
   assert.equal(Boolean(released.request.releasedAt), true);
+  assert.equal(released.request.mailboxReadAt, null);
+  assert.equal(released.request.document.issuedDate, certificateIssueDate);
+  assert.equal(
+    released.request.document.validUntil,
+    certificateValidUntilDate,
+  );
   assert.equal(released.request.releasedByDoctor.name, "Assigned Doctor");
 
   await assert.rejects(
@@ -765,6 +819,47 @@ try {
   assert.equal(
     patientReleasedRequest.document.fileName,
     "updated-medical-certificate.pdf",
+  );
+  assert.equal(patientReleasedRequest.mailboxReadAt, null);
+  assert.equal(
+    patientReleasedRequest.document.issuedDate,
+    certificateIssueDate,
+  );
+  assert.equal(
+    patientReleasedRequest.document.validUntil,
+    certificateValidUntilDate,
+  );
+
+  const readRequest = await request(
+    `/patient/medical-requests/${visibleRequest.id}/read`,
+    {
+      method: "PATCH",
+      headers: patientHeaders,
+    },
+  );
+  assert.equal(Boolean(readRequest.request.mailboxReadAt), true);
+
+  const patientRequestsAfterRead = await request("/patient/medical-requests", {
+    headers: patientHeaders,
+  });
+  const persistedReadRequest = patientRequestsAfterRead.requests.find(
+    (requestRecord) => requestRecord.id === visibleRequest.id,
+  );
+  assert.equal(
+    persistedReadRequest.mailboxReadAt,
+    readRequest.request.mailboxReadAt,
+  );
+
+  const repeatedReadRequest = await request(
+    `/patient/medical-requests/${visibleRequest.id}/read`,
+    {
+      method: "PATCH",
+      headers: patientHeaders,
+    },
+  );
+  assert.equal(
+    repeatedReadRequest.request.mailboxReadAt,
+    readRequest.request.mailboxReadAt,
   );
 
   const downloadedDocument = await downloadPatientDocument(

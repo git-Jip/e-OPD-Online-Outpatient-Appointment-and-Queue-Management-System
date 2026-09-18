@@ -70,7 +70,7 @@ The Clinic Day Cancellation submodule allows the doctor to select a weekly sched
 
 ## 1.3 Appointments Module
 
-The Appointments Module allows the doctor to review today's appointment records by default, filter appointment history or another date when needed, record visit diagnosis after approval, and cancel eligible appointments.
+The Appointments Module allows the doctor to review today's appointment records by default, including automatically queued same-day clinic bookings, filter appointment history or another date when needed, record visit diagnoses, and cancel eligible appointments.
 
 ### Figure 3: Hierarchical Diagram of Appointments Module
 
@@ -91,11 +91,11 @@ The Appointment Worklist submodule opens on the current business date automatica
 
 ### 1.3.2 Status and Date Filters
 
-The Status and Date Filters submodule supports returning to today's active appointments, choosing another appointment date, opening history, and filtering by appointment status, including pending, rejected, confirmed, checked in, in queue, in consultation, completed, cancelled, and no show. Completed, cancelled, rejected, and no-show records appear through explicit filters or history rather than the default active worklist.
+The Status and Date Filters submodule supports returning to today's active appointments, choosing another appointment date, opening history, and filtering by appointment status, including pending, rejected, confirmed, checked in, in queue, in consultation, completed, cancelled, expired, and no show. Completed, cancelled, rejected, expired, and no-show records appear through explicit filters or history rather than the default active worklist.
 
 ### 1.3.3 Diagnosis Entry
 
-The Diagnosis Entry submodule allows the doctor to save or update the diagnosis for approved OPD visits. Diagnosis is stored on the appointment record and appears in the Patient Records module after the consultation is completed.
+The Diagnosis Entry submodule allows the doctor to save or update the diagnosis only while the linked queue entry is `SERVING` and the patient is shown as Now serving. This rule applies to approved by-appointment visits and automatically queued same-day clinic bookings. Diagnosis entry is unavailable before the patient's turn and after the consultation is completed; completed diagnoses remain read-only in Patient Records.
 
 ### 1.3.4 Appointment Cancellation
 
@@ -184,11 +184,11 @@ The Compact Request Worklist submodule displays each request in a condensed card
 
 ### 1.6.3 Request Details
 
-The Request Details submodule opens only when the doctor selects View details and shows contact information, request purpose, appointment details, request notes, and prepared document metadata.
+The Request Details submodule opens only when the doctor selects View details and shows contact information, request purpose, appointment details, request notes, and prepared document metadata. Prepared medical certificates include their issue date and optional valid-until date.
 
 ### 1.6.4 Document Actions
 
-The Document Actions submodule allows the doctor to upload or replace a prepared PDF, JPG, or PNG document for in-review or ready requests, remove an editable prepared document, and release a prepared document only after the related payment is verified by the secretary.
+The Document Actions submodule allows the doctor to upload or replace a prepared PDF, JPG, or PNG document for in-review or ready requests, remove an editable prepared document, and release a prepared document only after the related payment is verified by the secretary. Medical certificate upload requires an issue date, defaulted to the current hospital date, and provides an optional doctor-controlled valid-until date. File selection is retained immediately, invalid type, size, or certificate date order is reported before upload, progress remains visible during transfer, background worklist refresh pauses until completion, and document uploads use a longer request timeout than ordinary page data.
 
 ## 1.7 Notifications Module
 
@@ -217,3 +217,36 @@ The Notification List submodule displays persisted notifications for the signed-
 ### 1.7.3 Read Status Management
 
 The Read Status Management submodule allows the user to mark individual notifications as read or mark all notifications as read.
+
+## 1.8 Account Security Module
+
+The Account Security Module lets the doctor manage a Clerk username, sign-in methods, required authenticator-app MFA, backup codes, passwords, connected accounts, and active sessions. The doctor cannot access the personnel workspace or protected APIs until an authenticator is enrolled and the current session has verified the second factor. Uploading, replacing, deleting, or releasing a patient medical document requires recent strict multi-factor reverification before the server accepts the action.
+
+### Figure 8: Hierarchical Diagram of Account Security Module
+
+```mermaid
+flowchart TB
+    M["Account Security<br/>1.8"]
+    M --> A["MFA and Recovery Codes<br/>1.8.1"]
+    M --> B["Sign-in Methods and Sessions<br/>1.8.2"]
+    M --> C["Document-Action Reverification<br/>1.8.3"]
+    M --> D["Email-Verified Password Change<br/>1.8.4"]
+```
+
+This figure illustrates the Account Security Module, which consists of MFA and Recovery Codes, Sign-in Methods and Sessions, Document-Action Reverification, and Email-Verified Password Change submodules.
+
+### 1.8.1 MFA and Recovery Codes
+
+The MFA and Recovery Codes submodule provides the required authenticator-app enrollment and one-time backup-code management through Clerk. Doctor access remains blocked until authenticator enrollment and second-factor sign-in are complete.
+
+### 1.8.2 Sign-in Methods and Sessions
+
+The Sign-in Methods and Sessions submodule supports password and connected-account management plus active-session review or revocation.
+
+### 1.8.3 Document-Action Reverification
+
+The Document-Action Reverification submodule prompts the doctor for fresh multi-factor proof before protected medical-document operations and retries the original operation only after successful verification.
+
+### 1.8.4 Email-Verified Password Change
+
+The Email-Verified Password Change submodule sends a six-digit Clerk code to the doctor's verified primary email before accepting the current and replacement passwords. A successful change revokes the doctor's other sessions.

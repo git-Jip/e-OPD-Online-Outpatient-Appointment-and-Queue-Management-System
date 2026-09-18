@@ -47,13 +47,13 @@ export function SecretaryPriorityPage() {
   return (
     <section className="mx-auto max-w-6xl">
       <div className="secretary-hero-card">
-        <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-700">
+        <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-300">
           Doctor secretary
         </p>
-        <h1 className="mt-2 text-3xl font-black tracking-tight text-slate-950">
+        <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
           Priority verification
         </h1>
-        <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600 sm:text-base">
+        <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300 sm:text-base">
           Review senior citizen, PWD, and pregnancy priority claims for the
           assigned doctor's queue.
         </p>

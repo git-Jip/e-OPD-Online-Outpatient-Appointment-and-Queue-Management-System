@@ -266,7 +266,8 @@ try {
   assert.equal(recordedPayment.payment.amountDue, 750);
   assert.equal(recordedPayment.payment.amountPaid, 750);
   assert.equal(recordedPayment.payment.servicePriceRule.id, priceRuleId);
-  assert.equal(recordedPayment.payment.status, "PENDING_VERIFICATION");
+  assert.equal(recordedPayment.payment.status, "VERIFIED");
+  assert.ok(recordedPayment.payment.verifiedAt);
   assert.deepEqual(
     recordedPayment.payment.lineItems.map((item) => [
       item.label,
@@ -287,7 +288,7 @@ try {
     staffPendingConsultationPayments.payments.some(
       (payment) => payment.id === recordedPayment.payment.id,
     ),
-    true,
+    false,
   );
 
   await assert.rejects(
@@ -299,21 +300,20 @@ try {
         rejectionReason: "",
       }),
     }),
-    /403: Payment review is handled by the doctor's secretary\./,
+    /404: Route not found: PATCH \/api\/staff\/payments\//,
   );
 
-  const verifiedPayment = await request(
-    `/doctor/payments/${recordedPayment.payment.id}/verify`,
-    {
+  await assert.rejects(
+    request(`/doctor/payments/${recordedPayment.payment.id}/verify`, {
       method: "PATCH",
       headers: secretaryHeaders,
       body: JSON.stringify({
         status: "VERIFIED",
         rejectionReason: "",
       }),
-    },
+    }),
+    /409: Only payments pending verification can be reviewed\./,
   );
-  assert.equal(verifiedPayment.payment.status, "VERIFIED");
 
   const scheduleAppointment = await prisma.appointment.create({
     data: {

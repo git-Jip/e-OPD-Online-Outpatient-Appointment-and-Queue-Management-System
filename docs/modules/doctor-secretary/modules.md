@@ -65,7 +65,7 @@ The Clinic Day Cancellation submodule allows the secretary to cancel the schedul
 
 ## 1.3 Appointments Module
 
-The Appointments Module allows the secretary to approve or reject patient appointment requests, monitor today's approved appointments, review appointment history, and cancel eligible appointments for the assigned doctor.
+The Appointments Module allows the secretary to approve or reject pending by-appointment requests, monitor today's active appointments and automatically queued clinic bookings, review appointment history, and cancel eligible appointments for the assigned doctor.
 
 ### Figure 3: Hierarchical Diagram of Appointments Module
 
@@ -82,15 +82,15 @@ This figure illustrates the Appointments Module, which consists of Appointment R
 
 ### 1.3.1 Appointment Request List
 
-The Appointment Request List submodule displays pending appointment requests and active appointment records for the assigned doctor with patient contact details, appointment date and time, request source, checkup concern, status, and queue information when available. Completed consultations leave the default appointment worklist and continue in Patient Records and Payments.
+The Appointment Request List submodule displays pending by-appointment requests and active appointment records for the assigned doctor with patient contact details, appointment date and time, request source, checkup concern, status, and queue information when available. Same-day by-schedule clinic bookings appear already queued and do not wait for secretary approval. Completed consultations leave the default appointment worklist and continue in Patient Records and Payments.
 
 ### 1.3.2 Approval and Rejection Review
 
-The Approval and Rejection Review submodule allows the secretary to approve pending appointment requests into confirmed appointments or reject requests with an optional patient-facing note. The patient is notified of the review result.
+The Approval and Rejection Review submodule allows the secretary to approve pending by-appointment requests into confirmed appointments or reject requests with an optional patient-facing note. Same-day by-schedule clinic bookings bypass this review because the system confirms and queues them automatically. The patient is notified of the review result when review is required.
 
 ### 1.3.3 Today and History Views
 
-The Today and History Views submodule provides views for pending requests, today's active appointments, and appointment history, with date and status filters for appointment monitoring. Completed, cancelled, rejected, and no-show appointments remain available through explicit status filters or history.
+The Today and History Views submodule provides views for pending requests, today's active appointments, and appointment history. Today is fixed to the current clinic date and does not display a date picker. Appointment history opens on all completed consultations for the assigned doctor, including consultations completed today, and provides an optional date selector. Other closed outcomes remain available through the history status selector.
 
 ### 1.3.4 Appointment Cancellation
 
@@ -110,13 +110,14 @@ flowchart TB
     M --> C["Now Serving Panel<br/>1.4.3"]
     M --> D["Queue Board<br/>1.4.4"]
     M --> E["Queue Call and Notification Actions<br/>1.4.5"]
+    M --> F["Automatic Session Closure<br/>1.4.6"]
 ```
 
-This figure illustrates the Queue Module, which consists of Queue Date Selector, Queue Summary, Now Serving Panel, Queue Board, and Queue Call and Notification Actions submodules.
+This figure illustrates the Queue Module, which consists of Queue Date Selector, Queue Summary, Now Serving Panel, Queue Board, Queue Call and Notification Actions, and Automatic Session Closure submodules.
 
 ### 1.4.1 Queue Date Selector
 
-The Queue Date Selector submodule lets the secretary select the queue date to monitor for the assigned doctor's appointments. Today's queue opens on the current date by default and automatically assigns generated queue numbers to confirmed or checked-in appointments that are ready for today's queue.
+The Queue Date Selector submodule lets the secretary select the queue date to monitor for the assigned doctor's appointments. Today's queue opens on the current date by default. Same-day by-schedule patient bookings receive queue numbers immediately, while eligible confirmed or checked-in appointments can still be assigned automatically when they become ready for today's queue.
 
 ### 1.4.2 Queue Summary
 
@@ -128,15 +129,19 @@ The Now Serving Panel submodule shows the currently serving queue number, patien
 
 ### 1.4.4 Queue Board
 
-The Queue Board submodule lists queued appointments by queue number with patient details, appointment time, appointment status, queue status, and active line position when available. The board refreshes automatically and performs same-day automatic queue-number assignment for eligible confirmed or checked-in appointments.
+The Queue Board submodule lists queued appointments by queue number with patient details, appointment time, appointment status, queue status, and active line position when available. Queue numbers increase atomically within each doctor and clinic date so ordinary patients keep first-come, first-served booking order. The board refreshes automatically and performs same-day automatic queue-number assignment for eligible confirmed or checked-in fallback appointments. A serving appointment cannot be completed until the doctor has recorded its diagnosis; the secretary sees that the visit is waiting for diagnosis and can complete it after the diagnosis is saved.
 
 ### 1.4.5 Queue Call and Notification Actions
 
 The Queue Call and Notification Actions submodule allows the secretary to mark waiting or skipped queue entries as called and to send in-app queue notifications when the patient is near their turn or should proceed for service.
 
+### 1.4.6 Automatic Session Closure
+
+The Automatic Session Closure submodule lets the system close an open or paused queue after the assigned doctor's clinic end time once no patient remains waiting, called, or in service. The secretary can pause or resume queue calling but does not manually close the session. When no applicable clinic schedule exists, the latest queued appointment end time provides the closing-time fallback.
+
 ## 1.5 Patients Module
 
-The Patients Module provides a directory of patients connected to the assigned doctor's OPD appointments.
+The Patients Module provides the same completed-patient directory as the assigned doctor's Patient Records module. A patient appears after completing at least one consultation with that doctor.
 
 ### Figure 5: Hierarchical Diagram of Patients Module
 
@@ -152,15 +157,15 @@ This figure illustrates the Patients Module, which consists of Patient Search, P
 
 ### 1.5.1 Patient Search
 
-The Patient Search submodule allows the secretary to search patients by name or related patient information within the assigned doctor's patient scope.
+The Patient Search submodule allows the secretary to search by name or related patient information among patients with at least one completed consultation under the assigned doctor.
 
 ### 1.5.2 Patient Name List
 
-The Patient Name List submodule displays matching patients by patient name only, keeping the directory compact for scanning.
+The Patient Name List submodule displays matching completed-care patients by patient name only, keeping the directory compact for scanning. Pending, confirmed, queued, cancelled, rejected, expired, and no-show appointments do not add a patient to this directory.
 
 ### 1.5.3 Patient Record Details
 
-The Patient Record Details submodule opens after selecting a patient name and displays the patient's contact information, email address, gender when provided, birth date, hospital patient details, address, total OPD visits, latest checkup concern, doctor's diagnosis when available, and latest appointment status for the assigned doctor.
+The Patient Record Details submodule opens after selecting a patient name and displays the patient's contact information, email address, gender when provided, birth date, hospital patient details, address, total OPD visits, latest checkup concern, doctor's diagnosis when available, and latest appointment status for the assigned doctor. It also provides a read-only completed consultation history limited to visits under the secretary's assigned doctor, showing each visit date, checkup concern, and diagnosis.
 
 ## 1.6 Medical Requests Module
 
@@ -189,7 +194,7 @@ The Request Review Cards submodule displays each medical request with request ty
 
 ### 1.6.3 Preparation Handoff
 
-The Preparation Handoff submodule sends approved requests to the assigned doctor for document upload, replacement, removal, and release. Secretary-side payment verification is still required before the doctor can release a prepared document.
+The Preparation Handoff submodule sends approved requests to the assigned doctor for document upload, replacement, removal, and release. A verified payment is required before the doctor can release a prepared document; a fully paid secretary-recorded payment becomes verified when the secretary records it.
 
 ### 1.6.4 Request Status Actions
 
@@ -197,7 +202,7 @@ The Request Status Actions submodule supports moving pending requests to in revi
 
 ## 1.7 Payments Module
 
-The Payments Module allows the secretary to record final consultation charges for completed appointments under the assigned doctor and monitor the resulting payment records.
+The Payments Module allows the secretary to record final consultation charges for completed appointments under the assigned doctor, generate exact-amount QR Ph payment codes for posted unpaid bills, and monitor the resulting payment records.
 
 ### Figure 7: Hierarchical Diagram of Payments Module
 
@@ -206,17 +211,22 @@ flowchart TB
     M["Payments<br/>1.7"]
     M --> A["Payment Worklist<br/>1.7.1"]
     M --> B["Charge Entry Form<br/>1.7.2"]
+    M --> C["Dynamic QR Payment<br/>1.7.3"]
 ```
 
-This figure illustrates the Payments Module, which consists of Payment Worklist and Charge Entry Form submodules.
+This figure illustrates the Payments Module, which consists of Payment Worklist, Charge Entry Form, and Dynamic QR Payment submodules.
 
 ### 1.7.1 Payment Worklist
 
-The Payment Worklist submodule lists assigned-doctor payment records by active worklist or history view, payment type, and patient-name search text, using compact rows that show patient context, amount due, posted state, pay-onsite requests, checkout state when present, and verification state. The table has no separate action column; selecting an eligible worklist row opens the patient review panel. The single History button switches to verified payment records.
+The Payment Worklist submodule lists assigned-doctor payment records by active worklist or history view, payment type, and patient-name search text, using compact rows that show patient context, amount due, posted state, pay-onsite requests, hosted-checkout or QR-pending state when present, and verification state. The table has no separate action column; selecting an eligible active row opens the patient review panel. The single History button switches to a full-width verified-transaction list without the charge panel. Selecting a history transaction opens a near-full-screen, read-only payment receipt modal with transaction metadata and a compact itemized charge breakdown so the user does not need to scroll the underlying page to find the result.
 
 ### 1.7.2 Charge Entry Form
 
-The Charge Entry Form submodule lets the secretary select a completed patient visit or submitted medical request from the payment worklist and review a compact patient and bill summary first. Completed consultations begin as secretary-only draft bills so the secretary can add additional services or discounts before the patient sees the bill. Saving the final charge posts the bill to the patient. Bill line items stay behind a bill-breakdown control, while charge editing fields, additional service rows, discount entry, and onsite payment fields open in focused dialogs only when the secretary chooses to edit the bill or record an onsite payment. Pending secretary-recorded onsite payments open in the same selected patient panel with reference details so the secretary can verify or reject them before verified payments move to history. Online paid records may enter history automatically after a valid paid webhook verifies the posted amount.
+The Charge Entry Form submodule lets the secretary select a completed patient visit or submitted medical request from the payment worklist and review a compact patient and bill summary first. Completed consultations begin as secretary-only draft bills so the secretary can add additional services or discounts before the patient sees the bill. An unposted draft offers Review and post bill and does not expose payment recording or QR generation; posting makes the unpaid bill available on the patient's Payments page without marking it paid. Once posted, the patient can pay online, scan a secretary-generated QR, or choose pay onsite, and the secretary may edit the bill or select Record payment received after the clinic receives money. Editing the bill or recording clinic-received payment first cancels any active QR to prevent a stale amount from being paid. Bill line items stay behind a bill-breakdown control, while charge editing fields, additional service rows, discount entry, and payment-entry fields open in focused dialogs. The received-payment dialog supports Cash, Card, E-wallet, or Online and warns that confirming a full received payment marks the bill verified. A fully paid secretary-recorded payment moves directly to history. Manual verification remains available only for exceptional payment states, such as an online amount received below the posted amount due.
+
+### 1.7.3 Dynamic QR Payment
+
+The Dynamic QR Payment submodule lets the assigned doctor's secretary generate a PayMongo QR Ph code for the exact outstanding amount of a posted unpaid bill. The focused QR dialog shows the patient, bill source, amount, QR image, and a 30-minute countdown. Reopening an unexpired QR reuses the same code; after expiry, the secretary can generate a replacement. The system checks payment status while the dialog is open and uses PayMongo webhooks as the primary confirmation path. The secretary cannot manually confirm a QR payment: the record remains pending until PayMongo reports a successful transaction, after which a fully paid bill is verified and moved to History automatically.
 
 ## 1.8 Secretary Profile Module
 
@@ -273,3 +283,36 @@ The Notification List submodule displays persisted notifications for the secreta
 ### 1.9.3 Read Status Management
 
 The Read Status Management submodule allows the secretary to mark individual notifications as read or mark all notifications as read.
+
+## 1.10 Account Security Module
+
+The Account Security Module lets the doctor secretary manage a Clerk username, sign-in methods, required authenticator-app MFA, backup codes, passwords, connected accounts, and active sessions. The secretary cannot access the personnel workspace or protected APIs until an authenticator is enrolled and the current session has verified the second factor. Posting or changing bills, recording clinic-received payment, reviewing exceptional payments, and generating a payment QR require recent strict multi-factor reverification.
+
+### Figure 10: Hierarchical Diagram of Account Security Module
+
+```mermaid
+flowchart TB
+    M["Account Security<br/>1.10"]
+    M --> A["MFA and Recovery Codes<br/>1.10.1"]
+    M --> B["Sign-in Methods and Sessions<br/>1.10.2"]
+    M --> C["Payment-Action Reverification<br/>1.10.3"]
+    M --> D["Email-Verified Password Change<br/>1.10.4"]
+```
+
+This figure illustrates the Account Security Module, which consists of MFA and Recovery Codes, Sign-in Methods and Sessions, Payment-Action Reverification, and Email-Verified Password Change submodules.
+
+### 1.10.1 MFA and Recovery Codes
+
+The MFA and Recovery Codes submodule provides the required authenticator-app enrollment and one-time backup-code management through Clerk. Doctor Secretary access remains blocked until authenticator enrollment and second-factor sign-in are complete.
+
+### 1.10.2 Sign-in Methods and Sessions
+
+The Sign-in Methods and Sessions submodule supports password and connected-account management plus active-session review or revocation.
+
+### 1.10.3 Payment-Action Reverification
+
+The Payment-Action Reverification submodule prompts for fresh multi-factor proof before protected billing and payment operations and retries the original action only after successful verification.
+
+### 1.10.4 Email-Verified Password Change
+
+The Email-Verified Password Change submodule sends a six-digit Clerk code to the secretary's verified primary email before accepting the current and replacement passwords. A successful change revokes the secretary's other sessions.

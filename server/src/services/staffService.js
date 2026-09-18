@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { prisma } from "../config/prisma.js";
 import { AppError } from "../common/utils/AppError.js";
+import { expirePastAppointments } from "./appointmentExpiryService.js";
 import { getBusinessDateText } from "../common/utils/date.js";
 import { toDatabaseDate } from "./doctorService.js";
 import { assignQueueEntry, cancelActiveQueueEntry } from "./queueService.js";
@@ -32,6 +33,7 @@ function serializeAppointment(appointment) {
     source: appointment.source,
     status: appointment.status,
     reasonForVisit: appointment.reasonForVisit,
+    diagnosis: appointment.diagnosis,
     cancellationReason: appointment.cancellationReason,
     rejectionReason: appointment.rejectionReason,
     patient: {
@@ -252,6 +254,25 @@ export async function searchPatients(search) {
     orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
     take: trimmedSearch ? 20 : 200,
   });
+
+  const completedAppointments = patients.length
+    ? await prisma.appointment.findMany({
+        where: {
+          patientId: { in: patients.map((patient) => patient.id) },
+          status: "COMPLETED",
+        },
+        include: { doctor: true, queue: true },
+        orderBy: [{ appointmentDate: "desc" }, { startTime: "desc" }],
+      })
+    : [];
+  const completedByPatient = new Map();
+
+  for (const appointment of completedAppointments) {
+    const patientVisits = completedByPatient.get(appointment.patientId) ?? [];
+    patientVisits.push(appointment);
+    completedByPatient.set(appointment.patientId, patientVisits);
+  }
+
   return patients.map((patient) => ({
     id: patient.id,
     name: fullName(patient),
@@ -270,6 +291,29 @@ export async function searchPatients(search) {
       : null,
     previousHospitalDoctor: patient.previousHospitalDoctor,
     appointmentCount: patient._count?.appointments ?? 0,
+    visitHistory: (completedByPatient.get(patient.id) ?? []).map(
+      (appointment) => ({
+        id: appointment.id,
+        appointmentDate: dateText(appointment.appointmentDate),
+        startTime: appointment.startTime,
+        endTime: appointment.endTime,
+        bookingPath: appointment.bookingPath,
+        reasonForVisit: appointment.reasonForVisit,
+        diagnosis: appointment.diagnosis,
+        status: appointment.status,
+        doctor: {
+          id: appointment.doctor.id,
+          name: fullName(appointment.doctor),
+          specialization: appointment.doctor.specialization,
+        },
+        queue: appointment.queue
+          ? {
+              queueNumber: appointment.queue.queueNumber,
+              status: appointment.queue.status,
+            }
+          : null,
+      }),
+    ),
     latestAppointment: patient.appointments?.[0]
       ? {
           id: patient.appointments[0].id,
@@ -412,6 +456,7 @@ export async function registerWalkIn(userId, input) {
 }
 
 export async function listStaffAppointments(query) {
+  await expirePastAppointments({ doctorId: query.doctorId });
   const appointments = await prisma.appointment.findMany({
     where: {
       appointmentDate: query.date ? toDatabaseDate(query.date) : undefined,
@@ -424,7 +469,14 @@ export async function listStaffAppointments(query) {
       queue: true,
       priorityRequest: true,
     },
-    orderBy: [{ appointmentDate: "desc" }, { startTime: "asc" }],
+    orderBy:
+      query.status === "COMPLETED"
+        ? [
+            { appointmentDate: "desc" },
+            { completedAt: "desc" },
+            { startTime: "desc" },
+          ]
+        : [{ appointmentDate: "desc" }, { startTime: "asc" }],
     take: 300,
   });
   return appointments.map(serializeAppointment);
@@ -436,6 +488,7 @@ export async function processStaffAppointment(
   input,
 ) {
   await getStaffForUser(userId);
+  await expirePastAppointments({ appointmentId });
   const appointment = await prisma.appointment.findUnique({
     where: { id: appointmentId },
     include: {

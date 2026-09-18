@@ -57,10 +57,17 @@ export function StaffReportsPage() {
 
   return (
     <section>
-      <h1 className="text-3xl font-bold text-slate-900">Reports</h1>
-      <p className="mt-2 text-slate-600">
-        Generate downloadable CSV reports for OPD operations.
-      </p>
+      <div className="module-hero-card">
+        <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-300">
+          OPD staff
+        </p>
+        <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
+          Reports
+        </h1>
+        <p className="mt-2 text-slate-300">
+          Generate downloadable CSV reports for OPD operations.
+        </p>
+      </div>
       {message ? <div className="status-success">{message}</div> : null}
       {error ? <div className="status-error">{error}</div> : null}
 

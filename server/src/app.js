@@ -2,7 +2,8 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import morgan from "morgan";
-import { env } from "./config/env.js";
+import { clerkMiddleware } from "@clerk/express";
+import { clerkEnv, env } from "./config/env.js";
 import { adminRouter } from "./routes/adminRoutes.js";
 import { authRouter } from "./routes/authRoutes.js";
 import { dashboardRouter } from "./routes/dashboardRoutes.js";
@@ -52,6 +53,15 @@ app.use(
   }),
 );
 app.use(morgan(env.NODE_ENV === "production" ? "combined" : "dev"));
+
+if (clerkEnv.isConfigured) {
+  app.use(
+    clerkMiddleware({
+      publishableKey: env.CLERK_PUBLISHABLE_KEY,
+      secretKey: env.CLERK_SECRET_KEY,
+    }),
+  );
+}
 
 app.get("/api/health", (_req, res) => {
   res.json({ status: "ok", service: "e-OPD API" });

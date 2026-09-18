@@ -5,6 +5,7 @@ import { getBusinessDateText } from "../../src/common/utils/date.js";
 import { prisma } from "../../src/config/prisma.js";
 import { ensureSystemRoles } from "../../src/services/roleService.js";
 import { toDatabaseDate } from "../../src/services/doctorService.js";
+import { autoCloseEndedQueueSessions } from "../../src/services/queueSessionClosureService.js";
 
 const stamp = Date.now().toString().slice(-8);
 const staffEmail = `staff-flow-${stamp}@eopd.test`;
@@ -188,6 +189,13 @@ try {
   const secretaryHeaders = {
     Authorization: `Bearer ${secretaryLogin.accessToken}`,
   };
+  const doctorLogin = await request("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email: doctorEmail, password }),
+  });
+  const doctorHeaders = {
+    Authorization: `Bearer ${doctorLogin.accessToken}`,
+  };
 
   const profile = await request("/staff/profile", { headers: authHeaders });
   assert.equal(profile.profile.role, "OPD_STAFF");
@@ -325,14 +333,56 @@ try {
   });
   assert.equal(calledBySecretary.queue.status, "CALLED");
 
-  for (const status of ["SERVING", "COMPLETED"]) {
-    const update = await request(`/doctor/queues/${queueId}/status`, {
+  await assert.rejects(
+    request(`/doctor/appointments/${walkIn.appointmentId}/diagnosis`, {
+      method: "PATCH",
+      headers: doctorHeaders,
+      body: JSON.stringify({ diagnosis: "Diagnosis entered before the turn" }),
+    }),
+    /409: Diagnosis can only be recorded for the patient currently being served\./,
+  );
+
+  const serving = await request(`/doctor/queues/${queueId}/status`, {
+    method: "PATCH",
+    headers: secretaryHeaders,
+    body: JSON.stringify({ status: "SERVING" }),
+  });
+  assert.equal(serving.queue.status, "SERVING");
+
+  await assert.rejects(
+    request(`/doctor/queues/${queueId}/status`, {
       method: "PATCH",
       headers: secretaryHeaders,
-      body: JSON.stringify({ status }),
-    });
-    assert.equal(update.queue.status, status);
-  }
+      body: JSON.stringify({ status: "COMPLETED" }),
+    }),
+    /409: The doctor must record a diagnosis before the appointment can be completed\./,
+  );
+
+  const diagnosis = await request(
+    `/doctor/appointments/${walkIn.appointmentId}/diagnosis`,
+    {
+      method: "PATCH",
+      headers: doctorHeaders,
+      body: JSON.stringify({ diagnosis: "Acute viral upper respiratory infection" }),
+    },
+  );
+  assert.equal(diagnosis.appointment.diagnosis, "Acute viral upper respiratory infection");
+
+  const completed = await request(`/doctor/queues/${queueId}/status`, {
+    method: "PATCH",
+    headers: secretaryHeaders,
+    body: JSON.stringify({ status: "COMPLETED" }),
+  });
+  assert.equal(completed.queue.status, "COMPLETED");
+
+  await assert.rejects(
+    request(`/doctor/appointments/${walkIn.appointmentId}/diagnosis`, {
+      method: "PATCH",
+      headers: doctorHeaders,
+      body: JSON.stringify({ diagnosis: "Diagnosis edited after completion" }),
+    }),
+    /409: Diagnosis can only be recorded for the patient currently being served\./,
+  );
 
   const completedAppointment = await prisma.appointment.findUniqueOrThrow({
     where: { id: walkIn.appointmentId },
@@ -346,6 +396,35 @@ try {
     consultationPriceRuleId,
   );
   assert.equal(completedAppointment.paymentRecord.recordedById, null);
+
+  const staffCompletedHistory = await request(
+    "/staff/appointments?status=COMPLETED",
+    { headers: authHeaders },
+  );
+  const completedStaffRecord = staffCompletedHistory.appointments.find(
+    (appointment) => appointment.id === walkIn.appointmentId,
+  );
+  assert.ok(completedStaffRecord);
+  assert.equal(
+    completedStaffRecord.diagnosis,
+    "Acute viral upper respiratory infection",
+  );
+
+  const completedPatientRecord = await request(
+    "/staff/patients?search=Walkin",
+    { headers: authHeaders },
+  );
+  const completedVisit = completedPatientRecord.patients
+    .find((patient) => patient.id === walkInAppointment.patientId)
+    ?.visitHistory.find(
+      (visit) => visit.id === walkIn.appointmentId,
+    );
+  assert.ok(completedVisit);
+  assert.equal(
+    completedVisit.diagnosis,
+    "Acute viral upper respiratory infection",
+  );
+  assert.equal(completedVisit.doctor.id, doctorUser.doctor.id);
 
   const secretaryDraftPayments = await request(
     "/doctor/payments?status=UNPAID&type=CONSULTATION",
@@ -522,11 +601,28 @@ try {
     /409: Resume the queue session before calling a patient/,
   );
 
-  await request(`/doctor/queue-sessions/${queueSessionId}/status`, {
-    method: "PATCH",
-    headers: secretaryHeaders,
-    body: JSON.stringify({ status: "CLOSED" }),
+  await assert.rejects(
+    request(`/doctor/queue-sessions/${queueSessionId}/status`, {
+      method: "PATCH",
+      headers: secretaryHeaders,
+      body: JSON.stringify({ status: "CLOSED" }),
+    }),
+    /400:/,
+  );
+
+  const autoClosedCount = await autoCloseEndedQueueSessions({
+    queueSessionId,
+    currentDateText: dateText,
+    currentTimeText: "23:59",
   });
+  assert.equal(autoClosedCount, 1);
+  const autoClosedSession = await prisma.queueSession.findUniqueOrThrow({
+    where: { id: queueSessionId },
+  });
+  assert.equal(autoClosedSession.status, "CLOSED");
+  assert.equal(autoClosedSession.closedById, null);
+  assert.ok(autoClosedSession.closedAt);
+
   await assert.rejects(
     request(`/doctor/queues/${assignedQueue.id}/status`, {
       method: "PATCH",
@@ -534,6 +630,17 @@ try {
       body: JSON.stringify({ status: "CALLED" }),
     }),
     /409: A closed queue session cannot be changed/,
+  );
+
+  const secretaryCompletedHistory = await request(
+    "/doctor/appointments?status=COMPLETED",
+    { headers: secretaryHeaders },
+  );
+  assert.equal(
+    secretaryCompletedHistory.appointments.some(
+      (appointment) => appointment.id === walkIn.appointmentId,
+    ),
+    true,
   );
 
   const skippedAppointment = await prisma.appointment.findUniqueOrThrow({
@@ -561,6 +668,12 @@ try {
     await prisma.notification.deleteMany({ where: { userId: walkInUserId } });
   }
   if (queueSessionId) {
+    await prisma.auditTrail.deleteMany({
+      where: {
+        entityType: "QUEUE_SESSION",
+        entityId: queueSessionId,
+      },
+    });
     await prisma.priorityRequest.deleteMany({
       where: { queue: { queueSessionId } },
     });

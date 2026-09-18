@@ -102,6 +102,7 @@ export const doctorAppointmentQuerySchema = z.object({
       "COMPLETED",
       "CANCELLED",
       "NO_SHOW",
+      "EXPIRED",
     ])
     .optional(),
 });
@@ -165,7 +166,7 @@ export const secretaryQueueAutoAssignSchema = z.object({
 });
 
 export const secretaryQueueSessionStatusSchema = z.object({
-  status: z.enum(["OPEN", "PAUSED", "CLOSED"]),
+  status: z.enum(["OPEN", "PAUSED"]),
 });
 
 export const secretaryPriorityRequestSchema = z.object({

@@ -4,6 +4,11 @@ import { prisma } from "../config/prisma.js";
 import { env } from "../config/env.js";
 import { AppError } from "../common/utils/AppError.js";
 import { toDatabaseDate } from "./doctorService.js";
+import {
+  cancelPayMongoPaymentQr,
+  generatePayMongoPaymentQr,
+  syncPayMongoPaymentQr,
+} from "./paymentService.js";
 import { getStaffForUser } from "./staffService.js";
 
 function fullName(person) {
@@ -22,6 +27,16 @@ function dateText(date) {
 }
 
 function serializePayment(payment) {
+  const qrExpiresAt = payment.paymongoQrExpiresAt?.toISOString() ?? null;
+  const qrGatewayStatus = String(payment.paymongoStatus ?? "").toLowerCase();
+  const qrActive =
+    payment.status !== "VERIFIED" &&
+    Boolean(payment.paymongoQrGeneratedAt) &&
+    Boolean(payment.paymongoPaymentIntentId) &&
+    Boolean(payment.paymongoQrExpiresAt) &&
+    payment.paymongoQrExpiresAt.getTime() > Date.now() &&
+    ["awaiting_next_action", "processing"].includes(qrGatewayStatus);
+
   return {
     id: payment.id,
     servicePriceRule: payment.servicePriceRule
@@ -44,6 +59,21 @@ function serializePayment(payment) {
     paymongoCheckoutUrl: payment.paymongoCheckoutUrl,
     paymongoPaymentId: payment.paymongoPaymentId,
     paymongoStatus: payment.paymongoStatus,
+    paymentQr: payment.paymongoQrGeneratedAt
+      ? {
+          active: qrActive,
+          expiresAt: qrExpiresAt,
+          generatedAt: payment.paymongoQrGeneratedAt.toISOString(),
+          status:
+            payment.status === "VERIFIED"
+              ? "paid"
+              : qrActive
+                ? "pending"
+                : qrGatewayStatus === "failed"
+                  ? "failed"
+                  : "expired",
+        }
+      : null,
     isPosted: payment.isPosted,
     paidAt: payment.paidAt?.toISOString() ?? null,
     onsitePaymentRequestedAt:
@@ -290,6 +320,44 @@ export async function listSecretaryPayments(userId, query) {
   return payments.map(serializePayment);
 }
 
+async function getScopedSecretaryPayment(userId, paymentId) {
+  const secretary = await getActiveSecretaryForUser(userId);
+  const payment = await prisma.paymentRecord.findFirst({
+    where: {
+      id: paymentId,
+      OR: [
+        { appointment: { doctorId: secretary.assignedDoctorId } },
+        {
+          medicalRequest: {
+            appointment: { doctorId: secretary.assignedDoctorId },
+          },
+        },
+      ],
+    },
+    include: paymentInclude,
+  });
+
+  if (!payment) {
+    throw new AppError("Payment record not found.", 404);
+  }
+
+  return payment;
+}
+
+export async function generateSecretaryPaymentQr(userId, paymentId) {
+  await getScopedSecretaryPayment(userId, paymentId);
+  const qr = await generatePayMongoPaymentQr(userId, paymentId);
+  const payment = await getScopedSecretaryPayment(userId, paymentId);
+  return { payment: serializePayment(payment), qr };
+}
+
+export async function syncSecretaryPaymentQr(userId, paymentId) {
+  await getScopedSecretaryPayment(userId, paymentId);
+  const qr = await syncPayMongoPaymentQr(paymentId);
+  const payment = await getScopedSecretaryPayment(userId, paymentId);
+  return { payment: serializePayment(payment), qr };
+}
+
 export async function recordPayment(userId, appointmentId, input) {
   void appointmentId;
   void input;
@@ -342,7 +410,18 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
   }
 
   const onsitePaymentSubmitted = input.amountPaid > 0;
-  const status = onsitePaymentSubmitted ? "PENDING_VERIFICATION" : "UNPAID";
+  const onsitePaymentRecordedAt = onsitePaymentSubmitted ? new Date() : null;
+  const status = onsitePaymentSubmitted ? "VERIFIED" : "UNPAID";
+
+  if (existing?.paymongoQrGeneratedAt) {
+    await cancelPayMongoPaymentQr(
+      userId,
+      existing.id,
+      onsitePaymentSubmitted
+        ? "Clinic-received payment recorded"
+        : "Posted bill changed",
+    );
+  }
 
   let paymentId;
   try {
@@ -367,15 +446,18 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
           paymongoCheckoutUrl: null,
           paymongoPaymentId: null,
           paymongoPaymentIntentId: null,
+          paymongoQrPaymentMethodId: null,
           paymongoStatus: null,
           paymongoWebhookEventId: null,
           paymongoCheckoutCreatedAt: null,
-          paidAt: onsitePaymentSubmitted ? new Date() : null,
+          paymongoQrGeneratedAt: null,
+          paymongoQrExpiresAt: null,
+          paidAt: onsitePaymentRecordedAt,
           onsitePaymentRequestedAt: null,
           recordedById: userId,
           isPosted: true,
-          verifiedById: null,
-          verifiedAt: null,
+          verifiedById: onsitePaymentSubmitted ? userId : null,
+          verifiedAt: onsitePaymentRecordedAt,
           rejectionReason: null,
           lineItems: {
             deleteMany: {},
@@ -400,14 +482,19 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
           paymongoCheckoutUrl: null,
           paymongoPaymentId: null,
           paymongoPaymentIntentId: null,
+          paymongoQrPaymentMethodId: null,
           paymongoStatus: null,
           paymongoWebhookEventId: null,
           paymongoCheckoutCreatedAt: null,
-          paidAt: onsitePaymentSubmitted ? new Date() : null,
+          paymongoQrGeneratedAt: null,
+          paymongoQrExpiresAt: null,
+          paidAt: onsitePaymentRecordedAt,
           onsitePaymentRequestedAt: null,
           recordedById: userId,
           isPosted: true,
           status,
+          verifiedById: onsitePaymentSubmitted ? userId : null,
+          verifiedAt: onsitePaymentRecordedAt,
           lineItems: {
             create: billing.lineItems,
           },
@@ -421,10 +508,10 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
           channel: "IN_APP",
           status: "SENT",
           title: onsitePaymentSubmitted
-            ? "Onsite payment submitted"
+            ? "Onsite payment verified"
             : "Payment record updated",
           message: onsitePaymentSubmitted
-            ? `Your onsite payment of PHP ${Number(input.amountPaid).toFixed(2)} is pending secretary verification.`
+            ? `Your onsite payment of PHP ${Number(input.amountPaid).toFixed(2)} was recorded and verified.`
             : `Your current amount due is PHP ${amountDue.toFixed(2)}.`,
           sentAt: new Date(),
         },
@@ -451,6 +538,7 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
     amountPaid: onsitePaymentSubmitted ? input.amountPaid : 0,
     lineItems: billing.lineItems,
     status,
+    verifiedOnRecord: onsitePaymentSubmitted,
   });
   return serializePayment(payment);
 }
@@ -504,7 +592,18 @@ export async function recordSecretaryMedicalRequestPayment(
   }
 
   const onsitePaymentSubmitted = input.amountPaid > 0;
-  const status = onsitePaymentSubmitted ? "PENDING_VERIFICATION" : "UNPAID";
+  const onsitePaymentRecordedAt = onsitePaymentSubmitted ? new Date() : null;
+  const status = onsitePaymentSubmitted ? "VERIFIED" : "UNPAID";
+
+  if (existing?.paymongoQrGeneratedAt) {
+    await cancelPayMongoPaymentQr(
+      userId,
+      existing.id,
+      onsitePaymentSubmitted
+        ? "Clinic-received payment recorded"
+        : "Posted bill changed",
+    );
+  }
 
   let paymentId;
   try {
@@ -529,15 +628,18 @@ export async function recordSecretaryMedicalRequestPayment(
           paymongoCheckoutUrl: null,
           paymongoPaymentId: null,
           paymongoPaymentIntentId: null,
+          paymongoQrPaymentMethodId: null,
           paymongoStatus: null,
           paymongoWebhookEventId: null,
           paymongoCheckoutCreatedAt: null,
-          paidAt: onsitePaymentSubmitted ? new Date() : null,
+          paymongoQrGeneratedAt: null,
+          paymongoQrExpiresAt: null,
+          paidAt: onsitePaymentRecordedAt,
           onsitePaymentRequestedAt: null,
           recordedById: userId,
           isPosted: true,
-          verifiedById: null,
-          verifiedAt: null,
+          verifiedById: onsitePaymentSubmitted ? userId : null,
+          verifiedAt: onsitePaymentRecordedAt,
           rejectionReason: null,
           lineItems: {
             deleteMany: {},
@@ -562,14 +664,19 @@ export async function recordSecretaryMedicalRequestPayment(
           paymongoCheckoutUrl: null,
           paymongoPaymentId: null,
           paymongoPaymentIntentId: null,
+          paymongoQrPaymentMethodId: null,
           paymongoStatus: null,
           paymongoWebhookEventId: null,
           paymongoCheckoutCreatedAt: null,
-          paidAt: onsitePaymentSubmitted ? new Date() : null,
+          paymongoQrGeneratedAt: null,
+          paymongoQrExpiresAt: null,
+          paidAt: onsitePaymentRecordedAt,
           onsitePaymentRequestedAt: null,
           recordedById: userId,
           isPosted: true,
           status,
+          verifiedById: onsitePaymentSubmitted ? userId : null,
+          verifiedAt: onsitePaymentRecordedAt,
           lineItems: {
             create: billing.lineItems,
           },
@@ -585,10 +692,10 @@ export async function recordSecretaryMedicalRequestPayment(
           channel: "IN_APP",
           status: "SENT",
           title: onsitePaymentSubmitted
-            ? "Medical request onsite payment submitted"
+            ? "Medical request onsite payment verified"
             : "Medical request bill posted",
           message: onsitePaymentSubmitted
-            ? `Your onsite medical request payment of PHP ${Number(input.amountPaid).toFixed(2)} is pending secretary verification.`
+            ? `Your onsite medical request payment of PHP ${Number(input.amountPaid).toFixed(2)} was recorded and verified. Your doctor can now release the prepared document.`
             : `Your medical request amount due is PHP ${amountDue.toFixed(2)}.`,
           sentAt: new Date(),
         },
@@ -617,6 +724,7 @@ export async function recordSecretaryMedicalRequestPayment(
     amountPaid: onsitePaymentSubmitted ? input.amountPaid : 0,
     lineItems: billing.lineItems,
     status,
+    verifiedOnRecord: onsitePaymentSubmitted,
   });
   return serializePayment(payment);
 }

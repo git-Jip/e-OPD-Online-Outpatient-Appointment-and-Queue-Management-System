@@ -114,7 +114,7 @@ function LatestVisitSummary({ latest, mode }) {
   );
 }
 
-function VisitHistory({ visits }) {
+function VisitHistory({ visits, mode }) {
   if (!visits?.length) {
     return (
       <p className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-500">
@@ -128,7 +128,11 @@ function VisitHistory({ visits }) {
       {visits.map((visit) => (
         <article
           key={visit.id}
-          className="grid gap-3 px-4 py-3 md:grid-cols-[11rem_minmax(0,1fr)_minmax(0,1fr)]"
+          className={`grid gap-3 px-4 py-3 ${
+            mode === "staff"
+              ? "md:grid-cols-[11rem_minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,1fr)]"
+              : "md:grid-cols-[11rem_minmax(0,1fr)_minmax(0,1fr)]"
+          }`}
         >
           <div>
             <p className="text-sm font-black text-slate-950">
@@ -156,6 +160,18 @@ function VisitHistory({ visits }) {
               {visit.diagnosis || "Not recorded"}
             </p>
           </div>
+          {mode === "staff" ? (
+            <div>
+              <p className="text-xs font-black uppercase tracking-wide text-slate-500">
+                Doctor
+              </p>
+              <p className="mt-1 text-sm font-semibold leading-5 text-slate-700">
+                {visit.doctor
+                  ? `${visit.doctor.name} | ${visit.doctor.specialization}`
+                  : "Not recorded"}
+              </p>
+            </div>
+          ) : null}
         </article>
       ))}
     </div>
@@ -246,7 +262,7 @@ function PatientRecordModal({ patient, mode, onClose, showVisitHistory }) {
               <h3 className="border-b border-slate-200 pb-2 text-sm font-black uppercase tracking-[0.16em] text-slate-500">
                 Completed consultation history
               </h3>
-              <VisitHistory visits={patient.visitHistory} />
+              <VisitHistory visits={patient.visitHistory} mode={mode} />
             </section>
           ) : null}
         </div>
@@ -379,14 +395,14 @@ export function PatientDirectoryPage({
 
   return (
     <section>
-      <div className={mode === "secretary" ? "secretary-hero-card" : "section-card"}>
-        <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-700">
+      <div className={mode === "secretary" ? "secretary-hero-card" : "module-hero-card"}>
+        <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-300">
           {eyebrow}
         </p>
-        <h1 className="mt-2 text-3xl font-black tracking-tight text-slate-950">
+        <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
           {title}
         </h1>
-        <p className="mt-2 max-w-3xl text-slate-600">{subtitle}</p>
+        <p className="mt-2 max-w-3xl text-slate-300">{subtitle}</p>
       </div>
 
       {error ? <div className="status-error">{error}</div> : null}

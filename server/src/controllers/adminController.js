@@ -6,6 +6,7 @@ import {
   auditTrailQuerySchema,
   createManagedUserSchema,
   createServicePriceRuleSchema,
+  recoverUserMfaSchema,
   restoreBackupSchema,
   roleCodeParamSchema,
   updateServicePriceRuleSchema,
@@ -22,6 +23,7 @@ import {
   listAuditTrails,
   listManagedUsers,
   listServicePriceRules,
+  recoverManagedUserMfa,
   restoreArchive,
   updateServicePriceRule,
   updateManagedUserStatus,
@@ -45,7 +47,9 @@ export async function createUser(req, res) {
   const input = createManagedUserSchema.parse(req.body);
   const user = await createManagedUser(requestAuditContext(req), input);
   res.status(201).json({
-    message: "User account created successfully.",
+    message: user.invitationSent
+      ? "User account created and secure Clerk invitation sent."
+      : "User account created successfully.",
     user,
   });
 }
@@ -66,6 +70,20 @@ export async function assignUserRole(req, res) {
   const input = assignUserRoleSchema.parse(req.body);
   const user = await assignManagedUserRole(requestAuditContext(req), id, input);
   res.json({ message: "User role assigned successfully.", user });
+}
+
+export async function recoverUserMfa(req, res) {
+  const { id } = adminIdSchema.parse(req.params);
+  const { reason } = recoverUserMfaSchema.parse(req.body);
+  const result = await recoverManagedUserMfa(
+    requestAuditContext(req),
+    id,
+    reason,
+  );
+  res.json({
+    message: "The user's MFA methods were reset and active sessions revoked.",
+    ...result,
+  });
 }
 
 export async function getPermissions(_req, res) {

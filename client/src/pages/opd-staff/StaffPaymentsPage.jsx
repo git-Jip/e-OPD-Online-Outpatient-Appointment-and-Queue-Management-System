@@ -13,7 +13,7 @@ export function StaffPaymentsPage() {
       showHeaderControls={false}
       headerEyebrow="OPD staff billing"
       headerTitle="Payment records"
-      headerDescription="Monitor payments pending secretary review and view verified payment history."
+      headerDescription="Monitor exceptional payments awaiting secretary review and view verified payment history."
     />
   );
 }

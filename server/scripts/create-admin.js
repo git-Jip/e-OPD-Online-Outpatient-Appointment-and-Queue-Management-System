@@ -1,81 +1,28 @@
-import { hash } from "bcryptjs";
-import { emitKeypressEvents } from "node:readline";
+import { clerkClient } from "@clerk/express";
 import { createInterface } from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import { ZodError } from "zod";
 import { createManagedUserSchema } from "../src/common/validators/adminSchemas.js";
+import { clerkEnv, env } from "../src/config/env.js";
 import { prisma } from "../src/config/prisma.js";
 import { ensureSystemRoles } from "../src/services/roleService.js";
 
 const prompt = createInterface({ input, output });
-let promptClosed = false;
 
 async function ask(label) {
   return (await prompt.question(label)).trim();
 }
 
-async function askHidden(label) {
-  if (process.env.EOPD_ADMIN_PASSWORD) {
-    return process.env.EOPD_ADMIN_PASSWORD;
-  }
-  if (!input.isTTY || typeof input.setRawMode !== "function") {
+try {
+  if (!clerkEnv.isConfigured) {
     throw new Error(
-      "Set EOPD_ADMIN_PASSWORD when administrator creation is not interactive.",
+      "Configure Clerk before creating the first administrator account.",
     );
   }
 
-  emitKeypressEvents(input);
-  input.setRawMode(true);
-  input.resume();
-  output.write(label);
-
-  return new Promise((resolve, reject) => {
-    let value = "";
-
-    const finish = (error) => {
-      input.removeListener("data", onData);
-      input.setRawMode(false);
-      input.pause();
-      output.write("\n");
-      if (error) {
-        reject(error);
-      } else {
-        resolve(value);
-      }
-    };
-
-    const onData = (chunk) => {
-      for (const character of String(chunk)) {
-        if (character === "\u0003") {
-          finish(new Error("Administrator creation cancelled."));
-          return;
-        }
-        if (character === "\r" || character === "\n") {
-          finish();
-          return;
-        }
-        if (character === "\b" || character === "\u007f") {
-          if (value.length > 0) {
-            value = value.slice(0, -1);
-            output.write("\b \b");
-          }
-          continue;
-        }
-        if (character >= " ") {
-          value += character;
-          output.write("*");
-        }
-      }
-    };
-
-    input.on("data", onData);
-  });
-}
-
-try {
   console.log("Create the first e-OPD administrator account.");
 
-  const answers = {
+  const details = createManagedUserSchema.parse({
     role: "ADMIN",
     firstName: await ask("First name: "),
     middleName: await ask("Middle name (optional): "),
@@ -87,27 +34,21 @@ try {
       (await ask("Position (press Enter for System Administrator): ")) ||
       "System Administrator",
     email: await ask("Email address: "),
+    password: "",
     licenseNumber: "",
     specialization: "",
     department: "",
     roomNumber: "",
-  };
-  prompt.close();
-  promptClosed = true;
-  const details = createManagedUserSchema.parse({
-    ...answers,
-    password: await askHidden("Password: "),
   });
 
   await ensureSystemRoles();
   const role = await prisma.role.findUniqueOrThrow({
     where: { code: "ADMIN" },
   });
-  const passwordHash = await hash(details.password, 12);
-  const user = await prisma.user.create({
+  let user = await prisma.user.create({
     data: {
       email: details.email,
-      passwordHash,
+      passwordHash: null,
       roleId: role.id,
       termsAcceptedAt: new Date(),
       termsVersion: "1.0",
@@ -125,6 +66,53 @@ try {
     },
   });
 
+  let invitationSent = false;
+  try {
+    const clerkUsers = await clerkClient.users.getUserList({
+      emailAddress: [details.email],
+      limit: 2,
+    });
+    const existing = clerkUsers.data.find((candidate) =>
+      candidate.emailAddresses.some(
+        (address) =>
+          address.emailAddress.trim().toLowerCase() === details.email,
+      ),
+    );
+
+    if (existing) {
+      const verified = existing.emailAddresses.some(
+        (address) =>
+          address.emailAddress.trim().toLowerCase() === details.email &&
+          address.verification?.status === "verified",
+      );
+      if (!verified) {
+        throw new Error(
+          "This email exists in Clerk but is not verified. Verify it first.",
+        );
+      }
+
+      user = await prisma.user.update({
+        where: { id: user.id },
+        data: {
+          firebaseUid: `clerk:${existing.id}`,
+          emailVerifiedAt: new Date(),
+        },
+      });
+    } else {
+      await clerkClient.invitations.createInvitation({
+        emailAddress: details.email,
+        notify: true,
+        expiresInDays: 7,
+        redirectUrl: new URL("/signup", env.CLIENT_URL).toString(),
+        publicMetadata: { eopdRole: "ADMIN" },
+      });
+      invitationSent = true;
+    }
+  } catch (error) {
+    await prisma.user.delete({ where: { id: user.id } }).catch(() => {});
+    throw error;
+  }
+
   await prisma.auditTrail.create({
     data: {
       actorUserId: user.id,
@@ -135,11 +123,16 @@ try {
         email: details.email,
         role: "ADMIN",
         status: "ACTIVE",
+        invitationSent,
       },
     },
   });
 
-  console.log(`Administrator account created for ${details.email}.`);
+  console.log(
+    invitationSent
+      ? "Administrator account created and Clerk invitation sent."
+      : "Administrator account created and linked to the existing Clerk user.",
+  );
 } catch (error) {
   if (error instanceof ZodError) {
     for (const issue of error.issues) {
@@ -148,15 +141,13 @@ try {
     process.exitCode = 1;
   } else if (error.code === "P2002") {
     console.error(
-      "That email, employee number, or contact number is already in use.",
+      "That email, employee number, contact number, or Clerk identity is already in use.",
     );
     process.exitCode = 1;
   } else {
     throw error;
   }
 } finally {
-  if (!promptClosed) {
-    prompt.close();
-  }
+  prompt.close();
   await prisma.$disconnect();
 }

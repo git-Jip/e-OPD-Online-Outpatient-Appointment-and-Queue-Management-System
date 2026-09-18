@@ -47,10 +47,17 @@ export function AdminAuditPage() {
 
   return (
     <section>
-      <h1 className="text-3xl font-bold text-slate-900">Audit trail</h1>
-      <p className="mt-2 text-slate-600">
-        Review traceable system actions, responsible users, and affected records.
-      </p>
+      <div className="module-hero-card">
+        <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-300">
+          Administration
+        </p>
+        <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
+          Audit trail
+        </h1>
+        <p className="mt-2 text-slate-300">
+          Review traceable system actions, responsible users, and affected records.
+        </p>
+      </div>
 
       {error ? (
         <div className="status-error">{error}</div>

@@ -29,6 +29,13 @@ export async function archiveManagedUser(userId, reason) {
   return response.data.archive;
 }
 
+export async function recoverManagedUserMfa(userId, reason) {
+  const response = await api.post(`/admin/users/${userId}/mfa-recovery`, {
+    reason,
+  });
+  return response.data;
+}
+
 export async function getAccessMatrix() {
   const response = await api.get("/admin/permissions");
   return response.data;
@@ -77,14 +84,7 @@ export async function downloadBackup(backup) {
   const response = await api.get(`/admin/backups/${backup.id}/download`, {
     responseType: "blob",
   });
-  const url = URL.createObjectURL(response.data);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = backup.fileName;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
+  return { blob: response.data, fileName: backup.fileName };
 }
 
 export async function restoreDatabaseBackup(backupId, confirmation) {

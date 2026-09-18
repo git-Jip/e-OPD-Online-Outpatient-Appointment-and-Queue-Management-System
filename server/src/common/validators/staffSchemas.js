@@ -74,6 +74,7 @@ export const staffAppointmentQuerySchema = z.object({
       "COMPLETED",
       "CANCELLED",
       "NO_SHOW",
+      "EXPIRED",
     ])
     .optional(),
 });

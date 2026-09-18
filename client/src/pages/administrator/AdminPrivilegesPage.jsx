@@ -1,11 +1,18 @@
 import { useEffect, useState } from "react";
 import {
+  getSensitiveActionError,
+  useReverifiedAction,
+} from "../../hooks/useReverifiedAction.js";
+import {
   getAccessMatrix,
   updateRolePermissions,
 } from "../../services/adminService.js";
 import { getApiError } from "../../services/api.js";
 
 export function AdminPrivilegesPage() {
+  const savePermissionsWithVerification = useReverifiedAction(
+    updateRolePermissions,
+  );
   const [matrix, setMatrix] = useState({
     permissions: [],
     roles: [],
@@ -55,7 +62,7 @@ export function AdminPrivilegesPage() {
     setMessage("");
     setError("");
     try {
-      const permissionCodes = await updateRolePermissions(
+      const permissionCodes = await savePermissionsWithVerification(
         roleCode,
         draft[roleCode] ?? [],
       );
@@ -65,7 +72,7 @@ export function AdminPrivilegesPage() {
       }));
       setMessage(`${roleCode.replaceAll("_", " ")} privileges updated.`);
     } catch (requestError) {
-      setError(getApiError(requestError));
+      setError(getSensitiveActionError(requestError));
     } finally {
       setSavingRole("");
     }
@@ -73,17 +80,15 @@ export function AdminPrivilegesPage() {
 
   return (
     <section>
-      <div className="relative overflow-hidden rounded-[2rem] border border-white/75 bg-white/80 p-6 shadow-2xl shadow-blue-950/8 backdrop-blur-2xl">
-        <div className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-cyan-300/25 blur-3xl" />
-        <div className="pointer-events-none orbital-grid absolute inset-0 opacity-60" />
+      <div className="module-hero-card">
         <div className="relative max-w-3xl">
-          <p className="text-xs font-black uppercase tracking-[0.22em] text-cyan-700">
+          <p className="text-xs font-black uppercase tracking-[0.22em] text-cyan-300">
             Role access
           </p>
-          <h1 className="mt-3 text-3xl font-black tracking-tight text-slate-950">
+          <h1 className="mt-3 text-3xl font-black tracking-tight text-white">
             Access privileges
           </h1>
-          <p className="mt-2 text-slate-600">
+          <p className="mt-2 text-slate-300">
             Configure module access by role. Required administrator privileges are
             locked to prevent system lockout.
           </p>

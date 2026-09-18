@@ -1,5 +1,11 @@
 import { hash } from "bcryptjs";
+import { clerkClient } from "@clerk/express";
 import { AppError } from "../common/utils/AppError.js";
+import {
+  clerkEnv,
+  env,
+  isLegacyPasswordAuthEnabled,
+} from "../config/env.js";
 import { prisma } from "../config/prisma.js";
 import { writeAuditTrail } from "./auditService.js";
 import {
@@ -14,6 +20,19 @@ const userInclude = {
   opdStaff: true,
   administrator: true,
 };
+
+const clerkIdentityPrefix = "clerk:";
+
+export function getLinkedClerkUserId(firebaseUid) {
+  if (
+    typeof firebaseUid !== "string" ||
+    !firebaseUid.startsWith(clerkIdentityPrefix)
+  ) {
+    return null;
+  }
+
+  return firebaseUid.slice(clerkIdentityPrefix.length) || null;
+}
 
 function fullName(profile) {
   if (!profile) {
@@ -94,6 +113,7 @@ function serializeManagedUser(user) {
     hasAdministratorProfile: Boolean(user.administrator),
     createdAt: user.createdAt.toISOString(),
     lastLoginAt: user.lastLoginAt?.toISOString() ?? null,
+    clerkLinked: Boolean(getLinkedClerkUserId(user.firebaseUid)),
   };
 }
 
@@ -246,7 +266,93 @@ export async function listManagedUsers(query) {
   return users.map(serializeManagedUser);
 }
 
+export async function recoverManagedUserMfa(actor, userId, reason) {
+  if (!clerkEnv.isConfigured) {
+    throw new AppError("Clerk authentication is not configured.", 503);
+  }
+
+  if (actor.actorUserId === userId) {
+    throw new AppError("You cannot reset your own MFA methods.", 409);
+  }
+
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      id: true,
+      firebaseUid: true,
+      status: true,
+      role: { select: { isActive: true } },
+    },
+  });
+
+  if (!user || user.status !== "ACTIVE" || !user.role.isActive) {
+    throw new AppError("The target account is unavailable.", 409);
+  }
+
+  const clerkUserId = getLinkedClerkUserId(user.firebaseUid);
+  if (!clerkUserId) {
+    throw new AppError("The target account is not linked to Clerk.", 409);
+  }
+
+  const sessionPage = await clerkClient.sessions.getSessionList({
+    userId: clerkUserId,
+    status: "active",
+    limit: 500,
+  });
+
+  await clerkClient.users.disableUserMFA(clerkUserId);
+
+  const revocationResults = await Promise.allSettled(
+    sessionPage.data.map((session) =>
+      clerkClient.sessions.revokeSession(session.id),
+    ),
+  );
+  const revokedSessionCount = revocationResults.filter(
+    (result) => result.status === "fulfilled",
+  ).length;
+  const failedSessionCount = revocationResults.length - revokedSessionCount;
+
+  await prisma.userSession.deleteMany({ where: { userId } });
+
+  await writeAuditTrail({
+    ...actor,
+    action:
+      failedSessionCount === 0
+        ? "USER_MFA_RECOVERY_COMPLETED"
+        : "USER_MFA_RECOVERY_PARTIAL",
+    entityType: "USER",
+    entityId: userId,
+    newValues: {
+      identityVerificationReason: reason,
+      revokedSessionCount,
+      failedSessionCount,
+    },
+  });
+
+  if (failedSessionCount > 0) {
+    throw new AppError(
+      "MFA was reset, but one or more active sessions could not be revoked. Review the audit trail and revoke them in Clerk.",
+      502,
+    );
+  }
+
+  return { userId, revokedSessionCount };
+}
+
 export async function createManagedUser(actor, input) {
+  const useLegacyPassword = isLegacyPasswordAuthEnabled();
+
+  if (useLegacyPassword && !input.password) {
+    throw new AppError("A temporary password is required in test mode.", 400);
+  }
+
+  if (!useLegacyPassword && !clerkEnv.isConfigured) {
+    throw new AppError(
+      "Clerk must be configured before personnel accounts can be created.",
+      503,
+    );
+  }
+
   const role = await prisma.role.findUnique({
     where: { code: input.role },
   });
@@ -269,7 +375,7 @@ export async function createManagedUser(actor, input) {
     }
   }
 
-  const passwordHash = await hash(input.password, 12);
+  const passwordHash = useLegacyPassword ? await hash(input.password, 12) : null;
   let user;
 
   try {
@@ -297,7 +403,69 @@ export async function createManagedUser(actor, input) {
     throw error;
   }
 
-  const serialized = serializeManagedUser(user);
+  let invitationSent = false;
+  if (!useLegacyPassword) {
+    try {
+      const clerkUsers = await clerkClient.users.getUserList({
+        emailAddress: [input.email],
+        limit: 2,
+      });
+      const existingClerkUser = clerkUsers.data.find((candidate) =>
+        candidate.emailAddresses.some(
+          (address) =>
+            address.emailAddress.trim().toLowerCase() === input.email,
+        ),
+      );
+
+      if (existingClerkUser) {
+        const verifiedEmail = existingClerkUser.emailAddresses.find(
+          (address) =>
+            address.emailAddress.trim().toLowerCase() === input.email &&
+            address.verification?.status === "verified",
+        );
+        if (!verifiedEmail) {
+          throw new AppError(
+            "This email already exists in Clerk but is not verified. Ask the user to verify it before creating the personnel account.",
+            409,
+          );
+        }
+
+        user = await prisma.user.update({
+          where: { id: user.id },
+          data: {
+            firebaseUid: `${clerkIdentityPrefix}${existingClerkUser.id}`,
+            emailVerifiedAt: new Date(),
+          },
+          include: userInclude,
+        });
+      } else {
+        await clerkClient.invitations.createInvitation({
+          emailAddress: input.email,
+          notify: true,
+          expiresInDays: 7,
+          redirectUrl: new URL("/signup", env.CLIENT_URL).toString(),
+          publicMetadata: { eopdRole: input.role },
+        });
+        invitationSent = true;
+      }
+    } catch (error) {
+      await prisma.user.delete({ where: { id: user.id } }).catch(() => {});
+
+      if (error instanceof AppError) {
+        throw error;
+      }
+
+      throw new AppError(
+        "Clerk could not create or link this personnel account. No local account was kept.",
+        502,
+      );
+    }
+  }
+
+  const serialized = {
+    ...serializeManagedUser(user),
+    invitationSent,
+  };
   await writeAuditTrail({
     ...actor,
     action: "USER_CREATED",

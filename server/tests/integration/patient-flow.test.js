@@ -54,6 +54,7 @@ const clinicDayOrder = [
 let server;
 let baseUrl;
 let patientUserId;
+let secondPatientUserId;
 let incompleteGooglePatientUserId;
 let doctorUserId;
 let secretaryUserId;
@@ -241,7 +242,7 @@ try {
       endTime: minutesToTime(scheduleEnd),
       patientBookingOpensAt: "00:00",
       slotDurationMinutes: 10,
-      maxPatients: 1,
+      maxPatients: 2,
       effectiveFrom: new Date("2026-01-01T00:00:00.000Z"),
       createdById: doctorUser.id,
     })),
@@ -321,8 +322,10 @@ try {
   const incompleteGooglePatient = await syncClerkUser(
     {
       id: `patient-flow-google-${stamp}`,
+      legalAcceptedAt: Date.now(),
       primaryEmailAddress: {
         emailAddress: `patient-flow-google-${stamp}@eopd.test`,
+        verification: { status: "verified" },
       },
       emailAddresses: [],
     },
@@ -461,9 +464,41 @@ try {
       reasonForVisit: "General outpatient consultation",
     }),
   });
-  assert.equal(booking.appointment.status, "PENDING");
+  assert.equal(booking.appointment.status, "IN_QUEUE");
   assert.equal(booking.appointment.bookingPath, "SCHEDULE");
-  assert.equal(booking.appointment.queue, null);
+  assert.equal(booking.appointment.queue.queueNumber, 1);
+
+  const secondPatientSignup = await request("/auth/signup", {
+    method: "POST",
+    body: JSON.stringify({
+      firstName: "Second",
+      lastName: "Patient",
+      contactNumber: `0915${stamp}`,
+      addressLine: "Balayan, Batangas",
+      city: "Balayan",
+      province: "Batangas",
+      postalCode: "4213",
+      dateOfBirth: "1992-08-20",
+      email: `patient-flow-second-${stamp}@eopd.test`,
+      password,
+      termsAccepted: true,
+    }),
+  });
+  secondPatientUserId = secondPatientSignup.user.id;
+  const secondBooking = await request("/patient/appointments", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${secondPatientSignup.accessToken}`,
+    },
+    body: JSON.stringify({
+      doctorId: doctorUser.doctor.id,
+      appointmentDate,
+      bookingPath: "SCHEDULE",
+      reasonForVisit: "Second clinic arrival",
+    }),
+  });
+  assert.equal(secondBooking.appointment.status, "IN_QUEUE");
+  assert.equal(secondBooking.appointment.queue.queueNumber, 2);
 
   await assert.rejects(
     () =>
@@ -532,19 +567,29 @@ try {
   const appointments = await request("/patient/appointments", {
     headers: authHeaders,
   });
+  assert.equal(appointments.appointments[0].id, bothModeBooking.appointment.id);
+  assert.ok(appointments.appointments[0].createdAt);
   const staleListedAppointment = appointments.appointments.find(
     (appointment) => appointment.id === staleAppointment.id,
   );
   assert.equal(staleListedAppointment.appointmentDate, pastQueueDateText);
   assert.equal(staleListedAppointment.queue.queueNumber, 1);
+  assert.equal(staleListedAppointment.queue.status, "SKIPPED");
+  assert.equal(staleListedAppointment.status, "EXPIRED");
   const listedAppointment = appointments.appointments.find(
     (appointment) => appointment.id === booking.appointment.id,
   );
-  assert.equal(listedAppointment.status, "PENDING");
-  assert.equal(listedAppointment.queue, null);
+  assert.equal(listedAppointment.status, "IN_QUEUE");
+  assert.equal(listedAppointment.queue.queueNumber, 1);
+
+  const expiredQueueSession = await prisma.queueSession.findUniqueOrThrow({
+    where: { id: staleQueueSession.id },
+  });
+  assert.equal(expiredQueueSession.currentlyServingNumber, null);
 
   const queue = await request("/patient/queue", { headers: authHeaders });
-  assert.equal(queue.queues.length, 0);
+  assert.equal(queue.queues.length, 1);
+  assert.equal(queue.queues[0].queueNumber, 1);
 
   const secretaryLogin = await request("/auth/login", {
     method: "POST",
@@ -573,29 +618,17 @@ try {
     /409: Queue numbers can only be assigned on the appointment date\./,
   );
 
-  const approvedAppointment = await request(
-    `/doctor/appointments/${booking.appointment.id}/review`,
-    {
-      method: "PATCH",
-      headers: secretaryHeaders,
-      body: JSON.stringify({ status: "CONFIRMED" }),
-    },
-  );
-  assert.equal(approvedAppointment.appointment.status, "IN_QUEUE");
-  assert.equal(approvedAppointment.appointment.queue.queueNumber, 1);
-  assert.match(approvedAppointment.message, /Queue #1 was assigned/);
-
   const assignedQueue = await prisma.queue.findUniqueOrThrow({
     where: { appointmentId: booking.appointment.id },
     select: { queueSessionId: true },
   });
   queueSessionIds.push(assignedQueue.queueSessionId);
 
-  const queueAfterApproval = await request("/patient/queue", {
+  const queueAfterBooking = await request("/patient/queue", {
     headers: authHeaders,
   });
-  assert.equal(queueAfterApproval.queues.length, 1);
-  assert.equal(queueAfterApproval.queues[0].queueNumber, 1);
+  assert.equal(queueAfterBooking.queues.length, 1);
+  assert.equal(queueAfterBooking.queues[0].queueNumber, 1);
 
   const manualQueueAppointment = await prisma.appointment.create({
     data: {
@@ -621,7 +654,7 @@ try {
     },
   );
   assert.equal(manuallyQueuedAppointment.appointment.status, "IN_QUEUE");
-  assert.equal(manuallyQueuedAppointment.appointment.queue.queueNumber, 2);
+  assert.equal(manuallyQueuedAppointment.appointment.queue.queueNumber, 3);
   const manuallyAssignedQueue = await prisma.queue.findUniqueOrThrow({
     where: { appointmentId: manualQueueAppointment.id },
     select: { queueSessionId: true },
@@ -740,6 +773,35 @@ try {
         payment.id === paymentRecord.id && payment.onsitePaymentRequestedAt,
     ),
     true,
+  );
+
+  const onlinePaymentChoice = await request(
+    `/patient/payments/${paymentRecord.id}/pay`,
+    {
+      method: "PATCH",
+      headers: authHeaders,
+      body: JSON.stringify({
+        amountPaid: 0,
+        method: "ONLINE",
+        paymentProvider: "",
+        externalReference: "",
+      }),
+    },
+  );
+  assert.equal(onlinePaymentChoice.payment.status, "UNPAID");
+  assert.equal(onlinePaymentChoice.payment.method, "ONLINE");
+  assert.equal(onlinePaymentChoice.payment.onsitePaymentRequestedAt, null);
+
+  const secretaryWorklistAfterOnlineChoice = await request(
+    "/doctor/payments?status=UNPAID",
+    { headers: secretaryHeaders },
+  );
+  assert.equal(
+    secretaryWorklistAfterOnlineChoice.payments.some(
+      (payment) =>
+        payment.id === paymentRecord.id && payment.onsitePaymentRequestedAt,
+    ),
+    false,
   );
 
   const onlineSyncAppointment = await prisma.appointment.create({
@@ -952,7 +1014,7 @@ try {
   );
 
   console.log(
-    "Patient profile, pending appointment requests, medical requests, cancellation, and queue viewing are correct.",
+    "Patient profile, automatic clinic queueing, appointment expiry, medical requests, cancellation, and queue viewing are correct.",
   );
 } finally {
   if (server) {
@@ -987,6 +1049,9 @@ try {
   if (patientUserId) {
     appointmentFilters.push({ bookedById: patientUserId });
   }
+  if (secondPatientUserId) {
+    appointmentFilters.push({ bookedById: secondPatientUserId });
+  }
   if (doctorUserId) {
     appointmentFilters.push({ doctor: { userId: doctorUserId } });
   }
@@ -998,6 +1063,10 @@ try {
 
   if (patientUserId) {
     await prisma.user.deleteMany({ where: { id: patientUserId } });
+  }
+
+  if (secondPatientUserId) {
+    await prisma.user.deleteMany({ where: { id: secondPatientUserId } });
   }
 
   if (incompleteGooglePatientUserId) {

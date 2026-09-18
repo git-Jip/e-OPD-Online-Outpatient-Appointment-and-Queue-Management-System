@@ -1,0 +1,251 @@
+import { Link } from "react-router-dom";
+import { LegalLinks } from "../../components/common/LegalLinks.jsx";
+
+const EFFECTIVE_DATE = "September 17, 2026";
+
+function LegalShell({ eyebrow, title, summary, children }) {
+  return (
+    <main className="min-h-screen bg-slate-50 text-slate-800">
+      <header className="border-b border-slate-200 bg-white">
+        <div className="mx-auto flex max-w-5xl items-center justify-between px-5 py-4 sm:px-8">
+          <Link to="/" className="inline-flex items-center gap-3" aria-label="e-OPD home">
+            <span className="grid h-10 w-10 place-items-center rounded-lg bg-cyan-700 text-xl font-black text-white">+</span>
+            <span>
+              <strong className="block text-lg font-extrabold leading-5 text-slate-950">e-OPD</strong>
+              <span className="hidden text-xs text-slate-500 sm:block">Balayan Bayview Hospital and Medical Center</span>
+            </span>
+          </Link>
+          <Link className="rounded-lg px-3 py-2 text-sm font-bold text-slate-600 hover:bg-slate-100 hover:text-slate-950" to="/login">
+            Sign in
+          </Link>
+        </div>
+      </header>
+
+      <article className="mx-auto max-w-3xl px-5 py-10 sm:px-8 sm:py-14">
+        <p className="text-sm font-extrabold uppercase tracking-[0.14em] text-cyan-700">{eyebrow}</p>
+        <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-slate-950 sm:text-4xl">{title}</h1>
+        <p className="mt-4 max-w-2xl text-base leading-7 text-slate-600">{summary}</p>
+        <p className="mt-3 text-sm text-slate-500">Effective date: {EFFECTIVE_DATE} · Version 1.0</p>
+
+        <div className="legal-document mt-9 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm shadow-slate-950/5 sm:p-10">
+          {children}
+        </div>
+
+        <LegalLinks className="mt-8 text-sm" />
+        <p className="mt-4 text-center text-sm text-slate-500">
+          <Link className="font-bold text-slate-700 hover:text-slate-950" to="/">Return to e-OPD</Link>
+        </p>
+      </article>
+    </main>
+  );
+}
+
+export function TermsPage() {
+  return (
+    <LegalShell
+      eyebrow="Patient portal policy"
+      title="Terms and Conditions"
+      summary="These terms explain the rules for using the e-OPD website and its outpatient appointment, queue, payment, and document services."
+    >
+      <section>
+        <h2>1. About e-OPD</h2>
+        <p>
+          e-OPD is the online outpatient portal of Balayan Bayview Hospital and Medical Center. It helps patients request appointments, follow queue updates, view bills and payment status, and request or receive approved outpatient documents. Hospital personnel use separate role-based workspaces to support these services.
+        </p>
+      </section>
+
+      <section>
+        <h2>2. Accepting these terms</h2>
+        <p>
+          By creating an account or continuing to use e-OPD, you confirm that you have read and accepted these Terms and Conditions and have reviewed the Privacy Notice. If you are acting for a patient, you confirm that you are authorized to do so.
+        </p>
+      </section>
+
+      <section>
+        <h2>3. Accounts and security</h2>
+        <ul>
+          <li>Provide accurate, current information and keep your contact details up to date.</li>
+          <li>Protect your password, verification codes, authenticator, and backup codes.</li>
+          <li>Do not share an account or use another person's account without lawful authority.</li>
+          <li>Tell the hospital promptly if you believe your account or health information has been accessed without permission.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>4. Appointments and queue information</h2>
+        <p>
+          Appointment requests, preferred times, and queue estimates do not guarantee an exact consultation time. Clinical needs, emergencies, doctor availability, hospital operations, and priority rules may change the schedule or order. Follow the status shown in e-OPD and instructions from authorized hospital personnel.
+        </p>
+      </section>
+
+      <section>
+        <h2>5. Medical care and emergencies</h2>
+        <p>
+          e-OPD supports administration and care coordination. It does not replace professional medical advice, diagnosis, treatment, or emergency services. For urgent or life-threatening concerns, go to the nearest emergency department or contact local emergency services.
+        </p>
+      </section>
+
+      <section>
+        <h2>6. Payments and documents</h2>
+        <p>
+          Charges displayed in e-OPD are based on hospital records and may be corrected when an error or authorized adjustment is identified. Online payments are completed through the configured payment provider. Refunds, reversals, and payment disputes remain subject to hospital policy and the payment provider's rules. Medical documents are released only after the hospital completes its review and any applicable requirements.
+        </p>
+      </section>
+
+      <section>
+        <h2>7. Acceptable use</h2>
+        <p>You must not:</p>
+        <ul>
+          <li>submit false, misleading, unlawful, or harmful information;</li>
+          <li>attempt to view another person's record without authority;</li>
+          <li>probe, disrupt, overload, reverse engineer, or bypass the portal's security controls; or</li>
+          <li>upload malicious files or use e-OPD for purposes unrelated to hospital outpatient services.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>8. Availability and third-party services</h2>
+        <p>
+          The hospital may maintain, update, suspend, or limit e-OPD when needed for safety, security, legal compliance, or operations. Authentication, hosting, payments, storage, email, and SMS may rely on approved service providers. Their availability can affect parts of the portal.
+        </p>
+      </section>
+
+      <section>
+        <h2>9. Privacy</h2>
+        <p>
+          The <Link to="/privacy">Privacy Notice</Link> explains what information e-OPD processes, why it is processed, who may receive it, how it is protected, and how you may exercise your data privacy rights.
+        </p>
+      </section>
+
+      <section>
+        <h2>10. Account restrictions</h2>
+        <p>
+          The hospital may restrict or suspend access when an account is inactive, compromised, used without authority, or used in violation of these terms. Restrictions do not prevent the hospital from retaining records when required for patient care, legal obligations, security investigations, or legitimate claims.
+        </p>
+      </section>
+
+      <section>
+        <h2>11. Changes and questions</h2>
+        <p>
+          The hospital may update these terms when the service or applicable requirements change. The current version and effective date will remain available on this page. Questions may be directed to the hospital administration or OPD office through the hospital's official contact channels.
+        </p>
+      </section>
+    </LegalShell>
+  );
+}
+
+export function PrivacyPage() {
+  return (
+    <LegalShell
+      eyebrow="Data privacy"
+      title="Privacy Notice"
+      summary="This notice explains how Balayan Bayview Hospital and Medical Center processes personal and health information through e-OPD."
+    >
+      <section>
+        <h2>1. Who is responsible for your information</h2>
+        <p>
+          Balayan Bayview Hospital and Medical Center operates e-OPD and acts as the personal information controller for information processed through the portal. Authorized service providers process limited information on the hospital's instructions when they support the portal.
+        </p>
+      </section>
+
+      <section>
+        <h2>2. Information we process</h2>
+        <ul>
+          <li>identity and contact details, including your name, email address, phone number, birth date, address, and hospital patient number when applicable;</li>
+          <li>account and security information, including authentication identifiers, verification status, role, sign-in activity, and security events;</li>
+          <li>outpatient information, including appointments, concerns you submit, queue activity, consultations, diagnoses entered by authorized clinicians, priority requests, and medical document requests;</li>
+          <li>billing and payment information, including charges, payment status, transaction references, receipts, and the payment method recorded by the hospital or payment provider;</li>
+          <li>documents you provide and documents released to you, including medical certificates when applicable; and</li>
+          <li>technical information needed to operate and secure the service, such as device, browser, network, error, and audit information.</li>
+        </ul>
+        <p>
+          Health information and certain government-issued or medical record identifiers are sensitive personal information under the Philippine Data Privacy Act of 2012.
+        </p>
+      </section>
+
+      <section>
+        <h2>3. Why we process it</h2>
+        <p>We process information when needed to:</p>
+        <ul>
+          <li>create and secure accounts and confirm authorized access;</li>
+          <li>schedule and coordinate outpatient care, queues, requests, and hospital workflows;</li>
+          <li>prepare bills, process or verify payments, and provide transaction records;</li>
+          <li>communicate service, appointment, queue, payment, and document updates;</li>
+          <li>protect patients, personnel, systems, and records from misuse or unauthorized access;</li>
+          <li>meet medical, accounting, legal, regulatory, audit, and recordkeeping obligations; and</li>
+          <li>improve reliability and resolve errors using appropriately limited operational information.</li>
+        </ul>
+        <p>
+          Processing is based on your consent where required and on other lawful grounds allowed by the Data Privacy Act, including medical treatment, fulfillment of services, legal obligations, protection of life and health, and legitimate interests that do not override your rights.
+        </p>
+      </section>
+
+      <section>
+        <h2>4. Who may receive information</h2>
+        <p>
+          Access is limited by role and purpose. Information may be shared with authorized doctors, doctor secretaries, OPD staff, administrators, and other hospital personnel who need it for their duties. Limited information may also be processed by configured providers that support authentication, database or file storage, hosting, payments, email, or SMS. This project is designed to use services such as Clerk, Supabase, PayMongo, Cloudflare, Resend, or PhilSMS only when the hospital has configured and approved them.
+        </p>
+        <p>
+          Information may also be disclosed when required by law, a lawful order, a public health or regulatory duty, or when necessary to protect a person's life, health, or legal rights.
+        </p>
+      </section>
+
+      <section>
+        <h2>5. Storage and retention</h2>
+        <p>
+          Records are retained only for as long as needed for patient care, hospital operations, legal or regulatory duties, accounting, security, dispute resolution, and legitimate claims. The exact period can differ by record type. When information is no longer required, the hospital will securely delete, anonymize, or archive it according to its approved retention schedule.
+        </p>
+      </section>
+
+      <section>
+        <h2>6. How information is protected</h2>
+        <p>
+          e-OPD uses role-based access, authentication controls, multi-factor authentication, audit records, protected connections, limited service credentials, and other administrative and technical safeguards. No internet service can guarantee absolute security, so the hospital also monitors and responds to suspected incidents.
+        </p>
+      </section>
+
+      <section>
+        <h2>7. Your data privacy rights</h2>
+        <p>
+          Subject to applicable law and valid limitations, you may ask to be informed, access your information, object to certain processing, correct inaccurate information, request erasure or blocking, obtain portable data where applicable, claim damages, or file a complaint with the National Privacy Commission. The hospital may need to verify your identity and authority before acting on a request.
+        </p>
+      </section>
+
+      <section>
+        <h2>8. Children and representatives</h2>
+        <p>
+          A parent, guardian, or other lawful representative may exercise rights or use services for a minor or a person they are authorized to represent. The hospital may request proof of identity, relationship, or authority.
+        </p>
+      </section>
+
+      <section>
+        <h2>9. Cookies and account sessions</h2>
+        <p>
+          e-OPD and its authentication provider use cookies or similar browser storage that are necessary to keep you signed in, protect the session, remember essential choices, and prevent abuse. The portal is not designed to use health information for advertising.
+        </p>
+      </section>
+
+      <section>
+        <h2>10. Contact and complaints</h2>
+        <p>
+          For privacy questions or to exercise a right, ask that your request be routed to the hospital's Data Protection Officer through these hospital administration channels:
+        </p>
+        <ul>
+          <li>Address: Brgy. Langgangan, Balayan, Batangas</li>
+          <li>Telephone: <a href="tel:+63434073508">(043) 407-3508</a></li>
+          <li>Email: <a href="mailto:balayanbayviewhospital@yahoo.com">balayanbayviewhospital@yahoo.com</a></li>
+        </ul>
+        <p>
+          The hospital must confirm and publish its dedicated DPO email address and telephone number here before the public launch of e-OPD. You may also contact or file a complaint with the <a href="https://privacy.gov.ph/" target="_blank" rel="noreferrer">National Privacy Commission</a>.
+        </p>
+      </section>
+
+      <section>
+        <h2>11. Changes to this notice</h2>
+        <p>
+          The hospital may update this notice when its processing, providers, safeguards, or legal duties change. Material changes will be communicated through an appropriate hospital or e-OPD channel, and the current effective date will remain visible on this page.
+        </p>
+      </section>
+    </LegalShell>
+  );
+}

@@ -9,6 +9,7 @@ export function StaffPatientsPage() {
       mode="staff"
       layout="rows"
       loadPatients={getStaffPatients}
+      showVisitHistory
     />
   );
 }

@@ -1,7 +1,13 @@
 import axios from "axios";
 
 export const sessionExpiredEvent = "eopd:session-expired";
+export const personnelMfaRequiredEvent = "eopd:personnel-mfa-required";
 const expiredSessionMessage = "Your session is invalid or expired.";
+let accessTokenProvider = null;
+
+export function setApiAccessTokenProvider(provider) {
+  accessTokenProvider = typeof provider === "function" ? provider : null;
+}
 
 export const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL ?? "http://localhost:4000/api",
@@ -11,8 +17,8 @@ export const api = axios.create({
   },
 });
 
-api.interceptors.request.use((config) => {
-  const token = localStorage.getItem("eopd_access_token");
+api.interceptors.request.use(async (config) => {
+  const token = await accessTokenProvider?.();
 
   if (token && !config.headers.Authorization) {
     config.headers.Authorization = `Bearer ${token}`;
@@ -44,11 +50,22 @@ api.interceptors.response.use(
 
     const isExpiredSession =
       error.response?.status === 401 &&
-      error.response?.data?.message === expiredSessionMessage;
+      [
+        expiredSessionMessage,
+        "Clerk authentication is required.",
+        "Your Clerk session is invalid or expired.",
+      ].includes(error.response?.data?.message);
 
     if (isExpiredSession && isAuthenticatedRequest && !isPublicAuthRequest) {
-      localStorage.removeItem("eopd_access_token");
       window.dispatchEvent(new Event(sessionExpiredEvent));
+    }
+
+    const requiresPersonnelMfa =
+      error.response?.status === 403 &&
+      error.response?.data?.details?.code === "PERSONNEL_MFA_REQUIRED";
+
+    if (requiresPersonnelMfa && isAuthenticatedRequest && !isPublicAuthRequest) {
+      window.dispatchEvent(new Event(personnelMfaRequiredEvent));
     }
 
     return Promise.reject(error);

@@ -10,9 +10,11 @@ import {
   createSchedule,
   deleteMedicalRequestDocument,
   deleteSchedule,
+  generatePaymentQr,
   getAppointments,
   getMedicalRequests,
   getPayments,
+  getPaymentQrStatus,
   getPriorityRequests,
   getActivePriceRules,
   getPatients,
@@ -40,6 +42,7 @@ import {
   authenticate,
   authorizePermission,
   authorizeRoles,
+  requireReverification,
 } from "../middleware/auth.js";
 
 export const doctorModuleRouter = Router();
@@ -50,7 +53,7 @@ doctorModuleRouter.use(
   authorizePermission("DOCTOR_MODULE_ACCESS"),
 );
 doctorModuleRouter.get("/profile", getProfile);
-doctorModuleRouter.put("/profile", updateProfile);
+doctorModuleRouter.put("/profile", requireReverification, updateProfile);
 doctorModuleRouter.patch(
   "/booking-mode",
   authorizeRoles("DOCTOR"),
@@ -82,17 +85,20 @@ doctorModuleRouter.patch(
 doctorModuleRouter.post(
   "/medical-requests/:id/document",
   authorizeRoles("DOCTOR"),
+  requireReverification,
   uploadDocument.single("document"),
   uploadMedicalRequestDocument,
 );
 doctorModuleRouter.delete(
   "/medical-requests/:id/document",
   authorizeRoles("DOCTOR"),
+  requireReverification,
   deleteMedicalRequestDocument,
 );
 doctorModuleRouter.patch(
   "/medical-requests/:id/release",
   authorizeRoles("DOCTOR"),
+  requireReverification,
   releaseMedicalRequest,
 );
 doctorModuleRouter.get(
@@ -108,17 +114,31 @@ doctorModuleRouter.get(
 doctorModuleRouter.post(
   "/appointments/:id/payment",
   authorizeRoles("DOCTOR_SECRETARY"),
+  requireReverification,
   savePayment,
 );
 doctorModuleRouter.post(
   "/medical-requests/:id/payment",
   authorizeRoles("DOCTOR_SECRETARY"),
+  requireReverification,
   saveMedicalRequestPayment,
 );
 doctorModuleRouter.patch(
   "/payments/:id/verify",
   authorizeRoles("DOCTOR_SECRETARY"),
+  requireReverification,
   reviewPayment,
+);
+doctorModuleRouter.post(
+  "/payments/:id/qr",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  requireReverification,
+  generatePaymentQr,
+);
+doctorModuleRouter.get(
+  "/payments/:id/qr",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  getPaymentQrStatus,
 );
 doctorModuleRouter.patch(
   "/queues/:id/status",

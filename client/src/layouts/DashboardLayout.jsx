@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext.jsx";
+import {
+  getSensitiveActionError,
+  useReverifiedAction,
+} from "../hooks/useReverifiedAction.js";
 import { getApiError } from "../services/api.js";
 import {
   getNotifications,
@@ -10,16 +15,16 @@ import {
 import {
   downloadMedicalRequestDocument,
   getMedicalRequests,
+  markMedicalRequestRead,
 } from "../services/patientService.js";
 
 const roleNavigation = {
   PATIENT: [
     { label: "Dashboard", mobileLabel: "Home", to: "/patient/dashboard", icon: "dashboard" },
-    { label: "Queue", to: "/patient/queue", icon: "queue" },
-    { label: "Book appointment", mobileLabel: "Book", to: "/patient/appointments/new", icon: "plus" },
+    { label: "Doctors", to: "/patient/doctors", icon: "users" },
+    { label: "Appointments", mobileLabel: "Visits", to: "/patient/appointments", icon: "calendar" },
     { label: "Medical requests", mobileLabel: "Docs", to: "/patient/medical-requests", icon: "document" },
     { label: "Payments", mobileLabel: "Pay", to: "/patient/payments", icon: "payment" },
-    { label: "History", to: "/patient/appointments", icon: "calendar" },
   ],
   DOCTOR: [
     { label: "Dashboard", to: "/doctor/dashboard", icon: "dashboard" },
@@ -173,6 +178,10 @@ function getPageTitle(pathname, navigation) {
 
   if (pathname === "/notifications") {
     return "Notifications";
+  }
+
+  if (pathname.startsWith("/account/security")) {
+    return "Account security";
   }
 
   if (pathname.endsWith("/profile")) {
@@ -427,20 +436,282 @@ function NotificationDropdown() {
   );
 }
 
+function formatMailboxDate(value) {
+  if (!value) {
+    return "Date unavailable";
+  }
+
+  return new Date(value).toLocaleString("en-PH", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function formatMailboxDateOnly(value, fallback = "Not specified") {
+  if (!value) {
+    return fallback;
+  }
+
+  return new Date(`${value}T00:00:00`).toLocaleDateString("en-PH", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
+function getHospitalDateText(date = new Date()) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: "Asia/Manila",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    })
+      .formatToParts(date)
+      .filter((part) => part.type !== "literal")
+      .map((part) => [part.type, part.value]),
+  );
+
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+function isExpiredMedicalCertificate(request) {
+  return Boolean(
+    request.requestType === "MEDICAL_CERTIFICATE" &&
+      request.document?.validUntil &&
+      request.document.validUntil < getHospitalDateText(),
+  );
+}
+
+function formatDocumentSize(bytes) {
+  if (!bytes) {
+    return "Size unavailable";
+  }
+
+  if (bytes < 1024 * 1024) {
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function MailboxDocumentModal({
+  request,
+  downloading,
+  error,
+  onClose,
+  onDownload,
+}) {
+  if (!request) {
+    return null;
+  }
+
+  const doctorName =
+    request.releasedByDoctor?.name ??
+    request.document?.uploadedByDoctor?.name ??
+    request.appointment?.doctor?.name ??
+    "Assigned doctor";
+  const appointmentLabel = request.appointment
+    ? `${request.appointment.appointmentDate} | ${
+        request.appointment.bookingPath === "SCHEDULE"
+          ? "Clinic queue"
+          : `${request.appointment.startTime}-${request.appointment.endTime}`
+      }`
+    : "No appointment attached";
+  const isMedicalCertificate = request.requestType === "MEDICAL_CERTIFICATE";
+  const isExpired = isExpiredMedicalCertificate(request);
+
+  return (
+    <div
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) {
+          onClose();
+        }
+      }}
+      className="fixed inset-0 z-[80] flex items-center justify-center overflow-hidden bg-slate-950/55 p-3 backdrop-blur-[2px] sm:p-6"
+    >
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="mailbox-document-title"
+        className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl shadow-slate-950/25 sm:max-h-[calc(100dvh-3rem)]"
+      >
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-100 px-5 py-4 sm:px-6">
+          <div className="flex min-w-0 items-start gap-3">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-cyan-50 text-cyan-800 ring-1 ring-cyan-100">
+              <LineIcon name="document" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-black uppercase tracking-[0.16em] text-cyan-700">
+                Medical document
+              </p>
+              <h2
+                id="mailbox-document-title"
+                className="mt-1 text-xl font-black tracking-tight text-slate-950"
+              >
+                {formatCompactLabel(request.requestType)}
+              </h2>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close document details"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-xl font-medium text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+          >
+            ×
+          </button>
+        </div>
+
+        <div className="min-h-0 overflow-y-auto px-5 py-5 sm:px-6">
+          {error ? <div className="status-error mt-0">{error}</div> : null}
+          <div
+            className={`rounded-xl border px-4 py-3 ${
+              isExpired
+                ? "border-amber-200 bg-amber-50"
+                : "border-emerald-100 bg-emerald-50/70"
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p
+                className={`font-bold ${isExpired ? "text-amber-950" : "text-emerald-950"}`}
+              >
+                {isExpired
+                  ? "This medical certificate has expired."
+                  : "Your document is ready to download."}
+              </p>
+              <span
+                className={`rounded-full border bg-white px-2.5 py-1 text-xs font-black uppercase ${
+                  isExpired
+                    ? "border-amber-300 text-amber-800"
+                    : "border-emerald-200 text-emerald-700"
+                }`}
+              >
+                {isExpired ? "Expired" : "Released"}
+              </span>
+            </div>
+            {isExpired ? (
+              <p className="mt-1 text-sm leading-6 text-amber-800">
+                You can still download it, but the receiving organization may
+                require a newly issued certificate.
+              </p>
+            ) : isMedicalCertificate && !request.document.validUntil ? (
+              <p className="mt-1 text-sm leading-6 text-emerald-800">
+                The doctor did not specify a validity date. The receiving
+                organization may still require a recently issued certificate.
+              </p>
+            ) : request.purpose ? (
+              <p className="mt-1 text-sm leading-6 text-emerald-800">
+                Purpose: {request.purpose}
+              </p>
+            ) : null}
+          </div>
+
+          <dl className="mt-5 grid gap-x-6 gap-y-4 sm:grid-cols-2">
+            <div>
+              <dt className="text-xs font-black uppercase tracking-wide text-slate-400">
+                From
+              </dt>
+              <dd className="mt-1 text-sm font-bold text-slate-800">
+                {doctorName}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs font-black uppercase tracking-wide text-slate-400">
+                Released
+              </dt>
+              <dd className="mt-1 text-sm font-semibold text-slate-700">
+                {formatMailboxDate(request.releasedAt)}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs font-black uppercase tracking-wide text-slate-400">
+                Appointment
+              </dt>
+              <dd className="mt-1 text-sm font-semibold text-slate-700">
+                {appointmentLabel}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs font-black uppercase tracking-wide text-slate-400">
+                File
+              </dt>
+              <dd className="mt-1 break-words text-sm font-semibold text-slate-700">
+                {request.document.fileName}
+                <span className="ml-2 text-xs font-medium text-slate-400">
+                  {formatDocumentSize(request.document.fileSize)}
+                </span>
+              </dd>
+            </div>
+            {isMedicalCertificate ? (
+              <>
+                <div>
+                  <dt className="text-xs font-black uppercase tracking-wide text-slate-400">
+                    Issued
+                  </dt>
+                  <dd className="mt-1 text-sm font-semibold text-slate-700">
+                    {formatMailboxDateOnly(
+                      request.document.issuedDate,
+                      "Date unavailable",
+                    )}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-black uppercase tracking-wide text-slate-400">
+                    Valid until
+                  </dt>
+                  <dd
+                    className={`mt-1 text-sm font-semibold ${
+                      isExpired ? "text-amber-800" : "text-slate-700"
+                    }`}
+                  >
+                    {formatMailboxDateOnly(request.document.validUntil)}
+                  </dd>
+                </div>
+              </>
+            ) : null}
+          </dl>
+        </div>
+
+        <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-slate-100 bg-slate-50 px-5 py-4 sm:px-6">
+          <button type="button" onClick={onClose} className="quiet-action">
+            Close
+          </button>
+          <button
+            type="button"
+            onClick={() => onDownload(request)}
+            disabled={downloading}
+            className="primary-action flex items-center gap-2 disabled:opacity-50"
+          >
+            <LineIcon name="download" className="h-4 w-4" />
+            {downloading ? "Downloading..." : "Download document"}
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
 function PatientMailboxDropdown() {
   const dropdownRef = useRef(null);
+  const downloadReleasedDocument = useReverifiedAction(
+    downloadMedicalRequestDocument,
+  );
   const [open, setOpen] = useState(false);
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [expandedId, setExpandedId] = useState("");
+  const [selectedRequest, setSelectedRequest] = useState(null);
   const [downloadingId, setDownloadingId] = useState("");
   const [error, setError] = useState("");
 
   const documents = requests.filter(
-    (request) =>
-      request.document &&
-      ["READY_FOR_RELEASE", "RELEASED"].includes(request.status),
+    (request) => request.document && request.status === "RELEASED",
   );
+  const unreadDocuments = documents.filter((request) => !request.mailboxReadAt);
 
   const loadMailbox = useCallback(async () => {
     setLoading(true);
@@ -470,6 +741,7 @@ function PatientMailboxDropdown() {
     function closeOnEscape(event) {
       if (event.key === "Escape") {
         setOpen(false);
+        setSelectedRequest(null);
       }
     }
 
@@ -496,7 +768,7 @@ function PatientMailboxDropdown() {
     setError("");
 
     try {
-      const blob = await downloadMedicalRequestDocument(request.id);
+      const blob = await downloadReleasedDocument(request.id);
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
@@ -506,138 +778,164 @@ function PatientMailboxDropdown() {
       link.remove();
       window.URL.revokeObjectURL(url);
     } catch (requestError) {
-      setError(getApiError(requestError));
+      setError(getSensitiveActionError(requestError));
     } finally {
       setDownloadingId("");
     }
   }
 
-  return (
-    <div ref={dropdownRef} className="relative">
-      <IconAction
-        type="button"
-        label="Mailbox"
-        onClick={toggleDropdown}
-        aria-expanded={open}
-        className="relative"
-      >
-        <LineIcon name="mailbox" />
-        {documents.length > 0 ? (
-          <span className="absolute -right-1 -top-1 grid min-h-5 min-w-5 place-items-center rounded-full bg-emerald-600 px-1.5 text-[0.65rem] font-black text-white ring-2 ring-white">
-            {documents.length > 9 ? "9+" : documents.length}
-          </span>
-        ) : null}
-      </IconAction>
+  async function openDocument(request) {
+    setError("");
+    setOpen(false);
+    setSelectedRequest(request);
 
-      {open ? (
-        <div className="fixed inset-x-4 top-24 z-50 max-h-[calc(100vh-7rem)] w-auto overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl shadow-slate-950/15 sm:absolute sm:inset-x-auto sm:right-0 sm:top-14 sm:max-h-none sm:w-[min(calc(100vw-2rem),27rem)]">
-          <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
-            <div>
+    if (request.mailboxReadAt) {
+      return;
+    }
+
+    const optimisticRequest = {
+      ...request,
+      mailboxReadAt: new Date().toISOString(),
+    };
+    setSelectedRequest(optimisticRequest);
+    setRequests((current) =>
+      current.map((item) =>
+        item.id === request.id ? optimisticRequest : item,
+      ),
+    );
+
+    try {
+      const updatedRequest = await markMedicalRequestRead(request.id);
+      setRequests((current) =>
+        current.map((item) =>
+          item.id === request.id ? updatedRequest : item,
+        ),
+      );
+      setSelectedRequest((current) =>
+        current?.id === request.id ? updatedRequest : current,
+      );
+    } catch (requestError) {
+      setError(getApiError(requestError));
+      setRequests((current) =>
+        current.map((item) => (item.id === request.id ? request : item)),
+      );
+      setSelectedRequest((current) =>
+        current?.id === request.id ? request : current,
+      );
+    }
+  }
+
+  return (
+    <>
+      <div ref={dropdownRef} className="relative">
+        <IconAction
+          type="button"
+          label="Mailbox"
+          onClick={toggleDropdown}
+          aria-expanded={open}
+          className="relative"
+        >
+          <LineIcon name="mailbox" />
+          {unreadDocuments.length > 0 ? (
+            <span className="absolute -right-1 -top-1 grid min-h-5 min-w-5 place-items-center rounded-full bg-emerald-600 px-1.5 text-[0.65rem] font-black text-white ring-2 ring-white">
+              {unreadDocuments.length > 9 ? "9+" : unreadDocuments.length}
+            </span>
+          ) : null}
+        </IconAction>
+
+        {open ? (
+          <div className="fixed inset-x-4 top-24 z-50 max-h-[calc(100vh-7rem)] w-auto overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl shadow-slate-950/15 sm:absolute sm:inset-x-auto sm:right-0 sm:top-14 sm:max-h-none sm:w-[min(calc(100vw-2rem),27rem)]">
+            <div className="border-b border-slate-100 px-4 py-3">
               <p className="font-black text-slate-950">Mailbox</p>
               <p className="text-xs font-medium text-slate-500">
                 {documents.length === 0
                   ? "No released documents"
-                  : `${documents.length} document${documents.length === 1 ? "" : "s"} ready`}
+                  : unreadDocuments.length === 0
+                    ? `${documents.length} document${documents.length === 1 ? "" : "s"} • All read`
+                    : `${unreadDocuments.length} unread • ${documents.length} total`}
               </p>
             </div>
-            <Link to="/patient/medical-requests" className="quiet-action px-3 py-1.5 text-xs">
-              View all
-            </Link>
-          </div>
 
-          {error ? (
-            <div className="status-error">{error}</div>
-          ) : null}
+            {error ? <div className="status-error">{error}</div> : null}
 
-          <div className="max-h-[28rem] overflow-y-auto p-2">
-            {loading ? (
-              <div className="p-5 text-center text-sm font-medium text-slate-500">
-                Loading mailbox...
-              </div>
-            ) : documents.length === 0 ? (
-              <div className="p-6 text-center">
-                <p className="text-sm font-bold text-slate-800">
-                  No documents ready for download.
-                </p>
-                <p className="mt-1 text-sm leading-6 text-slate-500">
-                  Released medical certificates and request documents will appear here.
-                </p>
-              </div>
-            ) : (
-              documents.map((request) => {
-                const isExpanded = expandedId === request.id;
-
-                return (
-                  <article
+            <div className="max-h-[26rem] divide-y divide-slate-100 overflow-y-auto">
+              {loading ? (
+                <div className="p-5 text-center text-sm font-medium text-slate-500">
+                  Loading mailbox...
+                </div>
+              ) : documents.length === 0 ? (
+                <div className="p-6 text-center">
+                  <p className="text-sm font-bold text-slate-800">
+                    Your mailbox is empty.
+                  </p>
+                  <p className="mt-1 text-sm leading-6 text-slate-500">
+                    Released medical documents will appear here.
+                  </p>
+                </div>
+              ) : (
+                documents.map((request) => (
+                  <button
                     key={request.id}
-                    className={`mb-2 rounded-xl border transition last:mb-0 ${
-                      isExpanded
-                        ? "border-cyan-300 bg-cyan-50"
-                        : "border-slate-100 bg-white hover:bg-slate-50"
-                    }`}
+                    type="button"
+                    onClick={() => openDocument(request)}
+                    className={`flex w-full items-start gap-3 px-4 py-3 text-left transition hover:bg-cyan-50/70 ${request.mailboxReadAt ? "bg-white" : "bg-cyan-50/40"}`}
                   >
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setExpandedId((currentId) =>
-                          currentId === request.id ? "" : request.id,
-                        )
-                      }
-                      aria-expanded={isExpanded}
-                      className="flex w-full items-start justify-between gap-3 p-3 text-left"
-                    >
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-xs font-black uppercase tracking-[0.16em] text-cyan-700">
+                    <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-full bg-cyan-50 text-cyan-800 ring-1 ring-cyan-100">
+                      <LineIcon name="document" className="h-4 w-4" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-2">
+                        <span
+                          className={`block min-w-0 flex-1 truncate text-sm ${request.mailboxReadAt ? "font-bold text-slate-700" : "font-black text-slate-950"}`}
+                        >
                           {formatCompactLabel(request.requestType)}
                         </span>
-                        <span className="mt-1 block truncate text-sm font-black text-slate-950">
-                          {request.document.fileName}
-                        </span>
-                        <span className="mt-1 block text-xs leading-5 text-slate-500">
-                          {formatCompactLabel(request.status)}
-                          {request.document.uploadedAt
-                            ? ` - Uploaded ${new Date(request.document.uploadedAt).toLocaleDateString()}`
-                            : ""}
-                        </span>
+                        {!request.mailboxReadAt ? (
+                          <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-600" aria-label="Unread" />
+                        ) : null}
                       </span>
-                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white text-cyan-800 shadow-sm shadow-cyan-950/10">
-                        <LineIcon name="document" className="h-4 w-4" />
+                      <span className="mt-0.5 block truncate text-xs font-medium text-slate-600">
+                        {request.document.fileName}
                       </span>
-                    </button>
+                      <span className="mt-1 flex items-center gap-2 text-xs text-slate-400">
+                        <span>
+                          {formatMailboxDate(
+                            request.releasedAt ?? request.document.uploadedAt,
+                          )}
+                        </span>
+                        {isExpiredMedicalCertificate(request) ? (
+                          <span className="rounded-full bg-amber-100 px-2 py-0.5 font-bold uppercase text-amber-800">
+                            Expired
+                          </span>
+                        ) : null}
+                      </span>
+                    </span>
+                    <span className="mt-2 text-lg leading-none text-slate-300">›</span>
+                  </button>
+                ))
+              )}
+            </div>
 
-                    {isExpanded ? (
-                      <div className="border-t border-cyan-100 px-3 pb-3 pt-2">
-                        {request.appointment ? (
-                          <p className="text-xs leading-5 text-slate-600">
-                            {request.appointment.appointmentDate} with{" "}
-                            {request.appointment.doctor.name}
-                          </p>
-                        ) : (
-                          <p className="text-xs leading-5 text-slate-600">
-                            No appointment attached to this document request.
-                          </p>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => downloadDocument(request)}
-                          disabled={downloadingId === request.id}
-                          className="primary-action mt-3 flex w-full items-center justify-center gap-2 px-3 py-2.5 text-sm disabled:opacity-50"
-                        >
-                          <LineIcon name="download" className="h-4 w-4" />
-                          {downloadingId === request.id
-                            ? "Downloading..."
-                            : "Download"}
-                        </button>
-                      </div>
-                    ) : null}
-                  </article>
-                );
-              })
-            )}
+            <div className="border-t border-slate-100 bg-slate-50 px-4 py-2.5 text-center text-xs font-semibold text-slate-500">
+              All released documents are shown here.
+            </div>
           </div>
-        </div>
-      ) : null}
-    </div>
+        ) : null}
+      </div>
+
+      {selectedRequest
+        ? createPortal(
+            <MailboxDocumentModal
+              request={selectedRequest}
+              downloading={downloadingId === selectedRequest.id}
+              error={error}
+              onClose={() => setSelectedRequest(null)}
+              onDownload={downloadDocument}
+            />,
+            document.body,
+          )
+        : null}
+    </>
   );
 }
 
@@ -723,6 +1021,15 @@ function ProfileMenu({ initials, logout, profilePath, role, userName }) {
               Profile
             </Link>
           ) : null}
+          <Link
+            to="/account/security/security"
+            role="menuitem"
+            onClick={() => setOpen(false)}
+            className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-bold text-slate-700 transition hover:bg-cyan-50 hover:text-cyan-900"
+          >
+            <LineIcon name="shield" className="h-4 w-4" />
+            Account security
+          </Link>
           <button
             type="button"
             role="menuitem"
@@ -800,7 +1107,7 @@ export function DashboardLayout() {
             </div>
           </header>
 
-          <main className="relative flex-1 px-4 py-6 sm:px-6 lg:px-8">
+          <main className="workspace-main relative flex-1 px-4 py-6 sm:px-6 lg:px-8">
             <div className="mx-auto max-w-7xl">
               <Outlet />
             </div>

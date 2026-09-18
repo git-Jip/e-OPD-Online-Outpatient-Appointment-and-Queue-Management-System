@@ -1,11 +1,16 @@
 import { useEffect, useState } from "react";
 import {
+  getSensitiveActionError,
+  useReverifiedAction,
+} from "../../hooks/useReverifiedAction.js";
+import {
   getArchives,
   restoreArchive,
 } from "../../services/adminService.js";
 import { getApiError } from "../../services/api.js";
 
 export function AdminArchivePage() {
+  const restoreWithVerification = useReverifiedAction(restoreArchive);
   const [archives, setArchives] = useState([]);
   const [loading, setLoading] = useState(true);
   const [restoringId, setRestoringId] = useState("");
@@ -33,11 +38,11 @@ export function AdminArchivePage() {
     setMessage("");
     setError("");
     try {
-      await restoreArchive(archiveId);
+      await restoreWithVerification(archiveId);
       setMessage("User account restored to its previous status.");
       await loadArchives();
     } catch (requestError) {
-      setError(getApiError(requestError));
+      setError(getSensitiveActionError(requestError));
     } finally {
       setRestoringId("");
     }
@@ -45,12 +50,17 @@ export function AdminArchivePage() {
 
   return (
     <section>
-      <h1 className="text-3xl font-bold text-slate-900">
-        Archive management
-      </h1>
-      <p className="mt-2 text-slate-600">
-        Review archived user accounts and restore them when appropriate.
-      </p>
+      <div className="module-hero-card">
+        <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-300">
+          Administration
+        </p>
+        <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
+          Archive management
+        </h1>
+        <p className="mt-2 text-slate-300">
+          Review archived user accounts and restore them when appropriate.
+        </p>
+      </div>
 
       {message ? (
         <div className="status-success">{message}</div>

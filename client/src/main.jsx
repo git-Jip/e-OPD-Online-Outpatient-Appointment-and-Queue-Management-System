@@ -8,12 +8,12 @@ import "./styles.css";
 
 createRoot(document.getElementById("root")).render(
   <StrictMode>
-    <OptionalClerkProvider>
-      <BrowserRouter>
+    <BrowserRouter>
+      <OptionalClerkProvider>
         <AuthProvider>
           <App />
         </AuthProvider>
-      </BrowserRouter>
-    </OptionalClerkProvider>
+      </OptionalClerkProvider>
+    </BrowserRouter>
   </StrictMode>,
 );

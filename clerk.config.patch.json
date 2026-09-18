@@ -1,0 +1,98 @@
+{
+  "auth_access_control": {
+    "block_disposable_email_domains": true
+  },
+  "auth_email": {
+    "required_for_sign_up": true,
+    "sign_in_strategies": [
+      "email_code"
+    ],
+    "used_for_sign_in": true,
+    "used_for_sign_up": true,
+    "verification_strategies": [
+      "email_code"
+    ],
+    "verify_at_sign_up": true
+  },
+  "auth_attack_protection": {
+    "bot_protection": {
+      "captcha_enabled": true,
+      "captcha_widget_type": "smart"
+    },
+    "email_link_require_same_client": true,
+    "enumeration_protection": "bulk",
+    "pii_protection_enabled": true,
+    "user_lockout": {
+      "duration_in_minutes": 30,
+      "enabled": true,
+      "max_attempts": 5
+    }
+  },
+  "auth_multi_factor": {
+    "authenticator_app": {
+      "enabled": true
+    },
+    "backup_code": {
+      "enabled": true
+    },
+    "required_for_sign_in": false,
+    "required_for_sign_up": false
+  },
+  "auth_passkey": {
+    "allow_autofill": false,
+    "satisfies_second_factor": false,
+    "show_sign_in_button": false,
+    "used_for_sign_in": false
+  },
+  "auth_password": {
+    "device_trust": {
+      "enabled": true
+    },
+    "disable_hibp": false,
+    "disable_password_reverification": false,
+    "enabled": true,
+    "enforce_hibp_on_sign_in": true,
+    "min_length": 12,
+    "min_zxcvbn_strength": 3,
+    "required": true,
+    "show_zxcvbn": true
+  },
+  "auth_phone": {
+    "required_for_sign_up": false,
+    "second_factor_strategies": [],
+    "sign_in_strategies": [],
+    "used_for_second_factor": false,
+    "used_for_sign_in": false,
+    "used_for_sign_up": false,
+    "verification_strategies": [],
+    "verify_at_sign_up": false
+  },
+  "auth_username": {
+    "allow_extended_special_characters": false,
+    "allow_numeric_usernames": false,
+    "immutable": false,
+    "max_length": 64,
+    "min_length": 4,
+    "required_for_sign_up": true,
+    "used_for_sign_in": true,
+    "used_for_sign_up": true
+  },
+  "compliance": {
+    "legal_consent": {
+      "enabled": true,
+      "privacy_policy_url": "https://e-opd-bbhmc.com/privacy",
+      "terms_of_service_url": "https://e-opd-bbhmc.com/terms"
+    }
+  },
+  "session_settings": {
+    "inactivity_timeout": {
+      "duration_seconds": 1800,
+      "enabled": true
+    },
+    "maximum_lifetime": {
+      "duration_seconds": 28800,
+      "enabled": true
+    },
+    "multi_session_enabled": false
+  }
+}

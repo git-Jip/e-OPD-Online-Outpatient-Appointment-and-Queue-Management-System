@@ -5,7 +5,7 @@ const summaryItems = [
     label: "Clinic calendar",
     value: "Synced",
     description: "Schedule changes control patient booking availability.",
-    tone: "from-cyan-50 to-blue-50 border-cyan-100 text-cyan-900",
+    tone: "from-cyan-50 to-white border-cyan-100 text-cyan-900",
   },
   {
     label: "Queue",
@@ -17,25 +17,25 @@ const summaryItems = [
     label: "Appointments",
     value: "Monitor",
     description: "Review booking status and patient visit details.",
-    tone: "from-indigo-50 to-white border-indigo-100 text-indigo-900",
+    tone: "from-cyan-50 to-white border-cyan-100 text-cyan-900",
   },
   {
     label: "Medical requests",
     value: "Review",
     description: "Approve valid document requests for doctor preparation.",
-    tone: "from-emerald-50 to-white border-emerald-100 text-emerald-900",
+    tone: "from-blue-50 to-white border-blue-100 text-blue-900",
   },
   {
     label: "Payments",
     value: "Manage",
     description: "Record charges and verify submitted payment references.",
-    tone: "from-amber-50 to-white border-amber-100 text-amber-900",
+    tone: "from-cyan-50 to-white border-cyan-100 text-cyan-900",
   },
   {
     label: "Priority",
     value: "Verify",
     description: "Review priority claims for the assigned doctor's queue.",
-    tone: "from-violet-50 to-white border-violet-100 text-violet-900",
+    tone: "from-blue-50 to-white border-blue-100 text-blue-900",
   },
 ];
 
@@ -56,25 +56,25 @@ const actions = [
     title: "View queue",
     href: "/secretary/queue",
     description: "Track waiting, called, serving, and completed patients.",
-    accent: "bg-indigo-600",
+    accent: "bg-cyan-600",
   },
   {
     title: "Verify priority claims",
     href: "/secretary/priorities",
     description: "Review senior citizen, PWD, and pregnancy priority claims.",
-    accent: "bg-violet-600",
+    accent: "bg-blue-700",
   },
   {
     title: "Review medical requests",
     href: "/secretary/medical-requests",
     description: "Approve requests for preparation or reject invalid requests.",
-    accent: "bg-emerald-600",
+    accent: "bg-cyan-600",
   },
   {
     title: "Manage payments",
     href: "/secretary/payments",
     description: "Record charges and verify payments for assigned doctor visits.",
-    accent: "bg-amber-500",
+    accent: "bg-blue-700",
   },
 ];
 
@@ -94,13 +94,13 @@ export function SecretaryDashboard() {
       <div className="secretary-hero-card">
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-end">
           <div>
-            <p className="text-xs font-black uppercase tracking-[0.22em] text-cyan-700">
+            <p className="text-xs font-black uppercase tracking-[0.22em] text-cyan-300">
               Doctor secretary workspace
             </p>
-            <h1 className="mt-2 max-w-3xl text-3xl font-black tracking-tight text-slate-950 sm:text-4xl">
+            <h1 className="mt-2 max-w-3xl text-3xl font-black tracking-tight text-white sm:text-4xl">
               Keep the doctor's OPD day organized.
             </h1>
-            <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-600 sm:text-base">
+            <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-300 sm:text-base">
               Manage schedules, review patient requests, monitor visits, and
               keep consultation charges in one focused workspace.
             </p>

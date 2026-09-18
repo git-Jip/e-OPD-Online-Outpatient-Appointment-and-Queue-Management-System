@@ -1,5 +1,4 @@
 import { Router } from "express";
-import { clerkMiddleware } from "@clerk/express";
 import rateLimit from "express-rate-limit";
 import {
   clerkSync,
@@ -9,7 +8,7 @@ import {
   signUp,
   updatePassword,
 } from "../controllers/authController.js";
-import { clerkEnv } from "../config/env.js";
+import { isLegacyPasswordAuthEnabled } from "../config/env.js";
 import { authenticate } from "../middleware/auth.js";
 
 const authLimiter = rateLimit({
@@ -20,14 +19,13 @@ const authLimiter = rateLimit({
 });
 
 export const authRouter = Router();
-const optionalClerkMiddleware = clerkEnv.isConfigured
-  ? clerkMiddleware()
-  : (_req, _res, next) => next();
 
 authRouter.use(authLimiter);
-authRouter.post("/signup", signUp);
-authRouter.post("/login", logIn);
-authRouter.post("/clerk/sync", optionalClerkMiddleware, clerkSync);
-authRouter.post("/forgot-password", forgotPassword);
-authRouter.post("/reset-password", updatePassword);
+if (isLegacyPasswordAuthEnabled()) {
+  authRouter.post("/signup", signUp);
+  authRouter.post("/login", logIn);
+  authRouter.post("/forgot-password", forgotPassword);
+  authRouter.post("/reset-password", updatePassword);
+}
+authRouter.post("/clerk/sync", clerkSync);
 authRouter.get("/me", authenticate, currentUser);

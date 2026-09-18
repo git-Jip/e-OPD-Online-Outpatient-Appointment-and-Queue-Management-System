@@ -2,11 +2,15 @@ import "dotenv/config";
 import { z } from "zod";
 
 function isRealPublishableKey(value) {
-  return /^pk_(test|live)_/.test(value ?? "");
+  return /^pk_(test|live)_[A-Za-z0-9_-]{10,}$/.test(value ?? "");
 }
 
 function isRealSecretKey(value) {
-  return /^sk_(test|live)_/.test(value ?? "");
+  return /^sk_(test|live)_[A-Za-z0-9_-]{10,}$/.test(value ?? "");
+}
+
+function getKeyEnvironment(value) {
+  return /^(?:pk|sk)_(test|live)_/.exec(value ?? "")?.[1] ?? null;
 }
 
 function isRealWebhookSecret(value) {
@@ -66,19 +70,36 @@ const envSchema = z
     }
 
     if (input.NODE_ENV === "production") {
-      const missingSmtpFields = [
-        "SMTP_HOST",
-        "SMTP_USER",
-        "SMTP_PASS",
-        "SMTP_FROM",
-      ].filter((field) => !input[field]);
-
-      for (const field of missingSmtpFields) {
+      if (!isRealPublishableKey(input.CLERK_PUBLISHABLE_KEY)) {
         context.addIssue({
           code: "custom",
-          path: [field],
+          path: ["CLERK_PUBLISHABLE_KEY"],
+          message: "A valid Clerk publishable key is required in production.",
+        });
+      }
+
+      if (!isRealSecretKey(input.CLERK_SECRET_KEY)) {
+        context.addIssue({
+          code: "custom",
+          path: ["CLERK_SECRET_KEY"],
+          message: "A valid Clerk secret key is required in production.",
+        });
+      }
+
+      const publishableKeyEnvironment = getKeyEnvironment(
+        input.CLERK_PUBLISHABLE_KEY,
+      );
+      const secretKeyEnvironment = getKeyEnvironment(input.CLERK_SECRET_KEY);
+      if (
+        publishableKeyEnvironment &&
+        secretKeyEnvironment &&
+        publishableKeyEnvironment !== secretKeyEnvironment
+      ) {
+        context.addIssue({
+          code: "custom",
+          path: ["CLERK_SECRET_KEY"],
           message:
-            "SMTP email settings are required in production for password reset delivery.",
+            "Clerk publishable and secret keys must belong to the same environment.",
         });
       }
     }
@@ -121,6 +142,10 @@ export const clerkEnv = {
     isRealSecretKey(env.CLERK_SECRET_KEY),
 };
 
+export function isLegacyPasswordAuthEnabled(nodeEnv = env.NODE_ENV) {
+  return nodeEnv === "test";
+}
+
 export const mailEnv = {
   isConfigured: Boolean(
     env.SMTP_HOST && env.SMTP_USER && env.SMTP_PASS && env.SMTP_FROM,
@@ -129,6 +154,7 @@ export const mailEnv = {
 
 export const payMongoEnv = {
   isConfigured: isRealSecretKey(env.PAYMONGO_SECRET_KEY),
+  hasPublicKey: isRealPublishableKey(env.PAYMONGO_PUBLIC_KEY),
   hasWebhookSecret: isRealWebhookSecret(env.PAYMONGO_WEBHOOK_SECRET),
   paymentMethodTypes: env.PAYMONGO_PAYMENT_METHOD_TYPES.split(",")
     .map((method) => method.trim())

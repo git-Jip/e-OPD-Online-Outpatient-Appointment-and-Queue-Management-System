@@ -9,14 +9,16 @@
     "seed": "tsx prisma/seed.js",
     "seed:demo": "tsx prisma/demo-seed.js",
     "admin:create": "tsx scripts/create-admin.js",
-    "test:auth": "tsx tests/integration/auth-flow.test.js",
-    "test:patient": "tsx tests/integration/patient-flow.test.js",
-    "test:doctor": "tsx tests/integration/doctor-flow.test.js",
-    "test:secretary": "tsx tests/integration/secretary-medical-requests-flow.test.js",
-    "test:staff": "tsx tests/integration/staff-flow.test.js",
-    "test:operations": "tsx tests/integration/operations-flow.test.js",
-    "test:admin": "tsx tests/integration/admin-users-flow.test.js",
-    "test:admin-utils": "tsx tests/integration/admin-utilities-flow.test.js",
+    "auth:migrate-clerk": "tsx scripts/migrate-users-to-clerk.js",
+    "test:auth": "tsx tests/run-integration-test.js tests/integration/auth-flow.test.js",
+    "test:patient": "tsx tests/run-integration-test.js tests/integration/patient-flow.test.js",
+    "test:doctor": "tsx tests/run-integration-test.js tests/integration/doctor-flow.test.js",
+    "test:secretary": "tsx tests/run-integration-test.js tests/integration/secretary-medical-requests-flow.test.js",
+    "test:payment-qr": "tsx tests/run-integration-test.js tests/integration/secretary-payment-qr-flow.test.js",
+    "test:staff": "tsx tests/run-integration-test.js tests/integration/staff-flow.test.js",
+    "test:operations": "tsx tests/run-integration-test.js tests/integration/operations-flow.test.js",
+    "test:admin": "tsx tests/run-integration-test.js tests/integration/admin-users-flow.test.js",
+    "test:admin-utils": "tsx tests/run-integration-test.js tests/integration/admin-utilities-flow.test.js",
     "prisma:format": "prisma format",
     "prisma:validate": "prisma validate",
     "prisma:generate": "prisma generate",
@@ -25,8 +27,9 @@
   },
   "dependencies": {
     "@clerk/express": "^2.1.36",
+    "@clerk/shared": "^4.24.0",
     "@prisma/adapter-pg": "^7.8.0",
-    "@prisma/client": "^7.8.0",
+    "@prisma/client": "^7.10.0",
     "@supabase/supabase-js": "^2.112.3",
     "bcryptjs": "^3.0.3",
     "cookie-parser": "^1.4.7",
@@ -44,7 +47,11 @@
   },
   "devDependencies": {
     "nodemon": "^3.1.14",
-    "prisma": "^7.8.0",
+    "prisma": "^7.10.0",
     "tsx": "^4.22.5"
+  },
+  "overrides": {
+    "deepmerge-ts": "8.0.2",
+    "mysql2": "3.24.4"
   }
 }

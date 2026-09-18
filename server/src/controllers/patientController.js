@@ -23,6 +23,7 @@ import {
   getPatientMedicalRequestDocument,
   listMedicalRequestPriceRules,
   listPatientMedicalRequests,
+  markPatientMedicalRequestRead,
 } from "../services/medicalRequestService.js";
 import {
   createPatientPayMongoCheckout,
@@ -51,7 +52,9 @@ export async function bookAppointment(req, res) {
   const input = bookAppointmentSchema.parse(req.body);
   const appointment = await bookPatientAppointment(req.auth.userId, input);
   res.status(201).json({
-    message: "Appointment request submitted successfully.",
+    message: appointment.queue
+      ? `Clinic joined successfully. Queue number ${appointment.queue.queueNumber} was assigned.`
+      : "Appointment request submitted successfully.",
     appointment,
   });
 }
@@ -81,7 +84,13 @@ export async function payPayment(req, res) {
   const { id } = idParamSchema.parse(req.params);
   const input = submitPatientPaymentSchema.parse(req.body);
   const payment = await submitPatientPayment(req.auth.userId, id, input);
-  res.json({ message: "Payment submitted for verification.", payment });
+  res.json({
+    message:
+      input.method === "CASH"
+        ? "Pay onsite selected."
+        : "Payment choice updated.",
+    payment,
+  });
 }
 
 export async function createPayMongoCheckout(req, res) {
@@ -126,6 +135,12 @@ export async function cancelMedicalRequest(req, res) {
   const { reason } = cancelMedicalRequestSchema.parse(req.body ?? {});
   const request = await cancelPatientMedicalRequest(req.auth.userId, id, reason);
   res.json({ message: "Medical request cancelled successfully.", request });
+}
+
+export async function markMedicalRequestRead(req, res) {
+  const { id } = idParamSchema.parse(req.params);
+  const request = await markPatientMedicalRequestRead(req.auth.userId, id);
+  res.json({ message: "Medical request marked as read.", request });
 }
 
 export async function downloadMedicalRequestDocument(req, res) {

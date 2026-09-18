@@ -2,11 +2,22 @@
 @import "tailwindcss";
 
 :root {
+  --eopd-navy: #123b5d;
+  --eopd-navy-deep: #0b2942;
+  --eopd-heading: #16324f;
+  --eopd-slate: #1e293b;
+  --eopd-blue: #1d4ed8;
+  --eopd-cyan: #0891b2;
+  --eopd-canvas: #f3fafc;
+  --eopd-surface: #ffffff;
+  --eopd-border: #d8e8ef;
+  --eopd-cyan-soft: #ecfeff;
+  --eopd-blue-soft: #eff6ff;
   font-family:
     "Manrope", "Segoe UI", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
     Arial, sans-serif;
-  color: #101828;
-  background: #f3f6f9;
+  color: var(--eopd-slate);
+  background: var(--eopd-canvas);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   font-feature-settings: "liga" 1, "calt" 1;
@@ -27,9 +38,9 @@ body {
   font-family: inherit;
   font-weight: 400;
   background:
-    linear-gradient(rgba(15, 23, 42, 0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(15, 23, 42, 0.035) 1px, transparent 1px),
-    linear-gradient(180deg, #f8fafc 0%, #eef4f8 100%);
+    linear-gradient(rgba(8, 145, 178, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(8, 145, 178, 0.035) 1px, transparent 1px),
+    linear-gradient(180deg, #f8fafc 0%, var(--eopd-canvas) 100%);
   background-size: 32px 32px, 32px 32px, auto;
 }
 
@@ -60,7 +71,7 @@ textarea:focus-visible {
 input,
 select,
 textarea {
-  color: #0f172a;
+  color: var(--eopd-slate);
 }
 
 h1,
@@ -102,6 +113,16 @@ textarea {
 }
 
 @layer components {
+  .workspace-main {
+    background-color: var(--eopd-canvas);
+    background-image:
+      radial-gradient(circle at 92% 0%, rgba(37, 99, 235, 0.09), transparent 24rem),
+      linear-gradient(rgba(8, 145, 178, 0.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(8, 145, 178, 0.035) 1px, transparent 1px),
+      linear-gradient(180deg, #f8fbfd 0%, #eef6fa 100%);
+    background-size: auto, 32px 32px, 32px 32px, auto;
+  }
+
   .surface-card {
     @apply rounded-xl border border-slate-200 bg-white shadow-sm shadow-slate-950/5;
   }
@@ -151,7 +172,7 @@ textarea {
   }
 
   .aesthetic-input {
-    @apply w-full rounded-xl border bg-white px-4 py-3 text-slate-950 shadow-sm shadow-slate-950/5 outline-none transition duration-200 placeholder:text-slate-400 focus:ring-4;
+    @apply w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-slate-950 shadow-sm shadow-slate-950/5 outline-none transition duration-200 placeholder:text-slate-400 focus:border-cyan-500 focus:ring-4 focus:ring-cyan-100;
   }
 
   .primary-action {
@@ -175,29 +196,23 @@ textarea {
   }
 
   .data-card {
-    @apply rounded-xl border border-slate-200 bg-white p-4 shadow-sm shadow-slate-950/5;
+    @apply rounded-xl border border-cyan-100 bg-gradient-to-br from-white to-cyan-50/35 p-4 shadow-sm shadow-slate-950/5;
   }
 
   .patient-card {
     @apply rounded-xl border border-slate-200 bg-white p-5 shadow-sm shadow-slate-950/5 transition duration-200 hover:-translate-y-0.5 hover:border-cyan-300 hover:shadow-lg hover:shadow-slate-950/8;
   }
 
-  .patient-hero-card {
-    @apply relative overflow-hidden rounded-xl border border-cyan-100 bg-gradient-to-br from-white via-cyan-50/75 to-blue-50 p-5 shadow-sm shadow-blue-950/5 sm:p-6;
-  }
-
-  .patient-hero-card::before {
-    content: "";
-    @apply absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-cyan-500 via-blue-600 to-emerald-500;
-  }
-
+  .dashboard-hero-card,
+  .module-hero-card,
+  .patient-hero-card,
   .secretary-hero-card {
-    @apply relative overflow-hidden rounded-xl border border-cyan-100 bg-gradient-to-br from-white via-sky-50/80 to-emerald-50 p-5 shadow-sm shadow-cyan-950/5 sm:p-6;
-  }
-
-  .secretary-hero-card::before {
-    content: "";
-    @apply absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-cyan-500 via-blue-600 to-emerald-500;
+    @apply relative overflow-hidden rounded-3xl border border-slate-800 bg-slate-950 p-6 text-white shadow-xl shadow-slate-950/15 sm:p-8;
+    background-color: var(--eopd-navy);
+    border-color: #2b5875;
+    background-image:
+      radial-gradient(circle at 88% 4%, rgba(37, 99, 235, 0.35), transparent 34%),
+      radial-gradient(circle at 30% 120%, rgba(6, 182, 212, 0.22), transparent 42%);
   }
 
   .patient-empty-state {
@@ -238,4 +253,120 @@ textarea {
   .font-medium {
     font-weight: 500;
   }
+}
+
+.workspace-main .border-slate-200,
+.workspace-main .border-slate-100 {
+  border-color: var(--eopd-border);
+}
+
+.workspace-main .bg-slate-50 {
+  background-color: #f6fafc;
+}
+
+.workspace-main .bg-slate-100 {
+  background-color: #edf5f8;
+}
+
+.workspace-main table thead {
+  background: linear-gradient(90deg, var(--eopd-cyan-soft), var(--eopd-blue-soft));
+}
+
+.workspace-main table tbody tr {
+  transition: background-color 160ms ease;
+}
+
+.workspace-main table tbody tr:hover {
+  background-color: rgba(236, 254, 255, 0.62);
+}
+
+/* System-wide patient-friendly dark palette overrides. */
+.text-slate-950 {
+  color: var(--eopd-heading);
+}
+
+.text-slate-900 {
+  color: var(--eopd-slate);
+}
+
+.bg-slate-950 {
+  background-color: var(--eopd-navy);
+}
+
+.bg-slate-950\/10 {
+  background-color: rgb(18 59 93 / 0.1);
+}
+
+.bg-slate-950\/20 {
+  background-color: rgb(18 59 93 / 0.2);
+}
+
+.bg-slate-950\/35 {
+  background-color: rgb(18 59 93 / 0.35);
+}
+
+.bg-slate-950\/45 {
+  background-color: rgb(18 59 93 / 0.45);
+}
+
+.bg-slate-950\/75 {
+  background-color: rgb(18 59 93 / 0.75);
+}
+
+.border-slate-800 {
+  border-color: #2b5875;
+}
+
+.hover\:text-slate-950:hover {
+  color: var(--eopd-heading);
+}
+
+.from-slate-950\/80 {
+  --tw-gradient-from: rgb(18 59 93 / 0.8);
+}
+
+.via-slate-950\/50 {
+  --tw-gradient-via: rgb(18 59 93 / 0.5);
+}
+
+.to-slate-950\/10 {
+  --tw-gradient-to: rgb(18 59 93 / 0.1);
+}
+
+.legal-document section + section {
+  margin-top: 2rem;
+  padding-top: 2rem;
+  border-top: 1px solid #e2e8f0;
+}
+
+.legal-document h2 {
+  color: var(--eopd-heading);
+  font-family: "Plus Jakarta Sans", "Manrope", sans-serif;
+  font-size: 1.125rem;
+  font-weight: 800;
+  line-height: 1.5;
+}
+
+.legal-document p,
+.legal-document ul {
+  margin-top: 0.75rem;
+  color: #475569;
+  font-size: 0.9375rem;
+  line-height: 1.75;
+}
+
+.legal-document ul {
+  list-style: disc;
+  padding-left: 1.25rem;
+}
+
+.legal-document li + li {
+  margin-top: 0.5rem;
+}
+
+.legal-document a {
+  color: #0e7490;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }

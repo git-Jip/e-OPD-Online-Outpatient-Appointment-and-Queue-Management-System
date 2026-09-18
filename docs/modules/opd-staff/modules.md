@@ -61,7 +61,7 @@ The Patient Name List submodule displays matching patients by patient name only,
 
 ### 1.2.3 Patient Record Details
 
-The Patient Record Details submodule opens after selecting a patient name and displays the patient's contact information, email address, gender when provided, birth date, hospital patient details, address, total OPD visits, latest checkup concern, doctor's diagnosis when available, and latest appointment status.
+The Patient Record Details submodule opens after selecting a patient name and displays the patient's contact information, email address, gender when provided, birth date, hospital patient details, address, total OPD visits, latest checkup concern, doctor's diagnosis when available, and latest appointment status. It also provides a read-only completed consultation history across all OPD doctors, showing each visit date, checkup concern, diagnosis, and responsible doctor.
 
 ## 1.3 Walk-ins Module
 
@@ -98,7 +98,7 @@ The Immediate Queue Assignment submodule creates the walk-in appointment as chec
 
 ## 1.4 Appointments Module
 
-The Appointments Module allows staff to search, filter, approve, reject, check in, cancel, and assign queues for appointment records.
+The Appointments Module allows staff to search and filter appointment records, process pending by-appointment requests, monitor automatically queued same-day clinic bookings, check in or cancel eligible appointments, perform fallback queue assignment, and review completed consultations across the OPD.
 
 ### Figure 4: Hierarchical Diagram of Appointments Module
 
@@ -109,13 +109,14 @@ flowchart TB
     M --> B["Appointment List<br/>1.4.2"]
     M --> C["Appointment Processing<br/>1.4.3"]
     M --> D["Queue Assignment<br/>1.4.4"]
+    M --> E["Completed Consultation History<br/>1.4.5"]
 ```
 
-This figure illustrates the Appointments Module, which consists of Appointment Filters, Appointment List, Appointment Processing, and Queue Assignment submodules.
+This figure illustrates the Appointments Module, which consists of Appointment Filters, Appointment List, Appointment Processing, Queue Assignment, and Completed Consultation History submodules.
 
 ### 1.4.1 Appointment Filters
 
-The Appointment Filters submodule allows staff to filter appointments by date, doctor, and appointment status.
+The Appointment Filters submodule allows staff to filter appointments by date, doctor, and appointment status, including expired records that have passed their appointment date.
 
 ### 1.4.2 Appointment List
 
@@ -123,11 +124,15 @@ The Appointment List submodule displays appointment records with patient, doctor
 
 ### 1.4.3 Appointment Processing
 
-The Appointment Processing submodule supports valid status changes such as confirming or rejecting pending requests, checking in confirmed appointments for the current day, and cancelling eligible appointments with a required reason when applicable. Patient notifications are generated when appointments are updated.
+The Appointment Processing submodule supports valid status changes such as confirming or rejecting pending by-appointment requests, checking in confirmed appointments for the current day, and cancelling eligible appointments with a required reason when applicable. Same-day by-schedule clinic bookings are already confirmed and queued, so they do not require approval. Patient notifications are generated when appointments are updated.
 
 ### 1.4.4 Queue Assignment
 
-The Queue Assignment submodule sends confirmed or checked-in appointments into the doctor's queue and returns the assigned queue number when the queue session is open.
+The Queue Assignment submodule provides a fallback for sending confirmed or checked-in appointments into the doctor's queue and returns the assigned queue number when the queue session is open. Normal same-day by-schedule patient bookings receive their first-come, first-served queue number automatically at booking time.
+
+### 1.4.5 Completed Consultation History
+
+The Completed Consultation History submodule gives OPD staff a read-only chronological view of completed consultations across all OPD doctors and patients. Staff can optionally narrow the history by consultation date or doctor and can review the recorded checkup concern and diagnosis.
 
 ## 1.5 Payments Module
 
@@ -150,7 +155,7 @@ The Payment Worklist submodule lists payments pending secretary review by paymen
 
 ### 1.5.2 Payment History
 
-The Payment History submodule lists verified payments as read-only records for monitoring and reporting reference through the History control.
+The Payment History submodule lists verified payments as read-only records for monitoring and reporting reference through the History control. Selecting a transaction opens the same near-full-screen, read-only receipt modal used by the secretary, including transaction metadata and the itemized charge breakdown.
 
 ## 1.6 Queue Module
 
@@ -291,3 +296,31 @@ The Notification List submodule displays persisted notifications for the staff a
 ### 1.10.3 Read Status Management
 
 The Read Status Management submodule allows staff to mark individual notifications as read or mark all notifications as read.
+
+## 1.11 Account Security Module
+
+The Account Security Module lets OPD staff manage a Clerk username, sign-in methods, required authenticator-app MFA, backup codes, passwords, connected accounts, and active sessions. OPD staff cannot access the personnel workspace or protected APIs until an authenticator is enrolled and the current session has verified the second factor. Protected personnel actions require recent strict multi-factor reverification. OPD staff retain read-only payment monitoring; payment verification remains with the assigned doctor's secretary.
+
+### Figure 11: Hierarchical Diagram of Account Security Module
+
+```mermaid
+flowchart TB
+    M["Account Security<br/>1.11"]
+    M --> A["MFA and Recovery Codes<br/>1.11.1"]
+    M --> B["Sign-in Methods and Sessions<br/>1.11.2"]
+    M --> C["Email-Verified Password Change<br/>1.11.3"]
+```
+
+This figure illustrates the Account Security Module, which consists of MFA and Recovery Codes, Sign-in Methods and Sessions, and Email-Verified Password Change submodules.
+
+### 1.11.1 MFA and Recovery Codes
+
+The MFA and Recovery Codes submodule provides the required authenticator-app enrollment and one-time backup-code management through Clerk. OPD Staff access remains blocked until authenticator enrollment and second-factor sign-in are complete.
+
+### 1.11.2 Sign-in Methods and Sessions
+
+The Sign-in Methods and Sessions submodule supports password and connected-account management plus active-session review or revocation.
+
+### 1.11.3 Email-Verified Password Change
+
+The Email-Verified Password Change submodule sends a six-digit Clerk code to the staff member's verified primary email before accepting the current and replacement passwords. A successful change revokes the staff member's other sessions.

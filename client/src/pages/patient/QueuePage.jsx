@@ -39,18 +39,18 @@ export function QueuePage() {
       <div className="patient-hero-card">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-700">
+            <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-300">
               Live queue
             </p>
-            <h1 className="mt-2 text-3xl font-black tracking-tight text-slate-950">
+            <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
               My queue
             </h1>
-            <p className="mt-2 text-slate-600">
+            <p className="mt-2 text-slate-300">
               Queue information refreshes automatically every 15 seconds.
             </p>
           </div>
           {lastUpdated ? (
-            <p className="rounded-full border border-cyan-200 bg-cyan-50 px-3 py-1 text-xs font-bold text-cyan-800">
+            <p className="rounded-full border border-cyan-300/20 bg-cyan-400/10 px-3 py-1 text-xs font-bold text-cyan-200">
               Updated {lastUpdated.toLocaleTimeString()}
             </p>
           ) : null}
@@ -62,7 +62,7 @@ export function QueuePage() {
       <div className="mt-6 grid gap-5 lg:grid-cols-2">
         {queues.length === 0 ? (
           <div className="patient-empty-state lg:col-span-2">
-            No active queue was found. Your queue number will appear after you book an appointment.
+            No active queue was found. Your queue number will appear when an approved appointment enters the queue.
           </div>
         ) : (
           queues.map((queue) => (

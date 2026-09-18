@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { AppointmentScheduler } from "../../components/appointments/AppointmentScheduler.jsx";
 import { getApiError } from "../../services/api.js";
 import {
   bookAppointment,
@@ -89,9 +90,12 @@ function doctorAccent(index) {
   return accents[index % accents.length];
 }
 
-export function BookAppointmentPage() {
+export function BookAppointmentPage({ directoryMode = false }) {
   const navigate = useNavigate();
   const { doctorId: routeDoctorId = "" } = useParams();
+  const doctorDirectoryPath = directoryMode
+    ? "/patient/doctors"
+    : "/patient/appointments/new";
   const [doctors, setDoctors] = useState([]);
   const [selectedField, setSelectedField] = useState("ALL");
   const [doctorId, setDoctorId] = useState(routeDoctorId);
@@ -100,6 +104,7 @@ export function BookAppointmentPage() {
   const [appointmentDate, setAppointmentDate] = useState("");
   const [slots, setSlots] = useState([]);
   const [startTime, setStartTime] = useState("");
+  const [scheduleConfirmed, setScheduleConfirmed] = useState(false);
   const [reasonForVisit, setReasonForVisit] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -121,6 +126,7 @@ export function BookAppointmentPage() {
     setAppointmentDate("");
     setSlots([]);
     setStartTime("");
+    setScheduleConfirmed(false);
     setMessage("");
     setError("");
   }, [routeDoctorId]);
@@ -193,12 +199,13 @@ export function BookAppointmentPage() {
     setAppointmentDate("");
     setSlots([]);
     setStartTime("");
+    setScheduleConfirmed(false);
     setMessage("");
     setError("");
   }
 
   function openDoctorProfile(nextDoctorId) {
-    navigate(`/patient/appointments/new/${nextDoctorId}`);
+    navigate(`${doctorDirectoryPath}/${nextDoctorId}`);
   }
 
   function startBooking(nextBookingPath) {
@@ -222,6 +229,7 @@ export function BookAppointmentPage() {
     setIsScheduling(true);
     setAppointmentDate("");
     setStartTime("");
+    setScheduleConfirmed(false);
     setSlots([]);
     setMessage("");
     setError("");
@@ -252,7 +260,7 @@ export function BookAppointmentPage() {
         replace: true,
         state: {
           message: appointment.queue
-            ? `Appointment submitted. Your queue number is ${appointment.queue.queueNumber}.`
+            ? `You joined today's clinic. Your queue number is ${appointment.queue.queueNumber}.`
             : "Appointment request submitted successfully.",
         },
       });
@@ -267,14 +275,16 @@ export function BookAppointmentPage() {
     <section className="mx-auto max-w-6xl">
       {!routeDoctorId ? (
         <div className="patient-hero-card">
-          <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-700">
-            Patient scheduling
+          <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-300">
+            {directoryMode ? "Patient doctor directory" : "Patient scheduling"}
           </p>
-          <h1 className="mt-2 text-3xl font-black tracking-tight text-slate-950">
-            Book an appointment
+          <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
+            {directoryMode ? "Find a doctor" : "Book an appointment"}
           </h1>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600 sm:text-base">
-            Choose a doctor, review the clinic details, then select a booking method.
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300 sm:text-base">
+            {directoryMode
+              ? "Browse available doctors, specialties, clinic days, and booking options before choosing a visit."
+              : "Choose a doctor, review the clinic details, then select a booking method."}
           </p>
         </div>
       ) : null}
@@ -378,7 +388,11 @@ export function BookAppointmentPage() {
               })}
             </div>
 
-            {filteredDoctors.length === 0 ? (
+            {loadingDoctors ? (
+              <div className="patient-empty-state mt-5">Loading doctors...</div>
+            ) : null}
+
+            {!loadingDoctors && filteredDoctors.length === 0 ? (
               <div className="patient-empty-state mt-5">
                 No doctors are listed under this field.
               </div>
@@ -395,7 +409,7 @@ export function BookAppointmentPage() {
               </p>
               <button
                 type="button"
-                onClick={() => navigate("/patient/appointments/new")}
+                onClick={() => navigate(doctorDirectoryPath)}
                 className="quiet-action mt-5"
               >
                 Back to doctors
@@ -406,7 +420,7 @@ export function BookAppointmentPage() {
               <div className="border-b border-slate-200 px-5 py-4 sm:px-8">
                 <button
                   type="button"
-                  onClick={() => navigate("/patient/appointments/new")}
+                  onClick={() => navigate(doctorDirectoryPath)}
                   className="text-sm font-black text-cyan-800 hover:text-blue-700"
                 >
                   Back to doctors
@@ -595,7 +609,7 @@ export function BookAppointmentPage() {
                   <p className="mt-2 text-sm leading-6 text-slate-600">
                     {bookingPath === "APPOINTMENT"
                       ? "Your preferred date and time will be reviewed by the doctor's secretary."
-                      : "Same-day booking opens in the morning based on the doctor's clinic schedule."}
+                      : "Same-day booking joins the doctor's queue immediately when the clinic list is open."}
                   </p>
                 </div>
                 {selectedDoctor ? (
@@ -622,7 +636,7 @@ export function BookAppointmentPage() {
                       {today}
                     </p>
                     <p className="mt-1 text-sm font-semibold text-slate-600">
-                      Patients are queued in the order their requests are approved.
+                      No secretary approval is needed. Queue numbers follow booking order.
                     </p>
                   </div>
                   <span
@@ -642,36 +656,33 @@ export function BookAppointmentPage() {
                   </span>
                 </div>
               ) : (
-                <div className="mt-5 grid gap-4 rounded-lg border border-amber-200 bg-amber-50/70 p-4 sm:grid-cols-2">
-                  <label className="text-sm font-bold text-slate-700">
-                    Preferred date
-                    <input
-                      required
-                      type="date"
-                      min={today}
-                      value={appointmentDate}
-                      onChange={(event) => {
-                        setAppointmentDate(event.target.value);
-                        setMessage("");
-                      }}
-                      className="aesthetic-input mt-1.5"
-                    />
-                  </label>
-                  <label className="text-sm font-bold text-slate-700">
-                    Preferred time
-                    <input
-                      required
-                      type="time"
-                      value={startTime}
-                      onChange={(event) => setStartTime(event.target.value)}
-                      className="aesthetic-input mt-1.5"
-                    />
-                  </label>
-                </div>
+                <AppointmentScheduler
+                  date={appointmentDate}
+                  time={startTime}
+                  minDate={today}
+                  onDateChange={(nextDate) => {
+                    setAppointmentDate(nextDate);
+                    setStartTime("");
+                    setScheduleConfirmed(false);
+                    setMessage("");
+                  }}
+                  onTimeChange={(nextTime) => {
+                    setStartTime(nextTime);
+                    setScheduleConfirmed(false);
+                  }}
+                  onReset={() => {
+                    setAppointmentDate("");
+                    setStartTime("");
+                    setScheduleConfirmed(false);
+                    setMessage("");
+                  }}
+                  onConfirm={() => setScheduleConfirmed(true)}
+                />
               )}
             </section>
 
-            {appointmentDate ? (
+            {appointmentDate &&
+            (bookingPath === "SCHEDULE" || scheduleConfirmed) ? (
               <section className="section-card bg-gradient-to-br from-white to-emerald-50/40">
                 <label className="block">
                   <span className="mb-1.5 block text-sm font-medium text-slate-700">What is the checkup for?</span>
@@ -701,7 +712,7 @@ export function BookAppointmentPage() {
                     ? "Submitting..."
                     : bookingPath === "APPOINTMENT"
                       ? "Submit appointment request"
-                      : "Submit schedule booking"}
+                      : "Join today's queue"}
                 </button>
               </section>
             ) : null}

@@ -32,7 +32,7 @@ export const createManagedUserSchema = z
   .object({
     role: z.enum(["DOCTOR", "DOCTOR_SECRETARY", "OPD_STAFF", "ADMIN"]),
     email: z.string().trim().toLowerCase().email(),
-    password: passwordSchema,
+    password: passwordSchema.optional().or(z.literal("")),
     firstName: z.string().trim().min(2).max(100),
     middleName: optionalText(100),
     lastName: z.string().trim().min(2).max(100),
@@ -125,6 +125,14 @@ export const auditTrailQuerySchema = z.object({
 
 export const archiveUserSchema = z.object({
   reason: z.string().trim().min(3).max(500),
+});
+
+export const recoverUserMfaSchema = z.object({
+  reason: z
+    .string()
+    .trim()
+    .min(1, "Record how the user's identity was verified.")
+    .max(500),
 });
 
 const servicePriceRuleFields = {

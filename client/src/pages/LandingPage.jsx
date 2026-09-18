@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { getRoleDashboardPath } from "../utils/auth.js";
@@ -62,29 +61,12 @@ const steps = [
 export function LandingPage() {
   const { user } = useAuth();
   const dashboardPath = user ? getRoleDashboardPath(user.role) : null;
-  const [isHeaderSticky, setIsHeaderSticky] = useState(false);
-
-  useEffect(() => {
-    const updateHeaderPosition = () => {
-      const stickyPoint = Math.min(window.innerHeight * 0.7, 540);
-      setIsHeaderSticky(window.scrollY > stickyPoint);
-    };
-
-    updateHeaderPosition();
-    window.addEventListener("scroll", updateHeaderPosition, { passive: true });
-    window.addEventListener("resize", updateHeaderPosition);
-
-    return () => {
-      window.removeEventListener("scroll", updateHeaderPosition);
-      window.removeEventListener("resize", updateHeaderPosition);
-    };
-  }, []);
 
   return (
     <main className="min-h-screen overflow-x-hidden bg-white text-slate-950">
 
       <header
-        className={`${isHeaderSticky ? "fixed bg-slate-950/75 shadow-xl shadow-slate-950/20" : "absolute bg-slate-950/20 shadow-lg shadow-slate-950/10"} inset-x-0 top-0 z-50 border-b border-white/15 backdrop-blur-md transition-colors duration-300`}
+        className="fixed inset-x-0 top-0 z-50 border-b border-white/15 bg-slate-950 shadow-xl shadow-slate-950/20"
       >
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-3 sm:px-6 lg:px-8 lg:py-4">
           <Link to="/" className="flex min-w-0 items-center gap-3">
@@ -446,7 +428,11 @@ export function LandingPage() {
       </section>
 
       <footer className="border-t border-white/70 bg-white/75 px-5 py-6 text-center text-sm text-slate-500 backdrop-blur-2xl">
-        Copyright 2026 Balayan Bayview Hospital and Medical Center e-OPD. Secure outpatient appointment management.
+        <p>Copyright 2026 Balayan Bayview Hospital and Medical Center e-OPD. Secure outpatient appointment management.</p>
+        <nav aria-label="Legal" className="mt-3 flex flex-wrap justify-center gap-x-5 gap-y-2">
+          <Link className="font-bold text-slate-600 hover:text-cyan-800" to="/terms">Terms and Conditions</Link>
+          <Link className="font-bold text-slate-600 hover:text-cyan-800" to="/privacy">Privacy Notice</Link>
+        </nav>
       </footer>
     </main>
   );

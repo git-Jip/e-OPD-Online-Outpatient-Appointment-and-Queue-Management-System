@@ -19,18 +19,26 @@ const statuses = [
   "COMPLETED",
   "CANCELLED",
   "NO_SHOW",
+  "EXPIRED",
+];
+const historyStatuses = [
+  "COMPLETED",
+  "CANCELLED",
+  "REJECTED",
+  "NO_SHOW",
+  "EXPIRED",
 ];
 const cancellable = ["PENDING", "CONFIRMED", "CHECKED_IN", "IN_QUEUE"];
-const diagnosable = [
-  "CONFIRMED",
-  "CHECKED_IN",
-  "IN_QUEUE",
-  "IN_CONSULTATION",
-  "COMPLETED",
-];
 const queueAssignableStatuses = ["CONFIRMED", "CHECKED_IN"];
 const today = getLocalDateText();
 const defaultDoctorView = "TODAY";
+
+function isNowServing(appointment) {
+  return (
+    appointment?.status === "IN_CONSULTATION" &&
+    appointment.queue?.status === "SERVING"
+  );
+}
 
 function statusTone(status) {
   const tones = {
@@ -43,6 +51,7 @@ function statusTone(status) {
     COMPLETED: "border-emerald-200 bg-emerald-50 text-emerald-800",
     CANCELLED: "border-slate-200 bg-slate-100 text-slate-600",
     NO_SHOW: "border-slate-200 bg-slate-100 text-slate-600",
+    EXPIRED: "border-slate-200 bg-slate-100 text-slate-600",
   };
 
   return tones[status] ?? "border-slate-200 bg-slate-50 text-slate-700";
@@ -52,7 +61,7 @@ export function DoctorAppointmentsPage({
   headerEyebrow = "Doctor workspace",
   headerTitle = "Appointment monitoring",
   headerDescription = "Review your patient list, queue status, and appointment state.",
-  headerClassName = "section-card",
+  headerClassName = "module-hero-card",
   defaultDate = today,
   showSecretaryViews = false,
 } = {}) {
@@ -61,7 +70,7 @@ export function DoctorAppointmentsPage({
   const [view, setView] = useState(
     showSecretaryViews ? "REQUESTS" : defaultDoctorView,
   );
-  const [date, setDate] = useState(defaultDate);
+  const [date, setDate] = useState(showSecretaryViews ? "" : defaultDate);
   const [status, setStatus] = useState("");
   const [cancelId, setCancelId] = useState("");
   const [reason, setReason] = useState("");
@@ -78,14 +87,24 @@ export function DoctorAppointmentsPage({
   const loadAppointments = useCallback(async () => {
     setError("");
     try {
+      const isSecretaryHistory = showSecretaryViews && view === "HISTORY";
       const useActiveScope =
         !status && (view === "TODAY" || view === "FILTERS");
       const result = await getDoctorAppointments({
-        ...(["HISTORY", "REQUESTS", "TODAY"].includes(view) ? { view } : {}),
-        ...(view === "FILTERS" && date ? { date } : {}),
+        ...(!isSecretaryHistory &&
+        ["HISTORY", "REQUESTS", "TODAY"].includes(view)
+          ? { view }
+          : {}),
+        ...((view === "FILTERS" ||
+          (showSecretaryViews && view === "HISTORY")) &&
+        date
+          ? { date }
+          : {}),
         ...(useActiveScope ? { scope: "ACTIVE" } : {}),
         ...(view === "REQUESTS"
           ? { status: "PENDING" }
+          : isSecretaryHistory
+            ? { status: status || "COMPLETED" }
           : status
             ? { status }
             : {}),
@@ -95,11 +114,25 @@ export function DoctorAppointmentsPage({
     } catch (requestError) {
       setError(getApiError(requestError));
     }
-  }, [date, status, view]);
+  }, [date, showSecretaryViews, status, view]);
 
   useEffect(() => {
     loadAppointments();
   }, [loadAppointments]);
+
+  useEffect(() => {
+    if (!diagnosisId) {
+      return;
+    }
+
+    const selectedAppointment = appointments.find(
+      (appointment) => appointment.id === diagnosisId,
+    );
+    if (!isNowServing(selectedAppointment)) {
+      setDiagnosisId("");
+      setDiagnosis("");
+    }
+  }, [appointments, diagnosisId]);
 
   async function handleCancellation(appointmentId) {
     setError("");
@@ -177,6 +210,18 @@ export function DoctorAppointmentsPage({
     setError("");
     setMessage("");
 
+    const selectedAppointment = appointments.find(
+      (appointment) => appointment.id === appointmentId,
+    );
+    if (!isNowServing(selectedAppointment)) {
+      setDiagnosisId("");
+      setDiagnosis("");
+      setError(
+        "Diagnosis can only be recorded for the patient currently being served.",
+      );
+      return;
+    }
+
     try {
       await saveDoctorAppointmentDiagnosis(appointmentId, diagnosis);
       setMessage("Diagnosis saved to the patient record.");
@@ -191,13 +236,13 @@ export function DoctorAppointmentsPage({
   return (
     <section>
       <div className={headerClassName}>
-        <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-700">
+        <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-300">
           {headerEyebrow}
         </p>
-        <h1 className="mt-2 text-3xl font-black tracking-tight text-slate-950">
+        <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
           {headerTitle}
         </h1>
-        <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600 sm:text-base">
+        <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300 sm:text-base">
           {headerDescription}
         </p>
       </div>
@@ -233,7 +278,7 @@ export function DoctorAppointmentsPage({
             type="button"
             onClick={() => {
               setView("TODAY");
-              setDate(today);
+              setStatus("");
             }}
             className={`rounded-lg px-4 py-2 text-sm font-black transition ${
               view === "TODAY"
@@ -245,7 +290,10 @@ export function DoctorAppointmentsPage({
           </button>
           <button
             type="button"
-            onClick={() => setView("HISTORY")}
+            onClick={() => {
+              setView("HISTORY");
+              setStatus("COMPLETED");
+            }}
             className={`rounded-lg px-4 py-2 text-sm font-black transition ${
               view === "HISTORY"
                 ? "bg-cyan-700 text-white shadow-sm shadow-cyan-700/20"
@@ -296,11 +344,20 @@ export function DoctorAppointmentsPage({
         </div>
       )}
 
-      <div className="mt-6 grid gap-4 sm:grid-cols-3">
+      <div
+        className={`mt-6 grid gap-4 ${
+          (showSecretaryViews && view === "HISTORY") ||
+          (!showSecretaryViews && view === "FILTERS")
+            ? "sm:grid-cols-3"
+            : "sm:grid-cols-2"
+        }`}
+      >
         <div className="rounded-xl border border-cyan-100 bg-gradient-to-br from-cyan-50 to-white p-5 shadow-sm shadow-cyan-950/5">
           <p className="text-xs font-black uppercase tracking-wide text-cyan-700">
             {view === "HISTORY"
-              ? "History records"
+              ? status === "COMPLETED"
+                ? "Completed consultations"
+                : "History records"
               : view === "TODAY"
                 ? "Today's appointments"
                 : "Matching appointments"}
@@ -309,23 +366,19 @@ export function DoctorAppointmentsPage({
             {summary.total}
           </p>
         </div>
-        <label className="rounded-xl border border-slate-200 bg-white p-4 text-sm font-bold text-slate-700 shadow-sm shadow-slate-950/5">
-          Appointment date
-          <input
-            type="date"
-            disabled={
-              showSecretaryViews
-                ? view === "HISTORY" || view === "REQUESTS"
-                : view !== "FILTERS"
-            }
-            value={date}
-            onChange={(event) => {
-              setDate(event.target.value);
-              setView("FILTERS");
-            }}
-            className="aesthetic-input mt-2 py-2.5 disabled:bg-slate-100 disabled:text-slate-400"
-          />
-        </label>
+        {(showSecretaryViews && view === "HISTORY") ||
+        (!showSecretaryViews && view === "FILTERS") ? (
+          <label className="rounded-xl border border-slate-200 bg-white p-4 text-sm font-bold text-slate-700 shadow-sm shadow-slate-950/5">
+            {showSecretaryViews ? "History date (optional)" : "Appointment date"}
+            <input
+              type="date"
+              max={showSecretaryViews ? today : undefined}
+              value={date}
+              onChange={(event) => setDate(event.target.value)}
+              className="aesthetic-input mt-2 py-2.5"
+            />
+          </label>
+        ) : null}
         <label className="rounded-xl border border-slate-200 bg-white p-4 text-sm font-bold text-slate-700 shadow-sm shadow-slate-950/5">
           Status
           <select
@@ -334,14 +387,19 @@ export function DoctorAppointmentsPage({
             onChange={(event) => setStatus(event.target.value)}
             className="aesthetic-input mt-2 py-2.5 disabled:bg-slate-100 disabled:text-slate-400"
           >
-            <option value="">
-              {view === "REQUESTS"
-                ? "Pending requests"
-                : view === "HISTORY"
-                  ? "All history statuses"
-                  : "Active statuses"}
-            </option>
-            {statuses.map((item) => (
+            {showSecretaryViews && view === "HISTORY" ? null : (
+              <option value="">
+                {view === "REQUESTS"
+                  ? "Pending requests"
+                  : view === "HISTORY"
+                    ? "All history statuses"
+                    : "Active statuses"}
+              </option>
+            )}
+            {(showSecretaryViews && view === "HISTORY"
+              ? historyStatuses
+              : statuses
+            ).map((item) => (
               <option key={item} value={item}>
                 {item.replaceAll("_", " ")}
               </option>
@@ -362,6 +420,11 @@ export function DoctorAppointmentsPage({
               !appointment.queue &&
               queueAssignableStatuses.includes(appointment.status) &&
               appointment.appointmentDate === today;
+            const canRecordDiagnosis =
+              !showSecretaryViews && isNowServing(appointment);
+            const isWaitingForTurn =
+              !showSecretaryViews &&
+              ["WAITING", "CALLED"].includes(appointment.queue?.status);
 
             return (
               <article
@@ -416,7 +479,7 @@ export function DoctorAppointmentsPage({
                 </p>
               ) : null}
 
-              {!showSecretaryViews && diagnosable.includes(appointment.status) ? (
+              {canRecordDiagnosis ? (
                 diagnosisId === appointment.id ? (
                   <div className="mt-4 rounded-xl border border-emerald-100 bg-emerald-50/80 p-4">
                     <p className="text-sm font-black text-emerald-900">
@@ -472,6 +535,10 @@ export function DoctorAppointmentsPage({
                     </button>
                   </div>
                 )
+              ) : isWaitingForTurn ? (
+                <p className="mt-4 text-sm font-semibold text-slate-500">
+                  Diagnosis entry becomes available when this patient is Now serving.
+                </p>
               ) : showSecretaryViews && appointment.status === "PENDING" ? (
                 rejectId === appointment.id ? (
                   <div className="mt-4 rounded-xl border border-red-100 bg-red-50/80 p-4">

@@ -1,13 +1,35 @@
 import { ClerkProvider } from "@clerk/react";
-import { clerkPublishableKey, isClerkConfigured } from "../../config/clerk.js";
+import { useNavigate } from "react-router-dom";
+import {
+  clerkAppearance,
+  clerkPaths,
+  clerkPublishableKey,
+  isClerkConfigured,
+} from "../../config/clerk.js";
 
 export function OptionalClerkProvider({ children }) {
+  const navigate = useNavigate();
+
   if (!isClerkConfigured) {
     return children;
   }
 
   return (
-    <ClerkProvider publishableKey={clerkPublishableKey}>
+    <ClerkProvider
+      publishableKey={clerkPublishableKey}
+      signInUrl={clerkPaths.signIn}
+      signUpUrl={clerkPaths.signUp}
+      signInFallbackRedirectUrl={clerkPaths.signInComplete}
+      signUpFallbackRedirectUrl={clerkPaths.signUpComplete}
+      afterSignOutUrl={clerkPaths.signIn}
+      taskUrls={{
+        "setup-mfa": clerkPaths.setupMfa,
+        "reset-password": clerkPaths.resetPassword,
+      }}
+      appearance={clerkAppearance}
+      routerPush={(to) => navigate(to)}
+      routerReplace={(to) => navigate(to, { replace: true })}
+    >
       {children}
     </ClerkProvider>
   );
