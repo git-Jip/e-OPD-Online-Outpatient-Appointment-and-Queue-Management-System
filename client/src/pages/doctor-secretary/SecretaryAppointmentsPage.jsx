@@ -8,6 +8,7 @@ export function SecretaryAppointmentsPage() {
       headerTitle="Appointment requests"
       headerDescription="Approve or reject patient appointment requests, then monitor today's approved appointments and history."
       headerClassName="secretary-hero-card"
+      headerVariant="compact"
       defaultDate={getLocalDateText()}
       showSecretaryViews
     />

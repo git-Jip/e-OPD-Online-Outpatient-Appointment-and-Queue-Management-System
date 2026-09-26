@@ -29,7 +29,7 @@ The Operational Metrics submodule summarizes appointments, active queue entries,
 
 ### 1.1.3 Action Items
 
-The Action Items submodule links staff to request confirmation, patient check-in, queue assignment, priority verification, payment monitoring, and report preparation.
+The Action Items submodule links staff to appointment monitoring, patient check-in with queue issuance, priority verification, payment monitoring, and report preparation. Approval and rejection of appointment requests remain with the assigned doctor's secretary.
 
 ### 1.1.4 Recent Activity Panels
 
@@ -61,11 +61,11 @@ The Patient Name List submodule displays matching patients by patient name only,
 
 ### 1.2.3 Patient Record Details
 
-The Patient Record Details submodule opens after selecting a patient name and displays the patient's contact information, email address, gender when provided, birth date, hospital patient details, address, total OPD visits, latest checkup concern, doctor's diagnosis when available, and latest appointment status. It also provides a read-only completed consultation history across all OPD doctors, showing each visit date, checkup concern, diagnosis, and responsible doctor.
+The Patient Record Details submodule opens after selecting a patient name and displays the patient's contact information, online-account state, gender when provided, birth date, hospital patient details, address, total OPD visits, latest checkup concern, doctor's diagnosis when available, and latest appointment status. A record created at the OPD counter that no patient has claimed shows that it is not yet linked to an online account instead of an email address, and is marked as a counter record in the directory list. It also provides a read-only completed consultation history across all OPD doctors, showing each visit date, checkup concern, diagnosis, and responsible doctor.
 
 ## 1.3 Walk-ins Module
 
-The Walk-ins Module allows staff to register same-day OPD walk-in visits for existing or new patients.
+The Walk-ins Module allows staff to register same-day OPD walk-in visits for existing or new patients. OPD staff are the only personnel role authorized to create the official hospital record of a first-time walk-in patient.
 
 ### Figure 3: Hierarchical Diagram of Walk-ins Module
 
@@ -86,7 +86,7 @@ The Patient Selection Mode submodule lets staff choose whether the walk-in visit
 
 ### 1.3.2 New Patient Entry
 
-The New Patient Entry submodule collects required patient identity, contact, address, and birth date information when the walk-in patient is not already registered.
+The New Patient Entry submodule provides the personnel workflow for creating an official hospital record when a first-time walk-in patient is not already registered. It collects required patient identity, contact, address, and birth date information. Before a new record is created the system checks for patients already on file with the same mobile number, or the same name and date of birth, and refuses the registration while showing the matching records so staff can select an existing patient instead. Staff may confirm that the person in front of them is a different patient and register anyway, which is recorded in the audit trail.
 
 ### 1.3.3 Walk-in Visit Details
 
@@ -98,7 +98,7 @@ The Immediate Queue Assignment submodule creates the walk-in appointment as chec
 
 ## 1.4 Appointments Module
 
-The Appointments Module allows staff to search and filter appointment records, process pending by-appointment requests, monitor automatically queued same-day clinic bookings, check in or cancel eligible appointments, perform fallback queue assignment, and review completed consultations across the OPD.
+The Appointments Module allows staff to search and filter appointment records, monitor pending by-appointment requests and automatically queued same-day clinic bookings, check in arrived patients and issue their queue numbers, cancel eligible appointments, and review completed consultations across the OPD. Approval and rejection of by-appointment requests remain with the assigned doctor's secretary.
 
 ### Figure 4: Hierarchical Diagram of Appointments Module
 
@@ -124,11 +124,11 @@ The Appointment List submodule displays appointment records with patient, doctor
 
 ### 1.4.3 Appointment Processing
 
-The Appointment Processing submodule supports valid status changes such as confirming or rejecting pending by-appointment requests, checking in confirmed appointments for the current day, and cancelling eligible appointments with a required reason when applicable. Same-day by-schedule clinic bookings are already confirmed and queued, so they do not require approval. Patient notifications are generated when appointments are updated.
+The Appointment Processing submodule allows staff to check in confirmed appointments during the arrival window and cancel eligible appointments with a required reason. By-appointment check-in is available from thirty minutes before through fifteen minutes after the reserved start time and atomically records arrival and issues the queue number. Pending requests remain visible for monitoring, while approval and rejection are restricted to the assigned doctor's secretary. Same-day by-schedule clinic bookings are already confirmed and queued, so they do not require approval. Patient notifications are generated when appointments are updated.
 
 ### 1.4.4 Queue Assignment
 
-The Queue Assignment submodule provides a fallback for sending confirmed or checked-in appointments into the doctor's queue and returns the assigned queue number when the queue session is open. Normal same-day by-schedule patient bookings receive their first-come, first-served queue number automatically at booking time.
+The Queue Assignment submodule is part of patient check-in. It sends an arrived by-appointment patient into the doctor's queue and returns the assigned number when the queue session is open. Approval alone does not create a queue entry. Checked-in legacy records retain an automatic recovery path, while normal same-day by-schedule patient bookings receive their queue number automatically at booking time.
 
 ### 1.4.5 Completed Consultation History
 
@@ -263,3 +263,36 @@ The Sign-in Methods and Sessions submodule supports password and connected-accou
 ### 1.9.3 Email-Verified Password Change
 
 The Email-Verified Password Change submodule sends a six-digit Clerk code to the staff member's verified primary email before accepting the current and replacement passwords. A successful change revokes the staff member's other sessions.
+
+## 1.10 Record Link Requests Module
+
+The Record Link Requests Module allows staff to verify, in person, whether a hospital record created at the OPD counter belongs to a patient who has since created an online account, and to link it when the patient's identity is confirmed.
+
+### Figure 10: Hierarchical Diagram of Record Link Requests Module
+
+```mermaid
+flowchart TB
+    M["Record Link Requests<br/>1.10"]
+    M --> A["Pending Request List<br/>1.10.1"]
+    M --> B["Identity Comparison Panel<br/>1.10.2"]
+    M --> C["Approval and Rejection Decision<br/>1.10.3"]
+    M --> D["Possible Duplicate Flags<br/>1.10.4"]
+```
+
+This figure illustrates the Record Link Requests Module, which consists of Pending Request List, Identity Comparison Panel, Approval and Rejection Decision, and Possible Duplicate Flags submodules.
+
+### 1.10.1 Pending Request List
+
+The Pending Request List submodule shows record link requests awaiting verification, with the longest-waiting request first, and supports filtering by waiting, linked, rejected, or all requests. The list refreshes automatically while the page is open.
+
+### 1.10.2 Identity Comparison Panel
+
+The Identity Comparison Panel submodule presents two identities side by side for each request: the name, date of birth, contact number, and verified account email the patient entered online, frozen at the moment the request was submitted, and the name, date of birth, contact number, address, registration date, and visit count recorded on the counter-created record. Staff compare both against the patient's physical identification document.
+
+### 1.10.3 Approval and Rejection Decision
+
+The Approval and Rejection Decision submodule records the verification outcome. Approval requires recent strict multi-factor reverification and transfers the hospital record to the patient's online account, retiring the counter-created account and carrying its notifications across. Rejection requires a note, which is shown to the patient. Both outcomes notify the patient in-app and write an audit entry that records the staff member, the request, and the accounts involved. A record that has already been linked to another account cannot be approved.
+
+### 1.10.4 Possible Duplicate Flags
+
+The Possible Duplicate Flags submodule lists pairs of records that appear to describe the same person but cannot be linked automatically, because both already belong to live accounts or carry visit history. The list is read-only and exists so staff can reconcile the records manually; the system does not merge records that both hold clinical history.

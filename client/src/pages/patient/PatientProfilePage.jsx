@@ -1,15 +1,21 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { FormField } from "../../components/common/FormField.jsx";
+import { ExistingRecordMatchDialog } from "../../components/patient/ExistingRecordMatchDialog.jsx";
 import { useAuth } from "../../contexts/AuthContext.jsx";
+import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import {
   getSensitiveActionError,
   useReverifiedAction,
 } from "../../hooks/useReverifiedAction.js";
 import { getApiError } from "../../services/api.js";
 import {
+  dismissRecordClaim,
   getPatientProfile,
+  submitRecordClaim,
   updatePatientProfile,
 } from "../../services/patientService.js";
+import { patientRecordLinkPath } from "../../utils/auth.js";
 import { getLocalDateText } from "../../utils/date.js";
 
 const today = getLocalDateText();
@@ -26,7 +32,10 @@ function getAgeOn(dateOfBirth, dateText) {
 
 export function PatientProfilePage() {
   const { refreshUser } = useAuth();
+  const navigate = useNavigate();
   const savePatientProfile = useReverifiedAction(updatePatientProfile);
+  const sendRecordClaim = useReverifiedAction(submitRecordClaim);
+  const [matchCandidates, setMatchCandidates] = useState([]);
   const [profile, setProfile] = useState(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -34,9 +43,10 @@ export function PatientProfilePage() {
   const [saving, setSaving] = useState(false);
   const [patientRegistrationType, setPatientRegistrationType] = useState("");
   const [priorityTouched, setPriorityTouched] = useState(false);
+  const dirtyRef = useRef(false);
 
-  const loadProfile = useCallback(async () => {
-    setLoading(true);
+  const loadProfile = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     setError("");
 
     try {
@@ -46,6 +56,8 @@ export function PatientProfilePage() {
         setError("Profile could not be loaded. Please try again.");
         return;
       }
+
+      if (silent && dirtyRef.current) return;
 
       setProfile(nextProfile);
       setPatientRegistrationType(
@@ -58,7 +70,7 @@ export function PatientProfilePage() {
     } catch (requestError) {
       setError(getApiError(requestError));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
@@ -66,7 +78,12 @@ export function PatientProfilePage() {
     loadProfile();
   }, [loadProfile]);
 
+  useRealtimeRefresh(() => {
+    if (!dirtyRef.current) loadProfile({ silent: true });
+  });
+
   function updateField(event) {
+    dirtyRef.current = true;
     const { name, value } = event.target;
 
     if (name === "priorityCategory") {
@@ -93,6 +110,7 @@ export function PatientProfilePage() {
   }
 
   function updateExistingHospitalPatient(value) {
+    dirtyRef.current = true;
     setPatientRegistrationType(value ? "old" : "new");
     setProfile((current) => ({
       ...current,
@@ -122,20 +140,65 @@ export function PatientProfilePage() {
 
     try {
       setProfile(await savePatientProfile(profile));
+      dirtyRef.current = false;
       await refreshUser();
       setMessage("Profile updated successfully.");
     } catch (requestError) {
+      /* The save was refused because these details already belong to a record.
+         The form keeps its values: whichever way the patient answers, they
+         either continue straight from here or come back to it. */
+      const details = requestError.response?.data?.details;
+
+      if (details?.code === "PATIENT_RECORD_MATCH_FOUND") {
+        setMatchCandidates(details.candidates);
+        return;
+      }
+
+      if (details?.code === "PATIENT_RECORD_CLAIM_PENDING") {
+        navigate(patientRecordLinkPath);
+        return;
+      }
+
       setError(getSensitiveActionError(requestError));
     } finally {
       setSaving(false);
     }
   }
 
+  async function claimExistingRecord(candidate) {
+    try {
+      await sendRecordClaim({ ...profile, targetPatientId: candidate.id });
+    } catch (claimError) {
+      throw new Error(getSensitiveActionError(claimError), {
+        cause: claimError,
+      });
+    }
+
+    setMatchCandidates([]);
+    await refreshUser();
+    navigate(patientRecordLinkPath);
+  }
+
+  async function setAsideExistingRecord(candidate) {
+    try {
+      await dismissRecordClaim(candidate.id);
+    } catch (dismissError) {
+      throw new Error(getApiError(dismissError), { cause: dismissError });
+    }
+
+    // Dropped from the list rather than closing outright, so a second match is
+    // still answered before the patient is sent back to the form.
+    setMatchCandidates((current) =>
+      current.filter((entry) => entry.id !== candidate.id),
+    );
+    setMessage("Record set aside. Save your profile again to continue.");
+  }
+
   if (loading) {
     return (
       <section className="mx-auto max-w-4xl">
         <div className="patient-hero-card">
-          <p className="text-sm font-black uppercase tracking-[0.2em] text-cyan-300">
+          <p className="text-sm font-black uppercase tracking-[0.2em] text-brand-300">
             Patient profile
           </p>
           <p className="mt-3 text-2xl font-black tracking-tight text-white">
@@ -157,7 +220,7 @@ export function PatientProfilePage() {
   return (
     <section className="mx-auto max-w-4xl">
       <div className="patient-hero-card">
-        <p className="text-sm font-black uppercase tracking-[0.22em] text-cyan-300">
+        <p className="text-sm font-black uppercase tracking-[0.22em] text-brand-300">
           {profile?.needsCompletion ? "Profile required" : "Patient access"}
         </p>
         <h1 className="mt-3 text-4xl font-black tracking-tight text-white">
@@ -180,8 +243,8 @@ export function PatientProfilePage() {
       {error ? <div className="status-error">{error}</div> : null}
 
       {profile && needsPatientTypeChoice ? (
-        <section className="mt-6 rounded-xl border border-cyan-100 bg-gradient-to-br from-white to-cyan-50/45 p-5 shadow-sm shadow-cyan-900/5">
-          <h2 className="text-xl font-black tracking-tight text-slate-950">
+        <section className="mt-6 rounded-xl border border-brand-100 bg-gradient-to-br from-white to-brand-50/45 p-5 shadow-sm shadow-brand-900/5">
+          <h2 className="text-xl font-black tracking-tight text-ink">
             Have you visited this hospital before?
           </h2>
           <p className="mt-2 text-sm font-semibold leading-6 text-slate-500">
@@ -192,9 +255,9 @@ export function PatientProfilePage() {
             <button
               type="button"
               onClick={() => updateExistingHospitalPatient(false)}
-              className="rounded-2xl border border-cyan-100 bg-gradient-to-br from-white to-cyan-50/80 p-5 text-left shadow-sm shadow-blue-950/5 transition hover:-translate-y-0.5 hover:border-cyan-300 hover:shadow-lg hover:shadow-blue-700/10"
+              className="rounded-2xl border border-brand-100 bg-gradient-to-br from-white to-brand-50/80 p-5 text-left shadow-sm shadow-brand-deep-950/5 transition hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-lg hover:shadow-brand-deep-700/10"
             >
-              <span className="block font-black text-slate-950">
+              <span className="block font-black text-ink">
                 New patient
               </span>
               <span className="mt-2 block text-sm font-semibold leading-6 text-slate-500">
@@ -204,9 +267,9 @@ export function PatientProfilePage() {
             <button
               type="button"
               onClick={() => updateExistingHospitalPatient(true)}
-              className="rounded-2xl border border-blue-100 bg-gradient-to-br from-white to-blue-50/80 p-5 text-left shadow-sm shadow-blue-950/5 transition hover:-translate-y-0.5 hover:border-cyan-300 hover:shadow-lg hover:shadow-blue-700/10"
+              className="rounded-2xl border border-brand-deep-100 bg-gradient-to-br from-white to-brand-deep-50/80 p-5 text-left shadow-sm shadow-brand-deep-950/5 transition hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-lg hover:shadow-brand-deep-700/10"
             >
-              <span className="block font-black text-slate-950">
+              <span className="block font-black text-ink">
                 Old patient
               </span>
               <span className="mt-2 block text-sm font-semibold leading-6 text-slate-500">
@@ -220,14 +283,14 @@ export function PatientProfilePage() {
       {profile && !needsPatientTypeChoice ? (
         <form
           onSubmit={handleSubmit}
-          className="mt-6 grid gap-4 rounded-xl border border-cyan-100 bg-gradient-to-br from-white to-blue-50/45 p-5 shadow-sm shadow-blue-950/5 sm:grid-cols-2"
+          className="mt-6 grid gap-4 rounded-xl border border-brand-100 bg-gradient-to-br from-white to-brand-deep-50/45 p-5 shadow-sm shadow-brand-deep-950/5 sm:grid-cols-2"
         >
           <div className="mb-1 sm:col-span-2">
             <div className="flex items-center gap-3">
-              <span className="grid h-9 w-9 place-items-center rounded-2xl bg-gradient-to-br from-cyan-500 to-blue-700 text-sm font-black text-white shadow-lg shadow-blue-600/20">
+              <span className="grid h-9 w-9 place-items-center rounded-2xl bg-gradient-to-br from-brand-500 to-brand-deep-700 text-sm font-black text-white shadow-lg shadow-brand-deep-600/20">
                 1
               </span>
-              <h2 className="text-lg font-black tracking-tight text-slate-950">
+              <h2 className="text-lg font-black tracking-tight text-ink">
                 Patient information
               </h2>
             </div>
@@ -239,7 +302,19 @@ export function PatientProfilePage() {
           <FormField label="Middle name" name="middleName" value={profile.middleName} onChange={updateField} />
           <FormField label="Last name" name="lastName" required value={profile.lastName} onChange={updateField} />
           <FormField label="Suffix" name="suffix" value={profile.suffix} onChange={updateField} />
-          <FormField label="Email address" name="email" type="email" required value={profile.email} onChange={updateField} />
+          <div>
+            <FormField
+              label="Email address"
+              name="email"
+              type="email"
+              value={profile.email}
+              readOnly
+              disabled
+            />
+            <p className="mt-1.5 text-sm font-semibold text-slate-500">
+              Your verified sign-in address. Change it from Account security.
+            </p>
+          </div>
           <FormField label="Contact number" name="contactNumber" required value={profile.contactNumber} onChange={updateField} />
           <label className="text-sm font-bold text-slate-700">
             Gender
@@ -296,7 +371,7 @@ export function PatientProfilePage() {
         </form>
       ) : (
         <div className="patient-empty-state mt-6">
-          <p className="text-xl font-black tracking-tight text-slate-950">
+          <p className="text-xl font-black tracking-tight text-ink">
             We could not open your profile.
           </p>
           <p className="mt-2 text-sm font-semibold leading-6 text-slate-600">
@@ -311,6 +386,14 @@ export function PatientProfilePage() {
           </button>
         </div>
       )}
+
+      <ExistingRecordMatchDialog
+        open={matchCandidates.length > 0}
+        candidates={matchCandidates}
+        onClose={() => setMatchCandidates([])}
+        onClaim={claimExistingRecord}
+        onDismiss={setAsideExistingRecord}
+      />
     </section>
   );
 }

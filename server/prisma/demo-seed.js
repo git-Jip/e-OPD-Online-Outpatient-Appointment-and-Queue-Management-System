@@ -1,6 +1,7 @@
 import { hash } from "bcryptjs";
 import { prisma } from "../src/config/prisma.js";
 import { getBusinessDateText } from "../src/common/utils/date.js";
+import { patientContactFields } from "../src/common/utils/phone.js";
 import { ensureSystemRoles } from "../src/services/roleService.js";
 
 const demoPassword = process.env.EOPD_DEMO_PASSWORD ?? "Demo1234!";
@@ -614,7 +615,7 @@ try {
         middleName: null,
         lastName: patient.lastName,
         suffix: null,
-        contactNumber: patient.contactNumber,
+        ...patientContactFields(patient.contactNumber),
         gender: patient.gender,
         addressLine: patient.addressLine,
         city: "Balayan",

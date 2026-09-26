@@ -4,6 +4,8 @@ import {
   addPriorityRequest,
   autoAssignQueues,
   assignAppointmentQueue,
+  createSecretaryWalkIn,
+  findWalkInPatients,
   callQueue,
   cancelAppointment,
   cancelAppointmentsByDate,
@@ -32,7 +34,6 @@ import {
   savePayment,
   uploadMedicalRequestDocument,
   updateProfile,
-  updateBookingMode,
   updateQueueSession,
   updateSchedule,
   verifyPriority,
@@ -54,11 +55,6 @@ doctorModuleRouter.use(
 );
 doctorModuleRouter.get("/profile", getProfile);
 doctorModuleRouter.put("/profile", requireReverification, updateProfile);
-doctorModuleRouter.patch(
-  "/booking-mode",
-  authorizeRoles("DOCTOR"),
-  updateBookingMode,
-);
 doctorModuleRouter.get("/schedules", getSchedules);
 doctorModuleRouter.post("/schedules", createSchedule);
 doctorModuleRouter.put("/schedules/:id", updateSchedule);
@@ -180,6 +176,20 @@ doctorModuleRouter.post(
   authorizeRoles("DOCTOR_SECRETARY"),
   assignAppointmentQueue,
 );
+doctorModuleRouter.post(
+  "/walk-ins",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  createSecretaryWalkIn,
+);
+doctorModuleRouter.get(
+  "/walk-in-patients",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  findWalkInPatients,
+);
 doctorModuleRouter.post("/appointment-cancellations", cancelAppointmentsByDate);
-doctorModuleRouter.patch("/appointments/:id/review", reviewAppointment);
+doctorModuleRouter.patch(
+  "/appointments/:id/review",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  reviewAppointment,
+);
 doctorModuleRouter.patch("/appointments/:id/cancel", cancelAppointment);

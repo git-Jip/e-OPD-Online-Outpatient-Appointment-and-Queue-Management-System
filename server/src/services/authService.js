@@ -8,6 +8,10 @@ import {
   getPasswordResetUrl,
   sendPasswordResetEmail,
 } from "./emailService.js";
+import {
+  normalizeContactNumber,
+  patientContactFields,
+} from "../common/utils/phone.js";
 
 const roleDashboardPaths = {
   PATIENT: "/patient/dashboard",
@@ -130,6 +134,7 @@ function serializeUser(user) {
     status: user.status,
     displayName: getDisplayName(user),
     profileComplete: Boolean(profile),
+    pendingRecordClaim: (user.recordClaimsSubmitted?.length ?? 0) > 0,
   };
 }
 
@@ -140,7 +145,25 @@ const userWithProfile = {
   doctorSecretary: true,
   opdStaff: true,
   administrator: true,
+  /* Carried on the session so the client can route a waiting patient to the
+     link screen without a second request. A patient with a claim under review
+     has no patient record yet, so profileComplete alone would send them back to
+     the profile form they cannot submit. */
+  recordClaimsSubmitted: { where: { status: "PENDING" }, select: { id: true } },
 };
+
+/* A patient without a record either has not filled the form in yet, or has
+   filled it in and is waiting for the counter to confirm which record is
+   theirs. Those are different screens. */
+function getPatientSetupPath(serializedUser) {
+  if (serializedUser.role !== "PATIENT" || serializedUser.profileComplete) {
+    return roleDashboardPaths[serializedUser.role];
+  }
+
+  return serializedUser.pendingRecordClaim
+    ? "/patient/link-record"
+    : "/patient/profile";
+}
 
 const inactiveAccountMessage =
   "Your account is not active yet. Please contact the hospital administrator or OPD staff.";
@@ -157,11 +180,14 @@ export async function signUpPatient(input) {
     );
   }
 
-  const existingContactUser = await prisma.user.findFirst({
-    where: {
-      patient: { is: { contactNumber: input.contactNumber } },
-    },
-  });
+  const normalizedContactNumber = normalizeContactNumber(input.contactNumber);
+  const existingContactUser = normalizedContactNumber
+    ? await prisma.user.findFirst({
+        where: {
+          patient: { is: { contactNumberNormalized: normalizedContactNumber } },
+        },
+      })
+    : null;
 
   if (existingContactUser) {
     throw new AppError(
@@ -214,7 +240,7 @@ export async function signUpPatient(input) {
             middleName: input.middleName || null,
             lastName: input.lastName,
             suffix: input.suffix || null,
-            contactNumber: input.contactNumber,
+            ...patientContactFields(input.contactNumber),
             gender: input.gender || null,
             addressLine: input.addressLine,
             city: input.city || null,
@@ -279,10 +305,12 @@ export async function login(input) {
     data: { lastLoginAt: new Date() },
   });
 
+  const serializedUser = serializeUser(user);
+
   return {
     accessToken: createAccessToken(user),
-    user: serializeUser(user),
-    redirectPath: roleDashboardPaths[user.role.code],
+    user: serializedUser,
+    redirectPath: getPatientSetupPath(serializedUser),
   };
 }
 
@@ -323,6 +351,27 @@ export async function syncClerkUser(clerkUser, options = {}) {
   ) {
     throw new AppError(
       "This email address is already linked to another Clerk account.",
+      409,
+    );
+  }
+
+  /* A counter-created shell holds somebody's visit history and no identity, so
+     binding a Clerk account to it here would hand that history over on the
+     strength of an email address alone. It cannot fire today, because a shell's
+     email is a synthetic placeholder nobody can register -- but the sign-up
+     flow falls back to sign-in on "already has an account", and sign-in links
+     whatever it finds. Anyone who later records a real email at the counter
+     would turn that fallback into silent account takeover, with no audit entry
+     and no review. Claiming a record goes through the counter, not through
+     here. */
+  if (
+    emailUser &&
+    !identityUser &&
+    emailUser.accountOrigin === "STAFF_REGISTERED" &&
+    !emailUser.firebaseUid
+  ) {
+    throw new AppError(
+      "This email address belongs to a hospital record created at the OPD counter. Visit the OPD counter with a valid ID to link it to an online account.",
       409,
     );
   }
@@ -429,10 +478,7 @@ export async function syncClerkUser(clerkUser, options = {}) {
       ? { accessToken: createAccessToken(user) }
       : {}),
     user: serializedUser,
-    redirectPath:
-      user.role.code === "PATIENT" && !serializedUser.profileComplete
-        ? "/patient/profile"
-        : roleDashboardPaths[user.role.code],
+    redirectPath: getPatientSetupPath(serializedUser),
   };
 }
 
@@ -516,10 +562,7 @@ export async function getCurrentUser(userId) {
 
   return {
     user: serializedUser,
-    redirectPath:
-      user.role.code === "PATIENT" && !serializedUser.profileComplete
-        ? "/patient/profile"
-        : roleDashboardPaths[user.role.code],
+    redirectPath: getPatientSetupPath(serializedUser),
   };
 }
 

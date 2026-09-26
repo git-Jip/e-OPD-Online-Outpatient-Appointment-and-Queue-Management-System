@@ -1,8 +1,20 @@
 import { useSignIn } from "@clerk/react/legacy";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ClerkGoogleAuthButton } from "../../components/common/ClerkGoogleAuth.jsx";
 import { AuthLegalNotice } from "../../components/common/LegalLinks.jsx";
+import {
+  EyeIcon,
+  EyeOffIcon,
+  PasswordField,
+} from "../../components/common/PasswordField.jsx";
+import { PasswordRequirements } from "../../components/common/PasswordRequirements.jsx";
+import { minPasswordLength, passwordHelperText } from "../../config/passwordPolicy.js";
+import { usePasswordBreachCheck } from "../../hooks/usePasswordBreachCheck.js";
+import {
+  getClerkErrorMessage,
+  getClerkFieldError,
+} from "../../utils/clerkErrors.js";
 import {
   clerkAuthModeStorageKey,
   clerkPaths,
@@ -10,6 +22,10 @@ import {
 } from "../../config/clerk.js";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { getUserHomePath } from "../../utils/auth.js";
+import {
+  clearGoogleAuthFlow,
+  hasFreshGoogleSyncPending,
+} from "../../utils/clerkGoogleFlow.js";
 
 function LoadingAuthState() {
   return (
@@ -18,7 +34,7 @@ function LoadingAuthState() {
       className="space-y-4 py-8"
       role="status"
     >
-      <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-cyan-100 border-t-cyan-700" />
+      <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-brand-100 border-t-brand-700" />
       <p className="text-center text-sm font-bold text-slate-600">
         Preparing secure sign-in...
       </p>
@@ -28,9 +44,9 @@ function LoadingAuthState() {
 
 function ConfigurationRequired() {
   return (
-    <div className="rounded-xl border border-amber-200 bg-amber-50 p-5">
-      <p className="font-black text-amber-950">Sign-in is not configured</p>
-      <p className="mt-2 text-sm leading-6 text-amber-800">
+    <div className="rounded-xl border border-pending-200 bg-pending-50 p-5">
+      <p className="font-black text-pending-950">Sign-in is not configured</p>
+      <p className="mt-2 text-sm leading-6 text-pending-800">
         The administrator must add the Clerk publishable key before accounts can
         sign in. The previous local password form has been disabled so it cannot
         bypass multi-factor authentication.
@@ -41,9 +57,9 @@ function ConfigurationRequired() {
 
 function SyncFailure({ message, onRetry, onSignOut }) {
   return (
-    <div className="rounded-xl border border-red-200 bg-red-50 p-5">
-      <p className="font-black text-red-950">We could not open your e-OPD account</p>
-      <p className="mt-2 text-sm leading-6 text-red-800">{message}</p>
+    <div className="rounded-xl border border-danger-200 bg-danger-50 p-5">
+      <p className="font-black text-danger-950">We could not open your e-OPD account</p>
+      <p className="mt-2 text-sm leading-6 text-danger-800">{message}</p>
       <div className="mt-4 flex flex-col gap-2 sm:flex-row">
         <button type="button" onClick={onRetry} className="primary-action flex-1">
           Try again
@@ -56,25 +72,39 @@ function SyncFailure({ message, onRetry, onSignOut }) {
   );
 }
 
-function getClerkErrorMessage(error) {
-  const clerkError = error?.errors?.[0];
-
-  if (
-    clerkError?.code === "strategy_for_user_invalid" ||
-    /verification strategy is not valid for this account/i.test(
-      clerkError?.longMessage ?? clerkError?.message ?? error?.message ?? "",
-    )
-  ) {
-    return "This account does not have a password yet. Sign in with an email verification code or Google, then create a password in Account Security.";
-  }
-
-  return (
-    clerkError?.longMessage ??
-    clerkError?.message ??
-    error?.message ??
-    "Sign-in could not be completed. Please try again."
-  );
+// Collapsing unknown-account and wrong-password into a single message is a
+// security behaviour scoped to this one call, so it stays an explicit argument
+// rather than becoming the shared default.
+function getPasswordSignInErrorMessage(error) {
+  return getClerkErrorMessage(error, { collapseCredentials: true });
 }
+
+// Sign-in states that still need a code before Clerk can create the session.
+const pendingSecondFactorStatuses = ["needs_second_factor", "needs_client_trust"];
+
+const secondFactorCopy = {
+  totp: {
+    title: "Two-step verification",
+    description: () =>
+      "Enter the six-digit code from your authenticator app (not your email).",
+    label: "Authenticator code",
+    missing: "Enter the six-digit code from your authenticator app.",
+  },
+  backup_code: {
+    title: "Two-step verification",
+    description: () =>
+      "Enter one of the backup codes you saved when you set up your authenticator.",
+    label: "Backup code",
+    missing: "Enter one of your backup codes.",
+  },
+  email_code: {
+    title: "Confirm it's you",
+    description: (destination) =>
+      `This browser is new for your account. Enter the six-digit code we sent to ${destination}.`,
+    label: "Email code",
+    missing: "Enter the six-digit code we sent to your email.",
+  },
+};
 
 function FormError({ message }) {
   if (!message) {
@@ -83,7 +113,7 @@ function FormError({ message }) {
 
   return (
     <div
-      className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold leading-6 text-red-800"
+      className="rounded-xl border border-danger-200 bg-danger-50 px-4 py-3 text-sm font-semibold leading-6 text-danger-800"
       role="alert"
     >
       {message}
@@ -111,6 +141,7 @@ function ConfiguredLoginPage() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [emailCode, setEmailCode] = useState("");
+  const [emailCodeStrategy, setEmailCodeStrategy] = useState("email_code");
   const [emailAddressId, setEmailAddressId] = useState("");
   const [emailDestination, setEmailDestination] = useState("");
   const [secondFactorCode, setSecondFactorCode] = useState("");
@@ -118,9 +149,27 @@ function ConfiguredLoginPage() {
   const [secondFactorStrategies, setSecondFactorStrategies] = useState([]);
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [newPasswordError, setNewPasswordError] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const resumedPendingSignInRef = useRef(false);
+  const newPasswordBreachStatus = usePasswordBreachCheck(newPassword);
+
+  // Clear on change, otherwise a submit error stays red while the patient is
+  // already typing the fix. Guarded so no no-op update runs per keystroke.
+  function handleNewPasswordChange(event) {
+    setNewPassword(event.target.value);
+    if (error) setError("");
+    if (newPasswordError) setNewPasswordError("");
+  }
+
+  function handleConfirmPasswordChange(event) {
+    setConfirmPassword(event.target.value);
+    if (error) setError("");
+  }
 
   useEffect(() => {
     sessionStorage.setItem(clerkAuthModeStorageKey, "sign-in");
@@ -132,6 +181,34 @@ function ConfiguredLoginPage() {
     }
   }, [loading, navigate, user]);
 
+  // After Google, Clerk parks a sign-in that still needs a code and sends the
+  // browser here (as #/factor-two). Resume it instead of showing a fresh form,
+  // which would otherwise restart Google and loop back to this page. Only do
+  // this right after a Google redirect, so a plain visit shows the normal form.
+  useEffect(() => {
+    const returnedFromGoogle =
+      window.location.hash.startsWith("#/factor-two") ||
+      hasFreshGoogleSyncPending();
+
+    if (
+      !isSignInLoaded ||
+      !signIn ||
+      resumedPendingSignInRef.current ||
+      !returnedFromGoogle ||
+      !pendingSecondFactorStatuses.includes(signIn.status)
+    ) {
+      return;
+    }
+
+    resumedPendingSignInRef.current = true;
+    if (window.location.hash) {
+      navigate(clerkPaths.signIn, { replace: true });
+    }
+    completeSignIn(signIn).catch((requestError) => {
+      setError(getClerkErrorMessage(requestError));
+    });
+  });
+
   async function completeSignIn(result) {
     if (result.status === "complete" && result.createdSessionId) {
       await setActive({ session: result.createdSessionId });
@@ -139,25 +216,38 @@ function ConfiguredLoginPage() {
       return true;
     }
 
-    if (result.status === "needs_second_factor") {
+    if (pendingSecondFactorStatuses.includes(result.status)) {
       const factors = result.supportedSecondFactors ?? [];
       const hasTotp = factors.some((factor) => factor.strategy === "totp");
       const hasBackupCode = factors.some(
         (factor) => factor.strategy === "backup_code",
       );
+      const emailFactor = factors.find(
+        (factor) => factor.strategy === "email_code",
+      );
 
-      if (!hasTotp && !hasBackupCode) {
+      if (hasTotp || hasBackupCode) {
+        setSecondFactorStrategies(
+          [hasTotp ? "totp" : null, hasBackupCode ? "backup_code" : null].filter(
+            Boolean,
+          ),
+        );
+        setSecondFactorStrategy(hasTotp ? "totp" : "backup_code");
+      } else if (emailFactor) {
+        // New-device (client trust) verification sends a code to the email.
+        await result.prepareSecondFactor({
+          strategy: "email_code",
+          emailAddressId: emailFactor.emailAddressId,
+        });
+        setSecondFactorStrategies(["email_code"]);
+        setSecondFactorStrategy("email_code");
+        setEmailDestination(emailFactor.safeIdentifier ?? "your verified email");
+      } else {
         throw new Error(
           "This account requires a second factor that is not available in e-OPD. Contact an administrator.",
         );
       }
 
-      setSecondFactorStrategies(
-        [hasTotp ? "totp" : null, hasBackupCode ? "backup_code" : null].filter(
-          Boolean,
-        ),
-      );
-      setSecondFactorStrategy(hasTotp ? "totp" : "backup_code");
       setSecondFactorCode("");
       setStep("second-factor");
       return false;
@@ -194,17 +284,24 @@ function ConfiguredLoginPage() {
       });
       await completeSignIn(result);
     } catch (requestError) {
-      setError(getClerkErrorMessage(requestError));
+      setError(getPasswordSignInErrorMessage(requestError));
     } finally {
       setBusy(false);
     }
   }
 
-  async function sendEmailCode() {
+  // Sends a sign-in code ("email_code") or a password reset code
+  // ("reset_password_email_code"); both continue in the email-code step.
+  async function sendEmailCode(strategy = "email_code") {
     const normalizedIdentifier = identifier.trim();
+    const isReset = strategy === "reset_password_email_code";
 
     if (!normalizedIdentifier) {
-      setError("Enter your username or email before requesting a code.");
+      setError(
+        isReset
+          ? "Enter your username or email first, then choose Forgot password."
+          : "Enter your username or email before requesting a code.",
+      );
       return;
     }
 
@@ -217,26 +314,26 @@ function ConfiguredLoginPage() {
         identifier: normalizedIdentifier,
       });
       const emailFactor = identified.supportedFirstFactors?.find(
-        (factor) => factor.strategy === "email_code",
+        (factor) => factor.strategy === strategy,
       );
 
       if (!emailFactor?.emailAddressId) {
         throw new Error(
-          "Email verification code sign-in is unavailable for this account.",
+          isReset
+            ? "Password reset is unavailable for this account. Sign in with an email verification code or Google instead."
+            : "Email verification code sign-in is unavailable for this account.",
         );
       }
 
       await identified.prepareFirstFactor({
-        strategy: "email_code",
+        strategy,
         emailAddressId: emailFactor.emailAddressId,
       });
+      setEmailCodeStrategy(strategy);
       setEmailAddressId(emailFactor.emailAddressId);
       setEmailDestination(emailFactor.safeIdentifier ?? "your verified email");
       setEmailCode("");
       setStep("email-code");
-      setNotice(
-        `We sent a six-digit code to ${emailFactor.safeIdentifier ?? "your verified email"}.`,
-      );
     } catch (requestError) {
       setError(getClerkErrorMessage(requestError));
     } finally {
@@ -246,7 +343,7 @@ function ConfiguredLoginPage() {
 
   async function resendEmailCode() {
     if (!emailAddressId) {
-      await sendEmailCode();
+      await sendEmailCode(emailCodeStrategy);
       return;
     }
 
@@ -256,10 +353,10 @@ function ConfiguredLoginPage() {
 
     try {
       await signIn.prepareFirstFactor({
-        strategy: "email_code",
+        strategy: emailCodeStrategy,
         emailAddressId,
       });
-      setNotice(`A new code was sent to ${emailDestination}.`);
+      setNotice("We sent you a new code.");
     } catch (requestError) {
       setError(getClerkErrorMessage(requestError));
     } finally {
@@ -282,7 +379,7 @@ function ConfiguredLoginPage() {
 
     try {
       const result = await signIn.attemptFirstFactor({
-        strategy: "email_code",
+        strategy: emailCodeStrategy,
         code: normalizedCode,
       });
       await completeSignIn(result);
@@ -298,11 +395,7 @@ function ConfiguredLoginPage() {
     const normalizedCode = secondFactorCode.trim();
 
     if (!normalizedCode) {
-      setError(
-        secondFactorStrategy === "totp"
-          ? "Enter the six-digit code from your authenticator app."
-          : "Enter one of your backup codes.",
-      );
+      setError(secondFactorCopy[secondFactorStrategy].missing);
       return;
     }
 
@@ -313,9 +406,9 @@ function ConfiguredLoginPage() {
       const result = await signIn.attemptSecondFactor({
         strategy: secondFactorStrategy,
         code:
-          secondFactorStrategy === "totp"
-            ? normalizedCode.replace(/\D/g, "")
-            : normalizedCode,
+          secondFactorStrategy === "backup_code"
+            ? normalizedCode
+            : normalizedCode.replace(/\D/g, ""),
       });
       await completeSignIn(result);
     } catch (requestError) {
@@ -328,8 +421,8 @@ function ConfiguredLoginPage() {
   async function setRequiredPassword(event) {
     event.preventDefault();
 
-    if (newPassword.length < 12) {
-      setError("Your password must contain at least 12 characters.");
+    if (newPassword.length < minPasswordLength) {
+      setNewPasswordError(passwordHelperText);
       return;
     }
 
@@ -340,6 +433,7 @@ function ConfiguredLoginPage() {
 
     setBusy(true);
     setError("");
+    setNewPasswordError("");
 
     try {
       const result = await signIn.resetPassword({
@@ -348,7 +442,15 @@ function ConfiguredLoginPage() {
       });
       await completeSignIn(result);
     } catch (requestError) {
-      setError(getClerkErrorMessage(requestError));
+      // Field-scoped codes (too short, breached, too weak) belong on the input
+      // itself; everything else goes to the page-level alert.
+      const fieldError = getClerkFieldError(requestError);
+
+      if (fieldError) {
+        setNewPasswordError(fieldError);
+      } else {
+        setError(getClerkErrorMessage(requestError));
+      }
     } finally {
       setBusy(false);
     }
@@ -358,6 +460,7 @@ function ConfiguredLoginPage() {
     setStep("credentials");
     setPassword("");
     setEmailCode("");
+    setEmailCodeStrategy("email_code");
     setSecondFactorCode("");
     setError("");
     setNotice("");
@@ -381,12 +484,43 @@ function ConfiguredLoginPage() {
     return <LoadingAuthState />;
   }
 
+  const isPasswordReset = emailCodeStrategy === "reset_password_email_code";
+  const heading = {
+    credentials: {
+      title: "Sign in to e-OPD",
+      description: "Welcome back. Please sign in to continue.",
+    },
+    "email-code": {
+      title: isPasswordReset ? "Reset your password" : "Check your email",
+      description: `Enter the six-digit code we sent to ${emailDestination || "your email"}.`,
+    },
+    "second-factor": {
+      title: secondFactorCopy[secondFactorStrategy].title,
+      description: secondFactorCopy[secondFactorStrategy].description(
+        emailDestination || "your email",
+      ),
+    },
+    "new-password": isPasswordReset
+      ? {
+          title: "Choose a new password",
+          description:
+            `${passwordHelperText} Other devices signed in to this account will be signed out.`,
+        }
+      : {
+          title: "Set a new password",
+          description:
+            "This account must set a new password before sign-in can finish.",
+        },
+  }[step];
+  const textLinkClass =
+    "font-bold text-brand-700 transition hover:text-brand-900 disabled:opacity-50";
+
   return (
     <div className="w-full">
       <div className="text-center">
-        <h2 className="text-xl font-black text-slate-950">Sign in to e-OPD</h2>
-        <p className="mt-1 text-sm text-slate-500">
-          Welcome back. Please sign in to continue.
+        <h2 className="text-xl font-black text-ink">{heading.title}</h2>
+        <p className="mt-1 text-sm leading-6 text-slate-500">
+          {heading.description}
         </p>
       </div>
 
@@ -394,7 +528,7 @@ function ConfiguredLoginPage() {
         <FormError message={error} />
         {notice ? (
           <div
-            className="rounded-xl border border-cyan-200 bg-cyan-50 px-4 py-3 text-sm font-semibold leading-6 text-cyan-900"
+            className="rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm font-semibold leading-6 text-brand-900"
             role="status"
           >
             {notice}
@@ -423,16 +557,26 @@ function ConfiguredLoginPage() {
                 />
               </div>
               <div>
-                <label
-                  className="block text-sm font-bold text-slate-800"
-                  htmlFor="login-password"
-                >
-                  Password
-                </label>
+                <div className="flex items-center justify-between gap-3">
+                  <label
+                    className="block text-sm font-bold text-slate-800"
+                    htmlFor="login-password"
+                  >
+                    Password
+                  </label>
+                  <button
+                    type="button"
+                    className="text-sm font-bold text-brand-700 transition hover:text-brand-900 disabled:opacity-50"
+                    onClick={() => sendEmailCode("reset_password_email_code")}
+                    disabled={busy}
+                  >
+                    Forgot password?
+                  </button>
+                </div>
                 <div className="relative mt-1">
                   <input
                     id="login-password"
-                    className="aesthetic-input pr-20"
+                    className="aesthetic-input pr-14"
                     type={showPassword ? "text" : "password"}
                     autoComplete="current-password"
                     value={password}
@@ -442,13 +586,13 @@ function ConfiguredLoginPage() {
                   />
                   <button
                     type="button"
-                    className="absolute inset-y-0 right-0 flex items-center px-4 text-sm font-black text-cyan-700 transition hover:text-cyan-900 disabled:opacity-50"
+                    className="absolute right-2 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-xl text-slate-500 transition hover:bg-brand-50 hover:text-brand-700 disabled:opacity-50"
                     onClick={() => setShowPassword((current) => !current)}
                     disabled={busy}
                     aria-label={showPassword ? "Hide password" : "Show password"}
                     aria-pressed={showPassword}
                   >
-                    {showPassword ? "Hide" : "Show"}
+                    {showPassword ? <EyeOffIcon /> : <EyeIcon />}
                   </button>
                 </div>
               </div>
@@ -472,12 +616,13 @@ function ConfiguredLoginPage() {
             <button
               type="button"
               className="quiet-action w-full py-3"
-              onClick={sendEmailCode}
+              onClick={() => sendEmailCode()}
               disabled={busy}
             >
               Sign in with email verification code
             </button>
             <ClerkGoogleAuthButton
+              loginHint={identifier}
               mode="sign-in"
               onError={setError}
               onStatus={setNotice}
@@ -485,7 +630,7 @@ function ConfiguredLoginPage() {
             <p className="text-center text-sm text-slate-600">
               Don&apos;t have an account?{" "}
               <Link
-                className="font-black text-cyan-700 hover:text-cyan-900"
+                className="font-black text-brand-700 hover:text-brand-900"
                 to={clerkPaths.signUp}
               >
                 Sign up
@@ -496,47 +641,47 @@ function ConfiguredLoginPage() {
 
         {step === "email-code" ? (
           <form className="space-y-4" onSubmit={verifyEmailCode}>
-            <div>
-              <label
-                className="block text-sm font-bold text-slate-800"
-                htmlFor="login-email-code"
-              >
-                Six-digit email code
-              </label>
-              <input
-                id="login-email-code"
-                className="aesthetic-input mt-1 text-center font-mono text-lg tracking-[0.35em]"
-                type="text"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={6}
-                value={emailCode}
-                onChange={(event) =>
-                  setEmailCode(event.target.value.replace(/\D/g, ""))
-                }
-                disabled={busy}
-                required
-              />
-            </div>
+            <label className="sr-only" htmlFor="login-email-code">
+              Six-digit email code
+            </label>
+            <input
+              id="login-email-code"
+              className="aesthetic-input text-center font-mono text-lg tracking-[0.35em]"
+              type="text"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              placeholder="000000"
+              value={emailCode}
+              onChange={(event) =>
+                setEmailCode(event.target.value.replace(/\D/g, ""))
+              }
+              disabled={busy}
+              required
+            />
             <button type="submit" className="primary-action w-full" disabled={busy}>
-              {busy ? "Verifying..." : "Verify and sign in"}
+              {busy
+                ? "Verifying..."
+                : isPasswordReset
+                  ? "Continue"
+                  : "Verify and sign in"}
             </button>
-            <div className="grid gap-2 sm:grid-cols-2">
+            <div className="flex items-center justify-between text-sm">
               <button
                 type="button"
-                className="quiet-action"
+                className={textLinkClass}
                 onClick={resendEmailCode}
                 disabled={busy}
               >
-                Send a new code
+                Resend code
               </button>
               <button
                 type="button"
-                className="quiet-action"
+                className={textLinkClass}
                 onClick={returnToCredentials}
                 disabled={busy}
               >
-                Back to password
+                Back to sign in
               </button>
             </div>
           </form>
@@ -544,118 +689,118 @@ function ConfiguredLoginPage() {
 
         {step === "second-factor" ? (
           <form className="space-y-4" onSubmit={verifySecondFactor}>
-            <div>
-              <p className="text-sm font-black text-slate-950">
-                Complete two-step verification
-              </p>
-              <p className="mt-1 text-sm leading-6 text-slate-600">
-                {secondFactorStrategy === "totp"
-                  ? "Enter the current code from your authenticator app. No code is sent to Gmail for this step."
-                  : "Enter one of the backup codes you saved when authenticator verification was connected."}
-              </p>
-            </div>
-            <div>
-              <label
-                className="block text-sm font-bold text-slate-800"
-                htmlFor="login-second-factor"
-              >
-                {secondFactorStrategy === "totp"
-                  ? "Six-digit authenticator code"
-                  : "Backup code"}
-              </label>
-              <input
-                id="login-second-factor"
-                className="aesthetic-input mt-1 text-center font-mono text-lg"
-                type="text"
-                inputMode={secondFactorStrategy === "totp" ? "numeric" : "text"}
-                autoComplete="one-time-code"
-                maxLength={secondFactorStrategy === "totp" ? 6 : undefined}
-                value={secondFactorCode}
-                onChange={(event) => setSecondFactorCode(event.target.value)}
-                disabled={busy}
-                required
-              />
-            </div>
+            <label className="sr-only" htmlFor="login-second-factor">
+              {secondFactorCopy[secondFactorStrategy].label}
+            </label>
+            <input
+              id="login-second-factor"
+              className="aesthetic-input text-center font-mono text-lg"
+              type="text"
+              inputMode={secondFactorStrategy === "backup_code" ? "text" : "numeric"}
+              autoComplete="one-time-code"
+              maxLength={secondFactorStrategy === "backup_code" ? undefined : 6}
+              placeholder={secondFactorStrategy === "backup_code" ? "Backup code" : "000000"}
+              value={secondFactorCode}
+              onChange={(event) => setSecondFactorCode(event.target.value)}
+              disabled={busy}
+              required
+            />
             <button type="submit" className="primary-action w-full" disabled={busy}>
               {busy ? "Verifying..." : "Verify and continue"}
             </button>
-            {secondFactorStrategies.length > 1 ? (
+            <div className="flex items-center justify-between text-sm">
+              {secondFactorStrategies.length > 1 ? (
+                <button
+                  type="button"
+                  className={textLinkClass}
+                  onClick={() => {
+                    setSecondFactorStrategy((current) =>
+                      current === "totp" ? "backup_code" : "totp",
+                    );
+                    setSecondFactorCode("");
+                    setError("");
+                  }}
+                  disabled={busy}
+                >
+                  {secondFactorStrategy === "totp"
+                    ? "Use a backup code"
+                    : "Use authenticator code"}
+                </button>
+              ) : (
+                <span />
+              )}
               <button
                 type="button"
-                className="quiet-action w-full"
+                className={textLinkClass}
                 onClick={() => {
-                  setSecondFactorStrategy((current) =>
-                    current === "totp" ? "backup_code" : "totp",
-                  );
-                  setSecondFactorCode("");
-                  setError("");
+                  clearGoogleAuthFlow();
+                  returnToCredentials();
                 }}
                 disabled={busy}
               >
-                {secondFactorStrategy === "totp"
-                  ? "Use a backup code"
-                  : "Use authenticator code"}
+                Back to sign in
               </button>
-            ) : null}
+            </div>
           </form>
         ) : null}
 
         {step === "new-password" ? (
           <form className="space-y-4" onSubmit={setRequiredPassword}>
-            <p className="text-sm leading-6 text-slate-600">
-              This account must set a new password before sign-in can finish.
-            </p>
-            <div>
-              <label
-                className="block text-sm font-bold text-slate-800"
-                htmlFor="required-password"
-              >
-                New password
-              </label>
-              <input
-                id="required-password"
-                className="aesthetic-input mt-1"
-                type="password"
-                autoComplete="new-password"
-                minLength={12}
-                value={newPassword}
-                onChange={(event) => setNewPassword(event.target.value)}
-                disabled={busy}
-                required
-              />
-            </div>
-            <div>
-              <label
-                className="block text-sm font-bold text-slate-800"
-                htmlFor="required-password-confirmation"
-              >
-                Confirm new password
-              </label>
-              <input
-                id="required-password-confirmation"
-                className="aesthetic-input mt-1"
-                type="password"
-                autoComplete="new-password"
-                minLength={12}
-                value={confirmPassword}
-                onChange={(event) => setConfirmPassword(event.target.value)}
-                disabled={busy}
-                required
-              />
-            </div>
+            <PasswordField
+              label="New password"
+              id="required-password"
+              name="required-password"
+              autoComplete="new-password"
+              minLength={minPasswordLength}
+              value={newPassword}
+              onChange={handleNewPasswordChange}
+              error={newPasswordError}
+              describedBy="required-password-requirements"
+              visible={showNewPassword}
+              onToggleVisibility={() => setShowNewPassword((current) => !current)}
+              disabled={busy}
+              required
+            />
+            <PasswordField
+              label="Confirm new password"
+              id="required-password-confirmation"
+              name="required-password-confirmation"
+              autoComplete="new-password"
+              minLength={minPasswordLength}
+              value={confirmPassword}
+              onChange={handleConfirmPasswordChange}
+              visible={showConfirmPassword}
+              onToggleVisibility={() => setShowConfirmPassword((current) => !current)}
+              disabled={busy}
+              required
+            />
+            <PasswordRequirements
+              id="required-password-requirements"
+              password={newPassword}
+              confirmPassword={confirmPassword}
+              breachStatus={newPasswordBreachStatus}
+            />
             <button type="submit" className="primary-action w-full" disabled={busy}>
-              {busy ? "Saving password..." : "Set password and continue"}
+              {busy
+                ? "Saving password..."
+                : isPasswordReset
+                  ? "Save new password"
+                  : "Set password and continue"}
             </button>
           </form>
         ) : null}
       </div>
 
-      <div className="mt-5 rounded-xl border border-cyan-200 bg-cyan-50 px-4 py-3 text-center text-xs leading-5 text-cyan-900">
-        <strong>Patients:</strong> password sign-in is the main option. Email
-        verification code and Google are available as other methods. An
-        authenticator app is optional for patients and required for personnel.
-      </div>
-      <AuthLegalNotice />
+      {step === "credentials" ? (
+        <>
+          <div className="mt-5 rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-center text-xs leading-5 text-brand-900">
+            <strong>Patients:</strong> password sign-in is the main option. Email
+            verification code and Google are available as other methods. An
+            authenticator app is optional for patients and required for personnel.
+          </div>
+          <AuthLegalNotice />
+        </>
+      ) : null}
     </div>
   );
 }

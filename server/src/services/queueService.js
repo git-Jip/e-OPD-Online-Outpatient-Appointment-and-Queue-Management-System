@@ -3,6 +3,8 @@ import { AppError } from "../common/utils/AppError.js";
 import { getBusinessDateText } from "../common/utils/date.js";
 import { getPatientForUser } from "./patientService.js";
 import { expirePastAppointments } from "./appointmentExpiryService.js";
+import { enqueueThirdInLineSms } from "./smsService.js";
+import { orderQueueBoard, queueLaneOf } from "./queueOrderService.js";
 
 const activeQueueStatuses = ["WAITING", "CALLED", "SERVING"];
 
@@ -22,7 +24,11 @@ function toDatabaseDate(dateString) {
  * @param queue - Queue entry to cancel.
  * @returns Whether an active queue entry was cancelled.
  */
-export async function cancelActiveQueueEntry(transaction, queue) {
+export async function cancelActiveQueueEntry(
+  transaction,
+  queue,
+  { enqueueNearAlert = true } = {},
+) {
   if (!queue || !activeQueueStatuses.includes(queue.status)) {
     return false;
   }
@@ -38,6 +44,10 @@ export async function cancelActiveQueueEntry(transaction, queue) {
     },
     data: { currentlyServingNumber: null },
   });
+
+  if (enqueueNearAlert) {
+    await enqueueThirdInLineSms(transaction, queue.queueSessionId);
+  }
 
   return true;
 }
@@ -125,6 +135,8 @@ export async function assignQueueEntry(
     },
   });
 
+  await enqueueThirdInLineSms(transaction, session.id);
+
   return queue;
 }
 
@@ -159,28 +171,28 @@ export async function getPatientQueues(userId) {
           where: {
             queueSessionId: queue.queueSessionId,
             status: "WAITING",
-            id: { not: queue.id },
           },
           select: {
+            id: true,
             queueNumber: true,
+            status: true,
             priorityRequest: {
               select: { status: true },
+            },
+            appointment: {
+              select: { startTime: true, source: true, bookingPath: true },
             },
           },
         });
 
-        const hasVerifiedPriority = queue.priorityRequest?.status === "APPROVED";
-
-        peopleAhead = waitingQueues.filter((otherQueue) => {
-          const otherHasPriority =
-            otherQueue.priorityRequest?.status === "APPROVED";
-
-          if (hasVerifiedPriority) {
-            return otherHasPriority && otherQueue.queueNumber < queue.queueNumber;
-          }
-
-          return otherHasPriority || otherQueue.queueNumber < queue.queueNumber;
-        }).length;
+        // Counts the patients still waiting ahead of this one on the same
+        // lane order the secretary board shows, so the two never disagree.
+        peopleAhead = Math.max(
+          0,
+          orderQueueBoard(waitingQueues).findIndex(
+            (other) => other.id === queue.id,
+          ),
+        );
       }
 
       return {
@@ -190,6 +202,7 @@ export async function getPatientQueues(userId) {
         peopleAhead,
         currentlyServingNumber: queue.queueSession.currentlyServingNumber,
         checkedInAt: queue.checkedInAt,
+        lane: queueLaneOf(queue.appointment),
         priority: {
           category: queue.priorityRequest?.category ?? null,
           verificationStatus: queue.priorityRequest?.status ?? null,

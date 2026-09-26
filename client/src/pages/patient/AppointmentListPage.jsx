@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
+import { StatusBadge } from "../../components/common/StatusBadge.jsx";
+import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
 import {
   cancelAppointment,
@@ -18,27 +20,6 @@ const appointmentTabs = [
   { label: "Active", value: "ACTIVE" },
   { label: "Past", value: "PAST" },
 ];
-
-function appointmentStatusTone(status) {
-  const tones = {
-    IN_CONSULTATION: "border-violet-200 bg-violet-50 text-violet-800",
-    IN_QUEUE: "border-cyan-200 bg-cyan-50 text-cyan-800",
-    CHECKED_IN: "border-cyan-200 bg-cyan-50 text-cyan-800",
-    CONFIRMED: "border-blue-200 bg-blue-50 text-blue-800",
-    PENDING: "border-amber-200 bg-amber-50 text-amber-800",
-    REJECTED: "border-red-200 bg-red-50 text-red-700",
-    COMPLETED: "border-emerald-200 bg-emerald-50 text-emerald-800",
-    CANCELLED: "border-red-200 bg-red-50 text-red-700",
-    NO_SHOW: "border-slate-200 bg-slate-100 text-slate-600",
-    EXPIRED: "border-slate-200 bg-slate-100 text-slate-600",
-  };
-
-  return tones[status] ?? "border-slate-200 bg-slate-50 text-slate-700";
-}
-
-function formatStatus(status) {
-  return status.replaceAll("_", " ");
-}
 
 function appointmentTimeLabel(appointment) {
   return appointment.bookingPath === "SCHEDULE"
@@ -93,7 +74,7 @@ function PastAppointmentRow({ appointment }) {
   return (
     <article className="grid gap-3 px-4 py-4 transition hover:bg-slate-50/80 md:grid-cols-[9rem_minmax(0,0.85fr)_minmax(0,2fr)_auto] md:items-center md:gap-5 md:px-5">
       <div>
-        <p className="text-sm font-black text-slate-950">
+        <p className="text-sm font-black text-ink">
           {formatAppointmentDate(appointment.appointmentDate)}
         </p>
         <p className="mt-1 text-xs font-semibold text-slate-500">
@@ -123,11 +104,11 @@ function PastAppointmentRow({ appointment }) {
           {result}
         </p>
       </div>
-      <span
-        className={`w-fit rounded-full border px-2.5 py-1 text-xs font-bold md:justify-self-end ${appointmentStatusTone(appointment.status)}`}
-      >
-        {formatStatus(appointment.status)}
-      </span>
+      <StatusBadge
+        className="md:justify-self-end"
+        kind="appointment"
+        status={appointment.status}
+      />
     </article>
   );
 }
@@ -180,6 +161,8 @@ export function AppointmentListPage() {
     loadAppointments();
   }, [loadAppointments]);
 
+  useRealtimeRefresh(loadAppointments);
+
   async function handleCancellation(appointmentId) {
     setCancellingId(appointmentId);
     setError("");
@@ -206,7 +189,7 @@ export function AppointmentListPage() {
     <section>
       <div className="patient-hero-card flex flex-wrap items-end justify-between gap-5">
         <div>
-          <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-300">
+          <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-300">
             Patient appointments
           </p>
           <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
@@ -242,8 +225,8 @@ export function AppointmentListPage() {
               }}
               className={`rounded-xl border px-4 py-2 text-sm font-black transition ${
                 selected
-                  ? "border-cyan-600 bg-gradient-to-r from-cyan-600 to-blue-700 text-white shadow-sm shadow-blue-700/20"
-                  : "border-slate-200 bg-white text-slate-600 hover:border-cyan-300 hover:text-cyan-700"
+                  ? "border-brand-600 bg-gradient-to-r from-brand-600 to-brand-deep-700 text-white shadow-sm shadow-brand-deep-700/20"
+                  : "border-slate-200 bg-white text-slate-600 hover:border-brand-300 hover:text-brand-700"
               }`}
             >
               {tab.label} ({count})
@@ -271,7 +254,7 @@ export function AppointmentListPage() {
           <div className="patient-empty-state">Loading appointments...</div>
         ) : visibleAppointments.length === 0 ? (
           <div className="patient-empty-state">
-            <p className="font-black text-slate-900">
+            <p className="font-black text-ink-soft">
               {activeTab === "ACTIVE"
                 ? "No active appointments"
                 : "No past appointment records"}
@@ -300,19 +283,19 @@ export function AppointmentListPage() {
             return (
               <article
                 key={appointment.id}
-                className="patient-card overflow-hidden bg-gradient-to-br from-white to-blue-50/45"
+                className="patient-card overflow-hidden bg-gradient-to-br from-white to-brand-deep-50/45"
               >
-                <span className="mb-5 block h-1 w-24 rounded-full bg-gradient-to-r from-cyan-500 to-blue-700" />
+                <span className="mb-5 block h-1 w-24 rounded-full bg-gradient-to-r from-brand-500 to-brand-deep-700" />
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div className="min-w-0">
-                    <p className="text-xs font-black uppercase tracking-[0.18em] text-cyan-700">
+                    <p className="text-xs font-black uppercase tracking-[0.18em] text-brand-700">
                       {appointment.status === "COMPLETED"
                         ? "Completed visit"
                         : activeTab === "ACTIVE"
                           ? "Upcoming appointment"
                           : "Appointment record"}
                     </p>
-                    <p className="text-lg font-black text-slate-950">
+                    <p className="text-lg font-black text-ink">
                       {appointment.doctor.name}
                     </p>
                     <p className="text-sm text-slate-500">
@@ -327,35 +310,35 @@ export function AppointmentListPage() {
                       </p>
                     ) : null}
                     {appointment.diagnosis ? (
-                      <p className="mt-2 rounded-lg border border-emerald-100 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">
+                      <p className="mt-2 rounded-lg border border-success-100 bg-success-50 px-3 py-2 text-sm font-semibold text-success-800">
                         Diagnosis: {appointment.diagnosis}
                       </p>
                     ) : null}
                     {appointment.rejectionReason ? (
-                      <p className="mt-2 text-sm font-semibold text-red-700">
+                      <p className="mt-2 text-sm font-semibold text-danger-700">
                         Rejection: {appointment.rejectionReason}
                       </p>
                     ) : null}
                     {appointment.cancellationReason ? (
-                      <p className="mt-2 text-sm font-semibold text-red-700">
+                      <p className="mt-2 text-sm font-semibold text-danger-700">
                         Cancellation: {appointment.cancellationReason}
                       </p>
                     ) : null}
                   </div>
-                  <span
-                    className={`rounded-full border px-3 py-1 text-sm font-bold ${appointmentStatusTone(appointment.status)}`}
-                  >
-                    {formatStatus(appointment.status)}
-                  </span>
+                  <StatusBadge
+                    kind="appointment"
+                    size="md"
+                    status={appointment.status}
+                  />
                 </div>
 
                 {appointment.queue ? (
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-cyan-200 bg-cyan-50 px-4 py-3 shadow-sm shadow-cyan-900/5">
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 shadow-sm shadow-brand-900/5">
                     <div className="inline-flex items-center gap-3">
-                      <span className="text-xs font-black uppercase tracking-wide text-cyan-800">
+                      <span className="text-xs font-black uppercase tracking-wide text-brand-800">
                         Queue number
                       </span>
-                      <span className="text-2xl font-black text-slate-950">
+                      <span className="text-2xl font-black text-ink">
                         {appointment.queue.queueNumber}
                       </span>
                     </div>
@@ -367,9 +350,17 @@ export function AppointmentListPage() {
                   </div>
                 ) : null}
 
+                {!appointment.queue &&
+                appointment.bookingPath === "APPOINTMENT" &&
+                appointment.status === "CONFIRMED" ? (
+                  <p className="mt-4 rounded-xl border border-info-200 bg-info-50 px-4 py-3 text-sm font-semibold leading-6 text-info-800">
+                    Your appointment is approved. Check in at the OPD from 30 minutes before until 15 minutes after your scheduled time to receive a queue number.
+                  </p>
+                ) : null}
+
                 {canCancel ? (
                   cancelId === appointment.id ? (
-                    <div className="mt-4 rounded-xl border border-red-100 bg-red-50/60 p-4">
+                    <div className="mt-4 rounded-xl border border-danger-100 bg-danger-50/60 p-4">
                       <p className="text-sm font-semibold text-slate-700">
                         Cancel this appointment?
                       </p>
@@ -378,7 +369,7 @@ export function AppointmentListPage() {
                           type="button"
                           onClick={() => handleCancellation(appointment.id)}
                           disabled={isCancelling}
-                          className="rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
+                          className="rounded-xl bg-danger-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
                         >
                           {isCancelling ? "Cancelling..." : "Confirm cancellation"}
                         </button>
@@ -396,7 +387,7 @@ export function AppointmentListPage() {
                     <button
                       type="button"
                       onClick={() => setCancelId(appointment.id)}
-                      className="mt-4 text-sm font-bold text-red-600 hover:underline"
+                      className="mt-4 text-sm font-bold text-danger-600 hover:underline"
                     >
                       Cancel appointment
                     </button>

@@ -84,7 +84,7 @@ These rules come from `docs/proposed-project.md`. Do not break them.
 - Priority works as declare-then-verify:
   - `Patient.priorityCategory` is a claim the patient declares at sign-up or in the profile.
   - `assignQueueEntry` in `queueService.js` turns that declaration into a PENDING `PriorityRequest` for each queue entry. An explicit category chosen at walk-in wins over the declaration.
-  - The secretary verifies each claim against the physical ID at every visit, and the patient is notified of the decision.
+  - The secretary verifies each claim against the physical ID at every visit, and the patient is notified of the decision. Review is allowed only on the queue date while the entry is WAITING or CALLED (`isPriorityClaimReviewable` in `doctorModuleService.js`).
   - Only APPROVED claims reorder the waiting line. No ID images are stored.
 - The system closes a session after the clinic end time, and only once no patient is waiting, called, or serving. Secretaries can pause and resume a session but **cannot close it**. If no schedule applies, the latest queued appointment end time is the fallback closing time.
 

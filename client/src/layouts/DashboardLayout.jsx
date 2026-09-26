@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext.jsx";
+import { useRealtimeRefresh } from "../hooks/useRealtimeRefresh.js";
 import {
   getSensitiveActionError,
   useReverifiedAction,
@@ -17,83 +18,13 @@ import {
   getMedicalRequests,
   markMedicalRequestRead,
 } from "../services/patientService.js";
-
-const roleNavigation = {
-  PATIENT: [
-    { label: "Dashboard", mobileLabel: "Home", to: "/patient/dashboard", icon: "dashboard" },
-    { label: "Doctors", to: "/patient/doctors", icon: "users" },
-    { label: "Appointments", mobileLabel: "Visits", to: "/patient/appointments", icon: "calendar" },
-    { label: "Medical requests", mobileLabel: "Docs", to: "/patient/medical-requests", icon: "document" },
-    { label: "Payments", mobileLabel: "Pay", to: "/patient/payments", icon: "payment" },
-  ],
-  DOCTOR: [
-    { label: "Dashboard", to: "/doctor/dashboard", icon: "dashboard" },
-    { label: "Schedules", to: "/doctor/schedules", icon: "calendar" },
-    { label: "Appointments", to: "/doctor/appointments", icon: "clipboard" },
-    { label: "Patients", to: "/doctor/patients", icon: "users" },
-    { label: "Medical requests", to: "/doctor/medical-requests", icon: "document" },
-  ],
-  DOCTOR_SECRETARY: [
-    { label: "Dashboard", to: "/secretary/dashboard", icon: "dashboard" },
-    { label: "Schedules", to: "/secretary/schedules", icon: "calendar" },
-    { label: "Appointments", to: "/secretary/appointments", icon: "clipboard" },
-    { label: "Queue", to: "/secretary/queue", icon: "queue" },
-    { label: "Priority", to: "/secretary/priorities", icon: "shield" },
-    { label: "Patients", to: "/secretary/patients", icon: "users" },
-    { label: "Medical requests", to: "/secretary/medical-requests", icon: "document" },
-    { label: "Payments", to: "/secretary/payments", icon: "payment" },
-  ],
-  OPD_STAFF: [
-    { label: "Dashboard", to: "/staff/dashboard", icon: "dashboard" },
-    { label: "Patients", to: "/staff/patients", icon: "users" },
-    { label: "Walk-ins", to: "/staff/walk-ins", icon: "userPlus" },
-    { label: "Appointments", to: "/staff/appointments", icon: "calendar" },
-    { label: "Payments", to: "/staff/payments", icon: "payment" },
-    { label: "Reports", to: "/staff/reports", icon: "chart" },
-  ],
-  ADMIN: [
-    { label: "Dashboard", to: "/admin/dashboard", icon: "dashboard" },
-    { label: "Users", to: "/admin/users", icon: "users" },
-    { label: "Privileges", to: "/admin/privileges", icon: "shield" },
-    { label: "Price rules", to: "/admin/price-rules", icon: "payment" },
-    { label: "Audit trail", to: "/admin/audit-trail", icon: "clipboard" },
-    { label: "Backups", to: "/admin/backups", icon: "archive" },
-    { label: "Archives", to: "/admin/archives", icon: "folder" },
-  ],
-};
-
-const iconPaths = {
-  archive: "M5 8h14M7 8v10h10V8M9 12h6M6 4h12l1 4H5l1-4Z",
-  calendar: "M7 3v4M17 3v4M4 9h16M6 5h12a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z",
-  chart: "M5 19V9M12 19V5M19 19v-7M4 19h16",
-  clipboard: "M9 5h6M9 13h6M9 17h4M8 3h8l1 3h2v14H5V6h2l1-3Z",
-  dashboard: "M4 5h7v7H4V5Zm9 0h7v4h-7V5ZM4 14h7v5H4v-5Zm9-3h7v8h-7v-8Z",
-  download: "M12 4v10m0 0 4-4m-4 4-4-4M5 18v2h14v-2",
-  document: "M7 3h7l4 4v14H7V3Zm7 0v5h5M9 13h6M9 17h6",
-  folder: "M3 7h7l2 2h9v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z",
-  mailbox: "M4 6h16v12H4V6Zm0 2 8 5 8-5",
-  payment: "M4 7h16v10H4V7Zm0 3h16M7 14h4",
-  plus: "M12 5v14M5 12h14",
-  queue: "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01",
-  shield: "M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6l7-3Z",
-  user: "M20 21a8 8 0 0 0-16 0m12-13a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z",
-  userPlus: "M15 19a6 6 0 0 0-12 0m9-13a4 4 0 1 1-8 0 4 4 0 0 1 8 0Zm5 5v6m-3-3h6",
-  users: "M17 21a5 5 0 0 0-10 0m10-10a4 4 0 1 1-8 0 4 4 0 0 1 8 0Zm4 10a4 4 0 0 0-3-3.87M18 5.13A4 4 0 0 1 18 13",
-};
-
-function LineIcon({ name, className = "h-5 w-5" }) {
-  return (
-    <svg aria-hidden="true" className={className} fill="none" viewBox="0 0 24 24">
-      <path
-        d={iconPaths[name]}
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="1.8"
-      />
-    </svg>
-  );
-}
+import { DashboardTabBar } from "../components/navigation/DashboardTabBar.jsx";
+import { LineIcon } from "../components/navigation/LineIcon.jsx";
+import {
+  getActiveNavigationItem,
+  getPageTitle,
+  roleNavigation,
+} from "../components/navigation/dashboardNavigation.js";
 
 function BellIcon() {
   return (
@@ -163,39 +94,11 @@ function getProfilePath(role) {
   return null;
 }
 
-function matchesNavigationItem(pathname, item) {
-  return pathname === item.to || pathname.startsWith(`${item.to}/`);
-}
-
-function getActiveNavigationItem(pathname, navigation) {
-  return navigation
-    .filter((item) => matchesNavigationItem(pathname, item))
-    .sort((a, b) => b.to.length - a.to.length)[0];
-}
-
-function getPageTitle(pathname, navigation) {
-  const activeItem = getActiveNavigationItem(pathname, navigation);
-
-  if (pathname === "/notifications") {
-    return "Notifications";
-  }
-
-  if (pathname.startsWith("/account/security")) {
-    return "Account security";
-  }
-
-  if (pathname.endsWith("/profile")) {
-    return "Profile";
-  }
-
-  return activeItem?.label ?? "Dashboard";
-}
-
 function NavigationList({ navigation, pathname }) {
   const activeItem = getActiveNavigationItem(pathname, navigation);
 
   return (
-    <div className="grid grid-cols-3 gap-2 px-4 py-3 sm:flex sm:overflow-x-auto lg:grid lg:grid-cols-1 lg:gap-1.5 lg:overflow-visible lg:px-0 lg:py-0">
+    <div className="grid grid-cols-1 gap-1.5">
       {navigation.map((item) => {
         const isActive = activeItem?.to === item.to;
 
@@ -204,25 +107,22 @@ function NavigationList({ navigation, pathname }) {
             key={item.to}
             to={item.to}
             aria-current={isActive ? "page" : undefined}
-            className={`group flex min-w-0 items-center gap-2 rounded-xl px-2 py-2 text-xs font-bold transition sm:shrink-0 sm:gap-3 sm:px-3 sm:py-2.5 sm:text-sm lg:shrink ${
+            className={`group flex min-w-0 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-bold transition ${
               isActive
-                ? "bg-gradient-to-r from-cyan-600 to-blue-700 text-white shadow-sm shadow-blue-700/20"
-                : "text-slate-600 hover:bg-slate-100 hover:text-slate-950"
+                ? "bg-gradient-to-r from-brand-600 to-brand-deep-700 text-white shadow-sm shadow-brand-deep-700/20"
+                : "text-slate-600 hover:bg-slate-100 hover:text-ink"
             }`}
           >
             <span
               className={`grid h-9 w-9 place-items-center rounded-lg border transition ${
                 isActive
                   ? "border-white/15 bg-white/10 text-white"
-                  : "border-slate-200 bg-white text-cyan-800 group-hover:border-cyan-200 group-hover:bg-cyan-50"
+                  : "border-slate-200 bg-white text-brand-800 group-hover:border-brand-200 group-hover:bg-brand-50"
               }`}
             >
               <LineIcon name={item.icon} className="h-4.5 w-4.5" />
             </span>
-            <span className="min-w-0 truncate sm:hidden">
-              {item.mobileLabel ?? item.label}
-            </span>
-            <span className="hidden whitespace-nowrap sm:inline">{item.label}</span>
+            <span className="min-w-0 truncate">{item.label}</span>
           </Link>
         );
       })}
@@ -235,7 +135,7 @@ function IconAction({ as: Component = "button", children, label, className = "",
     <Component
       aria-label={label}
       title={label}
-      className={`grid h-11 w-11 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-sm shadow-slate-950/5 transition hover:-translate-y-0.5 hover:border-cyan-300 hover:bg-cyan-50 hover:text-cyan-900 ${className}`}
+      className={`grid h-11 w-11 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-sm shadow-slate-950/5 transition hover:-translate-y-0.5 hover:border-brand-300 hover:bg-brand-50 hover:text-brand-900 ${className}`}
       {...props}
     >
       {children}
@@ -270,6 +170,7 @@ function NotificationDropdown() {
   useEffect(() => {
     loadNotifications();
   }, [loadNotifications]);
+  useRealtimeRefresh(loadNotifications);
 
   useEffect(() => {
     function closeWhenOutside(event) {
@@ -349,7 +250,7 @@ function NotificationDropdown() {
       >
         <BellIcon />
         {unreadCount > 0 ? (
-          <span className="absolute -right-1 -top-1 grid min-h-5 min-w-5 place-items-center rounded-full bg-rose-600 px-1.5 text-[0.65rem] font-black text-white ring-2 ring-white">
+          <span className="absolute -right-1 -top-1 grid min-h-5 min-w-5 place-items-center rounded-full bg-danger-600 px-1.5 text-[0.65rem] font-black text-white ring-2 ring-white">
             {unreadCount > 9 ? "9+" : unreadCount}
           </span>
         ) : null}
@@ -359,7 +260,7 @@ function NotificationDropdown() {
         <div className="fixed inset-x-4 top-24 z-50 max-h-[calc(100vh-7rem)] w-auto overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl shadow-slate-950/15 sm:absolute sm:inset-x-auto sm:right-0 sm:top-14 sm:max-h-none sm:w-[min(calc(100vw-2rem),26rem)]">
           <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
             <div>
-              <p className="font-black text-slate-950">Notifications</p>
+              <p className="font-black text-ink">Notifications</p>
               <p className="text-xs font-medium text-slate-500">
                 {unreadCount === 0 ? "All caught up" : `${unreadCount} unread`}
               </p>
@@ -399,20 +300,20 @@ function NotificationDropdown() {
                     onClick={() => selectNotification(notification)}
                     className={`mb-2 w-full rounded-xl border p-3 text-left transition last:mb-0 ${
                       isExpanded
-                        ? "border-cyan-300 bg-cyan-50"
+                        ? "border-brand-300 bg-brand-50"
                         : isUnread
-                          ? "border-cyan-100 bg-white hover:bg-cyan-50"
+                          ? "border-brand-100 bg-white hover:bg-brand-50"
                           : "border-slate-100 bg-white hover:bg-slate-50"
                     }`}
                   >
                     <span className="flex items-start gap-3">
                       <span
                         className={`mt-1 h-2.5 w-2.5 shrink-0 rounded-full ${
-                          isUnread ? "bg-rose-500" : "bg-slate-300"
+                          isUnread ? "bg-danger-500" : "bg-slate-300"
                         }`}
                       />
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-bold text-slate-900">
+                        <span className="block truncate text-sm font-bold text-ink-soft">
                           {notification.title}
                         </span>
                         <span className="mt-1 block text-xs text-slate-500">
@@ -532,7 +433,7 @@ function MailboxDocumentModal({
           onClose();
         }
       }}
-      className="fixed inset-0 z-[80] flex items-center justify-center overflow-hidden bg-slate-950/55 p-3 backdrop-blur-[2px] sm:p-6"
+      className="fixed inset-0 z-[80] flex items-center justify-center overflow-hidden bg-hero/55 p-3 backdrop-blur-[2px] sm:p-6"
     >
       <section
         role="dialog"
@@ -542,16 +443,16 @@ function MailboxDocumentModal({
       >
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-100 px-5 py-4 sm:px-6">
           <div className="flex min-w-0 items-start gap-3">
-            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-cyan-50 text-cyan-800 ring-1 ring-cyan-100">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-800 ring-1 ring-brand-100">
               <LineIcon name="document" />
             </span>
             <div className="min-w-0">
-              <p className="text-xs font-black uppercase tracking-[0.16em] text-cyan-700">
+              <p className="text-xs font-black uppercase tracking-[0.16em] text-brand-700">
                 Medical document
               </p>
               <h2
                 id="mailbox-document-title"
-                className="mt-1 text-xl font-black tracking-tight text-slate-950"
+                className="mt-1 text-xl font-black tracking-tight text-ink"
               >
                 {formatCompactLabel(request.requestType)}
               </h2>
@@ -572,13 +473,13 @@ function MailboxDocumentModal({
           <div
             className={`rounded-xl border px-4 py-3 ${
               isExpired
-                ? "border-amber-200 bg-amber-50"
-                : "border-emerald-100 bg-emerald-50/70"
+                ? "border-pending-200 bg-pending-50"
+                : "border-success-100 bg-success-50/70"
             }`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p
-                className={`font-bold ${isExpired ? "text-amber-950" : "text-emerald-950"}`}
+                className={`font-bold ${isExpired ? "text-pending-950" : "text-success-950"}`}
               >
                 {isExpired
                   ? "This medical certificate has expired."
@@ -587,25 +488,25 @@ function MailboxDocumentModal({
               <span
                 className={`rounded-full border bg-white px-2.5 py-1 text-xs font-black uppercase ${
                   isExpired
-                    ? "border-amber-300 text-amber-800"
-                    : "border-emerald-200 text-emerald-700"
+                    ? "border-pending-300 text-pending-800"
+                    : "border-success-200 text-success-700"
                 }`}
               >
                 {isExpired ? "Expired" : "Released"}
               </span>
             </div>
             {isExpired ? (
-              <p className="mt-1 text-sm leading-6 text-amber-800">
+              <p className="mt-1 text-sm leading-6 text-pending-800">
                 You can still download it, but the receiving organization may
                 require a newly issued certificate.
               </p>
             ) : isMedicalCertificate && !request.document.validUntil ? (
-              <p className="mt-1 text-sm leading-6 text-emerald-800">
+              <p className="mt-1 text-sm leading-6 text-success-800">
                 The doctor did not specify a validity date. The receiving
                 organization may still require a recently issued certificate.
               </p>
             ) : request.purpose ? (
-              <p className="mt-1 text-sm leading-6 text-emerald-800">
+              <p className="mt-1 text-sm leading-6 text-success-800">
                 Purpose: {request.purpose}
               </p>
             ) : null}
@@ -666,7 +567,7 @@ function MailboxDocumentModal({
                   </dt>
                   <dd
                     className={`mt-1 text-sm font-semibold ${
-                      isExpired ? "text-amber-800" : "text-slate-700"
+                      isExpired ? "text-pending-800" : "text-slate-700"
                     }`}
                   >
                     {formatMailboxDateOnly(request.document.validUntil)}
@@ -837,7 +738,7 @@ function PatientMailboxDropdown() {
         >
           <LineIcon name="mailbox" />
           {unreadDocuments.length > 0 ? (
-            <span className="absolute -right-1 -top-1 grid min-h-5 min-w-5 place-items-center rounded-full bg-emerald-600 px-1.5 text-[0.65rem] font-black text-white ring-2 ring-white">
+            <span className="absolute -right-1 -top-1 grid min-h-5 min-w-5 place-items-center rounded-full bg-success-600 px-1.5 text-[0.65rem] font-black text-white ring-2 ring-white">
               {unreadDocuments.length > 9 ? "9+" : unreadDocuments.length}
             </span>
           ) : null}
@@ -846,7 +747,7 @@ function PatientMailboxDropdown() {
         {open ? (
           <div className="fixed inset-x-4 top-24 z-50 max-h-[calc(100vh-7rem)] w-auto overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl shadow-slate-950/15 sm:absolute sm:inset-x-auto sm:right-0 sm:top-14 sm:max-h-none sm:w-[min(calc(100vw-2rem),27rem)]">
             <div className="border-b border-slate-100 px-4 py-3">
-              <p className="font-black text-slate-950">Mailbox</p>
+              <p className="font-black text-ink">Mailbox</p>
               <p className="text-xs font-medium text-slate-500">
                 {documents.length === 0
                   ? "No released documents"
@@ -878,20 +779,20 @@ function PatientMailboxDropdown() {
                     key={request.id}
                     type="button"
                     onClick={() => openDocument(request)}
-                    className={`flex w-full items-start gap-3 px-4 py-3 text-left transition hover:bg-cyan-50/70 ${request.mailboxReadAt ? "bg-white" : "bg-cyan-50/40"}`}
+                    className={`flex w-full items-start gap-3 px-4 py-3 text-left transition hover:bg-brand-50/70 ${request.mailboxReadAt ? "bg-white" : "bg-brand-50/40"}`}
                   >
-                    <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-full bg-cyan-50 text-cyan-800 ring-1 ring-cyan-100">
+                    <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand-50 text-brand-800 ring-1 ring-brand-100">
                       <LineIcon name="document" className="h-4 w-4" />
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-2">
                         <span
-                          className={`block min-w-0 flex-1 truncate text-sm ${request.mailboxReadAt ? "font-bold text-slate-700" : "font-black text-slate-950"}`}
+                          className={`block min-w-0 flex-1 truncate text-sm ${request.mailboxReadAt ? "font-bold text-slate-700" : "font-black text-ink"}`}
                         >
                           {formatCompactLabel(request.requestType)}
                         </span>
                         {!request.mailboxReadAt ? (
-                          <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-600" aria-label="Unread" />
+                          <span className="h-2 w-2 shrink-0 rounded-full bg-success-600" aria-label="Unread" />
                         ) : null}
                       </span>
                       <span className="mt-0.5 block truncate text-xs font-medium text-slate-600">
@@ -904,7 +805,7 @@ function PatientMailboxDropdown() {
                           )}
                         </span>
                         {isExpiredMedicalCertificate(request) ? (
-                          <span className="rounded-full bg-amber-100 px-2 py-0.5 font-bold uppercase text-amber-800">
+                          <span className="rounded-full bg-pending-100 px-2 py-0.5 font-bold uppercase text-pending-800">
                             Expired
                           </span>
                         ) : null}
@@ -978,13 +879,13 @@ function ProfileMenu({ initials, logout, profilePath, role, userName }) {
         aria-expanded={open}
         aria-haspopup="menu"
         onClick={() => setOpen((current) => !current)}
-        className="flex min-w-0 items-center gap-2 rounded-xl border border-slate-200 bg-white px-2 py-2 shadow-sm shadow-slate-950/5 transition hover:-translate-y-0.5 hover:border-cyan-300 hover:bg-cyan-50 sm:gap-3 sm:px-3"
+        className="grid h-11 w-11 min-w-0 place-items-center rounded-xl border border-slate-200 bg-white shadow-sm shadow-slate-950/5 transition hover:-translate-y-0.5 hover:border-brand-300 hover:bg-brand-50 sm:flex sm:h-auto sm:w-auto sm:items-center sm:gap-3 sm:px-3 sm:py-2"
       >
-        <div className="grid h-9 w-9 place-items-center rounded-lg bg-gradient-to-br from-cyan-500 to-blue-700 text-xs font-black text-white shadow-sm shadow-blue-700/20">
+        <div className="grid h-9 w-9 place-items-center rounded-lg bg-gradient-to-br from-brand-500 to-brand-deep-700 text-xs font-black text-white shadow-sm shadow-brand-deep-700/20">
           {initials}
         </div>
         <div className="hidden max-w-44 text-right sm:block">
-          <p className="truncate text-sm font-bold text-slate-900">{userName}</p>
+          <p className="truncate text-sm font-bold text-ink-soft">{userName}</p>
           <p className="truncate text-xs text-slate-500">{formatRole(role)}</p>
         </div>
         <svg
@@ -1010,12 +911,19 @@ function ProfileMenu({ initials, logout, profilePath, role, userName }) {
           role="menu"
           className="absolute right-0 top-14 z-50 w-56 overflow-hidden rounded-xl border border-slate-200 bg-white p-2 shadow-2xl shadow-slate-950/15"
         >
+          {/* The trigger shows name and role from sm up; below that it is a
+              44px avatar, so the panel carries the identity instead. */}
+          <div className="border-b border-slate-100 px-3 pb-2.5 pt-1 sm:hidden">
+            <p className="truncate text-sm font-bold text-ink-soft">{userName}</p>
+            <p className="truncate text-xs text-slate-500">{formatRole(role)}</p>
+          </div>
+
           {profilePath ? (
             <Link
               to={profilePath}
               role="menuitem"
               onClick={() => setOpen(false)}
-              className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-bold text-slate-700 transition hover:bg-cyan-50 hover:text-cyan-900"
+              className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-bold text-slate-700 transition hover:bg-brand-50 hover:text-brand-900"
             >
               <LineIcon name="user" className="h-4 w-4" />
               Profile
@@ -1025,7 +933,7 @@ function ProfileMenu({ initials, logout, profilePath, role, userName }) {
             to="/account/security/security"
             role="menuitem"
             onClick={() => setOpen(false)}
-            className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-bold text-slate-700 transition hover:bg-cyan-50 hover:text-cyan-900"
+            className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-bold text-slate-700 transition hover:bg-brand-50 hover:text-brand-900"
           >
             <LineIcon name="shield" className="h-4 w-4" />
             Account security
@@ -1034,7 +942,7 @@ function ProfileMenu({ initials, logout, profilePath, role, userName }) {
             type="button"
             role="menuitem"
             onClick={handleLogout}
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-bold text-red-700 transition hover:bg-red-50"
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-bold text-danger-700 transition hover:bg-danger-50"
           >
             <LogoutIcon />
             Log out
@@ -1054,14 +962,14 @@ export function DashboardLayout() {
   const profilePath = getProfilePath(user?.role);
 
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-950">
+    <div className="min-h-screen bg-slate-100 text-ink">
       <div className="flex min-h-screen flex-col lg:flex-row">
-        <aside className="z-30 border-b border-slate-200 bg-white lg:sticky lg:top-0 lg:h-screen lg:w-80 lg:shrink-0 lg:border-b-0 lg:border-r">
-          <div className="flex items-center justify-between gap-4 px-5 py-4 lg:block lg:px-5 lg:py-6">
+        <aside className="hidden border-slate-200 bg-white lg:sticky lg:top-0 lg:z-30 lg:block lg:h-screen lg:w-80 lg:shrink-0 lg:border-r">
+          <div className="px-5 py-6">
             <Link to="/" className="flex items-center gap-3">
               <span className="brand-mark h-11 w-11 text-xl">+</span>
               <span className="min-w-0">
-                <span className="block text-xl font-black tracking-tight text-slate-950">
+                <span className="block text-xl font-black tracking-tight text-ink">
                   e-OPD
                 </span>
                 <span className="block text-xs font-semibold leading-5 text-slate-500">
@@ -1069,10 +977,6 @@ export function DashboardLayout() {
                 </span>
               </span>
             </Link>
-
-            <span className="rounded-full border border-cyan-200 bg-cyan-50 px-3 py-1 text-xs font-black uppercase tracking-wide text-cyan-800 lg:mt-5 lg:inline-block">
-              {formatRole(user?.role)}
-            </span>
           </div>
 
           <nav aria-label="Primary navigation" className="lg:px-4">
@@ -1081,16 +985,14 @@ export function DashboardLayout() {
         </aside>
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/95 px-4 py-3 shadow-sm shadow-slate-950/5 backdrop-blur sm:px-6">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-              <div className="min-w-0">
-                <p className="text-xs font-black uppercase tracking-[0.22em] text-cyan-700">
-                  {formatRole(user?.role)}
-                </p>
-                <h1 className="text-xl font-black tracking-tight text-slate-950 sm:text-2xl">
-                  {pageTitle}
-                </h1>
-              </div>
+          <header className="dashboard-topbar sticky top-0 z-20 border-b border-slate-200 bg-white/95 px-4 py-2 shadow-sm shadow-slate-950/5 backdrop-blur sm:px-6 lg:py-3">
+            <div className="flex items-center justify-between gap-3 sm:gap-4">
+              {/* Deliberately not an <h1>: every page under this layout renders
+                  its own. This line earns its place by staying visible after
+                  that heading scrolls out from under the sticky header. */}
+              <p className="min-w-0 truncate text-base font-black tracking-tight text-ink lg:text-lg">
+                {pageTitle}
+              </p>
 
               <div className="flex shrink-0 items-center justify-end gap-2 sm:gap-3">
                 <NotificationDropdown />
@@ -1107,11 +1009,13 @@ export function DashboardLayout() {
             </div>
           </header>
 
-          <main className="workspace-main relative flex-1 px-4 py-6 sm:px-6 lg:px-8">
+          <main className="workspace-main dashboard-main-offset relative flex-1 px-4 py-6 sm:px-6 lg:px-8">
             <div className="mx-auto max-w-7xl">
               <Outlet />
             </div>
           </main>
+
+          <DashboardTabBar navigation={navigation} pathname={location.pathname} />
         </div>
       </div>
     </div>

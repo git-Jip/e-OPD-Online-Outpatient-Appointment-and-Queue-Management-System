@@ -50,7 +50,7 @@ flowchart TB
     M --> D["Clinic Day Cancellation<br/>1.2.4"]
 ```
 
-This figure illustrates the Schedules Module, which consists of Weekly Schedule Form, Weekly Schedule List, Schedule Status Control, and Clinic Day Cancellation submodules.
+This figure illustrates the Schedules Module, which consists of Weekly Schedule Form, Weekly Schedule List, Schedule Status Control, and Clinic Day Cancellation submodules. The module presents the week as seven day sections, each listing that day's booking windows and offering an action to add one, with a day that has no window shown as closed. Each window carries a booking method of by schedule, by appointment, or both, which alone decides what that day accepts. Adding and editing a window both open a focused dialog named for the window being changed.
 
 ### 1.2.1 Weekly Schedule Form
 
@@ -66,7 +66,7 @@ The Schedule Status Control submodule allows the doctor to edit an existing sche
 
 ### 1.2.4 Clinic Day Cancellation
 
-The Clinic Day Cancellation submodule allows the doctor to select a weekly schedule and clinic date, then cancel the scheduled patients for that doctor on that date. Affected patient appointments are cancelled and patient notifications are generated.
+The Clinic Day Cancellation submodule allows the doctor to select a weekly schedule and clinic date, then cancel the scheduled patients for that doctor on that date. Each affected appointment is cancelled, an in-app notice is created, and a PhilSMS cancellation alert is queued for a patient with a valid Philippine mobile number.
 
 ## 1.3 Appointments Module
 

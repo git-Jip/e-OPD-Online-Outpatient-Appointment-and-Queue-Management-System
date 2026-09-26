@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useSearchParams } from "react-router-dom";
 import { PaymentMethodSelector } from "../../components/common/PaymentMethodSelector.jsx";
+import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
+import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import {
   getSensitiveActionError,
   useReverifiedAction,
@@ -74,18 +76,6 @@ function money(value) {
 
 function formatStatus(status) {
   return status.replaceAll("_", " ");
-}
-
-function statusTone(status) {
-  const tones = {
-    PAID: "border-emerald-200 bg-emerald-50 text-emerald-800",
-    PAYMENT_PENDING: "border-blue-200 bg-blue-50 text-blue-800",
-    PAY_ONSITE: "border-amber-200 bg-amber-50 text-amber-800",
-    NEEDS_CORRECTION: "border-red-200 bg-red-50 text-red-700",
-    UNPAID: "border-slate-200 bg-slate-50 text-slate-700",
-  };
-
-  return tones[status] ?? tones.UNPAID;
 }
 
 function paymentDisplayStatus(
@@ -242,10 +232,10 @@ function PaymentHistoryRow({ payment, onOpen }) {
       onClick={onOpen}
       aria-haspopup="dialog"
       aria-label={`View receipt for ${paymentTitle(payment)}`}
-      className="group grid w-full gap-3 px-4 py-4 text-left transition hover:bg-cyan-50/60 focus-visible:bg-cyan-50/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-500 sm:px-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(10rem,0.65fr)_minmax(9rem,0.55fr)_auto] lg:items-center lg:gap-5"
+      className="group grid w-full gap-3 px-4 py-4 text-left transition hover:bg-brand-50/60 focus-visible:bg-brand-50/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500 sm:px-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(10rem,0.65fr)_minmax(9rem,0.55fr)_auto] lg:items-center lg:gap-5"
     >
       <div className="flex min-w-0 items-center gap-3">
-        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-emerald-200 bg-emerald-50 text-emerald-700">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-success-200 bg-success-50 text-success-700">
           <svg
             aria-hidden="true"
             className="h-5 w-5"
@@ -262,10 +252,10 @@ function PaymentHistoryRow({ payment, onOpen }) {
           </svg>
         </span>
         <div className="min-w-0">
-          <p className="text-[11px] font-black uppercase tracking-[0.14em] text-cyan-700">
+          <p className="text-[11px] font-black uppercase tracking-[0.14em] text-brand-700">
             {paymentTypeLabel(payment)}
           </p>
-          <h2 className="mt-0.5 truncate font-black text-slate-950">
+          <h2 className="mt-0.5 truncate font-black text-ink">
             {paymentTitle(payment)}
           </h2>
           <p className="mt-0.5 truncate text-sm text-slate-500">
@@ -294,16 +284,16 @@ function PaymentHistoryRow({ payment, onOpen }) {
 
       <div className="flex items-center justify-between gap-4 pl-[3.25rem] lg:justify-end lg:pl-0">
         <div className="lg:text-right">
-          <p className="text-xs font-bold uppercase tracking-wide text-emerald-700">
+          <p className="text-xs font-bold uppercase tracking-wide text-success-700">
             Paid
           </p>
-          <p className="mt-1 text-lg font-black tabular-nums text-slate-950">
+          <p className="mt-1 text-lg font-black tabular-nums text-ink">
             {money(payment.amountPaid)}
           </p>
         </div>
         <svg
           aria-hidden="true"
-          className="h-5 w-5 shrink-0 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-cyan-700"
+          className="h-5 w-5 shrink-0 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-brand-700"
           fill="none"
           viewBox="0 0 24 24"
         >
@@ -358,7 +348,7 @@ function PaymentReceiptModal({ payment, onClose }) {
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-[80] flex items-center justify-center overflow-hidden bg-slate-950/55 p-2 backdrop-blur-[2px] sm:p-6"
+      className="fixed inset-0 z-[80] flex items-center justify-center overflow-hidden bg-hero/55 p-2 backdrop-blur-[2px] sm:p-6"
     >
       <section
         role="dialog"
@@ -368,7 +358,7 @@ function PaymentReceiptModal({ payment, onClose }) {
       >
         <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-100 px-5 py-4 sm:px-6">
           <div className="flex min-w-0 items-start gap-3">
-            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-success-50 text-success-700 ring-1 ring-success-100">
               <svg
                 aria-hidden="true"
                 className="h-6 w-6"
@@ -385,12 +375,12 @@ function PaymentReceiptModal({ payment, onClose }) {
               </svg>
             </span>
             <div className="min-w-0">
-              <p className="text-xs font-black uppercase tracking-[0.16em] text-emerald-700">
+              <p className="text-xs font-black uppercase tracking-[0.16em] text-success-700">
                 Paid transaction
               </p>
               <h2
                 id="patient-payment-receipt-title"
-                className="mt-1 text-xl font-black tracking-tight text-slate-950"
+                className="mt-1 text-xl font-black tracking-tight text-ink"
               >
                 Payment receipt
               </h2>
@@ -413,17 +403,17 @@ function PaymentReceiptModal({ payment, onClose }) {
         <div className="min-h-0 flex-1 overscroll-contain overflow-y-auto px-5 py-5 sm:px-6">
           <div className="grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:items-start">
             <div className="space-y-5">
-              <div className="rounded-xl border border-emerald-100 bg-emerald-50/70 px-4 py-3">
+              <div className="rounded-xl border border-success-100 bg-success-50/70 px-4 py-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <p className="text-sm font-bold text-emerald-950">
+                    <p className="text-sm font-bold text-success-950">
                       Payment completed
                     </p>
-                    <p className="mt-1 text-xs font-medium text-emerald-700">
+                    <p className="mt-1 text-xs font-medium text-success-700">
                       Paid {formatDateTime(payment.paidAt ?? payment.verifiedAt)}
                     </p>
                   </div>
-                  <p className="text-2xl font-black tabular-nums text-emerald-800">
+                  <p className="text-2xl font-black tabular-nums text-success-800">
                     {money(amountPaid)}
                   </p>
                 </div>
@@ -497,14 +487,14 @@ function PaymentReceiptModal({ payment, onClose }) {
             <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <p className="text-xs font-black uppercase tracking-[0.16em] text-cyan-700">
+                  <p className="text-xs font-black uppercase tracking-[0.16em] text-brand-700">
                     Receipt breakdown
                   </p>
-                  <h3 className="mt-1 text-lg font-black text-slate-950">
+                  <h3 className="mt-1 text-lg font-black text-ink">
                     Itemized charges
                   </h3>
                 </div>
-                <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-black uppercase text-emerald-800">
+                <span className="rounded-full border border-success-200 bg-success-50 px-3 py-1 text-xs font-black uppercase text-success-800">
                   Paid
                 </span>
               </div>
@@ -523,7 +513,7 @@ function PaymentReceiptModal({ payment, onClose }) {
                       <span className="min-w-0 break-words font-medium text-slate-700">
                         {item.label}
                       </span>
-                      <span className="font-bold tabular-nums text-slate-950">
+                      <span className="font-bold tabular-nums text-ink">
                         {money(item.amount)}
                       </span>
                     </div>
@@ -546,19 +536,19 @@ function PaymentReceiptModal({ payment, onClose }) {
                 </div>
                 <div className="flex items-center justify-between gap-4 border-t border-slate-200 pt-3">
                   <dt className="font-bold text-slate-700">Total bill</dt>
-                  <dd className="text-lg font-black tabular-nums text-slate-950">
+                  <dd className="text-lg font-black tabular-nums text-ink">
                     {money(amountDue)}
                   </dd>
                 </div>
                 <div className="flex items-center justify-between gap-4">
-                  <dt className="font-bold text-emerald-700">Amount paid</dt>
-                  <dd className="text-lg font-black tabular-nums text-emerald-700">
+                  <dt className="font-bold text-success-700">Amount paid</dt>
+                  <dd className="text-lg font-black tabular-nums text-success-700">
                     {money(amountPaid)}
                   </dd>
                 </div>
                 <div className="flex items-center justify-between gap-4 border-t border-slate-200 pt-3">
                   <dt className="font-bold text-slate-700">Balance</dt>
-                  <dd className="font-black tabular-nums text-slate-950">
+                  <dd className="font-black tabular-nums text-ink">
                     {money(balance)}
                   </dd>
                 </div>
@@ -586,7 +576,7 @@ function SummaryItem({ label, value }) {
       <p className="text-xs font-black uppercase tracking-wide text-slate-400">
         {label}
       </p>
-      <p className="mt-1 text-xl font-black text-slate-950">{value}</p>
+      <p className="mt-1 text-xl font-black text-ink">{value}</p>
     </div>
   );
 }
@@ -628,6 +618,8 @@ export function PaymentPage() {
   useEffect(() => {
     loadPayments();
   }, [loadPayments]);
+
+  useRealtimeRefresh(loadPayments);
 
   useEffect(() => {
     if (!hasPendingSecretaryQr) return undefined;
@@ -841,7 +833,7 @@ export function PaymentPage() {
     <section className="mx-auto max-w-6xl">
       <div className="patient-hero-card">
         <div>
-          <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-300">
+          <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-300">
             Patient billing
           </p>
           <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
@@ -875,8 +867,8 @@ export function PaymentPage() {
               }}
               className={`rounded-xl border px-4 py-2 text-sm font-black transition ${
                 selected
-                  ? "border-cyan-600 bg-gradient-to-r from-cyan-600 to-blue-700 text-white shadow-sm shadow-blue-700/20"
-                  : "border-slate-200 bg-white text-slate-600 hover:border-cyan-300 hover:text-cyan-700"
+                  ? "border-brand-600 bg-gradient-to-r from-brand-600 to-brand-deep-700 text-white shadow-sm shadow-brand-deep-700/20"
+                  : "border-slate-200 bg-white text-slate-600 hover:border-brand-300 hover:text-brand-700"
               }`}
             >
               {view.label} ({count})
@@ -887,12 +879,12 @@ export function PaymentPage() {
 
       {paymentView === "CURRENT" ? (
         <>
-          <div className="mt-5 rounded-xl border border-cyan-100 bg-white p-4 shadow-sm shadow-cyan-900/5">
+          <div className="mt-5 rounded-xl border border-brand-100 bg-white p-4 shadow-sm shadow-brand-900/5">
             <div className="grid gap-4 sm:grid-cols-2">
-              <div className="rounded-xl border border-amber-100 bg-amber-50/70 p-4">
+              <div className="rounded-xl border border-pending-100 bg-pending-50/70 p-4">
                 <SummaryItem label="To pay" value={money(summary.balance)} />
               </div>
-              <div className="rounded-xl border border-blue-100 bg-blue-50/70 p-4">
+              <div className="rounded-xl border border-info-100 bg-info-50/70 p-4">
                 <SummaryItem label="Under review" value={money(summary.pending)} />
               </div>
             </div>
@@ -911,8 +903,8 @@ export function PaymentPage() {
                   }}
                   className={`rounded-xl border px-4 py-2 text-sm font-black transition ${
                     selected
-                      ? "border-cyan-600 bg-gradient-to-r from-cyan-600 to-blue-700 text-white shadow-sm shadow-blue-700/20"
-                      : "border-slate-200 bg-white text-slate-600 hover:border-cyan-300 hover:text-cyan-700"
+                      ? "border-brand-600 bg-gradient-to-r from-brand-600 to-brand-deep-700 text-white shadow-sm shadow-brand-deep-700/20"
+                      : "border-slate-200 bg-white text-slate-600 hover:border-brand-300 hover:text-brand-700"
                   }`}
                 >
                   {filter.label}
@@ -923,7 +915,7 @@ export function PaymentPage() {
         </>
       ) : null}
 
-      <div className="mt-5 overflow-hidden rounded-xl border border-cyan-100 bg-white shadow-sm shadow-cyan-900/5">
+      <div className="mt-5 overflow-hidden rounded-xl border border-brand-100 bg-white shadow-sm shadow-brand-900/5">
         {loading ? (
           <div className="p-6 text-sm font-semibold text-slate-500">
             Loading payments...
@@ -938,7 +930,7 @@ export function PaymentPage() {
           <>
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-4 py-3 sm:px-5">
               <div>
-                <p className="text-sm font-black text-slate-900">
+                <p className="text-sm font-black text-ink-soft">
                   Verified transactions
                 </p>
                 <p className="mt-0.5 text-xs font-medium text-slate-500">
@@ -993,13 +985,13 @@ export function PaymentPage() {
                 <div className="grid gap-4 p-5 lg:grid-cols-[1.4fr_0.8fr_auto] lg:items-center">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={`rounded-full border px-3 py-1 text-xs font-black uppercase ${statusTone(displayStatus.tone)}`}
-                      >
-                        {displayStatus.label}
-                      </span>
+                      <StatusBadge
+                        kind="patientPayment"
+                        label={displayStatus.label}
+                        status={displayStatus.tone}
+                      />
                     </div>
-                    <h2 className="mt-3 font-black text-slate-950">
+                    <h2 className="mt-3 font-black text-ink">
                       {isMedicalRequest
                         ? formatStatus(payment.medicalRequest.requestType)
                         : doctor?.name ?? "OPD payment"}
@@ -1019,7 +1011,7 @@ export function PaymentPage() {
                       </p>
                     ) : null}
                     {payment.rejectionReason ? (
-                      <p className="mt-2 text-sm font-semibold text-red-700">
+                      <p className="mt-2 text-sm font-semibold text-danger-700">
                         {payment.rejectionReason}
                       </p>
                     ) : null}
@@ -1037,7 +1029,7 @@ export function PaymentPage() {
                               <span className="min-w-0 truncate text-slate-600">
                                 {item.label}
                               </span>
-                              <span className="shrink-0 font-bold tabular-nums text-slate-900">
+                              <span className="shrink-0 font-bold tabular-nums text-ink-soft">
                                 {money(item.amount)}
                               </span>
                             </div>
@@ -1050,13 +1042,13 @@ export function PaymentPage() {
                   <dl className="grid grid-cols-3 gap-3 text-sm lg:text-right">
                     <div>
                       <dt className="font-semibold text-slate-400">Subtotal</dt>
-                      <dd className="mt-1 font-black text-slate-950">
+                      <dd className="mt-1 font-black text-ink">
                         {money(payment.subtotal)}
                       </dd>
                     </div>
                     <div>
                       <dt className="font-semibold text-slate-400">Discount</dt>
-                      <dd className="mt-1 font-black text-slate-950">
+                      <dd className="mt-1 font-black text-ink">
                         {money(payment.totalDiscount)}
                       </dd>
                     </div>
@@ -1064,7 +1056,7 @@ export function PaymentPage() {
                       <dt className="font-semibold text-slate-400">
                         {paymentView === "HISTORY" ? "Paid" : "Due"}
                       </dt>
-                      <dd className="mt-1 font-black text-slate-950">
+                      <dd className="mt-1 font-black text-ink">
                         {money(
                           paymentView === "HISTORY"
                             ? payment.amountPaid
@@ -1107,7 +1099,7 @@ export function PaymentPage() {
                 ) : null}
 
                 {isActive ? (
-                  <div className="border-t border-cyan-100 bg-cyan-50/60 p-4 sm:p-5">
+                  <div className="border-t border-brand-100 bg-brand-50/60 p-4 sm:p-5">
                     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_15rem] lg:items-stretch">
                       <PaymentMethodSelector
                         title="Choose how to pay"
@@ -1119,14 +1111,14 @@ export function PaymentPage() {
                         disabled={isUpdatingChoice}
                       />
 
-                      <aside className="flex flex-col rounded-2xl border border-cyan-200 bg-gradient-to-br from-cyan-950 to-blue-900 p-5 text-white shadow-sm shadow-cyan-950/15">
-                        <p className="text-xs font-black uppercase tracking-[0.14em] text-cyan-200">
+                      <aside className="flex flex-col rounded-2xl border border-brand-200 bg-gradient-to-br from-brand-950 to-brand-deep-900 p-5 text-white shadow-sm shadow-brand-950/15">
+                        <p className="text-xs font-black uppercase tracking-[0.14em] text-brand-200">
                           Amount due
                         </p>
                         <p className="mt-2 text-3xl font-black tabular-nums">
                           {money(payment.amountDue)}
                         </p>
-                        <p className="mt-3 text-xs font-medium leading-5 text-cyan-100">
+                        <p className="mt-3 text-xs font-medium leading-5 text-brand-100">
                           {form.method === "ONLINE_CHECKOUT"
                             ? "You will continue to a secure checkout to choose a supported online method."
                             : "Choosing cash does not mark this bill paid. Staff confirms it after receiving your payment."}
@@ -1136,7 +1128,7 @@ export function PaymentPage() {
                           type="button"
                           disabled={isWorking}
                           onClick={() => submitSelectedPayment(payment)}
-                          className="mt-5 w-full rounded-xl bg-white px-4 py-3 text-sm font-black text-cyan-950 shadow-sm transition hover:-translate-y-0.5 hover:bg-cyan-50 disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60 lg:mt-auto"
+                          className="mt-5 w-full rounded-xl bg-white px-4 py-3 text-sm font-black text-brand-950 shadow-sm transition hover:-translate-y-0.5 hover:bg-brand-50 disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60 lg:mt-auto"
                         >
                           {isWorking
                             ? isUpdatingChoice

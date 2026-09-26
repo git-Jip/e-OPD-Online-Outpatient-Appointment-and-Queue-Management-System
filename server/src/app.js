@@ -3,7 +3,9 @@ import cors from "cors";
 import helmet from "helmet";
 import morgan from "morgan";
 import { clerkMiddleware } from "@clerk/express";
+import { isAllowedOrigin } from "./config/allowedOrigin.js";
 import { clerkEnv, env } from "./config/env.js";
+import { publishDataChanged } from "./realtime.js";
 import { adminRouter } from "./routes/adminRoutes.js";
 import { authRouter } from "./routes/authRoutes.js";
 import { dashboardRouter } from "./routes/dashboardRoutes.js";
@@ -16,28 +18,6 @@ import { staffRouter } from "./routes/staffRoutes.js";
 import { errorHandler, notFound } from "./middleware/errorHandler.js";
 
 export const app = express();
-
-const allowedOrigins = new Set([env.CLIENT_URL]);
-
-function isAllowedOrigin(origin) {
-  if (!origin || allowedOrigins.has(origin)) {
-    return true;
-  }
-
-  if (env.NODE_ENV === "production") {
-    return false;
-  }
-
-  try {
-    const { hostname, protocol } = new URL(origin);
-    return (
-      protocol === "http:" &&
-      (hostname === "localhost" || hostname === "127.0.0.1")
-    );
-  } catch {
-    return false;
-  }
-}
 
 app.use(helmet());
 app.use(
@@ -53,6 +33,25 @@ app.use(
   }),
 );
 app.use(morgan(env.NODE_ENV === "production" ? "combined" : "dev"));
+
+app.use("/api", (_req, res, next) => {
+  res.set("Cache-Control", "no-store");
+  next();
+});
+
+app.use((req, res, next) => {
+  if (!["POST", "PUT", "PATCH", "DELETE"].includes(req.method)) {
+    next();
+    return;
+  }
+
+  res.once("finish", () => {
+    if (res.statusCode >= 200 && res.statusCode < 300) {
+      publishDataChanged();
+    }
+  });
+  next();
+});
 
 if (clerkEnv.isConfigured) {
   app.use(

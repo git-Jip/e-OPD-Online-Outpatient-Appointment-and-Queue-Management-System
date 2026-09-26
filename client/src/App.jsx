@@ -25,6 +25,7 @@ import { SecretaryMedicalRequestsPage } from "./pages/doctor-secretary/Secretary
 import { SecretaryPatientsPage } from "./pages/doctor-secretary/SecretaryPatientsPage.jsx";
 import { SecretaryPaymentsPage } from "./pages/doctor-secretary/SecretaryPaymentsPage.jsx";
 import { SecretaryPriorityPage } from "./pages/doctor-secretary/SecretaryPriorityPage.jsx";
+import { SecretaryWalkInPage } from "./pages/doctor-secretary/SecretaryWalkInPage.jsx";
 import { SecretaryProfilePage } from "./pages/doctor-secretary/SecretaryProfilePage.jsx";
 import { SecretaryQueuePage } from "./pages/doctor-secretary/SecretaryQueuePage.jsx";
 import { SecretarySchedulePage } from "./pages/doctor-secretary/SecretarySchedulePage.jsx";
@@ -40,13 +41,15 @@ import { StaffPatientsPage } from "./pages/opd-staff/StaffPatientsPage.jsx";
 import { StaffProfilePage } from "./pages/opd-staff/StaffProfilePage.jsx";
 import { StaffReportsPage } from "./pages/opd-staff/StaffReportsPage.jsx";
 import { StaffPaymentsPage } from "./pages/opd-staff/StaffPaymentsPage.jsx";
-import { WalkInRegistrationPage } from "./pages/opd-staff/WalkInRegistrationPage.jsx";
+import { StaffRecordClaimsPage } from "./pages/opd-staff/StaffRecordClaimsPage.jsx";
+import { StaffWalkInPage } from "./pages/opd-staff/StaffWalkInPage.jsx";
 import { AppointmentListPage } from "./pages/patient/AppointmentListPage.jsx";
 import { BookAppointmentPage } from "./pages/patient/BookAppointmentPage.jsx";
 import { MedicalRequestsPage } from "./pages/patient/MedicalRequestsPage.jsx";
 import { PatientDashboard } from "./pages/patient/PatientDashboard.jsx";
 import { PaymentPage } from "./pages/patient/PaymentPage.jsx";
 import { PatientProfilePage } from "./pages/patient/PatientProfilePage.jsx";
+import { PatientRecordLinkPage } from "./pages/patient/PatientRecordLinkPage.jsx";
 import { QueuePage } from "./pages/patient/QueuePage.jsx";
 import { PrivacyPage, TermsPage } from "./pages/legal/LegalPages.jsx";
 import { ProtectedRoute, RoleRedirect } from "./routes/ProtectedRoute.jsx";
@@ -77,6 +80,10 @@ export function App() {
         <Route element={<DashboardLayout />}>
           <Route path="/patient/dashboard" element={<PatientDashboard />} />
           <Route path="/patient/profile" element={<PatientProfilePage />} />
+          <Route
+            path="/patient/link-record"
+            element={<PatientRecordLinkPage />}
+          />
           <Route path="/patient/doctors" element={<BookAppointmentPage directoryMode />} />
           <Route path="/patient/doctors/:doctorId" element={<BookAppointmentPage directoryMode />} />
           <Route path="/patient/appointments" element={<AppointmentListPage />} />
@@ -108,6 +115,7 @@ export function App() {
           <Route path="/secretary/medical-requests" element={<SecretaryMedicalRequestsPage />} />
           <Route path="/secretary/payments" element={<SecretaryPaymentsPage />} />
           <Route path="/secretary/priorities" element={<SecretaryPriorityPage />} />
+        <Route path="/secretary/walk-ins" element={<SecretaryWalkInPage />} />
         </Route>
       </Route>
       <Route element={<ProtectedRoute allowedRoles={["OPD_STAFF"]} />}>
@@ -115,7 +123,11 @@ export function App() {
           <Route path="/staff/dashboard" element={<StaffDashboard />} />
           <Route path="/staff/profile" element={<StaffProfilePage />} />
           <Route path="/staff/patients" element={<StaffPatientsPage />} />
-          <Route path="/staff/walk-ins" element={<WalkInRegistrationPage />} />
+          <Route path="/staff/walk-ins" element={<StaffWalkInPage />} />
+          <Route
+            path="/staff/record-claims"
+            element={<StaffRecordClaimsPage />}
+          />
           <Route path="/staff/appointments" element={<StaffAppointmentsPage />} />
           <Route path="/staff/payments" element={<StaffPaymentsPage />} />
           <Route path="/staff/reports" element={<StaffReportsPage />} />

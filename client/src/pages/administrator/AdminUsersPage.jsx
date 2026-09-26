@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "../../contexts/AuthContext.jsx";
+import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import {
   getSensitiveActionError,
   useReverifiedAction,
@@ -28,7 +29,6 @@ const initialForm = {
   specialization: "",
   department: "Outpatient Department",
   roomNumber: "",
-  bookingMode: "BY_SCHEDULE",
   assignedDoctorId: "",
 };
 
@@ -51,7 +51,6 @@ const initialRoleAssignmentForm = {
   specialization: "",
   department: "Outpatient Department",
   roomNumber: "",
-  bookingMode: "BY_SCHEDULE",
   assignedDoctorId: "",
 };
 
@@ -96,24 +95,6 @@ function DoctorSelect({ form, doctors, onChange }) {
   );
 }
 
-function BookingModeSelect({ form, onChange }) {
-  return (
-    <label className="text-sm font-medium text-slate-700">
-      Booking type
-      <select
-        name="bookingMode"
-        value={form.bookingMode || "BY_SCHEDULE"}
-        onChange={onChange}
-        className={inputClassName}
-      >
-        <option value="BY_SCHEDULE">By schedule</option>
-        <option value="BY_APPOINTMENT">By appointment</option>
-        <option value="BOTH">By schedule and appointment</option>
-      </select>
-    </label>
-  );
-}
-
 export function AdminUsersPage() {
   const { user: currentUser } = useAuth();
   const archiveUserWithVerification = useReverifiedAction(archiveManagedUser);
@@ -144,8 +125,10 @@ export function AdminUsersPage() {
   const [doctorOptions, setDoctorOptions] = useState([]);
   const [roleSearchLoading, setRoleSearchLoading] = useState(false);
   const [roleAssigning, setRoleAssigning] = useState(false);
+  const appliedFilters = useRef(initialFilters);
 
   const loadUsers = useCallback(async (activeFilters) => {
+    appliedFilters.current = activeFilters;
     setLoading(true);
     setError("");
 
@@ -182,6 +165,11 @@ export function AdminUsersPage() {
     loadUsers(initialFilters);
     loadDoctorOptions();
   }, [loadDoctorOptions, loadUsers]);
+
+  useRealtimeRefresh(() => {
+    loadUsers(appliedFilters.current);
+    loadDoctorOptions();
+  });
 
   function updateForm(event) {
     const { name, value } = event.target;
@@ -379,7 +367,7 @@ export function AdminUsersPage() {
     <section>
       <div className="module-hero-card flex flex-wrap items-start justify-between gap-4">
         <div>
-          <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-300">
+          <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-300">
             Administration
           </p>
           <h1 className="mt-2 text-3xl font-black tracking-tight text-white">User management</h1>
@@ -403,13 +391,13 @@ export function AdminUsersPage() {
         <div className="status-error">{error}</div>
       ) : null}
 
-      <div className="mt-6 rounded-[1.75rem] border border-white/75 bg-white/80 p-5 shadow-xl shadow-blue-950/5 backdrop-blur-2xl">
+      <div className="mt-6 rounded-[1.75rem] border border-white/75 bg-white/80 p-5 shadow-xl shadow-brand-deep-950/5 backdrop-blur-2xl">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-700">
+            <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-700">
               Grant access
             </p>
-              <h2 className="mt-2 text-xl font-black tracking-tight text-slate-950">
+              <h2 className="mt-2 text-xl font-black tracking-tight text-ink">
               Assign Doctor, Doctor Secretary, or OPD Staff role
             </h2>
             <p className="mt-1 text-sm leading-6 text-slate-500">
@@ -441,13 +429,13 @@ export function AdminUsersPage() {
 
         {roleSearchResult ? (
           <form onSubmit={submitRoleAssignment} className="mt-5 space-y-5">
-            <div className="rounded-2xl border border-cyan-100 bg-cyan-50/60 p-4">
+            <div className="rounded-2xl border border-brand-100 bg-brand-50/60 p-4">
               <div className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
                 <div>
                   <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
                     Account
                   </p>
-                  <p className="mt-1 font-black text-slate-950">
+                  <p className="mt-1 font-black text-ink">
                     {roleSearchResult.name}
                   </p>
                   <p className="text-slate-600">{roleSearchResult.email}</p>
@@ -456,7 +444,7 @@ export function AdminUsersPage() {
                   <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
                     Current role
                   </p>
-                  <p className="mt-1 font-black text-slate-950">
+                  <p className="mt-1 font-black text-ink">
                     {roleSearchResult.role.replaceAll("_", " ")}
                   </p>
                 </div>
@@ -464,7 +452,7 @@ export function AdminUsersPage() {
                   <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
                     Status
                   </p>
-                  <p className="mt-1 font-black text-slate-950">
+                  <p className="mt-1 font-black text-ink">
                     {roleSearchResult.status}
                   </p>
                 </div>
@@ -566,10 +554,6 @@ export function AdminUsersPage() {
                     form={roleAssignmentForm}
                     onChange={updateRoleAssignmentForm}
                   />
-                  <BookingModeSelect
-                    form={roleAssignmentForm}
-                    onChange={updateRoleAssignmentForm}
-                  />
                 </>
               ) : roleAssignmentForm.role === "DOCTOR_SECRETARY" ? (
                 <>
@@ -630,7 +614,7 @@ export function AdminUsersPage() {
           className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
         >
           <div>
-            <h2 className="text-lg font-bold text-slate-900">
+            <h2 className="text-lg font-bold text-ink-soft">
               New personnel account
             </h2>
             <p className="mt-1 text-sm text-slate-500">
@@ -695,7 +679,7 @@ export function AdminUsersPage() {
               type="email"
               required
             />
-            <div className="rounded-xl border border-cyan-200 bg-cyan-50 p-3 text-sm leading-6 text-cyan-900 sm:col-span-2">
+            <div className="rounded-xl border border-brand-200 bg-brand-50 p-3 text-sm leading-6 text-brand-900 sm:col-span-2">
               Clerk sends the personnel member a secure invitation. They create
               their own password and enroll in the required multi-factor
               authentication during account setup.
@@ -729,7 +713,6 @@ export function AdminUsersPage() {
                   form={form}
                   onChange={updateForm}
                 />
-                <BookingModeSelect form={form} onChange={updateForm} />
               </>
             ) : form.role === "DOCTOR_SECRETARY" ? (
               <>
@@ -779,7 +762,7 @@ export function AdminUsersPage() {
 
           <button
             disabled={saving}
-            className="mt-5 rounded-xl bg-cyan-700 px-4 py-2 font-semibold text-white hover:bg-cyan-800 disabled:opacity-50"
+            className="mt-5 rounded-xl bg-brand-700 px-4 py-2 font-semibold text-white hover:bg-brand-800 disabled:opacity-50"
           >
             {saving ? "Creating account..." : "Create account"}
           </button>
@@ -858,7 +841,7 @@ export function AdminUsersPage() {
               ? users.map((user) => (
                   <tr key={user.id} className="border-t border-slate-200">
                     <td className="px-4 py-3">
-                      <p className="font-semibold text-slate-900">{user.name}</p>
+                      <p className="font-semibold text-ink-soft">{user.name}</p>
                       <p className="text-slate-500">{user.email}</p>
                     </td>
                     <td className="px-4 py-3">
@@ -901,7 +884,7 @@ export function AdminUsersPage() {
                             type="button"
                             disabled={updatingId === user.id}
                             onClick={() => archiveUser(user.id)}
-                            className="font-semibold text-red-600 hover:underline disabled:opacity-50"
+                            className="font-semibold text-danger-600 hover:underline disabled:opacity-50"
                           >
                             Archive
                           </button>
@@ -911,7 +894,7 @@ export function AdminUsersPage() {
                               updatingId === user.id || !user.clerkLinked
                             }
                             onClick={() => recoverMfa(user)}
-                            className="font-semibold text-cyan-700 hover:underline disabled:cursor-not-allowed disabled:text-slate-400 disabled:no-underline"
+                            className="font-semibold text-brand-700 hover:underline disabled:cursor-not-allowed disabled:text-slate-400 disabled:no-underline"
                             title={
                               user.clerkLinked
                                 ? "Reset MFA after verifying the user's identity"

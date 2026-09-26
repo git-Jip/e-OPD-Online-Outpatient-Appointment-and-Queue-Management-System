@@ -1,11 +1,30 @@
 import { prisma } from "../config/prisma.js";
 import { AppError } from "../common/utils/AppError.js";
+import { runSerializableTransaction } from "../common/utils/transaction.js";
+import {
+  buildPatientSearchWhere,
+  patientSearchTokens,
+} from "../common/utils/patientSearch.js";
+import { orderQueueBoard } from "./queueOrderService.js";
+import { registerWalkInVisit } from "./walkInService.js";
+import {
+  fingerprintAuditValue,
+  shouldWriteRepeatedAudit,
+  writeAuditTrail,
+} from "./auditService.js";
 import { getBusinessDateText } from "../common/utils/date.js";
 import { toDatabaseDate } from "./doctorService.js";
-import { assignQueueEntry, cancelActiveQueueEntry } from "./queueService.js";
+import { cancelActiveQueueEntry } from "./queueService.js";
+import { checkInAppointmentToQueue } from "./appointmentCheckInService.js";
 import { expirePastAppointments } from "./appointmentExpiryService.js";
 import { ensureConsultationCharge } from "./consultationBillingService.js";
 import { autoCloseEndedQueueSessions } from "./queueSessionClosureService.js";
+import {
+  enqueueDoctorCancellationSms,
+  enqueueThirdInLineSms,
+  isQueueThirdInLine,
+  triggerSmsDispatch,
+} from "./smsService.js";
 
 const cancellableStatuses = [
   "PENDING",
@@ -27,7 +46,9 @@ const closedAppointmentStatuses = [
   "NO_SHOW",
   "EXPIRED",
 ];
-const queueAssignableStatuses = ["CONFIRMED", "CHECKED_IN"];
+// CHECKED_IN is a recovery state for records created before check-in and queue
+// assignment became atomic. Confirmed appointments still await arrival.
+const queueAssignableStatuses = ["CHECKED_IN"];
 const defaultAppointmentCancellationReason =
   "Appointment was cancelled by the doctor.";
 const defaultDateCancellationReason = "Clinic schedule was cancelled.";
@@ -71,6 +92,7 @@ function serializeSchedule(schedule) {
     startTime: schedule.startTime,
     endTime: schedule.endTime,
     patientBookingOpensAt: schedule.patientBookingOpensAt,
+    bookingMethod: schedule.bookingMethod,
     slotDurationMinutes: schedule.slotDurationMinutes,
     maxPatients: schedule.maxPatients,
     effectiveFrom: dateText(schedule.effectiveFrom),
@@ -111,7 +133,10 @@ function serializeDoctorAppointment(appointment) {
       id: appointment.patient.id,
       name: fullName(appointment.patient),
       contactNumber: appointment.patient.contactNumber,
-      email: appointment.patient.user.email,
+      // Counter-created records carry a synthetic placeholder address.
+      email: appointment.patient.user.firebaseUid
+        ? appointment.patient.user.email
+        : null,
     },
     queue: appointment.queue
       ? {
@@ -161,7 +186,8 @@ function serializeDoctorPatient(patient, completedAppointments = []) {
     id: patient.id,
     name: fullName(patient),
     contactNumber: patient.contactNumber,
-    email: patient.user.email,
+    email: patient.user.firebaseUid ? patient.user.email : null,
+    hasOnlineAccount: Boolean(patient.user.firebaseUid),
     gender: patient.gender,
     dateOfBirth: dateText(patient.dateOfBirth),
     addressLine: patient.addressLine,
@@ -213,7 +239,6 @@ function serializeDoctorProfile(doctor) {
     secretaryContactNumber: doctor.secretaryContactNumber ?? "",
     bio: doctor.bio ?? "",
     isAcceptingAppointments: doctor.isAcceptingAppointments,
-    bookingMode: doctor.bookingMode,
   };
 }
 
@@ -235,7 +260,6 @@ function serializeSecretaryProfile(secretary) {
       name: fullName(secretary.assignedDoctor),
       specialization: secretary.assignedDoctor.specialization,
       roomNumber: secretary.assignedDoctor.roomNumber,
-      bookingMode: secretary.assignedDoctor.bookingMode,
     },
   };
 }
@@ -246,6 +270,7 @@ function normalizeScheduleInput(input) {
     startTime: input.startTime,
     endTime: input.endTime,
     patientBookingOpensAt: input.patientBookingOpensAt,
+    bookingMethod: input.bookingMethod ?? "SCHEDULE",
     slotDurationMinutes: input.slotDurationMinutes,
     maxPatients: input.maxPatients,
     effectiveFrom: toDatabaseDate(input.effectiveFrom),
@@ -327,7 +352,6 @@ export async function updateDoctorModuleProfile(userId, input) {
             secretaryContactNumber: input.secretaryContactNumber || null,
             bio: input.bio || null,
             isAcceptingAppointments: input.isAcceptingAppointments,
-            bookingMode: input.bookingMode,
           },
         });
         return;
@@ -362,25 +386,6 @@ export async function updateDoctorModuleProfile(userId, input) {
   }
 
   return getDoctorModuleProfile(userId);
-}
-
-export async function updateDoctorBookingMode(userId, bookingMode) {
-  const doctor = await prisma.doctor.findUnique({
-    where: { userId },
-    select: { id: true },
-  });
-
-  if (!doctor) {
-    throw new AppError("Doctor profile not found for this account.", 404);
-  }
-
-  const updatedDoctor = await prisma.doctor.update({
-    where: { id: doctor.id },
-    data: { bookingMode },
-    select: { bookingMode: true },
-  });
-
-  return updatedDoctor.bookingMode;
 }
 
 export async function getDoctorForUser(userId) {
@@ -535,8 +540,10 @@ export async function addDoctorUnavailability(userId, input) {
     throw new AppError("This unavailable period already exists.", 409);
   }
 
-  return prisma.$transaction(async (transaction) => {
-    const exception = await transaction.scheduleException.create({
+  let result;
+  try {
+    result = await runSerializableTransaction(prisma, async (transaction) => {
+      const exception = await transaction.scheduleException.create({
       data: {
         doctorId: doctor.id,
         exceptionDate,
@@ -574,7 +581,7 @@ export async function addDoctorUnavailability(userId, input) {
       affectedPatientIds.length > 0
         ? await transaction.patient.findMany({
             where: { id: { in: affectedPatientIds } },
-            select: { id: true, userId: true },
+            select: { id: true, userId: true, contactNumber: true },
           })
         : [];
     const queues =
@@ -603,8 +610,12 @@ export async function addDoctorUnavailability(userId, input) {
     }));
 
     for (const appointment of affected) {
-      await transaction.appointment.update({
-        where: { id: appointment.id },
+      const transition = await transaction.appointment.updateMany({
+        where: {
+          id: appointment.id,
+          doctorId: doctor.id,
+          status: { in: cancellableStatuses },
+        },
         data: {
           status: "CANCELLED",
           cancellationReason:
@@ -613,8 +624,16 @@ export async function addDoctorUnavailability(userId, input) {
           cancelledAt: new Date(),
         },
       });
+      if (transition.count !== 1) {
+        throw new AppError(
+          "An appointment changed while the unavailable period was being saved. Refresh the schedule.",
+          409,
+        );
+      }
 
-      await cancelActiveQueueEntry(transaction, appointment.queue);
+      await cancelActiveQueueEntry(transaction, appointment.queue, {
+        enqueueNearAlert: false,
+      });
 
       await transaction.notification.create({
         data: {
@@ -629,13 +648,39 @@ export async function addDoctorUnavailability(userId, input) {
           sentAt: new Date(),
         },
       });
+
+      await enqueueDoctorCancellationSms(transaction, {
+        appointment,
+        appointmentWhen: appointmentWhen(appointment, input.exceptionDate),
+        cancellationReason:
+          input.reason || "Doctor is unavailable at the scheduled time.",
+      });
     }
 
-    return {
-      exception: serializeException(exception),
-      cancelledAppointments: affected.length,
-    };
-  });
+    for (const queueSessionId of new Set(
+      affected
+        .map((appointment) => appointment.queue?.queueSessionId)
+        .filter(Boolean),
+    )) {
+      await enqueueThirdInLineSms(transaction, queueSessionId);
+    }
+
+      return {
+        exception: serializeException(exception),
+        cancelledAppointments: affected.length,
+      };
+    });
+  } catch (error) {
+    if (error.code === "P2034") {
+      throw new AppError(
+        "An appointment changed while the unavailable period was being saved. Refresh the schedule.",
+        409,
+      );
+    }
+    throw error;
+  }
+  void triggerSmsDispatch();
+  return result;
 }
 
 export async function cancelDoctorAppointmentsByDate(userId, input) {
@@ -674,59 +719,105 @@ export async function cancelDoctorAppointmentsByDate(userId, input) {
     }
   }
 
-  const appointments = await prisma.appointment.findMany({
-    where: {
-      doctorId: doctor.id,
-      appointmentDate,
-      scheduleId: input.scheduleId,
-      status: { in: cancellableStatuses },
-    },
-    include: {
-      patient: {
-        select: {
-          userId: true,
-        },
-      },
-      queue: true,
-    },
-    orderBy: [{ startTime: "asc" }],
-  });
+  const cancelledAt = new Date();
+  let cancelledAppointments;
+  try {
+    cancelledAppointments = await runSerializableTransaction(
+      prisma,
+      async (transaction) => {
+        const appointments = await transaction.appointment.findMany({
+          where: {
+            doctorId: doctor.id,
+            appointmentDate,
+            scheduleId: input.scheduleId,
+            status: { in: cancellableStatuses },
+          },
+          include: {
+            patient: {
+              select: {
+                userId: true,
+                contactNumber: true,
+              },
+            },
+            queue: true,
+          },
+          orderBy: [{ startTime: "asc" }],
+        });
 
-  if (appointments.length === 0) {
-    return { cancelledAppointments: 0 };
+        for (const appointment of appointments) {
+          const transition = await transaction.appointment.updateMany({
+            where: {
+              id: appointment.id,
+              doctorId: doctor.id,
+              status: appointment.status,
+            },
+            data: {
+              status: "CANCELLED",
+              cancellationReason: reason,
+              cancelledById: userId,
+              cancelledAt,
+            },
+          });
+          if (transition.count !== 1) {
+            throw new AppError(
+              "An appointment changed while the clinic list was being cancelled. Refresh the appointment list.",
+              409,
+            );
+          }
+
+          await cancelActiveQueueEntry(transaction, appointment.queue, {
+            enqueueNearAlert: false,
+          });
+
+          await transaction.notification.create({
+            data: {
+              userId: appointment.patient.userId,
+              appointmentId: appointment.id,
+              queueEntryId: appointment.queue?.id ?? null,
+              type: "DOCTOR_CANCELLATION",
+              channel: "IN_APP",
+              status: "SENT",
+              title: "Appointment cancelled by doctor",
+              message: `Your appointment on ${appointmentWhen(appointment, input.appointmentDate)} was cancelled. Reason: ${reason}`,
+              sentAt: cancelledAt,
+            },
+          });
+
+          await enqueueDoctorCancellationSms(transaction, {
+            appointment,
+            appointmentWhen: appointmentWhen(
+              appointment,
+              input.appointmentDate,
+            ),
+            cancellationReason: reason,
+          });
+        }
+
+        for (const queueSessionId of new Set(
+          appointments
+            .map((appointment) => appointment.queue?.queueSessionId)
+            .filter(Boolean),
+        )) {
+          await enqueueThirdInLineSms(transaction, queueSessionId);
+        }
+
+        return appointments.length;
+      },
+    );
+  } catch (error) {
+    if (error.code === "P2034") {
+      throw new AppError(
+        "An appointment changed while the clinic list was being cancelled. Refresh the appointment list.",
+        409,
+      );
+    }
+    throw error;
   }
 
-  await prisma.$transaction(async (transaction) => {
-    for (const appointment of appointments) {
-      await transaction.appointment.update({
-        where: { id: appointment.id },
-        data: {
-          status: "CANCELLED",
-          cancellationReason: reason,
-          cancelledById: userId,
-          cancelledAt: new Date(),
-        },
-      });
-
-      await cancelActiveQueueEntry(transaction, appointment.queue);
-
-      await transaction.notification.create({
-        data: {
-          userId: appointment.patient.userId,
-          appointmentId: appointment.id,
-          queueEntryId: appointment.queue?.id ?? null,
-          type: "DOCTOR_CANCELLATION",
-          channel: "IN_APP",
-          status: "SENT",
-          title: "Appointment cancelled by doctor",
-          message: `Your appointment on ${appointmentWhen(appointment, input.appointmentDate)} was cancelled. Reason: ${reason}`,
-          sentAt: new Date(),
-        },
-      });
-    }
-  });
-
-  return { cancelledAppointments: appointments.length };
+  if (cancelledAppointments > 0) {
+    void triggerSmsDispatch();
+  }
+  return { cancelledAppointments };
 }
 
 export async function removeDoctorUnavailability(userId, exceptionId) {
@@ -799,8 +890,38 @@ export async function listDoctorAppointments(userId, query) {
     { total: 0 },
   );
 
+  /* Lane and board position are resolved here, over the whole fetched set, so
+   * the client renders the order instead of recomputing it. The secretary board
+   * used to keep its own copy of this sort, which is exactly how the four
+   * implementations drifted apart. */
+  const boardByQueueId = new Map(
+    orderQueueBoard(
+      appointments
+        .filter((appointment) => appointment.queue)
+        .map((appointment) => ({ ...appointment.queue, appointment })),
+    ).map((entry) => [entry.id, entry]),
+  );
+
   return {
-    appointments: appointments.map(serializeDoctorAppointment),
+    appointments: appointments.map((appointment) => {
+      const serialized = serializeDoctorAppointment(appointment);
+      const board = appointment.queue
+        ? boardByQueueId.get(appointment.queue.id)
+        : null;
+
+      if (!board) {
+        return serialized;
+      }
+
+      return {
+        ...serialized,
+        queue: {
+          ...serialized.queue,
+          lane: board.lane,
+          boardPosition: board.boardPosition,
+        },
+      };
+    }),
     summary,
   };
 }
@@ -808,26 +929,6 @@ export async function listDoctorAppointments(userId, query) {
 export async function reviewDoctorAppointment(userId, appointmentId, input) {
   const doctor = await getDoctorForUser(userId);
   await expirePastAppointments({ doctorId: doctor.id, appointmentId });
-  const reviewer = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { role: { select: { code: true } } },
-  });
-  const appointment = await prisma.appointment.findFirst({
-    where: { id: appointmentId, doctorId: doctor.id },
-    include: {
-      patient: { include: { user: true } },
-      queue: true,
-    },
-  });
-
-  if (!appointment) {
-    throw new AppError("Appointment not found.", 404);
-  }
-
-  if (appointment.status !== "PENDING") {
-    throw new AppError("Only pending appointment requests can be reviewed.", 409);
-  }
-
   const reviewedAt = new Date();
   const nextStatus = input.status;
   const data = {
@@ -845,50 +946,84 @@ export async function reviewDoctorAppointment(userId, appointmentId, input) {
     data.rejectionReason = input.rejectionReason || null;
   }
 
-  await prisma.$transaction(async (transaction) => {
-    await transaction.appointment.update({
-      where: { id: appointment.id },
-      data,
-    });
+  let updated;
+  try {
+    updated = await runSerializableTransaction(prisma, async (transaction) => {
+      const appointment = await transaction.appointment.findFirst({
+        where: { id: appointmentId, doctorId: doctor.id },
+        include: {
+          patient: { include: { user: true } },
+          queue: true,
+        },
+      });
 
-    if (
-      nextStatus === "CONFIRMED" &&
-      reviewer?.role.code === "DOCTOR_SECRETARY" &&
-      !appointment.queue &&
-      dateText(appointment.appointmentDate) === getBusinessDateText()
-    ) {
-      await assignQueueEntry(transaction, userId, appointment, null);
+      if (!appointment) {
+        throw new AppError("Appointment not found.", 404);
+      }
+
+      if (appointment.status !== "PENDING") {
+        throw new AppError(
+          "Only pending appointment requests can be reviewed.",
+          409,
+        );
+      }
+
+      const transition = await transaction.appointment.updateMany({
+        where: {
+          id: appointment.id,
+          doctorId: doctor.id,
+          status: "PENDING",
+        },
+        data,
+      });
+      if (transition.count !== 1) {
+        throw new AppError(
+          "This appointment request was already changed. Refresh the appointment list.",
+          409,
+        );
+      }
+
+      await transaction.notification.create({
+        data: {
+          userId: appointment.patient.userId,
+          appointmentId: appointment.id,
+          type: "APPOINTMENT_UPDATED",
+          channel: "IN_APP",
+          status: "SENT",
+          title:
+            nextStatus === "CONFIRMED"
+              ? "Appointment approved"
+              : "Appointment request rejected",
+          message:
+            nextStatus === "CONFIRMED"
+              ? `Your appointment on ${appointmentWhen(appointment)} was approved. Check in at the OPD during your arrival window to receive a queue number.`
+              : `Your appointment request on ${appointmentWhen(appointment)} was rejected.${
+                  input.rejectionReason
+                    ? ` Reason: ${input.rejectionReason}`
+                    : ""
+                }`,
+          sentAt: reviewedAt,
+        },
+      });
+
+      return transaction.appointment.findUniqueOrThrow({
+        where: { id: appointment.id },
+        include: {
+          patient: { include: { user: true } },
+          queue: true,
+        },
+      });
+    });
+  } catch (error) {
+    if (error.code === "P2034") {
+      throw new AppError(
+        "This appointment changed while it was being reviewed. Refresh the appointment list.",
+        409,
+      );
     }
-
-    await transaction.notification.create({
-      data: {
-        userId: appointment.patient.userId,
-        appointmentId: appointment.id,
-        type: "APPOINTMENT_UPDATED",
-        channel: "IN_APP",
-        status: "SENT",
-        title:
-          nextStatus === "CONFIRMED"
-            ? "Appointment approved"
-            : "Appointment request rejected",
-        message:
-          nextStatus === "CONFIRMED"
-            ? `Your appointment on ${appointmentWhen(appointment)} was approved.`
-            : `Your appointment request on ${appointmentWhen(appointment)} was rejected.${
-                input.rejectionReason ? ` Reason: ${input.rejectionReason}` : ""
-              }`,
-        sentAt: reviewedAt,
-      },
-    });
-  });
-
-  const updated = await prisma.appointment.findUniqueOrThrow({
-    where: { id: appointment.id },
-    include: {
-      patient: { include: { user: true } },
-      queue: true,
-    },
-  });
+    throw error;
+  }
+  void triggerSmsDispatch();
   return serializeDoctorAppointment(updated);
 }
 
@@ -960,73 +1095,89 @@ export async function assignSecretaryAppointmentToQueue(userId, appointmentId) {
   });
 
   if (reviewer?.role.code !== "DOCTOR_SECRETARY") {
-    throw new AppError("Only the doctor's secretary can assign queue numbers.", 403);
+    throw new AppError("Only the doctor's secretary can check in this patient.", 403);
   }
 
   const doctor = await getDoctorForUser(userId);
-  const appointment = await prisma.appointment.findFirst({
-    where: { id: appointmentId, doctorId: doctor.id },
-    include: {
-      patient: { include: { user: true } },
-      queue: true,
-    },
-  });
-
-  if (!appointment) {
-    throw new AppError("Appointment not found.", 404);
-  }
-
-  if (appointment.queue) {
-    return serializeDoctorAppointment(appointment);
-  }
-
-  if (!["CONFIRMED", "CHECKED_IN"].includes(appointment.status)) {
-    throw new AppError(
-      "Only confirmed appointments can be assigned to the queue.",
-      409,
-    );
-  }
-
-  if (dateText(appointment.appointmentDate) !== getBusinessDateText()) {
-    throw new AppError(
-      "Queue numbers can only be assigned on the appointment date.",
-      409,
-    );
-  }
-
-  let queue;
+  let updated;
   try {
-    queue = await prisma.$transaction((transaction) =>
-      assignQueueEntry(transaction, userId, appointment, null),
+    updated = await runSerializableTransaction(
+      prisma,
+      async (transaction) => {
+        const appointment = await transaction.appointment.findFirst({
+          where: { id: appointmentId, doctorId: doctor.id },
+          include: {
+            patient: { include: { user: true } },
+            queue: true,
+          },
+        });
+
+        if (!appointment) {
+          throw new AppError("Appointment not found.", 404);
+        }
+
+        if (appointment.status === "IN_QUEUE" && appointment.queue) {
+          return appointment;
+        }
+
+        if (!["CONFIRMED", "CHECKED_IN"].includes(appointment.status)) {
+          throw new AppError(
+            "Only confirmed appointments can be checked in.",
+            409,
+          );
+        }
+
+        if (dateText(appointment.appointmentDate) !== getBusinessDateText()) {
+          throw new AppError(
+            "Patients can only be checked in on the appointment date.",
+            409,
+          );
+        }
+
+        const queue = await checkInAppointmentToQueue(
+          transaction,
+          userId,
+          appointment,
+        );
+
+        await transaction.auditTrail.create({
+          data: {
+            actorUserId: userId,
+            action: "APPOINTMENT_CHECKED_IN",
+            entityType: "QUEUE",
+            entityId: queue.id,
+            newValues: {
+              appointmentId,
+              queueNumber: queue.queueNumber,
+              doctorId: doctor.id,
+              checkedInAt: queue.checkedInAt.toISOString(),
+            },
+          },
+        });
+
+        return transaction.appointment.findUniqueOrThrow({
+          where: { id: appointment.id },
+          include: {
+            patient: { include: { user: true } },
+            queue: true,
+          },
+        });
+      },
+      { retryCodes: ["P2034", "P2002"] },
     );
   } catch (error) {
     if (error.code === "P2002") {
       throw new AppError("This appointment already has a queue number.", 409);
     }
+    if (error.code === "P2034") {
+      throw new AppError(
+        "This appointment changed while the patient was being checked in. Refresh the appointment list.",
+        409,
+      );
+    }
     throw error;
   }
-
-  await prisma.auditTrail.create({
-    data: {
-      actorUserId: userId,
-      action: "QUEUE_NUMBER_ASSIGNED",
-      entityType: "QUEUE",
-      entityId: queue.id,
-      newValues: {
-        appointmentId,
-        queueNumber: queue.queueNumber,
-        doctorId: doctor.id,
-      },
-    },
-  });
-
-  const updated = await prisma.appointment.findUniqueOrThrow({
-    where: { id: appointment.id },
-    include: {
-      patient: { include: { user: true } },
-      queue: true,
-    },
-  });
+  void triggerSmsDispatch();
   return serializeDoctorAppointment(updated);
 }
 
@@ -1065,55 +1216,65 @@ export async function autoAssignSecretaryQueueNumbers(userId, input) {
 
   let assignedAppointmentIds;
   try {
-    assignedAppointmentIds = await prisma.$transaction(async (transaction) => {
-      const ids = [];
+    assignedAppointmentIds = await runSerializableTransaction(
+      prisma,
+      async (transaction) => {
+        const ids = [];
 
-      for (const appointment of readyAppointments) {
-        const freshAppointment = await transaction.appointment.findFirst({
-          where: {
-            id: appointment.id,
-            doctorId: doctor.id,
-            appointmentDate,
-            status: { in: queueAssignableStatuses },
-            queue: { is: null },
-          },
-        });
+        for (const appointment of readyAppointments) {
+          const freshAppointment = await transaction.appointment.findFirst({
+            where: {
+              id: appointment.id,
+              doctorId: doctor.id,
+              appointmentDate,
+              status: { in: queueAssignableStatuses },
+              queue: { is: null },
+            },
+          });
 
-        if (!freshAppointment) {
-          continue;
+          if (!freshAppointment) {
+            continue;
+          }
+
+          const queue = await checkInAppointmentToQueue(
+            transaction,
+            userId,
+            freshAppointment,
+          );
+          ids.push(freshAppointment.id);
+
+          await transaction.auditTrail.create({
+            data: {
+              actorUserId: userId,
+              action: "QUEUE_NUMBER_AUTO_ASSIGNED",
+              entityType: "QUEUE",
+              entityId: queue.id,
+              newValues: {
+                appointmentId: freshAppointment.id,
+                queueNumber: queue.queueNumber,
+                doctorId: doctor.id,
+              },
+            },
+          });
         }
 
-        const queue = await assignQueueEntry(
-          transaction,
-          userId,
-          freshAppointment,
-          null,
-        );
-        ids.push(freshAppointment.id);
-
-        await transaction.auditTrail.create({
-          data: {
-            actorUserId: userId,
-            action: "QUEUE_NUMBER_AUTO_ASSIGNED",
-            entityType: "QUEUE",
-            entityId: queue.id,
-            newValues: {
-              appointmentId: freshAppointment.id,
-              queueNumber: queue.queueNumber,
-              doctorId: doctor.id,
-            },
-          },
-        });
-      }
-
-      return ids;
-    });
+        return ids;
+      },
+      { retryCodes: ["P2034", "P2002"] },
+    );
   } catch (error) {
     if (error.code === "P2002") {
       throw new AppError("One or more appointments already have queue numbers.", 409);
     }
+    if (error.code === "P2034") {
+      throw new AppError(
+        "The appointment list changed while queue numbers were assigned. Refresh the queue.",
+        409,
+      );
+    }
     throw error;
   }
+  void triggerSmsDispatch();
 
   const assignedAppointments =
     assignedAppointmentIds.length > 0
@@ -1277,6 +1438,8 @@ export async function updateSecretaryQueueEntryStatus(
           },
         });
 
+        await enqueueThirdInLineSms(transaction, queue.queueSessionId);
+
         await transaction.auditTrail.create({
           data: {
             actorUserId: userId,
@@ -1302,6 +1465,7 @@ export async function updateSecretaryQueueEntryStatus(
     }
     throw error;
   }
+  void triggerSmsDispatch();
 
   const updated = await prisma.queue.findUniqueOrThrow({
     where: { id: queueId },
@@ -1341,19 +1505,26 @@ export async function updateSecretaryQueueSessionStatus(
     );
   }
 
-  const updated = await prisma.queueSession.update({
-    where: { id: sessionId },
-    data: { status },
+  const updated = await prisma.$transaction(async (transaction) => {
+    const saved = await transaction.queueSession.update({
+      where: { id: sessionId },
+      data: { status },
+    });
+    await transaction.auditTrail.create({
+      data: {
+        actorUserId: userId,
+        action: "QUEUE_SESSION_STATUS_CHANGED",
+        entityType: "QUEUE_SESSION",
+        entityId: sessionId,
+        newValues: { from: session.status, to: status, doctorId: doctor.id },
+      },
+    });
+    if (status === "OPEN") {
+      await enqueueThirdInLineSms(transaction, sessionId);
+    }
+    return saved;
   });
-  await prisma.auditTrail.create({
-    data: {
-      actorUserId: userId,
-      action: "QUEUE_SESSION_STATUS_CHANGED",
-      entityType: "QUEUE_SESSION",
-      entityId: sessionId,
-      newValues: { from: session.status, to: status, doctorId: doctor.id },
-    },
-  });
+  void triggerSmsDispatch();
   return { id: updated.id, status: updated.status };
 }
 
@@ -1363,11 +1534,25 @@ const priorityCategoryLabels = {
   PREGNANT: "pregnancy",
 };
 
+const priorityClaimQueueStatuses = ["WAITING", "CALLED"];
+
+// Priority only changes queue order while the patient is still in line, so a
+// claim can be added or reviewed only for today's waiting or called entry.
+function isPriorityClaimReviewable(request) {
+  return (
+    request.status === "PENDING" &&
+    Boolean(request.queue) &&
+    dateText(request.queue.queueSession.queueDate) === getBusinessDateText() &&
+    priorityClaimQueueStatuses.includes(request.queue.status)
+  );
+}
+
 function serializeSecretaryPriority(request) {
   return {
     id: request.id,
     category: request.category,
     status: request.status,
+    canReview: isPriorityClaimReviewable(request),
     requestedAt: request.requestedAt.toISOString(),
     verificationNote: request.verificationNote,
     verifiedAt: request.verifiedAt?.toISOString() ?? null,
@@ -1406,7 +1591,7 @@ export async function createSecretaryPriorityRequest(userId, input) {
   if (queue.priorityRequest) {
     throw new AppError("This queue entry already has a priority request.", 409);
   }
-  if (!["WAITING", "CALLED"].includes(queue.status)) {
+  if (!priorityClaimQueueStatuses.includes(queue.status)) {
     throw new AppError(
       "Priority can only be requested for a waiting or called patient.",
       409,
@@ -1470,13 +1655,19 @@ export async function verifySecretaryPriorityRequest(
       id: requestId,
       queue: { queueSession: { doctorId: doctor.id } },
     },
-    include: { patient: true },
+    include: { patient: true, queue: { include: { queueSession: true } } },
   });
   if (!existing) {
     throw new AppError("Priority request not found.", 404);
   }
   if (existing.status !== "PENDING") {
     throw new AppError("This priority request has already been reviewed.", 409);
+  }
+  if (!isPriorityClaimReviewable(existing)) {
+    throw new AppError(
+      "This patient is no longer waiting, so the priority claim can no longer be reviewed.",
+      409,
+    );
   }
 
   const isApproved = input.status === "APPROVED";
@@ -1524,8 +1715,15 @@ export async function verifySecretaryPriorityRequest(
         sentAt: new Date(),
       },
     });
+    if (isApproved) {
+      await enqueueThirdInLineSms(
+        transaction,
+        existing.queue.queueSessionId,
+      );
+    }
     return request;
   });
+  void triggerSmsDispatch();
   return {
     id: updated.id,
     status: updated.status,
@@ -1562,6 +1760,20 @@ export async function notifySecretaryQueueEntry(userId, queueId, noticeType) {
     : `Queue number ${queue.queueNumber} is being called. Please proceed to the clinic.`;
 
   await prisma.$transaction(async (transaction) => {
+    if (
+      isNearNotice &&
+      !(await isQueueThirdInLine(
+        transaction,
+        queue.queueSessionId,
+        queue.id,
+      ))
+    ) {
+      throw new AppError(
+        "Only the waiting patient currently third in line can receive a near-turn notice.",
+        409,
+      );
+    }
+
     await transaction.notification.create({
       data: {
         userId: queue.patient.userId,
@@ -1589,7 +1801,12 @@ export async function notifySecretaryQueueEntry(userId, queueId, noticeType) {
         },
       },
     });
+
+    if (isNearNotice) {
+      await enqueueThirdInLineSms(transaction, queue.queueSessionId);
+    }
   });
+  void triggerSmsDispatch();
 
   return {
     id: queue.id,
@@ -1610,14 +1827,7 @@ export async function listDoctorPatients(userId, query) {
   const patients = await prisma.patient.findMany({
     where: {
       appointments: { some: appointmentScope },
-      OR: search
-        ? [
-            { firstName: { contains: search, mode: "insensitive" } },
-            { lastName: { contains: search, mode: "insensitive" } },
-            { contactNumber: { contains: search } },
-            { user: { email: { contains: search, mode: "insensitive" } } },
-          ]
-        : undefined,
+      ...buildPatientSearchWhere(search, { includeEmail: true }),
     },
     include: {
       user: true,
@@ -1668,59 +1878,225 @@ export async function cancelDoctorAppointment(
 ) {
   const doctor = await getDoctorForUser(userId);
   const cancellationReason = reason || defaultAppointmentCancellationReason;
-  const appointment = await prisma.appointment.findFirst({
-    where: { id: appointmentId, doctorId: doctor.id },
-    include: {
-      patient: { include: { user: true } },
-      queue: true,
-    },
-  });
+  const cancelledAt = new Date();
+  let updated;
+  try {
+    updated = await runSerializableTransaction(prisma, async (transaction) => {
+      const appointment = await transaction.appointment.findFirst({
+        where: { id: appointmentId, doctorId: doctor.id },
+        include: {
+          patient: { include: { user: true } },
+          queue: true,
+        },
+      });
 
-  if (!appointment) {
-    throw new AppError("Appointment not found.", 404);
+      if (!appointment) {
+        throw new AppError("Appointment not found.", 404);
+      }
+
+      if (!cancellableStatuses.includes(appointment.status)) {
+        throw new AppError(
+          "This appointment can no longer be cancelled by the doctor.",
+          409,
+        );
+      }
+
+      const transition = await transaction.appointment.updateMany({
+        where: {
+          id: appointment.id,
+          doctorId: doctor.id,
+          status: appointment.status,
+        },
+        data: {
+          status: "CANCELLED",
+          cancellationReason,
+          cancelledById: userId,
+          cancelledAt,
+        },
+      });
+      if (transition.count !== 1) {
+        throw new AppError(
+          "This appointment changed while it was being cancelled. Refresh the appointment list.",
+          409,
+        );
+      }
+
+      await cancelActiveQueueEntry(transaction, appointment.queue, {
+        enqueueNearAlert: false,
+      });
+
+      await transaction.notification.create({
+        data: {
+          userId: appointment.patient.userId,
+          appointmentId: appointment.id,
+          queueEntryId: appointment.queue?.id ?? null,
+          type: "DOCTOR_CANCELLATION",
+          channel: "IN_APP",
+          status: "SENT",
+          title: "Appointment cancelled by doctor",
+          message: `Your appointment on ${appointmentWhen(appointment)} was cancelled by your doctor. Reason: ${cancellationReason}`,
+          sentAt: cancelledAt,
+        },
+      });
+
+      await enqueueDoctorCancellationSms(transaction, {
+        appointment,
+        appointmentWhen: appointmentWhen(appointment),
+        cancellationReason,
+      });
+      if (appointment.queue?.queueSessionId) {
+        await enqueueThirdInLineSms(
+          transaction,
+          appointment.queue.queueSessionId,
+        );
+      }
+
+      return transaction.appointment.findUniqueOrThrow({
+        where: { id: appointment.id },
+        include: {
+          patient: { include: { user: true } },
+          queue: true,
+        },
+      });
+    });
+  } catch (error) {
+    if (error.code === "P2034") {
+      throw new AppError(
+        "This appointment changed while it was being cancelled. Refresh the appointment list.",
+        409,
+      );
+    }
+    throw error;
   }
+  void triggerSmsDispatch();
+  return serializeDoctorAppointment(updated);
+}
 
-  if (!cancellableStatuses.includes(appointment.status)) {
+function requireSecretary(actor, message) {
+  if (actor?.role.code !== "DOCTOR_SECRETARY") {
+    throw new AppError(message, 403);
+  }
+}
+
+/* Long enough to collapse one lookup episode, short enough that a genuine
+   second lookup a minute and a half later still earns its own row. */
+const WALK_IN_SEARCH_AUDIT_WINDOW_MS = 60_000;
+
+export async function registerSecretaryWalkIn(userId, input) {
+  const actor = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { role: { select: { code: true } } },
+  });
+  requireSecretary(
+    actor,
+    "Only the doctor's secretary can register walk-in visits.",
+  );
+
+  if (!input.existingPatientId || input.newPatient) {
     throw new AppError(
-      "This appointment can no longer be cancelled by the doctor.",
-      409,
+      "OPD Staff must register first-time patients. Select an existing patient record.",
+      403,
     );
   }
 
-  await prisma.$transaction(async (transaction) => {
-    await transaction.appointment.update({
-      where: { id: appointment.id },
-      data: {
-        status: "CANCELLED",
-        cancellationReason,
-        cancelledById: userId,
-        cancelledAt: new Date(),
-      },
-    });
+  // The ONLY source of doctorId. It is never read from `input`, and the schema
+  // does not declare it, so a posted doctorId is stripped before it gets here.
+  const doctor = await getDoctorForUser(userId);
 
-    await cancelActiveQueueEntry(transaction, appointment.queue);
-
-    await transaction.notification.create({
-      data: {
-        userId: appointment.patient.userId,
-        appointmentId: appointment.id,
-        queueEntryId: appointment.queue?.id ?? null,
-        type: "DOCTOR_CANCELLATION",
-        channel: "IN_APP",
-        status: "SENT",
-        title: "Appointment cancelled by doctor",
-        message: `Your appointment on ${appointmentWhen(appointment)} was cancelled by your doctor. Reason: ${cancellationReason}`,
-        sentAt: new Date(),
-      },
-    });
+  return registerWalkInVisit({
+    actorUserId: userId,
+    doctorId: doctor.id,
+    auditAction: "WALK_IN_REGISTERED_BY_SECRETARY",
+    input,
   });
+}
 
-  const updated = await prisma.appointment.findUniqueOrThrow({
-    where: { id: appointment.id },
-    include: {
-      patient: { include: { user: true } },
-      queue: true,
+/* Deliberately narrower than the OPD staff directory. Name, birth date and a
+   masked contact number are what it takes to identify someone standing at a
+   counter; address, email, hospital number and the whole visit history with
+   its diagnoses are omitted, because this query reaches outside the
+   secretary's assigned-doctor scope. */
+export async function searchWalkInPatients(userId, query) {
+  const actor = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { role: { select: { code: true } } },
+  });
+  requireSecretary(
+    actor,
+    "Only the doctor's secretary can search patients for walk-in registration.",
+  );
+
+  const doctor = await getDoctorForUser(userId);
+  const { search } = query;
+
+  /* Token-by-token matching lives in buildPatientSearchWhere, shared with the
+     OPD staff directory so the two cannot drift. includeEmail stays off here:
+     this result deliberately carries no email address. */
+  const patients = await prisma.patient.findMany({
+    where: {
+      user: { role: { code: "PATIENT" } },
+      ...buildPatientSearchWhere(search),
     },
+    select: {
+      id: true,
+      firstName: true,
+      middleName: true,
+      lastName: true,
+      suffix: true,
+      contactNumber: true,
+      dateOfBirth: true,
+      appointments: {
+        where: { doctorId: doctor.id },
+        select: { id: true },
+        take: 1,
+      },
+    },
+    orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
+    take: 10,
   });
-  return serializeDoctorAppointment(updated);
+
+  /* The result count is audited rather than the search term: accountability
+     without writing patient-identifying strings into the audit log.
+
+     Deduped so live-as-you-type produces one row per real lookup instead of
+     one per settled keystroke. Two terms count as the same lookup when they
+     normalise to the same token list -- that is, when they produce the same
+     query -- so "juan  dela cruz" and "Juan Dela Cruz" are one.
+
+     Fire-and-forget: this is accountability, not part of the response, and it
+     should never add latency to a keystroke. */
+  if (
+    shouldWriteRepeatedAudit({
+      actorUserId: userId,
+      action: "WALK_IN_PATIENT_SEARCHED",
+      fingerprint: fingerprintAuditValue(
+        patientSearchTokens(search).join(" ").toLowerCase(),
+      ),
+      windowMs: WALK_IN_SEARCH_AUDIT_WINDOW_MS,
+    })
+  ) {
+    void writeAuditTrail({
+      actorUserId: userId,
+      action: "WALK_IN_PATIENT_SEARCHED",
+      entityType: "PATIENT",
+      newValues: { resultCount: patients.length },
+    }).catch((auditError) => {
+      console.error("Failed to record walk-in patient search", auditError);
+    });
+  }
+
+  return patients.map((patient) => ({
+    id: patient.id,
+    name: [
+      patient.firstName,
+      patient.middleName,
+      patient.lastName,
+      patient.suffix,
+    ]
+      .filter(Boolean)
+      .join(" "),
+    dateOfBirth: patient.dateOfBirth,
+    contactNumberSuffix: (patient.contactNumber ?? "").slice(-4),
+    seenByYourDoctor: patient.appointments.length > 0,
+  }));
 }

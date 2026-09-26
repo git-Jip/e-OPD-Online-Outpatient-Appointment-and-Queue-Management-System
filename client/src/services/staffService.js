@@ -64,3 +64,29 @@ export async function verifyStaffPayment(paymentId, details) {
 
 export const getStaffMedicalRequestPayments = getStaffPayments;
 export const verifyStaffMedicalRequestPayment = verifyStaffPayment;
+
+export async function getRecordClaims(params = {}) {
+  const response = await api.get("/staff/record-claims", { params });
+  return response.data.claims;
+}
+
+export async function approveRecordClaim(claimId, details) {
+  const response = await api.post(
+    `/staff/record-claims/${claimId}/approve`,
+    details,
+  );
+  return response.data.claim;
+}
+
+export async function rejectRecordClaim(claimId, details) {
+  const response = await api.post(
+    `/staff/record-claims/${claimId}/reject`,
+    details,
+  );
+  return response.data.claim;
+}
+
+export async function getDuplicateFlags() {
+  const response = await api.get("/staff/duplicate-flags");
+  return response.data.flags;
+}

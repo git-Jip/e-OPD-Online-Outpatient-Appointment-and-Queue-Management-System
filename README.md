@@ -5,7 +5,7 @@ Hospital and Medical Center.
 
 ## Technology
 
-- Client: React, Vite, Tailwind CSS, React Router, Axios
+- Client: React, Vite, Tailwind CSS, React Router, Axios, installable PWA
 - Server: Node.js, Express.js, Prisma ORM
 - Database: PostgreSQL
 
@@ -26,6 +26,29 @@ The application uses:
 - Health check: <http://localhost:4000/api/health>
 
 The backend port does not serve the website. Open port 5173 in the browser.
+
+## Install the PWA
+
+For phone testing, run the production PWA through the HTTPS tunnel:
+
+```powershell
+npm.cmd run pwa:tunnel
+```
+
+Open the printed HTTPS address, then use the browser's Install app or Add to
+Home Screen action. The app shell can reopen without a connection, but
+appointments, queues, payments, documents, authentication, and all saved
+actions still require the API and internet access. A Cloudflare quick tunnel
+has a temporary origin, so an installation belongs only to that tunnel URL and
+should be reinstalled if the URL changes. Stop and rerun `pwa:tunnel` after a
+code change so it builds the current client before opening the tunnel.
+
+For a local production check, build the client and run its preview server:
+
+```powershell
+npm.cmd run build
+npm.cmd --prefix client run preview
+```
 
 ## Useful commands
 

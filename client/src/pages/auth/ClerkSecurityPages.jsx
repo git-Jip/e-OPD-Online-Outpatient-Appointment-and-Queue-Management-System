@@ -16,11 +16,16 @@ import {
 } from "../../config/clerk.js";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { getUserHomePath } from "../../utils/auth.js";
+import { PasswordField } from "../../components/common/PasswordField.jsx";
+import { PasswordRequirements } from "../../components/common/PasswordRequirements.jsx";
+import { minPasswordLength, passwordHelperText } from "../../config/passwordPolicy.js";
+import { usePasswordBreachCheck } from "../../hooks/usePasswordBreachCheck.js";
+import { getClerkErrorMessage, getClerkFieldError } from "../../utils/clerkErrors.js";
 
 function LoadingSecurityState({ label }) {
   return (
     <div className="space-y-4 py-8" role="status" aria-label={label}>
-      <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-cyan-100 border-t-cyan-700" />
+      <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-brand-100 border-t-brand-700" />
       <p className="text-center text-sm font-bold text-slate-600">{label}</p>
     </div>
   );
@@ -28,9 +33,9 @@ function LoadingSecurityState({ label }) {
 
 function ConfigurationRequired() {
   return (
-    <div className="rounded-xl border border-amber-200 bg-amber-50 p-5">
-      <p className="font-black text-amber-950">Account security is unavailable</p>
-      <p className="mt-2 text-sm leading-6 text-amber-800">
+    <div className="rounded-xl border border-pending-200 bg-pending-50 p-5">
+      <p className="font-black text-pending-950">Account security is unavailable</p>
+      <p className="mt-2 text-sm leading-6 text-pending-800">
         Clerk must be configured before multi-factor authentication and account
         security settings can be used.
       </p>
@@ -39,12 +44,7 @@ function ConfigurationRequired() {
 }
 
 function getClerkSecurityError(error) {
-  return (
-    error?.errors?.[0]?.longMessage ??
-    error?.errors?.[0]?.message ??
-    error?.message ??
-    "We could not complete that security request. Please try again."
-  );
+  return getClerkErrorMessage(error);
 }
 
 function EmailVerifiedPasswordChange() {
@@ -57,11 +57,34 @@ function EmailVerifiedPasswordChange() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [newPasswordError, setNewPasswordError] = useState("");
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const updatePassword = useReverification((passwords) =>
     user?.updatePassword(passwords),
   );
 
   const primaryEmail = user?.primaryEmailAddress?.emailAddress;
+  const newPasswordBreachStatus = usePasswordBreachCheck(newPassword);
+
+  // Clear on change, otherwise a submit error stays red while the patient is
+  // already typing the fix. Guarded so no no-op update runs per keystroke.
+  function handleCurrentPasswordChange(event) {
+    setCurrentPassword(event.target.value);
+    if (error) setError("");
+  }
+
+  function handleNewPasswordChange(event) {
+    setNewPassword(event.target.value);
+    if (error) setError("");
+    if (newPasswordError) setNewPasswordError("");
+  }
+
+  function handleConfirmPasswordChange(event) {
+    setConfirmPassword(event.target.value);
+    if (error) setError("");
+  }
 
   async function sendVerificationCode() {
     if (!session || !user?.primaryEmailAddressId) {
@@ -136,8 +159,8 @@ function EmailVerifiedPasswordChange() {
   async function changePassword(event) {
     event.preventDefault();
 
-    if (newPassword.length < 12) {
-      setError("Your new password must contain at least 12 characters.");
+    if (newPassword.length < minPasswordLength) {
+      setNewPasswordError(passwordHelperText);
       return;
     }
 
@@ -153,6 +176,7 @@ function EmailVerifiedPasswordChange() {
 
     setBusy(true);
     setError("");
+    setNewPasswordError("");
 
     try {
       const passwordUpdate = {
@@ -175,7 +199,16 @@ function EmailVerifiedPasswordChange() {
       setCode("");
       setStep("complete");
     } catch (requestError) {
-      setError(getClerkSecurityError(requestError));
+      // Field-scoped codes (too short, breached, too weak, reused) belong on
+      // the input itself; a cancelled reverification and everything else goes
+      // to the page-level alert.
+      const fieldError = getClerkFieldError(requestError);
+
+      if (fieldError) {
+        setNewPasswordError(fieldError);
+      } else {
+        setError(getClerkSecurityError(requestError));
+      }
     } finally {
       setBusy(false);
     }
@@ -190,12 +223,12 @@ function EmailVerifiedPasswordChange() {
   }
 
   return (
-    <div className="rounded-xl border border-cyan-200 bg-cyan-50/60 p-5 sm:p-6">
+    <div className="rounded-xl border border-brand-200 bg-brand-50/60 p-5 sm:p-6">
       <div className="max-w-2xl">
-        <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-800">
+        <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-800">
           Email-verified password change
         </p>
-        <h3 className="mt-2 text-xl font-black text-slate-950">
+        <h3 className="mt-2 text-xl font-black text-ink">
           Change password
         </h3>
         <p className="mt-2 text-sm leading-6 text-slate-700">
@@ -207,7 +240,7 @@ function EmailVerifiedPasswordChange() {
 
       {error ? (
         <div
-          className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-800"
+          className="mt-4 rounded-lg border border-danger-200 bg-danger-50 px-4 py-3 text-sm font-semibold text-danger-800"
           role="alert"
         >
           {error}
@@ -240,7 +273,7 @@ function EmailVerifiedPasswordChange() {
           </label>
           <input
             id="password-change-code"
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-950 outline-none focus:border-cyan-600 focus:ring-2 focus:ring-cyan-100"
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-base text-ink outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100"
             type="text"
             inputMode="numeric"
             autoComplete="one-time-code"
@@ -269,66 +302,57 @@ function EmailVerifiedPasswordChange() {
       {step === "password" ? (
         <form className="mt-5 max-w-md space-y-4" onSubmit={changePassword}>
           {user.passwordEnabled ? (
-            <div>
-              <label
-                className="block text-sm font-bold text-slate-800"
-                htmlFor="current-password"
-              >
-                Current password
-              </label>
-              <input
-                id="current-password"
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-950 outline-none focus:border-cyan-600 focus:ring-2 focus:ring-cyan-100"
-                type="password"
-                autoComplete="current-password"
-                value={currentPassword}
-                onChange={(event) => setCurrentPassword(event.target.value)}
-                disabled={busy}
-                required
-              />
-            </div>
+            <PasswordField
+              label="Current password"
+              id="current-password"
+              name="current-password"
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={handleCurrentPasswordChange}
+              visible={showCurrentPassword}
+              onToggleVisibility={() => setShowCurrentPassword((current) => !current)}
+              disabled={busy}
+              required
+            />
           ) : null}
           <div>
-            <label
-              className="block text-sm font-bold text-slate-800"
-              htmlFor="new-password"
-            >
-              New password
-            </label>
-            <input
+            <PasswordField
+              label="New password"
               id="new-password"
-              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-950 outline-none focus:border-cyan-600 focus:ring-2 focus:ring-cyan-100"
-              type="password"
+              name="new-password"
               autoComplete="new-password"
-              minLength={12}
+              minLength={minPasswordLength}
               value={newPassword}
-              onChange={(event) => setNewPassword(event.target.value)}
+              onChange={handleNewPasswordChange}
+              error={newPasswordError}
+              describedBy="new-password-hint"
+              visible={showNewPassword}
+              onToggleVisibility={() => setShowNewPassword((current) => !current)}
               disabled={busy}
               required
             />
-            <p className="mt-1 text-xs text-slate-600">
-              Use at least 12 characters.
+            <p className="mt-1 text-xs text-slate-600" id="new-password-hint">
+              {passwordHelperText}
             </p>
           </div>
-          <div>
-            <label
-              className="block text-sm font-bold text-slate-800"
-              htmlFor="confirm-password"
-            >
-              Confirm new password
-            </label>
-            <input
-              id="confirm-password"
-              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-950 outline-none focus:border-cyan-600 focus:ring-2 focus:ring-cyan-100"
-              type="password"
-              autoComplete="new-password"
-              minLength={12}
-              value={confirmPassword}
-              onChange={(event) => setConfirmPassword(event.target.value)}
-              disabled={busy}
-              required
-            />
-          </div>
+          <PasswordField
+            label="Confirm new password"
+            id="confirm-password"
+            name="confirm-password"
+            autoComplete="new-password"
+            minLength={minPasswordLength}
+            value={confirmPassword}
+            onChange={handleConfirmPasswordChange}
+            visible={showConfirmPassword}
+            onToggleVisibility={() => setShowConfirmPassword((current) => !current)}
+            disabled={busy}
+            required
+          />
+          <PasswordRequirements
+            password={newPassword}
+            confirmPassword={confirmPassword}
+            breachStatus={newPasswordBreachStatus}
+          />
           <button
             type="submit"
             className="primary-action w-full sm:w-auto"
@@ -340,11 +364,11 @@ function EmailVerifiedPasswordChange() {
       ) : null}
 
       {step === "complete" ? (
-        <div className="mt-5 rounded-lg border border-emerald-200 bg-emerald-50 p-4">
-          <p className="font-black text-emerald-900">
+        <div className="mt-5 rounded-lg border border-success-200 bg-success-50 p-4">
+          <p className="font-black text-success-900">
             Password changed securely
           </p>
-          <p className="mt-1 text-sm leading-6 text-emerald-800">
+          <p className="mt-1 text-sm leading-6 text-success-800">
             Your other sessions have been signed out. Use the new password the
             next time you sign in.
           </p>
@@ -373,11 +397,11 @@ export function SetupMfaTaskPage() {
 
   return (
     <div className="w-full">
-      <div className="mb-6 rounded-2xl border border-cyan-200 bg-cyan-50 p-4 text-left">
-        <p className="font-black text-cyan-950">
+      <div className="mb-6 rounded-2xl border border-brand-200 bg-brand-50 p-4 text-left">
+        <p className="font-black text-brand-950">
           Get this code from your authenticator app
         </p>
-        <p className="mt-1 text-sm leading-6 text-cyan-900">
+        <p className="mt-1 text-sm leading-6 text-brand-900">
           No code is sent to Gmail during this step. Open Google Authenticator,
           Microsoft Authenticator, or another authenticator app and enter its
           current six-digit code. If you did not scan the QR code, select Cancel
@@ -440,11 +464,11 @@ export function AuthCompletePage() {
 
   if (authError) {
     return (
-      <div className="rounded-xl border border-red-200 bg-red-50 p-5">
-        <p className="font-black text-red-950">
+      <div className="rounded-xl border border-danger-200 bg-danger-50 p-5">
+        <p className="font-black text-danger-950">
           We could not connect your secure account to e-OPD
         </p>
-        <p className="mt-2 text-sm leading-6 text-red-800">{authError}</p>
+        <p className="mt-2 text-sm leading-6 text-danger-800">{authError}</p>
         <div className="mt-4 flex flex-col gap-2 sm:flex-row">
           <button
             type="button"
@@ -584,11 +608,11 @@ export function PersonnelMfaEnrollmentPage() {
 
   if (!appUser) {
     return (
-      <div className="rounded-xl border border-red-200 bg-red-50 p-5">
-        <p className="font-black text-red-950">
+      <div className="rounded-xl border border-danger-200 bg-danger-50 p-5">
+        <p className="font-black text-danger-950">
           We could not check your hospital role
         </p>
-        <p className="mt-2 text-sm leading-6 text-red-800">
+        <p className="mt-2 text-sm leading-6 text-danger-800">
           {authError ||
             "Your secure account could not be connected to e-OPD. Try again or sign out."}
         </p>
@@ -618,10 +642,10 @@ export function PersonnelMfaEnrollmentPage() {
   return (
     <div className="space-y-5">
       <div>
-        <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-700">
+        <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-700">
           Required for hospital personnel
         </p>
-        <h2 className="mt-2 text-2xl font-black tracking-tight text-slate-950">
+        <h2 className="mt-2 text-2xl font-black tracking-tight text-ink">
           Secure your personnel account
         </h2>
         <p className="mt-2 text-sm leading-6 text-slate-600">
@@ -632,7 +656,7 @@ export function PersonnelMfaEnrollmentPage() {
 
       {error ? (
         <div
-          className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-800"
+          className="rounded-xl border border-danger-200 bg-danger-50 px-4 py-3 text-sm font-semibold text-danger-800"
           role="alert"
         >
           {error}
@@ -640,18 +664,18 @@ export function PersonnelMfaEnrollmentPage() {
       ) : null}
 
       {backupCodes.length > 0 ? (
-        <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5">
-          <p className="text-xs font-black uppercase tracking-[0.18em] text-amber-800">
+        <section className="rounded-2xl border border-pending-200 bg-pending-50 p-5">
+          <p className="text-xs font-black uppercase tracking-[0.18em] text-pending-800">
             Final step
           </p>
-          <h3 className="mt-2 text-lg font-black text-slate-950">
+          <h3 className="mt-2 text-lg font-black text-ink">
             Save your backup codes
           </h3>
           <p className="mt-2 text-sm leading-6 text-slate-700">
             Each code works once if your authenticator app is unavailable.
             Store them somewhere private before signing out.
           </p>
-          <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl border border-amber-200 bg-white p-4 font-mono text-sm font-bold text-slate-900">
+          <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl border border-pending-200 bg-white p-4 font-mono text-sm font-bold text-ink-soft">
             {backupCodes.map((backupCode) => (
               <span key={backupCode}>{backupCode}</span>
             ))}
@@ -667,10 +691,10 @@ export function PersonnelMfaEnrollmentPage() {
               ? "Backup codes copied"
               : "Copy backup codes"}
           </button>
-          <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-amber-200 bg-white p-3 text-sm font-semibold leading-6 text-slate-700">
+          <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-pending-200 bg-white p-3 text-sm font-semibold leading-6 text-slate-700">
             <input
               type="checkbox"
-              className="mt-1 h-4 w-4 accent-cyan-700"
+              className="mt-1 h-4 w-4 accent-brand-700"
               checked={acknowledged}
               onChange={(event) => setAcknowledged(event.target.checked)}
             />
@@ -690,11 +714,11 @@ export function PersonnelMfaEnrollmentPage() {
           </p>
         </section>
       ) : authenticatorIsConnected ? (
-        <section className="rounded-2xl border border-cyan-200 bg-cyan-50 p-5">
-          <p className="font-black text-cyan-950">
+        <section className="rounded-2xl border border-brand-200 bg-brand-50 p-5">
+          <p className="font-black text-brand-950">
             Your authenticator is connected
           </p>
-          <p className="mt-2 text-sm leading-6 text-cyan-900">
+          <p className="mt-2 text-sm leading-6 text-brand-900">
             This session has not completed authenticator verification. Sign out,
             then sign in again and enter the current six-digit code from your
             authenticator app.
@@ -709,7 +733,7 @@ export function PersonnelMfaEnrollmentPage() {
         </section>
       ) : !totp ? (
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm shadow-slate-950/5">
-          <h3 className="text-lg font-black text-slate-950">
+          <h3 className="text-lg font-black text-ink">
             1. Connect an authenticator app
           </h3>
           <p className="mt-2 text-sm leading-6 text-slate-600">
@@ -735,7 +759,7 @@ export function PersonnelMfaEnrollmentPage() {
         </section>
       ) : (
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm shadow-slate-950/5">
-          <h3 className="text-lg font-black text-slate-950">
+          <h3 className="text-lg font-black text-ink">
             2. Scan and verify
           </h3>
           <p className="mt-2 text-sm leading-6 text-slate-600">
@@ -750,11 +774,11 @@ export function PersonnelMfaEnrollmentPage() {
               title="Authenticator setup QR code"
             />
           </div>
-          <div className="mt-4 rounded-xl border border-cyan-200 bg-cyan-50 p-3">
-            <p className="text-xs font-black uppercase tracking-[0.16em] text-cyan-800">
+          <div className="mt-4 rounded-xl border border-brand-200 bg-brand-50 p-3">
+            <p className="text-xs font-black uppercase tracking-[0.16em] text-brand-800">
               Manual setup key
             </p>
-            <p className="mt-1 break-all font-mono text-sm font-bold text-slate-950">
+            <p className="mt-1 break-all font-mono text-sm font-bold text-ink">
               {totp.secret}
             </p>
             <button
@@ -812,12 +836,12 @@ export function AccountSecurityPage() {
   return (
     <section className="space-y-5">
       <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm shadow-slate-950/5 sm:p-6">
-        <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-700">
+        <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-700">
           Account protection
         </p>
-        <h2 className="mt-2 text-2xl font-black tracking-tight text-slate-950">
+        <h1 className="mt-2 text-2xl font-black tracking-tight text-ink">
           Account security
-        </h2>
+        </h1>
         <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600">
           {isPatient
             ? "Manage your username, password, and active devices here. Authenticator verification is optional for patients and can be enabled for stronger account protection."
@@ -829,7 +853,7 @@ export function AccountSecurityPage() {
 
       <div className="min-w-0 overflow-x-auto rounded-xl border border-slate-200 bg-white p-2 shadow-sm shadow-slate-950/5 sm:p-4">
         <div className="px-2 pb-3 pt-2 sm:px-3">
-          <h3 className="text-lg font-black text-slate-950">
+          <h3 className="text-lg font-black text-ink">
             Other security settings
           </h3>
           <p className="mt-1 text-sm leading-6 text-slate-600">

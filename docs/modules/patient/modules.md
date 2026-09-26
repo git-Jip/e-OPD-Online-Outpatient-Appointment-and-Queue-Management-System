@@ -66,7 +66,7 @@ The Clinic and Booking Availability submodule shows the selected doctor's clinic
 
 ### 1.2.4 Appointment Booking
 
-The Appointment Booking submodule becomes available after the patient reviews a doctor. It records the selected doctor, date, time, and checkup concern. A by-appointment patient selects and confirms a preferred date and time in the scheduler before the checkup-concern field and final submission become available. When the patient selects today's by-schedule clinic, the booking is confirmed automatically and receives the next queue number without secretary approval. By-appointment bookings remain pending until the secretary approves or rejects them.
+The Appointment Booking submodule becomes available after the patient reviews a doctor. It records the selected doctor, date, time, and checkup concern. A by-appointment patient selects and confirms a preferred date and time in the scheduler before the checkup-concern field and final submission become available. When the patient selects today's by-schedule clinic, the booking is confirmed automatically and receives the next queue number without secretary approval. By-appointment bookings remain pending until the secretary approves or rejects them, and approval reserves the time without issuing a queue number before clinic check-in.
 
 ## 1.3 Appointment Management Module
 
@@ -87,7 +87,7 @@ This figure illustrates the Appointment Management Module, which consists of Act
 
 ### 1.3.1 Active Appointments
 
-The Active Appointments submodule displays pending, confirmed, checked-in, in-queue, and in-consultation appointments with doctor information, appointment date and time or clinic-queue context, checkup concern, current status, and access to the Doctors Module for another booking. Active records prioritize the nearest scheduled visit.
+The Active Appointments submodule displays pending, confirmed, checked-in, in-queue, and in-consultation appointments with doctor information, appointment date and time or clinic-queue context, checkup concern, current status, and access to the Doctors Module for another booking. A confirmed by-appointment record explains that clinic check-in is available from thirty minutes before through fifteen minutes after the reserved start time and that the queue number is issued after arrival is verified. Active records prioritize the nearest scheduled visit.
 
 ### 1.3.2 Past Appointment Records
 
@@ -95,7 +95,7 @@ The Past Appointment Records submodule displays completed, cancelled, rejected, 
 
 ### 1.3.3 Queue Access and Status Details
 
-The Queue Access and Status Details submodule shows the current appointment status and assigned queue number when available. Same-day by-schedule bookings enter the queue immediately, and queue numbers preserve first-come, first-served booking order within the doctor's clinic session. Active queued appointments provide contextual access to the detailed live Queue page.
+The Queue Access and Status Details submodule shows the current appointment status and assigned queue number when available. Same-day by-schedule bookings enter the queue immediately. An approved by-appointment visit remains confirmed without a queue number until OPD staff or the assigned doctor's secretary checks the patient in during the arrival window, at which point the queue number is issued. Active queued appointments provide contextual access to the detailed live Queue page.
 
 ### 1.3.4 Patient Cancellation
 
@@ -214,11 +214,11 @@ This figure illustrates the Patient Profile Module, which consists of Patient Ty
 
 ### 1.7.1 Patient Type Selection
 
-The Patient Type Selection submodule appears when profile completion is required and asks whether the user is a new patient or an existing hospital patient.
+The Patient Type Selection submodule appears when profile completion is required and asks whether the user is a new patient or an existing hospital patient. Completing the profile may surface a hospital record already created for the patient at the OPD counter, which is handled by the Hospital Record Link Module.
 
 ### 1.7.2 Patient Information Form
 
-The Patient Information Form submodule collects and updates the patient's name, email, contact number, gender when provided, date of birth, address, city, province, and postal code.
+The Patient Information Form submodule collects and updates the patient's name, contact number, gender when provided, date of birth, address, city, province, and postal code. The account email address is shown but not editable here, because it is the address verified at sign-in and is managed from Account Security. A contact number may be shared with a family member, so it is not required to be unique.
 
 ### 1.7.3 Hospital History Fields
 
@@ -230,7 +230,7 @@ The Priority Declaration submodule allows the patient to declare a priority lane
 
 ## 1.8 Notifications Module
 
-The Notifications Module provides in-app notification access for appointment, queue, payment, and medical request updates for the patient.
+The Notifications Module provides in-app notification access for appointment, queue, payment, and medical request updates for the patient. Separate PhilSMS operational alerts are sent when the patient reaches third place in the active queue and when a doctor cancels the patient's appointment; SMS delivery records do not appear in the in-app unread list.
 
 ### Figure 8: Hierarchical Diagram of Notifications Module
 
@@ -288,3 +288,36 @@ The Sensitive-Action Reverification submodule prompts the patient for fresh Cler
 ### 1.9.4 Email-Verified Password Change
 
 The Email-Verified Password Change submodule sends a six-digit Clerk code to the patient's verified primary email before accepting the current and replacement passwords. A successful change revokes the patient's other sessions.
+
+## 1.10 Hospital Record Link Module
+
+The Hospital Record Link Module allows a patient who was registered at the OPD counter before creating an online account to have that existing hospital record added to their account, after OPD staff confirm their identity in person.
+
+### Figure 10: Hierarchical Diagram of Hospital Record Link Module
+
+```mermaid
+flowchart TB
+    M["Hospital Record Link<br/>1.10"]
+    M --> A["Existing Record Match Prompt<br/>1.10.1"]
+    M --> B["Record Link Request<br/>1.10.2"]
+    M --> C["Pending Verification Status<br/>1.10.3"]
+    M --> D["Not-Me Dismissal<br/>1.10.4"]
+```
+
+This figure illustrates the Hospital Record Link Module, which consists of Existing Record Match Prompt, Record Link Request, Pending Verification Status, and Not-Me Dismissal submodules.
+
+### 1.10.1 Existing Record Match Prompt
+
+The Existing Record Match Prompt submodule appears when the details entered during profile completion match a hospital record created at the OPD counter that no account has claimed. The profile is not saved while a match is unanswered, because the system cannot join two records that both hold visit history. Each match is shown with a partially masked name, birth year, the last four digits of the contact number when the number matched, the month the record was registered, and the month of the last visit, which is enough for the patient to recognise their own record without revealing another person's details.
+
+### 1.10.2 Record Link Request
+
+The Record Link Request submodule submits the patient's request to link the matching record. Submitting a request does not link anything on its own; it records the details the patient entered so OPD staff can compare them against a physical identification document at the counter.
+
+### 1.10.3 Pending Verification Status
+
+The Pending Verification Status submodule explains what the patient must do at the OPD counter and updates automatically once staff decide. While a request is waiting the patient has no patient record yet, so the rest of the patient portal stays unavailable; the patient may withdraw the request at any time and continue as a new patient instead. On approval the linked record's visit history, queue records, and notifications appear in the account immediately. On rejection the staff note is shown and the patient continues with a new record.
+
+### 1.10.4 Not-Me Dismissal
+
+The Not-Me Dismissal submodule lets the patient state that a matched record is not theirs and continue setting up their own record right away. A dismissed record is not offered again.

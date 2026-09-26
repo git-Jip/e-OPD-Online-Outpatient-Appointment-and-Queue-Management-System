@@ -253,10 +253,6 @@ try {
   });
   assert.equal(secretaryProfile.profile.role, "DOCTOR_SECRETARY");
   assert.equal(secretaryProfile.profile.assignedDoctor.id, created.user.doctorProfileId);
-  assert.equal(
-    secretaryProfile.profile.assignedDoctor.bookingMode,
-    "BY_SCHEDULE",
-  );
 
   const updatedSecretaryProfile = await request("/doctor/profile", {
     method: "PUT",

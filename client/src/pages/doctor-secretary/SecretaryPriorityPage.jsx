@@ -1,12 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
+import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { getApiError } from "../../services/api.js";
+import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import {
   getSecretaryPriorityRequests,
   verifySecretaryPriorityRequest,
 } from "../../services/doctorModuleService.js";
+import { getLocalDateText } from "../../utils/date.js";
+
+const today = getLocalDateText();
 
 export function SecretaryPriorityPage() {
   const [requests, setRequests] = useState([]);
+  const [date, setDate] = useState(today);
   const [status, setStatus] = useState("PENDING");
   const [notes, setNotes] = useState({});
   const [message, setMessage] = useState("");
@@ -16,18 +22,22 @@ export function SecretaryPriorityPage() {
     setError("");
     try {
       setRequests(
-        await getSecretaryPriorityRequests(status ? { status } : {}),
+        await getSecretaryPriorityRequests({
+          date,
+          ...(status ? { status } : {}),
+        }),
       );
     } catch (requestError) {
       setError(getApiError(requestError));
     }
-  }, [status]);
+  }, [date, status]);
 
   useEffect(() => {
     loadRequests();
     const timer = window.setInterval(loadRequests, 15000);
     return () => window.clearInterval(timer);
   }, [loadRequests]);
+  useRealtimeRefresh(loadRequests);
 
   async function review(requestId, decision) {
     setError("");
@@ -45,56 +55,64 @@ export function SecretaryPriorityPage() {
   }
 
   return (
-    <section className="mx-auto max-w-6xl">
-      <div className="secretary-hero-card">
-        <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-300">
-          Doctor secretary
-        </p>
-        <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
-          Priority verification
-        </h1>
-        <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300 sm:text-base">
-          Review senior citizen, PWD, and pregnancy priority claims for the
-          assigned doctor's queue.
-        </p>
-      </div>
+    <section>
+      <PageHeader
+        title="Priority verification"
+        description="Review senior citizen, PWD, and pregnancy priority claims for the assigned doctor's queue."
+        filters={
+          <>
+            <label className="min-w-48 text-sm font-bold text-slate-700">
+              Queue date
+              <input
+                type="date"
+                value={date}
+                max={today}
+                onChange={(event) => setDate(event.target.value || today)}
+                className="aesthetic-input mt-1.5 py-2.5"
+              />
+            </label>
+            <label className="min-w-48 text-sm font-bold text-slate-700">
+              Request status
+              <select
+                value={status}
+                onChange={(event) => setStatus(event.target.value)}
+                className="aesthetic-input mt-1.5 py-2.5"
+              >
+                <option value="">All requests</option>
+                <option value="PENDING">Pending</option>
+                <option value="APPROVED">Approved</option>
+                <option value="REJECTED">Rejected</option>
+              </select>
+            </label>
+          </>
+        }
+        meta={
+          <span>
+            {requests.length} {requests.length === 1 ? "request" : "requests"}
+          </span>
+        }
+      />
 
       {message ? <div className="status-success">{message}</div> : null}
       {error ? <div className="status-error">{error}</div> : null}
 
-      <div className="mt-6 max-w-xs">
-        <label className="text-sm font-bold text-slate-700">
-          Request status
-          <select
-            value={status}
-            onChange={(event) => setStatus(event.target.value)}
-            className="aesthetic-input mt-2"
-          >
-            <option value="">All requests</option>
-            <option value="PENDING">Pending</option>
-            <option value="APPROVED">Approved</option>
-            <option value="REJECTED">Rejected</option>
-          </select>
-        </label>
-      </div>
-
-      <div className="mt-5 divide-y divide-slate-100 overflow-hidden rounded-xl border border-cyan-100 bg-white shadow-sm shadow-cyan-950/5">
+      <div className="mt-5 divide-y divide-slate-100 overflow-hidden rounded-xl border border-brand-100 bg-white shadow-sm shadow-brand-950/5">
         {requests.length === 0 ? (
           <div className="patient-empty-state m-5">
-            No priority requests match this filter.
+            No priority requests match this date and status.
           </div>
         ) : (
           requests.map((request) => (
             <article key={request.id} className="p-5">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
-                  <p className="text-lg font-black text-slate-950">
+                  <p className="text-lg font-black text-ink">
                     {request.patient.name}
                   </p>
                   <p className="mt-1 text-sm font-semibold text-slate-500">
                     {request.patient.contactNumber}
                   </p>
-                  <p className="mt-3 text-sm font-black text-amber-800">
+                  <p className="mt-3 text-sm font-black text-pending-800">
                     {request.category.replaceAll("_", " ")}
                   </p>
                   {request.queue ? (
@@ -104,11 +122,19 @@ export function SecretaryPriorityPage() {
                   ) : null}
                 </div>
                 <span className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-black uppercase text-slate-600">
-                  {request.status}
+                  {request.status === "PENDING" && !request.canReview
+                    ? "Not verified"
+                    : request.status}
                 </span>
               </div>
 
-              {request.status === "PENDING" ? (
+              {request.status === "PENDING" && !request.canReview ? (
+                <p className="mt-3 border-t border-slate-100 pt-3 text-sm text-slate-600">
+                  {request.queue?.queueDate === today
+                    ? "Not verified – the patient is no longer waiting."
+                    : "Not verified – this visit has ended."}
+                </p>
+              ) : request.status === "PENDING" ? (
                 <div className="mt-4 border-t border-slate-100 pt-4">
                   <label className="text-sm font-bold text-slate-700">
                     Verification note
@@ -129,7 +155,7 @@ export function SecretaryPriorityPage() {
                     <button
                       type="button"
                       onClick={() => review(request.id, "APPROVED")}
-                      className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-black text-white"
+                      className="rounded-lg bg-success-700 px-4 py-2 text-sm font-black text-white"
                     >
                       Approve
                     </button>
@@ -137,7 +163,7 @@ export function SecretaryPriorityPage() {
                       type="button"
                       disabled={(notes[request.id]?.trim().length ?? 0) < 3}
                       onClick={() => review(request.id, "REJECTED")}
-                      className="rounded-lg border border-red-300 px-4 py-2 text-sm font-black text-red-600 disabled:opacity-50"
+                      className="rounded-lg border border-danger-300 px-4 py-2 text-sm font-black text-danger-600 disabled:opacity-50"
                     >
                       Reject
                     </button>

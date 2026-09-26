@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { getApiError } from "../services/api.js";
+import { useRealtimeRefresh } from "../hooks/useRealtimeRefresh.js";
 import {
   getNotifications,
   markAllNotificationsRead,
@@ -25,6 +26,7 @@ export function NotificationPage() {
   useEffect(() => {
     loadNotifications();
   }, [loadNotifications]);
+  useRealtimeRefresh(loadNotifications);
 
   async function readOne(notificationId) {
     try {
@@ -48,7 +50,7 @@ export function NotificationPage() {
     <section>
       <div className="module-hero-card flex flex-wrap items-start justify-between gap-4">
         <div>
-          <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-300">
+          <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-300">
             Updates
           </p>
           <h1 className="mt-2 text-3xl font-black tracking-tight text-white">Notifications</h1>
@@ -60,7 +62,7 @@ export function NotificationPage() {
           type="button"
           disabled={unreadCount === 0}
           onClick={readAll}
-          className="rounded-xl border border-cyan-300/25 bg-cyan-400/10 px-4 py-2 font-semibold text-cyan-100 transition hover:bg-cyan-400/20 disabled:opacity-40"
+          className="rounded-xl border border-brand-300/25 bg-brand-400/10 px-4 py-2 font-semibold text-brand-100 transition hover:bg-brand-400/20 disabled:opacity-40"
         >
           Mark all read ({unreadCount})
         </button>
@@ -88,12 +90,12 @@ export function NotificationPage() {
               className={`rounded-2xl border p-5 shadow-sm ${
                 notification.readAt
                   ? "border-slate-200 bg-white"
-                  : "border-cyan-300 bg-cyan-50"
+                  : "border-brand-300 bg-brand-50"
               }`}
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <p className="font-bold text-slate-900">
+                  <p className="font-bold text-ink-soft">
                     {notification.title}
                   </p>
                   <p className="mt-1 text-sm text-slate-600">
@@ -107,7 +109,7 @@ export function NotificationPage() {
                   <button
                     type="button"
                     onClick={() => readOne(notification.id)}
-                    className="text-sm font-semibold text-cyan-700"
+                    className="text-sm font-semibold text-brand-700"
                   >
                     Mark read
                   </button>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import {
   getSensitiveActionError,
   useReverifiedAction,
@@ -33,6 +34,8 @@ export function AdminArchivePage() {
     loadArchives();
   }, []);
 
+  useRealtimeRefresh(loadArchives);
+
   async function restore(archiveId) {
     setRestoringId(archiveId);
     setMessage("");
@@ -51,7 +54,7 @@ export function AdminArchivePage() {
   return (
     <section>
       <div className="module-hero-card">
-        <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-300">
+        <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-300">
           Administration
         </p>
         <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
@@ -88,7 +91,7 @@ export function AdminArchivePage() {
               >
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
-                    <p className="text-lg font-bold text-slate-900">
+                    <p className="text-lg font-bold text-ink-soft">
                       {archive.snapshot?.name ?? archive.entityId}
                     </p>
                     <p className="text-sm text-slate-500">
@@ -110,7 +113,7 @@ export function AdminArchivePage() {
                     ) : null}
                   </div>
                   {archive.restoredAt ? (
-                    <span className="rounded-full bg-emerald-50 px-3 py-1 text-sm font-semibold text-emerald-700">
+                    <span className="rounded-full bg-success-50 px-3 py-1 text-sm font-semibold text-success-700">
                       RESTORED
                     </span>
                   ) : (
@@ -118,7 +121,7 @@ export function AdminArchivePage() {
                       type="button"
                       disabled={restoringId === archive.id}
                       onClick={() => restore(archive.id)}
-                      className="rounded-xl bg-cyan-700 px-4 py-2 font-semibold text-white disabled:opacity-50"
+                      className="rounded-xl bg-brand-700 px-4 py-2 font-semibold text-white disabled:opacity-50"
                     >
                       {restoringId === archive.id
                         ? "Restoring..."

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getAuditTrail } from "../../services/adminService.js";
 import { getApiError } from "../../services/api.js";
 
@@ -12,8 +13,10 @@ export function AdminAuditPage() {
   const [filters, setFilters] = useState(initialFilters);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const appliedFilters = useRef(initialFilters);
 
   const loadLogs = useCallback(async (activeFilters) => {
+    appliedFilters.current = activeFilters;
     setLoading(true);
     setError("");
     try {
@@ -32,6 +35,8 @@ export function AdminAuditPage() {
     loadLogs(initialFilters);
   }, [loadLogs]);
 
+  useRealtimeRefresh(() => loadLogs(appliedFilters.current));
+
   function updateFilter(event) {
     const { name, value } = event.target;
     setFilters((current) => ({
@@ -48,7 +53,7 @@ export function AdminAuditPage() {
   return (
     <section>
       <div className="module-hero-card">
-        <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-300">
+        <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-300">
           Administration
         </p>
         <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
@@ -81,7 +86,7 @@ export function AdminAuditPage() {
           onChange={updateFilter}
           className="rounded-xl border border-slate-300 px-3 py-2"
         />
-        <button className="rounded-xl bg-cyan-700 px-4 py-2 font-semibold text-white">
+        <button className="rounded-xl bg-brand-700 px-4 py-2 font-semibold text-white">
           Apply filters
         </button>
       </form>
@@ -105,7 +110,7 @@ export function AdminAuditPage() {
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <p className="font-bold text-slate-900">
+                    <p className="font-bold text-ink-soft">
                       {log.action.replaceAll("_", " ")}
                     </p>
                     <p className="text-sm text-slate-500">

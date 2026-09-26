@@ -38,7 +38,6 @@ export const updatePatientProfileSchema = z.object({
       .nullable()
       .optional(),
   ),
-  email: z.string().trim().toLowerCase().email(),
 });
 
 export const availabilityQuerySchema = z.object({
@@ -96,4 +95,12 @@ export const cancelMedicalRequestSchema = z.object({
 
 export const idParamSchema = z.object({
   id: z.string().uuid(),
+});
+
+export const submitRecordClaimSchema = z.object({
+  targetPatientId: z.string().uuid(),
+});
+
+export const recordClaimTargetParamSchema = z.object({
+  targetPatientId: z.string().uuid(),
 });

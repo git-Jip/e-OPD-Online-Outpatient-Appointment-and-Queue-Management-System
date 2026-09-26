@@ -16,6 +16,7 @@ Configure both the development and production Clerk instances with these control
 - Require express legal consent during sign-up and configure the public Terms and Privacy URLs. Clerk must record the acceptance before it creates a patient identity.
 - Set the application URLs and allowed origins for local development and `https://e-opd-bbhmc.com` before production deployment.
 - Use separate development and production keys. Never place a Clerk secret key in the client environment.
+- Password policy: minimum 8 characters (the NIST SP 800-63B floor for memorized secrets), minimum zxcvbn strength 2, and breached-password checking enabled both when a password is set and at sign-in. Because the length and strength gates are deliberately patient-friendly, the breach check is the control carrying the remaining weight — do not set `disable_hibp` to `true` without replacing it with something equivalent. The client mirrors the minimum length in `client/src/config/passwordPolicy.js`; the two must be changed together or the app will show a friendly rule that Clerk then rejects.
 
 The client needs `VITE_CLERK_PUBLISHABLE_KEY`. The server needs the matching `CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`. Production startup rejects missing or malformed Clerk keys.
 

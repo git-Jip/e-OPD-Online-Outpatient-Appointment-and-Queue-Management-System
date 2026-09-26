@@ -23,8 +23,10 @@ const firstSlotStart = Math.min(
 const secondSlotStart = firstSlotStart + 10;
 const scheduleEnd = secondSlotStart + 10;
 const appointmentStartTime = minutesToTime(firstSlotStart);
-const manualQueueStartTime = "23:55";
-const manualQueueEndTime = "23:59";
+const manualQueueStartTime = currentTime;
+const manualQueueEndTime = minutesToTime(
+  Math.min(currentMinutes + 5, 23 * 60 + 59),
+);
 const appointmentDate = getBusinessDateText();
 const followingDay = new Date(`${appointmentDate}T00:00:00.000Z`);
 followingDay.setUTCDate(followingDay.getUTCDate() + 1);
@@ -536,10 +538,10 @@ try {
           appointmentDate,
           startTime: "15:00",
           bookingPath: "APPOINTMENT",
-          reasonForVisit: "Appointment request outside schedule mode",
+          reasonForVisit: "Appointment request on a clinic-list day",
         }),
       }),
-    /409: This doctor does not accept appointment requests\./,
+    /409: The doctor does not accept appointment requests on this date\./,
   );
 
   await assert.rejects(
@@ -557,10 +559,65 @@ try {
     /409: Patient booking opens on the clinic day only\./,
   );
 
-  await prisma.doctor.update({
-    where: { id: doctorUser.doctor.id },
-    data: { bookingMode: "BOTH" },
+  /* Opening the by-appointment path is entirely a matter of adding a window
+   * whose bookingMethod serves appointments on that weekday. */
+  await assert.rejects(
+    () =>
+      request("/patient/appointments", {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          doctorId: doctorUser.doctor.id,
+          appointmentDate: nextAppointmentDate,
+          startTime: "15:00",
+          bookingPath: "APPOINTMENT",
+          reasonForVisit: "Request before any appointment window exists",
+        }),
+      }),
+    /409: The doctor does not accept appointment requests on this date./,
+  );
+
+  await prisma.doctorSchedule.create({
+    data: {
+      doctorId: doctorUser.doctor.id,
+      dayOfWeek: dayNames[followingDay.getUTCDay()],
+      startTime: "14:00",
+      endTime: "17:00",
+      patientBookingOpensAt: "00:00",
+      bookingMethod: "APPOINTMENT",
+      slotDurationMinutes: 30,
+      maxPatients: 2,
+      effectiveFrom: new Date("2026-01-01T00:00:00.000Z"),
+      createdById: doctorUser.id,
+    },
   });
+
+  // A time outside the configured window is refused before it reaches review.
+  await assert.rejects(
+    () =>
+      request("/patient/appointments", {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          doctorId: doctorUser.doctor.id,
+          appointmentDate: nextAppointmentDate,
+          startTime: "09:00",
+          bookingPath: "APPOINTMENT",
+          reasonForVisit: "Request outside the appointment window",
+        }),
+      }),
+    /409: Select a time inside the appointment hours for this date/,
+  );
+
+  // The appointment window must not generate clinic-list slots.
+  const appointmentDayAvailability = await request(
+    `/doctors/${doctorUser.doctor.id}/availability?date=${nextAppointmentDate}`,
+    { headers: authHeaders },
+  );
+  assert.ok(appointmentDayAvailability.methods.includes("APPOINTMENT"));
+  assert.deepEqual(appointmentDayAvailability.appointmentWindows, [
+    { startTime: "14:00", endTime: "17:00", slotDurationMinutes: 30 },
+  ]);
 
   const bothModeBooking = await request("/patient/appointments", {
     method: "POST",
@@ -574,6 +631,8 @@ try {
     }),
   });
   assert.equal(bothModeBooking.appointment.status, "PENDING");
+  assert.equal(bothModeBooking.appointment.startTime, "15:00");
+  assert.equal(bothModeBooking.appointment.endTime, "15:30");
 
   await assert.rejects(
     () =>
@@ -629,6 +688,89 @@ try {
     Authorization: `Bearer ${secretaryLogin.accessToken}`,
   };
 
+  const secondPatientRecord = await prisma.patient.findUniqueOrThrow({
+    where: { userId: secondPatientUserId },
+  });
+  const concurrentReviewAppointment = await prisma.appointment.create({
+    data: {
+      patientId: secondPatientRecord.id,
+      doctorId: doctorUser.doctor.id,
+      appointmentDate: followingDay,
+      startTime: "16:00",
+      endTime: "16:30",
+      reasonForVisit: "Concurrent review transition check",
+      source: "ONLINE",
+      bookingPath: "APPOINTMENT",
+      status: "PENDING",
+      bookedById: secondPatientUserId,
+    },
+  });
+  const concurrentReviews = await Promise.allSettled([
+    request(`/doctor/appointments/${concurrentReviewAppointment.id}/review`, {
+      method: "PATCH",
+      headers: secretaryHeaders,
+      body: JSON.stringify({ status: "CONFIRMED" }),
+    }),
+    request(`/doctor/appointments/${concurrentReviewAppointment.id}/review`, {
+      method: "PATCH",
+      headers: secretaryHeaders,
+      body: JSON.stringify({
+        status: "REJECTED",
+        rejectionReason: "Conflicting review regression check",
+      }),
+    }),
+  ]);
+  const successfulReviews = concurrentReviews.filter(
+    (result) => result.status === "fulfilled",
+  );
+  assert.equal(successfulReviews.length, 1);
+  const savedConcurrentReview = await prisma.appointment.findUniqueOrThrow({
+    where: { id: concurrentReviewAppointment.id },
+  });
+  assert.equal(
+    savedConcurrentReview.status,
+    successfulReviews[0].value.appointment.status,
+  );
+
+  const sameDayAppointmentRequest = await prisma.appointment.create({
+    data: {
+      patientId: secondPatientRecord.id,
+      doctorId: doctorUser.doctor.id,
+      appointmentDate: new Date(`${appointmentDate}T00:00:00.000Z`),
+      startTime: manualQueueStartTime,
+      endTime: manualQueueEndTime,
+      reasonForVisit: "Same-day approval must wait for check-in",
+      source: "ONLINE",
+      bookingPath: "APPOINTMENT",
+      status: "PENDING",
+      bookedById: secondPatientUserId,
+    },
+  });
+
+  const doctorLogin = await request("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email: doctorEmail, password }),
+  });
+  await assert.rejects(
+    request(`/doctor/appointments/${sameDayAppointmentRequest.id}/review`, {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${doctorLogin.accessToken}` },
+      body: JSON.stringify({ status: "CONFIRMED" }),
+    }),
+    /403:/,
+  );
+
+  const approvedSameDayAppointment = await request(
+    `/doctor/appointments/${sameDayAppointmentRequest.id}/review`,
+    {
+      method: "PATCH",
+      headers: secretaryHeaders,
+      body: JSON.stringify({ status: "CONFIRMED" }),
+    },
+  );
+  assert.equal(approvedSameDayAppointment.appointment.status, "CONFIRMED");
+  assert.equal(approvedSameDayAppointment.appointment.queue, null);
+
   const pendingPriorityClaims = await request(
     "/doctor/priority-requests?status=PENDING",
     { headers: secretaryHeaders },
@@ -675,7 +817,7 @@ try {
         method: "POST",
         headers: secretaryHeaders,
       }),
-    /409: Queue numbers can only be assigned on the appointment date\./,
+    /409: Patients can only be checked in on the appointment date\./,
   );
 
   const assignedQueue = await prisma.queue.findUniqueOrThrow({
@@ -715,10 +857,25 @@ try {
   );
   assert.equal(manuallyQueuedAppointment.appointment.status, "IN_QUEUE");
   assert.equal(manuallyQueuedAppointment.appointment.queue.queueNumber, 3);
+  assert.ok(
+    await prisma.appointment.findFirst({
+      where: { id: manualQueueAppointment.id, checkedInAt: { not: null } },
+    }),
+  );
   const manuallyAssignedQueue = await prisma.queue.findUniqueOrThrow({
     where: { appointmentId: manualQueueAppointment.id },
     select: { queueSessionId: true },
   });
+  assert.ok(
+    await prisma.auditTrail.findFirst({
+      where: {
+        actorUserId: secretaryUserId,
+        action: "APPOINTMENT_CHECKED_IN",
+        entityType: "QUEUE",
+        entityId: manuallyQueuedAppointment.appointment.queue.id,
+      },
+    }),
+  );
   queueSessionIds.push(manuallyAssignedQueue.queueSessionId);
 
   const draftBillingAppointment = await prisma.appointment.create({

@@ -1,5 +1,6 @@
 import { Link, Outlet, useLocation } from "react-router-dom";
-import landingHospitalBg from "../assets/landing-hospital-bg.png";
+import landingHospitalBg from "../assets/landing-hospital-bg.webp";
+import { LegalDocumentModalHost } from "../pages/legal/LegalPages.jsx";
 
 const pageCopy = {
   login: {
@@ -7,51 +8,40 @@ const pageCopy = {
     title: "Welcome to e-OPD",
     description:
       "Sign in to manage appointments, follow queue updates, and access the tools assigned to your hospital role.",
-    points: [
-      "One account for appointments and queue updates",
-      "Protected access to outpatient information",
-      "Optional patient MFA and required personnel MFA",
-    ],
   },
   signup: {
     eyebrow: "Patient registration",
     title: "Create your e-OPD account",
     description:
       "Register once, then use your account to request appointments and follow your outpatient visit.",
-    points: [
-      "Choose a username and verify your email",
-      "Keep your contact details accurate",
-      "Review the Terms and Privacy Notice before signing up",
-    ],
   },
   security: {
     eyebrow: "Account security",
     title: "Protect your e-OPD account",
     description:
       "Complete the requested security step before continuing to your hospital workspace.",
-    points: [
-      "Never share verification codes",
-      "Store backup codes somewhere private",
-      "Sign out when using a shared device",
-    ],
   },
   mfaSetup: {
     eyebrow: "Two-step verification setup",
     title: "Connect your authenticator app",
     description:
       "This step does not send a Gmail code. Enter the six-digit code shown in the authenticator app you connected to e-OPD.",
-    points: [
-      "Scan Clerk's QR code with an authenticator app",
-      "Enter the current six-digit code from that app",
-      "Save the one-time backup codes after setup",
-    ],
   },
 };
 
-function CheckIcon() {
+// Keep "e-OPD" on one line so headings never wrap at its hyphen.
+function withUnbrokenBrand(text) {
+  return text.split("e-OPD").flatMap((part, index) =>
+    index === 0
+      ? [part]
+      : [<span key={index} className="whitespace-nowrap">e-OPD</span>, part],
+  );
+}
+
+function AlertIcon() {
   return (
-    <svg aria-hidden="true" className="h-4 w-4" viewBox="0 0 20 20" fill="none">
-      <path d="m5 10.5 3 3 7-7" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    <svg aria-hidden="true" className="h-5 w-5" viewBox="0 0 24 24" fill="none">
+      <path d="M12 9v4m0 3.5h.01M10.3 4.2 2.8 17.2A2 2 0 0 0 4.5 20h15a2 2 0 0 0 1.7-2.8L13.7 4.2a2 2 0 0 0-3.4 0Z" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -68,72 +58,70 @@ export function AuthLayout() {
         : pageCopy.security;
 
   return (
-    <main className="min-h-screen bg-slate-950 text-slate-900">
-      <header className="relative z-20 border-b border-white/15 bg-slate-950 shadow-xl shadow-slate-950/20">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-5 py-3 sm:px-6 lg:px-8 lg:py-4">
+    <main className="min-h-screen bg-white text-ink-soft">
+      <header className="auth-shell-header relative z-30 border-b border-white/15 bg-hero shadow-xl shadow-slate-950/20 lg:sticky lg:top-0">
+        <div className="flex h-[4.5rem] items-center justify-between px-6 sm:px-10 lg:px-14">
           <Link to="/" className="inline-flex min-w-0 items-center gap-3" aria-label="e-OPD home">
             <span className="brand-mark h-11 w-11 shrink-0 text-xl">+</span>
             <span className="min-w-0">
               <strong className="block text-lg font-extrabold leading-5 text-white sm:text-xl">e-OPD</strong>
-              <span className="hidden truncate text-xs font-semibold uppercase tracking-[0.12em] text-cyan-100 sm:block">
+              <span className="hidden truncate text-xs font-semibold uppercase tracking-[0.12em] text-brand-100 sm:block">
                 Balayan Bayview Hospital and Medical Center
               </span>
             </span>
           </Link>
           <Link
             to="/"
-            className="rounded-xl border border-white/15 bg-white/10 px-4 py-2.5 text-sm font-bold text-white transition hover:border-white/25 hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
+            className="rounded-xl border border-white/15 bg-white/10 px-4 py-2.5 text-sm font-bold text-white transition hover:border-white/25 hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300"
           >
             Back to home
           </Link>
         </div>
       </header>
 
-      <div className="relative isolate min-h-[calc(100svh-73px)] overflow-hidden">
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 bg-cover bg-center"
-          style={{ backgroundImage: `url(${landingHospitalBg})` }}
-        />
-        <div aria-hidden="true" className="absolute inset-0 bg-slate-950/75" />
-        <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-r from-slate-950/80 via-slate-950/50 to-slate-950/10" />
-        <div aria-hidden="true" className="absolute -right-20 top-10 h-96 w-96 rounded-full bg-cyan-400/15 blur-3xl" />
+      <div className="auth-shell-viewport lg:grid lg:grid-cols-2">
+        <section className="auth-shell-visual relative isolate flex min-h-56 flex-col justify-end overflow-hidden text-white sm:min-h-72 lg:sticky lg:self-start">
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 -z-10 bg-cover"
+            style={{
+              backgroundImage: `url(${landingHospitalBg})`,
+              backgroundPosition: "center 30%",
+            }}
+          />
+          <div aria-hidden="true" className="absolute inset-0 -z-10 bg-gradient-to-t from-hero/90 via-hero/45 to-hero/5" />
 
-        <div className="relative mx-auto grid w-full max-w-7xl items-center gap-8 px-5 py-8 sm:px-6 sm:py-12 lg:min-h-[calc(100svh-73px)] lg:grid-cols-[minmax(0,0.88fr)_minmax(28rem,0.82fr)] lg:gap-16 lg:px-8 lg:py-14">
-          <section className="min-w-0 text-white">
-            <p className="inline-flex rounded-full border border-white/25 bg-white/10 px-4 py-2 text-xs font-extrabold uppercase tracking-[0.18em] text-cyan-100 shadow-sm shadow-slate-950/20 backdrop-blur-sm">
+          <div className="p-6 sm:p-10 lg:p-14">
+            <p className="flex items-center gap-3 text-xs font-extrabold uppercase tracking-[0.22em] text-brand-200">
+              <span aria-hidden="true" className="h-px w-10 bg-brand-300" />
               {copy.eyebrow}
             </p>
-            <h1 className="mt-5 max-w-xl text-3xl font-extrabold leading-tight tracking-tight text-white drop-shadow-sm sm:text-4xl lg:text-5xl">
-              {copy.title}
+            <h1 className="mt-4 max-w-xl text-balance text-3xl font-extrabold leading-tight tracking-tight text-white drop-shadow-sm sm:text-4xl lg:mt-5 lg:text-[3.25rem] lg:leading-[1.08]">
+              {withUnbrokenBrand(copy.title)}
             </h1>
-            <p className="mt-4 max-w-xl text-base font-medium leading-7 text-cyan-50/90 sm:text-lg">
+            <p className="mt-5 hidden max-w-lg text-base font-medium leading-7 text-slate-200 sm:block sm:text-lg sm:leading-8">
               {copy.description}
             </p>
 
-            <ul className="mt-8 hidden max-w-xl gap-3 text-sm text-white lg:grid" aria-label="Account benefits">
-              {copy.points.map((point) => (
-                <li key={point} className="flex items-center gap-3 rounded-2xl border border-white/15 bg-white/10 px-4 py-3 shadow-sm shadow-slate-950/10 backdrop-blur-sm">
-                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-cyan-300 text-slate-950 shadow-sm shadow-cyan-950/20">
-                    <CheckIcon />
-                  </span>
-                  <span className="font-semibold leading-6">{point}</span>
-                </li>
-              ))}
-            </ul>
+            <p className="mt-8 hidden max-w-lg items-start gap-3 border-t border-white/15 pt-5 text-sm leading-6 text-slate-300 lg:flex">
+              <span className="mt-0.5 shrink-0 text-pending-300">
+                <AlertIcon />
+              </span>
+              <span>
+                <strong className="font-extrabold text-white">Not for emergencies.</strong>{" "}
+                e-OPD is not an emergency service. Go to the nearest emergency department or contact local emergency services.
+              </span>
+            </p>
+          </div>
+        </section>
 
-            <div className="mt-8 hidden max-w-xl border-l-2 border-amber-300 pl-4 text-sm leading-6 text-slate-200 lg:block">
-              <strong className="text-white">For emergencies:</strong> e-OPD is not an emergency service. Go to the nearest emergency department or contact local emergency services.
-            </div>
-          </section>
-
-          <section aria-label="Account access" className="min-w-0 rounded-[2rem] border border-white/30 bg-white/95 p-5 shadow-2xl shadow-slate-950/30 backdrop-blur-xl sm:p-8 lg:p-10">
-            <div className="mx-auto w-full max-w-md">
-              <Outlet />
-            </div>
-          </section>
-        </div>
+        <section aria-label="Account access" className="auth-shell-form flex items-center justify-center bg-white px-5 py-10 sm:px-10">
+          <div className="w-full max-w-md">
+            <Outlet />
+          </div>
+        </section>
       </div>
+      <LegalDocumentModalHost />
     </main>
   );
 }

@@ -22,7 +22,7 @@ export function DashboardWelcome({
       <div className="dashboard-hero-card">
         <div className="flex flex-wrap items-end justify-between gap-5">
           <div className="max-w-3xl">
-            <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-300">
+            <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-300">
               Workspace
             </p>
             <h1 className="mt-2 text-3xl font-black tracking-tight text-white sm:text-4xl">
@@ -32,7 +32,7 @@ export function DashboardWelcome({
               {description}
             </p>
           </div>
-          <div className="rounded-full border border-emerald-300/20 bg-emerald-400/10 px-4 py-2 text-xs font-black uppercase tracking-wide text-emerald-200">
+          <div className="rounded-full border border-success-300/20 bg-success-400/10 px-4 py-2 text-xs font-black uppercase tracking-wide text-success-200">
             System ready
           </div>
         </div>
@@ -45,7 +45,7 @@ export function DashboardWelcome({
               <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">
                 {item.label}
               </p>
-              <p className="mt-2 text-2xl font-black tracking-tight text-slate-950">
+              <p className="mt-2 text-2xl font-black tracking-tight text-ink">
                 {item.value}
               </p>
               <p className="mt-1 text-sm leading-6 text-slate-600">
@@ -70,18 +70,18 @@ export function DashboardWelcome({
               : item;
 
           const card = (
-            <article className="group h-full rounded-xl border border-slate-200 bg-white p-5 shadow-sm shadow-slate-950/5 transition hover:-translate-y-0.5 hover:border-cyan-300 hover:shadow-lg hover:shadow-slate-950/8">
+            <article className="group h-full rounded-xl border border-slate-200 bg-white p-5 shadow-sm shadow-slate-950/5 transition hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-lg hover:shadow-slate-950/8">
               <div className="mb-5 flex items-center justify-between gap-3">
-                <span className="grid h-11 w-11 place-items-center rounded-xl border border-cyan-100 bg-cyan-50 text-xs font-black text-cyan-800">
+                <span className="grid h-11 w-11 place-items-center rounded-xl border border-brand-100 bg-brand-50 text-xs font-black text-brand-800">
                   {getActionCode(index, details.title)}
                 </span>
                 {details.href ? (
-                  <span className="text-sm font-black text-cyan-700 transition group-hover:text-cyan-900">
+                  <span className="text-sm font-black text-brand-700 transition group-hover:text-brand-900">
                     Open
                   </span>
                 ) : null}
               </div>
-              <h2 className="text-lg font-black tracking-tight text-slate-950">
+              <h2 className="text-lg font-black tracking-tight text-ink">
                 {details.title}
               </h2>
               <p className="mt-2 text-sm leading-6 text-slate-600">

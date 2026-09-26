@@ -1,47 +1,29 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import { getApiError } from "../../services/api.js";
+import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getReports } from "../../services/operationsService.js";
 import { getStaffAppointments } from "../../services/staffService.js";
 import { getLocalDateText } from "../../utils/date.js";
 
 const today = getLocalDateText();
 
-const statusTones = {
-  PENDING: "border-amber-200 bg-amber-50 text-amber-800",
-  CONFIRMED: "border-blue-200 bg-blue-50 text-blue-800",
-  CHECKED_IN: "border-cyan-200 bg-cyan-50 text-cyan-800",
-  IN_QUEUE: "border-violet-200 bg-violet-50 text-violet-800",
-  IN_CONSULTATION: "border-indigo-200 bg-indigo-50 text-indigo-800",
-  COMPLETED: "border-emerald-200 bg-emerald-50 text-emerald-800",
-  CANCELLED: "border-red-200 bg-red-50 text-red-700",
-  NO_SHOW: "border-slate-200 bg-slate-50 text-slate-700",
-  EXPIRED: "border-slate-200 bg-slate-50 text-slate-700",
-  REJECTED: "border-red-200 bg-red-50 text-red-700",
-};
-
-function formatStatus(status) {
-  return status?.replaceAll("_", " ") ?? "Unknown";
-}
-
 function StatusPill({ status }) {
-  return (
-    <span
-      className={`rounded-full border px-3 py-1 text-xs font-black uppercase ${
-        statusTones[status] ?? "border-slate-200 bg-slate-50 text-slate-700"
-      }`}
-    >
-      {formatStatus(status)}
-    </span>
-  );
+  return <StatusBadge kind="appointment" status={status} />;
 }
 
-function Metric({ label, value, detail, tone = "cyan" }) {
+function Metric({ label, value, detail, tone = "brand" }) {
+  /* Keyed by role rather than by hue, so a palette change does not leave a
+     prop called "cyan" rendering green. A tile that counts a status uses that
+     status's own tone -- the Pending tile and a pending badge should not be
+     different colours -- which is also why the identity accent is not offered
+     here. Nothing in a workspace should wear it. */
   const tones = {
-    amber: "border-amber-100 from-amber-50 to-white text-amber-900",
-    blue: "border-blue-100 from-blue-50 to-white text-blue-900",
-    cyan: "border-cyan-100 from-cyan-50 to-white text-cyan-900",
-    emerald: "border-emerald-100 from-emerald-50 to-white text-emerald-900",
+    brand: "border-brand-100 from-brand-50 to-white text-brand-900",
+    brandDeep: "border-brand-deep-100 from-brand-deep-50 to-white text-brand-deep-900",
+    info: "border-info-100 from-info-50 to-white text-info-900",
+    pending: "border-pending-100 from-pending-50 to-white text-pending-900",
   };
 
   return (
@@ -62,6 +44,8 @@ export function StaffDashboard() {
   const [loading, setLoading] = useState(true);
   const [lastUpdated, setLastUpdated] = useState(null);
   const [error, setError] = useState("");
+  const [realtimeRevision, setRealtimeRevision] = useState(0);
+  useRealtimeRefresh(() => setRealtimeRevision((current) => current + 1));
 
   useEffect(() => {
     let active = true;
@@ -94,7 +78,7 @@ export function StaffDashboard() {
       active = false;
       window.clearInterval(timer);
     };
-  }, [dashboardDate]);
+  }, [dashboardDate, realtimeRevision]);
 
   const counts = useMemo(
     () =>
@@ -118,7 +102,7 @@ export function StaffDashboard() {
       <div className="module-hero-card">
         <div className="grid gap-5 lg:grid-cols-[1fr_auto] lg:items-end">
           <div>
-            <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-300">
+            <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-300">
               OPD staff workspace
             </p>
             <h1 className="mt-2 text-3xl font-black tracking-tight text-white sm:text-4xl">
@@ -161,19 +145,19 @@ export function StaffDashboard() {
           label="Pending"
           value={counts.PENDING ?? 0}
           detail="Requests awaiting intake review"
-          tone="amber"
+          tone="pending"
         />
         <Metric
           label="Confirmed"
           value={counts.CONFIRMED ?? 0}
           detail="Patients expected for their visit"
-          tone="blue"
+          tone="info"
         />
         <Metric
           label="Reports"
           value={readyReports.length}
           detail="Generated files ready to download"
-          tone="emerald"
+          tone="brandDeep"
         />
       </div>
 
@@ -187,7 +171,7 @@ export function StaffDashboard() {
           <Link
             key={href}
             to={href}
-            className="rounded-xl border border-slate-200 bg-white px-4 py-4 text-sm font-black text-slate-800 shadow-sm transition hover:border-cyan-300 hover:text-cyan-800"
+            className="rounded-xl border border-slate-200 bg-white px-4 py-4 text-sm font-black text-slate-800 shadow-sm transition hover:border-brand-300 hover:text-brand-800"
           >
             {label}
           </Link>
@@ -197,10 +181,10 @@ export function StaffDashboard() {
       <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
           <div>
-            <p className="text-xs font-black uppercase tracking-[0.18em] text-cyan-700">
+            <p className="text-xs font-black uppercase tracking-[0.18em] text-brand-700">
               Patient intake
             </p>
-            <h2 className="mt-1 text-xl font-black text-slate-950">
+            <h2 className="mt-1 text-xl font-black text-ink">
               Appointments needing attention
             </h2>
           </div>
@@ -223,7 +207,7 @@ export function StaffDashboard() {
                 className="grid gap-3 px-5 py-4 sm:grid-cols-[1fr_auto] sm:items-center"
               >
                 <div>
-                  <p className="font-black text-slate-950">
+                  <p className="font-black text-ink">
                     {appointment.patient.name}
                   </p>
                   <p className="mt-1 text-sm text-slate-500">

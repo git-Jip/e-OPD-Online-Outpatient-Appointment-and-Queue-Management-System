@@ -1,6 +1,9 @@
 import {
+  approveRecordClaimSchema,
   createPriorityRequestSchema,
   patientSearchSchema,
+  recordClaimQuerySchema,
+  rejectRecordClaimSchema,
   priorityQuerySchema,
   processAppointmentSchema,
   queueQuerySchema,
@@ -28,6 +31,13 @@ import {
   updateStaffProfile,
   verifyPriorityRequest,
 } from "../services/staffService.js";
+import { requestAuditContext } from "../services/auditService.js";
+import { listDuplicateFlags } from "../services/patientMatchService.js";
+import {
+  approveRecordClaim,
+  listRecordClaims,
+  rejectRecordClaim,
+} from "../services/patientRecordClaimService.js";
 
 export async function getProfile(req, res) {
   const profile = await getStaffProfileForUser(req.auth.userId);
@@ -74,7 +84,13 @@ export async function processAppointment(req, res) {
     id,
     input,
   );
-  res.json({ message: "Appointment processed successfully.", appointment });
+  res.json({
+    message:
+      input.status === "CHECKED_IN"
+        ? `Patient checked in. Queue #${appointment.queue.queueNumber} was assigned.`
+        : "Appointment processed successfully.",
+    appointment,
+  });
 }
 
 export async function getQueues(req, res) {
@@ -128,4 +144,41 @@ export async function verifyPriority(req, res) {
     input,
   );
   res.json({ message: "Priority request reviewed.", request });
+}
+
+export async function getRecordClaims(req, res) {
+  const query = recordClaimQuerySchema.parse(req.query);
+  const claims = await listRecordClaims(query);
+  res.json({ claims });
+}
+
+export async function approveRecordClaimRequest(req, res) {
+  const { id } = staffIdSchema.parse(req.params);
+  const { reviewNote } = approveRecordClaimSchema.parse(req.body);
+  const claim = await approveRecordClaim(
+    requestAuditContext(req),
+    id,
+    reviewNote,
+  );
+  res.json({
+    message:
+      "Identity confirmed. The hospital record is now linked to the patient's account.",
+    claim,
+  });
+}
+
+export async function rejectRecordClaimRequest(req, res) {
+  const { id } = staffIdSchema.parse(req.params);
+  const { reviewNote } = rejectRecordClaimSchema.parse(req.body);
+  const claim = await rejectRecordClaim(
+    requestAuditContext(req),
+    id,
+    reviewNote,
+  );
+  res.json({ message: "Record link request rejected.", claim });
+}
+
+export async function getDuplicateFlags(_req, res) {
+  const flags = await listDuplicateFlags();
+  res.json({ flags });
 }

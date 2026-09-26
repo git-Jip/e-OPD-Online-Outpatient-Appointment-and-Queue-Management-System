@@ -1,16 +1,19 @@
 import { prisma } from "../config/prisma.js";
 import { AppError } from "../common/utils/AppError.js";
+import { runSerializableTransaction } from "../common/utils/transaction.js";
 import {
   getBusinessDateText,
   getBusinessTimeText,
 } from "../common/utils/date.js";
 import {
+  getDoctorAppointmentWindows,
   getDoctorAvailability,
   toDatabaseDate,
 } from "./doctorService.js";
 import { expirePastAppointments } from "./appointmentExpiryService.js";
 import { getPatientForUser } from "./patientService.js";
 import { assignQueueEntry, cancelActiveQueueEntry } from "./queueService.js";
+import { triggerSmsDispatch } from "./smsService.js";
 
 function timeToMinutes(time) {
   const [hours, minutes] = time.split(":").map(Number);
@@ -25,12 +28,45 @@ function minutesToTime(totalMinutes) {
   return `${hours}:${minutes}`;
 }
 
-function supportsScheduleBooking(doctor) {
-  return ["BY_SCHEDULE", "BOTH"].includes(doctor.bookingMode);
+/* Which paths a doctor offers on one date, from that date's weekly windows.
+ *
+ * getDoctorAvailability already reports the date's methods, so this stays a
+ * single source of truth rather than a second copy of the window rules. */
+async function getDateMethods(doctorId, dateString) {
+  const availability = await getDoctorAvailability(doctorId, dateString);
+  return availability.methods ?? [];
 }
 
-function supportsAppointmentBooking(doctor) {
-  return ["BY_APPOINTMENT", "BOTH"].includes(doctor.bookingMode);
+/* Resolves the booking path when the patient did not name one. A date offering
+ * exactly one method needs no choice; a date offering both does. */
+function resolveBookingPath(requestedPath, methods) {
+  if (requestedPath) {
+    if (!methods.includes(requestedPath)) {
+      throw new AppError(
+        requestedPath === "SCHEDULE"
+          ? "This doctor does not accept clinic-list bookings on this date."
+          : "The doctor does not accept appointment requests on this date.",
+        409,
+      );
+    }
+    return requestedPath;
+  }
+
+  if (methods.length === 0) {
+    throw new AppError(
+      "This doctor is not accepting bookings on this date.",
+      409,
+    );
+  }
+
+  if (methods.length > 1) {
+    throw new AppError(
+      "Choose whether to join the clinic list or request an appointment time.",
+      400,
+    );
+  }
+
+  return methods[0];
 }
 
 function serializeAppointment(appointment) {
@@ -110,18 +146,11 @@ export async function bookPatientAppointment(userId, input) {
     throw new AppError("This doctor is not accepting appointments.", 404);
   }
 
-  const bookingPath =
-    input.bookingPath ??
-    (doctor.bookingMode === "BY_APPOINTMENT" ? "APPOINTMENT" : "SCHEDULE");
+  const bookingPath = resolveBookingPath(
+    input.bookingPath,
+    await getDateMethods(input.doctorId, input.appointmentDate),
+  );
   const joinsClinicQueueImmediately = bookingPath === "SCHEDULE";
-
-  if (bookingPath === "SCHEDULE" && !supportsScheduleBooking(doctor)) {
-    throw new AppError("This doctor does not accept schedule bookings.", 409);
-  }
-
-  if (bookingPath === "APPOINTMENT" && !supportsAppointmentBooking(doctor)) {
-    throw new AppError("This doctor does not accept appointment requests.", 409);
-  }
 
   if (
     bookingPath === "SCHEDULE" &&
@@ -152,11 +181,52 @@ export async function bookPatientAppointment(userId, input) {
           },
         )
       : input.startTime
-        ? {
-            scheduleId: null,
-            startTime: input.startTime,
-            endTime: minutesToTime(timeToMinutes(input.startTime) + 30),
-          }
+        ? await (async () => {
+            /* A request must land inside a window the doctor opened for
+             * appointments on that weekday. Without this check the path
+             * ignored the weekly schedule entirely, so a request for 2am on a
+             * Sunday reached the secretary to be rejected by hand. */
+            const windows = await getDoctorAppointmentWindows(
+              input.doctorId,
+              input.appointmentDate,
+            );
+
+            if (windows.length === 0) {
+              throw new AppError(
+                "The doctor does not accept appointment requests on this date.",
+                409,
+              );
+            }
+
+            const window = windows.find(
+              (item) =>
+                input.startTime >= item.startTime &&
+                input.startTime < item.endTime,
+            );
+
+            if (!window) {
+              const offered = windows
+                .map((item) => `${item.startTime} to ${item.endTime}`)
+                .join(", ");
+              throw new AppError(
+                `Select a time inside the appointment hours for this date (${offered}).`,
+                409,
+              );
+            }
+
+            return {
+              scheduleId: null,
+              startTime: input.startTime,
+              // The window owns the visit length; 30 minutes used to be
+              // hardcoded regardless of how the doctor configured the day.
+              endTime: minutesToTime(
+                Math.min(
+                  timeToMinutes(input.startTime) + window.slotDurationMinutes,
+                  timeToMinutes(window.endTime),
+                ),
+              ),
+            };
+          })()
         : (() => {
             throw new AppError("Select a preferred appointment time.", 400);
           })();
@@ -328,6 +398,7 @@ export async function bookPatientAppointment(userId, input) {
       }
     }
 
+    void triggerSmsDispatch();
     const appointment = await prisma.appointment.findUniqueOrThrow({
       where: { id: appointmentId },
       include: { doctor: true, queue: true },
@@ -354,62 +425,93 @@ export async function bookPatientAppointment(userId, input) {
 export async function cancelPatientAppointment(userId, appointmentId, reason) {
   const patient = await getPatientForUser(userId);
   await expirePastAppointments({ patientId: patient.id, appointmentId });
-  const appointment = await prisma.appointment.findFirst({
-    where: { id: appointmentId, patientId: patient.id },
-    include: { doctor: true, queue: true },
-  });
+  const cancelledAt = new Date();
+  let updatedAppointment;
+  try {
+    updatedAppointment = await runSerializableTransaction(
+      prisma,
+      async (transaction) => {
+        const appointment = await transaction.appointment.findFirst({
+          where: { id: appointmentId, patientId: patient.id },
+          include: { doctor: true, queue: true },
+        });
 
-  if (!appointment) {
-    throw new AppError("Appointment not found.", 404);
-  }
+        if (!appointment) {
+          throw new AppError("Appointment not found.", 404);
+        }
 
-  if (!["PENDING", "CONFIRMED", "IN_QUEUE"].includes(appointment.status)) {
-    throw new AppError(
-      "Only pending, confirmed, or waiting queue appointments can be cancelled.",
-      409,
-    );
-  }
+        if (
+          !["PENDING", "CONFIRMED", "CHECKED_IN", "IN_QUEUE"].includes(
+            appointment.status,
+          )
+        ) {
+          throw new AppError(
+            "Only pending, confirmed, checked-in, or waiting queue appointments can be cancelled.",
+            409,
+          );
+        }
 
-  if (
-    appointment.queue &&
-    ["CALLED", "SERVING"].includes(appointment.queue.status)
-  ) {
-    throw new AppError(
-      "This appointment is already being called or served. Contact OPD staff for assistance.",
-      409,
-    );
-  }
+        if (
+          appointment.queue &&
+          ["CALLED", "SERVING"].includes(appointment.queue.status)
+        ) {
+          throw new AppError(
+            "This appointment is already being called or served. Contact OPD staff for assistance.",
+            409,
+          );
+        }
 
-  await prisma.$transaction(async (transaction) => {
-    await transaction.appointment.update({
-      where: { id: appointment.id },
-      data: {
-        status: "CANCELLED",
-        cancellationReason: reason || null,
-        cancelledById: userId,
-        cancelledAt: new Date(),
+        const transition = await transaction.appointment.updateMany({
+          where: {
+            id: appointment.id,
+            patientId: patient.id,
+            status: appointment.status,
+          },
+          data: {
+            status: "CANCELLED",
+            cancellationReason: reason || null,
+            cancelledById: userId,
+            cancelledAt,
+          },
+        });
+        if (transition.count !== 1) {
+          throw new AppError(
+            "This appointment changed while it was being cancelled. Refresh your appointments.",
+            409,
+          );
+        }
+
+        await cancelActiveQueueEntry(transaction, appointment.queue);
+
+        await transaction.notification.create({
+          data: {
+            userId,
+            appointmentId: appointment.id,
+            queueEntryId: appointment.queue?.id ?? null,
+            type: "APPOINTMENT_CANCELLED",
+            channel: "IN_APP",
+            status: "SENT",
+            title: "Appointment cancelled",
+            message: "Your appointment was cancelled successfully.",
+            sentAt: cancelledAt,
+          },
+        });
+
+        return transaction.appointment.findUniqueOrThrow({
+          where: { id: appointment.id },
+          include: { doctor: true, queue: true },
+        });
       },
-    });
-
-    await transaction.notification.create({
-      data: {
-        userId,
-        appointmentId: appointment.id,
-        type: "APPOINTMENT_CANCELLED",
-        channel: "IN_APP",
-        status: "SENT",
-        title: "Appointment cancelled",
-        message: "Your appointment was cancelled successfully.",
-        sentAt: new Date(),
-      },
-    });
-
-    await cancelActiveQueueEntry(transaction, appointment.queue);
-  });
-
-  const updatedAppointment = await prisma.appointment.findUniqueOrThrow({
-    where: { id: appointment.id },
-    include: { doctor: true, queue: true },
-  });
+    );
+  } catch (error) {
+    if (error.code === "P2034") {
+      throw new AppError(
+        "This appointment changed while it was being cancelled. Refresh your appointments.",
+        409,
+      );
+    }
+    throw error;
+  }
+  void triggerSmsDispatch();
   return serializeAppointment(updatedAppointment);
 }

@@ -1,0 +1,2 @@
+-- RenameIndex
+ALTER INDEX "DoctorProfile_specialization_isAcceptingAppointments_bookingMod" RENAME TO "DoctorProfile_specialization_isAcceptingAppointments_bookin_idx";

@@ -135,23 +135,13 @@ try {
       secretaryContactNumber: "",
       bio: "Available for outpatient consultation.",
       isAcceptingAppointments: profile.profile.isAcceptingAppointments,
-      bookingMode: profile.profile.bookingMode,
     }),
   });
   assert.equal(updatedProfile.profile.roomNumber, "OPD-4");
   assert.equal(updatedProfile.profile.secretaryName, "Front Desk Secretary");
 
-  const updatedBookingMode = await request("/doctor/booking-mode", {
-    method: "PATCH",
-    headers: authHeaders,
-    body: JSON.stringify({ bookingMode: "BOTH" }),
-  });
-  assert.equal(updatedBookingMode.bookingMode, "BOTH");
-
-  const profileWithBookingMode = await request("/doctor/profile", {
-    headers: authHeaders,
-  });
-  assert.equal(profileWithBookingMode.profile.bookingMode, "BOTH");
+  /* Booking capability is configured per weekly window now, so there is no
+   * doctor-wide booking mode to set. The schedule assertions below cover it. */
 
   const created = await request("/doctor/schedules", {
     method: "POST",

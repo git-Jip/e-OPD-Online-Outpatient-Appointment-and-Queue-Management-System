@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">e-OPD</title>
+  <defs>
+    <linearGradient id="brand" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2f8d5e"/>
+      <stop offset="1" stop-color="#175348"/>
+    </linearGradient>
+  </defs>
+  <rect x="24" y="24" width="464" height="464" rx="112" fill="url(#brand)" stroke="#f0821e" stroke-opacity=".7" stroke-width="8"/>
+  <rect x="222" y="130" width="68" height="252" rx="34" fill="#fff"/>
+  <rect x="130" y="222" width="252" height="68" rx="34" fill="#fff"/>
+</svg>
