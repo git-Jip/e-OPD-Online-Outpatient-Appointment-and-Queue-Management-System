@@ -1,4 +1,41 @@
 import { z } from "zod";
+import {
+  walkInVisitBaseSchema,
+  withWalkInRefinements,
+} from "./walkInSchemas.js";
+
+/* Built from the shared base WITHOUT a doctorId. Zod strips undeclared keys,
+   so a client that posts one has it discarded -- the secretary's assigned
+   doctor is resolved server-side and is the only doctor reachable here. The
+   final refinement also keeps official first-time patient registration with
+   OPD staff. */
+export const secretaryWalkInRegistrationSchema = withWalkInRefinements(
+  walkInVisitBaseSchema,
+).refine(
+  (input) =>
+    Boolean(input.existingPatientId) &&
+    !input.newPatient &&
+    !input.confirmedNewPerson,
+  {
+    path: ["existingPatientId"],
+    message:
+      "OPD Staff must register first-time patients. Select an existing patient record.",
+  },
+);
+
+/* `search` is required with a minimum length on purpose: this endpoint reaches
+   outside the secretary's assigned-doctor scope, so it must stay a lookup and
+   never become a browsable directory. */
+export const walkInPatientSearchSchema = z.object({
+  /* Messages are spelled out rather than left to the validator's defaults:
+     these surface directly in the UI, and the default text reads like
+     "Too small: expected string to have >=2 characters". */
+  search: z
+    .string()
+    .trim()
+    .min(2, "Type at least 2 characters to search.")
+    .max(100, "Search for a shorter name or number."),
+});
 
 const timeSchema = z
   .string()
@@ -8,15 +45,11 @@ const optionalTime = timeSchema.optional().or(z.literal(""));
 const optionalReason = z.string().trim().max(500).optional().or(z.literal(""));
 const optionalText = (maximum) =>
   z.string().trim().max(maximum).optional().or(z.literal(""));
-const doctorBookingModeSchema = z.enum([
-  "BY_SCHEDULE",
-  "BY_APPOINTMENT",
+const scheduleBookingMethodSchema = z.enum([
+  "SCHEDULE",
+  "APPOINTMENT",
   "BOTH",
 ]);
-
-export const doctorBookingModeUpdateSchema = z.object({
-  bookingMode: doctorBookingModeSchema,
-});
 
 export const doctorScheduleSchema = z
   .object({
@@ -32,6 +65,7 @@ export const doctorScheduleSchema = z
     startTime: timeSchema,
     endTime: timeSchema,
     patientBookingOpensAt: timeSchema.default("06:00"),
+    bookingMethod: scheduleBookingMethodSchema.default("SCHEDULE"),
     slotDurationMinutes: z.coerce.number().int().min(10).max(180),
     maxPatients: z.coerce.number().int().min(1).max(20),
     effectiveFrom: z.string().date(),
@@ -219,7 +253,6 @@ export const doctorProfileSchema = z.object({
   secretaryContactNumber: optionalText(30),
   bio: optionalText(1000),
   isAcceptingAppointments: z.boolean(),
-  bookingMode: doctorBookingModeSchema,
 });
 
 export const secretaryProfileSchema = z.object({

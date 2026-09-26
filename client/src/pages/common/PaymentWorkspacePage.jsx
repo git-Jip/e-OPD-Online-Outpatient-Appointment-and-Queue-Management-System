@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
+import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import {
   getSensitiveActionError,
   useReverifiedAction,
 } from "../../hooks/useReverifiedAction.js";
 import { getApiError } from "../../services/api.js";
+import { PageHeader } from "../../components/common/PageHeader.jsx";
+import { StatusBadge } from "../../components/common/StatusBadge.jsx";
+import { isPaymentForReview } from "../../utils/payments.js";
 import { getLocalDateText } from "../../utils/date.js";
 
 const today = getLocalDateText();
@@ -39,14 +43,6 @@ const statusLabels = {
   REJECTED: "Rejected",
   UNPAID: "Unpaid",
   VERIFIED: "Verified",
-};
-
-const statusStyles = {
-  PENDING_VERIFICATION: "border-amber-200 bg-amber-50 text-amber-800",
-  REFUNDED: "border-violet-200 bg-violet-50 text-violet-800",
-  REJECTED: "border-red-200 bg-red-50 text-red-700",
-  UNPAID: "border-slate-200 bg-slate-50 text-slate-700",
-  VERIFIED: "border-emerald-200 bg-emerald-50 text-emerald-800",
 };
 
 const paymentTypeFilters = [
@@ -268,18 +264,6 @@ function additionalServicesMatch(left, right) {
   );
 }
 
-function StatusBadge({ status }) {
-  return (
-    <span
-      className={`inline-flex rounded-full border px-2.5 py-1 text-xs uppercase ${
-        statusStyles[status] ?? statusStyles.UNPAID
-      }`}
-    >
-      {formatStatus(status)}
-    </span>
-  );
-}
-
 function FieldLabel({ children }) {
   return <span className="text-sm text-slate-700">{children}</span>;
 }
@@ -320,7 +304,7 @@ function SummaryRail({ summary }) {
             <LineIcon name={item.icon} className="h-4 w-4" />
             <span>{item.label}</span>
           </div>
-          <p className="mt-2 truncate text-lg tabular-nums text-slate-950">
+          <p className="mt-2 truncate text-lg tabular-nums text-ink">
             {item.value}
           </p>
           <p className="mt-1 text-xs text-slate-500">{item.helper}</p>
@@ -355,8 +339,8 @@ function PaymentRow({
   return (
     <article
       className={`border-t border-slate-100 first:border-t-0 ${
-        canSelect ? "cursor-pointer hover:bg-cyan-50/60" : "hover:bg-slate-50/70"
-      } ${isSelected ? "bg-cyan-50/60 ring-1 ring-inset ring-cyan-200" : ""}`}
+        canSelect ? "cursor-pointer hover:bg-brand-50/60" : "hover:bg-slate-50/70"
+      } ${isSelected ? "bg-brand-50/60 ring-1 ring-inset ring-brand-200" : ""}`}
       onClick={canSelect ? () => onSelect(payment) : undefined}
       onKeyDown={
         canSelect
@@ -375,7 +359,7 @@ function PaymentRow({
       <div className="grid gap-4 px-5 py-4 lg:grid-cols-[minmax(0,1.5fr)_0.8fr_auto] lg:items-center">
         <div className="min-w-0">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <p className="truncate text-sm text-slate-950">
+            <p className="truncate text-sm text-ink">
               {paymentPatientName(payment)}
             </p>
             <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-500">
@@ -388,7 +372,7 @@ function PaymentRow({
         </div>
 
         <div className="tabular-nums">
-          <p className="text-sm font-bold text-slate-950">
+          <p className="text-sm font-bold text-ink">
             {money(amountDue)}
           </p>
           <p className="mt-1 truncate text-xs text-slate-500">
@@ -406,7 +390,7 @@ function PaymentRow({
       </div>
 
       {payment.rejectionReason ? (
-        <div className="border-t border-red-100 bg-red-50 px-5 py-3 text-sm text-red-700">
+        <div className="border-t border-danger-100 bg-danger-50 px-5 py-3 text-sm text-danger-700">
           {payment.rejectionReason}
         </div>
       ) : null}
@@ -439,7 +423,7 @@ function PaymentQrModal({
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-[90] flex items-center justify-center overflow-hidden bg-slate-950/55 p-3 backdrop-blur-[2px] sm:p-6"
+      className="fixed inset-0 z-[90] flex items-center justify-center overflow-hidden bg-hero/55 p-3 backdrop-blur-[2px] sm:p-6"
     >
       <section
         role="dialog"
@@ -449,16 +433,16 @@ function PaymentQrModal({
       >
         <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-100 px-5 py-4 sm:px-6">
           <div className="flex min-w-0 items-start gap-3">
-            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-cyan-50 text-cyan-700 ring-1 ring-cyan-100">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-700 ring-1 ring-brand-100">
               <LineIcon name="qr" />
             </span>
             <div className="min-w-0">
-              <p className="text-xs font-black uppercase tracking-[0.16em] text-cyan-700">
+              <p className="text-xs font-black uppercase tracking-[0.16em] text-brand-700">
                 QR Ph payment
               </p>
               <h2
                 id="payment-qr-title"
-                className="mt-1 text-xl font-black tracking-tight text-slate-950"
+                className="mt-1 text-xl font-black tracking-tight text-ink"
               >
                 Scan to pay
               </h2>
@@ -479,7 +463,7 @@ function PaymentQrModal({
 
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
           {error ? (
-            <p className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
+            <p className="mb-4 rounded-xl border border-danger-200 bg-danger-50 px-4 py-3 text-sm font-semibold text-danger-700">
               {error}
             </p>
           ) : null}
@@ -488,18 +472,18 @@ function PaymentQrModal({
             <div className="grid min-h-80 place-items-center rounded-2xl border border-slate-200 bg-slate-50 p-5">
               {loading ? (
                 <div className="text-center">
-                  <span className="mx-auto block h-10 w-10 animate-spin rounded-full border-4 border-cyan-100 border-t-cyan-700" />
+                  <span className="mx-auto block h-10 w-10 animate-spin rounded-full border-4 border-brand-100 border-t-brand-700" />
                   <p className="mt-4 text-sm font-bold text-slate-600">
                     Generating secure QR...
                   </p>
                 </div>
               ) : isPaid ? (
-                <div className="text-center text-emerald-700">
-                  <span className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-emerald-100">
+                <div className="text-center text-success-700">
+                  <span className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-success-100">
                     <LineIcon name="check" className="h-8 w-8" />
                   </span>
                   <p className="mt-4 text-lg font-black">Payment received</p>
-                  <p className="mt-1 text-sm font-medium text-emerald-700">
+                  <p className="mt-1 text-sm font-medium text-success-700">
                     PayMongo confirmed this transaction.
                   </p>
                 </div>
@@ -510,12 +494,12 @@ function PaymentQrModal({
                   className="aspect-square w-full max-w-72 rounded-xl border border-slate-200 bg-white object-contain p-3 shadow-sm"
                 />
               ) : (
-                <div className="text-center text-amber-700">
-                  <span className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-amber-100">
+                <div className="text-center text-pending-700">
+                  <span className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-pending-100">
                     <LineIcon name="refresh" className="h-8 w-8" />
                   </span>
                   <p className="mt-4 text-lg font-black">QR no longer active</p>
-                  <p className="mt-1 text-sm font-medium text-amber-700">
+                  <p className="mt-1 text-sm font-medium text-pending-700">
                     Generate a new code before the patient pays.
                   </p>
                 </div>
@@ -523,15 +507,15 @@ function PaymentQrModal({
             </div>
 
             <div className="space-y-4">
-              <div className="rounded-2xl bg-gradient-to-br from-cyan-950 to-blue-900 p-5 text-white">
-                <p className="text-xs font-black uppercase tracking-[0.15em] text-cyan-200">
+              <div className="rounded-2xl bg-gradient-to-br from-brand-950 to-brand-deep-900 p-5 text-white">
+                <p className="text-xs font-black uppercase tracking-[0.15em] text-brand-200">
                   Exact amount
                 </p>
                 <p className="mt-2 text-4xl font-black tabular-nums">
                   {money(payment.amountDue)}
                 </p>
                 <div className="mt-4 flex items-center justify-between gap-3 border-t border-white/15 pt-4">
-                  <span className="text-sm font-semibold text-cyan-100">
+                  <span className="text-sm font-semibold text-brand-100">
                     {isPaid
                       ? "Confirmed"
                       : isPending
@@ -545,7 +529,7 @@ function PaymentQrModal({
               </div>
 
               <div className="rounded-xl border border-slate-200 p-4">
-                <p className="text-sm font-black text-slate-900">
+                <p className="text-sm font-black text-ink-soft">
                   Patient instructions
                 </p>
                 <ol className="mt-3 space-y-2 text-sm font-medium leading-6 text-slate-600">
@@ -623,7 +607,7 @@ function PaymentReceiptModal({ payment, onClose }) {
           onClose();
         }
       }}
-      className="fixed inset-0 z-[80] flex items-center justify-center overflow-hidden bg-slate-950/55 p-3 backdrop-blur-[2px] sm:p-6"
+      className="fixed inset-0 z-[80] flex items-center justify-center overflow-hidden bg-hero/55 p-3 backdrop-blur-[2px] sm:p-6"
     >
       <section
         role="dialog"
@@ -633,16 +617,16 @@ function PaymentReceiptModal({ payment, onClose }) {
       >
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-100 px-5 py-4 sm:px-6">
           <div className="flex min-w-0 items-start gap-3">
-            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-success-50 text-success-700 ring-1 ring-success-100">
               <LineIcon name="check" />
             </span>
             <div className="min-w-0">
-              <p className="text-xs font-black uppercase tracking-[0.16em] text-emerald-700">
+              <p className="text-xs font-black uppercase tracking-[0.16em] text-success-700">
                 Verified transaction
               </p>
               <h2
                 id="payment-receipt-title"
-                className="mt-1 text-xl font-black tracking-tight text-slate-950"
+                className="mt-1 text-xl font-black tracking-tight text-ink"
               >
                 Payment receipt
               </h2>
@@ -664,17 +648,17 @@ function PaymentReceiptModal({ payment, onClose }) {
         <div className="min-h-0 flex-1 overscroll-contain overflow-y-auto px-5 py-5 sm:px-6">
           <div className="grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:items-start">
             <div className="space-y-5">
-              <div className="rounded-xl border border-emerald-100 bg-emerald-50/70 px-4 py-3">
+              <div className="rounded-xl border border-success-100 bg-success-50/70 px-4 py-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <p className="text-sm font-bold text-emerald-950">
+                    <p className="text-sm font-bold text-success-950">
                       Payment completed
                     </p>
-                    <p className="mt-1 text-xs font-medium text-emerald-700">
+                    <p className="mt-1 text-xs font-medium text-success-700">
                       Paid {formatDateTime(payment.paidAt ?? payment.verifiedAt)}
                     </p>
                   </div>
-                  <p className="text-2xl font-black tabular-nums text-emerald-800">
+                  <p className="text-2xl font-black tabular-nums text-success-800">
                     {money(amountPaid)}
                   </p>
                 </div>
@@ -740,10 +724,10 @@ function PaymentReceiptModal({ payment, onClose }) {
             <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <p className="text-xs font-black uppercase tracking-[0.16em] text-cyan-700">
+                  <p className="text-xs font-black uppercase tracking-[0.16em] text-brand-700">
                     Receipt breakdown
                   </p>
-                  <h3 className="mt-1 text-lg font-black text-slate-950">
+                  <h3 className="mt-1 text-lg font-black text-ink">
                     Itemized charges
                   </h3>
                 </div>
@@ -764,7 +748,7 @@ function PaymentReceiptModal({ payment, onClose }) {
                       <span className="min-w-0 break-words font-medium text-slate-700">
                         {item.label}
                       </span>
-                      <span className="font-bold tabular-nums text-slate-950">
+                      <span className="font-bold tabular-nums text-ink">
                         {money(item.amount)}
                       </span>
                     </div>
@@ -787,19 +771,19 @@ function PaymentReceiptModal({ payment, onClose }) {
                 </div>
                 <div className="flex items-center justify-between gap-4 border-t border-slate-200 pt-3">
                   <dt className="font-bold text-slate-700">Total bill</dt>
-                  <dd className="text-lg font-black tabular-nums text-slate-950">
+                  <dd className="text-lg font-black tabular-nums text-ink">
                     {money(amountDue)}
                   </dd>
                 </div>
                 <div className="flex items-center justify-between gap-4">
-                  <dt className="font-bold text-emerald-700">Amount paid</dt>
-                  <dd className="text-lg font-black tabular-nums text-emerald-700">
+                  <dt className="font-bold text-success-700">Amount paid</dt>
+                  <dd className="text-lg font-black tabular-nums text-success-700">
                     {money(amountPaid)}
                   </dd>
                 </div>
                 <div className="flex items-center justify-between gap-4 border-t border-slate-200 pt-3">
                   <dt className="font-bold text-slate-700">Balance</dt>
-                  <dd className="font-black tabular-nums text-slate-950">
+                  <dd className="font-black tabular-nums text-ink">
                     {money(balance)}
                   </dd>
                 </div>
@@ -861,6 +845,7 @@ export function PaymentWorkspacePage({
   recordMode = "PAYMENT",
   billableStatuses = defaultBillableStatuses,
   headerEyebrow = "OPD billing",
+  headerVariant = "hero",
   headerTitle = "Payment workspace",
   headerDescription = "Review posted payments, verify references, and record outpatient charges.",
   showHeaderControls = true,
@@ -990,6 +975,8 @@ export function PaymentWorkspacePage({
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useRealtimeRefresh(() => loadData({ silent: true }));
 
   useEffect(() => {
     if (!autoRefreshMs) {
@@ -1168,12 +1155,7 @@ export function PaymentWorkspacePage({
             records: totals.records + 1,
             rejected:
               totals.rejected + (payment.status === "REJECTED" ? 1 : 0),
-            review:
-              totals.review +
-              (payment.status === "PENDING_VERIFICATION" ||
-              (payment.status === "UNPAID" && !payment.isPosted)
-                ? 1
-                : 0),
+            review: totals.review + (isPaymentForReview(payment) ? 1 : 0),
             unpaid: totals.unpaid + (payment.status === "UNPAID" ? 1 : 0),
             verified:
               totals.verified +
@@ -1668,6 +1650,23 @@ export function PaymentWorkspacePage({
   return (
     <>
       <section className="space-y-4">
+      {headerVariant === "compact" ? (
+        <PageHeader
+          title={headerTitle}
+          description={headerDescription}
+          meta={
+            <>
+              <span>Updated {formatSyncTime(lastUpdated)}</span>
+              <span aria-hidden="true">·</span>
+              <span>{summary.review} for review</span>
+              <span aria-hidden="true">·</span>
+              <span>{paymentView === "HISTORY" ? "History" : "Worklist"} view</span>
+              <span aria-hidden="true">·</span>
+              <span>{filteredPayments.length} records</span>
+            </>
+          }
+        />
+      ) : (
       <div className="secretary-hero-card">
         <div
           className={`grid gap-4 ${
@@ -1677,7 +1676,7 @@ export function PaymentWorkspacePage({
           }`}
         >
           <div>
-            <p className="text-xs uppercase tracking-[0.18em] text-cyan-300">
+            <p className="text-xs uppercase tracking-[0.18em] text-brand-300">
               {headerEyebrow}
             </p>
             <h1 className="mt-1 text-2xl font-medium tracking-tight text-white">
@@ -1724,6 +1723,7 @@ export function PaymentWorkspacePage({
           <span>{filteredPayments.length} records</span>
         </div>
       </div>
+      )}
 
       {message ? <div className="status-success">{message}</div> : null}
       {error ? <div className="status-error">{error}</div> : null}
@@ -1735,7 +1735,7 @@ export function PaymentWorkspacePage({
             : ""
         }`}
       >
-        <section className="overflow-hidden rounded-xl border border-cyan-100 bg-white shadow-sm shadow-cyan-950/5">
+        <section className="overflow-hidden rounded-xl border border-brand-100 bg-white shadow-sm shadow-brand-950/5">
           <div className="space-y-4 border-b border-slate-100 p-5">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
@@ -1744,7 +1744,7 @@ export function PaymentWorkspacePage({
                     ? "Transaction history"
                     : "Payment worklist"}
                 </p>
-                <h2 className="mt-1 text-xl font-medium tracking-tight text-slate-950">
+                <h2 className="mt-1 text-xl font-medium tracking-tight text-ink">
                   {paymentView === "HISTORY"
                     ? "Verified transactions"
                     : "Records and verification"}
@@ -1811,7 +1811,7 @@ export function PaymentWorkspacePage({
                   }}
                   className={`h-10 rounded-lg border px-3 py-2 text-sm font-bold ${
                     paymentView === "HISTORY"
-                      ? "border-cyan-600 bg-cyan-600 text-white"
+                      ? "border-brand-600 bg-brand-600 text-white"
                       : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
                   }`}
                 >
@@ -1869,7 +1869,7 @@ export function PaymentWorkspacePage({
         {canRecordPayments && paymentView !== "HISTORY" ? (
           <form
             onSubmit={submitPayment}
-            className="rounded-xl border border-cyan-100 bg-gradient-to-br from-white to-cyan-50/35 shadow-sm shadow-cyan-950/5 xl:sticky xl:top-24"
+            className="rounded-xl border border-brand-100 bg-gradient-to-br from-white to-brand-50/35 shadow-sm shadow-brand-950/5 xl:sticky xl:top-24"
           >
           <div className="border-b border-slate-100 p-5">
             <div>
@@ -1878,7 +1878,7 @@ export function PaymentWorkspacePage({
                   ? "Transaction record"
                   : "Payment entry"}
               </p>
-              <h2 className="mt-1 text-xl font-medium tracking-tight text-slate-950">
+              <h2 className="mt-1 text-xl font-medium tracking-tight text-ink">
                 {paymentView === "HISTORY"
                   ? "Receipt and breakdown"
                   : isChargeOnly
@@ -1928,14 +1928,14 @@ export function PaymentWorkspacePage({
                           ? "Payment receipt"
                           : "Patient review"}
                       </p>
-                      <p className="mt-1 truncate text-sm font-bold text-slate-950">
+                      <p className="mt-1 truncate text-sm font-bold text-ink">
                         {selectedPatientName}
                       </p>
                       <p className="mt-1 truncate text-xs text-slate-500">
                         {selectedPatientContext}
                       </p>
                     </div>
-                    <span className="rounded-full border border-cyan-100 bg-cyan-50 px-3 py-1 text-xs font-bold text-cyan-700">
+                    <span className="rounded-full border border-brand-100 bg-brand-50 px-3 py-1 text-xs font-bold text-brand-700">
                       {selectedTypeLabel}
                     </span>
                   </div>
@@ -1992,26 +1992,26 @@ export function PaymentWorkspacePage({
                       </div>
                       {selectedReviewPayment.status === "UNPAID" &&
                       !selectedReviewPayment.isPosted ? (
-                        <p className="mt-3 rounded-lg border border-amber-100 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800">
+                        <p className="mt-3 rounded-lg border border-pending-100 bg-pending-50 px-3 py-2 text-sm font-semibold text-pending-800">
                           Review and post this bill so it appears in the
                           patient&apos;s Payments page.
                         </p>
                       ) : selectedReviewPayment.status === "UNPAID" &&
                         selectedPaymentHasActiveQr ? (
-                        <p className="mt-3 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-800">
+                        <p className="mt-3 rounded-lg border border-info-100 bg-info-50 px-3 py-2 text-sm font-semibold text-info-800">
                           QR payment pending until {formatDateTime(
                             selectedReviewPayment.paymentQr.expiresAt,
                           )}. Open the QR to monitor payment.
                         </p>
                       ) : selectedReviewPayment.status === "UNPAID" &&
                         selectedReviewPayment.onsitePaymentRequestedAt ? (
-                        <p className="mt-3 rounded-lg border border-amber-100 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800">
+                        <p className="mt-3 rounded-lg border border-pending-100 bg-pending-50 px-3 py-2 text-sm font-semibold text-pending-800">
                           The patient chose Pay onsite. Record payment only
                           after the clinic receives it.
                         </p>
                       ) : selectedReviewPayment.status === "UNPAID" &&
                         selectedReviewPayment.isPosted ? (
-                        <p className="mt-3 rounded-lg border border-cyan-100 bg-cyan-50 px-3 py-2 text-sm font-semibold text-cyan-800">
+                        <p className="mt-3 rounded-lg border border-brand-100 bg-brand-50 px-3 py-2 text-sm font-semibold text-brand-800">
                           Bill posted. The patient can now pay online or choose
                           Pay onsite, or you can present a payment QR.
                         </p>
@@ -2020,14 +2020,14 @@ export function PaymentWorkspacePage({
                         <span className="text-sm text-slate-500">
                           Amount due
                         </span>
-                        <span className="tabular-nums text-2xl font-black text-slate-950">
+                        <span className="tabular-nums text-2xl font-black text-ink">
                           {money(selectedAmountDue)}
                         </span>
                       </div>
                       <div className="mt-3 grid gap-2 text-sm">
                         <div className="flex items-center justify-between gap-3">
                           <span className="text-slate-500">Amount paid</span>
-                          <span className="font-bold tabular-nums text-slate-950">
+                          <span className="font-bold tabular-nums text-ink">
                             {money(selectedAmountPaid)}
                           </span>
                         </div>
@@ -2036,8 +2036,8 @@ export function PaymentWorkspacePage({
                           <span
                             className={`font-bold tabular-nums ${
                               selectedBalance > 0
-                                ? "text-amber-700"
-                                : "text-emerald-700"
+                                ? "text-pending-700"
+                                : "text-success-700"
                             }`}
                           >
                             {money(selectedBalance)}
@@ -2073,7 +2073,7 @@ export function PaymentWorkspacePage({
                                   <span className="min-w-0 truncate text-slate-600">
                                     {item.label}
                                   </span>
-                                  <span className="shrink-0 font-bold tabular-nums text-slate-950">
+                                  <span className="shrink-0 font-bold tabular-nums text-ink">
                                     {money(item.amount)}
                                   </span>
                                 </div>
@@ -2099,16 +2099,16 @@ export function PaymentWorkspacePage({
                               <dt className="font-bold text-slate-700">
                                 Total bill
                               </dt>
-                              <dd className="font-black tabular-nums text-slate-950">
+                              <dd className="font-black tabular-nums text-ink">
                                 {money(selectedReviewPayment.amountDue)}
                               </dd>
                             </div>
                             {paymentView === "HISTORY" ? (
                               <div className="flex items-center justify-between gap-3">
-                                <dt className="font-bold text-emerald-700">
+                                <dt className="font-bold text-success-700">
                                   Amount paid
                                 </dt>
-                                <dd className="font-black tabular-nums text-emerald-700">
+                                <dd className="font-black tabular-nums text-success-700">
                                   {money(selectedReviewPayment.amountPaid)}
                                 </dd>
                               </div>
@@ -2149,7 +2149,7 @@ export function PaymentWorkspacePage({
                       <button
                         type="button"
                         onClick={openChargeEditor}
-                        className="rounded-lg border border-cyan-200 bg-white px-3 py-2 text-sm font-bold text-cyan-700 hover:bg-cyan-50"
+                        className="rounded-lg border border-brand-200 bg-white px-3 py-2 text-sm font-bold text-brand-700 hover:bg-brand-50"
                       >
                         {selectedPaymentIsPosted
                           ? "Edit bill"
@@ -2160,7 +2160,7 @@ export function PaymentWorkspacePage({
                           <button
                             type="button"
                             onClick={() => openPaymentQr(selectedReviewPayment)}
-                            className="rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm font-bold text-blue-700 hover:bg-blue-50"
+                            className="rounded-lg border border-brand-deep-200 bg-white px-3 py-2 text-sm font-bold text-brand-deep-700 hover:bg-brand-deep-50"
                           >
                             {selectedPaymentHasActiveQr
                               ? "View payment QR"
@@ -2174,7 +2174,7 @@ export function PaymentWorkspacePage({
                         <button
                           type="button"
                           onClick={openOnsitePayment}
-                          className="rounded-lg border border-amber-200 bg-white px-3 py-2 text-sm font-bold text-amber-700 hover:bg-amber-50"
+                          className="rounded-lg border border-pending-200 bg-white px-3 py-2 text-sm font-bold text-pending-700 hover:bg-pending-50"
                         >
                           Record payment received
                         </button>
@@ -2183,13 +2183,13 @@ export function PaymentWorkspacePage({
                   ) : null}
 
                   {selectedPaymentCanReview ? (
-                    <div className="mt-4 rounded-lg border border-amber-100 bg-amber-50 p-3">
+                    <div className="mt-4 rounded-lg border border-pending-100 bg-pending-50 p-3">
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div>
-                          <p className="text-xs uppercase tracking-wide text-amber-800">
+                          <p className="text-xs uppercase tracking-wide text-pending-800">
                             Payment review
                           </p>
-                          <p className="mt-1 text-sm text-amber-900">
+                          <p className="mt-1 text-sm text-pending-900">
                             Confirm or reject this exceptional payment that
                             requires manual review.
                           </p>
@@ -2201,7 +2201,7 @@ export function PaymentWorkspacePage({
                               setRejectingPaymentId(selectedReviewPayment.id);
                               setRejectionReason("");
                             }}
-                            className="rounded-md border border-red-200 bg-white px-3 py-2 text-sm text-red-700 hover:bg-red-50"
+                            className="rounded-md border border-danger-200 bg-white px-3 py-2 text-sm text-danger-700 hover:bg-danger-50"
                           >
                             Reject
                           </button>
@@ -2210,7 +2210,7 @@ export function PaymentWorkspacePage({
                             onClick={() =>
                               review(selectedReviewPayment.id, "VERIFIED")
                             }
-                            className="rounded-md bg-gradient-to-r from-cyan-600 to-blue-700 px-3 py-2 text-sm font-bold text-white shadow-sm shadow-blue-700/20 hover:from-cyan-700 hover:to-blue-800"
+                            className="rounded-md bg-gradient-to-r from-brand-600 to-brand-deep-700 px-3 py-2 text-sm font-bold text-white shadow-sm shadow-brand-deep-700/20 hover:from-brand-700 hover:to-brand-deep-800"
                           >
                             Verify
                           </button>
@@ -2226,7 +2226,7 @@ export function PaymentWorkspacePage({
                               onChange={(event) =>
                                 setRejectionReason(event.target.value)
                               }
-                              className="mt-1 w-full rounded-md border border-red-200 bg-white px-3 py-2.5 text-sm text-slate-950 outline-none focus:ring-4 focus:ring-red-100"
+                              className="mt-1 w-full rounded-md border border-danger-200 bg-white px-3 py-2.5 text-sm text-ink outline-none focus:ring-4 focus:ring-danger-100"
                               placeholder="Reference number does not match"
                             />
                           </label>
@@ -2250,7 +2250,7 @@ export function PaymentWorkspacePage({
                                   rejectionReason,
                                 )
                               }
-                              className="rounded-md bg-red-700 px-4 py-2.5 text-sm text-white"
+                              className="rounded-md bg-danger-700 px-4 py-2.5 text-sm text-white"
                             >
                               Confirm reject
                             </button>
@@ -2271,7 +2271,7 @@ export function PaymentWorkspacePage({
 
           </div>
           {showChargeEditor ? (
-            <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/35 p-4">
+            <div className="fixed inset-0 z-50 grid place-items-center bg-hero/35 p-4">
               <div
                 aria-modal="true"
                 role="dialog"
@@ -2279,10 +2279,10 @@ export function PaymentWorkspacePage({
               >
                 <div className="flex items-start justify-between gap-4 border-b border-slate-100 p-5">
                   <div>
-                    <p className="text-xs uppercase tracking-[0.18em] text-cyan-700">
+                    <p className="text-xs uppercase tracking-[0.18em] text-brand-700">
                       {selectedPaymentIsPosted ? "Edit bill" : "Post bill"}
                     </p>
-                    <h3 className="mt-1 text-lg font-bold text-slate-950">
+                    <h3 className="mt-1 text-lg font-bold text-ink">
                       {selectedPatientName}
                     </h3>
                   </div>
@@ -2299,7 +2299,7 @@ export function PaymentWorkspacePage({
 
                 <div className="space-y-5 p-5">
                   {selectedPaymentHasActiveQr ? (
-                    <p className="rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-800">
+                    <p className="rounded-lg border border-info-100 bg-info-50 px-3 py-2 text-sm font-semibold text-info-800">
                       Saving bill changes will cancel the active payment QR. A
                       new QR must be generated for the updated amount.
                     </p>
@@ -2418,7 +2418,7 @@ export function PaymentWorkspacePage({
                             <button
                               type="button"
                               onClick={() => removeAdditionalService(index)}
-                              className="grid h-11 w-11 place-items-center rounded-lg border border-red-200 bg-white text-red-700 hover:bg-red-50"
+                              className="grid h-11 w-11 place-items-center rounded-lg border border-danger-200 bg-white text-danger-700 hover:bg-danger-50"
                               aria-label="Remove additional service"
                               title="Remove additional service"
                             >
@@ -2443,14 +2443,14 @@ export function PaymentWorkspacePage({
                     </div>
                     <div className="mt-2 flex items-center justify-between gap-4">
                       <span className="text-sm text-slate-500">Amount due</span>
-                      <span className="tabular-nums text-lg font-black text-slate-950">
+                      <span className="tabular-nums text-lg font-black text-ink">
                         {money(computedDue)}
                       </span>
                     </div>
                   </div>
 
                   {!selectedPaymentIsPosted ? (
-                    <p className="rounded-lg border border-cyan-100 bg-cyan-50 px-3 py-2 text-sm font-semibold text-cyan-800">
+                    <p className="rounded-lg border border-brand-100 bg-brand-50 px-3 py-2 text-sm font-semibold text-brand-800">
                       Posting makes this bill visible in the patient&apos;s
                       Payments page without marking it paid.
                     </p>
@@ -2481,7 +2481,7 @@ export function PaymentWorkspacePage({
           ) : null}
 
           {showOnsitePaymentForm ? (
-            <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/35 p-4">
+            <div className="fixed inset-0 z-50 grid place-items-center bg-hero/35 p-4">
               <div
                 aria-modal="true"
                 role="dialog"
@@ -2489,10 +2489,10 @@ export function PaymentWorkspacePage({
               >
                 <div className="flex items-start justify-between gap-4 border-b border-slate-100 p-5">
                   <div>
-                    <p className="text-xs uppercase tracking-[0.18em] text-amber-700">
+                    <p className="text-xs uppercase tracking-[0.18em] text-pending-700">
                       Record received payment
                     </p>
-                    <h3 className="mt-1 text-lg font-bold text-slate-950">
+                    <h3 className="mt-1 text-lg font-bold text-ink">
                       {selectedPatientName}
                     </h3>
                   </div>
@@ -2508,17 +2508,17 @@ export function PaymentWorkspacePage({
                 </div>
 
                 <div className="space-y-5 p-5">
-                  <p className="rounded-lg border border-amber-100 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900">
+                  <p className="rounded-lg border border-pending-100 bg-pending-50 px-3 py-2 text-sm font-semibold text-pending-900">
                     Use this only after the clinic has received the full
                     payment. Confirming it will mark the bill paid and verified
                     {selectedPaymentHasActiveQr
                       ? " and cancel the active QR to prevent duplicate payment."
                       : "."}
                   </p>
-                  <div className="rounded-lg bg-amber-50 p-3">
+                  <div className="rounded-lg bg-pending-50 p-3">
                     <div className="flex items-center justify-between gap-4">
-                      <span className="text-sm text-amber-900">Amount due</span>
-                      <span className="tabular-nums text-lg font-black text-slate-950">
+                      <span className="text-sm text-pending-900">Amount due</span>
+                      <span className="tabular-nums text-lg font-black text-ink">
                         {money(computedDue)}
                       </span>
                     </div>

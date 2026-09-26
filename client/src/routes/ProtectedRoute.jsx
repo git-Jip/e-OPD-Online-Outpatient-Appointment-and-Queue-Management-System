@@ -1,8 +1,10 @@
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import {
+  getPatientSetupPath,
   getRoleDashboardPath,
   getUserHomePath,
+  patientSetupPaths,
   personnelMfaEnrollmentPath,
 } from "../utils/auth.js";
 
@@ -31,9 +33,9 @@ export function ProtectedRoute({ allowedRoles }) {
   if (
     user.role === "PATIENT" &&
     !user.profileComplete &&
-    location.pathname !== "/patient/profile"
+    !patientSetupPaths.includes(location.pathname)
   ) {
-    return <Navigate to="/patient/profile" replace />;
+    return <Navigate to={getPatientSetupPath(user)} replace />;
   }
 
   return <Outlet />;

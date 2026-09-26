@@ -56,6 +56,16 @@ export const permissionDefinitions = [
     name: "Manage price rules",
     description: "Create and update centralized OPD service price rules.",
   },
+  {
+    /* Separate from OPD_OPERATIONS_ACCESS on purpose. Approving a link hands a
+       patient's whole visit history to a login, which is a different order of
+       decision from registering a walk-in -- and keeping it separate lets an
+       administrator withdraw it without shutting down OPD operations. */
+    code: "PATIENT_RECORD_CLAIM_REVIEW",
+    name: "Review patient record link requests",
+    description:
+      "Verify a patient's identity at the counter and link an existing hospital record to their online account.",
+  },
 ];
 
 export const requiredAdminPermissions = [
@@ -71,11 +81,12 @@ const defaultRolePermissions = {
   PATIENT: ["PATIENT_PORTAL_ACCESS"],
   DOCTOR: ["DOCTOR_MODULE_ACCESS"],
   DOCTOR_SECRETARY: ["DOCTOR_MODULE_ACCESS"],
-  OPD_STAFF: ["OPD_OPERATIONS_ACCESS"],
+  OPD_STAFF: ["OPD_OPERATIONS_ACCESS", "PATIENT_RECORD_CLAIM_REVIEW"],
   ADMIN: [
     "PATIENT_PORTAL_ACCESS",
     "DOCTOR_MODULE_ACCESS",
     "OPD_OPERATIONS_ACCESS",
+    "PATIENT_RECORD_CLAIM_REVIEW",
     ...requiredAdminPermissions,
   ],
 };

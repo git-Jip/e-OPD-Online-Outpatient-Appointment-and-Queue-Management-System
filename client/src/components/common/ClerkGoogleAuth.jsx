@@ -76,7 +76,7 @@ function LoadingSpinner() {
   return (
     <span
       aria-hidden="true"
-      className="h-5 w-5 rounded-full border-2 border-blue-200 border-t-blue-700 motion-safe:animate-spin"
+      className="h-5 w-5 rounded-full border-2 border-brand-deep-200 border-t-brand-deep-700 motion-safe:animate-spin"
     />
   );
 }
@@ -95,12 +95,19 @@ function GoogleButtonContent({
       aria-busy={busy ? "true" : undefined}
       disabled={disabled}
       onClick={onClick ?? onUnavailable}
-      className="flex w-full items-center justify-center gap-3 rounded-2xl border border-blue-100 bg-white px-4 py-3.5 text-sm font-black text-slate-800 shadow-sm shadow-blue-950/5 ring-1 ring-white/80 transition hover:-translate-y-0.5 hover:border-cyan-300 hover:bg-cyan-50/80 hover:text-blue-700 hover:shadow-lg hover:shadow-blue-700/10 disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60"
+      className="flex w-full items-center justify-center gap-3 rounded-2xl border border-brand-deep-100 bg-white px-4 py-3.5 text-sm font-black text-slate-800 shadow-sm shadow-brand-deep-950/5 ring-1 ring-white/80 transition hover:-translate-y-0.5 hover:border-brand-300 hover:bg-brand-50/80 hover:text-brand-deep-700 hover:shadow-lg hover:shadow-brand-deep-700/10 disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60"
     >
       {busy ? <LoadingSpinner /> : <GoogleIcon />}
       {label ?? getGoogleButtonLabel(mode)}
     </button>
   );
+}
+
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function getGoogleLoginHint(value) {
+  const email = value?.trim() ?? "";
+  return emailPattern.test(email) ? email : "";
 }
 
 function getClerkErrorMessage(error) {
@@ -112,7 +119,7 @@ function getClerkErrorMessage(error) {
   );
 }
 
-function ConfiguredClerkGoogleAuthButton({ mode, onError, onStatus }) {
+function ConfiguredClerkGoogleAuthButton({ loginHint, mode, onError, onStatus }) {
   const clerk = useClerk();
   const { isSignedIn } = useClerkAuth();
   const { isLoaded: isSignInLoaded, signIn } = useSignIn();
@@ -141,10 +148,34 @@ function ConfiguredClerkGoogleAuthButton({ mode, onError, onStatus }) {
 
       markGoogleSyncPending();
 
+      const callbackUrl = `${origin}/sso-callback`;
+      const googleLoginHint = getGoogleLoginHint(loginHint);
+
+      if (googleLoginHint) {
+        // Google opens the typed account directly (or its sign-in page when
+        // that account is not in this browser yet). authenticateWithRedirect
+        // cannot pass a login hint, so start the attempt the same way it does.
+        const attempt = await signIn.create({
+          strategy: "oauth_google",
+          redirectUrl: clerk.buildUrlWithAuth(callbackUrl),
+          actionCompleteRedirectUrl: callbackUrl,
+          oidcLoginHint: googleLoginHint,
+        });
+        const { status, externalVerificationRedirectURL } =
+          attempt.firstFactorVerification;
+
+        if (status !== "unverified" || !externalVerificationRedirectURL) {
+          throw new Error("Unable to open Google sign-in. Please try again.");
+        }
+
+        window.location.assign(externalVerificationRedirectURL.toString());
+        return;
+      }
+
       await signIn.authenticateWithRedirect({
         strategy: "oauth_google",
-        redirectUrl: `${origin}/sso-callback`,
-        redirectUrlComplete: `${origin}/sso-callback`,
+        redirectUrl: callbackUrl,
+        redirectUrlComplete: callbackUrl,
         oidcPrompt: "select_account",
       });
     } catch (error) {
@@ -153,7 +184,7 @@ function ConfiguredClerkGoogleAuthButton({ mode, onError, onStatus }) {
       onStatus?.("");
       onError?.(getClerkErrorMessage(error));
     }
-  }, [clerk, isLoaded, mode, onError, onStatus, opening, signIn]);
+  }, [clerk, isLoaded, loginHint, mode, onError, onStatus, opening, signIn]);
 
   useEffect(() => {
     if (!isLoaded || opening) {
@@ -212,6 +243,7 @@ function ConfiguredClerkGoogleAuthButton({ mode, onError, onStatus }) {
 }
 
 export function ClerkGoogleAuthButton({
+  loginHint,
   mode = "sign-in",
   onError,
   onStatus,
@@ -228,6 +260,7 @@ export function ClerkGoogleAuthButton({
 
   return (
     <ConfiguredClerkGoogleAuthButton
+      loginHint={loginHint}
       mode={mode}
       onError={onError}
       onStatus={onStatus}

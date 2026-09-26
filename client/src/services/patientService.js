@@ -106,3 +106,20 @@ export async function downloadMedicalRequestDocument(requestId) {
   });
   return response.data;
 }
+
+export async function getRecordClaims() {
+  const response = await api.get("/patient/record-claims");
+  return response.data.claims;
+}
+
+export async function submitRecordClaim(details) {
+  const response = await api.post("/patient/record-claims", details);
+  return response.data.claim;
+}
+
+export async function dismissRecordClaim(targetPatientId) {
+  const response = await api.delete(
+    `/patient/record-claims/${targetPatientId}`,
+  );
+  return response.data.claim;
+}

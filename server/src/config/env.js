@@ -17,6 +17,12 @@ function isRealWebhookSecret(value) {
   return /^whsec_/.test(value ?? "") || (value?.length ?? 0) >= 16;
 }
 
+const optionalNonEmptyString = z.preprocess(
+  (value) =>
+    typeof value === "string" && value.trim() === "" ? undefined : value,
+  z.string().trim().min(1).optional(),
+);
+
 const envSchema = z
   .object({
     DATABASE_URL: z.string().min(1),
@@ -55,6 +61,30 @@ const envSchema = z
       .string()
       .url()
       .default("https://api.paymongo.com/v1"),
+    PHILSMS_API_TOKEN: optionalNonEmptyString,
+    PHILSMS_SENDER_ID: z.preprocess(
+      (value) =>
+        typeof value === "string" && value.trim() === "" ? undefined : value,
+      z
+        .string()
+        .trim()
+        .min(1)
+        .max(11)
+        .regex(
+          /^[A-Za-z0-9]+$/,
+          "Use an alphanumeric Sender ID of up to 11 characters.",
+        )
+        .optional(),
+    ),
+    PHILSMS_API_BASE_URL: z
+      .string()
+      .url()
+      .default("https://dashboard.philsms.com/api/v3"),
+    PHILSMS_REQUEST_TIMEOUT_MS: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(10000),
     NODE_ENV: z
       .enum(["development", "test", "production"])
       .default("development"),
@@ -132,6 +162,7 @@ const envSchema = z
         });
       }
     }
+
   });
 
 export const env = envSchema.parse(process.env);
@@ -159,4 +190,14 @@ export const payMongoEnv = {
   paymentMethodTypes: env.PAYMONGO_PAYMENT_METHOD_TYPES.split(",")
     .map((method) => method.trim())
     .filter(Boolean),
+};
+
+export const philSmsEnv = {
+  isConfigured:
+    env.NODE_ENV !== "test" &&
+    Boolean(env.PHILSMS_API_TOKEN && env.PHILSMS_SENDER_ID),
+  apiToken: env.PHILSMS_API_TOKEN,
+  senderId: env.PHILSMS_SENDER_ID,
+  apiBaseUrl: env.PHILSMS_API_BASE_URL.replace(/\/$/, ""),
+  requestTimeoutMs: env.PHILSMS_REQUEST_TIMEOUT_MS,
 };

@@ -1,37 +1,56 @@
+import { createServer } from "node:http";
 import { app } from "./app.js";
 import { env } from "./config/env.js";
 import { prisma } from "./config/prisma.js";
 import { ensureSystemRoles } from "./services/roleService.js";
 import { expirePastAppointments } from "./services/appointmentExpiryService.js";
 import { autoCloseEndedQueueSessions } from "./services/queueSessionClosureService.js";
+import { attachRealtime, publishDataChanged } from "./realtime.js";
+import {
+  failStaleProcessingSms,
+  startSmsDispatcher,
+} from "./services/smsService.js";
 
 async function startServer() {
   await ensureSystemRoles();
   await expirePastAppointments();
   await autoCloseEndedQueueSessions();
+  await failStaleProcessingSms();
+  const stopSmsDispatcher = startSmsDispatcher();
 
   const appointmentExpiryTimer = setInterval(() => {
-    expirePastAppointments().catch((error) => {
-      console.error("Unable to expire past appointments.", error);
-    });
+    expirePastAppointments()
+      .then((count) => {
+        if (count > 0) publishDataChanged();
+      })
+      .catch((error) => {
+        console.error("Unable to expire past appointments.", error);
+      });
   }, 60 * 60 * 1000);
   appointmentExpiryTimer.unref();
 
   const queueSessionClosureTimer = setInterval(() => {
-    autoCloseEndedQueueSessions().catch((error) => {
-      console.error("Unable to close ended queue sessions.", error);
-    });
+    autoCloseEndedQueueSessions()
+      .then((count) => {
+        if (count > 0) publishDataChanged();
+      })
+      .catch((error) => {
+        console.error("Unable to close ended queue sessions.", error);
+      });
   }, 60 * 1000);
   queueSessionClosureTimer.unref();
 
-  const server = app.listen(env.PORT, () => {
+  const server = createServer(app);
+  const io = attachRealtime(server);
+  server.listen(env.PORT, () => {
     console.log(`e-OPD API is running at http://localhost:${env.PORT}`);
   });
 
   const shutDown = async () => {
     clearInterval(appointmentExpiryTimer);
     clearInterval(queueSessionClosureTimer);
-    server.close(async () => {
+    stopSmsDispatcher();
+    io.close(async () => {
       await prisma.$disconnect();
       process.exit(0);
     });

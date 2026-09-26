@@ -2,6 +2,7 @@ import { ClerkProvider } from "@clerk/react";
 import { useNavigate } from "react-router-dom";
 import {
   clerkAppearance,
+  clerkLocalization,
   clerkPaths,
   clerkPublishableKey,
   isClerkConfigured,
@@ -27,6 +28,7 @@ export function OptionalClerkProvider({ children }) {
         "reset-password": clerkPaths.resetPassword,
       }}
       appearance={clerkAppearance}
+      localization={clerkLocalization}
       routerPush={(to) => navigate(to)}
       routerReplace={(to) => navigate(to, { replace: true })}
     >

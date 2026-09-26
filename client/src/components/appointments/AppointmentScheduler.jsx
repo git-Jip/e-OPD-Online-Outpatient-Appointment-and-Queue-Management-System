@@ -74,6 +74,10 @@ export function AppointmentScheduler({
   time,
   minDate = getLocalDateText(),
   timeSlots = defaultTimeSlots,
+  // Dates the doctor does not take requests on. Null means "not restricted",
+  // which keeps the component usable without availability data.
+  selectableDates = null,
+  onMonthChange,
   onDateChange,
   onTimeChange,
   onConfirm,
@@ -83,6 +87,10 @@ export function AppointmentScheduler({
     const initialDate = parseDateText(date || minDate);
     return new Date(initialDate.getFullYear(), initialDate.getMonth(), 1);
   });
+
+  useEffect(() => {
+    onMonthChange?.(monthText(visibleMonth));
+  }, [visibleMonth, onMonthChange]);
 
   useEffect(() => {
     if (!date) return;
@@ -141,14 +149,14 @@ export function AppointmentScheduler({
     <section className="mt-5 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-slate-950/5">
       <header className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:px-6">
         <div>
-          <p className="text-xs font-black uppercase tracking-[0.16em] text-cyan-700">
+          <p className="text-xs font-black uppercase tracking-[0.16em] text-brand-700">
             Preferred schedule
           </p>
-          <h3 className="mt-1 text-lg font-black text-slate-950">
+          <h3 className="mt-1 text-lg font-black text-ink">
             Choose a date and time
           </h3>
         </div>
-        <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-bold text-amber-800">
+        <span className="rounded-full border border-pending-200 bg-pending-50 px-3 py-1 text-xs font-bold text-pending-800">
           Subject to secretary approval
         </span>
       </header>
@@ -161,18 +169,18 @@ export function AppointmentScheduler({
               onClick={() => changeMonth(-1)}
               disabled={previousMonthDisabled}
               aria-label="Previous month"
-              className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:border-cyan-300 hover:bg-cyan-50 hover:text-cyan-800 disabled:cursor-not-allowed disabled:opacity-35"
+              className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-800 disabled:cursor-not-allowed disabled:opacity-35"
             >
               <ChevronIcon direction="left" />
             </button>
-            <p className="text-sm font-black text-slate-900">
+            <p className="text-sm font-black text-ink-soft">
               {formatMonth(visibleMonth)}
             </p>
             <button
               type="button"
               onClick={() => changeMonth(1)}
               aria-label="Next month"
-              className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:border-cyan-300 hover:bg-cyan-50 hover:text-cyan-800"
+              className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-800"
             >
               <ChevronIcon direction="right" />
             </button>
@@ -192,7 +200,10 @@ export function AppointmentScheduler({
                 return <span key={`empty-${index}`} className="h-10" />;
               }
 
-              const isPast = calendarDay.value < minDate;
+              const isClosed =
+                selectableDates !== null &&
+                !selectableDates.has(calendarDay.value);
+              const isPast = calendarDay.value < minDate || isClosed;
               const isSelected = calendarDay.value === date;
               const isToday = calendarDay.value === today;
 
@@ -205,17 +216,17 @@ export function AppointmentScheduler({
                   aria-label={formatSelectedDate(calendarDay.value)}
                   aria-pressed={isSelected}
                   aria-current={isToday ? "date" : undefined}
-                  className={`relative grid h-10 place-items-center rounded-lg text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 ${
+                  className={`relative grid h-10 place-items-center rounded-lg text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
                     isSelected
-                      ? "bg-gradient-to-r from-cyan-600 to-blue-700 text-white shadow-md shadow-blue-700/20"
+                      ? "bg-gradient-to-r from-brand-600 to-brand-deep-700 text-white shadow-md shadow-brand-deep-700/20"
                       : isPast
                         ? "cursor-not-allowed text-slate-300 line-through"
-                        : "text-slate-700 hover:bg-cyan-50 hover:text-cyan-800"
+                        : "text-slate-700 hover:bg-brand-50 hover:text-brand-800"
                   }`}
                 >
                   {calendarDay.dayNumber}
                   {isToday && !isSelected ? (
-                    <span className="absolute bottom-1 h-1 w-1 rounded-full bg-cyan-600" />
+                    <span className="absolute bottom-1 h-1 w-1 rounded-full bg-brand-600" />
                   ) : null}
                 </button>
               );
@@ -225,7 +236,7 @@ export function AppointmentScheduler({
 
         <div className="p-4 sm:p-5">
           <div>
-            <p className="text-sm font-black text-slate-900">Preferred time</p>
+            <p className="text-sm font-black text-ink-soft">Preferred time</p>
             <p className="mt-1 text-xs leading-5 text-slate-500">
               Choose the time you prefer. The secretary may approve it or offer
               another available time.
@@ -233,6 +244,13 @@ export function AppointmentScheduler({
           </div>
 
           <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3">
+            {timeSlots.length === 0 ? (
+              <p className="col-span-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-4 text-sm font-semibold text-slate-500">
+                {date
+                  ? "The doctor does not take appointment requests on this date."
+                  : "Select a date to see the available times."}
+              </p>
+            ) : null}
             {timeSlots.map((slot) => {
               const isPastTime = date === today && slot <= currentTime;
               const isDisabled = !date || isPastTime;
@@ -245,12 +263,12 @@ export function AppointmentScheduler({
                   disabled={isDisabled}
                   onClick={() => onTimeChange(slot)}
                   aria-pressed={isSelected}
-                  className={`rounded-lg border px-3 py-2.5 text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 focus-visible:ring-offset-2 ${
+                  className={`rounded-lg border px-3 py-2.5 text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
                     isSelected
-                      ? "border-blue-700 bg-gradient-to-r from-cyan-600 to-blue-700 text-white shadow-md shadow-blue-700/20"
+                      ? "border-brand-deep-700 bg-gradient-to-r from-brand-600 to-brand-deep-700 text-white shadow-md shadow-brand-deep-700/20"
                       : isDisabled
                         ? "cursor-not-allowed border-slate-100 bg-slate-50 text-slate-300"
-                        : "border-slate-200 bg-white text-slate-700 hover:border-cyan-300 hover:bg-cyan-50 hover:text-cyan-800"
+                        : "border-slate-200 bg-white text-slate-700 hover:border-brand-300 hover:bg-brand-50 hover:text-brand-800"
                   }`}
                 >
                   {formatTime(slot)}
@@ -265,7 +283,7 @@ export function AppointmentScheduler({
             </p>
           ) : date === today &&
             timeSlots.every((slot) => slot <= currentTime) ? (
-            <p className="mt-4 rounded-lg border border-amber-100 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+            <p className="mt-4 rounded-lg border border-pending-100 bg-pending-50 px-3 py-2 text-xs font-semibold text-pending-800">
               No preferred times remain today. Select a future date.
             </p>
           ) : null}
@@ -277,7 +295,7 @@ export function AppointmentScheduler({
           type="button"
           onClick={onReset}
           disabled={!date && !time}
-          className="rounded-lg px-3 py-2 text-sm font-bold text-slate-600 transition hover:bg-white hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-40"
+          className="rounded-lg px-3 py-2 text-sm font-bold text-slate-600 transition hover:bg-white hover:text-ink-soft disabled:cursor-not-allowed disabled:opacity-40"
         >
           Reset
         </button>

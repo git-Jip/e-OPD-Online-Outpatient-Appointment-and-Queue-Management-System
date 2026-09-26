@@ -125,15 +125,21 @@ test("authentication pages fit a mobile viewport", async ({ page }) => {
   await expectNoHorizontalOverflow(page);
 });
 
-test("authentication pages link to public legal documents", async ({ page }) => {
+test("authentication pages open public legal documents", async ({ page }) => {
   await page.goto("/login");
   await expect(page.getByRole("link", { name: "Terms and Conditions" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Privacy Notice" })).toBeVisible();
 
   await page.getByRole("link", { name: "Privacy Notice" }).click();
-  await expect(page).toHaveURL(/\/privacy$/);
-  await expect(page.getByRole("heading", { name: "Privacy Notice", level: 1 })).toBeVisible();
-  await expect(page.getByRole("heading", { name: /Your data privacy rights/ })).toBeVisible();
+  await expect(page).toHaveURL(/\/login$/);
+
+  const privacyDialog = page.getByRole("dialog", { name: "Privacy Notice" });
+  await expect(privacyDialog).toBeVisible();
+  await expect(
+    privacyDialog.getByRole("heading", { name: /Your data privacy rights/ }),
+  ).toBeVisible();
+  await privacyDialog.getByRole("button", { name: "Close Privacy Notice" }).click();
+  await expect(privacyDialog).toBeHidden();
 
   await page.goto("/terms");
   await expect(page.getByRole("heading", { name: "Terms and Conditions", level: 1 })).toBeVisible();

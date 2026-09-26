@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import {
   getSensitiveActionError,
   useReverifiedAction,
@@ -52,6 +53,8 @@ export function AdminBackupPage() {
   useEffect(() => {
     loadBackups();
   }, []);
+
+  useRealtimeRefresh(loadBackups);
 
   async function makeBackup() {
     setCreating(true);
@@ -116,7 +119,7 @@ export function AdminBackupPage() {
     <section>
       <div className="module-hero-card flex flex-wrap items-start justify-between gap-4">
         <div>
-          <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-300">
+          <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-300">
             Administration
           </p>
           <h1 className="mt-2 text-3xl font-black tracking-tight text-white">Backups</h1>
@@ -143,7 +146,7 @@ export function AdminBackupPage() {
         <div className="status-error">{error}</div>
       ) : null}
 
-      <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+      <div className="mt-5 rounded-xl border border-pending-200 bg-pending-50 p-3 text-sm text-pending-800">
         Restoring replaces the current database. Create a fresh backup first
         and restore only during a maintenance window.
       </div>
@@ -177,7 +180,7 @@ export function AdminBackupPage() {
             {!loading
               ? backups.map((backup) => (
                   <tr key={backup.id} className="border-t border-slate-200">
-                    <td className="px-4 py-3 font-medium text-slate-900">
+                    <td className="px-4 py-3 font-medium text-ink-soft">
                       {backup.fileName}
                     </td>
                     <td className="px-4 py-3 text-slate-600">
@@ -193,7 +196,7 @@ export function AdminBackupPage() {
                           <button
                             type="button"
                             onClick={() => download(backup)}
-                            className="font-semibold text-cyan-700 hover:underline"
+                            className="font-semibold text-brand-700 hover:underline"
                           >
                             Download
                           </button>
@@ -201,7 +204,7 @@ export function AdminBackupPage() {
                             type="button"
                             disabled={restoringId === backup.id}
                             onClick={() => restore(backup)}
-                            className="font-semibold text-red-600 hover:underline disabled:opacity-50"
+                            className="font-semibold text-danger-600 hover:underline disabled:opacity-50"
                           >
                             {restoringId === backup.id
                               ? "Restoring..."
@@ -209,7 +212,7 @@ export function AdminBackupPage() {
                           </button>
                         </div>
                       ) : (
-                        <span className="text-red-600">
+                        <span className="text-danger-600">
                           {backup.errorMessage ?? "-"}
                         </span>
                       )}

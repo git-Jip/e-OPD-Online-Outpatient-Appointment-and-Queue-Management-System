@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
 import {
   downloadReport,
@@ -32,6 +33,8 @@ export function StaffReportsPage() {
     loadReports();
   }, []);
 
+  useRealtimeRefresh(loadReports);
+
   async function submitReport(event) {
     event.preventDefault();
     setGenerating(true);
@@ -58,7 +61,7 @@ export function StaffReportsPage() {
   return (
     <section>
       <div className="module-hero-card">
-        <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-300">
+        <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-300">
           OPD staff
         </p>
         <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
@@ -92,7 +95,7 @@ export function StaffReportsPage() {
             <input type="date" value={form.dateTo} onChange={(event) => setForm((current) => ({ ...current, dateTo: event.target.value }))} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2" />
           </label>
         </div>
-        <button disabled={generating} className="mt-5 rounded-xl bg-cyan-700 px-4 py-2 font-semibold text-white disabled:opacity-50">
+        <button disabled={generating} className="mt-5 rounded-xl bg-brand-700 px-4 py-2 font-semibold text-white disabled:opacity-50">
           {generating ? "Generating..." : "Generate CSV"}
         </button>
       </form>
@@ -115,8 +118,8 @@ export function StaffReportsPage() {
                 <td className="px-4 py-3">{report.status}</td>
                 <td className="px-4 py-3">
                   {report.status === "READY" ? (
-                    <button type="button" onClick={() => download(report)} className="font-semibold text-cyan-700 hover:underline">Download CSV</button>
-                  ) : <span className="text-red-600">{report.errorMessage ?? "-"}</span>}
+                    <button type="button" onClick={() => download(report)} className="font-semibold text-brand-700 hover:underline">Download CSV</button>
+                  ) : <span className="text-danger-600">{report.errorMessage ?? "-"}</span>}
                 </td>
               </tr>
             ))}

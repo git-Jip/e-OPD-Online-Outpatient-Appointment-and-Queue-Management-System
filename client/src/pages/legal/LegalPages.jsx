@@ -1,29 +1,19 @@
+import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { LegalLinks } from "../../components/common/LegalLinks.jsx";
+import { PublicNavbar } from "../../components/navigation/PublicNavbar.jsx";
 
 const EFFECTIVE_DATE = "September 17, 2026";
 
 function LegalShell({ eyebrow, title, summary, children }) {
   return (
     <main className="min-h-screen bg-slate-50 text-slate-800">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-5 py-4 sm:px-8">
-          <Link to="/" className="inline-flex items-center gap-3" aria-label="e-OPD home">
-            <span className="grid h-10 w-10 place-items-center rounded-lg bg-cyan-700 text-xl font-black text-white">+</span>
-            <span>
-              <strong className="block text-lg font-extrabold leading-5 text-slate-950">e-OPD</strong>
-              <span className="hidden text-xs text-slate-500 sm:block">Balayan Bayview Hospital and Medical Center</span>
-            </span>
-          </Link>
-          <Link className="rounded-lg px-3 py-2 text-sm font-bold text-slate-600 hover:bg-slate-100 hover:text-slate-950" to="/login">
-            Sign in
-          </Link>
-        </div>
-      </header>
+      <PublicNavbar sections={[]} />
 
-      <article className="mx-auto max-w-3xl px-5 py-10 sm:px-8 sm:py-14">
-        <p className="text-sm font-extrabold uppercase tracking-[0.14em] text-cyan-700">{eyebrow}</p>
-        <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-slate-950 sm:text-4xl">{title}</h1>
+      <article className="public-header-offset mx-auto max-w-3xl px-5 pb-10 sm:px-8 sm:pb-14">
+        <p className="text-sm font-extrabold uppercase tracking-[0.14em] text-brand-700">{eyebrow}</p>
+        <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">{title}</h1>
         <p className="mt-4 max-w-2xl text-base leading-7 text-slate-600">{summary}</p>
         <p className="mt-3 text-sm text-slate-500">Effective date: {EFFECTIVE_DATE} · Version 1.0</p>
 
@@ -33,20 +23,16 @@ function LegalShell({ eyebrow, title, summary, children }) {
 
         <LegalLinks className="mt-8 text-sm" />
         <p className="mt-4 text-center text-sm text-slate-500">
-          <Link className="font-bold text-slate-700 hover:text-slate-950" to="/">Return to e-OPD</Link>
+          <Link className="font-bold text-slate-700 hover:text-ink" to="/">Return to e-OPD</Link>
         </p>
       </article>
     </main>
   );
 }
 
-export function TermsPage() {
+function TermsContent() {
   return (
-    <LegalShell
-      eyebrow="Patient portal policy"
-      title="Terms and Conditions"
-      summary="These terms explain the rules for using the e-OPD website and its outpatient appointment, queue, payment, and document services."
-    >
+    <>
       <section>
         <h2>1. About e-OPD</h2>
         <p>
@@ -130,17 +116,13 @@ export function TermsPage() {
           The hospital may update these terms when the service or applicable requirements change. The current version and effective date will remain available on this page. Questions may be directed to the hospital administration or OPD office through the hospital's official contact channels.
         </p>
       </section>
-    </LegalShell>
+    </>
   );
 }
 
-export function PrivacyPage() {
+function PrivacyContent() {
   return (
-    <LegalShell
-      eyebrow="Data privacy"
-      title="Privacy Notice"
-      summary="This notice explains how Balayan Bayview Hospital and Medical Center processes personal and health information through e-OPD."
-    >
+    <>
       <section>
         <h2>1. Who is responsible for your information</h2>
         <p>
@@ -246,6 +228,185 @@ export function PrivacyPage() {
           The hospital may update this notice when its processing, providers, safeguards, or legal duties change. Material changes will be communicated through an appropriate hospital or e-OPD channel, and the current effective date will remain visible on this page.
         </p>
       </section>
+    </>
+  );
+}
+
+const legalDocuments = {
+  terms: {
+    eyebrow: "Patient portal policy",
+    title: "Terms and Conditions",
+    summary:
+      "These terms explain the rules for using the e-OPD website and its outpatient appointment, queue, payment, and document services.",
+    Content: TermsContent,
+  },
+  privacy: {
+    eyebrow: "Data privacy",
+    title: "Privacy Notice",
+    summary:
+      "This notice explains how Balayan Bayview Hospital and Medical Center processes personal and health information through e-OPD.",
+    Content: PrivacyContent,
+  },
+};
+
+export function TermsPage() {
+  return (
+    <LegalShell {...legalDocuments.terms}>
+      <TermsContent />
     </LegalShell>
   );
+}
+
+export function PrivacyPage() {
+  return (
+    <LegalShell {...legalDocuments.privacy}>
+      <PrivacyContent />
+    </LegalShell>
+  );
+}
+
+const legalDocumentKeysByPath = {
+  "/terms": "terms",
+  "/privacy": "privacy",
+};
+
+function getLegalDocumentKey(event) {
+  if (
+    event.button !== 0 ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey
+  ) {
+    return null;
+  }
+
+  const anchor = event
+    .composedPath()
+    .find((node) => node instanceof HTMLAnchorElement && node.href);
+  if (!anchor) {
+    return null;
+  }
+
+  const url = new URL(anchor.href, window.location.href);
+  if (url.origin !== window.location.origin) {
+    return null;
+  }
+
+  return legalDocumentKeysByPath[url.pathname] ?? null;
+}
+
+function LegalDocumentModal({ documentKey, onClose }) {
+  const { eyebrow, title, summary, Content } = legalDocuments[documentKey];
+
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    const previouslyFocusedElement = document.activeElement;
+
+    function closeOnEscape(event) {
+      if (event.key === "Escape") onClose();
+    }
+
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", closeOnEscape);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", closeOnEscape);
+      if (
+        previouslyFocusedElement?.isConnected &&
+        typeof previouslyFocusedElement.focus === "function"
+      ) {
+        previouslyFocusedElement.focus();
+      }
+    };
+  }, [onClose]);
+
+  return (
+    <div
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-[80] flex items-center justify-center overflow-hidden bg-hero/55 p-2 backdrop-blur-[2px] sm:p-6"
+    >
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="legal-document-title"
+        className="flex max-h-[calc(100dvh-1rem)] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl shadow-slate-950/25 sm:max-h-[calc(100dvh-3rem)]"
+      >
+        <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-100 px-5 py-4 sm:px-6">
+          <div className="min-w-0">
+            <p className="text-xs font-black uppercase tracking-[0.16em] text-brand-700">
+              {eyebrow}
+            </p>
+            <h2
+              id="legal-document-title"
+              className="mt-1 text-xl font-black tracking-tight text-ink"
+            >
+              {title}
+            </h2>
+            <p className="mt-1 text-sm font-medium text-slate-500">
+              Effective date: {EFFECTIVE_DATE} · Version 1.0
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            autoFocus
+            aria-label={`Close ${title}`}
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-xl font-medium text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+          >
+            ×
+          </button>
+        </header>
+
+        <div
+          key={documentKey}
+          className="min-h-0 flex-1 overscroll-contain overflow-y-auto px-5 py-5 sm:px-6"
+        >
+          <p className="text-sm leading-6 text-slate-600">{summary}</p>
+          <div className="legal-document mt-5">
+            <Content />
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/**
+ * Shows the Terms and Conditions and Privacy Notice in a centered modal when
+ * any same-site link to them is clicked, including the links Clerk renders in
+ * its sign-up consent control, which would otherwise open a new tab.
+ * Modified clicks (Ctrl, Cmd, Shift, middle button) still open the full page.
+ */
+export function LegalDocumentModalHost() {
+  const [documentKey, setDocumentKey] = useState(null);
+  const closeDocument = useCallback(() => setDocumentKey(null), []);
+
+  useEffect(() => {
+    function openLegalLinkInModal(event) {
+      const nextDocumentKey = getLegalDocumentKey(event);
+      if (!nextDocumentKey) {
+        return;
+      }
+
+      event.preventDefault();
+      event.stopPropagation();
+      setDocumentKey(nextDocumentKey);
+    }
+
+    document.addEventListener("click", openLegalLinkInModal, true);
+    return () =>
+      document.removeEventListener("click", openLegalLinkInModal, true);
+  }, []);
+
+  return documentKey
+    ? createPortal(
+        <LegalDocumentModal documentKey={documentKey} onClose={closeDocument} />,
+        document.body,
+      )
+    : null;
 }

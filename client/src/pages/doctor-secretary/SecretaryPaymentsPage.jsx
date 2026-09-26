@@ -34,6 +34,7 @@ export function SecretaryPaymentsPage() {
       recordMode="CHARGE_ONLY"
       billableStatuses={["COMPLETED"]}
       showHeaderControls={false}
+      headerVariant="compact"
       filterPaymentsByDate={false}
       autoRefreshMs={10000}
       headerEyebrow="Doctor secretary billing"

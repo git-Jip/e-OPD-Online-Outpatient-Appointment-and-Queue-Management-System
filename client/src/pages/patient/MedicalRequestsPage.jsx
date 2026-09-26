@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { FormField } from "../../components/common/FormField.jsx";
+import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
+import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import { getApiError } from "../../services/api.js";
 import {
   cancelMedicalRequest,
@@ -38,17 +40,6 @@ const statusFilters = [
   { label: "Ready", value: "READY_FOR_RELEASE" },
   { label: "Rejected", value: "REJECTED" },
 ];
-
-function requestTone(status) {
-  const tones = {
-    PENDING: "border-amber-200 bg-amber-50 text-amber-800",
-    IN_REVIEW: "border-blue-200 bg-blue-50 text-blue-800",
-    READY_FOR_RELEASE: "border-emerald-200 bg-emerald-50 text-emerald-800",
-    REJECTED: "border-red-200 bg-red-50 text-red-700",
-  };
-
-  return tones[status] ?? "border-slate-200 bg-slate-50 text-slate-700";
-}
 
 function formatLabel(value) {
   return value
@@ -131,10 +122,10 @@ function MedicalRequestRow({ request, onOpen }) {
       onClick={onOpen}
       aria-haspopup="dialog"
       aria-label={`View ${formatLabel(request.requestType)} request details`}
-      className="group grid w-full gap-3 px-4 py-4 text-left transition hover:bg-cyan-50/60 focus-visible:bg-cyan-50/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-500 sm:px-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(9rem,0.5fr)_minmax(10rem,0.6fr)_auto] lg:items-center lg:gap-5"
+      className="group grid w-full gap-3 px-4 py-4 text-left transition hover:bg-brand-50/60 focus-visible:bg-brand-50/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500 sm:px-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(9rem,0.5fr)_minmax(10rem,0.6fr)_auto] lg:items-center lg:gap-5"
     >
       <div className="flex min-w-0 items-center gap-3">
-        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-cyan-100 bg-cyan-50 text-cyan-700">
+        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-brand-100 bg-brand-50 text-brand-700">
           <svg
             aria-hidden="true"
             className="h-5 w-5"
@@ -152,14 +143,15 @@ function MedicalRequestRow({ request, onOpen }) {
         </span>
         <div className="min-w-0">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h3 className="truncate font-black text-slate-950">
+            <h3 className="truncate font-black text-ink">
               {formatLabel(request.requestType)}
             </h3>
-            <span
-              className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-black uppercase ${requestTone(request.status)}`}
-            >
-              {requestStatusLabel(request)}
-            </span>
+            <StatusBadge
+              className="shrink-0"
+              kind="medicalRequest"
+              label={requestStatusLabel(request)}
+              status={request.status}
+            />
           </div>
           <p className="mt-1 truncate text-sm font-semibold text-slate-600">
             {request.purpose}
@@ -195,13 +187,13 @@ function MedicalRequestRow({ request, onOpen }) {
           <p className="text-xs font-bold uppercase tracking-wide text-slate-400">
             Price
           </p>
-          <p className="mt-1 text-lg font-black tabular-nums text-slate-950">
+          <p className="mt-1 text-lg font-black tabular-nums text-ink">
             {requestPrice(request)}
           </p>
         </div>
         <svg
           aria-hidden="true"
-          className="h-5 w-5 shrink-0 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-cyan-700"
+          className="h-5 w-5 shrink-0 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-brand-700"
           fill="none"
           viewBox="0 0 24 24"
         >
@@ -261,7 +253,7 @@ function MedicalRequestDetailsModal({
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-[80] flex items-center justify-center overflow-hidden bg-slate-950/55 p-2 backdrop-blur-[2px] sm:p-6"
+      className="fixed inset-0 z-[80] flex items-center justify-center overflow-hidden bg-hero/55 p-2 backdrop-blur-[2px] sm:p-6"
     >
       <section
         role="dialog"
@@ -271,7 +263,7 @@ function MedicalRequestDetailsModal({
       >
         <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-100 px-5 py-4 sm:px-6">
           <div className="flex min-w-0 items-start gap-3">
-            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-cyan-50 text-cyan-700 ring-1 ring-cyan-100">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-700 ring-1 ring-brand-100">
               <svg
                 aria-hidden="true"
                 className="h-6 w-6"
@@ -288,12 +280,12 @@ function MedicalRequestDetailsModal({
               </svg>
             </span>
             <div className="min-w-0">
-              <p className="text-xs font-black uppercase tracking-[0.16em] text-cyan-700">
+              <p className="text-xs font-black uppercase tracking-[0.16em] text-brand-700">
                 Medical request
               </p>
               <h2
                 id="medical-request-details-title"
-                className="mt-1 text-xl font-black tracking-tight text-slate-950"
+                className="mt-1 text-xl font-black tracking-tight text-ink"
               >
                 {formatLabel(request.requestType)}
               </h2>
@@ -321,11 +313,11 @@ function MedicalRequestDetailsModal({
                   <h3 className="text-sm font-black uppercase tracking-wide text-slate-800">
                     Request information
                   </h3>
-                  <span
-                    className={`rounded-full border px-3 py-1 text-xs font-black uppercase ${requestTone(request.status)}`}
-                  >
-                    {requestStatusLabel(request)}
-                  </span>
+                  <StatusBadge
+                    kind="medicalRequest"
+                    label={requestStatusLabel(request)}
+                    status={request.status}
+                  />
                 </div>
                 <dl className="mt-4 grid gap-4 sm:grid-cols-2">
                   <div>
@@ -357,11 +349,11 @@ function MedicalRequestDetailsModal({
                 </dl>
 
                 {request.rejectionReason ? (
-                  <div className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3">
-                    <p className="text-xs font-black uppercase tracking-wide text-red-700">
+                  <div className="mt-4 rounded-lg border border-danger-200 bg-danger-50 p-3">
+                    <p className="text-xs font-black uppercase tracking-wide text-danger-700">
                       Rejection reason
                     </p>
-                    <p className="mt-1 text-sm font-semibold text-red-800">
+                    <p className="mt-1 text-sm font-semibold text-danger-800">
                       {request.rejectionReason}
                     </p>
                   </div>
@@ -408,14 +400,14 @@ function MedicalRequestDetailsModal({
             </div>
 
             <div className="space-y-5">
-              <section className="rounded-xl border border-cyan-100 bg-cyan-50/50 p-4 sm:p-5">
-                <p className="text-xs font-black uppercase tracking-[0.16em] text-cyan-700">
+              <section className="rounded-xl border border-brand-100 bg-brand-50/50 p-4 sm:p-5">
+                <p className="text-xs font-black uppercase tracking-[0.16em] text-brand-700">
                   Billing summary
                 </p>
                 <div className="mt-3 flex items-end justify-between gap-4">
                   <div>
                     <p className="text-sm font-semibold text-slate-500">Price</p>
-                    <p className="mt-1 text-3xl font-black tabular-nums text-slate-950">
+                    <p className="mt-1 text-3xl font-black tabular-nums text-ink">
                       {requestPrice(request)}
                     </p>
                   </div>
@@ -425,22 +417,22 @@ function MedicalRequestDetailsModal({
                 </div>
 
                 {request.payment?.isPosted ? (
-                  <dl className="mt-4 grid gap-2 border-t border-cyan-100 pt-4 text-sm">
+                  <dl className="mt-4 grid gap-2 border-t border-brand-100 pt-4 text-sm">
                     <div className="flex items-center justify-between gap-3">
                       <dt className="text-slate-500">Amount due</dt>
-                      <dd className="font-black tabular-nums text-slate-900">
+                      <dd className="font-black tabular-nums text-ink-soft">
                         {money(request.payment.amountDue)}
                       </dd>
                     </div>
                     <div className="flex items-center justify-between gap-3">
                       <dt className="text-slate-500">Amount paid</dt>
-                      <dd className="font-black tabular-nums text-slate-900">
+                      <dd className="font-black tabular-nums text-ink-soft">
                         {money(request.payment.amountPaid)}
                       </dd>
                     </div>
                   </dl>
                 ) : (
-                  <p className="mt-4 border-t border-cyan-100 pt-4 text-xs font-medium leading-5 text-slate-600">
+                  <p className="mt-4 border-t border-brand-100 pt-4 text-xs font-medium leading-5 text-slate-600">
                     The final bill will appear in Payments after clinic review and posting.
                   </p>
                 )}
@@ -475,11 +467,11 @@ function MedicalRequestDetailsModal({
               </section>
 
               {cancelId === request.id ? (
-                <section className="rounded-xl border border-red-200 bg-red-50 p-4">
-                  <p className="text-sm font-black text-red-900">
+                <section className="rounded-xl border border-danger-200 bg-danger-50 p-4">
+                  <p className="text-sm font-black text-danger-900">
                     Cancel this medical request?
                   </p>
-                  <p className="mt-1 text-xs font-medium leading-5 text-red-700">
+                  <p className="mt-1 text-xs font-medium leading-5 text-danger-700">
                     It will be removed from your active request tracking.
                   </p>
                   <div className="mt-3 flex flex-wrap gap-2">
@@ -487,7 +479,7 @@ function MedicalRequestDetailsModal({
                       type="button"
                       onClick={() => onConfirmCancel(request.id)}
                       disabled={cancelling}
-                      className="rounded-xl bg-red-600 px-4 py-2 text-sm font-bold text-white shadow-sm shadow-red-600/15 disabled:opacity-50"
+                      className="rounded-xl bg-danger-600 px-4 py-2 text-sm font-bold text-white shadow-sm shadow-danger-600/15 disabled:opacity-50"
                     >
                       {cancelling ? "Cancelling..." : "Confirm cancellation"}
                     </button>
@@ -512,7 +504,7 @@ function MedicalRequestDetailsModal({
               <button
                 type="button"
                 onClick={() => onBeginCancel(request.id)}
-                className="text-sm font-bold text-red-600 transition hover:text-red-700 hover:underline"
+                className="text-sm font-bold text-danger-600 transition hover:text-danger-700 hover:underline"
               >
                 Cancel request
               </button>
@@ -547,13 +539,13 @@ export function MedicalRequestsPage() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
-  function loadRequests() {
+  const loadRequests = useCallback(() => {
     getMedicalRequests()
       .then(setRequests)
       .catch((requestError) => setError(getApiError(requestError)));
-  }
+  }, []);
 
-  useEffect(() => {
+  const loadData = useCallback(() => {
     loadRequests();
     getAppointments()
       .then(setAppointments)
@@ -561,7 +553,13 @@ export function MedicalRequestsPage() {
     getMedicalRequestPriceRules()
       .then(setPriceRules)
       .catch((requestError) => setError(getApiError(requestError)));
-  }, []);
+  }, [loadRequests]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  useRealtimeRefresh(loadData);
 
   const selectedPriceRule = priceRules.find(
     (entry) => entry.requestType === form.requestType,
@@ -705,7 +703,7 @@ export function MedicalRequestsPage() {
   return (
     <section className="mx-auto w-full max-w-[90rem]">
       <div className="patient-hero-card">
-        <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-300">
+        <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-300">
           Patient documents
         </p>
         <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
@@ -728,14 +726,14 @@ export function MedicalRequestsPage() {
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <p className="text-xs font-black uppercase tracking-[0.18em] text-cyan-700">
+              <p className="text-xs font-black uppercase tracking-[0.18em] text-brand-700">
                 New request
               </p>
-              <h2 className="mt-1 text-xl font-black tracking-tight text-slate-950">
+              <h2 className="mt-1 text-xl font-black tracking-tight text-ink">
                 Request details
               </h2>
             </div>
-            <span className="rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-black uppercase text-blue-800">
+            <span className="rounded-full border border-info-200 bg-info-50 px-3 py-1 text-xs font-black uppercase text-info-800">
               Doctor approval
             </span>
           </div>
@@ -747,7 +745,7 @@ export function MedicalRequestsPage() {
                 name="requestType"
                 value={form.requestType}
                 onChange={updateField}
-                className="aesthetic-input mt-1.5 border-slate-200 focus:border-blue-500 focus:ring-blue-100"
+                className="aesthetic-input mt-1.5 border-slate-200 focus:border-brand-deep-500 focus:ring-brand-deep-100"
                 required
               >
                 {requestTypes.map((type) => (
@@ -764,7 +762,7 @@ export function MedicalRequestsPage() {
                 name="appointmentId"
                 value={form.appointmentId}
                 onChange={updateField}
-                className="aesthetic-input mt-1.5 border-slate-200 focus:border-blue-500 focus:ring-blue-100"
+                className="aesthetic-input mt-1.5 border-slate-200 focus:border-brand-deep-500 focus:ring-brand-deep-100"
                 required
               >
                 <option value="">Select appointment</option>
@@ -823,7 +821,7 @@ export function MedicalRequestsPage() {
               value={form.details}
               onChange={updateField}
               placeholder="Add supporting details for the doctor and secretary, if needed."
-              className="aesthetic-input mt-1.5 border-slate-200 focus:border-blue-500 focus:ring-blue-100"
+              className="aesthetic-input mt-1.5 border-slate-200 focus:border-brand-deep-500 focus:ring-brand-deep-100"
             />
           </label>
 
@@ -842,19 +840,19 @@ export function MedicalRequestsPage() {
         </form>
 
         <aside className="surface-card p-5 sm:p-6 2xl:sticky 2xl:top-24 2xl:self-start">
-          <p className="text-xs font-black uppercase tracking-[0.18em] text-cyan-700">
+          <p className="text-xs font-black uppercase tracking-[0.18em] text-brand-700">
             Request summary
           </p>
           <div className="mt-4 grid gap-px overflow-hidden rounded-xl border border-slate-100 bg-slate-100 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-1">
             <div className="bg-white p-4">
               <p className="text-[0.9375rem] font-bold text-slate-500">Document</p>
-              <p className="mt-1 text-lg font-black text-slate-950">
+              <p className="mt-1 text-lg font-black text-ink">
                 {selectedRequestType?.label ?? "Medical document"}
               </p>
             </div>
             <div className="bg-white p-4">
               <p className="text-[0.9375rem] font-bold text-slate-500">Price</p>
-              <p className="mt-1 text-3xl font-black text-slate-950">
+              <p className="mt-1 text-3xl font-black text-ink">
                 {selectedPriceText}
               </p>
             </div>
@@ -881,13 +879,13 @@ export function MedicalRequestsPage() {
       </div>
 
       {trackableRequests.length > 0 ? (
-        <section className="mt-8 overflow-hidden rounded-xl border border-cyan-100 bg-white shadow-sm shadow-cyan-900/5">
+        <section className="mt-8 overflow-hidden rounded-xl border border-brand-100 bg-white shadow-sm shadow-brand-900/5">
           <div className="flex flex-wrap items-end gap-x-6 gap-y-3 border-b border-slate-100 p-5 sm:p-6">
             <div>
-              <p className="text-xs font-black uppercase tracking-[0.18em] text-cyan-700">
+              <p className="text-xs font-black uppercase tracking-[0.18em] text-brand-700">
                 Request tracking
               </p>
-              <h2 className="mt-1 text-2xl font-black tracking-tight text-slate-950">
+              <h2 className="mt-1 text-2xl font-black tracking-tight text-ink">
                 Requests needing attention
               </h2>
             </div>
@@ -909,8 +907,8 @@ export function MedicalRequestsPage() {
                     }}
                     className={`rounded-xl border px-4 py-2 text-sm font-black transition ${
                       selected
-                        ? "border-cyan-600 bg-gradient-to-r from-cyan-600 to-blue-700 text-white shadow-sm shadow-blue-700/20"
-                        : "border-slate-200 bg-white text-slate-600 hover:border-cyan-300 hover:text-cyan-700"
+                        ? "border-brand-600 bg-gradient-to-r from-brand-600 to-brand-deep-700 text-white shadow-sm shadow-brand-deep-700/20"
+                        : "border-slate-200 bg-white text-slate-600 hover:border-brand-300 hover:text-brand-700"
                     }`}
                   >
                     {filter.label} ({filterCount(filter.value)})

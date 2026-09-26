@@ -22,6 +22,27 @@ enum UserStatus {
   ARCHIVED
 }
 
+// How the login row came into existence. STAFF_REGISTERED rows are shells
+// created at the OPD counter: they hold a patient's clinical record but no
+// identity, so they stay claimable until a verified patient is linked to them.
+enum AccountOrigin {
+  SELF_SIGNUP
+  STAFF_REGISTERED
+}
+
+enum PatientRecordClaimStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  DISMISSED
+}
+
+enum PatientMatchReason {
+  PHONE
+  NAME_DOB
+  PHONE_AND_NAME_DOB
+}
+
 enum DayOfWeek {
   MONDAY
   TUESDAY
@@ -37,9 +58,11 @@ enum ScheduleExceptionType {
   AVAILABLE_OVERRIDE
 }
 
-enum DoctorBookingMode {
-  BY_SCHEDULE
-  BY_APPOINTMENT
+// Per-window refinement of DoctorBookingMode. A method is offered on a date
+// only when the doctor mode allows it AND an active window that day allows it.
+enum ScheduleBookingMethod {
+  SCHEDULE
+  APPOINTMENT
   BOTH
 }
 
@@ -128,6 +151,7 @@ enum NotificationChannel {
 
 enum NotificationStatus {
   PENDING
+  PROCESSING
   SENT
   FAILED
 }
@@ -236,6 +260,8 @@ model User {
   firebaseUid               String?              @unique @db.VarChar(128)
   status                    UserStatus           @default(ACTIVE)
   isDemo                    Boolean              @default(false)
+  accountOrigin             AccountOrigin        @default(SELF_SIGNUP)
+  claimedAt                 DateTime?
   emailVerifiedAt           DateTime?
   termsAcceptedAt           DateTime
   termsVersion              String               @db.VarChar(30)
@@ -278,10 +304,13 @@ model User {
   backupsCreated            BackupRecord[]       @relation("BackupCreatedBy")
   backupsRestored           BackupRecord[]       @relation("BackupRestoredBy")
   syncOperations            SyncOperation[]
+  recordClaimsSubmitted     PatientRecordClaim[] @relation("PatientRecordClaimClaimant")
+  recordClaimsReviewed      PatientRecordClaim[] @relation("PatientRecordClaimReviewedBy")
 
   @@index([roleId, status])
   @@index([isDemo])
   @@index([deletedAt])
+  @@index([accountOrigin, firebaseUid])
 }
 
 model UserSession {
@@ -311,32 +340,39 @@ model PasswordResetToken {
 }
 
 model Patient {
-  id                        String            @id @default(uuid()) @db.Uuid
-  userId                    String            @unique @db.Uuid
-  firstName                 String            @db.VarChar(100)
-  middleName                String?           @db.VarChar(100)
-  lastName                  String            @db.VarChar(100)
-  suffix                    String?           @db.VarChar(20)
-  contactNumber             String            @unique @db.VarChar(30)
-  gender                    String?           @db.VarChar(30)
-  addressLine               String            @db.VarChar(255)
-  city                      String?           @db.VarChar(100)
-  province                  String?           @db.VarChar(100)
-  postalCode                String?           @db.VarChar(20)
-  dateOfBirth               DateTime          @db.Date
-  isExistingHospitalPatient Boolean           @default(false)
-  hospitalPatientNumber     String?           @db.VarChar(50)
-  lastHospitalVisitDate     DateTime?         @db.Date
-  previousHospitalDoctor    String?           @db.VarChar(100)
-  createdAt                 DateTime          @default(now())
-  updatedAt                 DateTime          @updatedAt
-  user                      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                        String               @id @default(uuid()) @db.Uuid
+  userId                    String               @unique @db.Uuid
+  firstName                 String               @db.VarChar(100)
+  middleName                String?              @db.VarChar(100)
+  lastName                  String               @db.VarChar(100)
+  suffix                    String?              @db.VarChar(20)
+  contactNumber             String               @db.VarChar(30)
+  // Last 10 digits, so 09171234567 and +639171234567 are the same number.
+  // Nullable: a missed write site must degrade to "no phone match", not a 500.
+  contactNumberNormalized   String?              @db.VarChar(10)
+  gender                    String?              @db.VarChar(30)
+  addressLine               String               @db.VarChar(255)
+  city                      String?              @db.VarChar(100)
+  province                  String?              @db.VarChar(100)
+  postalCode                String?              @db.VarChar(20)
+  dateOfBirth               DateTime             @db.Date
+  isExistingHospitalPatient Boolean              @default(false)
+  hospitalPatientNumber     String?              @db.VarChar(50)
+  lastHospitalVisitDate     DateTime?            @db.Date
+  previousHospitalDoctor    String?              @db.VarChar(100)
+  priorityCategory          PriorityCategory?
+  createdAt                 DateTime             @default(now())
+  updatedAt                 DateTime             @updatedAt
+  user                      User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
   appointments              Appointment[]
   queues                    Queue[]
   priorityRequests          PriorityRequest[]
   medicalRequests           MedicalRequest[]
+  recordClaims              PatientRecordClaim[] @relation("PatientRecordClaimTarget")
 
   @@index([lastName, firstName, dateOfBirth])
+  @@index([contactNumber])
+  @@index([contactNumberNormalized])
   @@map("PatientProfile")
 }
 
@@ -356,7 +392,6 @@ model Doctor {
   secretaryContactNumber          String?             @db.VarChar(30)
   bio                             String?             @db.VarChar(1000)
   isAcceptingAppointments         Boolean             @default(true)
-  bookingMode                     DoctorBookingMode   @default(BY_SCHEDULE)
   createdAt                       DateTime            @default(now())
   updatedAt                       DateTime            @updatedAt
   user                            User                @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -369,7 +404,7 @@ model Doctor {
   medicalRequestDocumentsUploaded MedicalRequest[]    @relation("MedicalRequestDocumentUploadedByDoctor")
 
   @@index([lastName, firstName])
-  @@index([specialization, isAcceptingAppointments, bookingMode])
+  @@index([specialization, isAcceptingAppointments])
   @@map("DoctorProfile")
 }
 
@@ -434,22 +469,23 @@ model Administrator {
 }
 
 model DoctorSchedule {
-  id                    String        @id @default(uuid()) @db.Uuid
-  doctorId              String        @db.Uuid
+  id                    String                @id @default(uuid()) @db.Uuid
+  doctorId              String                @db.Uuid
   dayOfWeek             DayOfWeek
-  startTime             String        @db.VarChar(5)
-  endTime               String        @db.VarChar(5)
-  patientBookingOpensAt String        @default("06:00") @db.VarChar(5)
-  slotDurationMinutes   Int           @default(30)
-  maxPatients           Int           @default(1)
-  effectiveFrom         DateTime      @db.Date
-  effectiveUntil        DateTime?     @db.Date
-  isActive              Boolean       @default(true)
-  createdById           String        @db.Uuid
-  createdAt             DateTime      @default(now())
-  updatedAt             DateTime      @updatedAt
-  doctor                Doctor        @relation(fields: [doctorId], references: [id], onDelete: Cascade)
-  createdBy             User          @relation("ScheduleCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  startTime             String                @db.VarChar(5)
+  endTime               String                @db.VarChar(5)
+  patientBookingOpensAt String                @default("06:00") @db.VarChar(5)
+  bookingMethod         ScheduleBookingMethod @default(SCHEDULE)
+  slotDurationMinutes   Int                   @default(30)
+  maxPatients           Int                   @default(1)
+  effectiveFrom         DateTime              @db.Date
+  effectiveUntil        DateTime?             @db.Date
+  isActive              Boolean               @default(true)
+  createdById           String                @db.Uuid
+  createdAt             DateTime              @default(now())
+  updatedAt             DateTime              @updatedAt
+  doctor                Doctor                @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  createdBy             User                  @relation("ScheduleCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   appointments          Appointment[]
 
   @@unique([doctorId, dayOfWeek, startTime, effectiveFrom])
@@ -586,6 +622,49 @@ model PriorityRequest {
   @@index([verifiedById])
 }
 
+/**
+ * A patient's request to take over the record the OPD counter created for them.
+ * Proof of ownership is an OPD staff member checking a physical ID at the
+ * counter -- nothing else. The submitted* columns freeze what the claimant
+ * typed at the moment they asked, so the clerk compares the claim against the
+ * ID rather than against a profile the claimant can still edit.
+ * One row per (claimant, candidate) pair: a dismissal is remembered so that
+ * candidate is not offered to the same person again. A claimant may have only
+ * one pending request; multiple people may claim the same target, and approval
+ * rejects the competing rows.
+ */
+model PatientRecordClaim {
+  id                     String                   @id @default(uuid()) @db.Uuid
+  claimantUserId         String                   @db.Uuid
+  targetPatientId        String                   @db.Uuid
+  status                 PatientRecordClaimStatus @default(PENDING)
+  // Null on a row that only ever recorded a dismissal: setting a record aside
+  // is not a submission, and filler values here would surface in the staff
+  // review panel as a claim nobody made. submitRecordClaim always sets them.
+  matchReason            PatientMatchReason?
+  submittedFullName      String?                  @db.VarChar(255)
+  submittedContactNumber String?                  @db.VarChar(30)
+  submittedDateOfBirth   DateTime?                @db.Date
+  submittedAt            DateTime                 @default(now())
+  reviewedById           String?                  @db.Uuid
+  reviewedAt             DateTime?
+  reviewNote             String?                  @db.VarChar(500)
+  resolvedAt             DateTime?
+  // The retired shell User the Patient row was detached from. A plain column,
+  // not a relation: it is provenance for the audit trail, never traversed.
+  previousPatientUserId  String?                  @db.Uuid
+  createdAt              DateTime                 @default(now())
+  updatedAt              DateTime                 @updatedAt
+  claimant               User                     @relation("PatientRecordClaimClaimant", fields: [claimantUserId], references: [id], onDelete: Cascade)
+  target                 Patient                  @relation("PatientRecordClaimTarget", fields: [targetPatientId], references: [id], onDelete: Cascade)
+  reviewedBy             User?                    @relation("PatientRecordClaimReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@unique([claimantUserId, targetPatientId])
+  @@index([status, submittedAt])
+  @@index([targetPatientId, status])
+  @@index([reviewedById])
+}
+
 model MedicalRequest {
   id                         String               @id @default(uuid()) @db.Uuid
   patientId                  String               @db.Uuid
@@ -630,25 +709,29 @@ model MedicalRequest {
 }
 
 model Notification {
-  id               String              @id @default(uuid()) @db.Uuid
-  userId           String              @db.Uuid
-  appointmentId    String?             @db.Uuid
-  queueEntryId     String?             @db.Uuid
-  medicalRequestId String?             @db.Uuid
-  type             NotificationType
-  channel          NotificationChannel
-  status           NotificationStatus  @default(PENDING)
-  title            String              @db.VarChar(200)
-  message          String              @db.VarChar(1000)
-  recipient        String?             @db.VarChar(255)
-  sentAt           DateTime?
-  readAt           DateTime?
-  failureReason    String?             @db.VarChar(500)
-  createdAt        DateTime            @default(now())
-  user             User                @relation(fields: [userId], references: [id], onDelete: Cascade)
-  appointment      Appointment?        @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
-  queue            Queue?              @relation(fields: [queueEntryId], references: [id], onDelete: SetNull)
-  medicalRequest   MedicalRequest?     @relation(fields: [medicalRequestId], references: [id], onDelete: SetNull)
+  id                String              @id @default(uuid()) @db.Uuid
+  userId            String              @db.Uuid
+  appointmentId     String?             @db.Uuid
+  queueEntryId      String?             @db.Uuid
+  medicalRequestId  String?             @db.Uuid
+  type              NotificationType
+  channel           NotificationChannel
+  status            NotificationStatus  @default(PENDING)
+  title             String              @db.VarChar(200)
+  message           String              @db.VarChar(1000)
+  recipient         String?             @db.VarChar(255)
+  deduplicationKey  String?             @unique @db.VarChar(255)
+  providerMessageId String?             @db.VarChar(255)
+  attemptCount      Int                 @default(0)
+  lastAttemptAt     DateTime?
+  sentAt            DateTime?
+  readAt            DateTime?
+  failureReason     String?             @db.VarChar(500)
+  createdAt         DateTime            @default(now())
+  user              User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  appointment       Appointment?        @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  queue             Queue?              @relation(fields: [queueEntryId], references: [id], onDelete: SetNull)
+  medicalRequest    MedicalRequest?     @relation(fields: [medicalRequestId], references: [id], onDelete: SetNull)
 
   @@index([userId, readAt, createdAt])
   @@index([status, channel])

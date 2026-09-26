@@ -31,7 +31,13 @@ export const updatePatientProfileSchema = z.object({
   hospitalPatientNumber: optionalText(50),
   lastHospitalVisitDate: optionalPastDate,
   previousHospitalDoctor: optionalText(100),
-  email: z.string().trim().toLowerCase().email(),
+  priorityCategory: z.preprocess(
+    (value) => (value === "" ? null : value),
+    z
+      .enum(["SENIOR_CITIZEN", "PERSON_WITH_DISABILITY", "PREGNANT"])
+      .nullable()
+      .optional(),
+  ),
 });
 
 export const availabilityQuerySchema = z.object({
@@ -89,4 +95,12 @@ export const cancelMedicalRequestSchema = z.object({
 
 export const idParamSchema = z.object({
   id: z.string().uuid(),
+});
+
+export const submitRecordClaimSchema = z.object({
+  targetPatientId: z.string().uuid(),
+});
+
+export const recordClaimTargetParamSchema = z.object({
+  targetPatientId: z.string().uuid(),
 });

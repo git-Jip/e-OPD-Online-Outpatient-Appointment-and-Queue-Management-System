@@ -1,13 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
 import {
   getStaffAppointments,
   getStaffDoctors,
   processStaffAppointment,
 } from "../../services/staffService.js";
-import { getLocalDateText } from "../../utils/date.js";
+import {
+  getAppointmentCheckInWindow,
+  getHospitalDateText,
+} from "../../utils/appointmentCheckInWindow.js";
 
-const today = getLocalDateText();
+const today = getHospitalDateText();
 const statuses = [
   "PENDING",
   "REJECTED",
@@ -32,6 +37,7 @@ export function StaffAppointmentsPage() {
   });
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [currentTime, setCurrentTime] = useState(() => new Date());
 
   const loadAppointments = useCallback(async () => {
     setError("");
@@ -56,24 +62,31 @@ export function StaffAppointmentsPage() {
     loadAppointments();
   }, [loadAppointments]);
 
+  useEffect(() => {
+    const timer = window.setInterval(() => setCurrentTime(new Date()), 30000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useRealtimeRefresh(loadAppointments);
+
   async function process(appointmentId, status) {
     let cancellationReason = "";
-    if (["CANCELLED", "REJECTED"].includes(status)) {
+    if (status === "CANCELLED") {
       cancellationReason =
-        window.prompt(
-          status === "REJECTED"
-            ? "Enter the rejection reason:"
-            : "Enter the cancellation reason:",
-        ) ?? "";
+        window.prompt("Enter the cancellation reason:") ?? "";
       if (cancellationReason.trim().length < 3) return;
     }
     setError("");
     try {
-      await processStaffAppointment(appointmentId, {
+      const appointment = await processStaffAppointment(appointmentId, {
         status,
         cancellationReason,
       });
-      setMessage(`Appointment marked ${status.toLowerCase().replaceAll("_", " ")}.`);
+      setMessage(
+        status === "CHECKED_IN"
+          ? `Patient checked in. Queue #${appointment.queue.queueNumber} was assigned.`
+          : `Appointment marked ${status.toLowerCase().replaceAll("_", " ")}.`,
+      );
       await loadAppointments();
     } catch (requestError) {
       setError(getApiError(requestError));
@@ -92,27 +105,27 @@ export function StaffAppointmentsPage() {
   return (
     <section>
       <div className="module-hero-card">
-        <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-300">
+        <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-300">
           OPD staff
         </p>
         <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
           Appointment processing
         </h1>
         <p className="mt-2 text-slate-300">
-          Process appointment requests and review completed consultations across the OPD.
+          Monitor requests, check in confirmed patients, and review completed consultations across the OPD.
         </p>
       </div>
       {message ? <div className="status-success">{message}</div> : null}
       {error ? <div className="status-error">{error}</div> : null}
 
-      <div className="mt-6 flex flex-wrap gap-2 rounded-xl border border-cyan-100 bg-white p-2 shadow-sm shadow-cyan-950/5">
+      <div className="mt-6 flex flex-wrap gap-2 rounded-xl border border-brand-100 bg-white p-2 shadow-sm shadow-brand-950/5">
         <button
           type="button"
           onClick={() => changeView("WORKLIST")}
           className={`rounded-lg px-4 py-2 text-sm font-black transition ${
             view === "WORKLIST"
-              ? "bg-cyan-700 text-white shadow-sm shadow-cyan-700/20"
-              : "text-slate-600 hover:bg-cyan-50 hover:text-cyan-800"
+              ? "bg-brand-700 text-white shadow-sm shadow-brand-700/20"
+              : "text-slate-600 hover:bg-brand-50 hover:text-brand-800"
           }`}
         >
           Appointment worklist
@@ -122,8 +135,8 @@ export function StaffAppointmentsPage() {
           onClick={() => changeView("HISTORY")}
           className={`rounded-lg px-4 py-2 text-sm font-black transition ${
             view === "HISTORY"
-              ? "bg-cyan-700 text-white shadow-sm shadow-cyan-700/20"
-              : "text-slate-600 hover:bg-cyan-50 hover:text-cyan-800"
+              ? "bg-brand-700 text-white shadow-sm shadow-brand-700/20"
+              : "text-slate-600 hover:bg-brand-50 hover:text-brand-800"
           }`}
         >
           Completed consultation history
@@ -148,27 +161,52 @@ export function StaffAppointmentsPage() {
       <div className="mt-5 grid gap-4">
         {appointments.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-slate-500">No appointments match these filters.</div>
-        ) : appointments.map((appointment) => (
+        ) : appointments.map((appointment) => {
+          const checkInWindow = getAppointmentCheckInWindow(
+            appointment,
+            currentTime,
+          );
+
+          return (
           <article key={appointment.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
-                <p className="text-lg font-bold text-slate-900">{appointment.patient.name}</p>
+                <p className="text-lg font-bold text-ink-soft">{appointment.patient.name}</p>
                 <p className="text-sm text-slate-500">{appointment.patient.contactNumber} | {appointment.source.replaceAll("_", " ")}</p>
                 <p className="mt-2 font-medium text-slate-700">{appointment.appointmentDate} | {appointment.startTime} - {appointment.endTime} | {appointment.doctor.name}</p>
-                {appointment.queue ? <p className="mt-1 text-sm text-cyan-700">Queue #{appointment.queue.queueNumber} ({appointment.queue.status})</p> : null}
+                {appointment.queue ? <p className="mt-1 text-sm text-brand-700">Queue #{appointment.queue.queueNumber} ({appointment.queue.status})</p> : null}
                 {appointment.reasonForVisit ? <p className="mt-2 text-sm text-slate-600">Checkup concern: {appointment.reasonForVisit}</p> : null}
-                {view === "HISTORY" ? <p className="mt-2 rounded-lg border border-emerald-100 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">Diagnosis: {appointment.diagnosis || "Not recorded"}</p> : null}
+                {view === "HISTORY" ? <p className="mt-2 rounded-lg border border-success-100 bg-success-50 px-3 py-2 text-sm font-semibold text-success-800">Diagnosis: {appointment.diagnosis || "Not recorded"}</p> : null}
               </div>
-              <span className="rounded-full bg-cyan-50 px-3 py-1 text-sm font-semibold text-cyan-800">{appointment.status.replaceAll("_", " ")}</span>
+              <span className="rounded-full bg-brand-50 px-3 py-1 text-sm font-semibold text-brand-800">{appointment.status.replaceAll("_", " ")}</span>
             </div>
             <div className="mt-4 flex flex-wrap gap-2">
-              {appointment.status === "PENDING" ? <button type="button" onClick={() => process(appointment.id, "CONFIRMED")} className="rounded-lg bg-cyan-700 px-3 py-2 text-sm font-semibold text-white">Confirm</button> : null}
-              {appointment.status === "PENDING" ? <button type="button" onClick={() => process(appointment.id, "REJECTED")} className="rounded-lg border border-red-300 px-3 py-2 text-sm font-semibold text-red-600">Reject</button> : null}
-              {appointment.status === "CONFIRMED" ? <button type="button" onClick={() => process(appointment.id, "CHECKED_IN")} className="rounded-lg bg-cyan-700 px-3 py-2 text-sm font-semibold text-white">Check in</button> : null}
-              {["CONFIRMED", "CHECKED_IN"].includes(appointment.status) ? <button type="button" onClick={() => process(appointment.id, "CANCELLED")} className="rounded-lg border border-red-300 px-3 py-2 text-sm font-semibold text-red-600">Cancel</button> : null}
+              {appointment.status === "CONFIRMED" && checkInWindow.canCheckIn ? <button type="button" onClick={() => process(appointment.id, "CHECKED_IN")} className="rounded-lg bg-brand-700 px-3 py-2 text-sm font-semibold text-white">Check in and issue queue</button> : null}
+              {appointment.status === "CONFIRMED" && checkInWindow.phase === "EARLY" ? (
+                <p className="rounded-lg border border-pending-200 bg-pending-50 px-3 py-2 text-sm font-semibold text-pending-800">
+                  Check-in opens at {checkInWindow.opensAt}, 30 minutes before the appointment.
+                </p>
+              ) : null}
+              {appointment.status === "CONFIRMED" && checkInWindow.phase === "LATE" ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-sm font-semibold text-pending-800">
+                    The reserved check-in window ended at {checkInWindow.closesAt}. Register the patient as a walk-in for the next available position.
+                  </p>
+                  <Link to="/staff/walk-ins" className="rounded-lg border border-pending-300 bg-pending-50 px-3 py-2 text-sm font-semibold text-pending-900">
+                    Register walk-in
+                  </Link>
+                </div>
+              ) : null}
+              {appointment.status === "CONFIRMED" && checkInWindow.phase === "OTHER_DATE" ? (
+                <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-600">
+                  Check-in is available on the appointment date.
+                </p>
+              ) : null}
+              {["CONFIRMED", "CHECKED_IN"].includes(appointment.status) ? <button type="button" onClick={() => process(appointment.id, "CANCELLED")} className="rounded-lg border border-danger-300 px-3 py-2 text-sm font-semibold text-danger-600">Cancel</button> : null}
             </div>
           </article>
-        ))}
+          );
+        })}
       </div>
     </section>
   );

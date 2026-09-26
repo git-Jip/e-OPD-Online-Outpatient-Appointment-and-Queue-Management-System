@@ -3,7 +3,6 @@ import {
   doctorAppointmentDiagnosisSchema,
   doctorAppointmentReviewSchema,
   doctorAppointmentQuerySchema,
-  doctorBookingModeUpdateSchema,
   doctorCancellationSchema,
   doctorModuleIdSchema,
   doctorPatientQuerySchema,
@@ -12,6 +11,8 @@ import {
   secretaryQueueNotificationSchema,
   secretaryPriorityQuerySchema,
   secretaryPriorityRequestSchema,
+  secretaryWalkInRegistrationSchema,
+  walkInPatientSearchSchema,
   secretaryPriorityReviewSchema,
   secretaryQueueSessionStatusSchema,
   secretaryQueueStatusSchema,
@@ -43,9 +44,10 @@ import {
   updateSecretaryQueueEntryStatus,
   updateSecretaryQueueSessionStatus,
   updateDoctorModuleProfile,
-  updateDoctorBookingMode,
   updateDoctorSchedule,
   verifySecretaryPriorityRequest,
+  registerSecretaryWalkIn,
+  searchWalkInPatients,
 } from "../services/doctorModuleService.js";
 import {
   operationIdSchema,
@@ -85,18 +87,6 @@ export async function updateProfile(req, res) {
   const input = schema.parse(req.body);
   const profile = await updateDoctorModuleProfile(req.auth.userId, input);
   res.json({ message: "Profile updated successfully.", profile });
-}
-
-export async function updateBookingMode(req, res) {
-  const { bookingMode } = doctorBookingModeUpdateSchema.parse(req.body);
-  const updatedBookingMode = await updateDoctorBookingMode(
-    req.auth.userId,
-    bookingMode,
-  );
-  res.json({
-    message: "Booking method updated successfully.",
-    bookingMode: updatedBookingMode,
-  });
 }
 
 export async function getSchedules(req, res) {
@@ -379,7 +369,7 @@ export async function assignAppointmentQueue(req, res) {
     id,
   );
   res.status(201).json({
-    message: `Queue #${appointment.queue.queueNumber} was assigned and the patient was notified.`,
+    message: `Patient checked in. Queue #${appointment.queue.queueNumber} was assigned and the patient was notified.`,
     appointment,
   });
 }
@@ -409,10 +399,23 @@ export async function reviewAppointment(req, res) {
   res.json({
     message:
       input.status === "CONFIRMED"
-        ? appointment.queue
-          ? `Appointment approved. Queue #${appointment.queue.queueNumber} was assigned and the patient was notified.`
-          : "Appointment approved and the patient was notified."
+        ? "Appointment approved. The patient must check in at the clinic before receiving a queue number."
         : "Appointment rejected and the patient was notified.",
     appointment,
   });
+}
+
+export async function createSecretaryWalkIn(req, res) {
+  const input = secretaryWalkInRegistrationSchema.parse(req.body);
+  const result = await registerSecretaryWalkIn(req.auth.userId, input);
+  res.status(201).json({
+    message: "Walk-in registered with queue number " + result.queueNumber + ".",
+    ...result,
+  });
+}
+
+export async function findWalkInPatients(req, res) {
+  const query = walkInPatientSearchSchema.parse(req.query);
+  const patients = await searchWalkInPatients(req.auth.userId, query);
+  res.json({ patients });
 }

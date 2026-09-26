@@ -18,6 +18,18 @@ export const clerkPaths = {
 
 export const clerkAuthModeStorageKey = "eopd_clerk_auth_mode";
 
+// Match the consent checkbox link text to the e-OPD document titles.
+export const clerkLocalization = {
+  signUp: {
+    legalConsent: {
+      checkbox: {
+        label__termsOfServiceAndPrivacyPolicy:
+          'I agree to the {{ termsOfServiceLink || link("Terms and Conditions") }} and {{ privacyPolicyLink || link("Privacy Notice") }}',
+      },
+    },
+  },
+};
+
 export const clerkAppearance = {
   options: {
     elevation: "flush",
@@ -27,8 +39,8 @@ export const clerkAppearance = {
     termsPageUrl: "/terms",
   },
   variables: {
-    colorPrimary: "#1d4ed8",
-    colorText: "#16324f",
+    colorPrimary: "#1f7049",
+    colorText: "#1b3329",
     colorTextSecondary: "#475569",
     colorBackground: "#ffffff",
     borderRadius: "0.75rem",
@@ -38,17 +50,17 @@ export const clerkAppearance = {
     rootBox: "!w-full min-w-0",
     cardBox: "!w-full !max-w-full shadow-none",
     card: "!w-full border-0 bg-transparent p-0 shadow-none",
-    headerTitle: "font-extrabold text-slate-950",
+    headerTitle: "font-extrabold text-ink",
     headerSubtitle: "text-slate-600",
     formButtonPrimary:
-      "bg-gradient-to-r from-cyan-600 to-blue-700 font-bold shadow-sm shadow-blue-700/20 hover:from-cyan-700 hover:to-blue-800 focus:ring-blue-600",
+      "bg-gradient-to-r from-brand-600 to-brand-deep-700 font-bold shadow-sm shadow-brand-deep-700/20 hover:from-brand-700 hover:to-brand-deep-800 focus:ring-brand-deep-600",
     formFieldInput:
-      "border-slate-300 bg-white shadow-sm focus:border-cyan-500 focus:ring-cyan-100",
+      "border-slate-300 bg-white shadow-sm focus:border-brand-500 focus:ring-brand-100",
     socialButtonsBlockButton:
-      "border-slate-200 bg-white font-bold text-slate-700 shadow-sm hover:border-cyan-300 hover:bg-cyan-50",
+      "border-slate-200 bg-white font-bold text-slate-700 shadow-sm hover:border-brand-300 hover:bg-brand-50",
     dividerLine: "bg-slate-200",
     dividerText: "text-slate-500",
-    footerActionLink: "font-bold text-cyan-700 hover:text-cyan-900",
+    footerActionLink: "font-bold text-brand-700 hover:text-brand-900",
     footerPages: "!hidden",
   },
 };

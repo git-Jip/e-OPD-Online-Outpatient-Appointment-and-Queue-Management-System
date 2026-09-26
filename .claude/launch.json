@@ -1,0 +1,14 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "eopd-client-preview",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "cd client && npm run preview -- --port 4173 --strictPort"
+      ],
+      "port": 4173
+    }
+  ]
+}

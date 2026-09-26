@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { hash } from "bcryptjs";
 import { app } from "../../src/app.js";
-import { getBusinessDateText } from "../../src/common/utils/date.js";
+import {
+  getBusinessDateText,
+  getBusinessTimeText,
+} from "../../src/common/utils/date.js";
 import { prisma } from "../../src/config/prisma.js";
 import { ensureSystemRoles } from "../../src/services/roleService.js";
 import { toDatabaseDate } from "../../src/services/doctorService.js";
@@ -14,6 +17,14 @@ const secretaryEmail = `staff-secretary-${stamp}@eopd.test`;
 const password = "StaffFlow123!";
 const dateText = getBusinessDateText();
 const today = toDatabaseDate(dateText);
+const currentMinutes = getBusinessTimeText()
+  .split(":")
+  .map(Number)
+  .reduce((hours, minutes) => hours * 60 + minutes);
+const checkInStartMinutes = Math.min(currentMinutes + 5, 23 * 60 + 59);
+const checkInStartTime = `${String(Math.floor(checkInStartMinutes / 60)).padStart(2, "0")}:${String(checkInStartMinutes % 60).padStart(2, "0")}`;
+const checkInEndMinutes = Math.min(checkInStartMinutes + 30, 23 * 60 + 59);
+const checkInEndTime = `${String(Math.floor(checkInEndMinutes / 60)).padStart(2, "0")}:${String(checkInEndMinutes % 60).padStart(2, "0")}`;
 
 let server;
 let baseUrl;
@@ -263,6 +274,11 @@ try {
     { headers: authHeaders },
   );
   assert.equal(patientSearch.patients[0].id, walkInAppointment.patientId);
+  /* A counter-created record's address is a synthetic walkin.<uuid>@local.eopd
+     placeholder that reaches no mailbox. Showing it to staff reads as an
+     address the patient actually gave. */
+  assert.equal(patientSearch.patients[0].email, null);
+  assert.equal(patientSearch.patients[0].hasOnlineAccount, false);
 
   const patientDirectory = await request("/staff/patients", {
     headers: authHeaders,
@@ -290,9 +306,11 @@ try {
     "/doctor/priority-requests?status=PENDING",
     { headers: secretaryHeaders },
   );
-  const priorityId = pendingPriority.requests.find(
+  const pendingClaim = pendingPriority.requests.find(
     (item) => item.patient.id === walkInAppointment.patientId,
-  ).id;
+  );
+  assert.equal(pendingClaim.canReview, true);
+  const priorityId = pendingClaim.id;
   const verified = await request(
     `/doctor/priority-requests/${priorityId}/verify`,
     {
@@ -305,6 +323,10 @@ try {
     },
   );
   assert.equal(verified.request.status, "APPROVED");
+  const priorityDecisionNotice = await prisma.notification.findFirst({
+    where: { userId: walkInUserId, title: "Priority approved" },
+  });
+  assert.match(priorityDecisionNotice.message, /senior citizen priority was verified/);
 
   const queueBoard = await request(`/doctor/appointments?date=${dateText}`, {
     headers: secretaryHeaders,
@@ -374,6 +396,39 @@ try {
     body: JSON.stringify({ status: "COMPLETED" }),
   });
   assert.equal(completed.queue.status, "COMPLETED");
+
+  // A claim left unverified until the visit moved on can no longer be reviewed.
+  const approvedClaim = await prisma.priorityRequest.findUniqueOrThrow({
+    where: { id: priorityId },
+  });
+  await prisma.priorityRequest.update({
+    where: { id: priorityId },
+    data: { status: "PENDING", verifiedById: null, verifiedAt: null },
+  });
+  const endedVisitClaims = await request(
+    `/doctor/priority-requests?date=${dateText}&status=PENDING`,
+    { headers: secretaryHeaders },
+  );
+  assert.equal(
+    endedVisitClaims.requests.find((item) => item.id === priorityId).canReview,
+    false,
+  );
+  await assert.rejects(
+    request(`/doctor/priority-requests/${priorityId}/verify`, {
+      method: "PATCH",
+      headers: secretaryHeaders,
+      body: JSON.stringify({ status: "APPROVED" }),
+    }),
+    /409: This patient is no longer waiting/,
+  );
+  await prisma.priorityRequest.update({
+    where: { id: priorityId },
+    data: {
+      status: approvedClaim.status,
+      verifiedById: approvedClaim.verifiedById,
+      verifiedAt: approvedClaim.verifiedAt,
+    },
+  });
 
   await assert.rejects(
     request(`/doctor/appointments/${walkIn.appointmentId}/diagnosis`, {
@@ -455,23 +510,59 @@ try {
       patientId: walkInAppointment.patientId,
       doctorId: doctorUser.doctor.id,
       appointmentDate: today,
-      startTime: "09:00",
-      endTime: "09:30",
+      startTime: checkInStartTime,
+      endTime: checkInEndTime,
       source: "ONLINE",
+      bookingPath: "APPOINTMENT",
       status: "PENDING",
       bookedById: walkInUserId,
     },
   });
 
-  const confirmed = await request(
-    `/staff/appointments/${onlineAppointment.id}`,
-    {
+  await assert.rejects(
+    request(`/staff/appointments/${onlineAppointment.id}`, {
       method: "PATCH",
       headers: authHeaders,
+      body: JSON.stringify({ status: "CONFIRMED" }),
+    }),
+    /400:/,
+  );
+  const confirmed = await request(
+    `/doctor/appointments/${onlineAppointment.id}/review`,
+    {
+      method: "PATCH",
+      headers: secretaryHeaders,
       body: JSON.stringify({ status: "CONFIRMED" }),
     },
   );
   assert.equal(confirmed.appointment.status, "CONFIRMED");
+  assert.equal(confirmed.appointment.queue, null);
+
+  await request(`/doctor/queue-sessions/${queueSessionId}/status`, {
+    method: "PATCH",
+    headers: secretaryHeaders,
+    body: JSON.stringify({ status: "PAUSED" }),
+  });
+  await assert.rejects(
+    request(`/staff/appointments/${onlineAppointment.id}`, {
+      method: "PATCH",
+      headers: authHeaders,
+      body: JSON.stringify({ status: "CHECKED_IN" }),
+    }),
+    /409: The doctor's queue is paused and cannot accept new entries/,
+  );
+  const checkInRolledBack = await prisma.appointment.findUniqueOrThrow({
+    where: { id: onlineAppointment.id },
+    include: { queue: true },
+  });
+  assert.equal(checkInRolledBack.status, "CONFIRMED");
+  assert.equal(checkInRolledBack.checkedInAt, null);
+  assert.equal(checkInRolledBack.queue, null);
+  await request(`/doctor/queue-sessions/${queueSessionId}/status`, {
+    method: "PATCH",
+    headers: secretaryHeaders,
+    body: JSON.stringify({ status: "OPEN" }),
+  });
 
   const checkedIn = await request(
     `/staff/appointments/${onlineAppointment.id}`,
@@ -481,8 +572,10 @@ try {
       body: JSON.stringify({ status: "CHECKED_IN" }),
     },
   );
-  assert.equal(checkedIn.appointment.status, "CHECKED_IN");
+  assert.equal(checkedIn.appointment.status, "IN_QUEUE");
+  assert.equal(checkedIn.appointment.queue.queueNumber, 2);
 
+  // Repeating the secretary action is idempotent and cannot issue a second number.
   const assigned = await request(
     `/doctor/appointments/${onlineAppointment.id}/queue`,
     {
@@ -492,6 +585,94 @@ try {
   );
   assert.equal(assigned.appointment.queue.queueNumber, 2);
   const assignedQueue = assigned.appointment.queue;
+  const staffCheckInAudit = await prisma.auditTrail.findFirst({
+    where: {
+      actorUserId: staffUserId,
+      action: "APPOINTMENT_CHECKED_IN",
+      entityType: "APPOINTMENT",
+      entityId: onlineAppointment.id,
+    },
+  });
+  assert.ok(staffCheckInAudit);
+
+  const occupiedTimes = new Set(
+    (
+      await prisma.appointment.findMany({
+        where: {
+          patientId: walkInAppointment.patientId,
+          doctorId: doctorUser.doctor.id,
+          appointmentDate: today,
+        },
+        select: { startTime: true },
+      })
+    ).map((appointment) => appointment.startTime),
+  );
+  const raceStartMinutes = Array.from({ length: 21 }, (_, offset) =>
+    Math.max(0, Math.min(23 * 60 + 59, currentMinutes - 10 + offset)),
+  ).find((minutes) => {
+    const value = `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+    return !occupiedTimes.has(value);
+  });
+  assert.notEqual(raceStartMinutes, undefined);
+  const raceStartTime = `${String(Math.floor(raceStartMinutes / 60)).padStart(2, "0")}:${String(raceStartMinutes % 60).padStart(2, "0")}`;
+  const raceEndMinutes = Math.min(raceStartMinutes + 30, 23 * 60 + 59);
+  const raceEndTime = `${String(Math.floor(raceEndMinutes / 60)).padStart(2, "0")}:${String(raceEndMinutes % 60).padStart(2, "0")}`;
+  const concurrentCheckInAppointment = await prisma.appointment.create({
+    data: {
+      patientId: walkInAppointment.patientId,
+      doctorId: doctorUser.doctor.id,
+      appointmentDate: today,
+      startTime: raceStartTime,
+      endTime: raceEndTime,
+      source: "ONLINE",
+      bookingPath: "APPOINTMENT",
+      status: "CONFIRMED",
+      bookedById: walkInUserId,
+    },
+  });
+  const concurrentTransitions = await Promise.allSettled([
+    request(`/staff/appointments/${concurrentCheckInAppointment.id}`, {
+      method: "PATCH",
+      headers: authHeaders,
+      body: JSON.stringify({ status: "CHECKED_IN" }),
+    }),
+    request(`/staff/appointments/${concurrentCheckInAppointment.id}`, {
+      method: "PATCH",
+      headers: authHeaders,
+      body: JSON.stringify({
+        status: "CANCELLED",
+        cancellationReason: "Concurrent transition regression check",
+      }),
+    }),
+  ]);
+  assert.equal(
+    concurrentTransitions.filter((result) => result.status === "fulfilled")
+      .length,
+    1,
+  );
+  const savedConcurrentTransition =
+    await prisma.appointment.findUniqueOrThrow({
+      where: { id: concurrentCheckInAppointment.id },
+      include: { queue: true },
+    });
+  assert.ok(["CANCELLED", "IN_QUEUE"].includes(savedConcurrentTransition.status));
+  assert.equal(
+    savedConcurrentTransition.status === "CANCELLED" &&
+      ["WAITING", "CALLED", "SERVING"].includes(
+        savedConcurrentTransition.queue?.status,
+      ),
+    false,
+  );
+  if (savedConcurrentTransition.status === "IN_QUEUE") {
+    await request(
+      `/doctor/queues/${savedConcurrentTransition.queue.id}/status`,
+      {
+        method: "PATCH",
+        headers: secretaryHeaders,
+        body: JSON.stringify({ status: "CANCELLED" }),
+      },
+    );
+  }
 
   await request(`/doctor/queues/${assignedQueue.id}/status`, {
     method: "PATCH",
@@ -543,7 +724,7 @@ try {
     /409: Priority can only be requested for a waiting or called patient/,
   );
 
-  const autoQueuedAppointment = await prisma.appointment.create({
+  const confirmedAppointment = await prisma.appointment.create({
     data: {
       patientId: walkInAppointment.patientId,
       doctorId: doctorUser.doctor.id,
@@ -551,7 +732,22 @@ try {
       startTime: "10:00",
       endTime: "10:30",
       source: "ONLINE",
+      bookingPath: "APPOINTMENT",
       status: "CONFIRMED",
+      bookedById: walkInUserId,
+    },
+  });
+  const legacyCheckedInAppointment = await prisma.appointment.create({
+    data: {
+      patientId: walkInAppointment.patientId,
+      doctorId: doctorUser.doctor.id,
+      appointmentDate: today,
+      startTime: "10:30",
+      endTime: "11:00",
+      source: "ONLINE",
+      bookingPath: "APPOINTMENT",
+      status: "CHECKED_IN",
+      checkedInAt: new Date(),
       bookedById: walkInUserId,
     },
   });
@@ -561,11 +757,23 @@ try {
     body: JSON.stringify({ date: dateText }),
   });
   const autoAssignedAppointment = autoAssigned.assignedAppointments.find(
-    (appointment) => appointment.id === autoQueuedAppointment.id,
+    (appointment) => appointment.id === legacyCheckedInAppointment.id,
   );
   assert.ok(autoAssignedAppointment);
   assert.equal(autoAssignedAppointment.status, "IN_QUEUE");
   assert.ok(autoAssignedAppointment.queue.queueNumber);
+  assert.equal(
+    autoAssigned.assignedAppointments.some(
+      (appointment) => appointment.id === confirmedAppointment.id,
+    ),
+    false,
+  );
+  const stillConfirmed = await prisma.appointment.findUniqueOrThrow({
+    where: { id: confirmedAppointment.id },
+    include: { queue: true },
+  });
+  assert.equal(stillConfirmed.status, "CONFIRMED");
+  assert.equal(stillConfirmed.queue, null);
   await request(`/doctor/queues/${autoAssignedAppointment.queue.id}/status`, {
     method: "PATCH",
     headers: secretaryHeaders,

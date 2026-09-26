@@ -4,6 +4,8 @@ import {
   cancelMedicalRequestSchema,
   createMedicalRequestSchema,
   idParamSchema,
+  recordClaimTargetParamSchema,
+  submitRecordClaimSchema,
   updatePatientProfileSchema,
 } from "../common/validators/patientSchemas.js";
 import { submitPatientPaymentSchema } from "../common/validators/paymentSchemas.js";
@@ -16,6 +18,12 @@ import {
   getPatientProfileForUser,
   updatePatientProfile,
 } from "../services/patientService.js";
+import { requestAuditContext } from "../services/auditService.js";
+import {
+  dismissRecordClaim,
+  listMyRecordClaims,
+  submitRecordClaim,
+} from "../services/patientRecordClaimService.js";
 import { getPatientQueues } from "../services/queueService.js";
 import {
   cancelPatientMedicalRequest,
@@ -39,8 +47,39 @@ export async function getProfile(req, res) {
 
 export async function updateProfile(req, res) {
   const input = updatePatientProfileSchema.parse(req.body);
-  const profile = await updatePatientProfile(req.auth.userId, input);
+  const profile = await updatePatientProfile(requestAuditContext(req), input);
   res.json({ message: "Profile updated successfully.", profile });
+}
+
+export async function getRecordClaims(req, res) {
+  const claims = await listMyRecordClaims(req.auth.userId);
+  res.json({ claims });
+}
+
+export async function createRecordClaim(req, res) {
+  const { targetPatientId } = submitRecordClaimSchema.parse(req.body);
+  /* The identity comes from the profile the patient just filled in, not from
+     the request: it is the only thing the counter can check an ID against, and
+     it must be the same data the match was made on. */
+  const input = updatePatientProfileSchema.parse(req.body);
+  const claim = await submitRecordClaim(requestAuditContext(req), {
+    ...input,
+    targetPatientId,
+  });
+  res.status(201).json({
+    message:
+      "Request submitted. Bring a valid ID to the OPD counter so staff can confirm the record is yours.",
+    claim,
+  });
+}
+
+export async function removeRecordClaim(req, res) {
+  const { targetPatientId } = recordClaimTargetParamSchema.parse(req.params);
+  const claim = await dismissRecordClaim(
+    requestAuditContext(req),
+    targetPatientId,
+  );
+  res.json({ message: "Record set aside.", claim });
 }
 
 export async function getAppointments(req, res) {

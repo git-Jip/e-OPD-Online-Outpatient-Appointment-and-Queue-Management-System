@@ -1,0 +1,138 @@
+/* One source of truth for what every clinical status looks like.
+ *
+ * This replaced four near-identical appointment maps that had already drifted
+ * apart -- IN_QUEUE was cyan on two pages and violet on two others, CANCELLED
+ * was slate in one place and red in another, and IN_CONSULTATION managed to be
+ * indigo, violet and emerald depending on which page you opened. Staff moving
+ * between the queue board and the dashboard were reading the same state in
+ * different colours.
+ *
+ * Every status carries an ICON as well as a tone. That is not decoration: the
+ * hospital palette puts green in the interface chrome, and orange and green are
+ * the worst pair for red-green colour blindness, which about one man in twelve
+ * has. A clerk scanning a queue board has to be able to tell approved from
+ * pending without relying on hue at all, so shape carries the same information.
+ */
+
+/* Fill + border + text for each meaning. Tones repeat across statuses; the icon
+   is what keeps two statuses sharing a tone distinguishable. */
+const toneClasses = {
+  brand: "border-brand-200 bg-brand-50 text-brand-800",
+  info: "border-info-200 bg-info-50 text-info-800",
+  success: "border-success-200 bg-success-50 text-success-800",
+  pending: "border-pending-200 bg-pending-50 text-pending-800",
+  /* Deliberately louder than `pending`. The queue board sorts on APPROVED
+     alone, so an unverified priority claim has to announce that this row is
+     still sitting in regular order until someone checks the patient's ID. */
+  pendingStrong: "border-pending-300 bg-pending-100 text-pending-900",
+  danger: "border-danger-200 bg-danger-50 text-danger-700",
+  neutral: "border-slate-200 bg-slate-50 text-slate-700",
+  muted: "border-slate-200 bg-slate-100 text-slate-600",
+};
+
+const appointmentStatuses = {
+  PENDING: { tone: "pending", icon: "clock" },
+  CONFIRMED: { tone: "info", icon: "check" },
+  CHECKED_IN: { tone: "brand", icon: "arrowIn" },
+  IN_QUEUE: { tone: "info", icon: "queue" },
+  IN_CONSULTATION: { tone: "brand", icon: "dot" },
+  COMPLETED: { tone: "success", icon: "checkDouble" },
+  REJECTED: { tone: "danger", icon: "cross" },
+  CANCELLED: { tone: "danger", icon: "cross" },
+  NO_SHOW: { tone: "muted", icon: "dash" },
+  EXPIRED: { tone: "muted", icon: "dash" },
+};
+
+const queueStatuses = {
+  WAITING: { tone: "neutral", icon: "clock" },
+  CALLED: { tone: "info", icon: "bell" },
+  SERVING: { tone: "success", icon: "dot" },
+  COMPLETED: { tone: "brand", icon: "checkDouble" },
+  SKIPPED: { tone: "pending", icon: "skip" },
+  CANCELLED: { tone: "danger", icon: "cross" },
+};
+
+const priorityStatuses = {
+  PENDING: { tone: "pendingStrong", icon: "clock" },
+  APPROVED: { tone: "success", icon: "check" },
+  REJECTED: { tone: "muted", icon: "dash" },
+};
+
+/* Staff-side payment states. "Payment pending" means something different to a
+   patient than to a clerk, which is why the patient map below is separate
+   rather than an alias. */
+const paymentStatuses = {
+  VERIFIED: { tone: "success", icon: "check" },
+  PENDING_VERIFICATION: { tone: "pending", icon: "clock" },
+  REFUNDED: { tone: "info", icon: "arrowBack" },
+  REJECTED: { tone: "danger", icon: "cross" },
+  UNPAID: { tone: "neutral", icon: "dash" },
+};
+
+const patientPaymentStatuses = {
+  PAID: { tone: "success", icon: "check" },
+  PAYMENT_PENDING: { tone: "info", icon: "clock" },
+  PAY_ONSITE: { tone: "pending", icon: "cash" },
+  NEEDS_CORRECTION: { tone: "danger", icon: "cross" },
+  UNPAID: { tone: "neutral", icon: "dash" },
+};
+
+const medicalRequestStatuses = {
+  PENDING: { tone: "pending", icon: "clock" },
+  IN_REVIEW: { tone: "info", icon: "eye" },
+  READY_FOR_RELEASE: { tone: "success", icon: "check" },
+  RELEASED: { tone: "brand", icon: "checkDouble" },
+  REJECTED: { tone: "danger", icon: "cross" },
+  CANCELLED: { tone: "muted", icon: "dash" },
+};
+
+const statusSets = {
+  appointment: { map: appointmentStatuses, fallback: "NO_SHOW" },
+  queue: { map: queueStatuses, fallback: "WAITING" },
+  priority: { map: priorityStatuses, fallback: "PENDING" },
+  payment: { map: paymentStatuses, fallback: "UNPAID" },
+  patientPayment: { map: patientPaymentStatuses, fallback: "UNPAID" },
+  medicalRequest: { map: medicalRequestStatuses, fallback: "CANCELLED" },
+};
+
+/**
+ * Turns an enum value into the words a person reads.
+ * @param value - Status or category enum value.
+ * @returns Human-readable label.
+ */
+export function formatStatusLabel(value) {
+  return String(value ?? "").replaceAll("_", " ");
+}
+
+/**
+ * Looks up how a status should be presented.
+ * @param kind - Which status set the value belongs to.
+ * @param status - The status enum value.
+ * @returns Tone name, icon name, and the CSS classes for the badge.
+ */
+export function statusPresentation(kind, status) {
+  const set = statusSets[kind];
+
+  if (!set) {
+    throw new Error(`Unknown status set: ${kind}`);
+  }
+
+  const entry = set.map[status] ?? set.map[set.fallback];
+
+  return {
+    tone: entry.tone,
+    icon: entry.icon,
+    className: toneClasses[entry.tone],
+    label: formatStatusLabel(status),
+  };
+}
+
+/**
+ * The badge classes alone, for callers that build their own element.
+ * @param kind - Which status set the value belongs to.
+ * @param status - The status enum value.
+ * @returns Border, background and text classes.
+ */
+export function statusTone(kind, status) {
+  return statusPresentation(kind, status).className;
+}

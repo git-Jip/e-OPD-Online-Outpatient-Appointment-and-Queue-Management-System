@@ -1,5 +1,60 @@
 import { prisma } from "../config/prisma.js";
 import { AppError } from "../common/utils/AppError.js";
+import { patientContactFields } from "../common/utils/phone.js";
+import {
+  lockUserForUpdate,
+  runSerializableTransaction,
+} from "../common/utils/transaction.js";
+import {
+  auditMatchSurfaced,
+  findClaimCandidates,
+  findDuplicateRecordSuspects,
+  flagSuspectedDuplicates,
+  maskCandidate,
+} from "./patientMatchService.js";
+
+/* Stands between a patient completing their profile and a second record being
+   created for someone the hospital already has on file.
+ *
+ * Refuses rather than warns, because there is no merge: once both records
+ * exist, nothing in the system can join them. The patient is never stuck --
+ * they can say the record is not theirs and continue immediately -- but that
+ * has to be a decision they make, not a default they walk past. */
+async function guardAgainstExistingRecord(database, userId, input) {
+  const pending = await database.patientRecordClaim.findFirst({
+    where: { claimantUserId: userId, status: "PENDING" },
+    select: { id: true },
+  });
+
+  if (pending) {
+    throw new AppError(
+      "Your request to link an existing hospital record is still being verified at the OPD counter.",
+      409,
+      { code: "PATIENT_RECORD_CLAIM_PENDING", claimId: pending.id },
+    );
+  }
+
+  const candidates = await findClaimCandidates(database, {
+    firstName: input.firstName,
+    lastName: input.lastName,
+    dateOfBirth: input.dateOfBirth,
+    contactNumber: input.contactNumber,
+    excludeForClaimantUserId: userId,
+  });
+
+  if (candidates.length === 0) {
+    return;
+  }
+
+  throw new AppError(
+    "We found a hospital record that may already be yours. Confirm it at the OPD counter, or tell us it is not you.",
+    409,
+    {
+      code: "PATIENT_RECORD_MATCH_FOUND",
+      candidates: candidates.map((candidate) => maskCandidate(candidate, input)),
+    },
+  );
+}
 
 export async function getPatientForUser(userId) {
   const patient = await prisma.patient.findUnique({
@@ -58,6 +113,7 @@ export async function getPatientProfileForUser(userId) {
     hospitalPatientNumber: "",
     lastHospitalVisitDate: "",
     previousHospitalDoctor: "",
+    priorityCategory: "",
     needsCompletion: true,
   };
 }
@@ -82,67 +138,115 @@ export function serializePatientProfile(patient) {
     lastHospitalVisitDate:
       patient.lastHospitalVisitDate?.toISOString().slice(0, 10) ?? "",
     previousHospitalDoctor: patient.previousHospitalDoctor ?? "",
+    priorityCategory: patient.priorityCategory ?? "",
   };
 }
 
-export async function updatePatientProfile(userId, input) {
-  const existingPatient = await prisma.patient.findUnique({
-    where: { userId },
-  });
+export async function updatePatientProfile(context, input) {
+  const userId = context.actorUserId;
 
   try {
-    await prisma.$transaction(async (transaction) => {
-      await transaction.user.update({
-        where: { id: userId },
-        data: { email: input.email },
-      });
+    const updatedPatient = await runSerializableTransaction(
+      prisma,
+      async (transaction) => {
+        /* Claim submission takes this same lock. Without it, a profile request
+           can observe no pending claim, a claim can then be inserted, and the
+           profile request can create the duplicate record that this feature is
+           meant to prevent. */
+        await lockUserForUpdate(transaction, userId);
 
-      const profileData = {
-        firstName: input.firstName,
-        middleName: input.middleName || null,
-        lastName: input.lastName,
-        suffix: input.suffix || null,
-        contactNumber: input.contactNumber,
-        gender: input.gender || null,
-        addressLine: input.addressLine,
-        city: input.city || null,
-        province: input.province || null,
-        postalCode: input.postalCode || null,
-        dateOfBirth: input.dateOfBirth,
-        isExistingHospitalPatient: Boolean(input.isExistingHospitalPatient),
-        hospitalPatientNumber: input.isExistingHospitalPatient
-          ? input.hospitalPatientNumber || null
-          : null,
-        lastHospitalVisitDate: input.isExistingHospitalPatient
-          ? input.lastHospitalVisitDate || null
-          : null,
-        previousHospitalDoctor: input.isExistingHospitalPatient
-          ? input.previousHospitalDoctor || null
-          : null,
-      };
-
-      if (existingPatient) {
-        await transaction.patient.update({
-          where: { id: existingPatient.id },
-          data: profileData,
+        const existingPatient = await transaction.patient.findUnique({
+          where: { userId },
         });
-        return;
-      }
 
-      await transaction.patient.create({
-        data: {
-          userId,
-          ...profileData,
-        },
-      });
-    });
+        /* Creating the first record is the one moment a duplicate can be born,
+           so matching and creation stay in this transaction. An existing
+           patient editing their number to a family member's passes through:
+           sharing a mobile number is normal. */
+        if (!existingPatient) {
+          await guardAgainstExistingRecord(transaction, userId, input);
+        }
 
-    const updatedPatient = await getPatientForUser(userId);
+        const profileData = {
+          firstName: input.firstName,
+          middleName: input.middleName || null,
+          lastName: input.lastName,
+          suffix: input.suffix || null,
+          ...patientContactFields(input.contactNumber),
+          gender: input.gender || null,
+          addressLine: input.addressLine,
+          city: input.city || null,
+          province: input.province || null,
+          postalCode: input.postalCode || null,
+          dateOfBirth: input.dateOfBirth,
+          isExistingHospitalPatient: Boolean(input.isExistingHospitalPatient),
+          hospitalPatientNumber: input.isExistingHospitalPatient
+            ? input.hospitalPatientNumber || null
+            : null,
+          lastHospitalVisitDate: input.isExistingHospitalPatient
+            ? input.lastHospitalVisitDate || null
+            : null,
+          previousHospitalDoctor: input.isExistingHospitalPatient
+            ? input.previousHospitalDoctor || null
+            : null,
+          ...(input.priorityCategory !== undefined && {
+            priorityCategory: input.priorityCategory,
+          }),
+        };
+
+        const patient = existingPatient
+          ? await transaction.patient.update({
+              where: { id: existingPatient.id },
+              data: profileData,
+              include: { user: { select: { email: true, status: true } } },
+            })
+          : await transaction.patient.create({
+              data: {
+                userId,
+                ...profileData,
+              },
+              include: { user: { select: { email: true, status: true } } },
+            });
+
+        /* These matches point at records that already belong to someone, so
+           there is nothing the patient can claim and no reason to hold them up.
+           The follow-up flag commits with the new record so neither can exist
+           without the other. */
+        if (!existingPatient) {
+          const suspects = await findDuplicateRecordSuspects(transaction, input, {
+            excludePatientId: patient.id,
+          });
+
+          if (suspects.length > 0) {
+            await flagSuspectedDuplicates(
+              context,
+              {
+                patientId: patient.id,
+                suspects,
+                source: "PROFILE_COMPLETION",
+              },
+              transaction,
+            );
+          }
+        }
+
+        return patient;
+      },
+    );
+
     return serializePatientProfile(updatedPatient);
   } catch (error) {
+    if (error.details?.code === "PATIENT_RECORD_MATCH_FOUND") {
+      /* The profile transaction is intentionally rolled back on a match. The
+         disclosure audit must therefore be written after rollback, before the
+         masked candidates are returned to the patient. */
+      await auditMatchSurfaced(context, error.details.candidates.length);
+      throw error;
+    }
+
     if (error.code === "P2002") {
       throw new AppError(
-        "That email address or contact number is already in use.",
+        "Your patient profile was created by another request. Reload and try again.",
         409,
       );
     }

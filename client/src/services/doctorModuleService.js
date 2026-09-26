@@ -10,11 +10,6 @@ export async function updateDoctorModuleProfile(profile) {
   return response.data.profile;
 }
 
-export async function updateDoctorBookingMode(bookingMode) {
-  const response = await api.patch("/doctor/booking-mode", { bookingMode });
-  return response.data.bookingMode;
-}
-
 export async function getDoctorSchedules() {
   const response = await api.get("/doctor/schedules");
   return response.data.schedules;
@@ -268,4 +263,19 @@ export async function saveDoctorAppointmentDiagnosis(appointmentId, diagnosis) {
 export async function cancelDoctorAppointmentsByDate(details) {
   const response = await api.post("/doctor/appointment-cancellations", details);
   return response.data;
+}
+
+export async function registerSecretaryWalkIn(details) {
+  const response = await api.post("/doctor/walk-ins", details);
+  return response.data;
+}
+
+/* `signal` is optional so the existing callers are unaffected; the live search
+   dropdown passes one so a superseded keystroke can be cancelled. */
+export async function searchSecretaryWalkInPatients(search, { signal } = {}) {
+  const response = await api.get("/doctor/walk-in-patients", {
+    params: { search },
+    signal,
+  });
+  return response.data.patients;
 }

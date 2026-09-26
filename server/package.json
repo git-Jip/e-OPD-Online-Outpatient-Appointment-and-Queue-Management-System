@@ -11,6 +11,11 @@
     "admin:create": "tsx scripts/create-admin.js",
     "auth:migrate-clerk": "tsx scripts/migrate-users-to-clerk.js",
     "test:auth": "tsx tests/run-integration-test.js tests/integration/auth-flow.test.js",
+    "test:realtime": "tsx tests/integration/realtime-security.test.js",
+    "test:sms-unit": "tsx tests/unit/sms-service.test.js",
+    "test:queue-order": "tsx tests/unit/queue-order-service.test.js",
+    "test:appointment-check-in": "tsx tests/unit/appointment-check-in-service.test.js",
+    "test:sms": "tsx tests/run-integration-test.js tests/integration/sms-notifications-flow.test.js",
     "test:patient": "tsx tests/run-integration-test.js tests/integration/patient-flow.test.js",
     "test:doctor": "tsx tests/run-integration-test.js tests/integration/doctor-flow.test.js",
     "test:secretary": "tsx tests/run-integration-test.js tests/integration/secretary-medical-requests-flow.test.js",
@@ -23,12 +28,14 @@
     "prisma:validate": "prisma validate",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
-    "prisma:studio": "prisma studio"
+    "prisma:studio": "prisma studio",
+    "test:secretary-walk-in": "tsx tests/run-integration-test.js tests/integration/secretary-walk-in-flow.test.js",
+    "test:record-claim": "tsx tests/run-integration-test.js tests/integration/patient-record-claim-flow.test.js"
   },
   "dependencies": {
     "@clerk/express": "^2.1.36",
     "@clerk/shared": "^4.24.0",
-    "@prisma/adapter-pg": "^7.8.0",
+    "@prisma/adapter-pg": "^7.10.0",
     "@prisma/client": "^7.10.0",
     "@supabase/supabase-js": "^2.112.3",
     "bcryptjs": "^3.0.3",
@@ -43,6 +50,7 @@
     "multer": "^2.2.0",
     "nodemailer": "^9.0.3",
     "pg": "^8.22.0",
+    "socket.io": "^4.8.3",
     "zod": "^4.4.3"
   },
   "devDependencies": {

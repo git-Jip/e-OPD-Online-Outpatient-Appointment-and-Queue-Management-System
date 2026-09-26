@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { PageHeader } from "../../components/common/PageHeader.jsx";
+import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
 import { formatLongDate } from "../../utils/date.js";
 
@@ -38,7 +40,7 @@ function DetailRow({ label, value }) {
       <dt className="text-xs font-black uppercase tracking-wide text-slate-500 xl:text-sm xl:normal-case xl:tracking-normal">
         {label}
       </dt>
-      <dd className="min-w-0 break-words text-sm font-bold leading-5 text-slate-950">
+      <dd className="min-w-0 break-words text-sm font-bold leading-5 text-ink">
         {value || "Not recorded"}
       </dd>
     </div>
@@ -62,7 +64,7 @@ function LatestVisitRow({ label, value }) {
       <dt className="text-xs font-black uppercase tracking-wide text-slate-500">
         {label}
       </dt>
-      <dd className="mt-1 break-words text-sm font-black leading-5 text-slate-950">
+      <dd className="mt-1 break-words text-sm font-black leading-5 text-ink">
         {value || "Not recorded"}
       </dd>
     </div>
@@ -135,7 +137,7 @@ function VisitHistory({ visits, mode }) {
           }`}
         >
           <div>
-            <p className="text-sm font-black text-slate-950">
+            <p className="text-sm font-black text-ink">
               {formatLongDate(visit.appointmentDate)}
             </p>
             <p className="mt-1 text-xs font-semibold text-slate-500">
@@ -156,7 +158,7 @@ function VisitHistory({ visits, mode }) {
             <p className="text-xs font-black uppercase tracking-wide text-slate-500">
               Diagnosis
             </p>
-            <p className="mt-1 text-sm font-semibold leading-5 text-slate-950">
+            <p className="mt-1 text-sm font-semibold leading-5 text-ink">
               {visit.diagnosis || "Not recorded"}
             </p>
           </div>
@@ -184,18 +186,18 @@ function PatientRecordModal({ patient, mode, onClose, showVisitHistory }) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/45 px-3 py-3 sm:px-5 sm:py-5">
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-hero/45 px-3 py-3 sm:px-5 sm:py-5">
       <section className="mx-auto flex max-h-[calc(100dvh-1.5rem)] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl shadow-slate-950/20 sm:max-h-[calc(100dvh-2.5rem)]">
         <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-slate-100 bg-white px-4 py-3 sm:gap-4 sm:px-5 sm:py-4">
           <div className="flex min-w-0 items-center gap-3 sm:gap-4">
-            <div className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-gradient-to-br from-cyan-500 to-blue-700 text-sm font-black text-white shadow-sm shadow-blue-950/20 sm:h-14 sm:w-14 sm:text-lg">
+            <div className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-gradient-to-br from-brand-500 to-brand-deep-700 text-sm font-black text-white shadow-sm shadow-brand-deep-950/20 sm:h-14 sm:w-14 sm:text-lg">
               {getInitials(patient.name)}
             </div>
             <div className="min-w-0">
-              <p className="text-xs font-black uppercase tracking-[0.16em] text-cyan-700 sm:tracking-[0.2em]">
+              <p className="text-xs font-black uppercase tracking-[0.16em] text-brand-700 sm:tracking-[0.2em]">
                 Patient record
               </p>
-              <h2 className="mt-1 break-words text-xl font-black tracking-tight text-slate-950 sm:text-2xl">
+              <h2 className="mt-1 break-words text-xl font-black tracking-tight text-ink sm:text-2xl">
                 {patient.name}
               </h2>
               <p className="mt-1 text-sm font-semibold text-slate-500">
@@ -206,7 +208,7 @@ function PatientRecordModal({ patient, mode, onClose, showVisitHistory }) {
           <button
             type="button"
             onClick={onClose}
-            className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-slate-200 bg-white text-lg font-black text-slate-500 transition hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-slate-200 bg-white text-lg font-black text-slate-500 transition hover:border-danger-200 hover:bg-danger-50 hover:text-danger-700"
             aria-label="Close patient record"
             title="Close"
           >
@@ -217,7 +219,12 @@ function PatientRecordModal({ patient, mode, onClose, showVisitHistory }) {
         <div className="grid min-h-0 flex-1 gap-x-8 gap-y-5 overflow-y-auto px-4 py-4 sm:px-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <RecordSection title="Personal details">
             <DetailRow label="Contact number" value={patient.contactNumber} />
-            <DetailRow label="Email address" value={patient.email} />
+            <DetailRow
+              label="Online account"
+              value={
+                patient.email || "Not yet linked to an online account"
+              }
+            />
             <DetailRow label="Gender" value={patient.gender} />
             <DetailRow
               label="Date of birth"
@@ -292,8 +299,8 @@ function PatientNameItem({ patient, isSelected, onClick }) {
       onClick={onClick}
       className={`group w-full border-t border-slate-100 px-5 py-4 text-left transition first:border-t-0 ${
         isSelected
-          ? "bg-cyan-50 text-cyan-900"
-          : "bg-white text-slate-950 hover:bg-slate-50"
+          ? "bg-brand-50 text-brand-900"
+          : "bg-white text-ink hover:bg-slate-50"
       }`}
     >
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
@@ -301,8 +308,8 @@ function PatientNameItem({ patient, isSelected, onClick }) {
           <span
             className={`grid h-11 w-11 shrink-0 place-items-center rounded-full text-sm font-black ${
               isSelected
-                ? "bg-cyan-600 text-white"
-                : "bg-slate-100 text-slate-700 group-hover:bg-cyan-100 group-hover:text-cyan-900"
+                ? "bg-brand-600 text-white"
+                : "bg-slate-100 text-slate-700 group-hover:bg-brand-100 group-hover:text-brand-900"
             }`}
           >
             {getInitials(patient.name)}
@@ -317,11 +324,14 @@ function PatientNameItem({ patient, isSelected, onClick }) {
 
         <div className="flex min-w-0 flex-wrap items-center gap-2 lg:justify-end">
           <PatientMeta>{formatPatientType(patient)}</PatientMeta>
+          {patient.hasOnlineAccount === false ? (
+            <PatientMeta>Counter record</PatientMeta>
+          ) : null}
           <PatientMeta>{`${patient.appointmentCount ?? 0} OPD visits`}</PatientMeta>
           {latest ? (
             <PatientMeta>{formatStatus(latest.status)}</PatientMeta>
           ) : null}
-          <span className="text-sm font-black text-cyan-700 transition group-hover:text-cyan-900">
+          <span className="text-sm font-black text-brand-700 transition group-hover:text-brand-900">
             View record
           </span>
         </div>
@@ -342,6 +352,7 @@ export function PatientDirectoryPage({
   const [selectedPatient, setSelectedPatient] = useState(null);
   const [search, setSearch] = useState("");
   const [submittedSearch, setSubmittedSearch] = useState("");
+  const isCompactHeader = mode === "secretary";
   const [loading, setLoading] = useState(true);
   const [lastUpdated, setLastUpdated] = useState(null);
   const [error, setError] = useState("");
@@ -372,6 +383,8 @@ export function PatientDirectoryPage({
     refreshPatients();
   }, [refreshPatients]);
 
+  useRealtimeRefresh(refreshPatients);
+
   useEffect(() => {
     function refreshWhenVisible() {
       if (document.visibilityState === "visible") {
@@ -393,70 +406,114 @@ export function PatientDirectoryPage({
     setSubmittedSearch(search.trim());
   }
 
-  return (
-    <section>
-      <div className={mode === "secretary" ? "secretary-hero-card" : "module-hero-card"}>
-        <p className="text-xs font-black uppercase tracking-[0.2em] text-cyan-300">
-          {eyebrow}
-        </p>
-        <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
-          {title}
-        </h1>
-        <p className="mt-2 max-w-3xl text-slate-300">{subtitle}</p>
-      </div>
-
-      {error ? <div className="status-error">{error}</div> : null}
-
-      <form
-        onSubmit={submitSearch}
-        className="mt-6 flex flex-col gap-3 rounded-xl border border-cyan-100 bg-white p-4 shadow-sm shadow-cyan-950/5 sm:flex-row"
-      >
+  const searchForm = (
+    <form onSubmit={submitSearch} className="flex w-full flex-col gap-3 sm:flex-row">
+      <div className="relative min-w-0 flex-1">
         <input
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          className="aesthetic-input min-w-0 flex-1"
+          className="aesthetic-input w-full pr-12"
           placeholder="Search by name, contact number, or email"
         />
-        <button type="submit" className="primary-action px-6">
-          Search
-        </button>
-        {submittedSearch ? (
+        {search || submittedSearch ? (
           <button
             type="button"
+            aria-label="Clear search"
             onClick={() => {
               setSearch("");
               setSubmittedSearch("");
             }}
-            className="quiet-action"
+            className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-ink-soft"
           >
-            Clear
+            <svg
+              aria-hidden="true"
+              className="h-4 w-4"
+              fill="none"
+              viewBox="0 0 24 24"
+            >
+              <path
+                d="M6 6l12 12M18 6 6 18"
+                stroke="currentColor"
+                strokeLinecap="round"
+                strokeWidth="2"
+              />
+            </svg>
           </button>
         ) : null}
-      </form>
-
-      <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-sm font-bold text-slate-600">
-            {loading ? "Loading patients..." : `${patients.length} patient records`}
-          </p>
-          <p className="mt-1 text-xs text-slate-500">
-            {lastUpdated
-              ? `Updated ${lastUpdated.toLocaleTimeString([], {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}`
-              : "Waiting for first update"}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={refreshPatients}
-          disabled={loading}
-          className="quiet-action px-4 py-2 text-sm disabled:opacity-50"
-        >
-          {loading ? "Refreshing..." : "Refresh"}
-        </button>
       </div>
+      <button type="submit" className="primary-action px-6">
+        Search
+      </button>
+    </form>
+  );
+
+  const refreshButton = (
+    <button
+      type="button"
+      onClick={refreshPatients}
+      disabled={loading}
+      className="quiet-action px-4 py-2 text-sm disabled:opacity-50"
+    >
+      {loading ? "Refreshing..." : "Refresh"}
+    </button>
+  );
+
+  const updatedText = lastUpdated
+    ? `Updated ${lastUpdated.toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+      })}`
+    : "Waiting for first update";
+
+  const recordCountText = loading
+    ? "Loading patients..."
+    : `${patients.length} patient records`;
+
+  return (
+    <section>
+      {isCompactHeader ? (
+        <PageHeader
+          title={title}
+          description={subtitle}
+          actions={refreshButton}
+          filters={searchForm}
+          meta={
+            <>
+              <span>{recordCountText}</span>
+              <span aria-hidden="true">·</span>
+              <span>{updatedText}</span>
+            </>
+          }
+        />
+      ) : (
+        <div className="module-hero-card">
+          <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-300">
+            {eyebrow}
+          </p>
+          <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
+            {title}
+          </h1>
+          <p className="mt-2 max-w-3xl text-slate-300">{subtitle}</p>
+        </div>
+      )}
+
+      {error ? <div className="status-error">{error}</div> : null}
+
+      {isCompactHeader ? null : (
+        <>
+          <div className="mt-6 rounded-xl border border-brand-100 bg-white p-4 shadow-sm shadow-brand-950/5">
+            {searchForm}
+          </div>
+
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-bold text-slate-600">{recordCountText}</p>
+              <p className="mt-1 text-xs text-slate-500">{updatedText}</p>
+            </div>
+            {refreshButton}
+          </div>
+        </>
+      )}
 
       <div className="mt-4 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-slate-950/5">
         {!loading && patients.length === 0 ? (

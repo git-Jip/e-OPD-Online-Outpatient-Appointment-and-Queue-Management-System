@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FormField } from "../../components/common/FormField.jsx";
 import { useAuth } from "../../contexts/AuthContext.jsx";
+import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
 
 function ReadOnlyInfo({ label, value }) {
@@ -9,21 +10,11 @@ function ReadOnlyInfo({ label, value }) {
       <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">
         {label}
       </p>
-      <p className="mt-1 truncate text-sm font-black text-slate-950">
+      <p className="mt-1 truncate text-sm font-black text-ink">
         {value || "Not assigned"}
       </p>
     </div>
   );
-}
-
-function bookingModeLabel(mode) {
-  const labels = {
-    BOTH: "By schedule and appointment",
-    BY_APPOINTMENT: "By appointment",
-    BY_SCHEDULE: "By schedule",
-  };
-
-  return labels[mode] ?? "By schedule";
 }
 
 function ProfileLoading({ roleLabel }) {
@@ -59,7 +50,6 @@ function buildPayload(profile) {
       secretaryContactNumber: profile.secretaryContactNumber ?? "",
       bio: profile.bio ?? "",
       isAcceptingAppointments: Boolean(profile.isAcceptingAppointments),
-      bookingMode: profile.bookingMode || "BY_SCHEDULE",
     };
   }
 
@@ -76,9 +66,10 @@ export function PersonnelProfilePage({ roleLabel, loadProfile, saveProfile }) {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const dirtyRef = useRef(false);
 
-  const refreshProfile = useCallback(async () => {
-    setLoading(true);
+  const refreshProfile = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     setError("");
 
     try {
@@ -89,11 +80,13 @@ export function PersonnelProfilePage({ roleLabel, loadProfile, saveProfile }) {
         return;
       }
 
+      if (silent && dirtyRef.current) return;
+
       setProfile(nextProfile);
     } catch (requestError) {
       setError(getApiError(requestError));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [loadProfile]);
 
@@ -101,7 +94,12 @@ export function PersonnelProfilePage({ roleLabel, loadProfile, saveProfile }) {
     refreshProfile();
   }, [refreshProfile]);
 
+  useRealtimeRefresh(() => {
+    if (!dirtyRef.current) refreshProfile({ silent: true });
+  });
+
   function updateField(event) {
+    dirtyRef.current = true;
     const { checked, name, type, value } = event.target;
     setProfile((current) => ({
       ...current,
@@ -118,6 +116,7 @@ export function PersonnelProfilePage({ roleLabel, loadProfile, saveProfile }) {
     try {
       const nextProfile = await saveProfile(buildPayload(profile));
       setProfile(nextProfile);
+      dirtyRef.current = false;
       await refreshUser();
       setMessage("Profile updated successfully.");
     } catch (requestError) {
@@ -135,13 +134,13 @@ export function PersonnelProfilePage({ roleLabel, loadProfile, saveProfile }) {
     <section className="mx-auto grid max-w-6xl gap-6 xl:grid-cols-[0.85fr_1.4fr]">
       <aside className="section-card self-start">
         <div className="flex items-start gap-4">
-          <div className="grid h-16 w-16 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-cyan-500 to-blue-700 text-xl font-black text-white shadow-sm shadow-blue-700/20">
+          <div className="grid h-16 w-16 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-brand-500 to-brand-deep-700 text-xl font-black text-white shadow-sm shadow-brand-deep-700/20">
             {`${profile?.firstName?.charAt(0) ?? ""}${profile?.lastName?.charAt(0) ?? ""}`.toUpperCase() ||
               "PR"}
           </div>
           <div className="min-w-0">
             <p className="soft-pill inline-block">{roleLabel}</p>
-            <h2 className="mt-4 text-2xl font-black tracking-tight text-slate-950">
+            <h2 className="mt-4 text-2xl font-black tracking-tight text-ink">
               {[profile?.firstName, profile?.lastName].filter(Boolean).join(" ") ||
                 "Personnel profile"}
             </h2>
@@ -156,10 +155,6 @@ export function PersonnelProfilePage({ roleLabel, loadProfile, saveProfile }) {
             <>
               <ReadOnlyInfo label="License number" value={profile.licenseNumber} />
               <ReadOnlyInfo label="Specialization" value={profile.specialization} />
-              <ReadOnlyInfo
-                label="Booking type"
-                value={bookingModeLabel(profile.bookingMode)}
-              />
               <ReadOnlyInfo label="Room" value={profile.roomNumber} />
             </>
           ) : (
@@ -170,11 +165,11 @@ export function PersonnelProfilePage({ roleLabel, loadProfile, saveProfile }) {
           )}
 
           {profile?.assignedDoctor ? (
-            <div className="rounded-xl border border-cyan-200 bg-cyan-50 p-4">
-              <p className="text-xs font-black uppercase tracking-[0.18em] text-cyan-800">
+            <div className="rounded-xl border border-brand-200 bg-brand-50 p-4">
+              <p className="text-xs font-black uppercase tracking-[0.18em] text-brand-800">
                 Assigned doctor
               </p>
-              <p className="mt-2 font-black text-slate-950">
+              <p className="mt-2 font-black text-ink">
                 {profile.assignedDoctor.name}
               </p>
               <p className="mt-1 text-sm font-semibold text-slate-600">
@@ -279,31 +274,16 @@ export function PersonnelProfilePage({ roleLabel, loadProfile, saveProfile }) {
                   value={profile.secretaryContactNumber ?? ""}
                   onChange={updateField}
                 />
-                <label className="block">
-                  <span className="mb-1.5 block text-sm font-bold text-slate-700">
-                    Booking type
-                  </span>
-                  <select
-                    name="bookingMode"
-                    value={profile.bookingMode || "BY_SCHEDULE"}
-                    onChange={updateField}
-                    className="aesthetic-input"
-                  >
-                    <option value="BY_SCHEDULE">By schedule</option>
-                    <option value="BY_APPOINTMENT">By appointment</option>
-                    <option value="BOTH">By schedule and appointment</option>
-                  </select>
-                </label>
                 <label className="flex min-h-[3.25rem] items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm shadow-slate-950/5">
                   <input
                     type="checkbox"
                     name="isAcceptingAppointments"
                     checked={Boolean(profile.isAcceptingAppointments)}
                     onChange={updateField}
-                    className="h-5 w-5 rounded border-slate-300 text-cyan-700 focus:ring-cyan-200"
+                    className="h-5 w-5 rounded border-slate-300 text-brand-700 focus:ring-brand-200"
                   />
                   <span>
-                    <span className="block text-sm font-black text-slate-900">
+                    <span className="block text-sm font-black text-ink-soft">
                       Accepting appointments
                     </span>
                     <span className="block text-xs font-semibold text-slate-500">
@@ -345,7 +325,7 @@ export function PersonnelProfilePage({ roleLabel, loadProfile, saveProfile }) {
           </form>
         ) : (
           <div className="section-card mt-6">
-            <p className="font-black text-slate-900">We could not open your profile.</p>
+            <p className="font-black text-ink-soft">We could not open your profile.</p>
             <p className="mt-2 text-sm text-slate-600">
               This can happen if your role was granted but the matching personnel
               record was not completed yet.

@@ -1,6 +1,6 @@
 # OPD Staff Modules
 
-The OPD Staff role provides operational control for patient intake, walk-in registration, appointment processing, payment monitoring, queue management, priority verification, reports, profile management, and notifications. OPD staff routes require OPD Operations permission and operate across OPD doctors and patients rather than a single assigned doctor.
+The OPD Staff role provides operational control for patient intake, walk-in registration, appointment processing, payment monitoring, reports, profile management, and notifications. OPD staff routes require OPD Operations permission and operate across OPD doctors and patients rather than a single assigned doctor.
 
 ## 1.1 Staff Dashboard Module
 
@@ -29,7 +29,7 @@ The Operational Metrics submodule summarizes appointments, active queue entries,
 
 ### 1.1.3 Action Items
 
-The Action Items submodule links staff to request confirmation, patient check-in, queue assignment, priority verification, payment monitoring, and report preparation.
+The Action Items submodule links staff to appointment monitoring, patient check-in with queue issuance, priority verification, payment monitoring, and report preparation. Approval and rejection of appointment requests remain with the assigned doctor's secretary.
 
 ### 1.1.4 Recent Activity Panels
 
@@ -61,11 +61,11 @@ The Patient Name List submodule displays matching patients by patient name only,
 
 ### 1.2.3 Patient Record Details
 
-The Patient Record Details submodule opens after selecting a patient name and displays the patient's contact information, email address, gender when provided, birth date, hospital patient details, address, total OPD visits, latest checkup concern, doctor's diagnosis when available, and latest appointment status. It also provides a read-only completed consultation history across all OPD doctors, showing each visit date, checkup concern, diagnosis, and responsible doctor.
+The Patient Record Details submodule opens after selecting a patient name and displays the patient's contact information, online-account state, gender when provided, birth date, hospital patient details, address, total OPD visits, latest checkup concern, doctor's diagnosis when available, and latest appointment status. A record created at the OPD counter that no patient has claimed shows that it is not yet linked to an online account instead of an email address, and is marked as a counter record in the directory list. It also provides a read-only completed consultation history across all OPD doctors, showing each visit date, checkup concern, diagnosis, and responsible doctor.
 
 ## 1.3 Walk-ins Module
 
-The Walk-ins Module allows staff to register same-day OPD walk-in visits for existing or new patients.
+The Walk-ins Module allows staff to register same-day OPD walk-in visits for existing or new patients. OPD staff are the only personnel role authorized to create the official hospital record of a first-time walk-in patient.
 
 ### Figure 3: Hierarchical Diagram of Walk-ins Module
 
@@ -86,7 +86,7 @@ The Patient Selection Mode submodule lets staff choose whether the walk-in visit
 
 ### 1.3.2 New Patient Entry
 
-The New Patient Entry submodule collects required patient identity, contact, address, and birth date information when the walk-in patient is not already registered.
+The New Patient Entry submodule provides the personnel workflow for creating an official hospital record when a first-time walk-in patient is not already registered. It collects required patient identity, contact, address, and birth date information. Before a new record is created the system checks for patients already on file with the same mobile number, or the same name and date of birth, and refuses the registration while showing the matching records so staff can select an existing patient instead. Staff may confirm that the person in front of them is a different patient and register anyway, which is recorded in the audit trail.
 
 ### 1.3.3 Walk-in Visit Details
 
@@ -98,7 +98,7 @@ The Immediate Queue Assignment submodule creates the walk-in appointment as chec
 
 ## 1.4 Appointments Module
 
-The Appointments Module allows staff to search and filter appointment records, process pending by-appointment requests, monitor automatically queued same-day clinic bookings, check in or cancel eligible appointments, perform fallback queue assignment, and review completed consultations across the OPD.
+The Appointments Module allows staff to search and filter appointment records, monitor pending by-appointment requests and automatically queued same-day clinic bookings, check in arrived patients and issue their queue numbers, cancel eligible appointments, and review completed consultations across the OPD. Approval and rejection of by-appointment requests remain with the assigned doctor's secretary.
 
 ### Figure 4: Hierarchical Diagram of Appointments Module
 
@@ -124,11 +124,11 @@ The Appointment List submodule displays appointment records with patient, doctor
 
 ### 1.4.3 Appointment Processing
 
-The Appointment Processing submodule supports valid status changes such as confirming or rejecting pending by-appointment requests, checking in confirmed appointments for the current day, and cancelling eligible appointments with a required reason when applicable. Same-day by-schedule clinic bookings are already confirmed and queued, so they do not require approval. Patient notifications are generated when appointments are updated.
+The Appointment Processing submodule allows staff to check in confirmed appointments during the arrival window and cancel eligible appointments with a required reason. By-appointment check-in is available from thirty minutes before through fifteen minutes after the reserved start time and atomically records arrival and issues the queue number. Pending requests remain visible for monitoring, while approval and rejection are restricted to the assigned doctor's secretary. Same-day by-schedule clinic bookings are already confirmed and queued, so they do not require approval. Patient notifications are generated when appointments are updated.
 
 ### 1.4.4 Queue Assignment
 
-The Queue Assignment submodule provides a fallback for sending confirmed or checked-in appointments into the doctor's queue and returns the assigned queue number when the queue session is open. Normal same-day by-schedule patient bookings receive their first-come, first-served queue number automatically at booking time.
+The Queue Assignment submodule is part of patient check-in. It sends an arrived by-appointment patient into the doctor's queue and returns the assigned number when the queue session is open. Approval alone does not create a queue entry. Checked-in legacy records retain an automatic recovery path, while normal same-day by-schedule patient bookings receive their queue number automatically at booking time.
 
 ### 1.4.5 Completed Consultation History
 
@@ -157,170 +157,142 @@ The Payment Worklist submodule lists payments pending secretary review by paymen
 
 The Payment History submodule lists verified payments as read-only records for monitoring and reporting reference through the History control. Selecting a transaction opens the same near-full-screen, read-only receipt modal used by the secretary, including transaction metadata and the itemized charge breakdown.
 
-## 1.6 Queue Module
-
-The Queue Module allows staff to manage doctor queue sessions and queue entry status movement.
-
-### Figure 6: Hierarchical Diagram of Queue Module
-
-```mermaid
-flowchart TB
-    M["Queue<br/>1.6"]
-    M --> A["Queue Filters<br/>1.6.1"]
-    M --> B["Queue Session Control<br/>1.6.2"]
-    M --> C["Queue Entry Actions<br/>1.6.3"]
-    M --> D["Priority Claim Submission<br/>1.6.4"]
-```
-
-This figure illustrates the Queue Module, which consists of Queue Filters, Queue Session Control, Queue Entry Actions, and Priority Claim Submission submodules.
-
-### 1.6.1 Queue Filters
-
-The Queue Filters submodule allows staff to view queue sessions by date and optionally by doctor.
-
-### 1.6.2 Queue Session Control
-
-The Queue Session Control submodule allows staff to pause, resume, or close a queue session. A queue session cannot be closed while active queue entries remain.
-
-### 1.6.3 Queue Entry Actions
-
-The Queue Entry Actions submodule allows staff to call, serve, complete, skip, or cancel queue entries according to valid queue transitions. Queue updates also update linked appointment status and notify the patient.
-
-### 1.6.4 Priority Claim Submission
-
-The Priority Claim Submission submodule lets staff submit a priority claim for waiting or called queue entries using senior citizen, PWD, or pregnant categories.
-
-## 1.7 Priority Module
-
-The Priority Module allows staff to manually review and verify priority claims before priority handling is applied.
-
-### Figure 7: Hierarchical Diagram of Priority Module
-
-```mermaid
-flowchart TB
-    M["Priority<br/>1.7"]
-    M --> A["Priority Request Filters<br/>1.7.1"]
-    M --> B["Priority Request List<br/>1.7.2"]
-    M --> C["Priority Verification Decision<br/>1.7.3"]
-```
-
-This figure illustrates the Priority Module, which consists of Priority Request Filters, Priority Request List, and Priority Verification Decision submodules.
-
-### 1.7.1 Priority Request Filters
-
-The Priority Request Filters submodule allows staff to filter priority requests by all, pending, approved, or rejected status.
-
-### 1.7.2 Priority Request List
-
-The Priority Request List submodule displays patient identity, contact number, priority category, linked queue number, doctor, queue date, current status, and verification note when available.
-
-### 1.7.3 Priority Verification Decision
-
-The Priority Verification Decision submodule allows staff to approve or reject pending priority requests. Rejection requires a note explaining the reason.
-
-## 1.8 Reports Module
+## 1.6 Reports Module
 
 The Reports Module allows staff to generate and download CSV reports for OPD operations.
 
-### Figure 8: Hierarchical Diagram of Reports Module
+### Figure 6: Hierarchical Diagram of Reports Module
 
 ```mermaid
 flowchart TB
-    M["Reports<br/>1.8"]
-    M --> A["Report Generation Form<br/>1.8.1"]
-    M --> B["Report Register<br/>1.8.2"]
-    M --> C["Report Download<br/>1.8.3"]
+    M["Reports<br/>1.6"]
+    M --> A["Report Generation Form<br/>1.6.1"]
+    M --> B["Report Register<br/>1.6.2"]
+    M --> C["Report Download<br/>1.6.3"]
 ```
 
 This figure illustrates the Reports Module, which consists of Report Generation Form, Report Register, and Report Download submodules.
 
-### 1.8.1 Report Generation Form
+### 1.6.1 Report Generation Form
 
 The Report Generation Form submodule lets staff generate CSV reports for appointments, queue, payments, doctor schedules, and completed patient visits, with optional date range filters.
 
-### 1.8.2 Report Register
+### 1.6.2 Report Register
 
 The Report Register submodule displays generated report records with type, creation time, status, file information, and error messages when generation fails.
 
-### 1.8.3 Report Download
+### 1.6.3 Report Download
 
 The Report Download submodule allows staff to download CSV files for reports that are ready.
 
-## 1.9 Staff Profile Module
+## 1.7 Staff Profile Module
 
 The Staff Profile Module lets OPD staff maintain personal and position information used by hospital personnel.
 
-### Figure 9: Hierarchical Diagram of Staff Profile Module
+### Figure 7: Hierarchical Diagram of Staff Profile Module
 
 ```mermaid
 flowchart TB
-    M["Staff Profile<br/>1.9"]
-    M --> A["Profile Summary<br/>1.9.1"]
-    M --> B["Editable Profile Form<br/>1.9.2"]
+    M["Staff Profile<br/>1.7"]
+    M --> A["Profile Summary<br/>1.7.1"]
+    M --> B["Editable Profile Form<br/>1.7.2"]
 ```
 
 This figure illustrates the Staff Profile Module, which consists of Profile Summary and Editable Profile Form submodules.
 
-### 1.9.1 Profile Summary
+### 1.7.1 Profile Summary
 
 The Profile Summary submodule displays the staff member's employee number, position, name, email, and contact details.
 
-### 1.9.2 Editable Profile Form
+### 1.7.2 Editable Profile Form
 
 The Editable Profile Form submodule allows staff to update personal contact information and position details, while locked identifiers remain controlled by the administrator.
 
-## 1.10 Notifications Module
+## 1.8 Notifications Module
 
 The Notifications Module provides in-app notification access for updates associated with the authenticated OPD staff account.
 
-### Figure 10: Hierarchical Diagram of Notifications Module
+### Figure 8: Hierarchical Diagram of Notifications Module
 
 ```mermaid
 flowchart TB
-    M["Notifications<br/>1.10"]
-    M --> A["Notification Dropdown<br/>1.10.1"]
-    M --> B["Notification List<br/>1.10.2"]
-    M --> C["Read Status Management<br/>1.10.3"]
+    M["Notifications<br/>1.8"]
+    M --> A["Notification Dropdown<br/>1.8.1"]
+    M --> B["Notification List<br/>1.8.2"]
+    M --> C["Read Status Management<br/>1.8.3"]
 ```
 
 This figure illustrates the Notifications Module, which consists of Notification Dropdown, Notification List, and Read Status Management submodules.
 
-### 1.10.1 Notification Dropdown
+### 1.8.1 Notification Dropdown
 
 The Notification Dropdown submodule displays recent notifications from the top navigation and provides quick access to related records where available.
 
-### 1.10.2 Notification List
+### 1.8.2 Notification List
 
 The Notification List submodule displays persisted notifications for the staff account, including unread filtering and notification details.
 
-### 1.10.3 Read Status Management
+### 1.8.3 Read Status Management
 
 The Read Status Management submodule allows staff to mark individual notifications as read or mark all notifications as read.
 
-## 1.11 Account Security Module
+## 1.9 Account Security Module
 
 The Account Security Module lets OPD staff manage a Clerk username, sign-in methods, required authenticator-app MFA, backup codes, passwords, connected accounts, and active sessions. OPD staff cannot access the personnel workspace or protected APIs until an authenticator is enrolled and the current session has verified the second factor. Protected personnel actions require recent strict multi-factor reverification. OPD staff retain read-only payment monitoring; payment verification remains with the assigned doctor's secretary.
 
-### Figure 11: Hierarchical Diagram of Account Security Module
+### Figure 9: Hierarchical Diagram of Account Security Module
 
 ```mermaid
 flowchart TB
-    M["Account Security<br/>1.11"]
-    M --> A["MFA and Recovery Codes<br/>1.11.1"]
-    M --> B["Sign-in Methods and Sessions<br/>1.11.2"]
-    M --> C["Email-Verified Password Change<br/>1.11.3"]
+    M["Account Security<br/>1.9"]
+    M --> A["MFA and Recovery Codes<br/>1.9.1"]
+    M --> B["Sign-in Methods and Sessions<br/>1.9.2"]
+    M --> C["Email-Verified Password Change<br/>1.9.3"]
 ```
 
 This figure illustrates the Account Security Module, which consists of MFA and Recovery Codes, Sign-in Methods and Sessions, and Email-Verified Password Change submodules.
 
-### 1.11.1 MFA and Recovery Codes
+### 1.9.1 MFA and Recovery Codes
 
 The MFA and Recovery Codes submodule provides the required authenticator-app enrollment and one-time backup-code management through Clerk. OPD Staff access remains blocked until authenticator enrollment and second-factor sign-in are complete.
 
-### 1.11.2 Sign-in Methods and Sessions
+### 1.9.2 Sign-in Methods and Sessions
 
 The Sign-in Methods and Sessions submodule supports password and connected-account management plus active-session review or revocation.
 
-### 1.11.3 Email-Verified Password Change
+### 1.9.3 Email-Verified Password Change
 
 The Email-Verified Password Change submodule sends a six-digit Clerk code to the staff member's verified primary email before accepting the current and replacement passwords. A successful change revokes the staff member's other sessions.
+
+## 1.10 Record Link Requests Module
+
+The Record Link Requests Module allows staff to verify, in person, whether a hospital record created at the OPD counter belongs to a patient who has since created an online account, and to link it when the patient's identity is confirmed.
+
+### Figure 10: Hierarchical Diagram of Record Link Requests Module
+
+```mermaid
+flowchart TB
+    M["Record Link Requests<br/>1.10"]
+    M --> A["Pending Request List<br/>1.10.1"]
+    M --> B["Identity Comparison Panel<br/>1.10.2"]
+    M --> C["Approval and Rejection Decision<br/>1.10.3"]
+    M --> D["Possible Duplicate Flags<br/>1.10.4"]
+```
+
+This figure illustrates the Record Link Requests Module, which consists of Pending Request List, Identity Comparison Panel, Approval and Rejection Decision, and Possible Duplicate Flags submodules.
+
+### 1.10.1 Pending Request List
+
+The Pending Request List submodule shows record link requests awaiting verification, with the longest-waiting request first, and supports filtering by waiting, linked, rejected, or all requests. The list refreshes automatically while the page is open.
+
+### 1.10.2 Identity Comparison Panel
+
+The Identity Comparison Panel submodule presents two identities side by side for each request: the name, date of birth, contact number, and verified account email the patient entered online, frozen at the moment the request was submitted, and the name, date of birth, contact number, address, registration date, and visit count recorded on the counter-created record. Staff compare both against the patient's physical identification document.
+
+### 1.10.3 Approval and Rejection Decision
+
+The Approval and Rejection Decision submodule records the verification outcome. Approval requires recent strict multi-factor reverification and transfers the hospital record to the patient's online account, retiring the counter-created account and carrying its notifications across. Rejection requires a note, which is shown to the patient. Both outcomes notify the patient in-app and write an audit entry that records the staff member, the request, and the accounts involved. A record that has already been linked to another account cannot be approved.
+
+### 1.10.4 Possible Duplicate Flags
+
+The Possible Duplicate Flags submodule lists pairs of records that appear to describe the same person but cannot be linked automatically, because both already belong to live accounts or carry visit history. The list is read-only and exists so staff can reconcile the records manually; the system does not merge records that both hold clinical history.

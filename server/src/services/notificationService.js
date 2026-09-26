@@ -22,12 +22,15 @@ export async function listUserNotifications(userId, unreadOnly) {
     prisma.notification.findMany({
       where: {
         userId,
+        channel: "IN_APP",
         readAt: unreadOnly ? null : undefined,
       },
       orderBy: { createdAt: "desc" },
       take: 100,
     }),
-    prisma.notification.count({ where: { userId, readAt: null } }),
+    prisma.notification.count({
+      where: { userId, channel: "IN_APP", readAt: null },
+    }),
   ]);
 
   return {
@@ -38,7 +41,7 @@ export async function listUserNotifications(userId, unreadOnly) {
 
 export async function markNotificationRead(userId, notificationId) {
   const notification = await prisma.notification.findFirst({
-    where: { id: notificationId, userId },
+    where: { id: notificationId, userId, channel: "IN_APP" },
   });
   if (!notification) {
     throw new AppError("Notification not found.", 404);
@@ -52,7 +55,7 @@ export async function markNotificationRead(userId, notificationId) {
 
 export async function markAllNotificationsRead(userId) {
   const result = await prisma.notification.updateMany({
-    where: { userId, readAt: null },
+    where: { userId, channel: "IN_APP", readAt: null },
     data: { readAt: new Date() },
   });
   return result.count;

@@ -1,4 +1,4 @@
-function EyeIcon() {
+export function EyeIcon() {
   return (
     <svg
       aria-hidden="true"
@@ -16,7 +16,7 @@ function EyeIcon() {
   );
 }
 
-function EyeOffIcon() {
+export function EyeOffIcon() {
   return (
     <svg
       aria-hidden="true"
@@ -41,9 +41,12 @@ export function PasswordField({
   error,
   visible,
   onToggleVisibility,
+  describedBy,
   className = "",
   ...inputProps
 }) {
+  /* Derived from `name`, so a caller that passes only `id` gets an error that
+     renders visually but is never announced. Always pass `name`. */
   const errorId = inputProps.name ? `${inputProps.name}-error` : undefined;
   const inputId = inputProps.id ?? inputProps.name;
   const visibilityLabel = visible ? "Hide password" : "Show password";
@@ -59,28 +62,31 @@ export function PasswordField({
       <span className="relative block">
         <input
           id={inputId}
-          aria-describedby={error ? errorId : undefined}
           aria-invalid={error ? "true" : undefined}
           className={`aesthetic-input pr-14 sm:pr-16 ${
             error
-              ? "border-red-300 focus:border-red-500 focus:ring-red-100"
-              : "border-slate-200 focus:border-blue-500 focus:ring-blue-100"
+              ? "border-danger-300 focus:border-danger-500 focus:ring-danger-100"
+              : "border-slate-200 focus:border-brand-deep-500 focus:ring-brand-deep-100"
           }`}
           type={visible ? "text" : "password"}
           {...inputProps}
+          aria-describedby={
+            [describedBy, error ? errorId : null].filter(Boolean).join(" ") ||
+            undefined
+          }
         />
         <button
           type="button"
           aria-label={visibilityLabel}
           aria-pressed={visible}
           onClick={onToggleVisibility}
-          className="absolute right-2 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-xl border border-transparent text-blue-600 transition hover:border-blue-100 hover:bg-blue-50 hover:text-blue-700 sm:right-3"
+          className="absolute right-2 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-xl border border-transparent text-brand-deep-600 transition hover:border-brand-deep-100 hover:bg-brand-deep-50 hover:text-brand-deep-700 sm:right-3"
         >
           {visible ? <EyeOffIcon /> : <EyeIcon />}
         </button>
       </span>
       {error ? (
-        <span id={errorId} className="mt-1.5 block text-sm font-semibold text-red-600">
+        <span id={errorId} className="mt-1.5 block text-sm font-semibold text-danger-600">
           {error}
         </span>
       ) : null}

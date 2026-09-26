@@ -13,13 +13,13 @@ export function FormField({ label, error, className = "", ...inputProps }) {
         aria-invalid={error ? "true" : undefined}
         className={`aesthetic-input ${
           error
-            ? "border-red-300 focus:border-red-500 focus:ring-red-100"
-            : "border-slate-200 focus:border-blue-500 focus:ring-blue-100"
+            ? "border-danger-300 focus:border-danger-500 focus:ring-danger-100"
+            : "border-slate-200 focus:border-brand-deep-500 focus:ring-brand-deep-100"
         }`}
         {...inputProps}
       />
       {error ? (
-        <span id={errorId} className="mt-1.5 block text-sm font-semibold text-red-600">
+        <span id={errorId} className="mt-1.5 block text-sm font-semibold text-danger-600">
           {error}
         </span>
       ) : null}
