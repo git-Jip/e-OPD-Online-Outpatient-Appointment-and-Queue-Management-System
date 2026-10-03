@@ -104,28 +104,28 @@ export function StaffAppointmentsPage() {
 
   return (
     <section>
-      <div className="module-hero-card">
-        <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-300">
+      <div className="staff-hero-card">
+        <p className="text-sm font-semibold text-(--hero-eyebrow)">
           OPD staff
         </p>
-        <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
+        <h1 className="mt-2 text-3xl font-semibold tracking-tight">
           Appointment processing
         </h1>
-        <p className="mt-2 text-slate-300">
+        <p className="mt-2 text-(--hero-body)">
           Monitor requests, check in confirmed patients, and review completed consultations across the OPD.
         </p>
       </div>
       {message ? <div className="status-success">{message}</div> : null}
       {error ? <div className="status-error">{error}</div> : null}
 
-      <div className="mt-6 flex flex-wrap gap-2 rounded-xl border border-brand-100 bg-white p-2 shadow-sm shadow-brand-950/5">
+      <div className="mt-6 flex flex-wrap gap-2 rounded-xl border border-brand-100 bg-white p-2">
         <button
           type="button"
           onClick={() => changeView("WORKLIST")}
-          className={`rounded-lg px-4 py-2 text-sm font-black transition ${
+          className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
             view === "WORKLIST"
-              ? "bg-brand-700 text-white shadow-sm shadow-brand-700/20"
-              : "text-slate-600 hover:bg-brand-50 hover:text-brand-800"
+              ? "bg-accent-cta text-white"
+              : "text-ink-soft hover:bg-brand-50 hover:text-brand-800"
           }`}
         >
           Appointment worklist
@@ -133,26 +133,26 @@ export function StaffAppointmentsPage() {
         <button
           type="button"
           onClick={() => changeView("HISTORY")}
-          className={`rounded-lg px-4 py-2 text-sm font-black transition ${
+          className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
             view === "HISTORY"
-              ? "bg-brand-700 text-white shadow-sm shadow-brand-700/20"
-              : "text-slate-600 hover:bg-brand-50 hover:text-brand-800"
+              ? "bg-accent-cta text-white"
+              : "text-ink-soft hover:bg-brand-50 hover:text-brand-800"
           }`}
         >
           Completed consultation history
         </button>
       </div>
 
-      <div className="mt-6 grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-3">
-        <label className="text-sm font-bold text-slate-700">
+      <div className="mt-6 grid gap-3 rounded-2xl border border-hairline bg-white p-4 sm:grid-cols-3">
+        <label className="text-sm font-semibold text-ink">
           {view === "HISTORY" ? "History date (optional)" : "Appointment date"}
-          <input type="date" max={view === "HISTORY" ? today : undefined} value={filters.date} onChange={(event) => setFilters((current) => ({ ...current, date: event.target.value }))} className="mt-2 w-full rounded-xl border border-slate-300 px-3 py-2" />
+          <input type="date" max={view === "HISTORY" ? today : undefined} value={filters.date} onChange={(event) => setFilters((current) => ({ ...current, date: event.target.value }))} className="mt-2 w-full rounded-xl border border-hairline px-3 py-2" />
         </label>
-        <select value={filters.doctorId} onChange={(event) => setFilters((current) => ({ ...current, doctorId: event.target.value }))} className="rounded-xl border border-slate-300 px-3 py-2">
+        <select value={filters.doctorId} onChange={(event) => setFilters((current) => ({ ...current, doctorId: event.target.value }))} className="rounded-xl border border-hairline px-3 py-2">
           <option value="">All doctors</option>
           {doctors.map((doctor) => <option key={doctor.id} value={doctor.id}>{doctor.name}</option>)}
         </select>
-        <select disabled={view === "HISTORY"} value={filters.status} onChange={(event) => setFilters((current) => ({ ...current, status: event.target.value }))} className="rounded-xl border border-slate-300 px-3 py-2 disabled:bg-slate-100 disabled:text-slate-500">
+        <select disabled={view === "HISTORY"} value={filters.status} onChange={(event) => setFilters((current) => ({ ...current, status: event.target.value }))} className="rounded-xl border border-hairline px-3 py-2 disabled:bg-canvas-muted disabled:text-ink-soft">
           {view === "HISTORY" ? <option value="COMPLETED">Completed consultations</option> : <option value="">All statuses</option>}
           {view === "WORKLIST" ? statuses.map((status) => <option key={status} value={status}>{status.replaceAll("_", " ")}</option>) : null}
         </select>
@@ -160,7 +160,7 @@ export function StaffAppointmentsPage() {
 
       <div className="mt-5 grid gap-4">
         {appointments.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-slate-500">No appointments match these filters.</div>
+          <div className="rounded-2xl border border-dashed border-hairline bg-white p-8 text-center text-ink-soft">No appointments match these filters.</div>
         ) : appointments.map((appointment) => {
           const checkInWindow = getAppointmentCheckInWindow(
             appointment,
@@ -168,14 +168,14 @@ export function StaffAppointmentsPage() {
           );
 
           return (
-          <article key={appointment.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <article key={appointment.id} className="rounded-2xl border border-hairline bg-white p-5">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
-                <p className="text-lg font-bold text-ink-soft">{appointment.patient.name}</p>
-                <p className="text-sm text-slate-500">{appointment.patient.contactNumber} | {appointment.source.replaceAll("_", " ")}</p>
-                <p className="mt-2 font-medium text-slate-700">{appointment.appointmentDate} | {appointment.startTime} - {appointment.endTime} | {appointment.doctor.name}</p>
+                <p className="text-lg font-semibold text-ink-soft">{appointment.patient.name}</p>
+                <p className="text-sm text-ink-soft">{appointment.patient.contactNumber} | {appointment.source.replaceAll("_", " ")}</p>
+                <p className="mt-2 font-medium text-ink">{appointment.appointmentDate} | {appointment.startTime} - {appointment.endTime} | {appointment.doctor.name}</p>
                 {appointment.queue ? <p className="mt-1 text-sm text-brand-700">Queue #{appointment.queue.queueNumber} ({appointment.queue.status})</p> : null}
-                {appointment.reasonForVisit ? <p className="mt-2 text-sm text-slate-600">Checkup concern: {appointment.reasonForVisit}</p> : null}
+                {appointment.reasonForVisit ? <p className="mt-2 text-sm text-ink-soft">Checkup concern: {appointment.reasonForVisit}</p> : null}
                 {view === "HISTORY" ? <p className="mt-2 rounded-lg border border-success-100 bg-success-50 px-3 py-2 text-sm font-semibold text-success-800">Diagnosis: {appointment.diagnosis || "Not recorded"}</p> : null}
               </div>
               <span className="rounded-full bg-brand-50 px-3 py-1 text-sm font-semibold text-brand-800">{appointment.status.replaceAll("_", " ")}</span>
@@ -198,7 +198,7 @@ export function StaffAppointmentsPage() {
                 </div>
               ) : null}
               {appointment.status === "CONFIRMED" && checkInWindow.phase === "OTHER_DATE" ? (
-                <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-600">
+                <p className="rounded-lg border border-hairline bg-canvas-soft px-3 py-2 text-sm font-semibold text-ink-soft">
                   Check-in is available on the appointment date.
                 </p>
               ) : null}

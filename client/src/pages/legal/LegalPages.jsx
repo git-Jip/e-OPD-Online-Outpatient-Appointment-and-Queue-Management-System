@@ -8,22 +8,22 @@ const EFFECTIVE_DATE = "September 17, 2026";
 
 function LegalShell({ eyebrow, title, summary, children }) {
   return (
-    <main className="min-h-screen bg-slate-50 text-slate-800">
+    <main className="min-h-screen bg-canvas-soft text-ink">
       <PublicNavbar sections={[]} />
 
       <article className="public-header-offset mx-auto max-w-3xl px-5 pb-10 sm:px-8 sm:pb-14">
-        <p className="text-sm font-extrabold uppercase tracking-[0.14em] text-brand-700">{eyebrow}</p>
-        <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">{title}</h1>
-        <p className="mt-4 max-w-2xl text-base leading-7 text-slate-600">{summary}</p>
-        <p className="mt-3 text-sm text-slate-500">Effective date: {EFFECTIVE_DATE} · Version 1.0</p>
+        <p className="text-sm font-semibold text-accent-700">{eyebrow}</p>
+        <h1 className="mt-3 text-3xl font-semibold tracking-tight text-ink sm:text-4xl">{title}</h1>
+        <p className="mt-4 max-w-2xl text-base leading-7 text-ink-soft">{summary}</p>
+        <p className="mt-3 text-sm text-ink-soft">Effective date: {EFFECTIVE_DATE} · Version 1.0</p>
 
-        <div className="legal-document mt-9 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm shadow-slate-950/5 sm:p-10">
+        <div className="legal-document mt-9 rounded-2xl border border-hairline bg-white p-6 sm:p-10">
           {children}
         </div>
 
         <LegalLinks className="mt-8 text-sm" />
-        <p className="mt-4 text-center text-sm text-slate-500">
-          <Link className="font-bold text-slate-700 hover:text-ink" to="/">Return to e-OPD</Link>
+        <p className="mt-4 text-center text-sm text-ink-soft">
+          <Link className="font-semibold text-ink hover:text-ink" to="/">Return to e-OPD</Link>
         </p>
       </article>
     </main>
@@ -328,26 +328,26 @@ function LegalDocumentModal({ documentKey, onClose }) {
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-[80] flex items-center justify-center overflow-hidden bg-hero/55 p-2 backdrop-blur-[2px] sm:p-6"
+      className="fixed inset-0 z-[80] flex items-center justify-center overflow-hidden bg-hero/55 p-2-[2px] sm:p-6"
     >
       <section
         role="dialog"
         aria-modal="true"
         aria-labelledby="legal-document-title"
-        className="flex max-h-[calc(100dvh-1rem)] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl shadow-slate-950/25 sm:max-h-[calc(100dvh-3rem)]"
+        className="flex max-h-[calc(100dvh-1rem)] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-hairline bg-white sm:max-h-[calc(100dvh-3rem)]"
       >
-        <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-100 px-5 py-4 sm:px-6">
+        <header className="flex shrink-0 items-start justify-between gap-4 border-b border-hairline px-5 py-4 sm:px-6">
           <div className="min-w-0">
-            <p className="text-xs font-black uppercase tracking-[0.16em] text-brand-700">
+            <p className="text-sm font-semibold text-accent-700">
               {eyebrow}
             </p>
             <h2
               id="legal-document-title"
-              className="mt-1 text-xl font-black tracking-tight text-ink"
+              className="mt-1 text-xl font-semibold tracking-tight text-ink"
             >
               {title}
             </h2>
-            <p className="mt-1 text-sm font-medium text-slate-500">
+            <p className="mt-1 text-sm font-medium text-ink-soft">
               Effective date: {EFFECTIVE_DATE} · Version 1.0
             </p>
           </div>
@@ -356,7 +356,7 @@ function LegalDocumentModal({ documentKey, onClose }) {
             onClick={onClose}
             autoFocus
             aria-label={`Close ${title}`}
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-xl font-medium text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-xl font-medium text-ink-soft transition hover:bg-canvas-muted hover:text-ink"
           >
             ×
           </button>
@@ -366,7 +366,7 @@ function LegalDocumentModal({ documentKey, onClose }) {
           key={documentKey}
           className="min-h-0 flex-1 overscroll-contain overflow-y-auto px-5 py-5 sm:px-6"
         >
-          <p className="text-sm leading-6 text-slate-600">{summary}</p>
+          <p className="text-sm leading-6 text-ink-soft">{summary}</p>
           <div className="legal-document mt-5">
             <Content />
           </div>

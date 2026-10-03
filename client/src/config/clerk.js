@@ -38,29 +38,47 @@ export const clerkAppearance = {
     socialButtonsPlacement: "bottom",
     termsPageUrl: "/terms",
   },
+  /* Clerk renders its own DOM, so it is the one surface a Tailwind-class sweep
+     cannot reach: this block is where the design system has to be restated by
+     hand. Keep it in step with `.primary-action` and `.landing-cta` -- three
+     places describing one button is already one too many, and the signup form
+     is the screen where a drift shows first.
+
+     `colorPrimary` and the `formButtonPrimary` class are set to the same value
+     on purpose. The class wins, but the variable also colours things Clerk
+     draws without a class hook (spinners, active borders), and a green one
+     behind an orange button is exactly the mismatch this is fixing. */
   variables: {
-    colorPrimary: "#1f7049",
-    colorText: "#1b3329",
-    colorTextSecondary: "#475569",
+    colorPrimary: "#c25400", // Matches --color-accent-cta. White on it is 4.6:1.
+    colorText: "#1d1d1f",
+    colorTextSecondary: "#6e6e73",
     colorBackground: "#ffffff",
-    borderRadius: "0.75rem",
+    borderRadius: "0.75rem", // Inputs. Buttons are pilled by class below.
     fontFamily: "Manrope, Segoe UI, ui-sans-serif, system-ui, sans-serif",
   },
   elements: {
     rootBox: "!w-full min-w-0",
     cardBox: "!w-full !max-w-full shadow-none",
     card: "!w-full border-0 bg-transparent p-0 shadow-none",
-    headerTitle: "font-extrabold text-ink",
-    headerSubtitle: "text-slate-600",
+    headerTitle: "font-semibold tracking-tight text-ink",
+    headerSubtitle: "text-ink-soft",
     formButtonPrimary:
-      "bg-gradient-to-r from-brand-600 to-brand-deep-700 font-bold shadow-sm shadow-brand-deep-700/20 hover:from-brand-700 hover:to-brand-deep-800 focus:ring-brand-deep-600",
+      "!rounded-full !bg-accent-cta font-semibold !shadow-none hover:!bg-accent-700 focus:ring-accent-600",
+    formFieldLabel: "font-medium text-ink",
+    /* `!border` (the width) is load-bearing, not redundant with the colour.
+       Clerk draws an input's edge as a box-shadow ring rather than a border, so
+       `!shadow-none` removes that edge, and a border-COLOUR alone leaves
+       `border-width: 0` -- the field renders with no visible outline at all. */
     formFieldInput:
-      "border-slate-300 bg-white shadow-sm focus:border-brand-500 focus:ring-brand-100",
+      "!border !border-solid !border-hairline bg-white !shadow-none focus:!border-accent-500 focus:!ring-2 focus:!ring-accent-100",
+    /* Same trap as formFieldInput: Clerk's edge here is a shadow ring, so
+       `!shadow-none` without an explicit `!border` width leaves the button with
+       no visible outline on a white card. */
     socialButtonsBlockButton:
-      "border-slate-200 bg-white font-bold text-slate-700 shadow-sm hover:border-brand-300 hover:bg-brand-50",
-    dividerLine: "bg-slate-200",
-    dividerText: "text-slate-500",
-    footerActionLink: "font-bold text-brand-700 hover:text-brand-900",
+      "!rounded-full !border !border-solid !border-hairline bg-white font-semibold text-ink !shadow-none hover:!bg-canvas-muted",
+    dividerLine: "bg-hairline",
+    dividerText: "text-ink-soft",
+    footerActionLink: "font-semibold text-accent-700 hover:text-accent-800",
     footerPages: "!hidden",
   },
 };

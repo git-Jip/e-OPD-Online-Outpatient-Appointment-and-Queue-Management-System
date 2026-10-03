@@ -72,35 +72,35 @@ function PastAppointmentRow({ appointment }) {
           : "No additional note";
 
   return (
-    <article className="grid gap-3 px-4 py-4 transition hover:bg-slate-50/80 md:grid-cols-[9rem_minmax(0,0.85fr)_minmax(0,2fr)_auto] md:items-center md:gap-5 md:px-5">
+    <article className="grid gap-3 px-4 py-4 transition hover:bg-canvas-soft/80 md:grid-cols-[9rem_minmax(0,0.85fr)_minmax(0,2fr)_auto] md:items-center md:gap-5 md:px-5">
       <div>
-        <p className="text-sm font-black text-ink">
+        <p className="text-sm font-semibold text-ink">
           {formatAppointmentDate(appointment.appointmentDate)}
         </p>
-        <p className="mt-1 text-xs font-semibold text-slate-500">
+        <p className="mt-1 text-xs font-semibold text-ink-soft">
           {appointmentTimeLabel(appointment)}
         </p>
       </div>
       <div>
-        <p className="text-xs font-black uppercase tracking-wide text-slate-400 md:hidden">
+        <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft md:hidden">
           Doctor
         </p>
-        <p className="mt-1 text-sm font-bold text-slate-800">
+        <p className="mt-1 text-sm font-semibold text-ink">
           {appointment.doctor.name}
         </p>
-        <p className="mt-0.5 text-xs text-slate-500">
+        <p className="mt-0.5 text-xs text-ink-soft">
           {appointment.doctor.specialization}
         </p>
       </div>
       <div>
-        <p className="text-xs font-black uppercase tracking-wide text-slate-400 md:hidden">
+        <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft md:hidden">
           Visit details
         </p>
-        <p className="mt-1 text-sm font-semibold leading-5 text-slate-800 md:mt-0">
+        <p className="mt-1 text-sm font-semibold leading-5 text-ink md:mt-0">
           {appointment.reasonForVisit || "Not recorded"}
         </p>
-        <p className="mt-1 text-xs leading-5 text-slate-500">
-          <span className="font-bold text-slate-600">{resultLabel}:</span>{" "}
+        <p className="mt-1 text-xs leading-5 text-ink-soft">
+          <span className="font-semibold text-ink-soft">{resultLabel}:</span>{" "}
           {result}
         </p>
       </div>
@@ -189,13 +189,13 @@ export function AppointmentListPage() {
     <section>
       <div className="patient-hero-card flex flex-wrap items-end justify-between gap-5">
         <div>
-          <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-300">
+          <p className="text-sm font-semibold text-accent-700">
             Patient appointments
           </p>
-          <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink">
             My appointments
           </h1>
-          <p className="mt-2 text-slate-300">
+          <p className="mt-2 text-ink-soft">
             Track active requests, cancel eligible appointments, and review past records.
           </p>
         </div>
@@ -223,10 +223,10 @@ export function AppointmentListPage() {
                 setActiveTab(tab.value);
                 setCancelId("");
               }}
-              className={`rounded-xl border px-4 py-2 text-sm font-black transition ${
+              className={`rounded-xl border px-4 py-2 text-sm font-semibold transition ${
                 selected
-                  ? "border-brand-600 bg-gradient-to-r from-brand-600 to-brand-deep-700 text-white shadow-sm shadow-brand-deep-700/20"
-                  : "border-slate-200 bg-white text-slate-600 hover:border-brand-300 hover:text-brand-700"
+                  ? "border-brand-600 bg-accent-cta text-white"
+                  : "border-hairline bg-white text-ink-soft hover:border-accent-400 hover:text-accent-700"
               }`}
             >
               {tab.label} ({count})
@@ -238,12 +238,12 @@ export function AppointmentListPage() {
       <div
         className={
           showPastList
-            ? "mt-6 divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-slate-950/5"
+            ? "mt-6 divide-y divide-hairline overflow-hidden rounded-xl border border-hairline bg-white"
             : "mt-6 grid gap-4"
         }
       >
         {showPastList ? (
-          <div className="hidden grid-cols-[9rem_minmax(0,0.85fr)_minmax(0,2fr)_auto] gap-5 border-b border-slate-200 bg-slate-50/80 px-5 py-2.5 text-[0.7rem] font-black uppercase tracking-[0.12em] text-slate-500 md:grid">
+          <div className="hidden grid-cols-[9rem_minmax(0,0.85fr)_minmax(0,2fr)_auto] gap-5 border-b border-hairline bg-canvas-soft/80 px-5 py-2.5 text-xs font-medium text-ink-soft md:grid">
             <span>Date</span>
             <span>Doctor</span>
             <span>Visit details</span>
@@ -254,12 +254,12 @@ export function AppointmentListPage() {
           <div className="patient-empty-state">Loading appointments...</div>
         ) : visibleAppointments.length === 0 ? (
           <div className="patient-empty-state">
-            <p className="font-black text-ink-soft">
+            <p className="font-semibold text-ink-soft">
               {activeTab === "ACTIVE"
                 ? "No active appointments"
                 : "No past appointment records"}
             </p>
-            <p className="mt-2 text-sm text-slate-600">
+            <p className="mt-2 text-sm text-ink-soft">
               {activeTab === "ACTIVE"
                 ? "Book an appointment when you are ready for your next OPD visit."
                 : "Completed, cancelled, rejected, expired, and no-show records will appear here."}
@@ -283,29 +283,29 @@ export function AppointmentListPage() {
             return (
               <article
                 key={appointment.id}
-                className="patient-card overflow-hidden bg-gradient-to-br from-white to-brand-deep-50/45"
+                className="patient-card overflow-hidden bg-white"
               >
-                <span className="mb-5 block h-1 w-24 rounded-full bg-gradient-to-r from-brand-500 to-brand-deep-700" />
+                <span className="mb-5 block h-1 w-24 rounded-full bg-accent-cta" />
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div className="min-w-0">
-                    <p className="text-xs font-black uppercase tracking-[0.18em] text-brand-700">
+                    <p className="text-sm font-semibold text-accent-700">
                       {appointment.status === "COMPLETED"
                         ? "Completed visit"
                         : activeTab === "ACTIVE"
                           ? "Upcoming appointment"
                           : "Appointment record"}
                     </p>
-                    <p className="text-lg font-black text-ink">
+                    <p className="text-lg font-semibold text-ink">
                       {appointment.doctor.name}
                     </p>
-                    <p className="text-sm text-slate-500">
+                    <p className="text-sm text-ink-soft">
                       {appointment.doctor.specialization}
                     </p>
-                    <p className="mt-3 font-bold text-slate-700">
+                    <p className="mt-3 font-semibold text-ink">
                       {appointment.appointmentDate} | {appointmentTimeLabel(appointment)}
                     </p>
                     {appointment.reasonForVisit ? (
-                      <p className="mt-2 text-sm text-slate-600">
+                      <p className="mt-2 text-sm text-ink-soft">
                         Checkup concern: {appointment.reasonForVisit}
                       </p>
                     ) : null}
@@ -333,12 +333,12 @@ export function AppointmentListPage() {
                 </div>
 
                 {appointment.queue ? (
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 shadow-sm shadow-brand-900/5">
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand-200 bg-brand-50 px-4 py-3">
                     <div className="inline-flex items-center gap-3">
-                      <span className="text-xs font-black uppercase tracking-wide text-brand-800">
+                      <span className="text-xs font-semibold uppercase tracking-wide text-brand-800">
                         Queue number
                       </span>
-                      <span className="text-2xl font-black text-ink">
+                      <span className="text-2xl font-semibold text-ink">
                         {appointment.queue.queueNumber}
                       </span>
                     </div>
@@ -361,7 +361,7 @@ export function AppointmentListPage() {
                 {canCancel ? (
                   cancelId === appointment.id ? (
                     <div className="mt-4 rounded-xl border border-danger-100 bg-danger-50/60 p-4">
-                      <p className="text-sm font-semibold text-slate-700">
+                      <p className="text-sm font-semibold text-ink">
                         Cancel this appointment?
                       </p>
                       <div className="mt-3 flex flex-wrap gap-2">
@@ -369,7 +369,7 @@ export function AppointmentListPage() {
                           type="button"
                           onClick={() => handleCancellation(appointment.id)}
                           disabled={isCancelling}
-                          className="rounded-xl bg-danger-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
+                          className="rounded-xl bg-danger-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
                         >
                           {isCancelling ? "Cancelling..." : "Confirm cancellation"}
                         </button>
@@ -387,7 +387,7 @@ export function AppointmentListPage() {
                     <button
                       type="button"
                       onClick={() => setCancelId(appointment.id)}
-                      className="mt-4 text-sm font-bold text-danger-600 hover:underline"
+                      className="mt-4 text-sm font-semibold text-danger-600 hover:underline"
                     >
                       Cancel appointment
                     </button>

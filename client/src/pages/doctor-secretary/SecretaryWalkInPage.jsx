@@ -25,6 +25,7 @@ export function SecretaryWalkInPage() {
 
   return (
     <WalkInRegistrationPage
+      headerClassName="secretary-hero-card"
       registerWalkInVisit={registerSecretaryWalkIn}
       searchPatients={searchSecretaryWalkInPatients}
       doctorSelectable={false}

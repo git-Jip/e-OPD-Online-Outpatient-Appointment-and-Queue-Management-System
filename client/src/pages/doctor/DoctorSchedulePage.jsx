@@ -102,7 +102,7 @@ export function DoctorSchedulePage({
   headerEyebrow = "Doctor workspace",
   headerTitle = "Schedule management",
   headerDescription = "Set weekly clinic hours and cancel appointments when needed.",
-  headerClassName = "module-hero-card",
+  headerClassName = "doctor-hero-card",
   headerVariant = "hero",
 } = {}) {
   const [schedules, setSchedules] = useState([]);
@@ -295,13 +295,13 @@ export function DoctorSchedulePage({
         />
       ) : (
         <div className={headerClassName}>
-          <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-300">
+          <p className="text-sm font-semibold text-(--hero-eyebrow)">
             {headerEyebrow}
           </p>
-          <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight">
             {headerTitle}
           </h1>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300 sm:text-base">
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-(--hero-body) sm:text-base">
             {headerDescription}
           </p>
         </div>
@@ -318,9 +318,9 @@ export function DoctorSchedulePage({
         </div>
       ) : null}
 
-      <div className="mt-6 rounded-xl border border-brand-100 bg-white p-5 shadow-sm shadow-brand-950/5">
-        <h2 className="text-lg font-bold text-ink-soft">Weekly schedule</h2>
-        <p className="mt-1 text-sm leading-6 text-slate-600">
+      <div className="mt-6 rounded-xl border border-brand-100 bg-white p-5">
+        <h2 className="text-lg font-semibold text-ink-soft">Weekly schedule</h2>
+        <p className="mt-1 text-sm leading-6 text-ink-soft">
           Each day holds its own booking windows. A day with no window is closed
           to online booking.
         </p>
@@ -329,14 +329,14 @@ export function DoctorSchedulePage({
           {weekDays.map((day) => (
             <section
               key={day.dayOfWeek}
-              className="rounded-xl border border-slate-200 bg-gradient-to-br from-white to-slate-50"
+              className="rounded-xl border border-hairline bg-white"
             >
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline px-4 py-3">
                 <div className="flex items-center gap-3">
-                  <h3 className="font-black text-ink-soft">
+                  <h3 className="font-semibold text-ink-soft">
                     {formatDay(day.dayOfWeek)}
                   </h3>
-                  <span className="text-xs font-bold text-slate-500">
+                  <span className="text-xs font-semibold text-ink-soft">
                     {day.windows.length === 0
                       ? "Closed"
                       : `${day.windows.length} ${day.windows.length === 1 ? "window" : "windows"}`}
@@ -352,7 +352,7 @@ export function DoctorSchedulePage({
               </div>
 
               {day.windows.length === 0 ? (
-                <p className="px-4 py-4 text-sm font-semibold text-slate-500">
+                <p className="px-4 py-4 text-sm font-semibold text-ink-soft">
                   No booking window on this day.
                 </p>
               ) : (
@@ -360,14 +360,14 @@ export function DoctorSchedulePage({
                   {day.windows.map((schedule) => (
                     <article
                       key={schedule.id}
-                      className="rounded-xl border border-slate-200 bg-gradient-to-br from-white to-slate-50 p-4"
+                      className="rounded-xl border border-hairline bg-white p-4"
                     >
                       <div className="flex flex-wrap justify-between gap-3">
                         <div>
-                          <p className="text-sm text-slate-600">
+                          <p className="text-sm text-ink-soft">
                             {schedule.startTime} - {schedule.endTime}
                           </p>
-                          <p className="mt-1 text-xs font-black uppercase tracking-wide text-brand-800">
+                          <p className="mt-1 text-xs font-semibold uppercase tracking-wide text-brand-800">
                             {scheduleBookingMethods.find(
                               (method) =>
                                 method.value ===
@@ -378,7 +378,7 @@ export function DoctorSchedulePage({
                             Patient booking opens at{" "}
                             {schedule.patientBookingOpensAt || "06:00"}
                           </p>
-                          <p className="mt-1 text-xs text-slate-500">
+                          <p className="mt-1 text-xs text-ink-soft">
                             Effective {schedule.effectiveFrom}
                             {schedule.effectiveUntil
                               ? ` to ${schedule.effectiveUntil}`
@@ -389,7 +389,7 @@ export function DoctorSchedulePage({
                           className={`h-fit rounded-full px-3 py-1 text-xs font-semibold ${
                             schedule.isActive
                               ? "bg-success-50 text-success-700"
-                              : "bg-slate-100 text-slate-500"
+                              : "bg-canvas-muted text-ink-soft"
                           }`}
                         >
                           {schedule.isActive ? "ACTIVE" : "INACTIVE"}
@@ -415,7 +415,7 @@ export function DoctorSchedulePage({
                           <button
                             type="button"
                             onClick={() => setSchedulePendingDelete(schedule)}
-                            className="rounded-xl border border-danger-200 bg-white px-3 py-2.5 text-sm font-black text-danger-700 shadow-sm shadow-danger-900/5 transition hover:border-danger-300 hover:bg-danger-50"
+                            className="rounded-xl border border-danger-200 bg-white px-3 py-2.5 text-sm font-semibold text-danger-700 transition hover:border-danger-300 hover:bg-danger-50"
                           >
                             Delete
                           </button>
@@ -430,7 +430,7 @@ export function DoctorSchedulePage({
                               ? clearScheduleCancellation()
                               : selectScheduleCancellation(schedule)
                           }
-                          className="rounded-xl border border-pending-200 bg-white px-3 py-2.5 text-sm font-black text-pending-800 shadow-sm shadow-pending-900/5 transition hover:border-pending-300 hover:bg-pending-50"
+                          className="rounded-xl border border-pending-200 bg-white px-3 py-2.5 text-sm font-semibold text-pending-800 transition hover:border-pending-300 hover:bg-pending-50"
                         >
                           Cancel a clinic day
                         </button>
@@ -440,7 +440,7 @@ export function DoctorSchedulePage({
                           onSubmit={cancelAppointments}
                           className="mt-4 rounded-xl border border-pending-100 bg-pending-50/80 p-4"
                         >
-                          <h3 className="text-sm font-black text-pending-950">
+                          <h3 className="text-sm font-semibold text-pending-950">
                             Cancel this clinic day
                           </h3>
                           <p className="mt-1 text-sm leading-6 text-pending-800">
@@ -449,7 +449,7 @@ export function DoctorSchedulePage({
                             notified.
                           </p>
                           <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
-                            <label className="text-sm font-medium text-slate-700">
+                            <label className="text-sm font-medium text-ink">
                               Clinic date
                               <input
                                 required
@@ -465,7 +465,7 @@ export function DoctorSchedulePage({
                             <div className="flex gap-2">
                               <button
                                 disabled={saving}
-                                className="rounded-xl bg-danger-600 px-4 py-2.5 text-sm font-black text-white shadow-sm shadow-danger-700/20 transition hover:bg-danger-700 disabled:opacity-50"
+                                className="rounded-xl bg-danger-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-danger-700 disabled:opacity-50"
                               >
                                 Confirm
                               </button>
@@ -505,7 +505,7 @@ export function DoctorSchedulePage({
       >
         <form onSubmit={saveSchedule}>
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            <label className="text-sm font-medium text-slate-700">
+            <label className="text-sm font-medium text-ink">
               Day
               <select
                 name="dayOfWeek"
@@ -520,7 +520,7 @@ export function DoctorSchedulePage({
                 ))}
               </select>
             </label>
-            <label className="text-sm font-medium text-slate-700">
+            <label className="text-sm font-medium text-ink">
               Start time
               <input
                 required
@@ -531,7 +531,7 @@ export function DoctorSchedulePage({
                 className="aesthetic-input mt-1 py-2.5"
               />
             </label>
-            <label className="text-sm font-medium text-slate-700">
+            <label className="text-sm font-medium text-ink">
               End time
               <input
                 required
@@ -542,7 +542,7 @@ export function DoctorSchedulePage({
                 className="aesthetic-input mt-1 py-2.5"
               />
             </label>
-            <label className="text-sm font-medium text-slate-700">
+            <label className="text-sm font-medium text-ink">
               Patient booking opens
               <input
                 required
@@ -553,7 +553,7 @@ export function DoctorSchedulePage({
                 className="aesthetic-input mt-1 py-2.5"
               />
             </label>
-            <label className="text-sm font-medium text-slate-700">
+            <label className="text-sm font-medium text-ink">
               Booking method
               <select
                 name="bookingMethod"
@@ -567,7 +567,7 @@ export function DoctorSchedulePage({
                   </option>
                 ))}
               </select>
-              <span className="mt-1 block text-xs font-semibold text-slate-500">
+              <span className="mt-1 block text-xs font-semibold text-ink-soft">
                 {
                   scheduleBookingMethods.find(
                     (method) => method.value === scheduleForm.bookingMethod,
@@ -575,7 +575,7 @@ export function DoctorSchedulePage({
                 }
               </span>
             </label>
-            <label className="text-sm font-medium text-slate-700">
+            <label className="text-sm font-medium text-ink">
               Effective from
               <input
                 required
@@ -587,7 +587,7 @@ export function DoctorSchedulePage({
                 className="aesthetic-input mt-1 py-2.5"
               />
             </label>
-            <label className="text-sm font-medium text-slate-700">
+            <label className="text-sm font-medium text-ink">
               Effective until (optional)
               <input
                 type="date"
@@ -598,7 +598,7 @@ export function DoctorSchedulePage({
                 className="aesthetic-input mt-1 py-2.5"
               />
             </label>
-            <label className="flex items-center gap-2 self-end pb-2 text-sm font-medium text-slate-700">
+            <label className="flex items-center gap-2 self-end pb-2 text-sm font-medium text-ink">
               <input
                 type="checkbox"
                 name="isActive"

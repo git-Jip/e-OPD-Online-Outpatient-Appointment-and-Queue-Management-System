@@ -77,7 +77,6 @@ export function DoctorMedicalRequestsPage() {
   const removeDocumentWithVerification = useReverifiedAction(
     removeDoctorMedicalRequestDocument,
   );
-  const releaseDocument = useReverifiedAction(releaseDoctorMedicalRequest);
   const [requests, setRequests] = useState([]);
   const [view, setView] = useState("WORK");
   const [expandedRequestIds, setExpandedRequestIds] = useState(() => new Set());
@@ -291,11 +290,11 @@ export function DoctorMedicalRequestsPage() {
     setError("");
     setMessage("");
     try {
-      await releaseDocument(requestId);
+      await releaseDoctorMedicalRequest(requestId);
       setMessage("Document released to the patient.");
       await loadRequests();
     } catch (requestError) {
-      setError(getSensitiveActionError(requestError));
+      setError(getApiError(requestError));
     } finally {
       setBusyId("");
     }
@@ -303,21 +302,21 @@ export function DoctorMedicalRequestsPage() {
 
   return (
     <section className="space-y-5">
-      <div className="secretary-hero-card">
-        <p className="text-xs uppercase tracking-[0.18em] text-brand-300">
+      <div className="doctor-hero-card">
+        <p className="text-sm font-semibold text-(--hero-eyebrow)">
           Doctor workspace
         </p>
         <div className="mt-1 flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-medium tracking-tight text-white">
+            <h1 className="text-2xl font-semibold tracking-tight">
               Medical request preparation
             </h1>
-            <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300">
+            <p className="mt-2 max-w-3xl text-sm leading-6 text-(--hero-body)">
               Prepare requests approved by your secretary, then release the
               document after the secretary verifies payment.
             </p>
           </div>
-          <label className="min-w-56 text-sm text-slate-200">
+          <label className="min-w-56 text-sm text-ink-soft">
             Show
             <select
               value={view}
@@ -376,7 +375,7 @@ export function DoctorMedicalRequestsPage() {
                 <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-start">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-xs uppercase tracking-[0.18em] text-brand-700">
+                      <p className="text-sm font-semibold text-accent-700">
                         {label(request.requestType)}
                       </p>
                       <StatusBadge
@@ -388,7 +387,7 @@ export function DoctorMedicalRequestsPage() {
                     <h2 className="mt-2 truncate text-lg font-medium text-ink">
                       {request.patient?.name ?? "Patient"}
                     </h2>
-                    <p className="mt-1 truncate text-sm text-slate-500">
+                    <p className="mt-1 truncate text-sm text-ink-soft">
                       {formatAppointment(request.appointment)}
                     </p>
                   </div>
@@ -408,7 +407,7 @@ export function DoctorMedicalRequestsPage() {
                         type="button"
                         disabled={busyId === request.id}
                         onClick={() => release(request.id)}
-                        className="rounded-lg bg-success-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+                        className="rounded-lg bg-success-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
                       >
                         {busyId === request.id ? "Working..." : "Release"}
                       </button>
@@ -416,16 +415,16 @@ export function DoctorMedicalRequestsPage() {
                     <button
                       type="button"
                       onClick={() => toggleDetails(request.id)}
-                      className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50"
+                      className="rounded-lg border border-hairline bg-white px-3 py-2 text-sm font-semibold text-ink-soft hover:bg-canvas-soft"
                     >
                       {isExpanded ? "Hide details" : "View details"}
                     </button>
                   </div>
                 </div>
 
-                <div className="mt-4 grid gap-3 border-t border-slate-100 pt-4 text-sm md:grid-cols-3">
+                <div className="mt-4 grid gap-3 border-t border-hairline pt-4 text-sm md:grid-cols-3">
                   <div>
-                    <p className="text-slate-500">Payment</p>
+                    <p className="text-ink-soft">Payment</p>
                     <StatusBadge
                       className="mt-1"
                       kind="payment"
@@ -434,13 +433,13 @@ export function DoctorMedicalRequestsPage() {
                     />
                   </div>
                   <div>
-                    <p className="text-slate-500">Document</p>
+                    <p className="text-ink-soft">Document</p>
                     <p className="mt-1 truncate font-medium text-ink">
                       {documentLabel}
                     </p>
                   </div>
                   <div>
-                    <p className="text-slate-500">Preferred release</p>
+                    <p className="text-ink-soft">Preferred release</p>
                     <p className="mt-1 font-medium text-ink">
                       {request.preferredDate || "No date set"}
                     </p>
@@ -448,10 +447,10 @@ export function DoctorMedicalRequestsPage() {
                 </div>
 
                 {isExpanded ? (
-                  <div className="mt-4 border-t border-slate-100 pt-4">
+                  <div className="mt-4 border-t border-hairline pt-4">
                     <dl className="grid gap-4 text-sm md:grid-cols-3">
                       <div>
-                        <dt className="text-slate-500">Contact</dt>
+                        <dt className="text-ink-soft">Contact</dt>
                         <dd className="mt-1 text-ink">
                           {request.patient?.contactNumber ?? "No contact"}
                           {request.patient?.email
@@ -460,13 +459,13 @@ export function DoctorMedicalRequestsPage() {
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-slate-500">Purpose</dt>
+                        <dt className="text-ink-soft">Purpose</dt>
                         <dd className="mt-1 text-ink">
                           {request.purpose}
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-slate-500">Appointment</dt>
+                        <dt className="text-ink-soft">Appointment</dt>
                         <dd className="mt-1 text-ink">
                           {formatAppointment(request.appointment)}
                         </dd>
@@ -474,14 +473,14 @@ export function DoctorMedicalRequestsPage() {
                     </dl>
 
                     {request.details ? (
-                      <p className="mt-4 border-t border-slate-100 pt-4 text-sm leading-6 text-slate-600">
+                      <p className="mt-4 border-t border-hairline pt-4 text-sm leading-6 text-ink-soft">
                         {request.details}
                       </p>
                     ) : null}
 
                     {request.document ? (
-                      <div className="mt-4 border-t border-slate-100 pt-4 text-sm">
-                        <p className="text-slate-500">Prepared document</p>
+                      <div className="mt-4 border-t border-hairline pt-4 text-sm">
+                        <p className="text-ink-soft">Prepared document</p>
                         <p className="mt-1 font-medium text-ink">
                           {request.document.fileName}
                           {request.document.fileSize
@@ -489,7 +488,7 @@ export function DoctorMedicalRequestsPage() {
                             : ""}
                         </p>
                         {isMedicalCertificate ? (
-                          <p className="mt-1 text-xs font-medium text-slate-500">
+                          <p className="mt-1 text-xs font-medium text-ink-soft">
                             Issued {formatDateOnly(request.document.issuedDate)}
                             {request.document.validUntil
                               ? ` | Valid until ${formatDateOnly(request.document.validUntil)}`
@@ -502,17 +501,17 @@ export function DoctorMedicalRequestsPage() {
                     {request.payment &&
                     !canRelease &&
                     request.status === "READY_FOR_RELEASE" ? (
-                      <p className="mt-4 border-t border-slate-100 pt-4 text-sm text-pending-700">
+                      <p className="mt-4 border-t border-hairline pt-4 text-sm text-pending-700">
                         Waiting for patient payment and secretary verification.
                       </p>
                     ) : null}
 
                     {canEditDocument ? (
-                      <div className="mt-4 border-t border-slate-100 pt-4">
+                      <div className="mt-4 border-t border-hairline pt-4">
                         <div
                           className={`grid gap-4 ${isMedicalCertificate ? "lg:grid-cols-[minmax(0,1fr)_16rem_16rem]" : ""}`}
                         >
-                          <label className="block text-sm text-slate-700">
+                          <label className="block text-sm text-ink">
                             {request.document
                               ? "Replace document"
                               : "Upload document"}
@@ -525,12 +524,12 @@ export function DoctorMedicalRequestsPage() {
                               onChange={(event) =>
                                 selectDocument(request.id, event)
                               }
-                              className="mt-1.5 block w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-brand-700 file:px-3 file:py-2 file:text-white"
+                              className="mt-1.5 block w-full rounded-lg border border-hairline bg-canvas-soft px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-brand-700 file:px-3 file:py-2 file:text-white"
                             />
                           </label>
                           {isMedicalCertificate ? (
                             <>
-                              <label className="block text-sm text-slate-700">
+                              <label className="block text-sm text-ink">
                                 Certificate issue date
                                 <input
                                   type="date"
@@ -546,7 +545,7 @@ export function DoctorMedicalRequestsPage() {
                                   className="aesthetic-input mt-1.5 rounded-lg"
                                 />
                               </label>
-                              <label className="block text-sm text-slate-700">
+                              <label className="block text-sm text-ink">
                                 Valid until (optional)
                                 <input
                                   type="date"
@@ -560,7 +559,7 @@ export function DoctorMedicalRequestsPage() {
                                   }
                                   className="aesthetic-input mt-1.5 rounded-lg"
                                 />
-                                <span className="mt-1 block text-xs text-slate-500">
+                                <span className="mt-1 block text-xs text-ink-soft">
                                   Leave blank when no specific validity period
                                   applies.
                                 </span>
@@ -570,7 +569,7 @@ export function DoctorMedicalRequestsPage() {
                         </div>
                         <p
                           className={`mt-2 text-xs font-semibold ${
-                            selectedFile ? "text-success-700" : "text-slate-500"
+                            selectedFile ? "text-success-700" : "text-ink-soft"
                           }`}
                         >
                           {selectedFile

@@ -91,15 +91,15 @@ export function AdminPrivilegesPage() {
 
   return (
     <section>
-      <div className="module-hero-card">
+      <div className="admin-hero-card">
         <div className="relative max-w-3xl">
-          <p className="text-xs font-black uppercase tracking-[0.22em] text-brand-300">
+          <p className="text-sm font-semibold text-(--hero-eyebrow)">
             Role access
           </p>
-          <h1 className="mt-3 text-3xl font-black tracking-tight text-white">
+          <h1 className="mt-3 text-3xl font-semibold tracking-tight">
             Access privileges
           </h1>
-          <p className="mt-2 text-slate-300">
+          <p className="mt-2 text-(--hero-body)">
             Configure module access by role. Required administrator privileges are
             locked to prevent system lockout.
           </p>
@@ -117,9 +117,9 @@ export function AdminPrivilegesPage() {
         </div>
       ) : null}
 
-      <div className="mt-6 overflow-x-auto rounded-[1.75rem] border border-white/75 bg-white/80 shadow-2xl shadow-brand-deep-950/8 backdrop-blur-2xl">
+      <div className="mt-6 overflow-x-auto rounded-[1.75rem] border border-white/75 bg-white/80">
         <table className="min-w-[900px] text-left text-sm">
-          <thead className="bg-brand-50/70 text-slate-700">
+          <thead className="bg-brand-50/70 text-ink">
             <tr>
               <th className="px-4 py-3">Privilege</th>
               {matrix.roles.map((role) => (
@@ -131,12 +131,12 @@ export function AdminPrivilegesPage() {
           </thead>
           <tbody>
             {matrix.permissions.map((permission) => (
-              <tr key={permission.code} className="border-t border-slate-100 transition hover:bg-brand-50/35">
+              <tr key={permission.code} className="border-t border-hairline transition hover:bg-brand-50/35">
                 <td className="px-4 py-3">
                   <p className="font-semibold text-ink-soft">
                     {permission.name}
                   </p>
-                  <p className="max-w-md text-xs text-slate-500">
+                  <p className="max-w-md text-xs text-ink-soft">
                     {permission.description}
                   </p>
                 </td>
@@ -162,7 +162,7 @@ export function AdminPrivilegesPage() {
               </tr>
             ))}
           </tbody>
-          <tfoot className="border-t border-slate-100 bg-white/70">
+          <tfoot className="border-t border-hairline bg-white/70">
             <tr>
               <td className="px-4 py-3 font-semibold">Save changes</td>
               {matrix.roles.map((role) => (
@@ -171,7 +171,7 @@ export function AdminPrivilegesPage() {
                     type="button"
                     disabled={savingRole === role.code}
                     onClick={() => saveRole(role.code)}
-                    className="rounded-xl bg-gradient-to-r from-brand-600 to-brand-deep-700 px-3 py-2 text-xs font-black text-white shadow-lg shadow-brand-deep-600/15 transition hover:-translate-y-0.5 disabled:translate-y-0 disabled:opacity-50"
+                    className="rounded-xl bg-accent-cta px-3 py-2 text-xs font-semibold text-white transition disabled:translate-y-0 disabled:opacity-50"
                   >
                     {savingRole === role.code ? "Saving..." : `Save ${role.name}`}
                   </button>

@@ -52,14 +52,14 @@ export function AdminAuditPage() {
 
   return (
     <section>
-      <div className="module-hero-card">
-        <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-300">
+      <div className="admin-hero-card">
+        <p className="text-sm font-semibold text-(--hero-eyebrow)">
           Administration
         </p>
-        <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
+        <h1 className="mt-2 text-3xl font-semibold tracking-tight">
           Audit trail
         </h1>
-        <p className="mt-2 text-slate-300">
+        <p className="mt-2 text-(--hero-body)">
           Review traceable system actions, responsible users, and affected records.
         </p>
       </div>
@@ -70,35 +70,35 @@ export function AdminAuditPage() {
 
       <form
         onSubmit={submitFilters}
-        className="mt-6 grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-[1fr_1fr_auto]"
+        className="mt-6 grid gap-3 rounded-2xl border border-hairline bg-white p-4 sm:grid-cols-[1fr_1fr_auto]"
       >
         <input
           name="action"
           placeholder="Filter action"
           value={filters.action}
           onChange={updateFilter}
-          className="rounded-xl border border-slate-300 px-3 py-2"
+          className="rounded-xl border border-hairline px-3 py-2"
         />
         <input
           name="entityType"
           placeholder="Filter entity type"
           value={filters.entityType}
           onChange={updateFilter}
-          className="rounded-xl border border-slate-300 px-3 py-2"
+          className="rounded-xl border border-hairline px-3 py-2"
         />
-        <button className="rounded-xl bg-brand-700 px-4 py-2 font-semibold text-white">
+        <button className="rounded-full bg-accent-cta px-4 py-2 font-semibold text-white">
           Apply filters
         </button>
       </form>
 
       <div className="mt-5 grid gap-3">
         {loading ? (
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 text-slate-500">
+          <div className="rounded-2xl border border-hairline bg-white p-6 text-ink-soft">
             Loading audit records...
           </div>
         ) : null}
         {!loading && logs.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-slate-500">
+          <div className="rounded-2xl border border-dashed border-hairline bg-white p-8 text-center text-ink-soft">
             No audit records match these filters.
           </div>
         ) : null}
@@ -106,19 +106,19 @@ export function AdminAuditPage() {
           ? logs.map((log) => (
               <article
                 key={log.id}
-                className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
+                className="rounded-2xl border border-hairline bg-white p-4"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <p className="font-bold text-ink-soft">
+                    <p className="font-semibold text-ink-soft">
                       {log.action.replaceAll("_", " ")}
                     </p>
-                    <p className="text-sm text-slate-500">
+                    <p className="text-sm text-ink-soft">
                       {log.actor?.name ?? "System"} ·{" "}
                       {log.actor?.email ?? "No account"}
                     </p>
                   </div>
-                  <div className="text-right text-sm text-slate-500">
+                  <div className="text-right text-sm text-ink-soft">
                     <p>{new Date(log.createdAt).toLocaleString()}</p>
                     <p>
                       {log.entityType}
@@ -127,11 +127,11 @@ export function AdminAuditPage() {
                   </div>
                 </div>
                 {log.oldValues || log.newValues ? (
-                  <details className="mt-3 rounded-xl bg-slate-50 p-3 text-xs">
-                    <summary className="cursor-pointer font-semibold text-slate-700">
+                  <details className="mt-3 rounded-xl bg-canvas-soft p-3 text-xs">
+                    <summary className="cursor-pointer font-semibold text-ink">
                       View recorded changes
                     </summary>
-                    <pre className="mt-2 overflow-x-auto whitespace-pre-wrap text-slate-600">
+                    <pre className="mt-2 overflow-x-auto whitespace-pre-wrap text-ink-soft">
                       {JSON.stringify(
                         {
                           before: log.oldValues,

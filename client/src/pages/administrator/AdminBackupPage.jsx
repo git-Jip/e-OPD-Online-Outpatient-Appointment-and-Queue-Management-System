@@ -117,13 +117,13 @@ export function AdminBackupPage() {
 
   return (
     <section>
-      <div className="module-hero-card flex flex-wrap items-start justify-between gap-4">
+      <div className="admin-hero-card flex flex-wrap items-start justify-between gap-4">
         <div>
-          <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-300">
+          <p className="text-sm font-semibold text-(--hero-eyebrow)">
             Administration
           </p>
-          <h1 className="mt-2 text-3xl font-black tracking-tight text-white">Backups</h1>
-          <p className="mt-2 max-w-3xl text-slate-300">
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight">Backups</h1>
+          <p className="mt-2 max-w-3xl text-(--hero-body)">
             Create encrypted PostgreSQL backups containing the complete
             database. Keep the encryption key safe; a backup cannot be restored
             without it.
@@ -151,9 +151,9 @@ export function AdminBackupPage() {
         and restore only during a maintenance window.
       </div>
 
-      <div className="mt-6 overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="mt-6 overflow-x-auto rounded-2xl border border-hairline bg-white">
         <table className="min-w-full text-left text-sm">
-          <thead className="bg-slate-50 text-slate-600">
+          <thead className="bg-canvas-soft text-ink-soft">
             <tr>
               <th className="px-4 py-3">Backup file</th>
               <th className="px-4 py-3">Created</th>
@@ -165,28 +165,28 @@ export function AdminBackupPage() {
           <tbody>
             {loading ? (
               <tr>
-                <td className="px-4 py-6 text-slate-500" colSpan="5">
+                <td className="px-4 py-6 text-ink-soft" colSpan="5">
                   Loading backups...
                 </td>
               </tr>
             ) : null}
             {!loading && backups.length === 0 ? (
               <tr>
-                <td className="px-4 py-6 text-slate-500" colSpan="5">
+                <td className="px-4 py-6 text-ink-soft" colSpan="5">
                   No backups have been created.
                 </td>
               </tr>
             ) : null}
             {!loading
               ? backups.map((backup) => (
-                  <tr key={backup.id} className="border-t border-slate-200">
+                  <tr key={backup.id} className="border-t border-hairline">
                     <td className="px-4 py-3 font-medium text-ink-soft">
                       {backup.fileName}
                     </td>
-                    <td className="px-4 py-3 text-slate-600">
+                    <td className="px-4 py-3 text-ink-soft">
                       {new Date(backup.createdAt).toLocaleString()}
                     </td>
-                    <td className="px-4 py-3 text-slate-600">
+                    <td className="px-4 py-3 text-ink-soft">
                       {formatBytes(backup.fileSize)}
                     </td>
                     <td className="px-4 py-3">{backup.status}</td>

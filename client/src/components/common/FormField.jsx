@@ -4,7 +4,7 @@ export function FormField({ label, error, className = "", ...inputProps }) {
 
   return (
     <label className={`block ${className}`}>
-      <span className="mb-1.5 block text-sm font-bold text-slate-700">
+      <span className="mb-1.5 block text-sm font-semibold text-ink">
         {label}
       </span>
       <input
@@ -14,7 +14,7 @@ export function FormField({ label, error, className = "", ...inputProps }) {
         className={`aesthetic-input ${
           error
             ? "border-danger-300 focus:border-danger-500 focus:ring-danger-100"
-            : "border-slate-200 focus:border-brand-deep-500 focus:ring-brand-deep-100"
+            : "border-hairline focus:border-brand-deep-500 focus:ring-brand-deep-100"
         }`}
         {...inputProps}
       />

@@ -15,9 +15,15 @@
  */
 
 /* Fill + border + text for each meaning. Tones repeat across statuses; the icon
-   is what keeps two statuses sharing a tone distinguishable. */
+   is what keeps two statuses sharing a tone distinguishable.
+
+   The brand green is deliberately absent. It is close enough in hue to `success`
+   that their pale fills cannot be told apart, so using it here would have made
+   CHECKED IN and COMPLETED look like the same state. Chrome is chrome; status is
+   status. The identity orange is absent for the same kind of reason -- it is a
+   few degrees from `pending`. */
 const toneClasses = {
-  brand: "border-brand-200 bg-brand-50 text-brand-800",
+  active: "border-active-200 bg-active-50 text-active-800",
   info: "border-info-200 bg-info-50 text-info-800",
   success: "border-success-200 bg-success-50 text-success-800",
   pending: "border-pending-200 bg-pending-50 text-pending-800",
@@ -33,9 +39,9 @@ const toneClasses = {
 const appointmentStatuses = {
   PENDING: { tone: "pending", icon: "clock" },
   CONFIRMED: { tone: "info", icon: "check" },
-  CHECKED_IN: { tone: "brand", icon: "arrowIn" },
+  CHECKED_IN: { tone: "info", icon: "arrowIn" },
   IN_QUEUE: { tone: "info", icon: "queue" },
-  IN_CONSULTATION: { tone: "brand", icon: "dot" },
+  IN_CONSULTATION: { tone: "active", icon: "dot" },
   COMPLETED: { tone: "success", icon: "checkDouble" },
   REJECTED: { tone: "danger", icon: "cross" },
   CANCELLED: { tone: "danger", icon: "cross" },
@@ -46,8 +52,8 @@ const appointmentStatuses = {
 const queueStatuses = {
   WAITING: { tone: "neutral", icon: "clock" },
   CALLED: { tone: "info", icon: "bell" },
-  SERVING: { tone: "success", icon: "dot" },
-  COMPLETED: { tone: "brand", icon: "checkDouble" },
+  SERVING: { tone: "active", icon: "dot" },
+  COMPLETED: { tone: "success", icon: "checkDouble" },
   SKIPPED: { tone: "pending", icon: "skip" },
   CANCELLED: { tone: "danger", icon: "cross" },
 };
@@ -81,7 +87,7 @@ const medicalRequestStatuses = {
   PENDING: { tone: "pending", icon: "clock" },
   IN_REVIEW: { tone: "info", icon: "eye" },
   READY_FOR_RELEASE: { tone: "success", icon: "check" },
-  RELEASED: { tone: "brand", icon: "checkDouble" },
+  RELEASED: { tone: "success", icon: "checkDouble" },
   REJECTED: { tone: "danger", icon: "cross" },
   CANCELLED: { tone: "muted", icon: "dash" },
 };

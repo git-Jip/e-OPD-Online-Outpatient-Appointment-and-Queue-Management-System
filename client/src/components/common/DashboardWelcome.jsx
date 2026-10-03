@@ -11,6 +11,7 @@ function getActionCode(index, title) {
 }
 
 export function DashboardWelcome({
+  headerClassName = "shared-hero-card",
   title,
   description,
   items,
@@ -19,20 +20,20 @@ export function DashboardWelcome({
 }) {
   return (
     <section className="space-y-6">
-      <div className="dashboard-hero-card">
+      <div className={headerClassName}>
         <div className="flex flex-wrap items-end justify-between gap-5">
           <div className="max-w-3xl">
-            <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-300">
+            <p className="text-sm font-semibold text-(--hero-eyebrow)">
               Workspace
             </p>
-            <h1 className="mt-2 text-3xl font-black tracking-tight text-white sm:text-4xl">
+            <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">
               {title}
             </h1>
-            <p className="mt-3 text-sm leading-6 text-slate-300 sm:text-base">
+            <p className="mt-3 text-sm leading-6 text-(--hero-body) sm:text-base">
               {description}
             </p>
           </div>
-          <div className="rounded-full border border-success-300/20 bg-success-400/10 px-4 py-2 text-xs font-black uppercase tracking-wide text-success-200">
+          <div className="rounded-full border border-success-200 bg-success-50 px-4 py-2 text-xs font-semibold text-success-700">
             System ready
           </div>
         </div>
@@ -42,13 +43,13 @@ export function DashboardWelcome({
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {summaryItems.map((item) => (
             <article key={item.label} className="data-card">
-              <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">
+              <p className="text-sm font-medium text-ink-soft">
                 {item.label}
               </p>
-              <p className="mt-2 text-2xl font-black tracking-tight text-ink">
+              <p className="mt-2 text-2xl font-semibold tracking-tight text-ink">
                 {item.value}
               </p>
-              <p className="mt-1 text-sm leading-6 text-slate-600">
+              <p className="mt-1 text-sm leading-6 text-ink-soft">
                 {item.description}
               </p>
             </article>
@@ -70,21 +71,21 @@ export function DashboardWelcome({
               : item;
 
           const card = (
-            <article className="group h-full rounded-xl border border-slate-200 bg-white p-5 shadow-sm shadow-slate-950/5 transition hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-lg hover:shadow-slate-950/8">
+            <article className="group h-full rounded-xl border border-hairline bg-white p-5 transition hover:border-brand-300 ">
               <div className="mb-5 flex items-center justify-between gap-3">
-                <span className="grid h-11 w-11 place-items-center rounded-xl border border-brand-100 bg-brand-50 text-xs font-black text-brand-800">
+                <span className="grid h-11 w-11 place-items-center rounded-xl border border-brand-100 bg-brand-50 text-xs font-semibold text-brand-800">
                   {getActionCode(index, details.title)}
                 </span>
                 {details.href ? (
-                  <span className="text-sm font-black text-brand-700 transition group-hover:text-brand-900">
+                  <span className="text-sm font-semibold text-brand-700 transition group-hover:text-brand-900">
                     Open
                   </span>
                 ) : null}
               </div>
-              <h2 className="text-lg font-black tracking-tight text-ink">
+              <h2 className="text-lg font-semibold tracking-tight text-ink">
                 {details.title}
               </h2>
-              <p className="mt-2 text-sm leading-6 text-slate-600">
+              <p className="mt-2 text-sm leading-6 text-ink-soft">
                 {details.description ??
                   (details.href ? "Open this module." : "Coming soon.")}
               </p>

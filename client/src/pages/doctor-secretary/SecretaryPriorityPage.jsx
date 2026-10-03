@@ -61,7 +61,7 @@ export function SecretaryPriorityPage() {
         description="Review senior citizen, PWD, and pregnancy priority claims for the assigned doctor's queue."
         filters={
           <>
-            <label className="min-w-48 text-sm font-bold text-slate-700">
+            <label className="min-w-48 text-sm font-semibold text-ink">
               Queue date
               <input
                 type="date"
@@ -71,7 +71,7 @@ export function SecretaryPriorityPage() {
                 className="aesthetic-input mt-1.5 py-2.5"
               />
             </label>
-            <label className="min-w-48 text-sm font-bold text-slate-700">
+            <label className="min-w-48 text-sm font-semibold text-ink">
               Request status
               <select
                 value={status}
@@ -96,7 +96,7 @@ export function SecretaryPriorityPage() {
       {message ? <div className="status-success">{message}</div> : null}
       {error ? <div className="status-error">{error}</div> : null}
 
-      <div className="mt-5 divide-y divide-slate-100 overflow-hidden rounded-xl border border-brand-100 bg-white shadow-sm shadow-brand-950/5">
+      <div className="mt-5 divide-y divide-hairline overflow-hidden rounded-xl border border-brand-100 bg-white">
         {requests.length === 0 ? (
           <div className="patient-empty-state m-5">
             No priority requests match this date and status.
@@ -106,22 +106,22 @@ export function SecretaryPriorityPage() {
             <article key={request.id} className="p-5">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
-                  <p className="text-lg font-black text-ink">
+                  <p className="text-lg font-semibold text-ink">
                     {request.patient.name}
                   </p>
-                  <p className="mt-1 text-sm font-semibold text-slate-500">
+                  <p className="mt-1 text-sm font-semibold text-ink-soft">
                     {request.patient.contactNumber}
                   </p>
-                  <p className="mt-3 text-sm font-black text-pending-800">
+                  <p className="mt-3 text-sm font-semibold text-pending-800">
                     {request.category.replaceAll("_", " ")}
                   </p>
                   {request.queue ? (
-                    <p className="mt-1 text-sm text-slate-600">
+                    <p className="mt-1 text-sm text-ink-soft">
                       Queue #{request.queue.queueNumber} | {request.queue.queueDate}
                     </p>
                   ) : null}
                 </div>
-                <span className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-black uppercase text-slate-600">
+                <span className="rounded-full border border-hairline bg-canvas-soft px-3 py-1 text-xs font-semibold uppercase text-ink-soft">
                   {request.status === "PENDING" && !request.canReview
                     ? "Not verified"
                     : request.status}
@@ -129,14 +129,14 @@ export function SecretaryPriorityPage() {
               </div>
 
               {request.status === "PENDING" && !request.canReview ? (
-                <p className="mt-3 border-t border-slate-100 pt-3 text-sm text-slate-600">
+                <p className="mt-3 border-t border-hairline pt-3 text-sm text-ink-soft">
                   {request.queue?.queueDate === today
                     ? "Not verified – the patient is no longer waiting."
                     : "Not verified – this visit has ended."}
                 </p>
               ) : request.status === "PENDING" ? (
-                <div className="mt-4 border-t border-slate-100 pt-4">
-                  <label className="text-sm font-bold text-slate-700">
+                <div className="mt-4 border-t border-hairline pt-4">
+                  <label className="text-sm font-semibold text-ink">
                     Verification note
                     <textarea
                       rows="2"
@@ -155,7 +155,7 @@ export function SecretaryPriorityPage() {
                     <button
                       type="button"
                       onClick={() => review(request.id, "APPROVED")}
-                      className="rounded-lg bg-success-700 px-4 py-2 text-sm font-black text-white"
+                      className="rounded-lg bg-success-700 px-4 py-2 text-sm font-semibold text-white"
                     >
                       Approve
                     </button>
@@ -163,14 +163,14 @@ export function SecretaryPriorityPage() {
                       type="button"
                       disabled={(notes[request.id]?.trim().length ?? 0) < 3}
                       onClick={() => review(request.id, "REJECTED")}
-                      className="rounded-lg border border-danger-300 px-4 py-2 text-sm font-black text-danger-600 disabled:opacity-50"
+                      className="rounded-lg border border-danger-300 px-4 py-2 text-sm font-semibold text-danger-600 disabled:opacity-50"
                     >
                       Reject
                     </button>
                   </div>
                 </div>
               ) : request.verificationNote ? (
-                <p className="mt-3 border-t border-slate-100 pt-3 text-sm text-slate-600">
+                <p className="mt-3 border-t border-hairline pt-3 text-sm text-ink-soft">
                   Note: {request.verificationNote}
                 </p>
               ) : null}

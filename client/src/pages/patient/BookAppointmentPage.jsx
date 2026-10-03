@@ -81,7 +81,7 @@ function bookingModeTone(doctor) {
   if (schedule && appointment) return "bg-info-100 text-info-800";
   if (appointment) return "bg-brand-100 text-brand-800";
   if (schedule) return "bg-brand-deep-100 text-brand-deep-800";
-  return "bg-slate-100 text-slate-600";
+  return "bg-canvas-muted text-ink-soft";
 }
 
 function clinicDayLabel(day) {
@@ -116,13 +116,13 @@ function doctorAccent(index) {
   /* Purely decorative rotation so a list of doctors is not a wall of one
      colour. Kept off the status ramps for the same reason as bookingModeTone --
      nothing here is a state, so nothing here should look like one -- and off
-     the identity orange too, which stays on the landing page and the app icon
-     so that "orange inside the workspace" always means pending. */
+     orange, which is now the action colour: a decorative tile must not look
+     like something you can press. */
   const accents = [
-    "border-brand-200 bg-brand-50 text-brand-800 from-brand-50 to-brand-200",
-    "border-brand-deep-200 bg-brand-deep-50 text-brand-deep-800 from-brand-deep-50 to-brand-deep-200",
-    "border-info-200 bg-info-50 text-info-800 from-info-50 to-info-200",
-    "border-brand-300 bg-brand-100 text-brand-900 from-brand-100 to-brand-300",
+    "border-brand-200 bg-brand-50 text-brand-800",
+    "border-brand-deep-200 bg-brand-deep-50 text-brand-deep-800",
+    "border-info-200 bg-info-50 text-info-800",
+    "border-brand-300 bg-brand-100 text-brand-900",
   ];
 
   return accents[index % accents.length];
@@ -373,13 +373,13 @@ export function BookAppointmentPage({ directoryMode = false }) {
     <section className="mx-auto max-w-6xl">
       {!routeDoctorId ? (
         <div className="patient-hero-card">
-          <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-300">
+          <p className="text-sm font-semibold text-accent-700">
             {directoryMode ? "Patient doctor directory" : "Patient scheduling"}
           </p>
-          <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink">
             {directoryMode ? "Find a doctor" : "Book an appointment"}
           </h1>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300 sm:text-base">
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-ink-soft sm:text-base">
             {directoryMode
               ? "Browse available doctors, specialties, clinic days, and booking options before choosing a visit."
               : "Choose a doctor, review the clinic details, then select a booking method."}
@@ -392,12 +392,12 @@ export function BookAppointmentPage({ directoryMode = false }) {
 
       <form onSubmit={handleSubmit} className="mt-6 space-y-6">
         {!routeDoctorId ? (
-          <section className="section-card bg-gradient-to-br from-white to-brand-50/40">
+          <section className="section-card bg-white">
             <div className="mx-auto max-w-3xl text-center">
-              <h2 className="text-2xl font-black tracking-tight text-ink">
+              <h2 className="text-2xl font-semibold tracking-tight text-ink">
                 Meet our trusted medical professionals
               </h2>
-              <p className="mt-2 text-sm leading-6 text-slate-600">
+              <p className="mt-2 text-sm leading-6 text-ink-soft">
                 Select a doctor to view more information before scheduling.
               </p>
             </div>
@@ -414,8 +414,8 @@ export function BookAppointmentPage({ directoryMode = false }) {
                     onClick={() => selectField(field)}
                     className={`rounded-full border px-3 py-1.5 text-sm font-semibold ${
                       isSelected
-                        ? "border-brand-700 bg-brand-700 text-white"
-                        : "border-slate-300 bg-white text-slate-700 hover:border-brand-500 hover:text-brand-700"
+                        ? "border-accent-cta bg-accent-cta text-white"
+                        : "border-hairline bg-white text-ink hover:border-accent-400 hover:text-accent-700"
                     }`}
                   >
                     {label}
@@ -431,7 +431,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
                 return (
                   <article
                     key={doctor.id}
-                    className="group overflow-hidden rounded-lg border border-slate-200 bg-white p-2 text-left shadow-sm shadow-slate-950/5 transition hover:-translate-y-1 hover:border-brand-300 hover:shadow-xl hover:shadow-slate-950/10"
+                    className="group overflow-hidden rounded-lg border border-hairline bg-white p-2 text-left transition hover:border-brand-300 "
                   >
                     <button
                       type="button"
@@ -439,38 +439,38 @@ export function BookAppointmentPage({ directoryMode = false }) {
                       className="block w-full text-left"
                     >
                       <span
-                        className={`relative block h-44 overflow-hidden rounded-lg border bg-gradient-to-br ${accent}`}
+                        className={`relative block h-44 overflow-hidden rounded-lg border ${accent}`}
                       >
                         <span className="absolute inset-x-0 bottom-0 h-16 bg-white/65" />
-                        <span className="absolute left-1/2 top-8 grid h-20 w-20 -translate-x-1/2 place-items-center rounded-full border-4 border-white bg-white text-xl font-black text-ink shadow-lg shadow-slate-950/10">
+                        <span className="absolute left-1/2 top-8 grid h-20 w-20 -translate-x-1/2 place-items-center rounded-full border-4 border-white bg-white text-xl font-semibold text-ink">
                           {getInitials(doctor.name)}
                         </span>
-                        <span className="absolute bottom-0 left-1/2 h-20 w-28 -translate-x-1/2 rounded-t-full bg-white shadow-sm shadow-slate-950/10" />
+                        <span className="absolute bottom-0 left-1/2 h-20 w-28 -translate-x-1/2 rounded-t-full bg-white" />
                         <span className="absolute bottom-4 left-1/2 h-12 w-24 -translate-x-1/2 rounded-t-full bg-brand-700/90" />
                         <span className="absolute bottom-0 left-1/2 h-10 w-16 -translate-x-1/2 rounded-t-xl bg-white" />
                       </span>
 
                       <span className="block px-2 pb-2 pt-3">
-                        <span className="block text-[0.7rem] font-black uppercase tracking-wide text-slate-500">
+                        <span className="block text-[0.7rem] font-semibold uppercase tracking-wide text-ink-soft">
                           {getDoctorField(doctor)}
                         </span>
-                        <span className="mt-1 block text-base font-black text-brand-800">
+                        <span className="mt-1 block text-base font-semibold text-brand-800">
                           {getDoctorTitle(doctor.name)}
                         </span>
-                        <span className="mt-2 block min-h-10 text-sm leading-5 text-slate-600">
+                        <span className="mt-2 block min-h-10 text-sm leading-5 text-ink-soft">
                           {getDoctorDescription(doctor)}
                         </span>
-                        <span className="mt-2 block text-xs font-semibold text-slate-500">
+                        <span className="mt-2 block text-xs font-semibold text-ink-soft">
                           {[doctor.department, doctor.roomNumber ? `Room ${doctor.roomNumber}` : ""]
                             .filter(Boolean)
                             .join(" - ") || "OPD clinic"}
                         </span>
                         <span
-                          className={`mt-3 inline-flex rounded-full px-3 py-1 text-xs font-black uppercase ${bookingModeTone(doctor)}`}
+                          className={`mt-3 inline-flex rounded-full px-3 py-1 text-xs font-semibold uppercase ${bookingModeTone(doctor)}`}
                         >
                           {getBookingModeLabel(doctor)}
                         </span>
-                        <span className="mt-4 block rounded-lg bg-brand-700 px-4 py-2 text-center text-xs font-black uppercase tracking-wide text-white transition group-hover:bg-brand-deep-700">
+                        <span className="mt-4 block rounded-lg bg-brand-700 px-4 py-2 text-center text-xs font-semibold uppercase tracking-wide text-white transition group-hover:bg-brand-deep-700">
                           View profile
                         </span>
                       </span>
@@ -495,8 +495,8 @@ export function BookAppointmentPage({ directoryMode = false }) {
             <div className="patient-empty-state">Loading doctor profile...</div>
           ) : !selectedDoctor ? (
             <section className="section-card">
-              <h1 className="text-2xl font-black text-ink">Doctor unavailable</h1>
-              <p className="mt-2 text-sm text-slate-600">
+              <h1 className="text-2xl font-semibold text-ink">Doctor unavailable</h1>
+              <p className="mt-2 text-sm text-ink-soft">
                 This doctor is not currently accepting patient bookings.
               </p>
               <button
@@ -508,61 +508,61 @@ export function BookAppointmentPage({ directoryMode = false }) {
               </button>
             </section>
           ) : (
-            <section className="overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm shadow-slate-950/5">
-              <div className="border-b border-slate-200 px-5 py-4 sm:px-8">
+            <section className="overflow-hidden rounded-lg border border-hairline bg-white">
+              <div className="border-b border-hairline px-5 py-4 sm:px-8">
                 <button
                   type="button"
                   onClick={() => navigate(doctorDirectoryPath)}
-                  className="text-sm font-black text-brand-800 hover:text-brand-deep-700"
+                  className="text-sm font-semibold text-brand-800 hover:text-brand-deep-700"
                 >
                   Back to doctors
                 </button>
               </div>
 
               <div className="grid lg:grid-cols-[18rem_minmax(0,1fr)]">
-                <div className="relative min-h-64 overflow-hidden border-b border-slate-200 bg-brand-50 lg:border-b-0 lg:border-r">
+                <div className="relative min-h-64 overflow-hidden border-b border-hairline bg-brand-50 lg:border-b-0 lg:border-r">
                   <div className="absolute inset-x-0 bottom-0 h-24 bg-white/75" />
-                  <div className="absolute left-1/2 top-10 grid h-28 w-28 -translate-x-1/2 place-items-center rounded-full border-4 border-white bg-white text-3xl font-black text-ink shadow-lg shadow-slate-950/10">
+                  <div className="absolute left-1/2 top-10 grid h-28 w-28 -translate-x-1/2 place-items-center rounded-full border-4 border-white bg-white text-3xl font-semibold text-ink">
                     {getInitials(selectedDoctor.name)}
                   </div>
-                  <div className="absolute bottom-0 left-1/2 h-32 w-44 -translate-x-1/2 rounded-t-full bg-white shadow-sm shadow-slate-950/10" />
+                  <div className="absolute bottom-0 left-1/2 h-32 w-44 -translate-x-1/2 rounded-t-full bg-white" />
                   <div className="absolute bottom-7 left-1/2 h-20 w-36 -translate-x-1/2 rounded-t-full bg-brand-700/90" />
                   <div className="absolute bottom-0 left-1/2 h-16 w-24 -translate-x-1/2 rounded-t-xl bg-white" />
                 </div>
 
                 <header className="px-5 py-8 sm:px-8 sm:py-10">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-black uppercase tracking-[0.16em] text-brand-700">
+                    <span className="text-sm font-semibold text-accent-700">
                       {getDoctorField(selectedDoctor)}
                     </span>
                     <span
-                      className={`rounded-full px-3 py-1 text-xs font-black uppercase ${bookingModeTone(selectedDoctor)}`}
+                      className={`rounded-full px-3 py-1 text-xs font-semibold uppercase ${bookingModeTone(selectedDoctor)}`}
                     >
                       {getBookingModeLabel(selectedDoctor)}
                     </span>
                   </div>
-                  <h1 className="mt-3 text-3xl font-black tracking-tight text-ink sm:text-4xl">
+                  <h1 className="mt-3 text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
                     {getDoctorTitle(selectedDoctor.name)}
                   </h1>
-                  <p className="mt-3 max-w-2xl text-base leading-7 text-slate-600">
+                  <p className="mt-3 max-w-2xl text-base leading-7 text-ink-soft">
                     {getDoctorDescription(selectedDoctor)}
                   </p>
-                  <dl className="mt-7 grid gap-x-8 gap-y-5 border-t border-slate-200 pt-6 sm:grid-cols-3">
+                  <dl className="mt-7 grid gap-x-8 gap-y-5 border-t border-hairline pt-6 sm:grid-cols-3">
                     <div>
-                      <dt className="text-xs font-black uppercase text-slate-500">Department</dt>
-                      <dd className="mt-1 font-bold text-ink">
+                      <dt className="text-xs font-semibold uppercase text-ink-soft">Department</dt>
+                      <dd className="mt-1 font-semibold text-ink">
                         {selectedDoctor.department || "Outpatient Department"}
                       </dd>
                     </div>
                     <div>
-                      <dt className="text-xs font-black uppercase text-slate-500">Clinic room</dt>
-                      <dd className="mt-1 font-bold text-ink">
+                      <dt className="text-xs font-semibold uppercase text-ink-soft">Clinic room</dt>
+                      <dd className="mt-1 font-semibold text-ink">
                         {selectedDoctor.roomNumber ? `Room ${selectedDoctor.roomNumber}` : "To be assigned"}
                       </dd>
                     </div>
                     <div>
-                      <dt className="text-xs font-black uppercase text-slate-500">Booking type</dt>
-                      <dd className="mt-1 font-bold text-ink">
+                      <dt className="text-xs font-semibold uppercase text-ink-soft">Booking type</dt>
+                      <dd className="mt-1 font-semibold text-ink">
                         {getBookingModeLabel(selectedDoctor)}
                       </dd>
                     </div>
@@ -570,36 +570,36 @@ export function BookAppointmentPage({ directoryMode = false }) {
                 </header>
               </div>
 
-              <div className="grid border-t border-slate-200 lg:grid-cols-[minmax(0,1fr)_22rem]">
+              <div className="grid border-t border-hairline lg:grid-cols-[minmax(0,1fr)_22rem]">
                 <div className="px-5 py-7 sm:px-8">
                   {offersMethod(selectedDoctor, "SCHEDULE") ? (
                     <section>
-                      <p className="text-xs font-black uppercase tracking-[0.16em] text-brand-700">
+                      <p className="text-sm font-semibold text-accent-700">
                         Clinic schedule
                       </p>
-                      <h2 className="mt-2 text-xl font-black text-ink">
+                      <h2 className="mt-2 text-xl font-semibold text-ink">
                         Clinic days and patient booking times
                       </h2>
-                      <p className="mt-2 text-sm leading-6 text-slate-600">
+                      <p className="mt-2 text-sm leading-6 text-ink-soft">
                         Schedule bookings open on the clinic day and follow first-come, first-served queue order.
                       </p>
-                      <div className="mt-5 divide-y divide-slate-200 border-y border-slate-200">
+                      <div className="mt-5 divide-y divide-hairline border-y border-hairline">
                         {selectedDoctor.clinicSchedule?.length ? (
                           selectedDoctor.clinicSchedule.map((schedule) => (
                             <div
                               key={schedule.dayOfWeek}
                               className="flex items-center justify-between gap-4 py-3"
                             >
-                              <span className="font-black text-ink">
+                              <span className="font-semibold text-ink">
                                 {clinicDayLabel(schedule.dayOfWeek)}
                               </span>
-                              <span className="text-sm font-semibold text-slate-600">
+                              <span className="text-sm font-semibold text-ink-soft">
                                 Patient booking opens {formatOpeningTime(schedule.bookingOpensAt)}
                               </span>
                             </div>
                           ))
                         ) : (
-                          <p className="py-4 text-sm font-semibold text-slate-500">
+                          <p className="py-4 text-sm font-semibold text-ink-soft">
                             No active clinic days are available.
                           </p>
                         )}
@@ -607,28 +607,28 @@ export function BookAppointmentPage({ directoryMode = false }) {
                     </section>
                   ) : (
                     <section>
-                      <p className="text-xs font-black uppercase tracking-[0.16em] text-pending-700">
+                      <p className="text-sm font-semibold text-pending-700">
                         Appointment requests
                       </p>
-                      <h2 className="mt-2 text-xl font-black text-ink">
+                      <h2 className="mt-2 text-xl font-semibold text-ink">
                         Request your preferred visit
                       </h2>
-                      <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
+                      <p className="mt-2 max-w-2xl text-sm leading-6 text-ink-soft">
                         Choose a preferred date and time. The doctor&apos;s secretary reviews the request before it becomes confirmed.
                       </p>
                     </section>
                   )}
                 </div>
 
-                <aside className="border-t border-slate-200 bg-slate-50 px-5 py-7 sm:px-8 lg:border-l lg:border-t-0">
-                  <p className="text-xs font-black uppercase tracking-[0.16em] text-slate-500">
+                <aside className="border-t border-hairline bg-canvas-soft px-5 py-7 sm:px-8 lg:border-l lg:border-t-0">
+                  <p className="text-sm font-medium text-ink-soft">
                     Consultation fee
                   </p>
                   <div className="mt-3 space-y-3">
                     {offersMethod(selectedDoctor, "SCHEDULE") ? (
-                      <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-3">
-                        <span className="text-sm font-semibold text-slate-600">By schedule</span>
-                        <span className="font-black text-ink">
+                      <div className="flex items-start justify-between gap-4 border-b border-hairline pb-3">
+                        <span className="text-sm font-semibold text-ink-soft">By schedule</span>
+                        <span className="font-semibold text-ink">
                           {selectedDoctor.scheduleConsultationPriceRule
                             ? money(selectedDoctor.scheduleConsultationPriceRule.amount)
                             : "Not set"}
@@ -636,9 +636,9 @@ export function BookAppointmentPage({ directoryMode = false }) {
                       </div>
                     ) : null}
                     {offersMethod(selectedDoctor, "APPOINTMENT") ? (
-                      <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-3">
-                        <span className="text-sm font-semibold text-slate-600">By appointment</span>
-                        <span className="font-black text-ink">
+                      <div className="flex items-start justify-between gap-4 border-b border-hairline pb-3">
+                        <span className="text-sm font-semibold text-ink-soft">By appointment</span>
+                        <span className="font-semibold text-ink">
                           {selectedDoctor.consultationPriceRule
                             ? money(selectedDoctor.consultationPriceRule.amount)
                             : "Not set"}
@@ -646,7 +646,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
                       </div>
                     ) : null}
                   </div>
-                  <p className="mt-3 text-xs leading-5 text-slate-500">
+                  <p className="mt-3 text-xs leading-5 text-ink-soft">
                     The final consultation charge is recorded after the visit.
                   </p>
 
@@ -676,23 +676,23 @@ export function BookAppointmentPage({ directoryMode = false }) {
           )
         ) : (
           <>
-            <section className="section-card bg-gradient-to-br from-white to-brand-deep-50/45">
+            <section className="section-card bg-white">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
                   <button
                     type="button"
                     onClick={resetBooking}
-                    className="mb-3 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-700 transition hover:border-brand-500 hover:text-brand-700"
+                    className="mb-3 rounded-lg border border-hairline bg-white px-3 py-2 text-sm font-semibold text-ink transition hover:border-accent-400 hover:text-accent-700"
                   >
                     Back to doctor
                   </button>
-                  <h2 className="text-2xl font-black tracking-tight text-ink">
+                  <h2 className="text-2xl font-semibold tracking-tight text-ink">
                     {bookingPath === "APPOINTMENT"
                       ? "Request an appointment"
                       : "Book by schedule"}{" "}
                     with {selectedDoctor ? getDoctorTitle(selectedDoctor.name) : "doctor"}
                   </h2>
-                  <p className="mt-2 text-sm leading-6 text-slate-600">
+                  <p className="mt-2 text-sm leading-6 text-ink-soft">
                     {bookingPath === "APPOINTMENT"
                       ? "Your preferred date and time will be reviewed by the doctor's secretary."
                       : "Same-day booking joins the doctor's queue immediately when the clinic list is open."}
@@ -700,7 +700,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
                 </div>
                 {selectedDoctor ? (
                   <div className="rounded-xl border border-brand-100 bg-brand-50 px-4 py-3 text-sm text-brand-950">
-                    <span className="block font-black">
+                    <span className="block font-semibold">
                       {getDoctorField(selectedDoctor)}
                     </span>
                     <span className="mt-1 block text-brand-800">
@@ -715,20 +715,20 @@ export function BookAppointmentPage({ directoryMode = false }) {
               {bookingPath === "SCHEDULE" ? (
                 <div className="mt-5 grid gap-3 rounded-lg border border-brand-200 bg-brand-50/70 p-4 sm:grid-cols-[1fr_auto] sm:items-center">
                   <div>
-                    <p className="text-xs font-black uppercase tracking-[0.16em] text-brand-700">
+                    <p className="text-sm font-semibold text-accent-700">
                       Today&apos;s clinic list
                     </p>
-                    <p className="mt-1 text-lg font-black text-ink">
+                    <p className="mt-1 text-lg font-semibold text-ink">
                       {today}
                     </p>
-                    <p className="mt-1 text-sm font-semibold text-slate-600">
+                    <p className="mt-1 text-sm font-semibold text-ink-soft">
                       No secretary approval is needed. Queue numbers follow booking order.
                     </p>
                   </div>
                   <span
-                    className={`rounded-full border px-3 py-1.5 text-center text-xs font-black uppercase ${
+                    className={`rounded-full border px-3 py-1.5 text-center text-xs font-semibold uppercase ${
                       checking
-                        ? "border-slate-200 bg-white text-slate-500"
+                        ? "border-hairline bg-white text-ink-soft"
                         : slots.length > 0
                           ? "border-success-200 bg-success-50 text-success-800"
                           : "border-pending-200 bg-pending-50 text-pending-800"
@@ -774,9 +774,9 @@ export function BookAppointmentPage({ directoryMode = false }) {
 
             {appointmentDate &&
             (bookingPath === "SCHEDULE" || scheduleConfirmed) ? (
-              <section className="section-card bg-gradient-to-br from-white to-success-50/40">
+              <section className="section-card bg-white">
                 <label className="block">
-                  <span className="mb-1.5 block text-sm font-medium text-slate-700">What is the checkup for?</span>
+                  <span className="mb-1.5 block text-sm font-medium text-ink">What is the checkup for?</span>
                   <textarea
                     rows="4"
                     required

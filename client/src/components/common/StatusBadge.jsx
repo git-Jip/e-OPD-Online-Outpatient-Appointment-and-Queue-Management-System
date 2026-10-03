@@ -55,8 +55,8 @@ function StatusGlyph({ name, className }) {
 }
 
 const sizeClasses = {
-  sm: "gap-1 px-2.5 py-1 text-xs font-black uppercase",
-  md: "gap-1.5 px-3 py-1 text-sm font-bold",
+  sm: "gap-1 px-2.5 py-1 text-xs font-semibold uppercase",
+  md: "gap-1.5 px-3 py-1 text-sm font-semibold",
 };
 
 const glyphSize = {

@@ -185,14 +185,14 @@ export function AdminPriceRulesPage() {
 
   return (
     <section className="space-y-5">
-      <div className="module-hero-card">
-        <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-300">
+      <div className="admin-hero-card">
+        <p className="text-sm font-semibold text-(--hero-eyebrow)">
           Billing setup
         </p>
-        <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
+        <h1 className="mt-2 text-3xl font-semibold tracking-tight">
           Price rules
         </h1>
-        <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300 sm:text-base">
+        <p className="mt-2 max-w-3xl text-sm leading-6 text-(--hero-body) sm:text-base">
           Maintain the standard OPD service prices that billing staff and doctor
           secretaries can apply to appointment charges and medical request fees.
         </p>
@@ -204,21 +204,21 @@ export function AdminPriceRulesPage() {
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_24rem] xl:items-start">
         <div className="space-y-5">
           <section className="surface-card overflow-hidden">
-            <div className="border-b border-slate-100 px-5 py-4">
-              <h2 className="text-xl font-black tracking-tight text-ink">
+            <div className="border-b border-hairline px-5 py-4">
+              <h2 className="text-xl font-semibold tracking-tight text-ink">
                 Price setup list
               </h2>
-              <p className="mt-1 text-sm leading-6 text-slate-500">
+              <p className="mt-1 text-sm leading-6 text-ink-soft">
                 Start from the common appointment and request items, then enter
                 the amount in the form.
               </p>
             </div>
 
-            <div className="grid gap-px bg-slate-100 md:grid-cols-2">
+            <div className="grid gap-px bg-canvas-muted md:grid-cols-2">
               {Object.entries(groupTemplates(serviceTemplates)).map(
                 ([group, templates]) => (
                   <div key={group} className="bg-white p-5">
-                    <p className="text-xs font-black uppercase tracking-wide text-brand-700">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">
                       {group}
                     </p>
                     <div className="mt-3 grid gap-3">
@@ -230,14 +230,14 @@ export function AdminPriceRulesPage() {
                         return (
                           <article
                             key={template.code}
-                            className="rounded-xl border border-slate-200 bg-slate-50 p-3"
+                            className="rounded-xl border border-hairline bg-canvas-soft p-3"
                           >
                             <div className="flex items-start justify-between gap-3">
                               <div className="min-w-0">
-                                <p className="font-black text-ink">
+                                <p className="font-semibold text-ink">
                                   {template.name}
                                 </p>
-                                <p className="mt-1 text-xs leading-5 text-slate-500">
+                                <p className="mt-1 text-xs leading-5 text-ink-soft">
                                   {rule
                                     ? `${money(rule.amount)} | ${rule.isActive ? "Active" : "Inactive"}`
                                     : "No price set"}
@@ -262,24 +262,24 @@ export function AdminPriceRulesPage() {
           </section>
 
           <section className="surface-card overflow-hidden">
-            <div className="border-b border-slate-100 px-5 py-4">
-              <h2 className="text-xl font-black tracking-tight text-ink">
+            <div className="border-b border-hairline px-5 py-4">
+              <h2 className="text-xl font-semibold tracking-tight text-ink">
                 Active and inactive rates
               </h2>
             </div>
 
             {loading ? (
-              <div className="p-6 text-sm font-semibold text-slate-500">
+              <div className="p-6 text-sm font-semibold text-ink-soft">
                 Loading price rules...
               </div>
             ) : priceRules.length === 0 ? (
-              <div className="m-5 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center text-sm font-semibold text-slate-500">
+              <div className="m-5 rounded-xl border border-dashed border-hairline bg-canvas-soft p-8 text-center text-sm font-semibold text-ink-soft">
                 No price rules yet.
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="min-w-[760px] text-left text-sm">
-                  <thead className="bg-brand-50/70 text-xs uppercase tracking-wide text-slate-500">
+                  <thead className="bg-brand-50/70 text-xs uppercase tracking-wide text-ink-soft">
                     <tr>
                       <th className="px-4 py-3">Service</th>
                       <th className="px-4 py-3">Amount</th>
@@ -291,24 +291,24 @@ export function AdminPriceRulesPage() {
                     {priceRules.map((rule) => (
                       <tr
                         key={rule.id}
-                        className="border-t border-slate-100 transition hover:bg-slate-50"
+                        className="border-t border-hairline transition hover:bg-canvas-soft"
                       >
                         <td className="px-4 py-3">
-                          <p className="font-black text-ink">{rule.name}</p>
-                          <p className="mt-1 text-xs text-slate-500">
+                          <p className="font-semibold text-ink">{rule.name}</p>
+                          <p className="mt-1 text-xs text-ink-soft">
                             {rule.code}
                             {rule.description ? ` | ${rule.description}` : ""}
                           </p>
                         </td>
-                        <td className="px-4 py-3 font-black tabular-nums text-ink">
+                        <td className="px-4 py-3 font-semibold tabular-nums text-ink">
                           {money(rule.amount)}
                         </td>
                         <td className="px-4 py-3">
                           <span
-                            className={`inline-flex rounded-full border px-3 py-1 text-xs font-black uppercase ${
+                            className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold uppercase ${
                               rule.isActive
                                 ? "border-success-200 bg-success-50 text-success-800"
-                                : "border-slate-200 bg-slate-50 text-slate-600"
+                                : "border-hairline bg-canvas-soft text-ink-soft"
                             }`}
                           >
                             {rule.isActive ? "Active" : "Inactive"}
@@ -333,12 +333,12 @@ export function AdminPriceRulesPage() {
         </div>
 
         <form onSubmit={submitRule} className="surface-card p-5 xl:sticky xl:top-24">
-          <h2 className="text-xl font-black tracking-tight text-ink">
+          <h2 className="text-xl font-semibold tracking-tight text-ink">
             {editingId ? "Edit price rule" : "New price rule"}
           </h2>
 
           <div className="mt-5 grid gap-4">
-            <label className="text-sm font-bold text-slate-700">
+            <label className="text-sm font-semibold text-ink">
               Code
               <input
                 required
@@ -350,7 +350,7 @@ export function AdminPriceRulesPage() {
               />
             </label>
 
-            <label className="text-sm font-bold text-slate-700">
+            <label className="text-sm font-semibold text-ink">
               Service name
               <input
                 required
@@ -362,7 +362,7 @@ export function AdminPriceRulesPage() {
               />
             </label>
 
-            <label className="text-sm font-bold text-slate-700">
+            <label className="text-sm font-semibold text-ink">
               Amount
               <input
                 required
@@ -376,7 +376,7 @@ export function AdminPriceRulesPage() {
               />
             </label>
 
-            <label className="text-sm font-bold text-slate-700">
+            <label className="text-sm font-semibold text-ink">
               Description
               <textarea
                 name="description"
@@ -386,7 +386,7 @@ export function AdminPriceRulesPage() {
               />
             </label>
 
-            <label className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-bold text-slate-700">
+            <label className="flex items-center gap-3 rounded-xl border border-hairline bg-canvas-soft px-3 py-2 text-sm font-semibold text-ink">
               <input
                 type="checkbox"
                 name="isActive"

@@ -51,7 +51,7 @@ export function DoctorAppointmentsPage({
   headerEyebrow = "Doctor workspace",
   headerTitle = "Appointment monitoring",
   headerDescription = "Review your patient list, queue status, and appointment state.",
-  headerClassName = "module-hero-card",
+  headerClassName = "doctor-hero-card",
   headerVariant = "hero",
   defaultDate = today,
   showSecretaryViews = false,
@@ -235,10 +235,10 @@ export function DoctorAppointmentsPage({
   const isCompactHeader = headerVariant === "compact";
 
   const tabButtonClass = (isActive) =>
-    `rounded-lg px-4 py-2 text-sm font-black transition ${
+    `rounded-lg px-4 py-2 text-sm font-semibold transition ${
       isActive
-        ? "bg-brand-700 text-white shadow-sm shadow-brand-700/20"
-        : "text-slate-600 hover:bg-brand-50 hover:text-brand-800"
+        ? "bg-accent-cta text-white"
+        : "text-ink-soft hover:bg-brand-50 hover:text-brand-800"
     }`;
 
   const showDateFilter =
@@ -301,7 +301,7 @@ export function DoctorAppointmentsPage({
               </div>
 
               {showDateFilter ? (
-                <label className="min-w-48 text-sm font-bold text-slate-700">
+                <label className="min-w-48 text-sm font-semibold text-ink">
                   History date (optional)
                   <input
                     type="date"
@@ -313,13 +313,13 @@ export function DoctorAppointmentsPage({
                 </label>
               ) : null}
 
-              <label className="min-w-48 text-sm font-bold text-slate-700">
+              <label className="min-w-48 text-sm font-semibold text-ink">
                 Status
                 <select
                   value={status}
                   disabled={view === "REQUESTS"}
                   onChange={(event) => setStatus(event.target.value)}
-                  className="aesthetic-input mt-1.5 py-2.5 disabled:bg-slate-100 disabled:text-slate-400"
+                  className="aesthetic-input mt-1.5 py-2.5 disabled:bg-canvas-muted disabled:text-ink-soft"
                 >
                   {view === "HISTORY" ? null : (
                     <option value="">
@@ -343,13 +343,13 @@ export function DoctorAppointmentsPage({
         />
       ) : (
         <div className={headerClassName}>
-          <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-300">
+          <p className="text-sm font-semibold text-(--hero-eyebrow)">
             {headerEyebrow}
           </p>
-          <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight">
             {headerTitle}
           </h1>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300 sm:text-base">
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-(--hero-body) sm:text-base">
             {headerDescription}
           </p>
         </div>
@@ -367,17 +367,17 @@ export function DoctorAppointmentsPage({
       ) : null}
 
       {isCompactHeader ? null : showSecretaryViews ? (
-        <div className="mt-6 flex flex-wrap gap-2 rounded-xl border border-brand-100 bg-white p-2 shadow-sm shadow-brand-950/5">
+        <div className="mt-6 flex flex-wrap gap-2 rounded-xl border border-brand-100 bg-white p-2">
           <button
             type="button"
             onClick={() => {
               setView("REQUESTS");
               setStatus("");
             }}
-            className={`rounded-lg px-4 py-2 text-sm font-black transition ${
+            className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
               view === "REQUESTS"
-                ? "bg-brand-700 text-white shadow-sm shadow-brand-700/20"
-                : "text-slate-600 hover:bg-brand-50 hover:text-brand-800"
+                ? "bg-accent-cta text-white"
+                : "text-ink-soft hover:bg-brand-50 hover:text-brand-800"
             }`}
           >
             Requests
@@ -388,10 +388,10 @@ export function DoctorAppointmentsPage({
               setView("TODAY");
               setStatus("");
             }}
-            className={`rounded-lg px-4 py-2 text-sm font-black transition ${
+            className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
               view === "TODAY"
-                ? "bg-brand-700 text-white shadow-sm shadow-brand-700/20"
-                : "text-slate-600 hover:bg-brand-50 hover:text-brand-800"
+                ? "bg-accent-cta text-white"
+                : "text-ink-soft hover:bg-brand-50 hover:text-brand-800"
             }`}
           >
             Today
@@ -402,27 +402,27 @@ export function DoctorAppointmentsPage({
               setView("HISTORY");
               setStatus("COMPLETED");
             }}
-            className={`rounded-lg px-4 py-2 text-sm font-black transition ${
+            className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
               view === "HISTORY"
-                ? "bg-brand-700 text-white shadow-sm shadow-brand-700/20"
-                : "text-slate-600 hover:bg-brand-50 hover:text-brand-800"
+                ? "bg-accent-cta text-white"
+                : "text-ink-soft hover:bg-brand-50 hover:text-brand-800"
             }`}
           >
             Appointment history
           </button>
         </div>
       ) : (
-        <div className="mt-6 flex flex-wrap gap-2 rounded-xl border border-brand-100 bg-white p-2 shadow-sm shadow-brand-950/5">
+        <div className="mt-6 flex flex-wrap gap-2 rounded-xl border border-brand-100 bg-white p-2">
           <button
             type="button"
             onClick={() => {
               setView("TODAY");
               setDate(today);
             }}
-            className={`rounded-lg px-4 py-2 text-sm font-black transition ${
+            className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
               view === "TODAY"
-                ? "bg-brand-700 text-white shadow-sm shadow-brand-700/20"
-                : "text-slate-600 hover:bg-brand-50 hover:text-brand-800"
+                ? "bg-accent-cta text-white"
+                : "text-ink-soft hover:bg-brand-50 hover:text-brand-800"
             }`}
           >
             Today
@@ -430,10 +430,10 @@ export function DoctorAppointmentsPage({
           <button
             type="button"
             onClick={() => setView("FILTERS")}
-            className={`rounded-lg px-4 py-2 text-sm font-black transition ${
+            className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
               view === "FILTERS"
-                ? "bg-brand-700 text-white shadow-sm shadow-brand-700/20"
-                : "text-slate-600 hover:bg-brand-50 hover:text-brand-800"
+                ? "bg-accent-cta text-white"
+                : "text-ink-soft hover:bg-brand-50 hover:text-brand-800"
             }`}
           >
             Other date
@@ -441,10 +441,10 @@ export function DoctorAppointmentsPage({
           <button
             type="button"
             onClick={() => setView("HISTORY")}
-            className={`rounded-lg px-4 py-2 text-sm font-black transition ${
+            className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
               view === "HISTORY"
-                ? "bg-brand-700 text-white shadow-sm shadow-brand-700/20"
-                : "text-slate-600 hover:bg-brand-50 hover:text-brand-800"
+                ? "bg-accent-cta text-white"
+                : "text-ink-soft hover:bg-brand-50 hover:text-brand-800"
             }`}
           >
             History
@@ -461,8 +461,8 @@ export function DoctorAppointmentsPage({
             : "sm:grid-cols-2"
         }`}
       >
-        <div className="rounded-xl border border-brand-100 bg-gradient-to-br from-brand-50 to-white p-5 shadow-sm shadow-brand-950/5">
-          <p className="text-xs font-black uppercase tracking-wide text-brand-700">
+        <div className="rounded-xl border border-brand-100 bg-white p-5">
+          <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">
             {view === "HISTORY"
               ? status === "COMPLETED"
                 ? "Completed consultations"
@@ -471,13 +471,13 @@ export function DoctorAppointmentsPage({
                 ? "Today's appointments"
                 : "Matching appointments"}
           </p>
-          <p className="mt-1 text-3xl font-black text-brand-900">
+          <p className="mt-1 text-3xl font-semibold text-brand-900">
             {summary.total}
           </p>
         </div>
         {(showSecretaryViews && view === "HISTORY") ||
         (!showSecretaryViews && view === "FILTERS") ? (
-          <label className="rounded-xl border border-slate-200 bg-white p-4 text-sm font-bold text-slate-700 shadow-sm shadow-slate-950/5">
+          <label className="rounded-xl border border-hairline bg-white p-4 text-sm font-semibold text-ink">
             {showSecretaryViews ? "History date (optional)" : "Appointment date"}
             <input
               type="date"
@@ -488,13 +488,13 @@ export function DoctorAppointmentsPage({
             />
           </label>
         ) : null}
-        <label className="rounded-xl border border-slate-200 bg-white p-4 text-sm font-bold text-slate-700 shadow-sm shadow-slate-950/5">
+        <label className="rounded-xl border border-hairline bg-white p-4 text-sm font-semibold text-ink">
           Status
           <select
             value={status}
             disabled={view === "REQUESTS"}
             onChange={(event) => setStatus(event.target.value)}
-            className="aesthetic-input mt-2 py-2.5 disabled:bg-slate-100 disabled:text-slate-400"
+            className="aesthetic-input mt-2 py-2.5 disabled:bg-canvas-muted disabled:text-ink-soft"
           >
             {showSecretaryViews && view === "HISTORY" ? null : (
               <option value="">
@@ -543,31 +543,31 @@ export function DoctorAppointmentsPage({
             return (
               <article
                 key={appointment.id}
-                className="rounded-xl border border-brand-100 bg-gradient-to-br from-white to-brand-50/35 p-5 shadow-sm shadow-brand-950/5 transition hover:-translate-y-0.5 hover:border-brand-300"
+                className="rounded-xl border border-brand-100 bg-white p-5 transition hover:border-brand-300"
               >
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
-                  <p className="text-lg font-bold text-ink-soft">
+                  <p className="text-lg font-semibold text-ink-soft">
                     {appointment.patient.name}
                   </p>
-                  <p className="text-sm text-slate-500">
+                  <p className="text-sm text-ink-soft">
                     {appointment.patient.contactNumber} |{" "}
                     {appointment.patient.email}
                   </p>
-                  <p className="mt-3 font-medium text-slate-700">
+                  <p className="mt-3 font-medium text-ink">
                     {appointment.appointmentDate} |{" "}
                     {appointment.bookingPath === "SCHEDULE"
                       ? "Clinic queue"
                       : `${appointment.startTime} - ${appointment.endTime}`}
                   </p>
-                  <p className="mt-1 text-sm text-slate-500">
+                  <p className="mt-1 text-sm text-ink-soft">
                     {appointment.source.replaceAll("_", " ")}
                     {appointment.queue
                       ? ` | Queue #${appointment.queue.queueNumber} (${appointment.queue.status})`
                       : ""}
                   </p>
                   {appointment.reasonForVisit ? (
-                    <p className="mt-2 text-sm text-slate-600">
+                    <p className="mt-2 text-sm text-ink-soft">
                       Checkup concern: {appointment.reasonForVisit}
                     </p>
                   ) : null}
@@ -598,13 +598,13 @@ export function DoctorAppointmentsPage({
               {canRecordDiagnosis ? (
                 diagnosisId === appointment.id ? (
                   <div className="mt-4 rounded-xl border border-success-100 bg-success-50/80 p-4">
-                    <p className="text-sm font-black text-success-900">
+                    <p className="text-sm font-semibold text-success-900">
                       Record diagnosis
                     </p>
                     <p className="mt-1 text-sm leading-6 text-success-700">
                       Save the doctor&apos;s diagnosis for this OPD visit.
                     </p>
-                    <label className="block text-sm font-medium text-slate-700">
+                    <label className="block text-sm font-medium text-ink">
                       Diagnosis
                       <textarea
                         rows="3"
@@ -652,19 +652,19 @@ export function DoctorAppointmentsPage({
                   </div>
                 )
               ) : isWaitingForTurn ? (
-                <p className="mt-4 text-sm font-semibold text-slate-500">
+                <p className="mt-4 text-sm font-semibold text-ink-soft">
                   Diagnosis entry becomes available when this patient is Now serving.
                 </p>
               ) : showSecretaryViews && appointment.status === "PENDING" ? (
                 rejectId === appointment.id ? (
                   <div className="mt-4 rounded-xl border border-danger-100 bg-danger-50/80 p-4">
-                    <p className="text-sm font-black text-danger-900">
+                    <p className="text-sm font-semibold text-danger-900">
                       Reject this appointment request
                     </p>
                     <p className="mt-1 text-sm leading-6 text-danger-700">
                       The patient will be notified and the time slot will become available again.
                     </p>
-                    <label className="block text-sm font-medium text-slate-700">
+                    <label className="block text-sm font-medium text-ink">
                       Note for patient (optional)
                       <textarea
                         rows="2"
@@ -676,7 +676,7 @@ export function DoctorAppointmentsPage({
                       />
                     </label>
                     <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                      <label className="block text-sm font-medium text-slate-700">
+                      <label className="block text-sm font-medium text-ink">
                         Suggested date (optional)
                         <input
                           type="date"
@@ -686,7 +686,7 @@ export function DoctorAppointmentsPage({
                           className="aesthetic-input mt-2"
                         />
                       </label>
-                      <label className="block text-sm font-medium text-slate-700">
+                      <label className="block text-sm font-medium text-ink">
                         Suggested time (optional)
                         <input
                           type="time"
@@ -716,7 +716,7 @@ export function DoctorAppointmentsPage({
                       <button
                         type="button"
                         onClick={() => handleReview(appointment.id, "REJECTED")}
-                        className="rounded-xl bg-danger-600 px-4 py-2 text-sm font-black text-white shadow-sm shadow-danger-700/20 transition hover:bg-danger-700"
+                        className="rounded-xl bg-danger-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-danger-700"
                       >
                         Reject request
                       </button>
@@ -739,7 +739,7 @@ export function DoctorAppointmentsPage({
                     <button
                       type="button"
                       onClick={() => handleReview(appointment.id, "CONFIRMED")}
-                      className="rounded-xl bg-success-600 px-4 py-2 text-sm font-black text-white shadow-sm shadow-success-700/20 transition hover:bg-success-700"
+                      className="rounded-xl bg-success-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-success-700"
                     >
                       Approve
                     </button>
@@ -751,7 +751,7 @@ export function DoctorAppointmentsPage({
                         setSuggestedDate("");
                         setSuggestedTime("");
                       }}
-                      className="rounded-xl border border-danger-200 bg-white px-4 py-2 text-sm font-black text-danger-700 transition hover:border-danger-300 hover:bg-danger-50"
+                      className="rounded-xl border border-danger-200 bg-white px-4 py-2 text-sm font-semibold text-danger-700 transition hover:border-danger-300 hover:bg-danger-50"
                     >
                       Reject
                     </button>
@@ -760,14 +760,14 @@ export function DoctorAppointmentsPage({
               ) : cancellable.includes(appointment.status) ? (
                 cancelId === appointment.id ? (
                   <div className="mt-4 rounded-xl border border-danger-100 bg-danger-50/80 p-4">
-                    <p className="text-sm font-black text-danger-900">
+                    <p className="text-sm font-semibold text-danger-900">
                       Cancel this appointment
                     </p>
                     <p className="mt-1 text-sm leading-6 text-danger-700">
                       This cancels only this patient&apos;s appointment and
                       sends them a notification.
                     </p>
-                    <label className="block text-sm font-medium text-slate-700">
+                    <label className="block text-sm font-medium text-ink">
                       Note for patient (optional)
                       <textarea
                         rows="2"
@@ -781,7 +781,7 @@ export function DoctorAppointmentsPage({
                       <button
                         type="button"
                         onClick={() => handleCancellation(appointment.id)}
-                        className="rounded-xl bg-danger-600 px-4 py-2 text-sm font-black text-white shadow-sm shadow-danger-700/20 transition hover:bg-danger-700"
+                        className="rounded-xl bg-danger-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-danger-700"
                       >
                         Confirm
                       </button>
@@ -831,7 +831,7 @@ export function DoctorAppointmentsPage({
                         </p>
                         <Link
                           to="/secretary/walk-ins"
-                          className="rounded-xl border border-pending-300 bg-pending-50 px-4 py-2 text-sm font-black text-pending-900"
+                          className="rounded-xl border border-pending-300 bg-pending-50 px-4 py-2 text-sm font-semibold text-pending-900"
                         >
                           Register walk-in
                         </Link>
@@ -841,14 +841,14 @@ export function DoctorAppointmentsPage({
                     !appointment.queue &&
                     appointment.status === "CONFIRMED" &&
                     checkInWindow.phase === "OTHER_DATE" ? (
-                      <p className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-sm font-semibold text-slate-600">
+                      <p className="rounded-xl border border-hairline bg-canvas-soft px-4 py-2 text-sm font-semibold text-ink-soft">
                         Check-in is available on the appointment date.
                       </p>
                     ) : null}
                     <button
                       type="button"
                       onClick={() => setCancelId(appointment.id)}
-                      className="rounded-xl border border-danger-200 bg-white px-4 py-2 text-sm font-black text-danger-700 transition hover:border-danger-300 hover:bg-danger-50"
+                      className="rounded-xl border border-danger-200 bg-white px-4 py-2 text-sm font-semibold text-danger-700 transition hover:border-danger-300 hover:bg-danger-50"
                     >
                       Cancel appointment
                     </button>

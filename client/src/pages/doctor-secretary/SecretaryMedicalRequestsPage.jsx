@@ -80,7 +80,7 @@ export function SecretaryMedicalRequestsPage() {
         title="Medical request review"
         description="Approve valid patient requests for the assigned doctor, or reject them with a clear reason."
         filters={
-          <label className="min-w-56 text-sm font-bold text-slate-700">
+          <label className="min-w-56 text-sm font-semibold text-ink">
             Show
             <select
               value={view}
@@ -111,22 +111,22 @@ export function SecretaryMedicalRequestsPage() {
           <article key={request.id} className="patient-card bg-white">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
-                <p className="text-xs uppercase tracking-[0.18em] text-brand-700">{formatLabel(request.requestType)}</p>
+                <p className="text-sm font-semibold text-accent-700">{formatLabel(request.requestType)}</p>
                 <h2 className="mt-1 text-lg font-medium text-ink">{request.patient?.name ?? "Patient"}</h2>
-                <p className="mt-1 text-sm text-slate-500">
+                <p className="mt-1 text-sm text-ink-soft">
                   {request.patient?.contactNumber}{request.patient?.email ? ` | ${request.patient.email}` : ""}
                 </p>
               </div>
               <StatusBadge kind="medicalRequest" label={formatLabel(request.status)} size="md" status={request.status} />
             </div>
 
-            <dl className="mt-4 grid gap-4 border-y border-slate-100 py-4 text-sm md:grid-cols-3">
-              <div><dt className="text-slate-500">Purpose</dt><dd className="mt-1 text-ink">{request.purpose}</dd></div>
-              <div><dt className="text-slate-500">Preferred release</dt><dd className="mt-1 text-ink">{request.preferredDate || "No date set"}</dd></div>
-              <div><dt className="text-slate-500">Appointment</dt><dd className="mt-1 text-ink">{request.appointment ? `${request.appointment.appointmentDate} | ${request.appointment.startTime}${request.appointment.endTime ? ` - ${request.appointment.endTime}` : ""}` : "No appointment"}</dd></div>
+            <dl className="mt-4 grid gap-4 border-y border-hairline py-4 text-sm md:grid-cols-3">
+              <div><dt className="text-ink-soft">Purpose</dt><dd className="mt-1 text-ink">{request.purpose}</dd></div>
+              <div><dt className="text-ink-soft">Preferred release</dt><dd className="mt-1 text-ink">{request.preferredDate || "No date set"}</dd></div>
+              <div><dt className="text-ink-soft">Appointment</dt><dd className="mt-1 text-ink">{request.appointment ? `${request.appointment.appointmentDate} | ${request.appointment.startTime}${request.appointment.endTime ? ` - ${request.appointment.endTime}` : ""}` : "No appointment"}</dd></div>
             </dl>
 
-            {request.details ? <p className="mt-4 text-sm leading-6 text-slate-600">{request.details}</p> : null}
+            {request.details ? <p className="mt-4 text-sm leading-6 text-ink-soft">{request.details}</p> : null}
             {request.rejectionReason ? <p className="mt-4 text-sm text-danger-700">Rejection reason: {request.rejectionReason}</p> : null}
 
             {request.status === "PENDING" ? (
@@ -140,7 +140,7 @@ export function SecretaryMedicalRequestsPage() {
 
             {rejectingId === request.id ? (
               <div className="mt-4 border-t border-danger-100 pt-4">
-                <label className="text-sm text-slate-700">
+                <label className="text-sm text-ink">
                   Rejection reason
                   <textarea rows="3" maxLength="500" value={rejectionReason} onChange={(event) => setRejectionReason(event.target.value)} className="aesthetic-input mt-1" />
                 </label>

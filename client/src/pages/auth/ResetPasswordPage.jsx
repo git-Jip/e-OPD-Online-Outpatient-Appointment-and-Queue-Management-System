@@ -86,13 +86,13 @@ export function ResetPasswordPage() {
 
   return (
     <>
-      <p className="text-sm font-black uppercase tracking-[0.22em] text-brand-deep-600">
+      <p className="text-sm font-semibold text-brand-deep-600">
         Password reset
       </p>
-      <h1 className="mt-3 text-4xl font-black tracking-tight text-ink">
+      <h1 className="mt-3 text-4xl font-semibold tracking-tight text-ink">
         Create a new password
       </h1>
-      <p className="mt-3 leading-7 text-slate-600">
+      <p className="mt-3 leading-7 text-ink-soft">
         Choose a strong password you haven’t used before. After this, your old
         sessions will be signed out.
       </p>
@@ -131,8 +131,8 @@ export function ResetPasswordPage() {
             visible={showConfirmPassword}
             onToggleVisibility={() => setShowConfirmPassword((current) => !current)}
           />
-          <div className="rounded-2xl border border-white/75 bg-white/70 p-4 text-sm leading-6 text-slate-600 shadow-sm shadow-brand-deep-950/5 backdrop-blur">
-            <p className="font-black text-slate-800">Password must include:</p>
+          <div className="rounded-2xl border border-white/75 bg-white/70 p-4 text-sm leading-6 text-ink-soft">
+            <p className="font-semibold text-ink">Password must include:</p>
             <ul className="mt-2 list-inside list-disc">
               <li>At least 8 characters</li>
               <li>One uppercase and one lowercase letter</li>
@@ -152,7 +152,7 @@ export function ResetPasswordPage() {
       {!message ? (
         <Link
           to="/login"
-          className="mt-6 block text-center text-sm font-black text-brand-deep-600 hover:text-brand-deep-700 hover:underline"
+          className="mt-6 block text-center text-sm font-semibold text-brand-deep-600 hover:text-brand-deep-700 hover:underline"
         >
           Back to sign in
         </Link>

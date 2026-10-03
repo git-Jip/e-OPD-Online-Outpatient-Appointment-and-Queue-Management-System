@@ -143,7 +143,7 @@ function MedicalRequestRow({ request, onOpen }) {
         </span>
         <div className="min-w-0">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h3 className="truncate font-black text-ink">
+            <h3 className="truncate font-semibold text-ink">
               {formatLabel(request.requestType)}
             </h3>
             <StatusBadge
@@ -153,20 +153,20 @@ function MedicalRequestRow({ request, onOpen }) {
               status={request.status}
             />
           </div>
-          <p className="mt-1 truncate text-sm font-semibold text-slate-600">
+          <p className="mt-1 truncate text-sm font-semibold text-ink-soft">
             {request.purpose}
           </p>
-          <p className="mt-0.5 text-xs text-slate-400">
+          <p className="mt-0.5 text-xs text-ink-soft">
             Requested {displayDate(request.createdAt)}
           </p>
         </div>
       </div>
 
       <div className="pl-14 lg:pl-0">
-        <p className="text-xs font-bold uppercase tracking-wide text-slate-400">
+        <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
           Preferred release
         </p>
-        <p className="mt-1 text-sm font-semibold text-slate-700">
+        <p className="mt-1 text-sm font-semibold text-ink">
           {request.preferredDate
             ? displayDate(request.preferredDate)
             : "No preference"}
@@ -174,26 +174,26 @@ function MedicalRequestRow({ request, onOpen }) {
       </div>
 
       <div className="pl-14 lg:pl-0">
-        <p className="text-xs font-bold uppercase tracking-wide text-slate-400">
+        <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
           Billing
         </p>
-        <p className="mt-1 text-sm font-semibold text-slate-700">
+        <p className="mt-1 text-sm font-semibold text-ink">
           {requestPaymentLabel(request)}
         </p>
       </div>
 
       <div className="flex items-center justify-between gap-4 pl-14 lg:justify-end lg:pl-0">
         <div className="lg:text-right">
-          <p className="text-xs font-bold uppercase tracking-wide text-slate-400">
+          <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
             Price
           </p>
-          <p className="mt-1 text-lg font-black tabular-nums text-ink">
+          <p className="mt-1 text-lg font-semibold tabular-nums text-ink">
             {requestPrice(request)}
           </p>
         </div>
         <svg
           aria-hidden="true"
-          className="h-5 w-5 shrink-0 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-brand-700"
+          className="h-5 w-5 shrink-0 text-ink-soft transition group-hover:translate-x-0.5 group-hover:text-brand-700"
           fill="none"
           viewBox="0 0 24 24"
         >
@@ -253,15 +253,15 @@ function MedicalRequestDetailsModal({
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-[80] flex items-center justify-center overflow-hidden bg-hero/55 p-2 backdrop-blur-[2px] sm:p-6"
+      className="fixed inset-0 z-[80] flex items-center justify-center overflow-hidden bg-hero/55 p-2-[2px] sm:p-6"
     >
       <section
         role="dialog"
         aria-modal="true"
         aria-labelledby="medical-request-details-title"
-        className="flex max-h-[calc(100dvh-1rem)] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl shadow-slate-950/25 sm:max-h-[calc(100dvh-3rem)]"
+        className="flex max-h-[calc(100dvh-1rem)] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-hairline bg-white sm:max-h-[calc(100dvh-3rem)]"
       >
-        <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-100 px-5 py-4 sm:px-6">
+        <header className="flex shrink-0 items-start justify-between gap-4 border-b border-hairline px-5 py-4 sm:px-6">
           <div className="flex min-w-0 items-start gap-3">
             <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-700 ring-1 ring-brand-100">
               <svg
@@ -280,16 +280,16 @@ function MedicalRequestDetailsModal({
               </svg>
             </span>
             <div className="min-w-0">
-              <p className="text-xs font-black uppercase tracking-[0.16em] text-brand-700">
+              <p className="text-sm font-semibold text-accent-700">
                 Medical request
               </p>
               <h2
                 id="medical-request-details-title"
-                className="mt-1 text-xl font-black tracking-tight text-ink"
+                className="mt-1 text-xl font-semibold tracking-tight text-ink"
               >
                 {formatLabel(request.requestType)}
               </h2>
-              <p className="mt-1 text-sm font-medium text-slate-500">
+              <p className="mt-1 text-sm font-medium text-ink-soft">
                 Submitted {displayDate(request.createdAt)}
               </p>
             </div>
@@ -299,7 +299,7 @@ function MedicalRequestDetailsModal({
             onClick={onClose}
             autoFocus
             aria-label="Close medical request details"
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-xl font-medium text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-xl font-medium text-ink-soft transition hover:bg-canvas-muted hover:text-ink"
           >
             ×
           </button>
@@ -308,9 +308,9 @@ function MedicalRequestDetailsModal({
         <div className="min-h-0 flex-1 overscroll-contain overflow-y-auto px-5 py-5 sm:px-6">
           <div className="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(18rem,0.85fr)] lg:items-start">
             <div className="space-y-5">
-              <section className="rounded-xl border border-slate-200 p-4 sm:p-5">
+              <section className="rounded-xl border border-hairline p-4 sm:p-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h3 className="text-sm font-black uppercase tracking-wide text-slate-800">
+                  <h3 className="text-sm font-semibold uppercase tracking-wide text-ink">
                     Request information
                   </h3>
                   <StatusBadge
@@ -321,28 +321,28 @@ function MedicalRequestDetailsModal({
                 </div>
                 <dl className="mt-4 grid gap-4 sm:grid-cols-2">
                   <div>
-                    <dt className="text-xs font-black uppercase tracking-wide text-slate-400">
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
                       Purpose
                     </dt>
-                    <dd className="mt-1 text-sm font-bold text-slate-800">
+                    <dd className="mt-1 text-sm font-semibold text-ink">
                       {request.purpose}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs font-black uppercase tracking-wide text-slate-400">
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
                       Preferred release
                     </dt>
-                    <dd className="mt-1 text-sm font-bold text-slate-800">
+                    <dd className="mt-1 text-sm font-semibold text-ink">
                       {request.preferredDate
                         ? displayDate(request.preferredDate)
                         : "No preferred date"}
                     </dd>
                   </div>
                   <div className="sm:col-span-2">
-                    <dt className="text-xs font-black uppercase tracking-wide text-slate-400">
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
                       Additional details
                     </dt>
-                    <dd className="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-700">
+                    <dd className="mt-1 whitespace-pre-wrap text-sm leading-6 text-ink">
                       {request.details || "No additional details provided."}
                     </dd>
                   </div>
@@ -350,7 +350,7 @@ function MedicalRequestDetailsModal({
 
                 {request.rejectionReason ? (
                   <div className="mt-4 rounded-lg border border-danger-200 bg-danger-50 p-3">
-                    <p className="text-xs font-black uppercase tracking-wide text-danger-700">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-danger-700">
                       Rejection reason
                     </p>
                     <p className="mt-1 text-sm font-semibold text-danger-800">
@@ -360,31 +360,31 @@ function MedicalRequestDetailsModal({
                 ) : null}
               </section>
 
-              <section className="rounded-xl border border-slate-200 p-4 sm:p-5">
-                <h3 className="text-sm font-black uppercase tracking-wide text-slate-800">
+              <section className="rounded-xl border border-hairline p-4 sm:p-5">
+                <h3 className="text-sm font-semibold uppercase tracking-wide text-ink">
                   Related visit
                 </h3>
                 {request.appointment ? (
                   <dl className="mt-4 grid gap-4 sm:grid-cols-2">
                     <div>
-                      <dt className="text-xs font-black uppercase tracking-wide text-slate-400">
+                      <dt className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
                         Doctor
                       </dt>
-                      <dd className="mt-1 text-sm font-bold text-slate-800">
+                      <dd className="mt-1 text-sm font-semibold text-ink">
                         {request.appointment.doctor.name}
                       </dd>
-                      <dd className="mt-0.5 text-xs font-medium text-slate-500">
+                      <dd className="mt-0.5 text-xs font-medium text-ink-soft">
                         {request.appointment.doctor.specialization}
                       </dd>
                     </div>
                     <div>
-                      <dt className="text-xs font-black uppercase tracking-wide text-slate-400">
+                      <dt className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
                         Appointment
                       </dt>
-                      <dd className="mt-1 text-sm font-bold text-slate-800">
+                      <dd className="mt-1 text-sm font-semibold text-ink">
                         {displayDate(request.appointment.appointmentDate)}
                       </dd>
-                      <dd className="mt-0.5 text-xs font-medium text-slate-500">
+                      <dd className="mt-0.5 text-xs font-medium text-ink-soft">
                         {request.appointment.bookingPath === "SCHEDULE"
                           ? "Clinic queue"
                           : `${request.appointment.startTime} - ${request.appointment.endTime}`}
@@ -392,7 +392,7 @@ function MedicalRequestDetailsModal({
                     </div>
                   </dl>
                 ) : (
-                  <p className="mt-3 text-sm font-medium text-slate-500">
+                  <p className="mt-3 text-sm font-medium text-ink-soft">
                     No appointment is linked to this request.
                   </p>
                 )}
@@ -401,17 +401,17 @@ function MedicalRequestDetailsModal({
 
             <div className="space-y-5">
               <section className="rounded-xl border border-brand-100 bg-brand-50/50 p-4 sm:p-5">
-                <p className="text-xs font-black uppercase tracking-[0.16em] text-brand-700">
+                <p className="text-sm font-semibold text-accent-700">
                   Billing summary
                 </p>
                 <div className="mt-3 flex items-end justify-between gap-4">
                   <div>
-                    <p className="text-sm font-semibold text-slate-500">Price</p>
-                    <p className="mt-1 text-3xl font-black tabular-nums text-ink">
+                    <p className="text-sm font-semibold text-ink-soft">Price</p>
+                    <p className="mt-1 text-3xl font-semibold tabular-nums text-ink">
                       {requestPrice(request)}
                     </p>
                   </div>
-                  <span className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-black text-slate-700">
+                  <span className="rounded-full border border-hairline bg-white px-3 py-1 text-xs font-semibold text-ink">
                     {requestPaymentLabel(request)}
                   </span>
                 </div>
@@ -419,47 +419,47 @@ function MedicalRequestDetailsModal({
                 {request.payment?.isPosted ? (
                   <dl className="mt-4 grid gap-2 border-t border-brand-100 pt-4 text-sm">
                     <div className="flex items-center justify-between gap-3">
-                      <dt className="text-slate-500">Amount due</dt>
-                      <dd className="font-black tabular-nums text-ink-soft">
+                      <dt className="text-ink-soft">Amount due</dt>
+                      <dd className="font-semibold tabular-nums text-ink-soft">
                         {money(request.payment.amountDue)}
                       </dd>
                     </div>
                     <div className="flex items-center justify-between gap-3">
-                      <dt className="text-slate-500">Amount paid</dt>
-                      <dd className="font-black tabular-nums text-ink-soft">
+                      <dt className="text-ink-soft">Amount paid</dt>
+                      <dd className="font-semibold tabular-nums text-ink-soft">
                         {money(request.payment.amountPaid)}
                       </dd>
                     </div>
                   </dl>
                 ) : (
-                  <p className="mt-4 border-t border-brand-100 pt-4 text-xs font-medium leading-5 text-slate-600">
+                  <p className="mt-4 border-t border-brand-100 pt-4 text-xs font-medium leading-5 text-ink-soft">
                     The final bill will appear in Payments after clinic review and posting.
                   </p>
                 )}
               </section>
 
-              <section className="rounded-xl border border-slate-200 p-4 sm:p-5">
-                <h3 className="text-sm font-black uppercase tracking-wide text-slate-800">
+              <section className="rounded-xl border border-hairline p-4 sm:p-5">
+                <h3 className="text-sm font-semibold uppercase tracking-wide text-ink">
                   Request activity
                 </h3>
                 <dl className="mt-4 grid gap-3 text-sm">
                   <div className="flex items-center justify-between gap-4">
-                    <dt className="text-slate-500">Requested</dt>
-                    <dd className="font-bold text-slate-800">
+                    <dt className="text-ink-soft">Requested</dt>
+                    <dd className="font-semibold text-ink">
                       {displayDate(request.createdAt)}
                     </dd>
                   </div>
                   {request.reviewedAt ? (
                     <div className="flex items-center justify-between gap-4">
-                      <dt className="text-slate-500">Reviewed</dt>
-                      <dd className="font-bold text-slate-800">
+                      <dt className="text-ink-soft">Reviewed</dt>
+                      <dd className="font-semibold text-ink">
                         {displayDate(request.reviewedAt)}
                       </dd>
                     </div>
                   ) : null}
                   <div className="flex items-center justify-between gap-4">
-                    <dt className="text-slate-500">Last updated</dt>
-                    <dd className="font-bold text-slate-800">
+                    <dt className="text-ink-soft">Last updated</dt>
+                    <dd className="font-semibold text-ink">
                       {displayDate(request.updatedAt)}
                     </dd>
                   </div>
@@ -468,7 +468,7 @@ function MedicalRequestDetailsModal({
 
               {cancelId === request.id ? (
                 <section className="rounded-xl border border-danger-200 bg-danger-50 p-4">
-                  <p className="text-sm font-black text-danger-900">
+                  <p className="text-sm font-semibold text-danger-900">
                     Cancel this medical request?
                   </p>
                   <p className="mt-1 text-xs font-medium leading-5 text-danger-700">
@@ -479,7 +479,7 @@ function MedicalRequestDetailsModal({
                       type="button"
                       onClick={() => onConfirmCancel(request.id)}
                       disabled={cancelling}
-                      className="rounded-xl bg-danger-600 px-4 py-2 text-sm font-bold text-white shadow-sm shadow-danger-600/15 disabled:opacity-50"
+                      className="rounded-xl bg-danger-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
                     >
                       {cancelling ? "Cancelling..." : "Confirm cancellation"}
                     </button>
@@ -498,13 +498,13 @@ function MedicalRequestDetailsModal({
           </div>
         </div>
 
-        <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-4 sm:px-6">
+        <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-hairline bg-canvas-soft px-5 py-4 sm:px-6">
           <div>
             {canCancel && cancelId !== request.id ? (
               <button
                 type="button"
                 onClick={() => onBeginCancel(request.id)}
-                className="text-sm font-bold text-danger-600 transition hover:text-danger-700 hover:underline"
+                className="text-sm font-semibold text-danger-600 transition hover:text-danger-700 hover:underline"
               >
                 Cancel request
               </button>
@@ -703,13 +703,13 @@ export function MedicalRequestsPage() {
   return (
     <section className="mx-auto w-full max-w-[90rem]">
       <div className="patient-hero-card">
-        <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-300">
+        <p className="text-sm font-semibold text-accent-700">
           Patient documents
         </p>
-        <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
+        <h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink">
           Medical requests
         </h1>
-        <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300 sm:text-base">
+        <p className="mt-2 max-w-3xl text-sm leading-6 text-ink-soft sm:text-base">
           Request certificates, abstracts, prescription copies, and other OPD
           documents for secretary review.
         </p>
@@ -726,26 +726,26 @@ export function MedicalRequestsPage() {
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <p className="text-xs font-black uppercase tracking-[0.18em] text-brand-700">
+              <p className="text-sm font-semibold text-accent-700">
                 New request
               </p>
-              <h2 className="mt-1 text-xl font-black tracking-tight text-ink">
+              <h2 className="mt-1 text-xl font-semibold tracking-tight text-ink">
                 Request details
               </h2>
             </div>
-            <span className="rounded-full border border-info-200 bg-info-50 px-3 py-1 text-xs font-black uppercase text-info-800">
+            <span className="rounded-full border border-info-200 bg-info-50 px-3 py-1 text-xs font-semibold uppercase text-info-800">
               Doctor approval
             </span>
           </div>
 
           <div className="mt-5 grid gap-4 lg:grid-cols-2">
-            <label className="block text-[0.9375rem] font-bold text-slate-700">
+            <label className="block text-[0.9375rem] font-semibold text-ink">
               Request type
               <select
                 name="requestType"
                 value={form.requestType}
                 onChange={updateField}
-                className="aesthetic-input mt-1.5 border-slate-200 focus:border-brand-deep-500 focus:ring-brand-deep-100"
+                className="aesthetic-input mt-1.5 border-hairline focus:border-brand-deep-500 focus:ring-brand-deep-100"
                 required
               >
                 {requestTypes.map((type) => (
@@ -756,13 +756,13 @@ export function MedicalRequestsPage() {
               </select>
             </label>
 
-            <label className="block text-[0.9375rem] font-bold text-slate-700">
+            <label className="block text-[0.9375rem] font-semibold text-ink">
               Related appointment
               <select
                 name="appointmentId"
                 value={form.appointmentId}
                 onChange={updateField}
-                className="aesthetic-input mt-1.5 border-slate-200 focus:border-brand-deep-500 focus:ring-brand-deep-100"
+                className="aesthetic-input mt-1.5 border-hairline focus:border-brand-deep-500 focus:ring-brand-deep-100"
                 required
               >
                 <option value="">Select appointment</option>
@@ -812,7 +812,7 @@ export function MedicalRequestsPage() {
             />
           </div>
 
-          <label className="mt-4 block text-[0.9375rem] font-bold text-slate-700">
+          <label className="mt-4 block text-[0.9375rem] font-semibold text-ink">
             Additional details
             <textarea
               name="details"
@@ -821,12 +821,12 @@ export function MedicalRequestsPage() {
               value={form.details}
               onChange={updateField}
               placeholder="Add supporting details for the doctor and secretary, if needed."
-              className="aesthetic-input mt-1.5 border-slate-200 focus:border-brand-deep-500 focus:ring-brand-deep-100"
+              className="aesthetic-input mt-1.5 border-hairline focus:border-brand-deep-500 focus:ring-brand-deep-100"
             />
           </label>
 
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-5">
-            <p className="text-sm font-semibold text-slate-500">
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-5">
+            <p className="text-sm font-semibold text-ink-soft">
               Displayed price is based on the active clinic price rule.
             </p>
             <button
@@ -840,37 +840,37 @@ export function MedicalRequestsPage() {
         </form>
 
         <aside className="surface-card p-5 sm:p-6 2xl:sticky 2xl:top-24 2xl:self-start">
-          <p className="text-xs font-black uppercase tracking-[0.18em] text-brand-700">
+          <p className="text-sm font-semibold text-accent-700">
             Request summary
           </p>
-          <div className="mt-4 grid gap-px overflow-hidden rounded-xl border border-slate-100 bg-slate-100 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-1">
+          <div className="mt-4 grid gap-px overflow-hidden rounded-xl border border-hairline bg-canvas-muted sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-1">
             <div className="bg-white p-4">
-              <p className="text-[0.9375rem] font-bold text-slate-500">Document</p>
-              <p className="mt-1 text-lg font-black text-ink">
+              <p className="text-[0.9375rem] font-semibold text-ink-soft">Document</p>
+              <p className="mt-1 text-lg font-semibold text-ink">
                 {selectedRequestType?.label ?? "Medical document"}
               </p>
             </div>
             <div className="bg-white p-4">
-              <p className="text-[0.9375rem] font-bold text-slate-500">Price</p>
-              <p className="mt-1 text-3xl font-black text-ink">
+              <p className="text-[0.9375rem] font-semibold text-ink-soft">Price</p>
+              <p className="mt-1 text-3xl font-semibold text-ink">
                 {selectedPriceText}
               </p>
             </div>
             <div className="bg-white p-4">
-              <p className="text-[0.9375rem] font-bold text-slate-500">
+              <p className="text-[0.9375rem] font-semibold text-ink-soft">
                 Appointment
               </p>
-              <p className="mt-1 text-base font-black leading-6 text-slate-800">
+              <p className="mt-1 text-base font-semibold leading-6 text-ink">
                 {selectedAppointment
                   ? appointmentReference(selectedAppointment)
                   : "Select an appointment"}
               </p>
             </div>
             <div className="bg-white p-4">
-              <p className="text-[0.9375rem] font-bold text-slate-500">
+              <p className="text-[0.9375rem] font-semibold text-ink-soft">
                 Preferred release
               </p>
-              <p className="mt-1 text-base font-black text-slate-800">
+              <p className="mt-1 text-base font-semibold text-ink">
                 {form.preferredDate || "No date selected"}
               </p>
             </div>
@@ -879,13 +879,13 @@ export function MedicalRequestsPage() {
       </div>
 
       {trackableRequests.length > 0 ? (
-        <section className="mt-8 overflow-hidden rounded-xl border border-brand-100 bg-white shadow-sm shadow-brand-900/5">
-          <div className="flex flex-wrap items-end gap-x-6 gap-y-3 border-b border-slate-100 p-5 sm:p-6">
+        <section className="mt-8 overflow-hidden rounded-xl border border-brand-100 bg-white">
+          <div className="flex flex-wrap items-end gap-x-6 gap-y-3 border-b border-hairline p-5 sm:p-6">
             <div>
-              <p className="text-xs font-black uppercase tracking-[0.18em] text-brand-700">
+              <p className="text-sm font-semibold text-accent-700">
                 Request tracking
               </p>
-              <h2 className="mt-1 text-2xl font-black tracking-tight text-ink">
+              <h2 className="mt-1 text-2xl font-semibold tracking-tight text-ink">
                 Requests needing attention
               </h2>
             </div>
@@ -905,10 +905,10 @@ export function MedicalRequestsPage() {
                       setSelectedRequestId("");
                       setCancelId("");
                     }}
-                    className={`rounded-xl border px-4 py-2 text-sm font-black transition ${
+                    className={`rounded-xl border px-4 py-2 text-sm font-semibold transition ${
                       selected
-                        ? "border-brand-600 bg-gradient-to-r from-brand-600 to-brand-deep-700 text-white shadow-sm shadow-brand-deep-700/20"
-                        : "border-slate-200 bg-white text-slate-600 hover:border-brand-300 hover:text-brand-700"
+                        ? "border-brand-600 bg-accent-cta text-white"
+                        : "border-hairline bg-white text-ink-soft hover:border-accent-400 hover:text-accent-700"
                     }`}
                   >
                     {filter.label} ({filterCount(filter.value)})
@@ -923,7 +923,7 @@ export function MedicalRequestsPage() {
               No medical requests match this view.
             </div>
           ) : (
-            <div className="divide-y divide-slate-100">
+            <div className="divide-y divide-hairline">
               {filteredRequests.map((request) => (
                 <MedicalRequestRow
                   key={request.id}

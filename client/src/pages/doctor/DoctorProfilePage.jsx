@@ -7,6 +7,7 @@ import {
 export function DoctorProfilePage() {
   return (
     <PersonnelProfilePage
+      headerClassName="doctor-hero-card"
       roleLabel="Doctor"
       loadProfile={getDoctorModuleProfile}
       saveProfile={updateDoctorModuleProfile}

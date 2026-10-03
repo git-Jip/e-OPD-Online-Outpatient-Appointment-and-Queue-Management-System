@@ -82,7 +82,7 @@ export function FormDialog({ open, onClose, title, description, children }) {
           onClose();
         }
       }}
-      className="fixed inset-0 z-[85] flex items-start justify-center overflow-y-auto bg-hero/55 p-4 backdrop-blur-[2px] sm:items-center"
+      className="fixed inset-0 z-[85] flex items-start justify-center overflow-y-auto bg-hero/55 p-4-[2px] sm:items-center"
     >
       <div
         ref={dialogRef}
@@ -90,25 +90,25 @@ export function FormDialog({ open, onClose, title, description, children }) {
         aria-modal="true"
         aria-labelledby="form-dialog-title"
         onKeyDown={handleKeyDown}
-        className="my-auto w-full max-w-xl rounded-2xl border border-slate-200 bg-white shadow-2xl shadow-slate-950/25"
+        className="my-auto w-full max-w-xl rounded-2xl border border-hairline bg-white"
       >
-        <div className="flex items-start justify-between gap-4 border-b border-slate-100 p-5 sm:p-6">
+        <div className="flex items-start justify-between gap-4 border-b border-hairline p-5 sm:p-6">
           <div>
             <h2
               id="form-dialog-title"
-              className="text-lg font-black tracking-tight text-ink"
+              className="text-lg font-semibold tracking-tight text-ink"
             >
               {title}
             </h2>
             {description ? (
-              <p className="mt-1 text-sm leading-6 text-slate-600">{description}</p>
+              <p className="mt-1 text-sm leading-6 text-ink-soft">{description}</p>
             ) : null}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-slate-200 text-slate-500 transition hover:bg-slate-50 hover:text-slate-800"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-hairline text-ink-soft transition hover:bg-canvas-soft hover:text-ink"
           >
             &times;
           </button>
