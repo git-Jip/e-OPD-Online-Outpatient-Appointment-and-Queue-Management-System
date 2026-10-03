@@ -30,6 +30,7 @@ import {
   updateRoleAccess,
 } from "../services/adminService.js";
 import { requestAuditContext } from "../services/auditService.js";
+import { resolveClientOrigin } from "../config/allowedOrigin.js";
 import {
   createBackup,
   getBackupDownload,
@@ -45,7 +46,11 @@ export async function getUsers(req, res) {
 
 export async function createUser(req, res) {
   const input = createManagedUserSchema.parse(req.body);
-  const user = await createManagedUser(requestAuditContext(req), input);
+  const user = await createManagedUser(
+    requestAuditContext(req),
+    input,
+    resolveClientOrigin(req),
+  );
   res.status(201).json({
     message: user.invitationSent
       ? "User account created and secure Clerk invitation sent."
@@ -184,7 +189,8 @@ export async function restoreArchivedUser(req, res) {
   const { id } = adminIdSchema.parse(req.params);
   const result = await restoreArchive(requestAuditContext(req), id);
   res.json({
-    message: "User account restored.",
+    // The Archives page holds more than accounts; do not name one type here.
+    message: "Archive restored.",
     ...result,
   });
 }

@@ -10,6 +10,7 @@ export function DoctorPatientsPage() {
 
   return (
     <PatientDirectoryPage
+      headerClassName="doctor-hero-card"
       eyebrow="Patient records"
       title="Patient records"
       subtitle="Completed consultations under your care are shown here with the patient's checkup concern and recorded diagnosis."

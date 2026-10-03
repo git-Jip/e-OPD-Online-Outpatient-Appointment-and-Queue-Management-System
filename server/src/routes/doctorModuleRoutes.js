@@ -2,6 +2,7 @@ import { Router } from "express";
 import {
   addUnavailability,
   addPriorityRequest,
+  archivePatientRecord,
   autoAssignQueues,
   assignAppointmentQueue,
   createSecretaryWalkIn,
@@ -26,6 +27,7 @@ import {
   notifyQueue,
   releaseMedicalRequest,
   removeUnavailability,
+  restorePatientRecord,
   reviewAppointment,
   reviewMedicalRequest,
   reviewPayment,
@@ -69,6 +71,24 @@ doctorModuleRouter.patch(
   saveAppointmentDiagnosis,
 );
 doctorModuleRouter.get("/patients", getPatients);
+/* Narrowed to the secretary inside a router both roles share, the same way
+   the diagnosis route above is narrowed to the doctor. The permission is the
+   control; the role check is a second one, so granting a doctor the
+   permission by mistake still does not hand them the action. */
+doctorModuleRouter.post(
+  "/patients/:id/archive",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  authorizePermission("ARCHIVE_PATIENT_DIRECTORY"),
+  requireReverification,
+  archivePatientRecord,
+);
+doctorModuleRouter.post(
+  "/patients/:id/restore",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  authorizePermission("ARCHIVE_PATIENT_DIRECTORY"),
+  requireReverification,
+  restorePatientRecord,
+);
 doctorModuleRouter.get(
   "/medical-requests",
   getMedicalRequests,
@@ -94,7 +114,6 @@ doctorModuleRouter.delete(
 doctorModuleRouter.patch(
   "/medical-requests/:id/release",
   authorizeRoles("DOCTOR"),
-  requireReverification,
   releaseMedicalRequest,
 );
 doctorModuleRouter.get(
@@ -110,25 +129,21 @@ doctorModuleRouter.get(
 doctorModuleRouter.post(
   "/appointments/:id/payment",
   authorizeRoles("DOCTOR_SECRETARY"),
-  requireReverification,
   savePayment,
 );
 doctorModuleRouter.post(
   "/medical-requests/:id/payment",
   authorizeRoles("DOCTOR_SECRETARY"),
-  requireReverification,
   saveMedicalRequestPayment,
 );
 doctorModuleRouter.patch(
   "/payments/:id/verify",
   authorizeRoles("DOCTOR_SECRETARY"),
-  requireReverification,
   reviewPayment,
 );
 doctorModuleRouter.post(
   "/payments/:id/qr",
   authorizeRoles("DOCTOR_SECRETARY"),
-  requireReverification,
   generatePaymentQr,
 );
 doctorModuleRouter.get(

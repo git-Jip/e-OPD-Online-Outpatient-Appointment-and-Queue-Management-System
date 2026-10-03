@@ -61,6 +61,18 @@ export async function getDoctorPatients(filters = {}) {
   return response.data.patients;
 }
 
+export async function archiveDoctorPatient(patientId, reason) {
+  const response = await api.post(`/doctor/patients/${patientId}/archive`, {
+    reason,
+  });
+  return response.data.archive;
+}
+
+export async function restoreDoctorPatient(patientId) {
+  const response = await api.post(`/doctor/patients/${patientId}/restore`);
+  return response.data;
+}
+
 export async function getSecretaryMedicalRequests(filters = {}) {
   const response = await api.get("/doctor/medical-requests", {
     params: filters,

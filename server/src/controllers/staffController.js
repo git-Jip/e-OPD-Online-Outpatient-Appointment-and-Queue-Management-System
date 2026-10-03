@@ -1,6 +1,7 @@
 import {
   approveRecordClaimSchema,
   createPriorityRequestSchema,
+  archivePatientSchema,
   patientSearchSchema,
   recordClaimQuerySchema,
   rejectRecordClaimSchema,
@@ -32,6 +33,10 @@ import {
   verifyPriorityRequest,
 } from "../services/staffService.js";
 import { requestAuditContext } from "../services/auditService.js";
+import {
+  archivePatient,
+  restorePatient,
+} from "../services/patientArchiveService.js";
 import { listDuplicateFlags } from "../services/patientMatchService.js";
 import {
   approveRecordClaim,
@@ -56,9 +61,22 @@ export async function getDoctors(_req, res) {
 }
 
 export async function findPatients(req, res) {
-  const { search } = patientSearchSchema.parse(req.query);
-  const patients = await searchPatients(search);
+  const { search, view } = patientSearchSchema.parse(req.query);
+  const patients = await searchPatients(search, view);
   res.json({ patients });
+}
+
+export async function archivePatientRecord(req, res) {
+  const { id } = staffIdSchema.parse(req.params);
+  const { reason } = archivePatientSchema.parse(req.body);
+  const archive = await archivePatient(requestAuditContext(req), id, reason);
+  res.status(201).json({ message: "Patient archived.", archive });
+}
+
+export async function restorePatientRecord(req, res) {
+  const { id } = staffIdSchema.parse(req.params);
+  await restorePatient(requestAuditContext(req), id);
+  res.json({ message: "Patient restored." });
 }
 
 export async function createWalkIn(req, res) {

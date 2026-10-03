@@ -2,352 +2,37 @@ import { useCallback, useEffect, useState } from "react";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
-import { formatLongDate } from "../../utils/date.js";
-
-function formatStatus(status) {
-  return status?.replaceAll("_", " ") ?? "No visits";
-}
-
-function formatAddress(patient) {
-  return (
-    [patient.addressLine, patient.city, patient.province, patient.postalCode]
-      .filter(Boolean)
-      .join(", ") || "No address recorded"
-  );
-}
-
-function getInitials(name) {
-  return (
-    name
-      ?.split(" ")
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((part) => part[0])
-      .join("")
-      .toUpperCase() || "P"
-  );
-}
-
-function formatPatientType(patient) {
-  return patient.isExistingHospitalPatient
-    ? "Existing hospital patient"
-    : "New hospital patient";
-}
-
-function DetailRow({ label, value }) {
-  return (
-    <div className="grid gap-1 border-b border-slate-100 py-2.5 last:border-b-0 xl:grid-cols-[10rem_minmax(0,1fr)] xl:gap-3">
-      <dt className="text-xs font-black uppercase tracking-wide text-slate-500 xl:text-sm xl:normal-case xl:tracking-normal">
-        {label}
-      </dt>
-      <dd className="min-w-0 break-words text-sm font-bold leading-5 text-ink">
-        {value || "Not recorded"}
-      </dd>
-    </div>
-  );
-}
-
-function RecordSection({ title, children }) {
-  return (
-    <section>
-      <h3 className="border-b border-slate-200 pb-2 text-sm font-black uppercase tracking-[0.16em] text-slate-500">
-        {title}
-      </h3>
-      <dl className="mt-1">{children}</dl>
-    </section>
-  );
-}
-
-function LatestVisitRow({ label, value }) {
-  return (
-    <div className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3">
-      <dt className="text-xs font-black uppercase tracking-wide text-slate-500">
-        {label}
-      </dt>
-      <dd className="mt-1 break-words text-sm font-black leading-5 text-ink">
-        {value || "Not recorded"}
-      </dd>
-    </div>
-  );
-}
-
-function LatestVisitSummary({ latest, mode }) {
-  if (!latest) {
-    return (
-      <p className="py-3 text-sm font-semibold text-slate-500">
-        No OPD visit recorded yet.
-      </p>
-    );
-  }
-
-  return (
-    <dl
-      className={`mt-3 grid gap-3 ${
-        mode === "staff" && latest.doctor
-          ? "sm:grid-cols-2 xl:grid-cols-5"
-          : "sm:grid-cols-2 xl:grid-cols-4"
-      }`}
-    >
-      <LatestVisitRow
-        label="Schedule"
-        value={`${latest.appointmentDate} | ${latest.startTime}`}
-      />
-      {mode === "staff" && latest.doctor ? (
-        <LatestVisitRow
-          label="Doctor"
-          value={`${latest.doctor.name} | ${latest.doctor.specialization}`}
-        />
-      ) : null}
-      <LatestVisitRow
-        label="Checkup concern"
-        value={latest.reasonForVisit}
-      />
-      <LatestVisitRow label="Diagnosis" value={latest.diagnosis} />
-      <LatestVisitRow label="Status" value={formatStatus(latest.status)} />
-      <LatestVisitRow
-        label="Queue"
-        value={
-          latest.queue
-            ? `Queue #${latest.queue.queueNumber} (${latest.queue.status})`
-            : "No queue record"
-        }
-      />
-    </dl>
-  );
-}
-
-function VisitHistory({ visits, mode }) {
-  if (!visits?.length) {
-    return (
-      <p className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-500">
-        No completed consultation history recorded yet.
-      </p>
-    );
-  }
-
-  return (
-    <div className="mt-3 divide-y divide-slate-100 overflow-hidden rounded-lg border border-slate-200 bg-white">
-      {visits.map((visit) => (
-        <article
-          key={visit.id}
-          className={`grid gap-3 px-4 py-3 ${
-            mode === "staff"
-              ? "md:grid-cols-[11rem_minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,1fr)]"
-              : "md:grid-cols-[11rem_minmax(0,1fr)_minmax(0,1fr)]"
-          }`}
-        >
-          <div>
-            <p className="text-sm font-black text-ink">
-              {formatLongDate(visit.appointmentDate)}
-            </p>
-            <p className="mt-1 text-xs font-semibold text-slate-500">
-              {visit.bookingPath === "SCHEDULE"
-                ? "By schedule"
-                : `${visit.startTime} - ${visit.endTime}`}
-            </p>
-          </div>
-          <div>
-            <p className="text-xs font-black uppercase tracking-wide text-slate-500">
-              Checkup concern
-            </p>
-            <p className="mt-1 text-sm font-semibold leading-5 text-slate-700">
-              {visit.reasonForVisit || "Not recorded"}
-            </p>
-          </div>
-          <div>
-            <p className="text-xs font-black uppercase tracking-wide text-slate-500">
-              Diagnosis
-            </p>
-            <p className="mt-1 text-sm font-semibold leading-5 text-ink">
-              {visit.diagnosis || "Not recorded"}
-            </p>
-          </div>
-          {mode === "staff" ? (
-            <div>
-              <p className="text-xs font-black uppercase tracking-wide text-slate-500">
-                Doctor
-              </p>
-              <p className="mt-1 text-sm font-semibold leading-5 text-slate-700">
-                {visit.doctor
-                  ? `${visit.doctor.name} | ${visit.doctor.specialization}`
-                  : "Not recorded"}
-              </p>
-            </div>
-          ) : null}
-        </article>
-      ))}
-    </div>
-  );
-}
-
-function PatientRecordModal({ patient, mode, onClose, showVisitHistory }) {
-  if (!patient) {
-    return null;
-  }
-
-  return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-hero/45 px-3 py-3 sm:px-5 sm:py-5">
-      <section className="mx-auto flex max-h-[calc(100dvh-1.5rem)] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl shadow-slate-950/20 sm:max-h-[calc(100dvh-2.5rem)]">
-        <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-slate-100 bg-white px-4 py-3 sm:gap-4 sm:px-5 sm:py-4">
-          <div className="flex min-w-0 items-center gap-3 sm:gap-4">
-            <div className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-gradient-to-br from-brand-500 to-brand-deep-700 text-sm font-black text-white shadow-sm shadow-brand-deep-950/20 sm:h-14 sm:w-14 sm:text-lg">
-              {getInitials(patient.name)}
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-black uppercase tracking-[0.16em] text-brand-700 sm:tracking-[0.2em]">
-                Patient record
-              </p>
-              <h2 className="mt-1 break-words text-xl font-black tracking-tight text-ink sm:text-2xl">
-                {patient.name}
-              </h2>
-              <p className="mt-1 text-sm font-semibold text-slate-500">
-                {formatPatientType(patient)}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-slate-200 bg-white text-lg font-black text-slate-500 transition hover:border-danger-200 hover:bg-danger-50 hover:text-danger-700"
-            aria-label="Close patient record"
-            title="Close"
-          >
-            X
-          </button>
-        </div>
-
-        <div className="grid min-h-0 flex-1 gap-x-8 gap-y-5 overflow-y-auto px-4 py-4 sm:px-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-          <RecordSection title="Personal details">
-            <DetailRow label="Contact number" value={patient.contactNumber} />
-            <DetailRow
-              label="Online account"
-              value={
-                patient.email || "Not yet linked to an online account"
-              }
-            />
-            <DetailRow label="Gender" value={patient.gender} />
-            <DetailRow
-              label="Date of birth"
-              value={formatLongDate(patient.dateOfBirth)}
-            />
-            <DetailRow label="Address" value={formatAddress(patient)} />
-          </RecordSection>
-
-          <RecordSection title="Hospital details">
-            <DetailRow label="Patient type" value={formatPatientType(patient)} />
-            <DetailRow
-              label="Hospital patient number"
-              value={patient.hospitalPatientNumber}
-            />
-            <DetailRow
-              label="Total OPD visits"
-              value={`${patient.appointmentCount ?? 0}`}
-            />
-            <DetailRow
-              label="Last hospital visit"
-              value={
-                patient.lastHospitalVisitDate
-                  ? formatLongDate(patient.lastHospitalVisitDate)
-                  : ""
-              }
-            />
-            <DetailRow
-              label="Previous doctor"
-              value={patient.previousHospitalDoctor}
-            />
-          </RecordSection>
-
-          <section className="md:col-span-2">
-            <h3 className="border-b border-slate-200 pb-2 text-sm font-black uppercase tracking-[0.16em] text-slate-500">
-              Latest OPD visit
-            </h3>
-            <LatestVisitSummary latest={patient.latestAppointment} mode={mode} />
-          </section>
-
-          {showVisitHistory ? (
-            <section className="md:col-span-2">
-              <h3 className="border-b border-slate-200 pb-2 text-sm font-black uppercase tracking-[0.16em] text-slate-500">
-                Completed consultation history
-              </h3>
-              <VisitHistory visits={patient.visitHistory} mode={mode} />
-            </section>
-          ) : null}
-        </div>
-      </section>
-    </div>
-  );
-}
-
-function PatientMeta({ children }) {
-  if (!children) {
-    return null;
-  }
-
-  return (
-    <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-600">
-      {children}
-    </span>
-  );
-}
-
-function PatientNameItem({ patient, isSelected, onClick }) {
-  const latest = patient.latestAppointment;
-
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`group w-full border-t border-slate-100 px-5 py-4 text-left transition first:border-t-0 ${
-        isSelected
-          ? "bg-brand-50 text-brand-900"
-          : "bg-white text-ink hover:bg-slate-50"
-      }`}
-    >
-      <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
-        <div className="flex min-w-0 items-start gap-3 sm:items-center">
-          <span
-            className={`grid h-11 w-11 shrink-0 place-items-center rounded-full text-sm font-black ${
-              isSelected
-                ? "bg-brand-600 text-white"
-                : "bg-slate-100 text-slate-700 group-hover:bg-brand-100 group-hover:text-brand-900"
-            }`}
-          >
-            {getInitials(patient.name)}
-          </span>
-          <div className="min-w-0">
-            <p className="break-words text-base font-black">{patient.name}</p>
-            <p className="mt-1 break-words text-sm font-semibold text-slate-500">
-              {patient.contactNumber || patient.email || "No contact recorded"}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex min-w-0 flex-wrap items-center gap-2 lg:justify-end">
-          <PatientMeta>{formatPatientType(patient)}</PatientMeta>
-          {patient.hasOnlineAccount === false ? (
-            <PatientMeta>Counter record</PatientMeta>
-          ) : null}
-          <PatientMeta>{`${patient.appointmentCount ?? 0} OPD visits`}</PatientMeta>
-          {latest ? (
-            <PatientMeta>{formatStatus(latest.status)}</PatientMeta>
-          ) : null}
-          <span className="text-sm font-black text-brand-700 transition group-hover:text-brand-900">
-            View record
-          </span>
-        </div>
-      </div>
-    </button>
-  );
-}
+import { FormDialog } from "../../components/common/FormDialog.jsx";
+import {
+  getSensitiveActionError,
+  useReverifiedAction,
+} from "../../hooks/useReverifiedAction.js";
+import { PatientRecordModal } from "../../components/patient/PatientRecordModal.jsx";
+import { PatientNameItem } from "../../components/patient/PatientDirectoryRow.jsx";
 
 export function PatientDirectoryPage({
+  headerClassName = "shared-hero-card",
   eyebrow = "Patient directory",
   title,
   subtitle,
   mode,
   loadPatients,
   showVisitHistory = false,
+  /* A role that may not archive simply never passes these, so the controls
+     are absent from the DOM rather than rendered and disabled. */
+  archivePatient,
+  restorePatient,
 }) {
+  const canArchive = Boolean(archivePatient && restorePatient);
+  // Hooks are unconditional; the no-op keeps that true for the doctor view.
+  /* Hooks must run unconditionally, so a role without these callbacks still
+     needs something to wrap. It throws rather than resolving: if it ever did
+     become reachable, resolving would announce a success that never happened. */
+  const unavailable = async () => {
+    throw new Error("This action is not available for your role.");
+  };
+  const runArchive = useReverifiedAction(archivePatient ?? unavailable);
+  const runRestore = useReverifiedAction(restorePatient ?? unavailable);
   const [patients, setPatients] = useState([]);
   const [selectedPatient, setSelectedPatient] = useState(null);
   const [search, setSearch] = useState("");
@@ -356,6 +41,19 @@ export function PatientDirectoryPage({
   const [loading, setLoading] = useState(true);
   const [lastUpdated, setLastUpdated] = useState(null);
   const [error, setError] = useState("");
+  const [view, setView] = useState("ACTIVE");
+  const [message, setMessage] = useState("");
+  const [archiveTarget, setArchiveTarget] = useState(null);
+  /* Held here, not in the page-level `error`.
+     `.status-error` is a z-50 toast pinned top-right; the dialog overlay is
+     z-[85]. A refusal routed to the toast renders UNDER the scrim, away from
+     the control that caused it, and disappears after 5.5s -- and a repeated
+     identical failure never re-animates, so the second attempt says nothing at
+     all. The reason the archive was refused belongs beside the button that
+     tried it. */
+  const [archiveError, setArchiveError] = useState("");
+  const [archiveReason, setArchiveReason] = useState("");
+  const [workingPatientId, setWorkingPatientId] = useState("");
 
   const refreshPatients = useCallback(async () => {
     setLoading(true);
@@ -364,6 +62,7 @@ export function PatientDirectoryPage({
     try {
       const nextPatients = await loadPatients({
         ...(submittedSearch ? { search: submittedSearch } : {}),
+        view,
       });
       setPatients(nextPatients);
       setSelectedPatient((current) =>
@@ -377,7 +76,7 @@ export function PatientDirectoryPage({
     } finally {
       setLoading(false);
     }
-  }, [loadPatients, submittedSearch]);
+  }, [loadPatients, submittedSearch, view]);
 
   useEffect(() => {
     refreshPatients();
@@ -406,6 +105,78 @@ export function PatientDirectoryPage({
     setSubmittedSearch(search.trim());
   }
 
+  /* The server owns every guard. The client only reads the code it sends
+     back, so the two cannot drift into disagreeing about who may be hidden. */
+  function describeArchiveFailure(requestError) {
+    const code = requestError?.response?.data?.details?.code;
+
+    if (code === "PATIENT_ARCHIVE_ACTIVE_VISIT") {
+      return "This patient has a visit in progress today. Finish or cancel it first.";
+    }
+
+    if (code === "PATIENT_ARCHIVE_UNPAID_BILL") {
+      return "This patient still has an unpaid bill. Settle or cancel it first.";
+    }
+
+    return getSensitiveActionError(requestError);
+  }
+
+  function changeView(nextView) {
+    setView(nextView);
+    // The open record may not exist in the view being switched to.
+    setSelectedPatient(null);
+    setMessage("");
+    setError("");
+    setArchiveError("");
+  }
+
+  /* One door into the dialog. A refusal belongs to the patient it was about;
+     leaving it set would show "...has an unpaid bill" over the next patient. */
+  function openArchiveDialog(patient) {
+    setArchiveTarget(patient);
+    setArchiveReason("");
+    setArchiveError("");
+  }
+
+  async function confirmArchive(event) {
+    event.preventDefault();
+    const target = archiveTarget;
+    if (!target) return;
+
+    setWorkingPatientId(target.id);
+    setArchiveError("");
+    setMessage("");
+
+    try {
+      await runArchive(target.id, archiveReason.trim());
+      setArchiveTarget(null);
+      setArchiveReason("");
+      setMessage(`${target.name} was archived.`);
+      await refreshPatients();
+    } catch (requestError) {
+      // Dialog stays open, as FormDialog documents, with the reason in it.
+      setArchiveError(describeArchiveFailure(requestError));
+    } finally {
+      setWorkingPatientId("");
+    }
+  }
+
+  async function restore(patient) {
+    setWorkingPatientId(patient.id);
+    setError("");
+    setMessage("");
+
+    try {
+      await runRestore(patient.id);
+      setMessage(`${patient.name} was restored.`);
+      await refreshPatients();
+    } catch (requestError) {
+      setError(getSensitiveActionError(requestError));
+    } finally {
+      setWorkingPatientId("");
+    }
+  }
+
   const searchForm = (
     <form onSubmit={submitSearch} className="flex w-full flex-col gap-3 sm:flex-row">
       <div className="relative min-w-0 flex-1">
@@ -423,7 +194,7 @@ export function PatientDirectoryPage({
               setSearch("");
               setSubmittedSearch("");
             }}
-            className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-ink-soft"
+            className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full text-ink-soft transition hover:bg-canvas-muted hover:text-ink-soft"
           >
             <svg
               aria-hidden="true"
@@ -467,7 +238,32 @@ export function PatientDirectoryPage({
 
   const recordCountText = loading
     ? "Loading patients..."
-    : `${patients.length} patient records`;
+    : view === "ARCHIVED"
+      ? `${patients.length} archived patients`
+      : `${patients.length} patient records`;
+
+  const viewFilter = (
+    <div className="flex flex-wrap gap-2" role="group" aria-label="Patient view">
+      {[
+        { label: "Active", value: "ACTIVE" },
+        { label: "Archived", value: "ARCHIVED" },
+      ].map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          aria-pressed={view === option.value}
+          onClick={() => changeView(option.value)}
+          className={`rounded-full border px-4 py-2 text-sm font-semibold transition ${
+            view === option.value
+              ? "border-accent-cta bg-accent-cta text-white"
+              : "border-hairline bg-white text-ink-soft hover:bg-canvas-soft"
+          }`}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
 
   return (
     <section>
@@ -476,7 +272,12 @@ export function PatientDirectoryPage({
           title={title}
           description={subtitle}
           actions={refreshButton}
-          filters={searchForm}
+          filters={
+            <div className="flex w-full flex-col gap-3">
+              {searchForm}
+              {viewFilter}
+            </div>
+          }
           meta={
             <>
               <span>{recordCountText}</span>
@@ -486,39 +287,43 @@ export function PatientDirectoryPage({
           }
         />
       ) : (
-        <div className="module-hero-card">
-          <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-300">
+        <div className={headerClassName}>
+          <p className="text-sm font-semibold text-(--hero-eyebrow)">
             {eyebrow}
           </p>
-          <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight">
             {title}
           </h1>
-          <p className="mt-2 max-w-3xl text-slate-300">{subtitle}</p>
+          <p className="mt-2 max-w-3xl text-(--hero-body)">{subtitle}</p>
         </div>
       )}
 
+      {message ? <div className="status-success">{message}</div> : null}
       {error ? <div className="status-error">{error}</div> : null}
 
       {isCompactHeader ? null : (
         <>
-          <div className="mt-6 rounded-xl border border-brand-100 bg-white p-4 shadow-sm shadow-brand-950/5">
+          <div className="mt-6 space-y-3 rounded-xl border border-brand-100 bg-white p-4">
             {searchForm}
+            {viewFilter}
           </div>
 
           <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="text-sm font-bold text-slate-600">{recordCountText}</p>
-              <p className="mt-1 text-xs text-slate-500">{updatedText}</p>
+              <p className="text-sm font-semibold text-ink-soft">{recordCountText}</p>
+              <p className="mt-1 text-xs text-ink-soft">{updatedText}</p>
             </div>
             {refreshButton}
           </div>
         </>
       )}
 
-      <div className="mt-4 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-slate-950/5">
+      <div className="mt-4 overflow-hidden rounded-xl border border-hairline bg-white">
         {!loading && patients.length === 0 ? (
-          <div className="p-8 text-center text-slate-500">
-            No patients match this view.
+          <div className="p-8 text-center text-ink-soft">
+            {view === "ARCHIVED"
+              ? "No archived patients."
+              : "No patients match this view."}
           </div>
         ) : (
           patients.map((patient) => (
@@ -527,10 +332,95 @@ export function PatientDirectoryPage({
               patient={patient}
               isSelected={selectedPatient?.id === patient.id}
               onClick={() => setSelectedPatient(patient)}
+              action={
+                canArchive ? (
+                  <button
+                    type="button"
+                    disabled={workingPatientId === patient.id}
+                    aria-label={`${
+                      view === "ARCHIVED" ? "Restore" : "Archive"
+                    } ${patient.name}`}
+                    onClick={() =>
+                      view === "ARCHIVED"
+                        ? restore(patient)
+                        : openArchiveDialog(patient)
+                    }
+                    className="shrink-0 rounded-lg border border-hairline bg-white px-3 py-2 text-sm font-semibold text-ink-soft transition hover:bg-canvas-soft disabled:opacity-60"
+                  >
+                    {view === "ARCHIVED" ? "Restore" : "Archive"}
+                  </button>
+                ) : null
+              }
             />
           ))
         )}
       </div>
+
+      <FormDialog
+        open={Boolean(archiveTarget)}
+        onClose={() => {
+          setArchiveTarget(null);
+          setArchiveReason("");
+          setArchiveError("");
+        }}
+        title={`Archive ${archiveTarget?.name ?? "patient"}`}
+        description="They leave the patient directory. Their record, visits and bills are untouched, and you can restore them from the Archived view."
+      >
+        <form onSubmit={confirmArchive} className="space-y-4">
+          {archiveError ? (
+            <p
+              role="alert"
+              className="rounded-lg border border-danger-200 bg-danger-50 px-3 py-2 text-sm font-semibold text-danger-700"
+            >
+              {archiveError}
+            </p>
+          ) : null}
+          <div>
+            <label
+              htmlFor="archive-reason"
+              className="text-sm font-semibold text-ink"
+            >
+              Reason
+            </label>
+            <textarea
+              id="archive-reason"
+              required
+              minLength={3}
+              maxLength={500}
+              rows={3}
+              value={archiveReason}
+              onChange={(event) => setArchiveReason(event.target.value)}
+              className="mt-2 w-full rounded-lg border border-hairline px-3 py-2 text-sm"
+              placeholder="Why is this patient being archived?"
+            />
+            <p className="mt-1 text-xs text-ink-soft">
+              Recorded with your name so the next person knows why.
+            </p>
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setArchiveTarget(null);
+                setArchiveReason("");
+                setArchiveError("");
+              }}
+              className="rounded-lg border border-hairline bg-white px-4 py-2.5 text-sm font-semibold text-ink-soft hover:bg-canvas-soft"
+            >
+              Cancel
+            </button>
+            <button
+              disabled={
+                archiveReason.trim().length < 3 ||
+                workingPatientId === archiveTarget?.id
+              }
+              className="primary-action rounded-lg px-5 py-2.5 text-sm disabled:opacity-60"
+            >
+              Archive patient
+            </button>
+          </div>
+        </form>
+      </FormDialog>
 
       <PatientRecordModal
         patient={selectedPatient}

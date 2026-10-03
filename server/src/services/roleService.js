@@ -66,6 +66,17 @@ export const permissionDefinitions = [
     description:
       "Verify a patient's identity at the counter and link an existing hospital record to their online account.",
   },
+  {
+    /* Separate for the same reason as the permission above. Hiding a patient
+       from the directory touches no clinical data and no account, but it does
+       decide who the front desk can still see -- so an administrator has to be
+       able to withdraw it on its own, without closing a secretary out of the
+       doctor module or a clerk out of OPD operations. */
+    code: "ARCHIVE_PATIENT_DIRECTORY",
+    name: "Archive patients from the directory",
+    description:
+      "Hide a patient from the patient directory and restore them again, without changing their account, visits, or bills.",
+  },
 ];
 
 export const requiredAdminPermissions = [
@@ -80,8 +91,12 @@ export const requiredAdminPermissions = [
 const defaultRolePermissions = {
   PATIENT: ["PATIENT_PORTAL_ACCESS"],
   DOCTOR: ["DOCTOR_MODULE_ACCESS"],
-  DOCTOR_SECRETARY: ["DOCTOR_MODULE_ACCESS"],
-  OPD_STAFF: ["OPD_OPERATIONS_ACCESS", "PATIENT_RECORD_CLAIM_REVIEW"],
+  DOCTOR_SECRETARY: ["DOCTOR_MODULE_ACCESS", "ARCHIVE_PATIENT_DIRECTORY"],
+  OPD_STAFF: [
+    "OPD_OPERATIONS_ACCESS",
+    "PATIENT_RECORD_CLAIM_REVIEW",
+    "ARCHIVE_PATIENT_DIRECTORY",
+  ],
   ADMIN: [
     "PATIENT_PORTAL_ACCESS",
     "DOCTOR_MODULE_ACCESS",

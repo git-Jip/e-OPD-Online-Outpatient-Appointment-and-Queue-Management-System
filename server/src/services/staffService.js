@@ -3,6 +3,10 @@ import { AppError } from "../common/utils/AppError.js";
 import { runSerializableTransaction } from "../common/utils/transaction.js";
 import { buildPatientSearchWhere } from "../common/utils/patientSearch.js";
 import { orderQueueBoard } from "./queueOrderService.js";
+import {
+  listArchivedPatientIds,
+  listArchivedPatients,
+} from "./patientArchiveService.js";
 import { expirePastAppointments } from "./appointmentExpiryService.js";
 import { getBusinessDateText } from "../common/utils/date.js";
 import { toDatabaseDate } from "./doctorService.js";
@@ -235,11 +239,27 @@ export async function listStaffDoctors() {
   }));
 }
 
-export async function searchPatients(search) {
+export async function searchPatients(search, view = "ACTIVE") {
   const trimmedSearch = search?.trim() ?? "";
+  const archivedView = view === "ARCHIVED";
+  const archivedIds = await listArchivedPatientIds();
+
+  /* Nothing archived means the default list needs no condition at all, and
+     the archived list is empty without a second query. */
+  if (archivedView && archivedIds.length === 0) {
+    return [];
+  }
+
+  const archiveScope = archivedView
+    ? { id: { in: archivedIds } }
+    : archivedIds.length
+      ? { id: { notIn: archivedIds } }
+      : {};
+  const archiveDetails = archivedView ? await listArchivedPatients() : null;
   const patients = await prisma.patient.findMany({
     where: {
       user: { role: { code: "PATIENT" } },
+      ...archiveScope,
       ...buildPatientSearchWhere(trimmedSearch, { includeEmail: true }),
     },
     include: {
@@ -274,6 +294,9 @@ export async function searchPatients(search) {
   }
 
   return patients.map((patient) => ({
+    ...(archiveDetails
+      ? { archive: archiveDetails.get(patient.id) ?? null }
+      : {}),
     id: patient.id,
     name: fullName(patient),
     contactNumber: patient.contactNumber,

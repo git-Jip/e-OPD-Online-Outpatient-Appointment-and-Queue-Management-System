@@ -6,6 +6,10 @@ import {
   patientSearchTokens,
 } from "../common/utils/patientSearch.js";
 import { orderQueueBoard } from "./queueOrderService.js";
+import {
+  listArchivedPatientIds,
+  listArchivedPatients,
+} from "./patientArchiveService.js";
 import { registerWalkInVisit } from "./walkInService.js";
 import {
   fingerprintAuditValue,
@@ -1820,6 +1824,23 @@ export async function listDoctorPatients(userId, query) {
   const doctor = await getDoctorForUser(userId);
   const search = query.search?.trim() ?? "";
   const completedOnly = query.records === "COMPLETED";
+  const archivedView = query.view === "ARCHIVED";
+  const archivedIds = await listArchivedPatientIds();
+
+  /* Nothing archived means the default list needs no condition at all, and
+     the archived list is empty without a second query. */
+  if (archivedView && archivedIds.length === 0) {
+    return [];
+  }
+
+  const archiveScope = archivedView
+    ? { id: { in: archivedIds } }
+    : archivedIds.length
+      ? { id: { notIn: archivedIds } }
+      : {};
+  const archiveDetails = archivedView
+    ? await listArchivedPatients()
+    : null;
   const appointmentScope = {
     doctorId: doctor.id,
     ...(completedOnly ? { status: "COMPLETED" } : {}),
@@ -1827,6 +1848,7 @@ export async function listDoctorPatients(userId, query) {
   const patients = await prisma.patient.findMany({
     where: {
       appointments: { some: appointmentScope },
+      ...archiveScope,
       ...buildPatientSearchWhere(search, { includeEmail: true }),
     },
     include: {
@@ -1866,9 +1888,10 @@ export async function listDoctorPatients(userId, query) {
     completedByPatient.set(appointment.patientId, patientVisits);
   }
 
-  return patients.map((patient) =>
-    serializeDoctorPatient(patient, completedByPatient.get(patient.id) ?? []),
-  );
+  return patients.map((patient) => ({
+    ...serializeDoctorPatient(patient, completedByPatient.get(patient.id) ?? []),
+    ...(archiveDetails ? { archive: archiveDetails.get(patient.id) ?? null } : {}),
+  }));
 }
 
 export async function cancelDoctorAppointment(

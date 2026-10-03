@@ -29,6 +29,18 @@ export async function getStaffPatients(filters = {}) {
   return response.data.patients;
 }
 
+export async function archiveStaffPatient(patientId, reason) {
+  const response = await api.post(`/staff/patients/${patientId}/archive`, {
+    reason,
+  });
+  return response.data.archive;
+}
+
+export async function restoreStaffPatient(patientId) {
+  const response = await api.post(`/staff/patients/${patientId}/restore`);
+  return response.data;
+}
+
 export async function registerWalkIn(details) {
   const response = await api.post("/staff/walk-ins", details);
   return response.data;

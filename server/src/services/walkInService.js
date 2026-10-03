@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { prisma } from "../config/prisma.js";
 import { AppError } from "../common/utils/AppError.js";
+import { restorePatient } from "./patientArchiveService.js";
 import { getBusinessDateText } from "../common/utils/date.js";
 import { toDatabaseDate } from "./doctorService.js";
 import { assignQueueEntry } from "./queueService.js";
@@ -254,6 +255,20 @@ export async function registerWalkInVisit({
       }
       throw error;
     }
+
+    /* A patient who comes back must not stay invisible to the desk that is
+       about to see them. A no-op for the overwhelming majority of walk-ins,
+       where nothing was archived.
+
+       Unlike the booking path, this transaction is not retried, so there is
+       no replay to be idempotent against -- it either commits with the
+       appointment or rolls back with it. An earlier version of this comment
+       claimed a retry loop that registerWalkInVisit does not have. */
+    await restorePatient({ actorUserId }, patient.id, {
+      automatic: true,
+      database: transaction,
+      missingIsError: false,
+    });
 
     const queue = await assignQueueEntry(
       transaction,
