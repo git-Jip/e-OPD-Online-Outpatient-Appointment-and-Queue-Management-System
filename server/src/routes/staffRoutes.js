@@ -1,11 +1,13 @@
 import { Router } from "express";
 import {
   approveRecordClaimRequest,
+  archivePatientRecord,
   createWalkIn,
   findPatients,
   getDuplicateFlags,
   getRecordClaims,
   rejectRecordClaimRequest,
+  restorePatientRecord,
   getAppointments,
   getDoctors,
   getProfile,
@@ -36,6 +38,18 @@ staffRouter.get("/profile", getProfile);
 staffRouter.put("/profile", requireReverification, updateProfile);
 staffRouter.get("/doctors", getDoctors);
 staffRouter.get("/patients", findPatients);
+staffRouter.post(
+  "/patients/:id/archive",
+  authorizePermission("ARCHIVE_PATIENT_DIRECTORY"),
+  requireReverification,
+  archivePatientRecord,
+);
+staffRouter.post(
+  "/patients/:id/restore",
+  authorizePermission("ARCHIVE_PATIENT_DIRECTORY"),
+  requireReverification,
+  restorePatientRecord,
+);
 staffRouter.post("/walk-ins", createWalkIn);
 staffRouter.get("/appointments", getAppointments);
 staffRouter.patch("/appointments/:id", processAppointment);

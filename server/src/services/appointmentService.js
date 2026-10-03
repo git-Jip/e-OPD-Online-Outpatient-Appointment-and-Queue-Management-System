@@ -1,6 +1,7 @@
 import { prisma } from "../config/prisma.js";
 import { AppError } from "../common/utils/AppError.js";
 import { runSerializableTransaction } from "../common/utils/transaction.js";
+import { restorePatient } from "./patientArchiveService.js";
 import {
   getBusinessDateText,
   getBusinessTimeText,
@@ -348,6 +349,16 @@ export async function bookPatientAppointment(userId, input) {
                 bookedById: userId,
                 confirmedAt: joinsClinicQueueImmediately ? new Date() : null,
               },
+            });
+
+            /* A patient who books again must not stay invisible to the desk
+               that is about to see them. No-op for the overwhelming majority
+               of bookings, where nothing was archived, and idempotent because
+               this transaction can be retried. */
+            await restorePatient({ actorUserId: userId }, patient.id, {
+              automatic: true,
+              database: transaction,
+              missingIsError: false,
             });
 
             if (joinsClinicQueueImmediately) {

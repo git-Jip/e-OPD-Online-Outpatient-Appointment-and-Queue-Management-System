@@ -3,6 +3,7 @@ import { DashboardWelcome } from "../../components/common/DashboardWelcome.jsx";
 export function AdminDashboard() {
   return (
     <DashboardWelcome
+      headerClassName="admin-hero-card"
       title="Administrator dashboard"
       description="Manage e-OPD accounts, role access, audit records, backups, and archived accounts."
       summaryItems={[
@@ -58,7 +59,8 @@ export function AdminDashboard() {
         {
           title: "Archives",
           href: "/admin/archives",
-          description: "Review and restore archived user accounts.",
+          description:
+            "Review and restore archived accounts and patient records.",
         },
       ]}
     />

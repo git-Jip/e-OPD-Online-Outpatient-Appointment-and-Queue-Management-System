@@ -1,6 +1,10 @@
 import { useCallback } from "react";
 import { PatientDirectoryPage } from "../common/PatientDirectoryPage.jsx";
-import { getDoctorPatients } from "../../services/doctorModuleService.js";
+import {
+  archiveDoctorPatient,
+  getDoctorPatients,
+  restoreDoctorPatient,
+} from "../../services/doctorModuleService.js";
 
 export function SecretaryPatientsPage() {
   const loadCompletedPatients = useCallback(
@@ -10,10 +14,13 @@ export function SecretaryPatientsPage() {
 
   return (
     <PatientDirectoryPage
+      headerClassName="secretary-hero-card"
       title="Doctor's patients"
       subtitle="Patients with completed consultations under your assigned doctor are shown here."
       mode="secretary"
       loadPatients={loadCompletedPatients}
+      archivePatient={archiveDoctorPatient}
+      restorePatient={restoreDoctorPatient}
       showVisitHistory
     />
   );

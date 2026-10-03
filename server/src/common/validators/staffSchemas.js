@@ -10,7 +10,10 @@ const optionalText = (maximum) =>
 export const patientSearchSchema = z.object({
   search: z.string().trim().max(100).optional().or(z.literal("")),
   doctorId: z.string().uuid().optional().or(z.literal("")),
+  view: z.enum(["ACTIVE", "ARCHIVED"]).optional(),
 });
+
+export { archivePatientSchema } from "./doctorModuleSchemas.js";
 
 export const walkInRegistrationSchema = withWalkInRefinements(
   walkInVisitBaseSchema.extend({ doctorId: z.string().uuid() }),

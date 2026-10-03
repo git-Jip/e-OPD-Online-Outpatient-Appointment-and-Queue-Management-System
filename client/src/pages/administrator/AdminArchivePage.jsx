@@ -42,7 +42,7 @@ export function AdminArchivePage() {
     setError("");
     try {
       await restoreWithVerification(archiveId);
-      setMessage("User account restored to its previous status.");
+      setMessage("Archive restored.");
       await loadArchives();
     } catch (requestError) {
       setError(getSensitiveActionError(requestError));
@@ -53,15 +53,16 @@ export function AdminArchivePage() {
 
   return (
     <section>
-      <div className="module-hero-card">
-        <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-300">
+      <div className="admin-hero-card">
+        <p className="text-sm font-semibold text-(--hero-eyebrow)">
           Administration
         </p>
-        <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
+        <h1 className="mt-2 text-3xl font-semibold tracking-tight">
           Archive management
         </h1>
-        <p className="mt-2 text-slate-300">
-          Review archived user accounts and restore them when appropriate.
+        <p className="mt-2 text-(--hero-body)">
+          Review archived user accounts and patient records, and restore them
+          when appropriate.
         </p>
       </div>
 
@@ -74,39 +75,51 @@ export function AdminArchivePage() {
 
       <div className="mt-6 grid gap-4">
         {loading ? (
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 text-slate-500">
+          <div className="rounded-2xl border border-hairline bg-white p-6 text-ink-soft">
             Loading archived accounts...
           </div>
         ) : null}
         {!loading && archives.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-slate-500">
-            No archived user accounts.
+          <div className="rounded-2xl border border-dashed border-hairline bg-white p-8 text-center text-ink-soft">
+            Nothing is archived.
           </div>
         ) : null}
         {!loading
           ? archives.map((archive) => (
               <article
                 key={archive.id}
-                className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+                className="rounded-2xl border border-hairline bg-white p-5"
               >
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div>
-                    <p className="text-lg font-bold text-ink-soft">
+                    <p className="text-lg font-semibold text-ink-soft">
                       {archive.snapshot?.name ?? archive.entityId}
                     </p>
-                    <p className="text-sm text-slate-500">
-                      {archive.snapshot?.email} ·{" "}
-                      {archive.snapshot?.role?.replaceAll("_", " ")}
+                    {/* The list holds more than user accounts. A patient
+                        archive carries a contact number and date of birth
+                        instead of an email and a role, so reading the user
+                        fields here printed "undefined · undefined". */}
+                    <p className="text-sm text-ink-soft">
+                      {archive.entityType === "PATIENT"
+                        ? ["Patient", archive.snapshot?.contactNumber]
+                            .filter(Boolean)
+                            .join(" · ")
+                        : [
+                            archive.snapshot?.email,
+                            archive.snapshot?.role?.replaceAll("_", " "),
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
                     </p>
-                    <p className="mt-2 text-sm text-slate-600">
+                    <p className="mt-2 text-sm text-ink-soft">
                       Reason: {archive.reason ?? "No reason recorded"}
                     </p>
-                    <p className="mt-1 text-xs text-slate-500">
+                    <p className="mt-1 text-xs text-ink-soft">
                       Archived by {archive.archivedBy} on{" "}
                       {new Date(archive.archivedAt).toLocaleString()}
                     </p>
                     {archive.restoredAt ? (
-                      <p className="mt-1 text-xs text-slate-500">
+                      <p className="mt-1 text-xs text-ink-soft">
                         Restored by {archive.restoredBy} on{" "}
                         {new Date(archive.restoredAt).toLocaleString()}
                       </p>
@@ -121,11 +134,11 @@ export function AdminArchivePage() {
                       type="button"
                       disabled={restoringId === archive.id}
                       onClick={() => restore(archive.id)}
-                      className="rounded-xl bg-brand-700 px-4 py-2 font-semibold text-white disabled:opacity-50"
+                      className="rounded-full bg-accent-cta px-4 py-2 font-semibold text-white disabled:opacity-50"
                     >
                       {restoringId === archive.id
                         ? "Restoring..."
-                        : "Restore account"}
+                        : "Restore"}
                     </button>
                   )}
                 </div>

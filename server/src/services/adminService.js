@@ -8,6 +8,7 @@ import {
 } from "../config/env.js";
 import { prisma } from "../config/prisma.js";
 import { writeAuditTrail } from "./auditService.js";
+import { restorePatient } from "./patientArchiveService.js";
 import {
   requiredAdminPermissions,
 } from "./roleService.js";
@@ -337,7 +338,11 @@ export async function recoverManagedUserMfa(actor, userId, reason) {
   return { userId, revokedSessionCount };
 }
 
-export async function createManagedUser(actor, input) {
+export async function createManagedUser(
+  actor,
+  input,
+  clientOrigin = env.CLIENT_URL,
+) {
   const useLegacyPassword = isLegacyPasswordAuthEnabled();
 
   if (useLegacyPassword && !input.password) {
@@ -441,7 +446,15 @@ export async function createManagedUser(actor, input) {
           emailAddress: input.email,
           notify: true,
           expiresInDays: 7,
-          redirectUrl: new URL("/signup", env.CLIENT_URL).toString(),
+          /* Built from the request, not CLIENT_URL: this link is emailed and
+             has to still work days later. CLIENT_URL is a snapshot the tunnel
+             script rewrites, so an invitation sent while it held a tunnel
+             hostname pointed at a host that stopped resolving the moment that
+             tunnel went down. */
+          redirectUrl: new URL(
+            "/signup",
+            clientOrigin || env.CLIENT_URL,
+          ).toString(),
           publicMetadata: { eopdRole: input.role },
         });
         invitationSent = true;
@@ -1022,8 +1035,11 @@ export async function archiveUser(actor, userId, reason) {
 }
 
 export async function listArchives() {
+  /* Every entity type, not just USER. The page is the only place an
+     administrator can see or undo an archive, and patient archives exist now;
+     filtering them out here is what made them invisible and their Restore
+     unreachable. Spec r2 D11. */
   const archives = await prisma.archive.findMany({
-    where: { entityType: "USER" },
     include: {
       archivedBy: { include: userInclude },
       restoredBy: { include: userInclude },
@@ -1051,11 +1067,24 @@ export async function restoreArchive(actor, archiveId) {
   const archive = await prisma.archive.findUnique({
     where: { id: archiveId },
   });
-  if (!archive || archive.entityType !== "USER") {
-    throw new AppError("User archive not found.", 404);
+  if (!archive) {
+    throw new AppError("Archive not found.", 404);
   }
   if (archive.restoredAt) {
     throw new AppError("This archive has already been restored.", 409);
+  }
+
+  /* The Archives page lists every entity type, so it has to be able to
+     restore every entity type it shows. A patient archive is a directory
+     visibility state, not an account state, so it is handed back to the
+     service that owns it rather than restored through User.status here. */
+  if (archive.entityType === "PATIENT") {
+    await restorePatient(actor, archive.entityId);
+    return { status: "RESTORED" };
+  }
+
+  if (archive.entityType !== "USER") {
+    throw new AppError("This archive cannot be restored.", 409);
   }
 
   const originalStatus = ["ACTIVE", "INACTIVE", "SUSPENDED"].includes(

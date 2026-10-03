@@ -144,6 +144,13 @@ export const doctorAppointmentQuerySchema = z.object({
 export const doctorPatientQuerySchema = z.object({
   search: z.string().trim().max(100).optional().or(z.literal("")),
   records: z.enum(["ALL", "COMPLETED"]).optional(),
+  view: z.enum(["ACTIVE", "ARCHIVED"]).optional(),
+});
+
+/* Same bounds as archiveUserSchema: a reason short enough to be useless is
+   worse than none, because it looks like an explanation. */
+export const archivePatientSchema = z.object({
+  reason: z.string().trim().min(3).max(500),
 });
 
 export const secretaryMedicalRequestQuerySchema = z.object({

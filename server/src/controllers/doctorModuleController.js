@@ -5,6 +5,7 @@ import {
   doctorAppointmentQuerySchema,
   doctorCancellationSchema,
   doctorModuleIdSchema,
+  archivePatientSchema,
   doctorPatientQuerySchema,
   doctorProfileSchema,
   doctorScheduleSchema,
@@ -49,6 +50,11 @@ import {
   registerSecretaryWalkIn,
   searchWalkInPatients,
 } from "../services/doctorModuleService.js";
+import {
+  archivePatient,
+  restorePatient,
+} from "../services/patientArchiveService.js";
+import { requestAuditContext } from "../services/auditService.js";
 import {
   operationIdSchema,
   paymentQuerySchema,
@@ -158,6 +164,19 @@ export async function getPatients(req, res) {
   const query = doctorPatientQuerySchema.parse(req.query);
   const patients = await listDoctorPatients(req.auth.userId, query);
   res.json({ patients });
+}
+
+export async function archivePatientRecord(req, res) {
+  const { id } = doctorModuleIdSchema.parse(req.params);
+  const { reason } = archivePatientSchema.parse(req.body);
+  const archive = await archivePatient(requestAuditContext(req), id, reason);
+  res.status(201).json({ message: "Patient archived.", archive });
+}
+
+export async function restorePatientRecord(req, res) {
+  const { id } = doctorModuleIdSchema.parse(req.params);
+  await restorePatient(requestAuditContext(req), id);
+  res.json({ message: "Patient restored." });
 }
 
 export async function saveAppointmentDiagnosis(req, res) {
