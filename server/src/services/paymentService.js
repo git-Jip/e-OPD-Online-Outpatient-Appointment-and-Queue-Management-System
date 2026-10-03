@@ -923,7 +923,11 @@ export async function listPatientPayments(userId) {
   return payments.map(serializePatientPayment);
 }
 
-export async function createPatientPayMongoCheckout(userId, paymentId) {
+export async function createPatientPayMongoCheckout(
+  userId,
+  paymentId,
+  clientOrigin = env.CLIENT_URL,
+) {
   const patient = await getPatientForUser(userId);
   const payment = await prisma.paymentRecord.findFirst({
     where: {
@@ -956,8 +960,12 @@ export async function createPatientPayMongoCheckout(userId, paymentId) {
     );
   }
 
-  const successUrl = `${env.CLIENT_URL}/patient/payments?payment=${payment.id}&checkout=success`;
-  const cancelUrl = `${env.CLIENT_URL}/patient/payments?payment=${payment.id}&checkout=cancelled`;
+  /* A public route, not the patient's payments page: the gateway returns by
+     top-level navigation, so the browser arrives with no session resolved yet
+     and a protected route would bounce the patient to sign-in mid-payment. */
+  const returnOrigin = String(clientOrigin || env.CLIENT_URL).replace(/\/$/, "");
+  const successUrl = `${returnOrigin}/payment-return?payment=${payment.id}&checkout=success`;
+  const cancelUrl = `${returnOrigin}/payment-return?payment=${payment.id}&checkout=cancelled`;
   const response = await fetch(`${env.PAYMONGO_API_BASE_URL}/checkout_sessions`, {
     method: "POST",
     headers: payMongoHeaders(),

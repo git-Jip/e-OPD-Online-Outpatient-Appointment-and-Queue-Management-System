@@ -4,10 +4,6 @@ import { useSearchParams } from "react-router-dom";
 import { PaymentMethodSelector } from "../../components/common/PaymentMethodSelector.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
-import {
-  getSensitiveActionError,
-  useReverifiedAction,
-} from "../../hooks/useReverifiedAction.js";
 import { getApiError } from "../../services/api.js";
 import {
   createPayMongoCheckout as createOnlineCheckout,
@@ -252,48 +248,48 @@ function PaymentHistoryRow({ payment, onOpen }) {
           </svg>
         </span>
         <div className="min-w-0">
-          <p className="text-[11px] font-black uppercase tracking-[0.14em] text-brand-700">
+          <p className="text-sm font-semibold text-accent-700">
             {paymentTypeLabel(payment)}
           </p>
-          <h2 className="mt-0.5 truncate font-black text-ink">
+          <h2 className="mt-0.5 truncate font-semibold text-ink">
             {paymentTitle(payment)}
           </h2>
-          <p className="mt-0.5 truncate text-sm text-slate-500">
+          <p className="mt-0.5 truncate text-sm text-ink-soft">
             {paymentContext(payment)}
           </p>
         </div>
       </div>
 
       <div className="pl-[3.25rem] lg:pl-0">
-        <p className="text-xs font-bold uppercase tracking-wide text-slate-400">
+        <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
           Paid
         </p>
-        <p className="mt-1 text-sm font-semibold text-slate-700">
+        <p className="mt-1 text-sm font-semibold text-ink">
           {formatDateTime(payment.paidAt ?? payment.verifiedAt)}
         </p>
       </div>
 
       <div className="pl-[3.25rem] lg:pl-0">
-        <p className="text-xs font-bold uppercase tracking-wide text-slate-400">
+        <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
           Method
         </p>
-        <p className="mt-1 text-sm font-semibold text-slate-700">
+        <p className="mt-1 text-sm font-semibold text-ink">
           {methodLabel(payment.method)}
         </p>
       </div>
 
       <div className="flex items-center justify-between gap-4 pl-[3.25rem] lg:justify-end lg:pl-0">
         <div className="lg:text-right">
-          <p className="text-xs font-bold uppercase tracking-wide text-success-700">
+          <p className="text-xs font-semibold uppercase tracking-wide text-success-700">
             Paid
           </p>
-          <p className="mt-1 text-lg font-black tabular-nums text-ink">
+          <p className="mt-1 text-lg font-semibold tabular-nums text-ink">
             {money(payment.amountPaid)}
           </p>
         </div>
         <svg
           aria-hidden="true"
-          className="h-5 w-5 shrink-0 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-brand-700"
+          className="h-5 w-5 shrink-0 text-ink-soft transition group-hover:translate-x-0.5 group-hover:text-brand-700"
           fill="none"
           viewBox="0 0 24 24"
         >
@@ -348,15 +344,15 @@ function PaymentReceiptModal({ payment, onClose }) {
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-[80] flex items-center justify-center overflow-hidden bg-hero/55 p-2 backdrop-blur-[2px] sm:p-6"
+      className="fixed inset-0 z-[80] flex items-center justify-center overflow-hidden bg-hero/55 p-2-[2px] sm:p-6"
     >
       <section
         role="dialog"
         aria-modal="true"
         aria-labelledby="patient-payment-receipt-title"
-        className="flex h-[calc(100dvh-1rem)] w-full max-w-7xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl shadow-slate-950/25 sm:h-[calc(100dvh-3rem)]"
+        className="flex h-[calc(100dvh-1rem)] w-full max-w-7xl flex-col overflow-hidden rounded-2xl border border-hairline bg-white sm:h-[calc(100dvh-3rem)]"
       >
-        <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-100 px-5 py-4 sm:px-6">
+        <header className="flex shrink-0 items-start justify-between gap-4 border-b border-hairline px-5 py-4 sm:px-6">
           <div className="flex min-w-0 items-start gap-3">
             <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-success-50 text-success-700 ring-1 ring-success-100">
               <svg
@@ -375,16 +371,16 @@ function PaymentReceiptModal({ payment, onClose }) {
               </svg>
             </span>
             <div className="min-w-0">
-              <p className="text-xs font-black uppercase tracking-[0.16em] text-success-700">
+              <p className="text-sm font-semibold text-success-700">
                 Paid transaction
               </p>
               <h2
                 id="patient-payment-receipt-title"
-                className="mt-1 text-xl font-black tracking-tight text-ink"
+                className="mt-1 text-xl font-semibold tracking-tight text-ink"
               >
                 Payment receipt
               </h2>
-              <p className="mt-1 truncate text-sm font-medium text-slate-500">
+              <p className="mt-1 truncate text-sm font-medium text-ink-soft">
                 {paymentTitle(payment)} | {paymentTypeLabel(payment)}
               </p>
             </div>
@@ -394,7 +390,7 @@ function PaymentReceiptModal({ payment, onClose }) {
             type="button"
             onClick={onClose}
             aria-label="Close payment receipt"
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-xl font-medium text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-xl font-medium text-ink-soft transition hover:bg-canvas-muted hover:text-ink"
           >
             ×
           </button>
@@ -406,77 +402,77 @@ function PaymentReceiptModal({ payment, onClose }) {
               <div className="rounded-xl border border-success-100 bg-success-50/70 px-4 py-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <p className="text-sm font-bold text-success-950">
+                    <p className="text-sm font-semibold text-success-950">
                       Payment completed
                     </p>
                     <p className="mt-1 text-xs font-medium text-success-700">
                       Paid {formatDateTime(payment.paidAt ?? payment.verifiedAt)}
                     </p>
                   </div>
-                  <p className="text-2xl font-black tabular-nums text-success-800">
+                  <p className="text-2xl font-semibold tabular-nums text-success-800">
                     {money(amountPaid)}
                   </p>
                 </div>
               </div>
 
               <div>
-                <h3 className="text-sm font-black uppercase tracking-wide text-slate-800">
+                <h3 className="text-sm font-semibold uppercase tracking-wide text-ink">
                   Transaction details
                 </h3>
-                <dl className="mt-3 grid gap-x-5 gap-y-4 rounded-xl border border-slate-200 p-4 sm:grid-cols-2">
+                <dl className="mt-3 grid gap-x-5 gap-y-4 rounded-xl border border-hairline p-4 sm:grid-cols-2">
                   <div className="sm:col-span-2">
-                    <dt className="text-xs font-black uppercase tracking-wide text-slate-400">
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
                       Transaction ID
                     </dt>
-                    <dd className="mt-1 break-all font-mono text-xs font-bold text-slate-700">
+                    <dd className="mt-1 break-all font-mono text-xs font-semibold text-ink">
                       {payment.id}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs font-black uppercase tracking-wide text-slate-400">
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
                       Doctor
                     </dt>
-                    <dd className="mt-1 text-sm font-bold text-slate-800">
+                    <dd className="mt-1 text-sm font-semibold text-ink">
                       {paymentDoctorName(payment)}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs font-black uppercase tracking-wide text-slate-400">
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
                       Transaction type
                     </dt>
-                    <dd className="mt-1 text-sm font-semibold text-slate-700">
+                    <dd className="mt-1 text-sm font-semibold text-ink">
                       {paymentTypeLabel(payment)}
                     </dd>
                   </div>
                   <div className="sm:col-span-2">
-                    <dt className="text-xs font-black uppercase tracking-wide text-slate-400">
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
                       Visit or request
                     </dt>
-                    <dd className="mt-1 text-sm font-semibold text-slate-700">
+                    <dd className="mt-1 text-sm font-semibold text-ink">
                       {paymentContext(payment)}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs font-black uppercase tracking-wide text-slate-400">
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
                       Payment method
                     </dt>
-                    <dd className="mt-1 text-sm font-semibold text-slate-700">
+                    <dd className="mt-1 text-sm font-semibold text-ink">
                       {methodLabel(payment.method)}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs font-black uppercase tracking-wide text-slate-400">
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
                       Payment provider
                     </dt>
-                    <dd className="mt-1 text-sm font-semibold text-slate-700">
+                    <dd className="mt-1 text-sm font-semibold text-ink">
                       {payment.paymentProvider || "Not recorded"}
                     </dd>
                   </div>
                   <div className="sm:col-span-2">
-                    <dt className="text-xs font-black uppercase tracking-wide text-slate-400">
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
                       Reference
                     </dt>
-                    <dd className="mt-1 break-all text-sm font-semibold text-slate-700">
+                    <dd className="mt-1 break-all text-sm font-semibold text-ink">
                       {payment.externalReference || "No external reference"}
                     </dd>
                   </div>
@@ -484,36 +480,36 @@ function PaymentReceiptModal({ payment, onClose }) {
               </div>
             </div>
 
-            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 sm:p-5">
+            <div className="rounded-xl border border-hairline bg-canvas-soft/60 p-4 sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <p className="text-xs font-black uppercase tracking-[0.16em] text-brand-700">
+                  <p className="text-sm font-semibold text-accent-700">
                     Receipt breakdown
                   </p>
-                  <h3 className="mt-1 text-lg font-black text-ink">
+                  <h3 className="mt-1 text-lg font-semibold text-ink">
                     Itemized charges
                   </h3>
                 </div>
-                <span className="rounded-full border border-success-200 bg-success-50 px-3 py-1 text-xs font-black uppercase text-success-800">
+                <span className="rounded-full border border-success-200 bg-success-50 px-3 py-1 text-xs font-semibold uppercase text-success-800">
                   Paid
                 </span>
               </div>
 
-              <div className="mt-4 overflow-hidden rounded-lg border border-slate-200 bg-white">
-                <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-4 border-b border-slate-100 bg-slate-50 px-4 py-2.5 text-xs font-black uppercase tracking-wide text-slate-400">
+              <div className="mt-4 overflow-hidden rounded-lg border border-hairline bg-white">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-4 border-b border-hairline bg-canvas-soft px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-ink-soft">
                   <span>Description</span>
                   <span>Amount</span>
                 </div>
-                <div className="divide-y divide-slate-100">
+                <div className="divide-y divide-hairline">
                   {items.map((item) => (
                     <div
                       key={item.id ?? `${item.label}-${item.sortOrder}`}
                       className="grid grid-cols-[minmax(0,1fr)_auto] gap-4 px-4 py-3 text-sm"
                     >
-                      <span className="min-w-0 break-words font-medium text-slate-700">
+                      <span className="min-w-0 break-words font-medium text-ink">
                         {item.label}
                       </span>
-                      <span className="font-bold tabular-nums text-ink">
+                      <span className="font-semibold tabular-nums text-ink">
                         {money(item.amount)}
                       </span>
                     </div>
@@ -523,32 +519,32 @@ function PaymentReceiptModal({ payment, onClose }) {
 
               <dl className="mt-4 grid gap-2.5 text-sm">
                 <div className="flex items-center justify-between gap-4">
-                  <dt className="text-slate-500">Subtotal</dt>
-                  <dd className="font-bold tabular-nums text-slate-800">
+                  <dt className="text-ink-soft">Subtotal</dt>
+                  <dd className="font-semibold tabular-nums text-ink">
                     {money(payment.subtotal)}
                   </dd>
                 </div>
                 <div className="flex items-center justify-between gap-4">
-                  <dt className="text-slate-500">Discount</dt>
-                  <dd className="font-bold tabular-nums text-slate-800">
+                  <dt className="text-ink-soft">Discount</dt>
+                  <dd className="font-semibold tabular-nums text-ink">
                     {discount > 0 ? `-${money(discount)}` : money(0)}
                   </dd>
                 </div>
-                <div className="flex items-center justify-between gap-4 border-t border-slate-200 pt-3">
-                  <dt className="font-bold text-slate-700">Total bill</dt>
-                  <dd className="text-lg font-black tabular-nums text-ink">
+                <div className="flex items-center justify-between gap-4 border-t border-hairline pt-3">
+                  <dt className="font-semibold text-ink">Total bill</dt>
+                  <dd className="text-lg font-semibold tabular-nums text-ink">
                     {money(amountDue)}
                   </dd>
                 </div>
                 <div className="flex items-center justify-between gap-4">
-                  <dt className="font-bold text-success-700">Amount paid</dt>
-                  <dd className="text-lg font-black tabular-nums text-success-700">
+                  <dt className="font-semibold text-success-700">Amount paid</dt>
+                  <dd className="text-lg font-semibold tabular-nums text-success-700">
                     {money(amountPaid)}
                   </dd>
                 </div>
-                <div className="flex items-center justify-between gap-4 border-t border-slate-200 pt-3">
-                  <dt className="font-bold text-slate-700">Balance</dt>
-                  <dd className="font-black tabular-nums text-ink">
+                <div className="flex items-center justify-between gap-4 border-t border-hairline pt-3">
+                  <dt className="font-semibold text-ink">Balance</dt>
+                  <dd className="font-semibold tabular-nums text-ink">
                     {money(balance)}
                   </dd>
                 </div>
@@ -557,8 +553,8 @@ function PaymentReceiptModal({ payment, onClose }) {
           </div>
         </div>
 
-        <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-4 sm:px-6">
-          <p className="text-xs font-semibold text-slate-500">
+        <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-hairline bg-canvas-soft px-5 py-4 sm:px-6">
+          <p className="text-xs font-semibold text-ink-soft">
             This verified transaction is read-only.
           </p>
           <button type="button" onClick={onClose} className="quiet-action">
@@ -570,34 +566,225 @@ function PaymentReceiptModal({ payment, onClose }) {
   );
 }
 
+/* Read-only breakdown for a bill that is not settled yet.
+ *
+ * PaymentReceiptModal beside it serves verified transactions: it leads with a
+ * paid date, amount paid and balance, none of which a posted bill has. This one
+ * answers the only question an unpaid row raises -- what am I being charged for
+ * -- and deliberately carries no pay action, so the two-card method selector
+ * stays the single place a payment can start.
+ */
+function BillBreakdownModal({
+  payment,
+  status,
+  errorMessage,
+  payBody,
+  payAction,
+  onClose,
+}) {
+  const closeButtonRef = useRef(null);
+
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    const previouslyFocusedElement = document.activeElement;
+
+    function closeOnEscape(event) {
+      if (event.key === "Escape") onClose();
+    }
+
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", closeOnEscape);
+    closeButtonRef.current?.focus();
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", closeOnEscape);
+      if (previouslyFocusedElement?.isConnected) {
+        previouslyFocusedElement.focus();
+      }
+    };
+  }, [onClose]);
+
+  if (!payment) return null;
+
+  const items = receiptLineItems(payment);
+  const discount = Number(payment.totalDiscount ?? 0);
+
+  return (
+    <div
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-[80] flex items-center justify-center overflow-hidden bg-hero/55 p-2 sm:p-6"
+    >
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="patient-bill-breakdown-title"
+        className="flex max-h-[calc(100dvh-1rem)] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-hairline bg-white sm:max-h-[calc(100dvh-3rem)]"
+      >
+        <header className="flex shrink-0 items-start justify-between gap-4 border-b border-hairline px-5 py-4 sm:px-6">
+          <div className="min-w-0">
+            <StatusBadge
+              kind="patientPayment"
+              label={status.label}
+              status={status.tone}
+            />
+            <h2
+              id="patient-bill-breakdown-title"
+              className="mt-2 text-xl font-semibold tracking-tight text-ink"
+            >
+              Bill breakdown
+            </h2>
+            <p className="mt-1 truncate text-sm font-medium text-ink-soft">
+              {paymentTitle(payment)} | {paymentTypeLabel(payment)}
+            </p>
+          </div>
+          <button
+            ref={closeButtonRef}
+            type="button"
+            onClick={onClose}
+            aria-label="Close bill breakdown"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-xl font-medium text-ink-soft transition hover:bg-canvas-muted hover:text-ink"
+          >
+            &times;
+          </button>
+        </header>
+
+        <div className="min-h-0 flex-1 overscroll-contain overflow-y-auto px-5 py-5 sm:px-6">
+          <dl className="grid gap-x-5 gap-y-4 rounded-xl border border-hairline p-4 sm:grid-cols-2">
+            <div>
+              <dt className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
+                Doctor
+              </dt>
+              <dd className="mt-1 text-sm font-semibold text-ink">
+                {paymentDoctorName(payment)}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
+                Transaction type
+              </dt>
+              <dd className="mt-1 text-sm font-semibold text-ink">
+                {paymentTypeLabel(payment)}
+              </dd>
+            </div>
+            <div className="sm:col-span-2">
+              <dt className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
+                Visit or request
+              </dt>
+              <dd className="mt-1 text-sm font-semibold text-ink">
+                {paymentContext(payment)}
+              </dd>
+            </div>
+          </dl>
+
+          {payment.rejectionReason ? (
+            <p className="mt-4 rounded-xl border border-danger-100 bg-danger-50 px-4 py-3 text-sm font-semibold text-danger-700">
+              {payment.rejectionReason}
+            </p>
+          ) : null}
+
+          <div className="mt-5 overflow-hidden rounded-lg border border-hairline">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-4 border-b border-hairline bg-canvas-soft px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-ink-soft">
+              <span>Description</span>
+              <span>Amount</span>
+            </div>
+            <div className="divide-y divide-hairline">
+              {items.map((item) => (
+                <div
+                  key={item.id ?? `${item.label}-${item.sortOrder}`}
+                  className="grid grid-cols-[minmax(0,1fr)_auto] gap-4 px-4 py-3 text-sm"
+                >
+                  <span className="min-w-0 break-words font-medium text-ink">
+                    {item.label}
+                  </span>
+                  <span className="font-semibold tabular-nums text-ink">
+                    {money(item.amount)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <dl className="mt-4 grid gap-2.5 text-sm">
+            <div className="flex items-center justify-between gap-4">
+              <dt className="text-ink-soft">Subtotal</dt>
+              <dd className="font-semibold tabular-nums text-ink">
+                {money(payment.subtotal)}
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-4">
+              <dt className="text-ink-soft">Discount</dt>
+              <dd className="font-semibold tabular-nums text-ink">
+                {discount > 0 ? `-${money(discount)}` : money(0)}
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-4 border-t border-hairline pt-3">
+              <dt className="font-semibold text-ink">Amount due</dt>
+              <dd className="text-lg font-semibold tabular-nums text-ink">
+                {money(payment.amountDue)}
+              </dd>
+            </div>
+          </dl>
+
+          {errorMessage ? (
+            <p className="mt-4 rounded-xl border border-danger-100 bg-danger-50 px-4 py-3 text-sm font-semibold text-danger-700">
+              {errorMessage}
+            </p>
+          ) : null}
+
+          {payBody}
+        </div>
+
+        <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-hairline bg-canvas-soft px-5 py-4 sm:px-6">
+          <p className="text-xs font-semibold text-ink-soft">
+            {payAction
+              ? "Nothing is charged until you confirm."
+              : "This bill cannot be paid right now."}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={onClose} className="quiet-action">
+              Close
+            </button>
+            {payAction}
+          </div>
+        </footer>
+      </section>
+    </div>
+  );
+}
+
 function SummaryItem({ label, value }) {
   return (
     <div>
-      <p className="text-xs font-black uppercase tracking-wide text-slate-400">
+      <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
         {label}
       </p>
-      <p className="mt-1 text-xl font-black text-ink">{value}</p>
+      <p className="mt-1 text-xl font-semibold text-ink">{value}</p>
     </div>
   );
 }
 
 export function PaymentPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const savePatientPayment = useReverifiedAction(submitPatientPayment);
-  const startOnlineCheckout = useReverifiedAction(createOnlineCheckout);
   const [payments, setPayments] = useState([]);
   const [paymentView, setPaymentView] = useState("CURRENT");
   const [selectedReceiptPayment, setSelectedReceiptPayment] = useState(null);
-  const [activePaymentId, setActivePaymentId] = useState("");
+  const [breakdownPaymentId, setBreakdownPaymentId] = useState("");
   const [activeFilter, setActiveFilter] = useState("ALL");
   const [form, setForm] = useState(emptyPaymentForm);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [checkoutReturnError, setCheckoutReturnError] = useState("");
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [updatingChoiceId, setUpdatingChoiceId] = useState("");
   const [startingCheckoutId, setStartingCheckoutId] = useState("");
   const [syncingPaymentId, setSyncingPaymentId] = useState("");
+  // The bill returned from checkout while gateway confirmation is pending.
+  const [awaitingCheckoutId, setAwaitingCheckoutId] = useState("");
   const handledCheckoutReturnRef = useRef("");
 
   const loadPayments = useCallback(async () => {
@@ -630,6 +817,59 @@ export function PaymentPage() {
     return () => window.clearInterval(intervalId);
   }, [hasPendingSecretaryQr, loadPayments]);
 
+  /* A same-tab checkout return can arrive before PayMongo confirms payment.
+   * Keep checking that bill while this page is open; a redirect alone never
+   * verifies it, and the webhook remains the source of truth. */
+  useEffect(() => {
+    if (!awaitingCheckoutId) return undefined;
+
+    let active = true;
+
+    async function reconcileCheckout() {
+      if (document.visibilityState !== "visible") return;
+
+      setSyncingPaymentId(awaitingCheckoutId);
+      try {
+        const synced = await syncOnlinePayment(awaitingCheckoutId);
+        if (!active) return;
+
+        if (synced.status === "VERIFIED") {
+          setAwaitingCheckoutId("");
+          setError("");
+          setMessage("Payment verified. It is now in Payment history.");
+          setPaymentView("HISTORY");
+        } else if (synced.status === "PENDING_VERIFICATION") {
+          setAwaitingCheckoutId("");
+          setError("");
+          setMessage("Payment received and is waiting for review.");
+        }
+        await loadPayments();
+      } catch (requestError) {
+        const status = requestError.response?.status;
+        if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
+          if (!active) return;
+          setAwaitingCheckoutId("");
+          setMessage("");
+          setCheckoutReturnError(getApiError(requestError));
+        }
+        // Temporary gateway or network failures can be checked again.
+      } finally {
+        if (active) setSyncingPaymentId("");
+      }
+    }
+
+    window.addEventListener("focus", reconcileCheckout);
+    document.addEventListener("visibilitychange", reconcileCheckout);
+    const checkoutIntervalId = window.setInterval(reconcileCheckout, 10000);
+
+    return () => {
+      active = false;
+      window.removeEventListener("focus", reconcileCheckout);
+      document.removeEventListener("visibilitychange", reconcileCheckout);
+      window.clearInterval(checkoutIntervalId);
+    };
+  }, [awaitingCheckoutId, loadPayments]);
+
   useEffect(() => {
     const checkoutStatus = searchParams.get("checkout");
     const paymentId = searchParams.get("payment");
@@ -655,6 +895,7 @@ export function PaymentPage() {
     async function syncReturnedPayment() {
       setSyncingPaymentId(paymentId);
       setError("");
+      setCheckoutReturnError("");
       setMessage("Checking online payment status...");
 
       try {
@@ -662,14 +903,24 @@ export function PaymentPage() {
         if (syncedPayment.status === "VERIFIED") {
           setMessage("Payment verified. It is now in Payment history.");
           setPaymentView("HISTORY");
-          setActivePaymentId("");
-        } else {
+          setBreakdownPaymentId("");
+        } else if (syncedPayment.status === "PENDING_VERIFICATION") {
           setMessage("Payment received and is waiting for review.");
+        } else {
+          setMessage("Payment confirmation is pending. We'll keep checking.");
+          setAwaitingCheckoutId(paymentId);
         }
         await loadPayments();
       } catch (requestError) {
-        setError(getApiError(requestError));
-        setMessage("");
+        const status = requestError.response?.status;
+        if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
+          setMessage("");
+          setCheckoutReturnError(getApiError(requestError));
+        } else {
+          setError(getApiError(requestError));
+          setMessage("Payment confirmation is pending. We'll keep checking.");
+          setAwaitingCheckoutId(paymentId);
+        }
       } finally {
         setSyncingPaymentId("");
         setSearchParams({}, { replace: true });
@@ -735,6 +986,19 @@ export function PaymentPage() {
     setSelectedReceiptPayment(null);
   }, []);
 
+  /* Held by id, not by object: the list reloads on realtime events and every
+     10s, and an open panel must follow the refreshed bill rather than keep
+     rendering the copy that was captured when the row was clicked. */
+  const breakdownPayment = useMemo(
+    () =>
+      payments.find((payment) => payment.id === breakdownPaymentId) ?? null,
+    [breakdownPaymentId, payments],
+  );
+
+  const closeBreakdown = useCallback(() => {
+    setBreakdownPaymentId("");
+  }, []);
+
   async function selectPaymentMethod(payment, method) {
     if (method === form.method) return;
 
@@ -748,7 +1012,7 @@ export function PaymentPage() {
 
     setUpdatingChoiceId(payment.id);
     try {
-      const updatedPayment = await savePatientPayment(payment.id, {
+      const updatedPayment = await submitPatientPayment(payment.id, {
         amountPaid: 0,
         method: "ONLINE",
         paymentProvider: "",
@@ -761,20 +1025,18 @@ export function PaymentPage() {
       );
       setForm((current) => ({ ...current, method }));
     } catch (requestError) {
-      setError(getSensitiveActionError(requestError));
+      setError(getApiError(requestError));
     } finally {
       setUpdatingChoiceId("");
     }
   }
 
-  function startPayment(payment) {
-    const isOpening = activePaymentId !== payment.id;
-    setActivePaymentId(isOpening ? payment.id : "");
+  /* One entry point for the row and for Pay now. The bill panel is where a
+     payment is chosen now, so opening it is also what arms the method form. */
+  function openBill(payment) {
+    setBreakdownPaymentId(payment.id);
     setForm({
-      method:
-        isOpening && payment.onsitePaymentRequestedAt
-          ? "CASH"
-          : "ONLINE_CHECKOUT",
+      method: payment.onsitePaymentRequestedAt ? "CASH" : "ONLINE_CHECKOUT",
     });
     setMessage("");
     setError("");
@@ -786,7 +1048,7 @@ export function PaymentPage() {
     setMessage("");
 
     try {
-      await savePatientPayment(payment.id, {
+      await submitPatientPayment(payment.id, {
         amountPaid: 0,
         method: "CASH",
         paymentProvider: "",
@@ -795,26 +1057,29 @@ export function PaymentPage() {
       setMessage(
         "Pay onsite selected. Please pay cash at the OPD desk.",
       );
-      setActivePaymentId("");
+      setBreakdownPaymentId("");
       setForm(emptyPaymentForm);
       await loadPayments();
     } catch (requestError) {
-      setError(getSensitiveActionError(requestError));
+      setError(getApiError(requestError));
     } finally {
       setSubmitting(false);
     }
   }
 
+  /* Create the checkout session first, then take this tab to PayMongo.
+   * The public return page brings the patient back after checkout. */
   async function payOnline(payment) {
     setStartingCheckoutId(payment.id);
     setError("");
+    setCheckoutReturnError("");
     setMessage("");
 
     try {
-      const checkout = await startOnlineCheckout(payment.id);
+      const checkout = await createOnlineCheckout(payment.id);
       window.location.assign(checkout.checkoutUrl);
     } catch (requestError) {
-      setError(getSensitiveActionError(requestError));
+      setError(getApiError(requestError));
     } finally {
       setStartingCheckoutId("");
     }
@@ -829,25 +1094,48 @@ export function PaymentPage() {
     pay(payment);
   }
 
+  /* The open panel is where a payment is now chosen, so the working flags that
+     used to belong to the expanded row are derived once for it here. */
+  const breakdownCanPay =
+    Boolean(breakdownPayment) &&
+    ["UNPAID", "REJECTED"].includes(breakdownPayment.status) &&
+    !hasActivePaymentQr(breakdownPayment);
+  const breakdownUpdatingChoice = updatingChoiceId === breakdownPaymentId;
+  const breakdownWorking =
+    breakdownUpdatingChoice ||
+    (form.method === "ONLINE_CHECKOUT"
+      ? startingCheckoutId === breakdownPaymentId ||
+        syncingPaymentId === breakdownPaymentId
+      : submitting);
+  const messageNeedsAttention =
+    Boolean(awaitingCheckoutId || syncingPaymentId) ||
+    message === "Online payment was cancelled.";
+
   return (
     <section className="mx-auto max-w-6xl">
       <div className="patient-hero-card">
         <div>
-          <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-300">
+          <p className="text-sm font-semibold text-accent-700">
             Patient billing
           </p>
-          <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink">
             Payments
           </h1>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-300 sm:text-base">
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-ink-soft sm:text-base">
             Review current OPD bills, submit payments, and view verified payment history.
           </p>
         </div>
       </div>
 
-      {message ? <div className="status-success">{message}</div> : null}
+      {message ? (
+        <div className={messageNeedsAttention ? "status-warning" : "status-success"}>
+          {message}
+        </div>
+      ) : null}
       {error ? <div className="status-error">{error}</div> : null}
-
+      {checkoutReturnError ? (
+        <div className="status-error">{checkoutReturnError}</div>
+      ) : null}
       <div className="mt-6 flex flex-wrap gap-2">
         {paymentViews.map((view) => {
           const selected = paymentView === view.value;
@@ -862,13 +1150,13 @@ export function PaymentPage() {
               type="button"
               onClick={() => {
                 setPaymentView(view.value);
-                setActivePaymentId("");
+                setBreakdownPaymentId("");
                 setSelectedReceiptPayment(null);
               }}
-              className={`rounded-xl border px-4 py-2 text-sm font-black transition ${
+              className={`rounded-xl border px-4 py-2 text-sm font-semibold transition ${
                 selected
-                  ? "border-brand-600 bg-gradient-to-r from-brand-600 to-brand-deep-700 text-white shadow-sm shadow-brand-deep-700/20"
-                  : "border-slate-200 bg-white text-slate-600 hover:border-brand-300 hover:text-brand-700"
+                  ? "border-brand-600 bg-accent-cta text-white"
+                  : "border-hairline bg-white text-ink-soft hover:border-accent-400 hover:text-accent-700"
               }`}
             >
               {view.label} ({count})
@@ -879,7 +1167,7 @@ export function PaymentPage() {
 
       {paymentView === "CURRENT" ? (
         <>
-          <div className="mt-5 rounded-xl border border-brand-100 bg-white p-4 shadow-sm shadow-brand-900/5">
+          <div className="mt-5 rounded-xl border border-brand-100 bg-white p-4">
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="rounded-xl border border-pending-100 bg-pending-50/70 p-4">
                 <SummaryItem label="To pay" value={money(summary.balance)} />
@@ -899,12 +1187,12 @@ export function PaymentPage() {
                   type="button"
                   onClick={() => {
                     setActiveFilter(filter.value);
-                    setActivePaymentId("");
+                    setBreakdownPaymentId("");
                   }}
-                  className={`rounded-xl border px-4 py-2 text-sm font-black transition ${
+                  className={`rounded-xl border px-4 py-2 text-sm font-semibold transition ${
                     selected
-                      ? "border-brand-600 bg-gradient-to-r from-brand-600 to-brand-deep-700 text-white shadow-sm shadow-brand-deep-700/20"
-                      : "border-slate-200 bg-white text-slate-600 hover:border-brand-300 hover:text-brand-700"
+                      ? "border-brand-600 bg-accent-cta text-white"
+                      : "border-hairline bg-white text-ink-soft hover:border-accent-400 hover:text-accent-700"
                   }`}
                 >
                   {filter.label}
@@ -915,9 +1203,9 @@ export function PaymentPage() {
         </>
       ) : null}
 
-      <div className="mt-5 overflow-hidden rounded-xl border border-brand-100 bg-white shadow-sm shadow-brand-900/5">
+      <div className="mt-5 overflow-hidden rounded-xl border border-brand-100 bg-white">
         {loading ? (
-          <div className="p-6 text-sm font-semibold text-slate-500">
+          <div className="p-6 text-sm font-semibold text-ink-soft">
             Loading payments...
           </div>
         ) : visiblePayments.length === 0 ? (
@@ -928,20 +1216,20 @@ export function PaymentPage() {
           </div>
         ) : paymentView === "HISTORY" ? (
           <>
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-4 py-3 sm:px-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-canvas-soft/70 px-4 py-3 sm:px-5">
               <div>
-                <p className="text-sm font-black text-ink-soft">
+                <p className="text-sm font-semibold text-ink-soft">
                   Verified transactions
                 </p>
-                <p className="mt-0.5 text-xs font-medium text-slate-500">
+                <p className="mt-0.5 text-xs font-medium text-ink-soft">
                   Select a transaction to view the complete receipt.
                 </p>
               </div>
-              <span className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-bold text-slate-500">
+              <span className="rounded-full border border-hairline bg-white px-3 py-1 text-xs font-semibold text-ink-soft">
                 {verifiedPayments.length} records
               </span>
             </div>
-            <div className="divide-y divide-slate-100">
+            <div className="divide-y divide-hairline">
               {verifiedPayments.map((payment) => (
                 <PaymentHistoryRow
                   key={payment.id}
@@ -957,21 +1245,11 @@ export function PaymentPage() {
             const canPay =
               ["UNPAID", "REJECTED"].includes(payment.status) &&
               !qrPaymentPending;
-            const isActive = activePaymentId === payment.id;
             const isMedicalRequest = Boolean(payment.medicalRequest);
             const doctor =
               payment.appointment?.doctor ?? payment.medicalRequest?.doctor;
-            const isStartingCheckout = startingCheckoutId === payment.id;
-            const isSyncing = syncingPaymentId === payment.id;
-            const isUpdatingChoice = updatingChoiceId === payment.id;
-            const isWorking =
-              isUpdatingChoice ||
-              (form.method === "ONLINE_CHECKOUT"
-                ? isStartingCheckout || isSyncing
-                : submitting);
             const displayStatus = paymentDisplayStatus(payment, {
-              isChoosing: isActive,
-              isStartingCheckout,
+              isStartingCheckout: startingCheckoutId === payment.id,
             });
             const paymentProvider = visiblePaymentProvider(
               payment.paymentProvider,
@@ -980,10 +1258,16 @@ export function PaymentPage() {
             return (
               <article
                 key={payment.id}
-                className="border-b border-slate-100 last:border-b-0"
+                className="border-b border-hairline last:border-b-0"
               >
                 <div className="grid gap-4 p-5 lg:grid-cols-[1.4fr_0.8fr_auto] lg:items-center">
-                  <div>
+                  <button
+                    type="button"
+                    onClick={() => openBill(payment)}
+                    aria-haspopup="dialog"
+                    aria-label={`View bill breakdown for ${paymentTitle(payment)}`}
+                    className="-m-2 rounded-xl p-2 text-left transition hover:bg-brand-50/60 focus-visible:bg-brand-50/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                  >
                     <div className="flex flex-wrap items-center gap-2">
                       <StatusBadge
                         kind="patientPayment"
@@ -991,12 +1275,12 @@ export function PaymentPage() {
                         status={displayStatus.tone}
                       />
                     </div>
-                    <h2 className="mt-3 font-black text-ink">
+                    <h2 className="mt-3 font-semibold text-ink">
                       {isMedicalRequest
                         ? formatStatus(payment.medicalRequest.requestType)
                         : doctor?.name ?? "OPD payment"}
                     </h2>
-                    <p className="mt-1 text-sm text-slate-500">
+                    <p className="mt-1 text-sm text-ink-soft">
                       {isMedicalRequest
                         ? `${doctor?.name ?? "Assigned doctor"} | Document request`
                         : `${doctor?.specialization ?? "OPD consultation"} | ${payment.appointment?.appointmentDate ?? ""} | ${
@@ -1006,7 +1290,7 @@ export function PaymentPage() {
                           }`}
                     </p>
                     {payment.servicePriceRule ? (
-                      <p className="mt-1 text-sm font-semibold text-slate-600">
+                      <p className="mt-1 text-sm font-semibold text-ink-soft">
                         {payment.servicePriceRule.name}
                       </p>
                     ) : null}
@@ -1015,48 +1299,26 @@ export function PaymentPage() {
                         {payment.rejectionReason}
                       </p>
                     ) : null}
-                    {paymentLineItems(payment).length > 0 ? (
-                      <div className="mt-3 max-w-xl rounded-xl border border-slate-100 bg-slate-50/80 p-3">
-                        <p className="text-xs font-black uppercase tracking-wide text-slate-400">
-                          Bill breakdown
-                        </p>
-                        <div className="mt-2 space-y-1 text-sm">
-                          {paymentLineItems(payment).map((item) => (
-                            <div
-                              key={item.id ?? `${item.label}-${item.sortOrder}`}
-                              className="flex items-center justify-between gap-3"
-                            >
-                              <span className="min-w-0 truncate text-slate-600">
-                                {item.label}
-                              </span>
-                              <span className="shrink-0 font-bold tabular-nums text-ink-soft">
-                                {money(item.amount)}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    ) : null}
-                  </div>
+                  </button>
 
                   <dl className="grid grid-cols-3 gap-3 text-sm lg:text-right">
                     <div>
-                      <dt className="font-semibold text-slate-400">Subtotal</dt>
-                      <dd className="mt-1 font-black text-ink">
+                      <dt className="font-semibold text-ink-soft">Subtotal</dt>
+                      <dd className="mt-1 font-semibold text-ink">
                         {money(payment.subtotal)}
                       </dd>
                     </div>
                     <div>
-                      <dt className="font-semibold text-slate-400">Discount</dt>
-                      <dd className="mt-1 font-black text-ink">
+                      <dt className="font-semibold text-ink-soft">Discount</dt>
+                      <dd className="mt-1 font-semibold text-ink">
                         {money(payment.totalDiscount)}
                       </dd>
                     </div>
                     <div>
-                      <dt className="font-semibold text-slate-400">
+                      <dt className="font-semibold text-ink-soft">
                         {paymentView === "HISTORY" ? "Paid" : "Due"}
                       </dt>
-                      <dd className="mt-1 font-black text-ink">
+                      <dd className="mt-1 font-semibold text-ink">
                         {money(
                           paymentView === "HISTORY"
                             ? payment.amountPaid
@@ -1070,13 +1332,13 @@ export function PaymentPage() {
                     {canPay ? (
                       <button
                         type="button"
-                        onClick={() => startPayment(payment)}
-                        className={isActive ? "primary-action" : "quiet-action"}
+                        onClick={() => openBill(payment)}
+                        className="primary-action"
                       >
-                        {isActive ? "Close" : "Pay now"}
+                        Pay now
                       </button>
                     ) : (
-                      <span className="text-sm font-bold text-slate-400">
+                      <span className="text-sm font-semibold text-ink-soft">
                         {payment.status === "VERIFIED"
                           ? "Settled"
                           : qrPaymentPending
@@ -1088,7 +1350,7 @@ export function PaymentPage() {
                 </div>
 
                 {payment.paidAt ? (
-                  <div className="border-t border-slate-100 bg-slate-50 px-5 py-3 text-sm font-semibold text-slate-600">
+                  <div className="border-t border-hairline bg-canvas-soft px-5 py-3 text-sm font-semibold text-ink-soft">
                     Paid {new Date(payment.paidAt).toLocaleString()} via{" "}
                     {methodLabel(payment.method)}
                     {paymentProvider ? ` | ${paymentProvider}` : ""}
@@ -1098,54 +1360,6 @@ export function PaymentPage() {
                   </div>
                 ) : null}
 
-                {isActive ? (
-                  <div className="border-t border-brand-100 bg-brand-50/60 p-4 sm:p-5">
-                    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_15rem] lg:items-stretch">
-                      <PaymentMethodSelector
-                        title="Choose how to pay"
-                        methods={patientPaymentMethods}
-                        selectedId={form.method}
-                        onSelectionChange={(method) =>
-                          selectPaymentMethod(payment, method)
-                        }
-                        disabled={isUpdatingChoice}
-                      />
-
-                      <aside className="flex flex-col rounded-2xl border border-brand-200 bg-gradient-to-br from-brand-950 to-brand-deep-900 p-5 text-white shadow-sm shadow-brand-950/15">
-                        <p className="text-xs font-black uppercase tracking-[0.14em] text-brand-200">
-                          Amount due
-                        </p>
-                        <p className="mt-2 text-3xl font-black tabular-nums">
-                          {money(payment.amountDue)}
-                        </p>
-                        <p className="mt-3 text-xs font-medium leading-5 text-brand-100">
-                          {form.method === "ONLINE_CHECKOUT"
-                            ? "You will continue to a secure checkout to choose a supported online method."
-                            : "Choosing cash does not mark this bill paid. Staff confirms it after receiving your payment."}
-                        </p>
-
-                        <button
-                          type="button"
-                          disabled={isWorking}
-                          onClick={() => submitSelectedPayment(payment)}
-                          className="mt-5 w-full rounded-xl bg-white px-4 py-3 text-sm font-black text-brand-950 shadow-sm transition hover:-translate-y-0.5 hover:bg-brand-50 disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60 lg:mt-auto"
-                        >
-                          {isWorking
-                            ? isUpdatingChoice
-                              ? "Updating choice..."
-                              : form.method === "ONLINE_CHECKOUT"
-                              ? "Opening..."
-                              : "Submitting..."
-                            : form.method === "ONLINE_CHECKOUT"
-                              ? payment.paymongoCheckoutUrl
-                                ? "Continue online payment"
-                                : "Pay online"
-                              : "Choose pay onsite"}
-                        </button>
-                      </aside>
-                    </div>
-                  </div>
-                ) : null}
               </article>
             );
           })
@@ -1157,6 +1371,63 @@ export function PaymentPage() {
             <PaymentReceiptModal
               payment={selectedReceiptPayment}
               onClose={closeReceipt}
+            />,
+            document.body,
+          )
+        : null}
+
+      {breakdownPayment
+        ? createPortal(
+            <BillBreakdownModal
+              payment={breakdownPayment}
+              status={paymentDisplayStatus(breakdownPayment, {
+                isChoosing: breakdownCanPay,
+                isStartingCheckout: startingCheckoutId === breakdownPaymentId,
+              })}
+              errorMessage={error}
+              payBody={
+                breakdownCanPay ? (
+                  <div className="mt-5 border-t border-hairline pt-5">
+                    <PaymentMethodSelector
+                      title="Choose how to pay"
+                      methods={patientPaymentMethods}
+                      selectedId={form.method}
+                      onSelectionChange={(method) =>
+                        selectPaymentMethod(breakdownPayment, method)
+                      }
+                      disabled={breakdownUpdatingChoice}
+                    />
+                    <p className="mt-3 text-xs font-medium leading-5 text-ink-soft">
+                      {form.method === "ONLINE_CHECKOUT"
+                        ? "You will continue to a secure checkout to choose a supported online method."
+                        : "Choosing cash does not mark this bill paid. Staff confirms it after receiving your payment."}
+                    </p>
+                  </div>
+                ) : null
+              }
+              payAction={
+                breakdownCanPay ? (
+                  <button
+                    type="button"
+                    disabled={breakdownWorking}
+                    onClick={() => submitSelectedPayment(breakdownPayment)}
+                    className="primary-action disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {breakdownWorking
+                      ? breakdownUpdatingChoice
+                        ? "Updating choice..."
+                        : form.method === "ONLINE_CHECKOUT"
+                          ? "Opening..."
+                          : "Submitting..."
+                      : form.method === "ONLINE_CHECKOUT"
+                        ? breakdownPayment.paymongoCheckoutUrl
+                          ? "Continue online payment"
+                          : "Pay online"
+                        : "Choose pay onsite"}
+                  </button>
+                ) : null
+              }
+              onClose={closeBreakdown}
             />,
             document.body,
           )

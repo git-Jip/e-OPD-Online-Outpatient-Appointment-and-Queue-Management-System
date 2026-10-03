@@ -878,11 +878,18 @@ try {
   );
   queueSessionIds.push(manuallyAssignedQueue.queueSessionId);
 
+  /* Dated yesterday on purpose. This appointment exists only so an unposted
+     bill can hang off it; nothing asserts on its date or time. Dated today with
+     a hardcoded 22:45 it collided with the slot the scheduler picks whenever
+     this suite runs between 22:31 and 22:35 -- firstSlotStart lands on 22:45
+     then, and the unique key is (patient, doctor, date, startTime). */
+  const draftBillingDate = new Date(`${appointmentDate}T00:00:00.000Z`);
+  draftBillingDate.setUTCDate(draftBillingDate.getUTCDate() - 1);
   const draftBillingAppointment = await prisma.appointment.create({
     data: {
       patientId: patientRecord.id,
       doctorId: doctorUser.doctor.id,
-      appointmentDate: new Date(`${appointmentDate}T00:00:00.000Z`),
+      appointmentDate: draftBillingDate,
       startTime: "22:45",
       endTime: "23:15",
       reasonForVisit: "Draft billing visibility check",
