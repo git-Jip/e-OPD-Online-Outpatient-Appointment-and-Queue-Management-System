@@ -314,7 +314,7 @@ The Read Status Management submodule allows the secretary to mark individual not
 
 ## 1.11 Account Security Module
 
-The Account Security Module lets the doctor secretary manage a Clerk username, sign-in methods, required authenticator-app MFA, backup codes, passwords, connected accounts, and active sessions. The secretary cannot access the personnel workspace or protected APIs until an authenticator is enrolled and the current session has verified the second factor. Posting or changing bills, recording clinic-received payment, reviewing exceptional payments, and generating a payment QR require recent strict multi-factor reverification.
+The Account Security Module lets the doctor secretary manage a Clerk username, sign-in methods, required authenticator-app MFA, backup codes, passwords, connected accounts, and active sessions. The secretary cannot access the personnel workspace or protected APIs until an authenticator is enrolled and the current session has verified the second factor. Posting or changing bills, recording clinic-received payment, reviewing exceptional payments, and generating a payment QR use the signed-in session without an extra reverification prompt. Assigned-doctor, payment-state, and gateway-confirmation rules still apply.
 
 ### Figure 11: Hierarchical Diagram of Account Security Module
 
@@ -323,11 +323,11 @@ flowchart TB
     M["Account Security<br/>1.11"]
     M --> A["MFA and Recovery Codes<br/>1.11.1"]
     M --> B["Sign-in Methods and Sessions<br/>1.11.2"]
-    M --> C["Payment-Action Reverification<br/>1.11.3"]
+    M --> C["Payment Access Control<br/>1.11.3"]
     M --> D["Email-Verified Password Change<br/>1.11.4"]
 ```
 
-This figure illustrates the Account Security Module, which consists of MFA and Recovery Codes, Sign-in Methods and Sessions, Payment-Action Reverification, and Email-Verified Password Change submodules.
+This figure illustrates the Account Security Module, which consists of MFA and Recovery Codes, Sign-in Methods and Sessions, Payment Access Control, and Email-Verified Password Change submodules.
 
 ### 1.11.1 MFA and Recovery Codes
 
@@ -337,9 +337,9 @@ The MFA and Recovery Codes submodule provides the required authenticator-app enr
 
 The Sign-in Methods and Sessions submodule supports password and connected-account management plus active-session review or revocation.
 
-### 1.11.3 Payment-Action Reverification
+### 1.11.3 Payment Access Control
 
-The Payment-Action Reverification submodule prompts for fresh multi-factor proof before protected billing and payment operations and retries the original action only after successful verification.
+The Payment Access Control submodule relies on the signed-in secretary session, personnel MFA at sign-in, and assigned-doctor permissions. Billing and payment actions do not prompt for fresh Clerk verification; existing payment-state and gateway-confirmation checks continue to apply.
 
 ### 1.11.4 Email-Verified Password Change
 

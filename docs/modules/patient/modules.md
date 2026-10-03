@@ -163,6 +163,8 @@ The Amount Due Details submodule presents bill breakdown, subtotal, discount, an
 
 The Payment Submission submodule allows the patient to choose online payment or cash onsite from a two-card payment-method selector for unpaid or rejected posted bills. The selector explains that online methods continue through secure hosted checkout and that choosing Cash records only a pay-onsite request; the payment remains unpaid until the secretary records the received cash. The assigned doctor's secretary may also present a dynamic QR Ph code for the exact bill amount at the clinic. While that QR is active, the patient page shows Payment pending and temporarily disables conflicting hosted-checkout and cash-choice actions. The payment card shows only one primary state: Unpaid while choosing, Pay onsite after the cash choice is saved, Payment pending after online checkout begins, while a secretary-generated QR is active, or while a received payment awaits review, and Paid after verification. Reopening a saved onsite request preselects Cash onsite, while switching to Online clears the stored onsite request before checkout. A fully paid onsite payment is verified when the secretary records it, while valid paid webhooks verify online and QR payments automatically when the amount covers the posted bill. The application also re-checks the relevant checkout session or payment intent so webhook delivery delays do not leave paid bills marked unpaid.
 
+Hosted checkout navigates the current browser tab to PayMongo. On return, a public result screen links back to the patient's Payments page, which reconciles the bill and continues checking while gateway confirmation is pending. Returning from checkout alone never marks a bill paid.
+
 ### 1.5.4 Payment History
 
 The Payment History submodule lists verified appointment and medical request payments as compact, read-only rows ordered by the most recent verification or payment time. Selecting a row opens a near-full-screen receipt dialog with the transaction ID, doctor and visit or request context, paid date, payment method, provider, external reference, itemized charges, subtotal, discount, total bill, amount paid, and balance. The dialog keeps its header and action bar visible and scrolls only its body when the receipt exceeds the available screen height.
@@ -258,7 +260,7 @@ The Read Status Management submodule allows the patient to mark individual notif
 
 ## 1.9 Account Security Module
 
-The Account Security Module lets the patient manage a Clerk username, sign-in methods, optional authenticator-app MFA, backup codes, passwords, connected accounts, and active sessions. The patient may sign in with a configured username or verified email and password, use an email code, or continue with Google without enrolling an authenticator. Updating personal profile information, choosing or starting payment, and downloading a released medical document require recent Clerk reverification using an available verification factor.
+The Account Security Module lets the patient manage a Clerk username, sign-in methods, optional authenticator-app MFA, backup codes, passwords, connected accounts, and active sessions. The patient may sign in with a configured username or verified email and password, use an email code, or continue with Google without enrolling an authenticator. Updating personal profile information and downloading a released medical document require recent Clerk reverification using an available verification factor. Choosing cash onsite, changing that choice, and starting hosted checkout use the signed-in session without an extra reverification prompt; existing payment checks still apply.
 
 ### Figure 9: Hierarchical Diagram of Account Security Module
 
@@ -283,7 +285,7 @@ The Sign-in Methods and Sessions submodule supports password and connected-accou
 
 ### 1.9.3 Sensitive-Action Reverification
 
-The Sensitive-Action Reverification submodule prompts the patient for fresh Clerk verification through an available factor before protected profile, payment, and medical-document actions and retries the original action only after successful verification.
+The Sensitive-Action Reverification submodule prompts the patient for fresh Clerk verification through an available factor before protected profile updates and medical-document downloads and retries the original action only after successful verification. Payment actions do not request this additional challenge.
 
 ### 1.9.4 Email-Verified Password Change
 

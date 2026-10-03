@@ -220,7 +220,7 @@ The Read Status Management submodule allows the user to mark individual notifica
 
 ## 1.8 Account Security Module
 
-The Account Security Module lets the doctor manage a Clerk username, sign-in methods, required authenticator-app MFA, backup codes, passwords, connected accounts, and active sessions. The doctor cannot access the personnel workspace or protected APIs until an authenticator is enrolled and the current session has verified the second factor. Uploading, replacing, deleting, or releasing a patient medical document requires recent strict multi-factor reverification before the server accepts the action.
+The Account Security Module lets the doctor manage a Clerk username, sign-in methods, required authenticator-app MFA, backup codes, passwords, connected accounts, and active sessions. The doctor cannot access the personnel workspace or protected APIs until an authenticator is enrolled and the current session has verified the second factor. Uploading, replacing, or deleting a patient medical document requires recent strict multi-factor reverification. Releasing a prepared document uses the signed-in session without an extra challenge and still requires verified payment.
 
 ### Figure 8: Hierarchical Diagram of Account Security Module
 
@@ -245,7 +245,7 @@ The Sign-in Methods and Sessions submodule supports password and connected-accou
 
 ### 1.8.3 Document-Action Reverification
 
-The Document-Action Reverification submodule prompts the doctor for fresh multi-factor proof before protected medical-document operations and retries the original operation only after successful verification.
+The Document-Action Reverification submodule prompts the doctor for fresh multi-factor proof before document upload, replacement, or deletion and retries the original operation only after successful verification. Document release does not request this additional challenge.
 
 ### 1.8.4 Email-Verified Password Change
 
