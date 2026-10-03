@@ -60,25 +60,25 @@ export function StaffReportsPage() {
 
   return (
     <section>
-      <div className="module-hero-card">
-        <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-300">
+      <div className="staff-hero-card">
+        <p className="text-sm font-semibold text-(--hero-eyebrow)">
           OPD staff
         </p>
-        <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
+        <h1 className="mt-2 text-3xl font-semibold tracking-tight">
           Reports
         </h1>
-        <p className="mt-2 text-slate-300">
+        <p className="mt-2 text-(--hero-body)">
           Generate downloadable CSV reports for OPD operations.
         </p>
       </div>
       {message ? <div className="status-success">{message}</div> : null}
       {error ? <div className="status-error">{error}</div> : null}
 
-      <form onSubmit={submitReport} className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <form onSubmit={submitReport} className="mt-6 rounded-2xl border border-hairline bg-white p-5">
         <div className="grid gap-4 sm:grid-cols-3">
-          <label className="text-sm font-medium text-slate-700">
+          <label className="text-sm font-medium text-ink">
             Report type
-            <select value={form.type} onChange={(event) => setForm((current) => ({ ...current, type: event.target.value }))} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2">
+            <select value={form.type} onChange={(event) => setForm((current) => ({ ...current, type: event.target.value }))} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2">
               <option value="APPOINTMENTS">Appointments</option>
               <option value="QUEUE">Queue</option>
               <option value="PAYMENTS">Payments</option>
@@ -86,13 +86,13 @@ export function StaffReportsPage() {
               <option value="PATIENT_VISITS">Completed patient visits</option>
             </select>
           </label>
-          <label className="text-sm font-medium text-slate-700">
+          <label className="text-sm font-medium text-ink">
             Date from
-            <input type="date" value={form.dateFrom} onChange={(event) => setForm((current) => ({ ...current, dateFrom: event.target.value }))} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2" />
+            <input type="date" value={form.dateFrom} onChange={(event) => setForm((current) => ({ ...current, dateFrom: event.target.value }))} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
           </label>
-          <label className="text-sm font-medium text-slate-700">
+          <label className="text-sm font-medium text-ink">
             Date to
-            <input type="date" value={form.dateTo} onChange={(event) => setForm((current) => ({ ...current, dateTo: event.target.value }))} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2" />
+            <input type="date" value={form.dateTo} onChange={(event) => setForm((current) => ({ ...current, dateTo: event.target.value }))} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
           </label>
         </div>
         <button disabled={generating} className="mt-5 rounded-xl bg-brand-700 px-4 py-2 font-semibold text-white disabled:opacity-50">
@@ -100,9 +100,9 @@ export function StaffReportsPage() {
         </button>
       </form>
 
-      <div className="mt-6 overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="mt-6 overflow-x-auto rounded-2xl border border-hairline bg-white">
         <table className="min-w-full text-left text-sm">
-          <thead className="bg-slate-50">
+          <thead className="bg-canvas-soft">
             <tr>
               <th className="px-4 py-3">Type</th>
               <th className="px-4 py-3">Created</th>
@@ -112,9 +112,9 @@ export function StaffReportsPage() {
           </thead>
           <tbody>
             {reports.map((report) => (
-              <tr key={report.id} className="border-t border-slate-200">
+              <tr key={report.id} className="border-t border-hairline">
                 <td className="px-4 py-3 font-medium">{report.type.replaceAll("_", " ")}</td>
-                <td className="px-4 py-3 text-slate-600">{new Date(report.createdAt).toLocaleString()}</td>
+                <td className="px-4 py-3 text-ink-soft">{new Date(report.createdAt).toLocaleString()}</td>
                 <td className="px-4 py-3">{report.status}</td>
                 <td className="px-4 py-3">
                   {report.status === "READY" ? (

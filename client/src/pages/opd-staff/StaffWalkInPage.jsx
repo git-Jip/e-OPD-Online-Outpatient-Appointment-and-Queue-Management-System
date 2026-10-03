@@ -8,6 +8,7 @@ import {
 export function StaffWalkInPage() {
   return (
     <WalkInRegistrationPage
+      headerClassName="staff-hero-card"
       registerWalkInVisit={registerWalkIn}
       searchPatients={searchStaffPatients}
       loadDoctors={getStaffDoctors}

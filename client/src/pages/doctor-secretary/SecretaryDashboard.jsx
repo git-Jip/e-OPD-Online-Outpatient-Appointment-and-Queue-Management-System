@@ -32,16 +32,16 @@ function StatTile({ to, label, value, failed, detail, accent }) {
   return (
     <Link
       to={to}
-      className={`group block rounded-xl border p-4 shadow-sm shadow-slate-950/5 transition hover:-translate-y-0.5 hover:shadow-lg hover:shadow-brand-950/10 ${
+      className={`group block rounded-xl border p-4 transition ${
         hasWork
-          ? "border-brand-300 bg-gradient-to-br from-brand-50 to-white"
-          : "border-slate-200 bg-white hover:border-brand-300"
+          ? "border-brand-300 bg-white"
+          : "border-hairline bg-white hover:border-brand-300"
       }`}
     >
-      <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">{label}</p>
+      <p className="text-sm font-medium text-ink-soft">{label}</p>
 
       <p
-        className={`mt-2 text-3xl font-black tracking-tight ${
+        className={`mt-2 text-3xl font-semibold tracking-tight ${
           hasWork ? "text-brand-900" : "text-ink"
         }`}
       >
@@ -49,7 +49,7 @@ function StatTile({ to, label, value, failed, detail, accent }) {
         {failed ? <span className="sr-only">count unavailable, could not load</span> : null}
       </p>
 
-      <p className="mt-1 text-sm leading-6 text-slate-600">
+      <p className="mt-1 text-sm leading-6 text-ink-soft">
         {failed ? "Count unavailable right now." : detail}
       </p>
     </Link>
@@ -58,10 +58,10 @@ function StatTile({ to, label, value, failed, detail, accent }) {
 
 function TileSkeleton() {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm shadow-slate-950/5">
-      <div className="h-3 w-24 animate-pulse rounded bg-slate-100" />
-      <div className="mt-3 h-8 w-12 animate-pulse rounded bg-slate-100" />
-      <div className="mt-3 h-3 w-40 animate-pulse rounded bg-slate-100" />
+    <div className="rounded-xl border border-hairline bg-white p-4">
+      <div className="h-3 w-24 animate-pulse rounded bg-canvas-muted" />
+      <div className="mt-3 h-8 w-12 animate-pulse rounded bg-canvas-muted" />
+      <div className="mt-3 h-3 w-40 animate-pulse rounded bg-canvas-muted" />
     </div>
   );
 }
@@ -233,26 +233,26 @@ export function SecretaryDashboard() {
       <div className="secretary-hero-card">
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-end">
           <div>
-            <p className="text-xs font-black uppercase tracking-[0.22em] text-brand-300">
+            <p className="text-sm font-semibold text-(--hero-eyebrow)">
               Doctor secretary workspace
             </p>
-            <h1 className="mt-2 max-w-3xl text-3xl font-black tracking-tight text-white sm:text-4xl">
+            <h1 className="mt-2 max-w-3xl text-3xl font-semibold tracking-tight sm:text-4xl">
               Keep the doctor's OPD day organized.
             </h1>
-            <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-300 sm:text-base">
+            <p className="mt-3 max-w-2xl text-sm leading-6 text-(--hero-body) sm:text-base">
               Everything waiting on you right now, in one place.
             </p>
           </div>
 
-          <div className="rounded-xl border border-white/70 bg-white/85 p-4 shadow-sm shadow-brand-900/10">
-            <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">
+          <div className="rounded-xl border border-hairline bg-white p-4">
+            <p className="text-sm font-medium text-ink-soft">
               Live queue
             </p>
-            <p className="mt-2 text-lg font-black tracking-tight text-ink">
+            <p className="mt-2 text-lg font-semibold tracking-tight text-ink">
               {loading ? "Loading..." : nowServingText}
             </p>
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3">
-              <span className="text-xs font-semibold text-slate-500">
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-3">
+              <span className="text-xs font-semibold text-ink-soft">
                 {lastUpdatedAt ? `Updated ${lastUpdatedAt.toLocaleTimeString()}` : "Updating..."}
               </span>
               <button

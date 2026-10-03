@@ -69,27 +69,27 @@ export function ForgotPasswordPage() {
 
   return (
     <>
-      <p className="text-sm font-black uppercase tracking-[0.2em] text-brand-700">
+      <p className="text-sm font-semibold text-accent-700">
         Account recovery
       </p>
-      <h1 className="mt-3 text-4xl font-black tracking-tight text-ink">
+      <h1 className="mt-3 text-4xl font-semibold tracking-tight text-ink">
         Find your account
       </h1>
-      <p className="mt-3 leading-7 text-slate-600">
+      <p className="mt-3 leading-7 text-ink-soft">
         Enter the email address connected to your e-OPD account. We will help
         you create a new password.
       </p>
 
-      <div className="mt-6 rounded-xl border border-slate-200 bg-white p-4 shadow-sm shadow-slate-950/5">
+      <div className="mt-6 rounded-xl border border-hairline bg-white p-4">
         <div className="flex items-start gap-3">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-brand-500 to-brand-deep-700 text-sm font-black text-white shadow-sm shadow-brand-deep-700/20">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent-cta text-sm font-semibold text-white">
             {step === "find" ? "1" : "OK"}
           </span>
           <div>
-            <p className="font-black text-ink">
+            <p className="font-semibold text-ink">
               {step === "find" ? "Search by email" : "Recovery request created"}
             </p>
-            <p className="mt-1 text-sm leading-6 text-slate-500">
+            <p className="mt-1 text-sm leading-6 text-ink-soft">
               {step === "find"
                 ? "We keep this private and do not reveal whether an account exists."
                 : `If ${maskEmail(email.trim())} is registered, reset instructions are ready.`}
@@ -144,7 +144,7 @@ export function ForgotPasswordPage() {
 
       <Link
         to="/login"
-        className="mt-6 block text-center text-sm font-black text-brand-700 hover:text-brand-900 hover:underline"
+        className="mt-6 block text-center text-sm font-semibold text-accent-700 hover:text-accent-800 hover:underline"
       >
         Back to sign in
       </Link>

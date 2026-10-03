@@ -17,7 +17,7 @@ function LoadingAuthState() {
       role="status"
     >
       <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-brand-100 border-t-brand-700" />
-      <p className="text-center text-sm font-bold text-slate-600">
+      <p className="text-center text-sm font-medium text-ink-soft">
         Preparing secure registration...
       </p>
     </div>
@@ -27,7 +27,7 @@ function LoadingAuthState() {
 function ConfigurationRequired() {
   return (
     <div className="rounded-xl border border-pending-200 bg-pending-50 p-5">
-      <p className="font-black text-pending-950">Registration is not configured</p>
+      <p className="font-semibold text-pending-950">Registration is not configured</p>
       <p className="mt-2 text-sm leading-6 text-pending-800">
         The administrator must add the Clerk publishable key before new patient
         accounts can be created. Registration remains disabled so an account
@@ -40,7 +40,7 @@ function ConfigurationRequired() {
 function SyncFailure({ message, onRetry, onSignOut }) {
   return (
     <div className="rounded-xl border border-danger-200 bg-danger-50 p-5">
-      <p className="font-black text-danger-950">
+      <p className="font-semibold text-danger-950">
         Your secure account was created, but e-OPD could not finish setup
       </p>
       <p className="mt-2 text-sm leading-6 text-danger-800">{message}</p>

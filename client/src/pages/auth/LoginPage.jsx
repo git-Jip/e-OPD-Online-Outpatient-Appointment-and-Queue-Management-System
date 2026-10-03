@@ -35,7 +35,7 @@ function LoadingAuthState() {
       role="status"
     >
       <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-brand-100 border-t-brand-700" />
-      <p className="text-center text-sm font-bold text-slate-600">
+      <p className="text-center text-sm font-medium text-ink-soft">
         Preparing secure sign-in...
       </p>
     </div>
@@ -45,7 +45,7 @@ function LoadingAuthState() {
 function ConfigurationRequired() {
   return (
     <div className="rounded-xl border border-pending-200 bg-pending-50 p-5">
-      <p className="font-black text-pending-950">Sign-in is not configured</p>
+      <p className="font-semibold text-pending-950">Sign-in is not configured</p>
       <p className="mt-2 text-sm leading-6 text-pending-800">
         The administrator must add the Clerk publishable key before accounts can
         sign in. The previous local password form has been disabled so it cannot
@@ -58,7 +58,7 @@ function ConfigurationRequired() {
 function SyncFailure({ message, onRetry, onSignOut }) {
   return (
     <div className="rounded-xl border border-danger-200 bg-danger-50 p-5">
-      <p className="font-black text-danger-950">We could not open your e-OPD account</p>
+      <p className="font-semibold text-danger-950">We could not open your e-OPD account</p>
       <p className="mt-2 text-sm leading-6 text-danger-800">{message}</p>
       <div className="mt-4 flex flex-col gap-2 sm:flex-row">
         <button type="button" onClick={onRetry} className="primary-action flex-1">
@@ -513,13 +513,13 @@ function ConfiguredLoginPage() {
         },
   }[step];
   const textLinkClass =
-    "font-bold text-brand-700 transition hover:text-brand-900 disabled:opacity-50";
+    "font-semibold text-accent-700 transition hover:text-accent-800 disabled:opacity-50";
 
   return (
     <div className="w-full">
       <div className="text-center">
-        <h2 className="text-xl font-black text-ink">{heading.title}</h2>
-        <p className="mt-1 text-sm leading-6 text-slate-500">
+        <h2 className="text-2xl font-semibold tracking-tight text-ink">{heading.title}</h2>
+        <p className="mt-1 text-sm leading-6 text-ink-soft">
           {heading.description}
         </p>
       </div>
@@ -540,7 +540,7 @@ function ConfiguredLoginPage() {
             <form className="space-y-4" onSubmit={signInWithPassword}>
               <div>
                 <label
-                  className="block text-sm font-bold text-slate-800"
+                  className="block text-sm font-medium text-ink"
                   htmlFor="login-identifier"
                 >
                   Username or email address
@@ -559,14 +559,14 @@ function ConfiguredLoginPage() {
               <div>
                 <div className="flex items-center justify-between gap-3">
                   <label
-                    className="block text-sm font-bold text-slate-800"
+                    className="block text-sm font-medium text-ink"
                     htmlFor="login-password"
                   >
                     Password
                   </label>
                   <button
                     type="button"
-                    className="text-sm font-bold text-brand-700 transition hover:text-brand-900 disabled:opacity-50"
+                    className="text-sm font-semibold text-accent-700 transition hover:text-accent-800 disabled:opacity-50"
                     onClick={() => sendEmailCode("reset_password_email_code")}
                     disabled={busy}
                   >
@@ -586,7 +586,7 @@ function ConfiguredLoginPage() {
                   />
                   <button
                     type="button"
-                    className="absolute right-2 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-xl text-slate-500 transition hover:bg-brand-50 hover:text-brand-700 disabled:opacity-50"
+                    className="absolute right-2 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-xl text-ink-soft transition hover:bg-brand-50 hover:text-brand-700 disabled:opacity-50"
                     onClick={() => setShowPassword((current) => !current)}
                     disabled={busy}
                     aria-label={showPassword ? "Hide password" : "Show password"}
@@ -606,11 +606,11 @@ function ConfiguredLoginPage() {
             </form>
 
             <div className="flex items-center gap-3" aria-hidden="true">
-              <span className="h-px flex-1 bg-slate-200" />
-              <span className="text-xs font-bold uppercase tracking-[0.16em] text-slate-400">
+              <span className="h-px flex-1 bg-hairline" />
+              <span className="text-xs font-medium text-ink-soft">
                 Other methods
               </span>
-              <span className="h-px flex-1 bg-slate-200" />
+              <span className="h-px flex-1 bg-hairline" />
             </div>
 
             <button
@@ -627,10 +627,10 @@ function ConfiguredLoginPage() {
               onError={setError}
               onStatus={setNotice}
             />
-            <p className="text-center text-sm text-slate-600">
+            <p className="text-center text-sm text-ink-soft">
               Don&apos;t have an account?{" "}
               <Link
-                className="font-black text-brand-700 hover:text-brand-900"
+                className="font-semibold text-accent-700 hover:text-accent-800"
                 to={clerkPaths.signUp}
               >
                 Sign up

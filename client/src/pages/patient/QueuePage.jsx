@@ -61,18 +61,18 @@ export function QueuePage() {
       <div className="patient-hero-card">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-300">
+            <p className="text-sm font-semibold text-accent-700">
               Live queue
             </p>
-            <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
+            <h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink">
               My queue
             </h1>
-            <p className="mt-2 text-slate-300">
+            <p className="mt-2 text-ink-soft">
               Queue information refreshes automatically every 15 seconds.
             </p>
           </div>
           {lastUpdated ? (
-            <p className="rounded-full border border-brand-300/20 bg-brand-400/10 px-3 py-1 text-xs font-bold text-brand-200">
+            <p className="rounded-full border border-brand-300/20 bg-brand-400/10 px-3 py-1 text-xs font-semibold text-brand-700">
               Updated {lastUpdated.toLocaleTimeString()}
             </p>
           ) : null}
@@ -90,44 +90,44 @@ export function QueuePage() {
           queues.map((queue) => (
             <article
               key={queue.id}
-              className="patient-card overflow-hidden bg-gradient-to-br from-white to-brand-50/45"
+              className="patient-card overflow-hidden bg-white"
             >
-              <span className="mb-5 block h-1 w-24 rounded-full bg-gradient-to-r from-brand-500 to-brand-deep-700" />
+              <span className="mb-5 block h-1 w-24 rounded-full bg-accent-cta" />
               <div className="flex items-start justify-between gap-4">
                 <div>
-                  <p className="text-sm font-black uppercase tracking-wider text-brand-700">
+                  <p className="text-sm font-semibold uppercase tracking-wider text-brand-700">
                     Queue number
                   </p>
-                  <p className="mt-1 text-6xl font-black tracking-tight text-ink">
+                  <p className="mt-1 text-6xl font-semibold tracking-tight text-ink">
                     {queue.queueNumber}
                   </p>
                 </div>
                 <StatusBadge kind="queue" size="md" status={queue.status} />
               </div>
-              <dl className="mt-6 grid grid-cols-2 gap-4 border-t border-slate-100 pt-5">
+              <dl className="mt-6 grid grid-cols-2 gap-4 border-t border-hairline pt-5">
                 <div>
-                  <dt className="text-xs text-slate-500">People ahead in your line</dt>
-                  <dd className="text-xl font-black text-slate-800">
+                  <dt className="text-xs text-ink-soft">People ahead in your line</dt>
+                  <dd className="text-xl font-semibold text-ink">
                     {queue.peopleAhead}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-slate-500">Currently serving</dt>
-                  <dd className="text-xl font-black text-slate-800">
+                  <dt className="text-xs text-ink-soft">Currently serving</dt>
+                  <dd className="text-xl font-semibold text-ink">
                     {queue.currentlyServingNumber ?? "-"}
                   </dd>
                 </div>
               </dl>
               <div className="patient-info-strip mt-5">
-                <p className="font-black text-slate-800">{queue.doctor.name}</p>
-                <p className="text-sm text-slate-500">{queue.doctor.specialization}</p>
+                <p className="font-semibold text-ink">{queue.doctor.name}</p>
+                <p className="text-sm text-ink-soft">{queue.doctor.specialization}</p>
                 {queue.lane ? (
-                  <p className="mt-2 text-xs font-bold text-slate-600">
+                  <p className="mt-2 text-xs font-semibold text-ink-soft">
                     {queueLaneLabels[queue.lane] ?? queue.lane}
                   </p>
                 ) : null}
                 {queue.priority.verificationStatus ? (
-                  <p className="mt-2 text-xs font-bold text-pending-700">
+                  <p className="mt-2 text-xs font-semibold text-pending-700">
                     {priorityCategoryLabels[queue.priority.category] ?? "Priority"} priority:{" "}
                     {priorityStatusLabels[queue.priority.verificationStatus] ?? queue.priority.verificationStatus}
                   </p>

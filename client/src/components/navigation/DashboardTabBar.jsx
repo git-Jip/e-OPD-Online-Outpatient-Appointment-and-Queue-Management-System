@@ -19,10 +19,10 @@ const COLUMN_CLASS = {
 const SLOT_CLASS =
   "flex h-full min-w-0 flex-col items-center justify-center gap-1 px-0.5 py-1.5 transition";
 
-const LABEL_CLASS = "w-full truncate text-center text-[11px] font-bold leading-[1.1]";
+const LABEL_CLASS = "w-full truncate text-center text-[11px] font-semibold leading-[1.1]";
 
 function slotTone(isActive) {
-  return isActive ? "text-brand-800" : "text-slate-500";
+  return isActive ? "text-brand-800" : "text-ink-soft";
 }
 
 /* The sidebar marks the active row with a full-width gradient pill. At 62px a
@@ -30,7 +30,7 @@ function slotTone(isActive) {
    tokens on a small pill behind the icon instead. */
 function pillTone(isActive) {
   return isActive
-    ? "bg-gradient-to-r from-brand-600 to-brand-deep-700 text-white shadow-sm shadow-brand-deep-700/20"
+    ? "bg-accent-cta text-white"
     : "";
 }
 
@@ -87,7 +87,7 @@ export function DashboardTabBar({ navigation, pathname }) {
     <>
       <nav
         aria-label="Primary navigation"
-        className="dashboard-tabbar fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur lg:hidden"
+        className="dashboard-tabbar fixed inset-x-0 bottom-0 z-40 border-t border-hairline bg-white/95 lg:hidden"
       >
         <ul className={`dashboard-tabbar-row mx-auto grid max-w-lg px-1 ${COLUMN_CLASS[slotCount]}`}>
           {primary.map((item) => {
@@ -152,16 +152,16 @@ export function DashboardTabBar({ navigation, pathname }) {
                 setOpen(false);
               }
             }}
-            className="fixed inset-0 z-[45] bg-hero/45 backdrop-blur-[2px] lg:hidden"
+            className="fixed inset-0 z-[45] bg-hero/45-[2px] lg:hidden"
           />
 
           <div
             id={SHEET_ID}
-            className="dashboard-tabbar fixed inset-x-0 bottom-0 z-[45] rounded-t-2xl border-t border-slate-200 bg-white shadow-2xl shadow-slate-950/25 lg:hidden"
+            className="dashboard-tabbar fixed inset-x-0 bottom-0 z-[45] rounded-t-2xl border-t border-hairline bg-white lg:hidden"
           >
             <div className="mx-auto max-w-lg px-3 pb-3 pt-2">
-              <div aria-hidden="true" className="mx-auto mb-2 h-1 w-10 rounded-full bg-slate-300" />
-              <p className="px-2 pb-1 text-xs font-black uppercase tracking-[0.18em] text-brand-700">
+              <div aria-hidden="true" className="mx-auto mb-2 h-1 w-10 rounded-full bg-hairline" />
+              <p className="px-2 pb-1 text-sm font-semibold text-accent-700">
                 More
               </p>
 
@@ -175,17 +175,17 @@ export function DashboardTabBar({ navigation, pathname }) {
                         to={item.to}
                         aria-current={isActive ? "page" : undefined}
                         onClick={() => setOpen(false)}
-                        className={`group flex min-w-0 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-bold transition ${
+                        className={`group flex min-w-0 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
                           isActive
-                            ? "bg-gradient-to-r from-brand-600 to-brand-deep-700 text-white shadow-sm shadow-brand-deep-700/20"
-                            : "text-slate-600 hover:bg-slate-100 hover:text-ink"
+                            ? "bg-accent-cta text-white"
+                            : "text-ink-soft hover:bg-canvas-muted hover:text-ink"
                         }`}
                       >
                         <span
                           className={`grid h-9 w-9 place-items-center rounded-lg border transition ${
                             isActive
                               ? "border-white/15 bg-white/10 text-white"
-                              : "border-slate-200 bg-white text-brand-800 group-hover:border-brand-200 group-hover:bg-brand-50"
+                              : "border-hairline bg-white text-brand-800 group-hover:border-brand-200 group-hover:bg-brand-50"
                           }`}
                         >
                           <LineIcon name={item.icon} className="h-4.5 w-4.5" />

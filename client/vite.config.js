@@ -38,8 +38,8 @@ export default defineConfig(({ mode }) => {
           start_url: "/",
           scope: "/",
           display: "standalone",
-          background_color: "#f4faf6",
-          theme_color: "#123f2c",
+          background_color: "#f4faf5",
+          theme_color: "#0c3a20",
           categories: ["health", "medical"],
           icons: [
             {

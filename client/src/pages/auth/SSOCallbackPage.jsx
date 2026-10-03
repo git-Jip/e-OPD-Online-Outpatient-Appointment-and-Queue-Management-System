@@ -130,13 +130,13 @@ export function SSOCallbackPage() {
 
   return (
     <div className="py-12 text-center">
-      <p className="text-sm font-black uppercase tracking-[0.22em] text-brand-deep-600">
+      <p className="text-sm font-semibold text-brand-deep-600">
         Google sign-in
       </p>
-      <h1 className="mt-3 text-3xl font-black text-ink">
+      <h1 className="mt-3 text-3xl font-semibold text-ink">
         Completing secure sign-in
       </h1>
-      <p className="mt-3 text-sm leading-6 text-slate-600">
+      <p className="mt-3 text-sm leading-6 text-ink-soft">
         Please wait while we connect your Google account to e-OPD.
       </p>
       {error ? (
@@ -149,7 +149,7 @@ export function SSOCallbackPage() {
                 "Google sign-in could not be completed. Please try again or continue with email.",
               )
             }
-            className="mt-3 block font-black text-danger-700 underline"
+            className="mt-3 block font-semibold text-danger-700 underline"
           >
             Return to sign in
           </button>

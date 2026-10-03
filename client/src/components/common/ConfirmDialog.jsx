@@ -85,7 +85,7 @@ export function ConfirmDialog({
 
   const confirmClass =
     tone === "danger"
-      ? "rounded-xl bg-gradient-to-r from-danger-600 to-danger-700 px-4 py-2.5 text-sm font-black text-white shadow-sm shadow-danger-700/20 transition hover:from-danger-700 hover:to-danger-800 disabled:opacity-60"
+      ? "rounded-xl bg-danger-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:from-danger-700 hover:to-danger-800 disabled:opacity-60"
       : "primary-action px-4 py-2.5 text-sm";
 
   return createPortal(
@@ -96,7 +96,7 @@ export function ConfirmDialog({
           onCancel();
         }
       }}
-      className="fixed inset-0 z-[85] flex items-center justify-center overflow-hidden bg-hero/55 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-[85] flex items-center justify-center overflow-hidden bg-hero/55 p-4-[2px]"
     >
       <div
         ref={dialogRef}
@@ -105,14 +105,14 @@ export function ConfirmDialog({
         aria-labelledby="confirm-dialog-title"
         aria-describedby={description ? "confirm-dialog-description" : undefined}
         onKeyDown={handleKeyDown}
-        className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl shadow-slate-950/25 sm:p-6"
+        className="w-full max-w-md rounded-2xl border border-hairline bg-white p-5 sm:p-6"
       >
-        <h2 id="confirm-dialog-title" className="text-lg font-black tracking-tight text-ink">
+        <h2 id="confirm-dialog-title" className="text-lg font-semibold tracking-tight text-ink">
           {title}
         </h2>
 
         {description ? (
-          <p id="confirm-dialog-description" className="mt-2 text-sm leading-6 text-slate-600">
+          <p id="confirm-dialog-description" className="mt-2 text-sm leading-6 text-ink-soft">
             {description}
           </p>
         ) : null}

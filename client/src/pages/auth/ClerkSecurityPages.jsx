@@ -26,7 +26,7 @@ function LoadingSecurityState({ label }) {
   return (
     <div className="space-y-4 py-8" role="status" aria-label={label}>
       <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-brand-100 border-t-brand-700" />
-      <p className="text-center text-sm font-bold text-slate-600">{label}</p>
+      <p className="text-center text-sm font-medium text-ink-soft">{label}</p>
     </div>
   );
 }
@@ -34,7 +34,7 @@ function LoadingSecurityState({ label }) {
 function ConfigurationRequired() {
   return (
     <div className="rounded-xl border border-pending-200 bg-pending-50 p-5">
-      <p className="font-black text-pending-950">Account security is unavailable</p>
+      <p className="font-semibold text-pending-950">Account security is unavailable</p>
       <p className="mt-2 text-sm leading-6 text-pending-800">
         Clerk must be configured before multi-factor authentication and account
         security settings can be used.
@@ -225,13 +225,13 @@ function EmailVerifiedPasswordChange() {
   return (
     <div className="rounded-xl border border-brand-200 bg-brand-50/60 p-5 sm:p-6">
       <div className="max-w-2xl">
-        <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-800">
+        <p className="text-xs font-semibold text-brand-800">
           Email-verified password change
         </p>
-        <h3 className="mt-2 text-xl font-black text-ink">
+        <h3 className="mt-2 text-2xl font-semibold tracking-tight text-ink">
           Change password
         </h3>
-        <p className="mt-2 text-sm leading-6 text-slate-700">
+        <p className="mt-2 text-sm leading-6 text-ink">
           Before accepting a new password, e-OPD sends a six-digit verification
           code to your primary email address. Other active sessions are signed
           out after the password changes.
@@ -249,7 +249,7 @@ function EmailVerifiedPasswordChange() {
 
       {step === "request" ? (
         <div className="mt-5 space-y-4">
-          <p className="text-sm text-slate-700">
+          <p className="text-sm text-ink">
             Verification destination: <strong>{primaryEmail}</strong>
           </p>
           <button
@@ -266,14 +266,14 @@ function EmailVerifiedPasswordChange() {
       {step === "verify" ? (
         <form className="mt-5 max-w-md space-y-4" onSubmit={verifyCode}>
           <label
-            className="block text-sm font-bold text-slate-800"
+            className="block text-sm font-medium text-ink"
             htmlFor="password-change-code"
           >
             Six-digit email code
           </label>
           <input
             id="password-change-code"
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-base text-ink outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100"
+            className="w-full rounded-lg border border-hairline bg-white px-3 py-2.5 text-base text-ink outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100"
             type="text"
             inputMode="numeric"
             autoComplete="one-time-code"
@@ -331,7 +331,7 @@ function EmailVerifiedPasswordChange() {
               disabled={busy}
               required
             />
-            <p className="mt-1 text-xs text-slate-600" id="new-password-hint">
+            <p className="mt-1 text-xs text-ink-soft" id="new-password-hint">
               {passwordHelperText}
             </p>
           </div>
@@ -365,7 +365,7 @@ function EmailVerifiedPasswordChange() {
 
       {step === "complete" ? (
         <div className="mt-5 rounded-lg border border-success-200 bg-success-50 p-4">
-          <p className="font-black text-success-900">
+          <p className="font-semibold text-success-900">
             Password changed securely
           </p>
           <p className="mt-1 text-sm leading-6 text-success-800">
@@ -398,7 +398,7 @@ export function SetupMfaTaskPage() {
   return (
     <div className="w-full">
       <div className="mb-6 rounded-2xl border border-brand-200 bg-brand-50 p-4 text-left">
-        <p className="font-black text-brand-950">
+        <p className="font-semibold text-brand-950">
           Get this code from your authenticator app
         </p>
         <p className="mt-1 text-sm leading-6 text-brand-900">
@@ -465,7 +465,7 @@ export function AuthCompletePage() {
   if (authError) {
     return (
       <div className="rounded-xl border border-danger-200 bg-danger-50 p-5">
-        <p className="font-black text-danger-950">
+        <p className="font-semibold text-danger-950">
           We could not connect your secure account to e-OPD
         </p>
         <p className="mt-2 text-sm leading-6 text-danger-800">{authError}</p>
@@ -609,7 +609,7 @@ export function PersonnelMfaEnrollmentPage() {
   if (!appUser) {
     return (
       <div className="rounded-xl border border-danger-200 bg-danger-50 p-5">
-        <p className="font-black text-danger-950">
+        <p className="font-semibold text-danger-950">
           We could not check your hospital role
         </p>
         <p className="mt-2 text-sm leading-6 text-danger-800">
@@ -642,13 +642,13 @@ export function PersonnelMfaEnrollmentPage() {
   return (
     <div className="space-y-5">
       <div>
-        <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-700">
+        <p className="text-sm font-semibold text-accent-700">
           Required for hospital personnel
         </p>
-        <h2 className="mt-2 text-2xl font-black tracking-tight text-ink">
+        <h2 className="mt-2 text-2xl font-semibold tracking-tight text-ink">
           Secure your personnel account
         </h2>
-        <p className="mt-2 text-sm leading-6 text-slate-600">
+        <p className="mt-2 text-sm leading-6 text-ink-soft">
           Personnel accounts must use an authenticator app. Patients can use
           e-OPD without completing this step.
         </p>
@@ -665,17 +665,17 @@ export function PersonnelMfaEnrollmentPage() {
 
       {backupCodes.length > 0 ? (
         <section className="rounded-2xl border border-pending-200 bg-pending-50 p-5">
-          <p className="text-xs font-black uppercase tracking-[0.18em] text-pending-800">
+          <p className="text-sm font-semibold text-pending-800">
             Final step
           </p>
-          <h3 className="mt-2 text-lg font-black text-ink">
+          <h3 className="mt-2 text-lg font-semibold text-ink">
             Save your backup codes
           </h3>
-          <p className="mt-2 text-sm leading-6 text-slate-700">
+          <p className="mt-2 text-sm leading-6 text-ink">
             Each code works once if your authenticator app is unavailable.
             Store them somewhere private before signing out.
           </p>
-          <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl border border-pending-200 bg-white p-4 font-mono text-sm font-bold text-ink-soft">
+          <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl border border-pending-200 bg-white p-4 font-mono text-sm font-semibold text-ink-soft">
             {backupCodes.map((backupCode) => (
               <span key={backupCode}>{backupCode}</span>
             ))}
@@ -691,7 +691,7 @@ export function PersonnelMfaEnrollmentPage() {
               ? "Backup codes copied"
               : "Copy backup codes"}
           </button>
-          <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-pending-200 bg-white p-3 text-sm font-semibold leading-6 text-slate-700">
+          <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-pending-200 bg-white p-3 text-sm font-semibold leading-6 text-ink">
             <input
               type="checkbox"
               className="mt-1 h-4 w-4 accent-brand-700"
@@ -708,14 +708,14 @@ export function PersonnelMfaEnrollmentPage() {
           >
             Sign out and continue
           </button>
-          <p className="mt-3 text-center text-xs leading-5 text-slate-600">
+          <p className="mt-3 text-center text-xs leading-5 text-ink-soft">
             Sign in again and enter a code from your authenticator app to open
             your personnel workspace.
           </p>
         </section>
       ) : authenticatorIsConnected ? (
         <section className="rounded-2xl border border-brand-200 bg-brand-50 p-5">
-          <p className="font-black text-brand-950">
+          <p className="font-semibold text-brand-950">
             Your authenticator is connected
           </p>
           <p className="mt-2 text-sm leading-6 text-brand-900">
@@ -732,11 +732,11 @@ export function PersonnelMfaEnrollmentPage() {
           </button>
         </section>
       ) : !totp ? (
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm shadow-slate-950/5">
-          <h3 className="text-lg font-black text-ink">
+        <section className="rounded-2xl border border-hairline bg-white p-5">
+          <h3 className="text-lg font-semibold text-ink">
             1. Connect an authenticator app
           </h3>
-          <p className="mt-2 text-sm leading-6 text-slate-600">
+          <p className="mt-2 text-sm leading-6 text-ink-soft">
             Install Google Authenticator, Microsoft Authenticator, or another
             TOTP app on your phone. e-OPD does not send this code by Gmail.
           </p>
@@ -758,15 +758,15 @@ export function PersonnelMfaEnrollmentPage() {
           </button>
         </section>
       ) : (
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm shadow-slate-950/5">
-          <h3 className="text-lg font-black text-ink">
+        <section className="rounded-2xl border border-hairline bg-white p-5">
+          <h3 className="text-lg font-semibold text-ink">
             2. Scan and verify
           </h3>
-          <p className="mt-2 text-sm leading-6 text-slate-600">
+          <p className="mt-2 text-sm leading-6 text-ink-soft">
             Scan this QR code in your authenticator app, then enter the
             six-digit code shown there.
           </p>
-          <div className="mt-4 flex justify-center rounded-2xl border border-slate-200 bg-white p-4">
+          <div className="mt-4 flex justify-center rounded-2xl border border-hairline bg-white p-4">
             <QRCodeSVG
               value={totp.uri}
               size={190}
@@ -775,10 +775,10 @@ export function PersonnelMfaEnrollmentPage() {
             />
           </div>
           <div className="mt-4 rounded-xl border border-brand-200 bg-brand-50 p-3">
-            <p className="text-xs font-black uppercase tracking-[0.16em] text-brand-800">
+            <p className="text-xs font-semibold text-brand-800">
               Manual setup key
             </p>
-            <p className="mt-1 break-all font-mono text-sm font-bold text-ink">
+            <p className="mt-1 break-all font-mono text-sm font-semibold text-ink">
               {totp.secret}
             </p>
             <button
@@ -791,7 +791,7 @@ export function PersonnelMfaEnrollmentPage() {
           </div>
           <form className="mt-4 space-y-3" onSubmit={verifyAuthenticator}>
             <label
-              className="block text-sm font-bold text-slate-800"
+              className="block text-sm font-medium text-ink"
               htmlFor="personnel-totp-code"
             >
               Six-digit authenticator code
@@ -835,14 +835,14 @@ export function AccountSecurityPage() {
 
   return (
     <section className="space-y-5">
-      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm shadow-slate-950/5 sm:p-6">
-        <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-700">
+      <div className="rounded-xl border border-hairline bg-white p-5 sm:p-6">
+        <p className="text-sm font-semibold text-accent-700">
           Account protection
         </p>
-        <h1 className="mt-2 text-2xl font-black tracking-tight text-ink">
+        <h1 className="mt-2 text-2xl font-semibold tracking-tight text-ink">
           Account security
         </h1>
-        <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600">
+        <p className="mt-2 max-w-3xl text-sm leading-6 text-ink-soft">
           {isPatient
             ? "Manage your username, password, and active devices here. Authenticator verification is optional for patients and can be enabled for stronger account protection."
             : "Manage your username, password, backup codes, and active devices here. Authenticator verification is required for personnel accounts."}
@@ -851,12 +851,12 @@ export function AccountSecurityPage() {
 
       <EmailVerifiedPasswordChange />
 
-      <div className="min-w-0 overflow-x-auto rounded-xl border border-slate-200 bg-white p-2 shadow-sm shadow-slate-950/5 sm:p-4">
+      <div className="min-w-0 overflow-x-auto rounded-xl border border-hairline bg-white p-2 sm:p-4">
         <div className="px-2 pb-3 pt-2 sm:px-3">
-          <h3 className="text-lg font-black text-ink">
+          <h3 className="text-lg font-semibold text-ink">
             Other security settings
           </h3>
-          <p className="mt-1 text-sm leading-6 text-slate-600">
+          <p className="mt-1 text-sm leading-6 text-ink-soft">
             {isPatient
               ? "Optionally add an authenticator, or manage backup codes, connected accounts, and active devices."
               : "Manage your required authenticator, backup codes, connected accounts, and active devices."}

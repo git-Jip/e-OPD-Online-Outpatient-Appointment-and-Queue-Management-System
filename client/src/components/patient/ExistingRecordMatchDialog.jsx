@@ -61,34 +61,34 @@ export function ExistingRecordMatchDialog({
           {candidates.map((candidate) => (
             <li
               key={candidate.id}
-              className="rounded-xl border border-slate-200 bg-white p-4"
+              className="rounded-xl border border-hairline bg-white p-4"
             >
-              <p className="text-base font-black tracking-tight text-ink-soft">
+              <p className="text-base font-semibold tracking-tight text-ink-soft">
                 {candidate.maskedName}
               </p>
-              <dl className="mt-2 grid gap-x-6 gap-y-1 text-sm font-semibold text-slate-600 sm:grid-cols-2">
+              <dl className="mt-2 grid gap-x-6 gap-y-1 text-sm font-semibold text-ink-soft sm:grid-cols-2">
                 <div className="flex gap-2">
-                  <dt className="text-slate-500">Born</dt>
+                  <dt className="text-ink-soft">Born</dt>
                   <dd>{candidate.birthYear}</dd>
                 </div>
                 {candidate.contactNumberSuffix ? (
                   <div className="flex gap-2">
-                    <dt className="text-slate-500">Mobile</dt>
+                    <dt className="text-ink-soft">Mobile</dt>
                     <dd>{`•••• ${candidate.contactNumberSuffix}`}</dd>
                   </div>
                 ) : null}
                 <div className="flex gap-2">
-                  <dt className="text-slate-500">Registered</dt>
+                  <dt className="text-ink-soft">Registered</dt>
                   <dd>{candidate.registeredOn}</dd>
                 </div>
                 {candidate.lastVisitMonth ? (
                   <div className="flex gap-2">
-                    <dt className="text-slate-500">Last visit</dt>
+                    <dt className="text-ink-soft">Last visit</dt>
                     <dd>{candidate.lastVisitMonth}</dd>
                   </div>
                 ) : null}
               </dl>
-              <p className="mt-2 text-xs font-semibold text-slate-500">
+              <p className="mt-2 text-xs font-semibold text-ink-soft">
                 {`Matched on ${matchReasonText[candidate.matchReason] ?? "your details"}.`}
               </p>
 
@@ -97,7 +97,7 @@ export function ExistingRecordMatchDialog({
                   type="button"
                   disabled={Boolean(busyId)}
                   onClick={() => run(() => onClaim(candidate), candidate.id)}
-                  className="inline-flex flex-1 items-center justify-center rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-black text-white disabled:opacity-60"
+                  className="inline-flex flex-1 items-center justify-center rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
                 >
                   {busyId === candidate.id ? "Sending..." : "Yes, this is my record"}
                 </button>
@@ -105,7 +105,7 @@ export function ExistingRecordMatchDialog({
                   type="button"
                   disabled={Boolean(busyId)}
                   onClick={() => run(() => onDismiss(candidate), candidate.id)}
-                  className="inline-flex flex-1 items-center justify-center rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-black text-slate-700 disabled:opacity-60"
+                  className="inline-flex flex-1 items-center justify-center rounded-xl border border-hairline px-4 py-2.5 text-sm font-semibold text-ink disabled:opacity-60"
                 >
                   No, this is not me
                 </button>
@@ -114,11 +114,11 @@ export function ExistingRecordMatchDialog({
           ))}
         </ul>
 
-        <p className="text-sm font-semibold leading-6 text-slate-600">
-          Choosing <span className="font-black">Yes</span> does not link anything
+        <p className="text-sm font-semibold leading-6 text-ink-soft">
+          Choosing <span className="font-semibold">Yes</span> does not link anything
           on its own. Bring a valid government ID to the OPD counter so staff can
           confirm the record is yours. Choosing{" "}
-          <span className="font-black">No</span> lets you finish setting up a new
+          <span className="font-semibold">No</span> lets you finish setting up a new
           record right away.
         </p>
       </div>

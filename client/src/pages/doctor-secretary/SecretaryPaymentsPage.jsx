@@ -11,6 +11,12 @@ import {
   verifySecretaryPayment,
 } from "../../services/doctorModuleService.js";
 
+/* Module scope so this array keeps one identity across renders. Passed inline
+   as a literal it was a new array every render, which made PaymentWorkspacePage
+   rebuild loadData every render, which re-fired the effect that calls loadData
+   -- an endless render/request loop that unmounted the page. */
+const billableStatuses = ["COMPLETED"];
+
 export function SecretaryPaymentsPage() {
   const getBillableAppointments = useCallback(
     async (filters) => {
@@ -32,7 +38,7 @@ export function SecretaryPaymentsPage() {
       verifyPaymentRecord={verifySecretaryPayment}
       canVerifyPayments
       recordMode="CHARGE_ONLY"
-      billableStatuses={["COMPLETED"]}
+      billableStatuses={billableStatuses}
       showHeaderControls={false}
       headerVariant="compact"
       filterPaymentsByDate={false}

@@ -198,13 +198,13 @@ export function PatientProfilePage() {
     return (
       <section className="mx-auto max-w-4xl">
         <div className="patient-hero-card">
-          <p className="text-sm font-black uppercase tracking-[0.2em] text-brand-300">
+          <p className="text-sm font-semibold text-accent-700">
             Patient profile
           </p>
-          <p className="mt-3 text-2xl font-black tracking-tight text-white">
+          <p className="mt-3 text-2xl font-semibold tracking-tight text-ink">
             Loading profile...
           </p>
-          <p className="mt-2 text-sm font-semibold leading-6 text-slate-300">
+          <p className="mt-2 text-sm font-semibold leading-6 text-ink-soft">
             Please wait while we get your patient details.
           </p>
         </div>
@@ -220,15 +220,15 @@ export function PatientProfilePage() {
   return (
     <section className="mx-auto max-w-4xl">
       <div className="patient-hero-card">
-        <p className="text-sm font-black uppercase tracking-[0.22em] text-brand-300">
+        <p className="text-sm font-semibold text-accent-700">
           {profile?.needsCompletion ? "Profile required" : "Patient access"}
         </p>
-        <h1 className="mt-3 text-4xl font-black tracking-tight text-white">
+        <h1 className="mt-3 text-4xl font-semibold tracking-tight text-ink">
           {profile?.needsCompletion
             ? "Complete your patient profile"
             : "Patient profile"}
         </h1>
-        <p className="mt-3 text-sm font-semibold leading-6 text-slate-300">
+        <p className="mt-3 text-sm font-semibold leading-6 text-ink-soft">
           {profile?.needsCompletion
             ? "Your Google account is connected. Complete your patient profile before booking appointments."
             : "Keep your contact and address information current."}
@@ -243,11 +243,11 @@ export function PatientProfilePage() {
       {error ? <div className="status-error">{error}</div> : null}
 
       {profile && needsPatientTypeChoice ? (
-        <section className="mt-6 rounded-xl border border-brand-100 bg-gradient-to-br from-white to-brand-50/45 p-5 shadow-sm shadow-brand-900/5">
-          <h2 className="text-xl font-black tracking-tight text-ink">
+        <section className="mt-6 rounded-xl border border-brand-100 bg-white p-5">
+          <h2 className="text-xl font-semibold tracking-tight text-ink">
             Have you visited this hospital before?
           </h2>
-          <p className="mt-2 text-sm font-semibold leading-6 text-slate-500">
+          <p className="mt-2 text-sm font-semibold leading-6 text-ink-soft">
             This helps the hospital match your Google account with the right patient record.
           </p>
 
@@ -255,24 +255,24 @@ export function PatientProfilePage() {
             <button
               type="button"
               onClick={() => updateExistingHospitalPatient(false)}
-              className="rounded-2xl border border-brand-100 bg-gradient-to-br from-white to-brand-50/80 p-5 text-left shadow-sm shadow-brand-deep-950/5 transition hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-lg hover:shadow-brand-deep-700/10"
+              className="rounded-2xl border border-brand-100 bg-white p-5 text-left transition hover:border-brand-300 "
             >
-              <span className="block font-black text-ink">
+              <span className="block font-semibold text-ink">
                 New patient
               </span>
-              <span className="mt-2 block text-sm font-semibold leading-6 text-slate-500">
+              <span className="mt-2 block text-sm font-semibold leading-6 text-ink-soft">
                 This is my first time registering with the hospital.
               </span>
             </button>
             <button
               type="button"
               onClick={() => updateExistingHospitalPatient(true)}
-              className="rounded-2xl border border-brand-deep-100 bg-gradient-to-br from-white to-brand-deep-50/80 p-5 text-left shadow-sm shadow-brand-deep-950/5 transition hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-lg hover:shadow-brand-deep-700/10"
+              className="rounded-2xl border border-brand-deep-100 bg-white p-5 text-left transition hover:border-brand-300 "
             >
-              <span className="block font-black text-ink">
+              <span className="block font-semibold text-ink">
                 Old patient
               </span>
-              <span className="mt-2 block text-sm font-semibold leading-6 text-slate-500">
+              <span className="mt-2 block text-sm font-semibold leading-6 text-ink-soft">
                 I already have a hospital record here.
               </span>
             </button>
@@ -283,18 +283,18 @@ export function PatientProfilePage() {
       {profile && !needsPatientTypeChoice ? (
         <form
           onSubmit={handleSubmit}
-          className="mt-6 grid gap-4 rounded-xl border border-brand-100 bg-gradient-to-br from-white to-brand-deep-50/45 p-5 shadow-sm shadow-brand-deep-950/5 sm:grid-cols-2"
+          className="mt-6 grid gap-4 rounded-xl border border-brand-100 bg-white p-5 sm:grid-cols-2"
         >
           <div className="mb-1 sm:col-span-2">
             <div className="flex items-center gap-3">
-              <span className="grid h-9 w-9 place-items-center rounded-2xl bg-gradient-to-br from-brand-500 to-brand-deep-700 text-sm font-black text-white shadow-lg shadow-brand-deep-600/20">
+              <span className="grid h-9 w-9 place-items-center rounded-2xl bg-accent-cta text-sm font-semibold text-white">
                 1
               </span>
-              <h2 className="text-lg font-black tracking-tight text-ink">
+              <h2 className="text-lg font-semibold tracking-tight text-ink">
                 Patient information
               </h2>
             </div>
-            <p className="mt-1 text-sm font-semibold leading-6 text-slate-500">
+            <p className="mt-1 text-sm font-semibold leading-6 text-ink-soft">
               These details are used for hospital records and appointment verification.
             </p>
           </div>
@@ -311,12 +311,12 @@ export function PatientProfilePage() {
               readOnly
               disabled
             />
-            <p className="mt-1.5 text-sm font-semibold text-slate-500">
+            <p className="mt-1.5 text-sm font-semibold text-ink-soft">
               Your verified sign-in address. Change it from Account security.
             </p>
           </div>
           <FormField label="Contact number" name="contactNumber" required value={profile.contactNumber} onChange={updateField} />
-          <label className="text-sm font-bold text-slate-700">
+          <label className="text-sm font-semibold text-ink">
             Gender
             <select
               name="gender"
@@ -341,7 +341,7 @@ export function PatientProfilePage() {
           <FormField label="City / Municipality" name="city" value={profile.city} onChange={updateField} />
           <FormField label="Province" name="province" value={profile.province} onChange={updateField} />
           <div className="sm:col-span-2">
-            <label className="text-sm font-bold text-slate-700">
+            <label className="text-sm font-semibold text-ink">
               Priority lane
               <select
                 name="priorityCategory"
@@ -355,7 +355,7 @@ export function PatientProfilePage() {
                 <option value="PREGNANT">Pregnant</option>
               </select>
             </label>
-            <p className="mt-2 text-sm font-semibold leading-6 text-slate-500">
+            <p className="mt-2 text-sm font-semibold leading-6 text-ink-soft">
               Bring your Senior Citizen ID, PWD ID, or maternal record. The
               doctor&apos;s secretary verifies it at each visit before priority
               applies.
@@ -371,10 +371,10 @@ export function PatientProfilePage() {
         </form>
       ) : (
         <div className="patient-empty-state mt-6">
-          <p className="text-xl font-black tracking-tight text-ink">
+          <p className="text-xl font-semibold tracking-tight text-ink">
             We could not open your profile.
           </p>
-          <p className="mt-2 text-sm font-semibold leading-6 text-slate-600">
+          <p className="mt-2 text-sm font-semibold leading-6 text-ink-soft">
             This can happen if the server is still starting or your session needs to refresh.
           </p>
           <button

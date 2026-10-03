@@ -1,20 +1,12 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
+import { BrandMark } from "./BrandMark.jsx";
 import { useRegisterSW } from "virtual:pwa-register/react";
 
 const DASHBOARD_ROUTE_PATTERN =
   /^\/(?:patient|doctor|secretary|staff|admin|notifications)(?:\/|$)|^\/account\/security(?:\/|$)/;
 
-function BrandMark({ className = "" }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={`brand-mark grid place-items-center ${className}`}
-    >
-      +
-    </span>
-  );
-}
+
 
 function OfflineScreen() {
   const [isChecking, setIsChecking] = useState(false);
@@ -44,16 +36,16 @@ function OfflineScreen() {
   }
 
   return (
-    <main className="grid min-h-[100svh] place-items-center bg-slate-50 px-5 py-10">
-      <section className="w-full max-w-lg rounded-3xl border border-slate-200 bg-white p-7 text-center shadow-xl shadow-slate-950/10 sm:p-10">
-        <BrandMark className="mx-auto h-16 w-16 text-3xl" />
-        <p className="mt-6 text-sm font-extrabold uppercase tracking-[0.18em] text-brand-700">
+    <main className="grid min-h-[100svh] place-items-center bg-canvas-soft px-5 py-10">
+      <section className="w-full max-w-lg rounded-3xl border border-hairline bg-white p-7 text-center sm:p-10">
+        <BrandMark className="mx-auto h-16 w-16" />
+        <p className="mt-6 text-sm font-semibold text-accent-700">
           Connection required
         </p>
-        <h1 className="mt-2 text-3xl font-black text-ink">
+        <h1 className="mt-2 text-3xl font-semibold text-ink">
           You&apos;re offline
         </h1>
-        <p className="mt-4 text-sm leading-6 text-slate-600 sm:text-base">
+        <p className="mt-4 text-sm leading-6 text-ink-soft sm:text-base">
           e-OPD needs an internet connection for live appointments, queues,
           payments, documents, and account access. No changes are saved while
           this screen is shown.
@@ -69,7 +61,7 @@ function OfflineScreen() {
         {retryMessage ? (
           <p
             aria-live="polite"
-            className="mt-4 rounded-xl border border-pending-200 bg-pending-50 p-3 text-sm font-bold text-pending-800"
+            className="mt-4 rounded-xl border border-pending-200 bg-pending-50 p-3 text-sm font-semibold text-pending-800"
           >
             {retryMessage}
           </p>
@@ -139,7 +131,7 @@ export function PwaUpdatePrompt() {
   return (
     <aside
       aria-live="polite"
-      className="fixed left-4 right-4 z-[100] rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl shadow-slate-950/20 sm:left-auto sm:w-[24rem]"
+      className="fixed left-4 right-4 z-[100] rounded-2xl border border-hairline bg-white p-4 sm:left-auto sm:w-[24rem]"
       style={{
         bottom: usesDashboardTabbar
           ? "calc(var(--eopd-tabbar-total) + 1rem)"
@@ -147,12 +139,12 @@ export function PwaUpdatePrompt() {
       }}
     >
       <div className="flex items-start gap-3">
-        <BrandMark className="h-10 w-10 shrink-0 text-lg" />
+        <BrandMark className="h-10 w-10" />
         <div className="min-w-0 flex-1">
-          <p className="font-black text-ink">
+          <p className="font-semibold text-ink">
             {needRefresh ? "e-OPD update ready" : "App shell saved"}
           </p>
-          <p className="mt-1 text-sm leading-5 text-slate-600">
+          <p className="mt-1 text-sm leading-5 text-ink-soft">
             {needRefresh
               ? "Update when it is safe to reload this page. Save any open form first."
               : "If the connection drops, e-OPD will show an offline screen. Live data and actions still require internet."}

@@ -92,7 +92,7 @@ export function PatientRecordLinkPage() {
     return (
       <section className="mx-auto max-w-3xl">
         <div className="patient-hero-card">
-          <p className="mt-3 text-2xl font-black tracking-tight text-white">
+          <p className="mt-3 text-2xl font-semibold tracking-tight text-ink">
             Loading your request...
           </p>
         </div>
@@ -103,13 +103,13 @@ export function PatientRecordLinkPage() {
   return (
     <section className="mx-auto max-w-3xl">
       <div className="patient-hero-card">
-        <p className="text-sm font-black uppercase tracking-[0.22em] text-brand-300">
+        <p className="text-sm font-semibold text-accent-700">
           Hospital record
         </p>
-        <h1 className="mt-3 text-4xl font-black tracking-tight text-white">
+        <h1 className="mt-3 text-4xl font-semibold tracking-tight text-ink">
           {pending ? "Waiting for verification" : "Record link request"}
         </h1>
-        <p className="mt-2 text-sm font-semibold leading-6 text-slate-300">
+        <p className="mt-2 text-sm font-semibold leading-6 text-ink-soft">
           {pending
             ? "OPD staff need to confirm in person that the hospital record belongs to you."
             : "Your request has been reviewed."}
@@ -127,31 +127,31 @@ export function PatientRecordLinkPage() {
 
       {pending ? (
         <div className="patient-empty-state mt-6 text-left">
-          <p className="text-xl font-black tracking-tight text-ink">
+          <p className="text-xl font-semibold tracking-tight text-ink">
             Bring a valid government ID to the OPD counter
           </p>
-          <ol className="mt-4 space-y-3 text-sm font-semibold leading-6 text-slate-600">
+          <ol className="mt-4 space-y-3 text-sm font-semibold leading-6 text-ink-soft">
             <li>
-              <span className="font-black text-ink-soft">1.</span> Go to the OPD
+              <span className="font-semibold text-ink-soft">1.</span> Go to the OPD
               counter at Balayan Bayview Hospital and Medical Center during
               clinic hours.
             </li>
             <li>
-              <span className="font-black text-ink-soft">2.</span> Tell the
+              <span className="font-semibold text-ink-soft">2.</span> Tell the
               staff you requested to link your existing hospital record online.
             </li>
             <li>
-              <span className="font-black text-ink-soft">3.</span> Show your ID.
+              <span className="font-semibold text-ink-soft">3.</span> Show your ID.
               Once staff confirm it, your past visits appear in this account
               straight away.
             </li>
           </ol>
-          <p className="mt-4 text-xs font-semibold text-slate-500">
+          <p className="mt-4 text-xs font-semibold text-ink-soft">
             {`Requested ${formatDateTime(pending.submittedAt)}. This page updates on its own once staff approve it.`}
           </p>
 
-          <div className="mt-6 border-t border-slate-200 pt-5">
-            <p className="text-sm font-semibold leading-6 text-slate-600">
+          <div className="mt-6 border-t border-hairline pt-5">
+            <p className="text-sm font-semibold leading-6 text-ink-soft">
               Changed your mind, or realised the record is not yours? Withdraw
               the request and set up a new patient record instead.
             </p>
@@ -159,7 +159,7 @@ export function PatientRecordLinkPage() {
               type="button"
               onClick={withdraw}
               disabled={withdrawing}
-              className="mt-3 inline-flex items-center justify-center rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-black text-slate-700 disabled:opacity-60"
+              className="mt-3 inline-flex items-center justify-center rounded-xl border border-hairline px-4 py-2.5 text-sm font-semibold text-ink disabled:opacity-60"
             >
               {withdrawing ? "Withdrawing..." : "Withdraw and continue as a new patient"}
             </button>
@@ -167,17 +167,17 @@ export function PatientRecordLinkPage() {
         </div>
       ) : (
         <div className="patient-empty-state mt-6 text-left">
-          <p className="text-xl font-black tracking-tight text-ink">
+          <p className="text-xl font-semibold tracking-tight text-ink">
             {rejected
               ? "Staff could not confirm the record is yours"
               : "No request is waiting"}
           </p>
           {rejected?.reviewNote ? (
-            <p className="mt-2 text-sm font-semibold leading-6 text-slate-600">
+            <p className="mt-2 text-sm font-semibold leading-6 text-ink-soft">
               {`Reason given: ${rejected.reviewNote}`}
             </p>
           ) : null}
-          <p className="mt-2 text-sm font-semibold leading-6 text-slate-600">
+          <p className="mt-2 text-sm font-semibold leading-6 text-ink-soft">
             You can finish setting up your profile as a new patient. If you
             believe this is a mistake, ask OPD staff at the counter.
           </p>

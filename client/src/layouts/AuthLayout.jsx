@@ -1,5 +1,6 @@
 import { Link, Outlet, useLocation } from "react-router-dom";
 import landingHospitalBg from "../assets/landing-hospital-bg.webp";
+import { BrandMark } from "../components/common/BrandMark.jsx";
 import { LegalDocumentModalHost } from "../pages/legal/LegalPages.jsx";
 
 const pageCopy = {
@@ -59,56 +60,61 @@ export function AuthLayout() {
 
   return (
     <main className="min-h-screen bg-white text-ink-soft">
-      <header className="auth-shell-header relative z-30 border-b border-white/15 bg-hero shadow-xl shadow-slate-950/20 lg:sticky lg:top-0">
-        <div className="flex h-[4.5rem] items-center justify-between px-6 sm:px-10 lg:px-14">
+      {/* Same bar as the public site: white, hairline, dark type. */}
+      <header className="auth-shell-header relative z-30 border-b border-hairline bg-white lg:sticky lg:top-0">
+        {/* The brand mark is the way back to the site; there is no separate
+            "Back to home" control, so the bar holds one thing. */}
+        <div className="flex h-[4.5rem] items-center px-6 sm:px-10 lg:px-14">
           <Link to="/" className="inline-flex min-w-0 items-center gap-3" aria-label="e-OPD home">
-            <span className="brand-mark h-11 w-11 shrink-0 text-xl">+</span>
+            <BrandMark className="h-11 w-11" />
             <span className="min-w-0">
-              <strong className="block text-lg font-extrabold leading-5 text-white sm:text-xl">e-OPD</strong>
-              <span className="hidden truncate text-xs font-semibold uppercase tracking-[0.12em] text-brand-100 sm:block">
+              <strong className="block text-lg font-semibold leading-5 tracking-tight text-ink sm:text-xl">e-OPD</strong>
+              <span className="hidden truncate text-xs font-medium tracking-tight text-ink-soft sm:block">
                 Balayan Bayview Hospital and Medical Center
               </span>
             </span>
-          </Link>
-          <Link
-            to="/"
-            className="rounded-xl border border-white/15 bg-white/10 px-4 py-2.5 text-sm font-bold text-white transition hover:border-white/25 hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-300"
-          >
-            Back to home
           </Link>
         </div>
       </header>
 
       <div className="auth-shell-viewport lg:grid lg:grid-cols-2">
-        <section className="auth-shell-visual relative isolate flex min-h-56 flex-col justify-end overflow-hidden text-white sm:min-h-72 lg:sticky lg:self-start">
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 -z-10 bg-cover"
-            style={{
-              backgroundImage: `url(${landingHospitalBg})`,
-              backgroundPosition: "center 30%",
-            }}
-          />
-          <div aria-hidden="true" className="absolute inset-0 -z-10 bg-gradient-to-t from-hero/90 via-hero/45 to-hero/5" />
-
-          <div className="p-6 sm:p-10 lg:p-14">
-            <p className="flex items-center gap-3 text-xs font-extrabold uppercase tracking-[0.22em] text-brand-200">
-              <span aria-hidden="true" className="h-px w-10 bg-brand-300" />
+        {/* The landing hero's construction, turned on its side: a light band,
+            dark type, and the photograph held inside a rounded plate rather
+            than run full bleed under a wash. Nothing here is a text bed, so
+            there is no overlay to get the contrast right. */}
+        <section className="auth-shell-visual flex flex-col bg-canvas-muted px-6 py-10 sm:px-10 sm:py-14 lg:px-14">
+          <div className="mx-auto flex w-full min-h-0 max-w-xl flex-1 flex-col justify-center">
+            <p className="shrink-0 text-base font-semibold text-accent-700">
               {copy.eyebrow}
             </p>
-            <h1 className="mt-4 max-w-xl text-balance text-3xl font-extrabold leading-tight tracking-tight text-white drop-shadow-sm sm:text-4xl lg:mt-5 lg:text-[3.25rem] lg:leading-[1.08]">
+            <h1 className="mt-3 shrink-0 text-balance text-3xl font-semibold leading-tight tracking-tight text-ink sm:text-4xl lg:text-5xl lg:leading-[1.08]">
               {withUnbrokenBrand(copy.title)}
             </h1>
-            <p className="mt-5 hidden max-w-lg text-base font-medium leading-7 text-slate-200 sm:block sm:text-lg sm:leading-8">
+            <p className="mt-4 hidden shrink-0 text-lg leading-relaxed text-ink-soft sm:block">
               {copy.description}
             </p>
 
-            <p className="mt-8 hidden max-w-lg items-start gap-3 border-t border-white/15 pt-5 text-sm leading-6 text-slate-300 lg:flex">
-              <span className="mt-0.5 shrink-0 text-pending-300">
+            {/* The photo is the slack in this column: it takes whatever height
+                is left and shrinks on a short screen, so the copy and the
+                emergency notice never get pushed out of the locked viewport. */}
+            <div className="mt-8 hidden min-h-0 flex-1 overflow-hidden rounded-3xl bg-white lg:block">
+              <img
+                alt="Balayan Bayview Hospital and Medical Center"
+                className="h-full w-full object-cover object-[center_30%]"
+                decoding="async"
+                src={landingHospitalBg}
+              />
+            </div>
+
+            {/* Safety copy, so it keeps a panel of its own rather than
+                dissolving into the band. Amber icon: this is a warning, and
+                warnings stay on the status ramp. */}
+            <p className="mt-8 hidden max-w-lg shrink-0 items-start gap-3 rounded-2xl border border-hairline bg-white p-5 text-sm leading-6 text-ink-soft lg:flex">
+              <span className="mt-0.5 shrink-0 text-pending-600">
                 <AlertIcon />
               </span>
               <span>
-                <strong className="font-extrabold text-white">Not for emergencies.</strong>{" "}
+                <strong className="font-semibold text-ink">Not for emergencies.</strong>{" "}
                 e-OPD is not an emergency service. Go to the nearest emergency department or contact local emergency services.
               </span>
             </p>

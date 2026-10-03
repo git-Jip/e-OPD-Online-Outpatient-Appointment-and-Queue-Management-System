@@ -205,8 +205,7 @@ function QueueMonitor({ queues, error, lastUpdated, loading }) {
   const activeQueue = queues[0];
 
   return (
-    <section className="relative overflow-hidden rounded-3xl border border-brand-100 bg-white p-5 shadow-sm shadow-slate-950/5 sm:p-7">
-      <div className="absolute -right-20 -top-24 h-64 w-64 rounded-full bg-brand-100/60 blur-3xl" />
+    <section className="relative overflow-hidden rounded-3xl border border-brand-100 bg-white p-5 sm:p-7">
       <div className="relative flex flex-wrap items-start justify-between gap-4">
         <div className="flex items-start gap-3">
           <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-brand-50 text-brand-700 ring-1 ring-brand-100">
@@ -214,22 +213,22 @@ function QueueMonitor({ queues, error, lastUpdated, loading }) {
           </span>
           <div>
             <div className="flex items-center gap-2">
-              <p className="text-xs font-black uppercase tracking-[0.18em] text-brand-700">
+              <p className="text-sm font-semibold text-accent-700">
                 Live queue
               </p>
               {activeQueue ? (
-                <span className="flex items-center gap-1.5 text-[0.7rem] font-black uppercase tracking-wide text-success-700">
+                <span className="flex items-center gap-1.5 text-[0.7rem] font-semibold uppercase tracking-wide text-success-700">
                   <span className="h-2 w-2 animate-pulse rounded-full bg-success-500" />
                   Live
                 </span>
               ) : null}
             </div>
-            <h2 className="mt-1 text-2xl font-black tracking-tight text-ink">
+            <h2 className="mt-1 text-2xl font-semibold tracking-tight text-ink">
               {activeQueue ? "Your place in line" : "Queue status"}
             </h2>
           </div>
         </div>
-        <p className="rounded-full bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-500 ring-1 ring-slate-200">
+        <p className="rounded-full bg-canvas-soft px-3 py-1.5 text-xs font-semibold text-ink-soft ring-1 ring-slate-200">
           {lastUpdated
             ? `Updated ${lastUpdated.toLocaleTimeString([], {
                 hour: "numeric",
@@ -242,60 +241,58 @@ function QueueMonitor({ queues, error, lastUpdated, loading }) {
       {error ? <div className="status-error">{error}</div> : null}
 
       {loading && !activeQueue ? (
-        <div className="relative mt-7 grid min-h-64 place-items-center rounded-2xl bg-slate-50 ring-1 ring-slate-100">
+        <div className="relative mt-7 grid min-h-64 place-items-center rounded-2xl bg-canvas-soft ring-1 ring-slate-100">
           <div className="text-center">
             <span className="mx-auto block h-8 w-8 animate-spin rounded-full border-2 border-brand-100 border-t-brand-600" />
-            <p className="mt-4 text-sm font-bold text-slate-500">
+            <p className="mt-4 text-sm font-semibold text-ink-soft">
               Checking your queue status...
             </p>
           </div>
         </div>
       ) : activeQueue ? (
-        <div className="relative mt-7 overflow-hidden rounded-3xl bg-hero p-5 text-white shadow-xl shadow-slate-950/15 sm:p-7">
-          <div className="absolute -right-10 -top-14 h-48 w-48 rounded-full bg-brand-500/20 blur-3xl" />
-          <div className="absolute -bottom-20 left-1/3 h-52 w-52 rounded-full bg-brand-deep-600/20 blur-3xl" />
+        <div className="mt-7 overflow-hidden rounded-3xl border border-hairline bg-canvas-muted p-5 sm:p-7">
 
           <div className="relative grid gap-7 lg:grid-cols-[0.8fr_1.2fr] lg:items-center">
-            <div className="border-b border-white/10 pb-6 lg:border-b-0 lg:border-r lg:pb-0 lg:pr-7">
-              <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-300">
+            <div className="border-b border-hairline pb-6 lg:border-b-0 lg:border-r lg:pb-0 lg:pr-7">
+              <p className="text-sm font-semibold text-accent-700">
                 Your queue number
               </p>
               <div className="mt-3 flex items-end gap-3">
-                <p className="text-7xl font-black leading-none tracking-[-0.08em] sm:text-8xl">
+                <p className="text-7xl font-semibold leading-none tracking-[-0.08em] sm:text-8xl">
                   {activeQueue.queueNumber ?? "—"}
                 </p>
-                <span className="mb-2 rounded-full bg-white/10 px-3 py-1 text-xs font-black uppercase tracking-wide text-brand-100 ring-1 ring-white/15">
+                <span className="mb-2 rounded-full bg-white px-3 py-1 text-xs font-semibold uppercase tracking-wide text-brand-100 ring-1 ring-hairline">
                   {formatQueueStatus(activeQueue.status)}
                 </span>
               </div>
-              <p className="mt-4 text-sm leading-6 text-slate-300">
+              <p className="mt-4 text-sm leading-6 text-ink-soft">
                 Keep this page open. Your position refreshes automatically every 15 seconds.
               </p>
             </div>
 
             <div>
               <div className="grid grid-cols-2 gap-3">
-                <div className="rounded-2xl bg-white/8 p-4 ring-1 ring-white/10">
-                  <p className="text-xs font-bold text-slate-400">Now serving</p>
-                  <p className="mt-2 text-4xl font-black tracking-tight">
+                <div className="rounded-2xl bg-canvas-muted p-4 ring-1 ring-hairline">
+                  <p className="text-xs font-semibold text-ink-soft">Now serving</p>
+                  <p className="mt-2 text-4xl font-semibold tracking-tight">
                     {activeQueue.currentlyServingNumber ?? "—"}
                   </p>
                 </div>
-                <div className="rounded-2xl bg-white/8 p-4 ring-1 ring-white/10">
-                  <p className="text-xs font-bold text-slate-400">People ahead</p>
-                  <p className="mt-2 text-4xl font-black tracking-tight">
+                <div className="rounded-2xl bg-canvas-muted p-4 ring-1 ring-hairline">
+                  <p className="text-xs font-semibold text-ink-soft">People ahead</p>
+                  <p className="mt-2 text-4xl font-semibold tracking-tight">
                     {activeQueue.peopleAhead ?? 0}
                   </p>
                 </div>
               </div>
 
-              <div className="mt-4 flex items-start gap-3 rounded-2xl bg-white/8 p-4 ring-1 ring-white/10">
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand-400/15 text-brand-200">
+              <div className="mt-4 flex items-start gap-3 rounded-2xl bg-canvas-muted p-4 ring-1 ring-hairline">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand-400/15 text-brand-700">
                   <DashboardIcon name="doctor" />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate font-black">{activeQueue.doctor.name}</p>
-                  <p className="mt-1 text-sm text-slate-300">
+                  <p className="truncate font-semibold">{activeQueue.doctor.name}</p>
+                  <p className="mt-1 text-sm text-ink-soft">
                     {activeQueue.doctor.specialization}
                     {activeQueue.doctor.roomNumber
                       ? ` · Room ${activeQueue.doctor.roomNumber}`
@@ -306,7 +303,7 @@ function QueueMonitor({ queues, error, lastUpdated, loading }) {
 
               <Link
                 to="/patient/queue"
-                className="mt-4 inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-black text-ink transition hover:-translate-y-0.5 hover:bg-brand-50"
+                className="mt-4 inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-ink transition hover:bg-brand-50"
               >
                 View queue details
                 <DashboardIcon name="arrow" className="h-4 w-4" />
@@ -315,14 +312,14 @@ function QueueMonitor({ queues, error, lastUpdated, loading }) {
           </div>
         </div>
       ) : (
-        <div className="relative mt-7 flex min-h-64 flex-col items-center justify-center rounded-3xl border border-dashed border-brand-200 bg-gradient-to-br from-slate-50 to-brand-50/70 p-7 text-center">
-          <span className="grid h-14 w-14 place-items-center rounded-2xl bg-white text-brand-700 shadow-sm ring-1 ring-brand-100">
+        <div className="relative mt-7 flex min-h-64 flex-col items-center justify-center rounded-3xl border border-dashed border-brand-200 bg-white p-7 text-center">
+          <span className="grid h-14 w-14 place-items-center rounded-2xl bg-white text-brand-700 ring-1 ring-brand-100">
             <DashboardIcon name="users" className="h-7 w-7" />
           </span>
-          <h3 className="mt-4 text-lg font-black text-ink">
+          <h3 className="mt-4 text-lg font-semibold text-ink">
             You are not in a live queue
           </h3>
-          <p className="mt-2 max-w-md text-sm leading-6 text-slate-600">
+          <p className="mt-2 max-w-md text-sm leading-6 text-ink-soft">
             A queue number appears here after you join today&apos;s clinic list or check in for an approved appointment.
           </p>
         </div>
@@ -343,12 +340,12 @@ function VisitProgress({ status }) {
   const progress = progressByStatus[status] ?? 0;
 
   return (
-    <div className="mt-6 border-t border-slate-100 pt-5">
+    <div className="mt-6 border-t border-hairline pt-5">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-xs font-black uppercase tracking-[0.16em] text-slate-500">
+        <p className="text-sm font-medium text-ink-soft">
           Visit progress
         </p>
-        <p className="text-xs font-bold text-slate-400">Step {progress + 1} of 4</p>
+        <p className="text-xs font-semibold text-ink-soft">Step {progress + 1} of 4</p>
       </div>
       <div className="mt-3 grid grid-cols-4 gap-1.5" aria-label="Appointment progress">
         {steps.map((step, index) => {
@@ -359,16 +356,16 @@ function VisitProgress({ status }) {
             <div key={step} aria-current={current ? "step" : undefined}>
               <span
                 className={`block h-1.5 rounded-full ${
-                  reached ? "bg-brand-600" : "bg-slate-200"
+                  reached ? "bg-brand-600" : "bg-hairline"
                 }`}
               />
               <span
-                className={`mt-2 block text-[0.68rem] font-bold sm:text-xs ${
+                className={`mt-2 block text-[0.68rem] font-semibold sm:text-xs ${
                   current
                     ? "text-brand-800"
                     : reached
-                      ? "text-slate-700"
-                      : "text-slate-400"
+                      ? "text-ink"
+                      : "text-ink-soft"
                 }`}
               >
                 {step}
@@ -387,13 +384,13 @@ function UpcomingAppointmentSummary({ appointment, error, loading }) {
     : null;
 
   return (
-    <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm shadow-slate-950/5 sm:p-7">
+    <section className="rounded-3xl border border-hairline bg-white p-5 sm:p-7">
       <div className="flex items-center justify-between gap-4">
         <div>
-          <p className="text-xs font-black uppercase tracking-[0.18em] text-brand-700">
+          <p className="text-sm font-semibold text-accent-700">
             Next visit
           </p>
-          <h2 className="mt-1 text-2xl font-black tracking-tight text-ink">
+          <h2 className="mt-1 text-2xl font-semibold tracking-tight text-ink">
             Appointment
           </h2>
         </div>
@@ -406,43 +403,43 @@ function UpcomingAppointmentSummary({ appointment, error, loading }) {
 
       {loading ? (
         <div className="mt-7 space-y-4 animate-pulse">
-          <div className="h-20 rounded-2xl bg-slate-100" />
-          <div className="h-12 rounded-2xl bg-slate-100" />
+          <div className="h-20 rounded-2xl bg-canvas-muted" />
+          <div className="h-12 rounded-2xl bg-canvas-muted" />
         </div>
       ) : appointment ? (
         <div className="mt-7">
           <div className="flex items-start gap-4">
-            <div className="grid h-20 w-20 shrink-0 place-items-center rounded-2xl bg-hero text-white shadow-lg shadow-slate-950/15">
+            <div className="grid h-20 w-20 shrink-0 place-items-center rounded-2xl bg-canvas-muted text-ink">
               <span className="text-center">
-                <span className="block text-xs font-black uppercase tracking-wider text-brand-300">
+                <span className="block text-xs font-semibold uppercase tracking-wider text-brand-700">
                   {dateParts.month}
                 </span>
-                <span className="mt-0.5 block text-3xl font-black leading-none">
+                <span className="mt-0.5 block text-3xl font-semibold leading-none">
                   {dateParts.day}
                 </span>
               </span>
             </div>
             <div className="min-w-0 flex-1">
               <StatusBadge kind="appointment" status={appointment.status} />
-              <h3 className="mt-2 truncate text-lg font-black text-ink">
+              <h3 className="mt-2 truncate text-lg font-semibold text-ink">
                 {appointment.doctor.name}
               </h3>
-              <p className="mt-0.5 text-sm font-medium text-slate-500">
+              <p className="mt-0.5 text-sm font-medium text-ink-soft">
                 {appointment.doctor.specialization}
               </p>
             </div>
           </div>
 
           <div className="mt-5 grid gap-2.5">
-            <div className="flex items-center gap-3 rounded-2xl bg-slate-50 px-3.5 py-3 text-sm text-slate-700 ring-1 ring-slate-100">
+            <div className="flex items-center gap-3 rounded-2xl bg-canvas-soft px-3.5 py-3 text-sm text-ink ring-1 ring-slate-100">
               <DashboardIcon name="clock" className="h-4 w-4 shrink-0 text-brand-700" />
-              <span className="font-bold">
+              <span className="font-semibold">
                 {dateParts.weekday} · {appointmentTimeLabel(appointment)}
               </span>
             </div>
-            <div className="flex items-center gap-3 rounded-2xl bg-slate-50 px-3.5 py-3 text-sm text-slate-700 ring-1 ring-slate-100">
+            <div className="flex items-center gap-3 rounded-2xl bg-canvas-soft px-3.5 py-3 text-sm text-ink ring-1 ring-slate-100">
               <DashboardIcon name="pin" className="h-4 w-4 shrink-0 text-brand-700" />
-              <span className="font-bold">
+              <span className="font-semibold">
                 {appointment.doctor.roomNumber
                   ? `Room ${appointment.doctor.roomNumber}`
                   : "Room will be confirmed by the clinic"}
@@ -454,19 +451,19 @@ function UpcomingAppointmentSummary({ appointment, error, loading }) {
 
           <Link
             to="/patient/appointments"
-            className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-black text-slate-800 transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-900"
+            className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl border border-hairline bg-white px-4 py-3 text-sm font-semibold text-ink transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-900"
           >
             Manage appointment
             <DashboardIcon name="arrow" className="h-4 w-4" />
           </Link>
         </div>
       ) : (
-        <div className="mt-7 rounded-3xl border border-dashed border-slate-200 bg-slate-50 p-7 text-center">
-          <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-white text-brand-deep-700 shadow-sm ring-1 ring-brand-deep-100">
+        <div className="mt-7 rounded-3xl border border-dashed border-hairline bg-canvas-soft p-7 text-center">
+          <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-white text-brand-deep-700 ring-1 ring-brand-deep-100">
             <DashboardIcon name="calendar" className="h-7 w-7" />
           </span>
-          <p className="mt-4 font-black text-ink">No upcoming visit</p>
-          <p className="mt-2 text-sm leading-6 text-slate-500">
+          <p className="mt-4 font-semibold text-ink">No upcoming visit</p>
+          <p className="mt-2 text-sm leading-6 text-ink-soft">
             Browse doctors to join today’s clinic or request a future appointment.
           </p>
         </div>
@@ -480,14 +477,14 @@ function QuickActionGrid() {
     <section>
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-xs font-black uppercase tracking-[0.18em] text-brand-700">
+          <p className="text-sm font-semibold text-accent-700">
             More services
           </p>
-          <h2 className="mt-1 text-2xl font-black tracking-tight text-ink">
+          <h2 className="mt-1 text-2xl font-semibold tracking-tight text-ink">
             Patient services
           </h2>
         </div>
-        <p className="text-sm font-medium text-slate-500">
+        <p className="text-sm font-medium text-ink-soft">
           Payments and document requests
         </p>
       </div>
@@ -497,7 +494,7 @@ function QuickActionGrid() {
           <Link
             key={action.title}
             to={action.href}
-            className="group flex min-h-48 flex-col rounded-3xl border border-slate-200 bg-white p-5 shadow-sm shadow-slate-950/5 transition duration-200 hover:-translate-y-1 hover:border-brand-200 hover:shadow-xl hover:shadow-slate-950/8"
+            className="group flex min-h-48 flex-col rounded-3xl border border-hairline bg-white p-5 transition duration-200 hover:border-brand-200 "
           >
             <span
               className={`grid h-12 w-12 place-items-center rounded-2xl ring-1 ${action.tone}`}
@@ -506,20 +503,20 @@ function QuickActionGrid() {
             </span>
 
             <span className="mt-5 block">
-              <span className="text-xs font-black uppercase tracking-[0.14em] text-slate-400">
+              <span className="text-sm font-medium text-ink-soft">
                 {action.meta}
               </span>
-              <span className="mt-1 block text-lg font-black text-ink">
+              <span className="mt-1 block text-lg font-semibold text-ink">
                 {action.title}
               </span>
-              <span className="mt-2 block text-sm leading-6 text-slate-500">
+              <span className="mt-2 block text-sm leading-6 text-ink-soft">
                 {action.description}
               </span>
             </span>
 
-            <span className="mt-auto flex items-center justify-between pt-5 text-sm font-black text-brand-700">
+            <span className="mt-auto flex items-center justify-between pt-5 text-sm font-semibold text-brand-700">
               Open
-              <span className="grid h-8 w-8 place-items-center rounded-full bg-slate-50 transition group-hover:bg-brand-50 group-hover:translate-x-0.5">
+              <span className="grid h-8 w-8 place-items-center rounded-full bg-canvas-soft transition group-hover:bg-brand-50 group-hover:translate-x-0.5">
                 <DashboardIcon name="arrow" className="h-4 w-4" />
               </span>
             </span>
@@ -532,30 +529,28 @@ function QuickActionGrid() {
 
 function PatientSummaryHeader({ firstName }) {
   return (
-    <header className="relative overflow-hidden rounded-3xl bg-hero p-6 text-white shadow-xl shadow-slate-950/15 sm:p-8">
-      <div className="absolute -right-16 -top-28 h-80 w-80 rounded-full bg-brand-deep-600/35 blur-3xl" />
-      <div className="absolute -bottom-36 left-1/4 h-80 w-80 rounded-full bg-brand-500/20 blur-3xl" />
+    <header className="overflow-hidden rounded-3xl border border-hairline bg-card p-6 sm:p-8">
 
       <div className="relative flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
         <div className="max-w-3xl">
           <div className="flex flex-wrap items-center gap-3">
-            <span className="rounded-full bg-brand-400/10 px-3 py-1.5 text-[0.68rem] font-black uppercase tracking-[0.2em] text-brand-200 ring-1 ring-brand-300/20">
+            <span className="rounded-full bg-accent-50 px-3 py-1.5 text-xs font-semibold text-accent-700">
               Patient home
             </span>
-            <span className="text-xs font-bold text-slate-400">{formatToday()}</span>
+            <span className="text-xs font-semibold text-ink-soft">{formatToday()}</span>
           </div>
 
-          <h1 className="mt-5 text-3xl font-black tracking-[-0.035em] text-white sm:text-4xl lg:text-5xl">
+          <h1 className="mt-5 text-3xl font-semibold tracking-[-0.035em] text-ink sm:text-4xl lg:text-5xl">
             {getGreeting()}{firstName ? `, ${firstName}` : ""}.
           </h1>
-          <p className="mt-3 max-w-2xl text-sm leading-7 text-slate-300 sm:text-base">
+          <p className="mt-3 max-w-2xl text-sm leading-7 text-ink-soft sm:text-base">
             Your next visit, live queue position, and patient services are all in one place.
           </p>
         </div>
 
         <Link
           to="/patient/doctors"
-          className="inline-flex w-fit shrink-0 items-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-black text-ink transition hover:-translate-y-0.5 hover:bg-brand-50"
+          className="inline-flex w-fit shrink-0 items-center gap-2 rounded-full bg-accent-cta px-5 py-3 text-sm font-semibold text-white transition hover:bg-accent-700"
         >
           Find a doctor
           <DashboardIcon name="arrow" className="h-4 w-4" />

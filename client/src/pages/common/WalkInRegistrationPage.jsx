@@ -47,6 +47,7 @@ const emptyVisit = {
 };
 
 export function WalkInRegistrationPage({
+  headerClassName = "shared-hero-card",
   registerWalkInVisit,
   searchPatients,
   loadDoctors: loadDoctorList = null,
@@ -340,14 +341,14 @@ export function WalkInRegistrationPage({
           meta={doctorSelectable ? null : <span>Doctor: {fixedDoctorName}</span>}
         />
       ) : (
-        <div className="module-hero-card">
-          <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-300">
+        <div className={headerClassName}>
+          <p className="text-sm font-semibold text-(--hero-eyebrow)">
             {headerEyebrow}
           </p>
-          <h1 className="mt-2 text-3xl font-black tracking-tight text-white">
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight">
             {headerTitle}
           </h1>
-          <p className="mt-2 text-slate-300">{headerDescription}</p>
+          <p className="mt-2 text-(--hero-body)">{headerDescription}</p>
         </div>
       )}
 
@@ -356,12 +357,12 @@ export function WalkInRegistrationPage({
       {lastRegistered ? (
         <div
           aria-live="polite"
-          className="mt-5 rounded-xl border border-success-200 bg-success-50 p-5 shadow-sm shadow-success-900/5"
+          className="mt-5 rounded-xl border border-success-200 bg-success-50 p-5"
         >
-          <p className="text-xs font-black uppercase tracking-[0.18em] text-success-700">
+          <p className="text-sm font-semibold text-success-700">
             Queue number issued
           </p>
-          <p className="mt-1 text-4xl font-black tracking-tight text-success-900">
+          <p className="mt-1 text-4xl font-semibold tracking-tight text-success-900">
             {lastRegistered.queueNumber}
           </p>
           <p className="mt-2 text-sm font-semibold leading-6 text-success-900">
@@ -392,7 +393,7 @@ export function WalkInRegistrationPage({
           role="alert"
           className="mt-6 rounded-2xl border border-pending-300 bg-pending-50 p-5"
         >
-          <h2 className="text-lg font-black tracking-tight text-pending-900">
+          <h2 className="text-lg font-semibold tracking-tight text-pending-900">
             This patient may already be registered
           </h2>
           <p className="mt-1 text-sm font-semibold leading-6 text-pending-800">
@@ -407,16 +408,16 @@ export function WalkInRegistrationPage({
                 key={candidate.patientId}
                 className="rounded-xl border border-pending-200 bg-white p-4"
               >
-                <p className="text-base font-black tracking-tight text-ink-soft">
+                <p className="text-base font-semibold tracking-tight text-ink-soft">
                   {candidate.name}
                 </p>
-                <p className="mt-1 text-sm font-semibold text-slate-600">
+                <p className="mt-1 text-sm font-semibold text-ink-soft">
                   {`Born ${candidate.dateOfBirth} · •••• ${candidate.contactNumberSuffix}`}
                   {candidate.lastVisitDate
                     ? ` · last visit ${candidate.lastVisitDate}`
                     : " · no visits yet"}
                 </p>
-                <p className="mt-1 text-xs font-semibold text-slate-500">
+                <p className="mt-1 text-xs font-semibold text-ink-soft">
                   {candidate.isLinkedOnline
                     ? "Has an online account"
                     : "Counter record, not linked to an online account"}
@@ -437,7 +438,7 @@ export function WalkInRegistrationPage({
               type="button"
               disabled={saving}
               onClick={() => submitWalkIn(null, { confirmedNewPerson: true })}
-              className="inline-flex items-center justify-center rounded-xl border border-pending-400 px-4 py-2.5 text-sm font-black text-pending-900 disabled:opacity-60"
+              className="inline-flex items-center justify-center rounded-xl border border-pending-400 px-4 py-2.5 text-sm font-semibold text-pending-900 disabled:opacity-60"
             >
               This is a different person &mdash; register anyway
             </button>
@@ -453,8 +454,8 @@ export function WalkInRegistrationPage({
       ) : null}
 
       <form onSubmit={submitWalkIn} className="mt-6 grid gap-6 lg:grid-cols-2">
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h2 className="text-lg font-bold text-ink-soft">
+        <div className="rounded-2xl border border-hairline bg-white p-5">
+          <h2 className="text-lg font-semibold text-ink-soft">
             Patient information
           </h2>
           {allowNewPatient ? (
@@ -464,8 +465,8 @@ export function WalkInRegistrationPage({
                 onClick={() => setMode("existing")}
                 className={`rounded-xl px-4 py-2 text-sm font-semibold ${
                   mode === "existing"
-                    ? "bg-brand-700 text-white"
-                    : "bg-slate-100 text-slate-600"
+                    ? "bg-accent-cta text-white"
+                    : "bg-canvas-muted text-ink-soft"
                 }`}
               >
                 Existing patient
@@ -475,8 +476,8 @@ export function WalkInRegistrationPage({
                 onClick={() => setMode("new")}
                 className={`rounded-xl px-4 py-2 text-sm font-semibold ${
                   mode === "new"
-                    ? "bg-brand-700 text-white"
-                    : "bg-slate-100 text-slate-600"
+                    ? "bg-accent-cta text-white"
+                    : "bg-canvas-muted text-ink-soft"
                 }`}
               >
                 New patient
@@ -499,7 +500,7 @@ export function WalkInRegistrationPage({
                         <span className="block font-semibold text-ink-soft">
                           {selectedPatient.name}
                         </span>
-                        <span className="text-sm text-slate-600">
+                        <span className="text-sm text-ink-soft">
                           {patientContactLabel(selectedPatient)}
                           {" | "}
                           {formatLongDate(selectedPatient.dateOfBirth)}
@@ -549,24 +550,24 @@ export function WalkInRegistrationPage({
                         <ul
                           id="walk-in-patient-options"
                           role="listbox"
-                          className="absolute inset-x-0 z-50 mt-1 max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-2xl shadow-slate-950/15"
+                          className="absolute inset-x-0 z-50 mt-1 max-h-72 overflow-y-auto rounded-xl border border-hairline bg-white py-1"
                         >
                           {live.status === "too-short" ? (
-                            <li className="px-3 py-2 text-sm text-slate-500">
+                            <li className="px-3 py-2 text-sm text-ink-soft">
                               Type at least {MINIMUM_SEARCH_LENGTH} characters to
                               search.
                             </li>
                           ) : live.status === "pending" ? (
-                            <li className="px-3 py-2 text-sm text-slate-500">
+                            <li className="px-3 py-2 text-sm text-ink-soft">
                               Searching...
                             </li>
                           ) : live.status === "failed" ? (
-                            <li className="px-3 py-2 text-sm text-slate-500">
+                            <li className="px-3 py-2 text-sm text-ink-soft">
                               Could not search right now. Keep typing to try
                               again.
                             </li>
                           ) : liveResults.length === 0 ? (
-                            <li className="px-3 py-2 text-sm text-slate-500">
+                            <li className="px-3 py-2 text-sm text-ink-soft">
                               {allowNewPatient
                                 ? "No matching patients. Use New patient to register them."
                                 : "No matching patient record. Ask OPD Staff to register this new patient first."}
@@ -588,7 +589,7 @@ export function WalkInRegistrationPage({
                                 <span className="block font-semibold text-ink-soft">
                                   {patient.name}
                                 </span>
-                                <span className="text-sm text-slate-500">
+                                <span className="text-sm text-ink-soft">
                                   {patientContactLabel(patient)}
                                   {" | "}
                                   {formatLongDate(patient.dateOfBirth)}
@@ -620,18 +621,18 @@ export function WalkInRegistrationPage({
                     setPatientSearch(event.target.value);
                     if (searchHint) setSearchHint("");
                   }}
-                  className="min-w-0 flex-1 rounded-xl border border-slate-300 px-3 py-2"
+                  className="min-w-0 flex-1 rounded-xl border border-hairline px-3 py-2"
                 />
                 <button
                   type="button"
                   onClick={findPatients}
-                  className="rounded-xl border border-slate-300 px-4 py-2 font-semibold"
+                  className="rounded-xl border border-hairline px-4 py-2 font-semibold"
                 >
                   Search
                 </button>
               </div>
               {searchHint ? (
-                <p className="mt-2 text-sm font-semibold text-slate-500">
+                <p className="mt-2 text-sm font-semibold text-ink-soft">
                   {searchHint}
                 </p>
               ) : null}
@@ -642,7 +643,7 @@ export function WalkInRegistrationPage({
                     className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 ${
                       selectedPatientId === patient.id
                         ? "border-brand-500 bg-brand-50"
-                        : "border-slate-200"
+                        : "border-hairline"
                     }`}
                   >
                     <input
@@ -656,7 +657,7 @@ export function WalkInRegistrationPage({
                       <span className="block font-semibold text-ink-soft">
                         {patient.name}
                       </span>
-                      <span className="text-sm text-slate-500">
+                      <span className="text-sm text-ink-soft">
                         {/* Staff see the full number; the secretary endpoint
                             returns only the last four digits. */}
                         {patient.contactNumber ??
@@ -676,53 +677,53 @@ export function WalkInRegistrationPage({
             </div>
           ) : (
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              <label className="text-sm font-medium text-slate-700">
+              <label className="text-sm font-medium text-ink">
                 First name
-                <input required name="firstName" value={newPatient.firstName} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2" />
+                <input required name="firstName" value={newPatient.firstName} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
               </label>
-              <label className="text-sm font-medium text-slate-700">
+              <label className="text-sm font-medium text-ink">
                 Last name
-                <input required name="lastName" value={newPatient.lastName} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2" />
+                <input required name="lastName" value={newPatient.lastName} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
               </label>
-              <label className="text-sm font-medium text-slate-700">
+              <label className="text-sm font-medium text-ink">
                 Contact number
-                <input required name="contactNumber" value={newPatient.contactNumber} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2" />
+                <input required name="contactNumber" value={newPatient.contactNumber} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
               </label>
-              <label className="text-sm font-medium text-slate-700">
+              <label className="text-sm font-medium text-ink">
                 Gender
-                <select name="gender" value={newPatient.gender} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2">
+                <select name="gender" value={newPatient.gender} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2">
                   <option value="">Prefer not to say</option>
                   <option value="Female">Female</option>
                   <option value="Male">Male</option>
                 </select>
               </label>
-              <label className="text-sm font-medium text-slate-700">
+              <label className="text-sm font-medium text-ink">
                 Date of birth
-                <input required type="date" max={today} name="dateOfBirth" value={newPatient.dateOfBirth} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2" />
+                <input required type="date" max={today} name="dateOfBirth" value={newPatient.dateOfBirth} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
               </label>
-              <label className="text-sm font-medium text-slate-700 sm:col-span-2">
+              <label className="text-sm font-medium text-ink sm:col-span-2">
                 Address
-                <input required name="addressLine" value={newPatient.addressLine} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2" />
+                <input required name="addressLine" value={newPatient.addressLine} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
               </label>
-              <label className="text-sm font-medium text-slate-700">
+              <label className="text-sm font-medium text-ink">
                 City
-                <input name="city" value={newPatient.city} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2" />
+                <input name="city" value={newPatient.city} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
               </label>
-              <label className="text-sm font-medium text-slate-700">
+              <label className="text-sm font-medium text-ink">
                 Province
-                <input name="province" value={newPatient.province} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2" />
+                <input name="province" value={newPatient.province} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
               </label>
             </div>
           )}
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h2 className="text-lg font-bold text-ink-soft">Visit details</h2>
+        <div className="rounded-2xl border border-hairline bg-white p-5">
+          <h2 className="text-lg font-semibold text-ink-soft">Visit details</h2>
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             {doctorSelectable ? (
-              <label className="text-sm font-medium text-slate-700 sm:col-span-2">
+              <label className="text-sm font-medium text-ink sm:col-span-2">
                 Doctor
-                <select required name="doctorId" value={visit.doctorId} onChange={updateVisit} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2">
+                <select required name="doctorId" value={visit.doctorId} onChange={updateVisit} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2">
                   {doctors.map((doctor) => (
                     <option key={doctor.id} value={doctor.id}>
                       {doctor.name} - {doctor.specialization}
@@ -733,37 +734,37 @@ export function WalkInRegistrationPage({
             ) : (
               /* Read-only: the server resolves the doctor from the signed-in
                  secretary, so there is nothing to choose here. */
-              <div className="text-sm font-medium text-slate-700 sm:col-span-2">
+              <div className="text-sm font-medium text-ink sm:col-span-2">
                 Doctor
-                <p className="mt-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-bold text-ink-soft">
+                <p className="mt-1 rounded-xl border border-hairline bg-canvas-soft px-3 py-2 font-semibold text-ink-soft">
                   {fixedDoctorName}
                 </p>
               </div>
             )}
-            <label className="text-sm font-medium text-slate-700">
+            <label className="text-sm font-medium text-ink">
               Visit date
-              <input required type="date" min={today} max={today} name="appointmentDate" value={visit.appointmentDate} onChange={updateVisit} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2" />
+              <input required type="date" min={today} max={today} name="appointmentDate" value={visit.appointmentDate} onChange={updateVisit} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
             </label>
-            <label className="text-sm font-medium text-slate-700">
+            <label className="text-sm font-medium text-ink">
               Priority claim
-              <select name="priorityCategory" value={visit.priorityCategory} onChange={updateVisit} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2">
+              <select name="priorityCategory" value={visit.priorityCategory} onChange={updateVisit} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2">
                 <option value="">None</option>
                 <option value="SENIOR_CITIZEN">Senior citizen</option>
                 <option value="PERSON_WITH_DISABILITY">PWD</option>
                 <option value="PREGNANT">Pregnant</option>
               </select>
             </label>
-            <label className="text-sm font-medium text-slate-700">
+            <label className="text-sm font-medium text-ink">
               Start time
-              <input required type="time" name="startTime" value={visit.startTime} onChange={updateVisit} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2" />
+              <input required type="time" name="startTime" value={visit.startTime} onChange={updateVisit} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
             </label>
-            <label className="text-sm font-medium text-slate-700">
+            <label className="text-sm font-medium text-ink">
               End time
-              <input required type="time" name="endTime" value={visit.endTime} onChange={updateVisit} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2" />
+              <input required type="time" name="endTime" value={visit.endTime} onChange={updateVisit} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
             </label>
-            <label className="text-sm font-medium text-slate-700 sm:col-span-2">
+            <label className="text-sm font-medium text-ink sm:col-span-2">
               Checkup concern
-              <textarea rows="3" name="reasonForVisit" value={visit.reasonForVisit} onChange={updateVisit} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2" />
+              <textarea rows="3" name="reasonForVisit" value={visit.reasonForVisit} onChange={updateVisit} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
             </label>
           </div>
           {visit.priorityCategory ? (

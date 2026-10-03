@@ -95,7 +95,7 @@ function GoogleButtonContent({
       aria-busy={busy ? "true" : undefined}
       disabled={disabled}
       onClick={onClick ?? onUnavailable}
-      className="flex w-full items-center justify-center gap-3 rounded-2xl border border-brand-deep-100 bg-white px-4 py-3.5 text-sm font-black text-slate-800 shadow-sm shadow-brand-deep-950/5 ring-1 ring-white/80 transition hover:-translate-y-0.5 hover:border-brand-300 hover:bg-brand-50/80 hover:text-brand-deep-700 hover:shadow-lg hover:shadow-brand-deep-700/10 disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60"
+      className="flex w-full items-center justify-center gap-3 rounded-2xl border border-brand-deep-100 bg-white px-4 py-3.5 text-sm font-semibold text-ink ring-1 ring-white/80 transition hover:border-brand-300 hover:bg-brand-50/80 hover:text-brand-deep-700 disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60"
     >
       {busy ? <LoadingSpinner /> : <GoogleIcon />}
       {label ?? getGoogleButtonLabel(mode)}

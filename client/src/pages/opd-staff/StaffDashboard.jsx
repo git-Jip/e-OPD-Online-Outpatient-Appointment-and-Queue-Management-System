@@ -17,22 +17,22 @@ function Metric({ label, value, detail, tone = "brand" }) {
   /* Keyed by role rather than by hue, so a palette change does not leave a
      prop called "cyan" rendering green. A tile that counts a status uses that
      status's own tone -- the Pending tile and a pending badge should not be
-     different colours -- which is also why the identity accent is not offered
-     here. Nothing in a workspace should wear it. */
+     different colours -- which is also why the action orange is not offered
+     here. A tile is a readout, not a control. */
   const tones = {
-    brand: "border-brand-100 from-brand-50 to-white text-brand-900",
-    brandDeep: "border-brand-deep-100 from-brand-deep-50 to-white text-brand-deep-900",
-    info: "border-info-100 from-info-50 to-white text-info-900",
-    pending: "border-pending-100 from-pending-50 to-white text-pending-900",
+    brand: "border-brand-100 bg-brand-50 text-brand-900",
+    brandDeep: "border-brand-deep-100 bg-brand-deep-50 text-brand-deep-900",
+    info: "border-info-100 bg-info-50 text-info-900",
+    pending: "border-pending-100 bg-pending-50 text-pending-900",
   };
 
   return (
-    <article className={`rounded-xl border bg-gradient-to-br p-5 shadow-sm ${tones[tone]}`}>
-      <p className="text-xs font-black uppercase tracking-[0.18em] opacity-70">
+    <article className={`rounded-2xl border p-5 ${tones[tone]}`}>
+      <p className="text-xs font-semibold opacity-70">
         {label}
       </p>
-      <p className="mt-2 text-3xl font-black tracking-tight">{value}</p>
-      <p className="mt-2 text-sm text-slate-600">{detail}</p>
+      <p className="mt-2 text-3xl font-semibold tracking-tight">{value}</p>
+      <p className="mt-2 text-sm text-ink-soft">{detail}</p>
     </article>
   );
 }
@@ -99,21 +99,21 @@ export function StaffDashboard() {
 
   return (
     <section className="space-y-6">
-      <div className="module-hero-card">
+      <div className="staff-hero-card">
         <div className="grid gap-5 lg:grid-cols-[1fr_auto] lg:items-end">
           <div>
-            <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-300">
+            <p className="text-sm font-semibold text-(--hero-eyebrow)">
               OPD staff workspace
             </p>
-            <h1 className="mt-2 text-3xl font-black tracking-tight text-white sm:text-4xl">
+            <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">
               Patient intake dashboard
             </h1>
-            <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-300 sm:text-base">
+            <p className="mt-3 max-w-3xl text-sm leading-6 text-(--hero-body) sm:text-base">
               Register walk-ins, review appointment intake, maintain patient
               records, and prepare operational reports.
             </p>
           </div>
-          <label className="text-sm font-bold text-slate-200">
+          <label className="text-sm font-semibold text-neutral-200">
             Dashboard date
             <input
               type="date"
@@ -126,7 +126,7 @@ export function StaffDashboard() {
             />
           </label>
         </div>
-        <p className="mt-4 border-t border-white/10 pt-3 text-sm font-semibold text-slate-300">
+        <p className="mt-4 border-t border-white/10 pt-3 text-sm font-semibold text-neutral-300">
           {lastUpdated
             ? `Updated ${lastUpdated.toLocaleTimeString()}`
             : "Loading current records"}
@@ -171,20 +171,20 @@ export function StaffDashboard() {
           <Link
             key={href}
             to={href}
-            className="rounded-xl border border-slate-200 bg-white px-4 py-4 text-sm font-black text-slate-800 shadow-sm transition hover:border-brand-300 hover:text-brand-800"
+            className="rounded-xl border border-hairline bg-white px-4 py-4 text-sm font-semibold text-ink transition hover:border-accent-400 hover:text-accent-700"
           >
             {label}
           </Link>
         ))}
       </div>
 
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
+      <section className="overflow-hidden rounded-xl border border-hairline bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline px-5 py-4">
           <div>
-            <p className="text-xs font-black uppercase tracking-[0.18em] text-brand-700">
+            <p className="text-sm font-semibold text-accent-700">
               Patient intake
             </p>
-            <h2 className="mt-1 text-xl font-black text-ink">
+            <h2 className="mt-1 text-xl font-semibold text-ink">
               Appointments needing attention
             </h2>
           </div>
@@ -194,23 +194,23 @@ export function StaffDashboard() {
         </div>
 
         {loading ? (
-          <div className="p-8 text-sm text-slate-500">Loading appointments...</div>
+          <div className="p-8 text-sm text-ink-soft">Loading appointments...</div>
         ) : worklist.length === 0 ? (
           <div className="patient-empty-state m-5">
             No appointment action is needed for this date.
           </div>
         ) : (
-          <div className="divide-y divide-slate-100">
+          <div className="divide-y divide-hairline">
             {worklist.map((appointment) => (
               <article
                 key={appointment.id}
                 className="grid gap-3 px-5 py-4 sm:grid-cols-[1fr_auto] sm:items-center"
               >
                 <div>
-                  <p className="font-black text-ink">
+                  <p className="font-semibold text-ink">
                     {appointment.patient.name}
                   </p>
-                  <p className="mt-1 text-sm text-slate-500">
+                  <p className="mt-1 text-sm text-ink-soft">
                     {appointment.startTime} - {appointment.endTime} |{" "}
                     {appointment.doctor.name}
                   </p>

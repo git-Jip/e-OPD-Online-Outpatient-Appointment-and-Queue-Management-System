@@ -55,11 +55,11 @@ const initialRoleAssignmentForm = {
 };
 
 const inputClassName =
-  "mt-1 w-full rounded-xl border border-slate-300 px-3 py-2";
+  "mt-1 w-full rounded-xl border border-hairline px-3 py-2";
 
 function Field({ label, name, form, onChange, ...inputProps }) {
   return (
-    <label className="text-sm font-medium text-slate-700">
+    <label className="text-sm font-medium text-ink">
       {label}
       <input
         name={name}
@@ -74,7 +74,7 @@ function Field({ label, name, form, onChange, ...inputProps }) {
 
 function DoctorSelect({ form, doctors, onChange }) {
   return (
-    <label className="text-sm font-medium text-slate-700">
+    <label className="text-sm font-medium text-ink">
       Assigned doctor
       <select
         name="assignedDoctorId"
@@ -365,13 +365,13 @@ export function AdminUsersPage() {
 
   return (
     <section>
-      <div className="module-hero-card flex flex-wrap items-start justify-between gap-4">
+      <div className="admin-hero-card flex flex-wrap items-start justify-between gap-4">
         <div>
-          <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-300">
+          <p className="text-sm font-semibold text-(--hero-eyebrow)">
             Administration
           </p>
-          <h1 className="mt-2 text-3xl font-black tracking-tight text-white">User management</h1>
-          <p className="mt-2 text-slate-300">
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight">User management</h1>
+          <p className="mt-2 text-(--hero-body)">
             Create personnel accounts and control access to the e-OPD system.
           </p>
         </div>
@@ -391,16 +391,16 @@ export function AdminUsersPage() {
         <div className="status-error">{error}</div>
       ) : null}
 
-      <div className="mt-6 rounded-[1.75rem] border border-white/75 bg-white/80 p-5 shadow-xl shadow-brand-deep-950/5 backdrop-blur-2xl">
+      <div className="mt-6 rounded-[1.75rem] border border-white/75 bg-white/80 p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <p className="text-xs font-black uppercase tracking-[0.2em] text-brand-700">
+            <p className="text-sm font-semibold text-accent-700">
               Grant access
             </p>
-              <h2 className="mt-2 text-xl font-black tracking-tight text-ink">
+              <h2 className="mt-2 text-xl font-semibold tracking-tight text-ink">
               Assign Doctor, Doctor Secretary, or OPD Staff role
             </h2>
-            <p className="mt-1 text-sm leading-6 text-slate-500">
+            <p className="mt-1 text-sm leading-6 text-ink-soft">
               Search an existing account by email, then grant a staff role and
               create the linked profile if it does not exist yet.
             </p>
@@ -432,35 +432,35 @@ export function AdminUsersPage() {
             <div className="rounded-2xl border border-brand-100 bg-brand-50/60 p-4">
               <div className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
                     Account
                   </p>
-                  <p className="mt-1 font-black text-ink">
+                  <p className="mt-1 font-semibold text-ink">
                     {roleSearchResult.name}
                   </p>
-                  <p className="text-slate-600">{roleSearchResult.email}</p>
+                  <p className="text-ink-soft">{roleSearchResult.email}</p>
                 </div>
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
                     Current role
                   </p>
-                  <p className="mt-1 font-black text-ink">
+                  <p className="mt-1 font-semibold text-ink">
                     {roleSearchResult.role.replaceAll("_", " ")}
                   </p>
                 </div>
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
                     Status
                   </p>
-                  <p className="mt-1 font-black text-ink">
+                  <p className="mt-1 font-semibold text-ink">
                     {roleSearchResult.status}
                   </p>
                 </div>
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
                     Existing profiles
                   </p>
-                  <p className="mt-1 text-slate-700">
+                  <p className="mt-1 text-ink">
                     {[
                       roleSearchResult.hasPatientProfile ? "Patient" : null,
                       roleSearchResult.hasDoctorProfile ? "Doctor" : null,
@@ -478,7 +478,7 @@ export function AdminUsersPage() {
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              <label className="text-sm font-medium text-slate-700">
+              <label className="text-sm font-medium text-ink">
                 Assign role
                 <select
                   name="role"
@@ -611,19 +611,19 @@ export function AdminUsersPage() {
       {showForm ? (
         <form
           onSubmit={submitUser}
-          className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+          className="mt-6 rounded-2xl border border-hairline bg-white p-5"
         >
           <div>
-            <h2 className="text-lg font-bold text-ink-soft">
+            <h2 className="text-lg font-semibold text-ink-soft">
               New personnel account
             </h2>
-            <p className="mt-1 text-sm text-slate-500">
+            <p className="mt-1 text-sm text-ink-soft">
               Patients create their own accounts from the registration page.
             </p>
           </div>
 
           <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <label className="text-sm font-medium text-slate-700">
+            <label className="text-sm font-medium text-ink">
               Role
               <select
                 name="role"
@@ -762,7 +762,7 @@ export function AdminUsersPage() {
 
           <button
             disabled={saving}
-            className="mt-5 rounded-xl bg-brand-700 px-4 py-2 font-semibold text-white hover:bg-brand-800 disabled:opacity-50"
+            className="mt-5 rounded-full bg-accent-cta px-4 py-2 font-semibold text-white hover:bg-accent-700 disabled:opacity-50"
           >
             {saving ? "Creating account..." : "Create account"}
           </button>
@@ -771,20 +771,20 @@ export function AdminUsersPage() {
 
       <form
         onSubmit={submitFilters}
-        className="mt-6 grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-[1fr_180px_180px_auto]"
+        className="mt-6 grid gap-3 rounded-2xl border border-hairline bg-white p-4 sm:grid-cols-[1fr_180px_180px_auto]"
       >
         <input
           name="search"
           placeholder="Search name or email"
           value={filters.search}
           onChange={updateFilter}
-          className="rounded-xl border border-slate-300 px-3 py-2"
+          className="rounded-xl border border-hairline px-3 py-2"
         />
         <select
           name="role"
           value={filters.role}
           onChange={updateFilter}
-          className="rounded-xl border border-slate-300 px-3 py-2"
+          className="rounded-xl border border-hairline px-3 py-2"
         >
           <option value="">All roles</option>
           <option value="PATIENT">Patient</option>
@@ -797,7 +797,7 @@ export function AdminUsersPage() {
           name="status"
           value={filters.status}
           onChange={updateFilter}
-          className="rounded-xl border border-slate-300 px-3 py-2"
+          className="rounded-xl border border-hairline px-3 py-2"
         >
           <option value="">All statuses</option>
           <option value="ACTIVE">Active</option>
@@ -805,14 +805,14 @@ export function AdminUsersPage() {
           <option value="SUSPENDED">Suspended</option>
           <option value="ARCHIVED">Archived</option>
         </select>
-        <button className="rounded-xl border border-slate-300 px-4 py-2 font-semibold hover:bg-slate-50">
+        <button className="rounded-xl border border-hairline px-4 py-2 font-semibold hover:bg-canvas-soft">
           Search
         </button>
       </form>
 
-      <div className="mt-5 overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="mt-5 overflow-x-auto rounded-2xl border border-hairline bg-white">
         <table className="min-w-full text-left text-sm">
-          <thead className="bg-slate-50 text-slate-600">
+          <thead className="bg-canvas-soft text-ink-soft">
             <tr>
               <th className="px-4 py-3">User</th>
               <th className="px-4 py-3">Role</th>
@@ -825,44 +825,44 @@ export function AdminUsersPage() {
           <tbody>
             {loading ? (
               <tr>
-                <td className="px-4 py-6 text-slate-500" colSpan="6">
+                <td className="px-4 py-6 text-ink-soft" colSpan="6">
                   Loading users...
                 </td>
               </tr>
             ) : null}
             {!loading && users.length === 0 ? (
               <tr>
-                <td className="px-4 py-6 text-slate-500" colSpan="6">
+                <td className="px-4 py-6 text-ink-soft" colSpan="6">
                   No users match the selected filters.
                 </td>
               </tr>
             ) : null}
             {!loading
               ? users.map((user) => (
-                  <tr key={user.id} className="border-t border-slate-200">
+                  <tr key={user.id} className="border-t border-hairline">
                     <td className="px-4 py-3">
                       <p className="font-semibold text-ink-soft">{user.name}</p>
-                      <p className="text-slate-500">{user.email}</p>
+                      <p className="text-ink-soft">{user.email}</p>
                     </td>
                     <td className="px-4 py-3">
                       {user.role.replaceAll("_", " ")}
                     </td>
-                    <td className="px-4 py-3 text-slate-600">
+                    <td className="px-4 py-3 text-ink-soft">
                       {user.contactNumber ?? "Not provided"}
                     </td>
                     <td className="px-4 py-3">
-                      <span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-semibold">
+                      <span className="rounded-full bg-canvas-muted px-2 py-1 text-xs font-semibold">
                         {user.status}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-slate-600">
+                    <td className="px-4 py-3 text-ink-soft">
                       {new Date(user.createdAt).toLocaleDateString()}
                     </td>
                     <td className="px-4 py-3">
                       {user.id === currentUser?.id ? (
-                        <span className="text-slate-400">Current account</span>
+                        <span className="text-ink-soft">Current account</span>
                       ) : user.status === "ARCHIVED" ? (
-                        <span className="text-slate-400">
+                        <span className="text-ink-soft">
                           Manage in Archives
                         </span>
                       ) : (
@@ -874,7 +874,7 @@ export function AdminUsersPage() {
                             onChange={(event) =>
                               changeStatus(user.id, event.target.value)
                             }
-                            className="rounded-lg border border-slate-300 px-2 py-1 disabled:opacity-50"
+                            className="rounded-lg border border-hairline px-2 py-1 disabled:opacity-50"
                           >
                             <option value="ACTIVE">Active</option>
                             <option value="INACTIVE">Inactive</option>
@@ -894,7 +894,7 @@ export function AdminUsersPage() {
                               updatingId === user.id || !user.clerkLinked
                             }
                             onClick={() => recoverMfa(user)}
-                            className="font-semibold text-brand-700 hover:underline disabled:cursor-not-allowed disabled:text-slate-400 disabled:no-underline"
+                            className="font-semibold text-brand-700 hover:underline disabled:cursor-not-allowed disabled:text-ink-soft disabled:no-underline"
                             title={
                               user.clerkLinked
                                 ? "Reset MFA after verifying the user's identity"

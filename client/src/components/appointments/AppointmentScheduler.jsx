@@ -146,41 +146,41 @@ export function AppointmentScheduler({
   }
 
   return (
-    <section className="mt-5 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-slate-950/5">
-      <header className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:px-6">
+    <section className="mt-5 overflow-hidden rounded-xl border border-hairline bg-white">
+      <header className="flex flex-wrap items-start justify-between gap-3 border-b border-hairline px-5 py-4 sm:px-6">
         <div>
-          <p className="text-xs font-black uppercase tracking-[0.16em] text-brand-700">
+          <p className="text-sm font-semibold text-accent-700">
             Preferred schedule
           </p>
-          <h3 className="mt-1 text-lg font-black text-ink">
+          <h3 className="mt-1 text-lg font-semibold text-ink">
             Choose a date and time
           </h3>
         </div>
-        <span className="rounded-full border border-pending-200 bg-pending-50 px-3 py-1 text-xs font-bold text-pending-800">
+        <span className="rounded-full border border-pending-200 bg-pending-50 px-3 py-1 text-xs font-semibold text-pending-800">
           Subject to secretary approval
         </span>
       </header>
 
       <div className="grid lg:grid-cols-2">
-        <div className="border-b border-slate-200 p-4 sm:p-5 lg:border-b-0 lg:border-r">
+        <div className="border-b border-hairline p-4 sm:p-5 lg:border-b-0 lg:border-r">
           <div className="flex items-center justify-between gap-3">
             <button
               type="button"
               onClick={() => changeMonth(-1)}
               disabled={previousMonthDisabled}
               aria-label="Previous month"
-              className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-800 disabled:cursor-not-allowed disabled:opacity-35"
+              className="grid h-9 w-9 place-items-center rounded-lg border border-hairline bg-white text-ink-soft transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-800 disabled:cursor-not-allowed disabled:opacity-35"
             >
               <ChevronIcon direction="left" />
             </button>
-            <p className="text-sm font-black text-ink-soft">
+            <p className="text-sm font-semibold text-ink-soft">
               {formatMonth(visibleMonth)}
             </p>
             <button
               type="button"
               onClick={() => changeMonth(1)}
               aria-label="Next month"
-              className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-800"
+              className="grid h-9 w-9 place-items-center rounded-lg border border-hairline bg-white text-ink-soft transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-800"
             >
               <ChevronIcon direction="right" />
             </button>
@@ -190,7 +190,7 @@ export function AppointmentScheduler({
             {weekdayLabels.map((weekday) => (
               <span
                 key={weekday}
-                className="py-1 text-[0.7rem] font-black uppercase text-slate-400"
+                className="py-1 text-[0.7rem] font-semibold uppercase text-ink-soft"
               >
                 {weekday}
               </span>
@@ -216,12 +216,12 @@ export function AppointmentScheduler({
                   aria-label={formatSelectedDate(calendarDay.value)}
                   aria-pressed={isSelected}
                   aria-current={isToday ? "date" : undefined}
-                  className={`relative grid h-10 place-items-center rounded-lg text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
+                  className={`relative grid h-10 place-items-center rounded-lg text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
                     isSelected
-                      ? "bg-gradient-to-r from-brand-600 to-brand-deep-700 text-white shadow-md shadow-brand-deep-700/20"
+                      ? "bg-accent-cta text-white"
                       : isPast
-                        ? "cursor-not-allowed text-slate-300 line-through"
-                        : "text-slate-700 hover:bg-brand-50 hover:text-brand-800"
+                        ? "cursor-not-allowed text-neutral-300 line-through"
+                        : "text-ink hover:bg-brand-50 hover:text-brand-800"
                   }`}
                 >
                   {calendarDay.dayNumber}
@@ -236,8 +236,8 @@ export function AppointmentScheduler({
 
         <div className="p-4 sm:p-5">
           <div>
-            <p className="text-sm font-black text-ink-soft">Preferred time</p>
-            <p className="mt-1 text-xs leading-5 text-slate-500">
+            <p className="text-sm font-semibold text-ink-soft">Preferred time</p>
+            <p className="mt-1 text-xs leading-5 text-ink-soft">
               Choose the time you prefer. The secretary may approve it or offer
               another available time.
             </p>
@@ -245,7 +245,7 @@ export function AppointmentScheduler({
 
           <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3">
             {timeSlots.length === 0 ? (
-              <p className="col-span-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-4 text-sm font-semibold text-slate-500">
+              <p className="col-span-full rounded-lg border border-hairline bg-canvas-soft px-3 py-4 text-sm font-semibold text-ink-soft">
                 {date
                   ? "The doctor does not take appointment requests on this date."
                   : "Select a date to see the available times."}
@@ -263,12 +263,12 @@ export function AppointmentScheduler({
                   disabled={isDisabled}
                   onClick={() => onTimeChange(slot)}
                   aria-pressed={isSelected}
-                  className={`rounded-lg border px-3 py-2.5 text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
+                  className={`rounded-lg border px-3 py-2.5 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
                     isSelected
-                      ? "border-brand-deep-700 bg-gradient-to-r from-brand-600 to-brand-deep-700 text-white shadow-md shadow-brand-deep-700/20"
+                      ? "border-brand-deep-700 bg-accent-cta text-white"
                       : isDisabled
-                        ? "cursor-not-allowed border-slate-100 bg-slate-50 text-slate-300"
-                        : "border-slate-200 bg-white text-slate-700 hover:border-brand-300 hover:bg-brand-50 hover:text-brand-800"
+                        ? "cursor-not-allowed border-hairline bg-canvas-soft text-neutral-300"
+                        : "border-hairline bg-white text-ink hover:border-brand-300 hover:bg-brand-50 hover:text-brand-800"
                   }`}
                 >
                   {formatTime(slot)}
@@ -278,7 +278,7 @@ export function AppointmentScheduler({
           </div>
 
           {!date ? (
-            <p className="mt-4 rounded-lg bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-500">
+            <p className="mt-4 rounded-lg bg-canvas-soft px-3 py-2 text-xs font-semibold text-ink-soft">
               Select a date to enable preferred times.
             </p>
           ) : date === today &&
@@ -290,17 +290,17 @@ export function AppointmentScheduler({
         </div>
       </div>
 
-      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-4 sm:px-6">
+      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline bg-canvas-soft px-5 py-4 sm:px-6">
         <button
           type="button"
           onClick={onReset}
           disabled={!date && !time}
-          className="rounded-lg px-3 py-2 text-sm font-bold text-slate-600 transition hover:bg-white hover:text-ink-soft disabled:cursor-not-allowed disabled:opacity-40"
+          className="rounded-lg px-3 py-2 text-sm font-semibold text-ink-soft transition hover:bg-white hover:text-ink-soft disabled:cursor-not-allowed disabled:opacity-40"
         >
           Reset
         </button>
         <div className="min-w-0 flex-1 text-center">
-          <p className="truncate text-xs font-bold text-slate-500">
+          <p className="truncate text-xs font-semibold text-ink-soft">
             {date
               ? `${formatSelectedDate(date)}${time ? ` at ${formatTime(time)}` : ""}`
               : "Choose a date and time"}

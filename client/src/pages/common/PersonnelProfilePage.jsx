@@ -6,23 +6,23 @@ import { getApiError } from "../../services/api.js";
 
 function ReadOnlyInfo({ label, value }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
-      <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-500">
+    <div className="rounded-xl border border-hairline bg-canvas-soft px-4 py-3">
+      <p className="text-sm font-medium text-ink-soft">
         {label}
       </p>
-      <p className="mt-1 truncate text-sm font-black text-ink">
+      <p className="mt-1 truncate text-sm font-semibold text-ink">
         {value || "Not assigned"}
       </p>
     </div>
   );
 }
 
-function ProfileLoading({ roleLabel }) {
+function ProfileLoading({ roleLabel, headerClassName }) {
   return (
     <section className="mx-auto max-w-5xl">
-      <div className="module-hero-card">
-        <p className="font-black text-white">Loading profile...</p>
-        <p className="mt-1 text-sm text-slate-300">
+      <div className={headerClassName}>
+        <p className="font-semibold">Loading profile...</p>
+        <p className="mt-1 text-sm text-(--hero-body)">
           Please wait while we get your {roleLabel.toLowerCase()} details.
         </p>
       </div>
@@ -59,7 +59,12 @@ function buildPayload(profile) {
   };
 }
 
-export function PersonnelProfilePage({ roleLabel, loadProfile, saveProfile }) {
+export function PersonnelProfilePage({
+  roleLabel,
+  loadProfile,
+  saveProfile,
+  headerClassName = "shared-hero-card",
+}) {
   const { refreshUser } = useAuth();
   const [profile, setProfile] = useState(null);
   const [message, setMessage] = useState("");
@@ -127,24 +132,26 @@ export function PersonnelProfilePage({ roleLabel, loadProfile, saveProfile }) {
   }
 
   if (loading) {
-    return <ProfileLoading roleLabel={roleLabel} />;
+    return (
+      <ProfileLoading roleLabel={roleLabel} headerClassName={headerClassName} />
+    );
   }
 
   return (
     <section className="mx-auto grid max-w-6xl gap-6 xl:grid-cols-[0.85fr_1.4fr]">
       <aside className="section-card self-start">
         <div className="flex items-start gap-4">
-          <div className="grid h-16 w-16 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-brand-500 to-brand-deep-700 text-xl font-black text-white shadow-sm shadow-brand-deep-700/20">
+          <div className="grid h-16 w-16 shrink-0 place-items-center rounded-xl bg-accent-cta text-xl font-semibold text-white">
             {`${profile?.firstName?.charAt(0) ?? ""}${profile?.lastName?.charAt(0) ?? ""}`.toUpperCase() ||
               "PR"}
           </div>
           <div className="min-w-0">
             <p className="soft-pill inline-block">{roleLabel}</p>
-            <h2 className="mt-4 text-2xl font-black tracking-tight text-ink">
+            <h2 className="mt-4 text-2xl font-semibold tracking-tight text-ink">
               {[profile?.firstName, profile?.lastName].filter(Boolean).join(" ") ||
                 "Personnel profile"}
             </h2>
-            <p className="mt-2 break-words text-sm font-semibold text-slate-500">
+            <p className="mt-2 break-words text-sm font-semibold text-ink-soft">
               {profile?.email}
             </p>
           </div>
@@ -166,13 +173,13 @@ export function PersonnelProfilePage({ roleLabel, loadProfile, saveProfile }) {
 
           {profile?.assignedDoctor ? (
             <div className="rounded-xl border border-brand-200 bg-brand-50 p-4">
-              <p className="text-xs font-black uppercase tracking-[0.18em] text-brand-800">
+              <p className="text-xs font-semibold text-brand-800">
                 Assigned doctor
               </p>
-              <p className="mt-2 font-black text-ink">
+              <p className="mt-2 font-semibold text-ink">
                 {profile.assignedDoctor.name}
               </p>
-              <p className="mt-1 text-sm font-semibold text-slate-600">
+              <p className="mt-1 text-sm font-semibold text-ink-soft">
                 {profile.assignedDoctor.specialization}
                 {profile.assignedDoctor.roomNumber
                   ? ` - Room ${profile.assignedDoctor.roomNumber}`
@@ -184,11 +191,11 @@ export function PersonnelProfilePage({ roleLabel, loadProfile, saveProfile }) {
       </aside>
 
       <div>
-        <div className="module-hero-card">
-          <h1 className="text-3xl font-black tracking-tight text-white">
+        <div className={headerClassName}>
+          <h1 className="text-3xl font-semibold tracking-tight text-white">
             {roleLabel} profile
           </h1>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300 sm:text-base">
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-neutral-300 sm:text-base">
             Keep the information used by patients and hospital personnel accurate.
           </p>
         </div>
@@ -274,25 +281,25 @@ export function PersonnelProfilePage({ roleLabel, loadProfile, saveProfile }) {
                   value={profile.secretaryContactNumber ?? ""}
                   onChange={updateField}
                 />
-                <label className="flex min-h-[3.25rem] items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm shadow-slate-950/5">
+                <label className="flex min-h-[3.25rem] items-center gap-3 rounded-xl border border-hairline bg-white px-4 py-3">
                   <input
                     type="checkbox"
                     name="isAcceptingAppointments"
                     checked={Boolean(profile.isAcceptingAppointments)}
                     onChange={updateField}
-                    className="h-5 w-5 rounded border-slate-300 text-brand-700 focus:ring-brand-200"
+                    className="h-5 w-5 rounded border-hairline text-brand-700 focus:ring-brand-200"
                   />
                   <span>
-                    <span className="block text-sm font-black text-ink-soft">
+                    <span className="block text-sm font-semibold text-ink-soft">
                       Accepting appointments
                     </span>
-                    <span className="block text-xs font-semibold text-slate-500">
+                    <span className="block text-xs font-semibold text-ink-soft">
                       Patients can see this doctor in the booking list.
                     </span>
                   </span>
                 </label>
                 <label className="block sm:col-span-2">
-                  <span className="mb-1.5 block text-sm font-bold text-slate-700">
+                  <span className="mb-1.5 block text-sm font-semibold text-ink">
                     Professional bio
                   </span>
                   <textarea
@@ -314,8 +321,8 @@ export function PersonnelProfilePage({ roleLabel, loadProfile, saveProfile }) {
               />
             )}
 
-            <div className="flex flex-col gap-3 border-t border-slate-100 pt-4 sm:col-span-2 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-sm font-semibold text-slate-500">
+            <div className="flex flex-col gap-3 border-t border-hairline pt-4 sm:col-span-2 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-sm font-semibold text-ink-soft">
                 Locked identifiers can only be changed by an administrator.
               </p>
               <button disabled={saving} className="primary-action px-6">
@@ -325,8 +332,8 @@ export function PersonnelProfilePage({ roleLabel, loadProfile, saveProfile }) {
           </form>
         ) : (
           <div className="section-card mt-6">
-            <p className="font-black text-ink-soft">We could not open your profile.</p>
-            <p className="mt-2 text-sm text-slate-600">
+            <p className="font-semibold text-ink-soft">We could not open your profile.</p>
+            <p className="mt-2 text-sm text-ink-soft">
               This can happen if your role was granted but the matching personnel
               record was not completed yet.
             </p>

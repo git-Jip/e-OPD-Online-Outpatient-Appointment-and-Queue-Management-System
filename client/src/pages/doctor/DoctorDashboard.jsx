@@ -3,6 +3,7 @@ import { DashboardWelcome } from "../../components/common/DashboardWelcome.jsx";
 export function DoctorDashboard() {
   return (
     <DashboardWelcome
+      headerClassName="doctor-hero-card"
       title="Doctor dashboard"
       description="Manage clinic availability and monitor your outpatient appointments."
       summaryItems={[

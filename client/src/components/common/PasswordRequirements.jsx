@@ -44,9 +44,9 @@ function AlertIcon() {
 function Requirement({ tone, icon, children }) {
   const toneClass = {
     met: "text-success-700",
-    unmet: "text-slate-500",
+    unmet: "text-ink-soft",
     warn: "text-danger-600",
-    muted: "text-slate-400",
+    muted: "text-ink-soft",
   }[tone];
 
   return (
@@ -62,7 +62,7 @@ function breachRow(status) {
     case "clear":
       return { tone: "met", icon: <CheckIcon />, text: "Not found in a known data breach" };
     case "breached":
-      return { tone: "warn", icon: <AlertIcon />, text: "Found in a known data breach — choose another" };
+      return { tone: "warn", icon: <AlertIcon />, text: "This password is commonly used and easy to guess. Please choose a different password." };
     case "pending":
       return { tone: "muted", icon: <DotIcon />, text: "Checking against known data breaches…" };
     /* Neutral, never red: the patient did not cause this and cannot fix it. */

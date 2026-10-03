@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { BrandMark } from "../common/BrandMark.jsx";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { getRoleDashboardPath } from "../../utils/auth.js";
 
@@ -133,25 +134,18 @@ export function PublicNavbar({ variant = "solid", sections = PUBLIC_NAV_SECTIONS
       ref={headerRef}
       className={`public-navbar ${solid ? "public-navbar-solid" : ""}`}
     >
-      {isOverlay ? (
-        <div
-          aria-hidden="true"
-          className={`public-navbar-scrim ${solid ? "opacity-0" : "opacity-100"}`}
-        />
-      ) : null}
-
       <div className="public-navbar-bar relative mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-3 sm:gap-4 sm:px-6 lg:px-8 lg:py-4">
         <Link to="/" className="flex min-w-0 items-center gap-2 sm:gap-3">
-          <span className="brand-mark h-10 w-10 shrink-0 text-lg sm:h-11 sm:w-11 sm:text-xl">+</span>
+          <BrandMark className="h-10 w-10 sm:h-11 sm:w-11" />
           <span className="min-w-0">
-            <span className="block text-lg font-black leading-5 tracking-tight text-white sm:text-xl">
+            <span className="block text-lg font-semibold leading-5 tracking-tight text-ink sm:text-xl">
               e-OPD
             </span>
             {/* Hidden between lg and xl: that is where the pill nav and the auth
                 buttons appear but the bar is not yet wide enough for all three,
                 so the subtitle wraps to a second line and pushes the header to
                 92px, desyncing it from --eopd-header-h. */}
-            <span className="hidden text-xs font-semibold uppercase tracking-[0.18em] text-brand-100 sm:block lg:hidden xl:block">
+            <span className="hidden text-xs font-medium tracking-tight text-ink-soft sm:block lg:hidden xl:block">
               Balayan Bayview Hospital and Medical Center
             </span>
           </span>
@@ -160,13 +154,13 @@ export function PublicNavbar({ variant = "solid", sections = PUBLIC_NAV_SECTIONS
         {showSections ? (
           <nav
             aria-label="Site sections"
-            className="hidden rounded-full border border-white/20 bg-white/15 p-1 shadow-sm shadow-slate-950/10 backdrop-blur lg:flex"
+            className="hidden items-center gap-1 lg:flex"
           >
             {sections.map((item) => (
               <a
                 key={item.href}
                 href={item.href}
-                className="rounded-full px-4 py-2 text-sm font-semibold text-white transition hover:bg-white/20"
+                className="rounded-full px-4 py-2 text-sm font-medium text-ink transition hover:bg-black/5"
               >
                 {item.label}
               </a>
@@ -178,7 +172,7 @@ export function PublicNavbar({ variant = "solid", sections = PUBLIC_NAV_SECTIONS
           {dashboardPath ? (
             <Link
               to={dashboardPath}
-              className="primary-action whitespace-nowrap px-3 py-2.5 text-sm sm:px-5"
+              className="landing-cta whitespace-nowrap px-3 py-2.5 text-sm sm:px-5"
             >
               Dashboard
             </Link>
@@ -186,13 +180,13 @@ export function PublicNavbar({ variant = "solid", sections = PUBLIC_NAV_SECTIONS
             <>
               <Link
                 to="/login"
-                className="inline-flex rounded-xl px-3 py-2.5 text-sm font-black text-white transition hover:bg-white/15 sm:px-4"
+                className="inline-flex rounded-full px-4 py-2.5 text-sm font-semibold text-ink transition hover:bg-black/5"
               >
                 Sign In
               </Link>
               <Link
                 to="/signup"
-                className={`primary-action px-5 py-2.5 text-sm ${
+                className={`landing-cta px-5 py-2.5 text-sm ${
                   showSections ? "hidden lg:inline-flex" : "hidden sm:inline-flex"
                 }`}
               >
@@ -209,7 +203,7 @@ export function PublicNavbar({ variant = "solid", sections = PUBLIC_NAV_SECTIONS
               aria-expanded={open}
               aria-label={open ? "Close menu" : "Open menu"}
               onClick={() => setOpen((current) => !current)}
-              className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-white transition hover:bg-white/15 sm:h-11 sm:w-11 lg:hidden"
+              className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-ink transition hover:bg-black/5 sm:h-11 sm:w-11 lg:hidden"
             >
               <NavIcon name={open ? "close" : "menu"} />
             </button>
@@ -232,7 +226,7 @@ export function PublicNavbar({ variant = "solid", sections = PUBLIC_NAV_SECTIONS
                 key={item.href}
                 href={item.href}
                 onClick={() => setOpen(false)}
-                className="rounded-xl px-4 py-3 text-base font-bold text-white transition hover:bg-white/15"
+                className="rounded-xl px-4 py-3 text-base font-medium text-ink transition hover:bg-black/5"
               >
                 {item.label}
               </a>
