@@ -44,6 +44,10 @@ The Notification Module provides system-generated alerts related to appointments
 
 The Patient Module allows patients to manage profile and appointment-related activities. It includes profile management, direct doctor browsing, appointment booking, appointment cancellation, medical request submission, history viewing, queue monitoring, payment-related access, and notification viewing.
 
+### Public FAQ
+
+A public FAQ explains how e-OPD works, including booking, visits, payments, and documents. Its answers describe documented system behavior and do not state hospital hours, fees, departments, locations, or contact numbers without hospital-provided facts. It remains a separate page from the landing page.
+
 ### Doctor Module
 
 The Doctor Module allows doctors to manage professional outpatient activities. It includes profile management, schedule management, appointment cancellation, appointment monitoring, patient record review, and medical request management.
@@ -61,6 +65,10 @@ The Utility Module allows administrators to oversee and maintain system-level op
 ### Electronic Medical Record
 
 The system is not a complete electronic medical record system. It supports outpatient records and appointment-related information only, and it should not be documented as a full hospital EMR.
+
+### Emergency Care
+
+e-OPD is not an emergency-care service or a substitute for professional medical advice. For urgent or life-threatening concerns, patients should go to the nearest emergency department or contact local emergency services.
 
 ### Dependence On External Services
 
@@ -92,7 +100,7 @@ The proposed limitation mentions dependence on online payment platforms. The cur
 
 ### Doctor Medical Request Management
 
-The proposed Doctor Module includes medical request management. The current implementation separates this workflow by role: doctor secretaries approve or reject incoming requests for the assigned doctor, while doctors prepare, upload, update, and release approved documents after secretary payment verification.
+The proposed Doctor Module includes medical request management. The current implementation separates this workflow by role: doctor secretaries approve or reject incoming requests for the assigned doctor, and doctors prepare, upload, and update approved documents. The secretary then posts the bill and verifies payment before the doctor releases the document.
 
 ### Doctor Patient Record Review
 
@@ -268,8 +276,8 @@ List expected pages, dashboards, forms, tables, filters, actions, and user flows
 - The doctor secretary Appointments module should keep Today fixed to the current clinic date without displaying a redundant date picker. Appointment history should open on completed consultations for the assigned doctor and provide the date selector for optionally narrowing records to a selected day.
 - The secretary Appointment history view should open on all completed consultations for the assigned doctor, including consultations completed today, and allow optional date filtering. The OPD staff Appointments module should provide a read-only completed-consultation history across the entire OPD with optional date and doctor filters.
 - The default Appointments list should show active operational statuses only; completed visits belong in Patient Records and billing work belongs in Payments.
-- The landing page should use the real hospital image only in a large upper hero, keep the first viewport focused on the hero headline and primary CTA, place informational cards on the white content surface after the hero, and avoid extending the hospital photo into the rest of the page.
-- The public pages (landing, Terms, Privacy) should share one fixed header. It stays a single row at every width: below the desktop breakpoint the section links collapse into a hamburger disclosure panel, while Sign In remains visible in the bar at all widths so the smallest phones keep an account entry point. On the landing page the header starts transparent behind a brand-coloured readability scrim so the hero photo reads full-bleed, then turns solid once the page scrolls; pages without a hero render it solid immediately and omit the section links. Header height is defined once as a CSS variable and drives both the hero top padding and every anchor scroll offset.
+- The landing page should use the real hospital image only in its upper hero, show both Book appointment and Sign in in the first viewport, place white informational tiles on a light-grey band after the hero, and avoid extending the hospital photo into the rest of the page.
+- The public pages (landing, Terms, Privacy, FAQ) should share one fixed, solid header. It stays a single row at every width: below the desktop breakpoint the landing section links collapse into a hamburger disclosure panel, while Sign In remains visible in the bar at all widths so the smallest phones keep an account entry point. Pages without landing sections omit those anchors and retain a mobile menu for the FAQ link. Header height is defined once as a CSS variable and drives both the hero top padding and every anchor scroll offset. The focused payment-return page is exempt from this shared-header rule.
 - The patient profile form should present the account email address as read-only, because it is the address verified at sign-in and is changed from Account Security. A matched hospital record should open in a page-root dialog offering, per candidate, a confirmation that the record is theirs and a statement that it is not, and should say plainly that confirming only starts an in-person check at the OPD counter. The form's entered values must survive either answer.
 - The patient pending-link screen should explain what to bring to the OPD counter, update itself when staff decide without the patient reloading, and always offer to withdraw the request and continue as a new patient.
 - The OPD Patients module should contain record-link requests, ordered longest-waiting first and filterable by status, with two identity columns side by side: what the patient entered online, frozen at submission, and what the counter recorded. Rejection should require a note before the control is usable. The same module should list suspected duplicate records as a read-only follow-up view. The separate Record links navigation item and page may be removed only after these functions and existing pending requests remain accessible in Patients.
@@ -278,7 +286,7 @@ List expected pages, dashboards, forms, tables, filters, actions, and user flows
 - Every colour in the client is defined once, as a semantic token, in the theme block at the top of the client stylesheet. Components reference roles such as brand, success, pending, danger and info; they must not reference a raw colour family. Changing the hospital's palette should be an edit to that one block.
 - The interface separates BRAND from STATUS. Brand is the hospital green from the logo and is used only for chrome: buttons, navigation, hero fields and links. Status colours carry meaning a patient or clerk reads off the screen: green for approved, paid and completed; violet for happening right now, meaning in consultation and being served; amber for pending, skipped and needs-attention; red for rejected and cancelled; blue for confirmed, checked in and queued; grey for no-show, expired and inert.
 - The brand green must never be used as a status colour. It sits close enough in hue to the green that means approved and completed that their pale badge fills cannot be told apart, so a record that is merely checked in would look finished. Chrome is chrome and status is status; the two palettes do not borrow from each other in either direction.
-- The hospital logo is reproduced as vector artwork traced from the supplied file, with the hospital name set as real text beside it rather than baked into an image, so it stays sharp at every size and can be read by a screen reader. The identity orange appears on the logo mark, the favicon and app icons, and the public landing page. On the doctor-secretary queue board, queue-number tiles for approved priority claims may also use orange, including the Now serving tile; pending and rejected claims retain the standard number styling. Orange must not appear on status badges, toasts, buttons, alerts, or other queue, payment or appointment row surfaces, because amber already means pending there. Orange and green can be difficult to distinguish for colour-blind readers, so the adjacent priority badge must also state the status with text and a glyph.
+- The public header and primary app chrome use the hospital's supplied full logo artwork, including its wordmark and swoosh. A logo-only home link must have an accessible name. The identity orange appears on the logo mark, the favicon and app icons, and the public landing page. On the doctor-secretary queue board, queue-number tiles for approved priority claims may also use orange, including the Now serving tile; pending and rejected claims retain the standard number styling. Orange must not appear on status badges, toasts, buttons, alerts, or other queue, payment or appointment row surfaces, because amber already means pending there. Orange and green can be difficult to distinguish for colour-blind readers, so the adjacent priority badge must also state the status with text and a glyph.
 - Every status badge carries a glyph as well as a colour, and the glyph agrees with the tone. Colour must never be the only thing distinguishing one status from another: about one man in twelve cannot separate the red and green ends of the status range, and the queue board is read at a glance.
 - Status presentation is defined once and shared. A status must not be given a different colour on one page than it has on another.
 - Page-level success, warning, and system-error messages should appear as fixed toast notifications so they do not push module layouts down. Field-specific validation should remain near the affected field.

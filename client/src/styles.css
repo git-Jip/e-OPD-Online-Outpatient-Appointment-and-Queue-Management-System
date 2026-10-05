@@ -182,7 +182,16 @@
   /* Height of the fixed public header. Single source of truth for the bar
      itself, the landing hero's top padding, and every anchor scroll offset.
      The media query below must stay in sync with Tailwind's `lg` (64rem). */
-  --eopd-header-h: 4.25rem; /* Mobile public header content height. */
+  /* 72px = the 48px logo lockup + the bar's py-3 (24px). Keep this equal to the
+     logo height plus the bar's padding, or the bar's natural height and its
+     min-height disagree.
+
+     The logo is a 2.09:1 lockup with a three-line wordmark, so its legibility
+     is a direct function of this number: the wordmark renders at height/6.6.
+     The header was briefly 88/112px to make that wordmark 12px; the user found
+     the header too big and chose proportion over legibility. Do not "restore"
+     the larger size on legibility grounds -- that is a settled trade. */
+  --eopd-header-h: 4.5rem; /* Mobile public header content height. */
   --eopd-safe-top: env(safe-area-inset-top, 0px);
   --eopd-header-total: calc(var(--eopd-header-h) + var(--eopd-safe-top));
   --eopd-auth-header-h: 4.5625rem; /* 72px content + 1px divider. */
@@ -208,9 +217,9 @@
 
 @media (min-width: 1024px) {
   :root {
-    /* The pill nav (46px), not the 44px brand mark, is the tallest item
-     once lg kicks in: 46 + lg:py-4 (32) = 78. */
-    --eopd-header-h: 4.875rem; /* 78px */
+    /* The logo lockup, not the 46px pill nav, is the tallest item once lg
+     kicks in: 56 + lg:py-4 (32) = 88. */
+    --eopd-header-h: 5.5rem; /* 88px */
 
     /* No bar at lg. Zeroing the total rather than the height keeps an iPad in
        landscape (>=1024px, non-zero inset) from gaining dead padding. */
@@ -582,7 +591,10 @@ textarea {
    @layer components lose to Tailwind utilities, and these must win so the
    header height stays defined in exactly one place (--eopd-header-h). */
 .public-header-offset {
-  padding-top: calc(var(--eopd-header-total) + 2rem);
+  /* 1.5rem, not 2rem: the header itself grew 20px on mobile to fit the real
+     logo, and this gives most of that back so the phone hero does not lose the
+     vertical space the mobile pass reclaimed. */
+  padding-top: calc(var(--eopd-header-total) + 1.5rem);
 }
 
 .public-anchor-offset {

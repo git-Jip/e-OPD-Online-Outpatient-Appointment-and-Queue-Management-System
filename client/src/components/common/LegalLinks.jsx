@@ -2,12 +2,16 @@ import { Link } from "react-router-dom";
 
 export function LegalLinks({ className = "" }) {
   return (
-    <nav aria-label="Legal" className={`flex flex-wrap items-center justify-center gap-x-4 gap-y-2 ${className}`}>
+    /* "Legal" no longer describes this nav now that it carries the FAQ. */
+    <nav aria-label="Public pages" className={`flex flex-wrap items-center justify-center gap-x-4 gap-y-2 ${className}`}>
       <Link className="font-semibold text-brand-700 underline-offset-4 hover:text-brand-900 hover:underline" to="/terms">
         Terms and Conditions
       </Link>
       <Link className="font-semibold text-brand-700 underline-offset-4 hover:text-brand-900 hover:underline" to="/privacy">
         Privacy Notice
+      </Link>
+      <Link className="font-semibold text-brand-700 underline-offset-4 hover:text-brand-900 hover:underline" to="/faq">
+        FAQ
       </Link>
     </nav>
   );

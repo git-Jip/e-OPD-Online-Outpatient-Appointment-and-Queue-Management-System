@@ -1,6 +1,6 @@
 import { Link, Outlet, useLocation } from "react-router-dom";
 import landingHospitalBg from "../assets/landing-hospital-bg.webp";
-import { BrandMark } from "../components/common/BrandMark.jsx";
+import { HospitalLogo } from "../components/common/HospitalLogo.jsx";
 import { LegalDocumentModalHost } from "../pages/legal/LegalPages.jsx";
 
 const pageCopy = {
@@ -66,13 +66,15 @@ export function AuthLayout() {
             "Back to home" control, so the bar holds one thing. */}
         <div className="flex h-[4.5rem] items-center px-6 sm:px-10 lg:px-14">
           <Link to="/" className="inline-flex min-w-0 items-center gap-3" aria-label="e-OPD home">
-            <BrandMark className="h-11 w-11" />
-            <span className="min-w-0">
-              <strong className="block text-lg font-semibold leading-5 tracking-tight text-ink sm:text-xl">e-OPD</strong>
-              <span className="hidden truncate text-xs font-medium tracking-tight text-ink-soft sm:block">
-                Balayan Bayview Hospital and Medical Center
-              </span>
-            </span>
+            {/* The real logo, at 48px so it sits inside the existing 72px bar:
+                this bar must not grow. Its height is mirrored by
+                --eopd-auth-header-h, which sets the locked desktop viewport,
+                and at 1280x720 the form column already holds 723px in 647px.
+                The hospital name is not repeated beside it -- the logo says it. */}
+            <HospitalLogo plated={false} className="h-12" />
+            <strong className="text-lg font-semibold leading-5 tracking-tight text-ink sm:text-xl">
+              e-OPD
+            </strong>
           </Link>
         </div>
       </header>

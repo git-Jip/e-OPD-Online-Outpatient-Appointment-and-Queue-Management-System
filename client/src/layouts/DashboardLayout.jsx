@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, Outlet, useLocation } from "react-router-dom";
-import { BrandMark } from "../components/common/BrandMark.jsx";
+import { HospitalLogo } from "../components/common/HospitalLogo.jsx";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { useRealtimeRefresh } from "../hooks/useRealtimeRefresh.js";
 import {
@@ -968,14 +968,12 @@ export function DashboardLayout() {
         <aside className="hidden border-hairline bg-white lg:sticky lg:top-0 lg:z-30 lg:block lg:h-screen lg:w-80 lg:shrink-0 lg:border-r">
           <div className="px-5 py-6">
             <Link to="/" className="flex items-center gap-3">
-              <BrandMark className="h-11 w-11" />
-              <span className="min-w-0">
-                <span className="block text-xl font-semibold tracking-tight text-ink">
-                  e-OPD
-                </span>
-                <span className="block text-xs font-semibold leading-5 text-ink-soft">
-                  Balayan Bayview Hospital and Medical Center
-                </span>
+              {/* 56px lockup = 117px wide against the sidebar's 280px of
+                  content width. The hospital name is not repeated beside it --
+                  the logo says it. */}
+              <HospitalLogo plated={false} className="h-14" />
+              <span className="text-xl font-semibold tracking-tight text-ink">
+                e-OPD
               </span>
             </Link>
           </div>
