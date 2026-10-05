@@ -4,6 +4,7 @@ import {
   getBusinessDateText,
   getBusinessTimeText,
 } from "../common/utils/date.js";
+import { listOpenAppointmentTimes } from "./appointmentIntervals.js";
 
 const days = [
   "SUNDAY",
@@ -167,8 +168,8 @@ export async function listAvailableDoctors() {
   });
 }
 
-async function findBookableDoctor(doctorId) {
-  const doctor = await prisma.doctor.findFirst({
+async function findBookableDoctor(doctorId, database = prisma) {
+  const doctor = await database.doctor.findFirst({
     where: {
       id: doctorId,
       isAcceptingAppointments: true,
@@ -247,12 +248,16 @@ function buildDayWindows(schedules, exceptions, date) {
 /* The windows on a date that accept appointment requests. The by-appointment
  * path used to ignore the weekly schedule entirely, which is how a request for
  * 2am on a Sunday reached the secretary. */
-export async function getDoctorAppointmentWindows(doctorId, dateString) {
+export async function getDoctorAppointmentWindows(
+  doctorId,
+  dateString,
+  database = prisma,
+) {
   const date = toDatabaseDate(dateString);
-  await findBookableDoctor(doctorId);
+  await findBookableDoctor(doctorId, database);
 
   const [schedules, exceptions] = await Promise.all([
-    prisma.doctorSchedule.findMany({
+    database.doctorSchedule.findMany({
       where: {
         doctorId,
         dayOfWeek: days[date.getUTCDay()],
@@ -262,7 +267,7 @@ export async function getDoctorAppointmentWindows(doctorId, dateString) {
       },
       orderBy: { startTime: "asc" },
     }),
-    prisma.scheduleException.findMany({
+    database.scheduleException.findMany({
       where: { doctorId, exceptionDate: date },
     }),
   ]);
@@ -272,18 +277,8 @@ export async function getDoctorAppointmentWindows(doctorId, dateString) {
     return [];
   }
 
-  const unavailableExceptions = exceptions.filter(
-    (exception) => exception.type === "UNAVAILABLE",
-  );
-
   return windows
     .filter((window) => windowAllowsMethod(window, "APPOINTMENT"))
-    .filter(
-      (window) =>
-        !unavailableExceptions.some((exception) =>
-          overlaps(window.startTime, window.endTime, exception),
-        ),
-    )
     .map((window) => ({
       startTime: window.startTime,
       endTime: window.endTime,
@@ -308,6 +303,7 @@ function computeDayAvailability({
     hasClinicSchedule: false,
     methods: [],
     appointmentWindows: [],
+    appointmentTimes: [],
     bookingOpensAt: null,
     bookingStatus: "NO_SLOTS",
     slots: [],
@@ -383,11 +379,11 @@ function computeDayAvailability({
     new Map(slots.map((slot) => [slot.startTime, slot])).values(),
   ).sort((left, right) => left.startTime.localeCompare(right.startTime));
 
-  const openAppointmentWindows = appointmentWindows.filter(
-    (window) =>
-      !unavailableExceptions.some((exception) =>
-        overlaps(window.startTime, window.endTime, exception),
-      ),
+  const appointmentTimes = listOpenAppointmentTimes(
+    appointmentWindows,
+    unavailableExceptions,
+    appointments,
+    currentTime,
   );
 
   return {
@@ -397,13 +393,14 @@ function computeDayAvailability({
      * APPOINTMENT with no slots; a clinic day reports SCHEDULE. */
     methods: [
       ...(scheduleWindows.length > 0 ? ["SCHEDULE"] : []),
-      ...(openAppointmentWindows.length > 0 ? ["APPOINTMENT"] : []),
+      ...(appointmentTimes.length > 0 ? ["APPOINTMENT"] : []),
     ],
-    appointmentWindows: openAppointmentWindows.map((window) => ({
+    appointmentWindows: appointmentWindows.map((window) => ({
       startTime: window.startTime,
       endTime: window.endTime,
       slotDurationMinutes: window.slotDurationMinutes,
     })),
+    appointmentTimes,
     bookingOpensAt,
     bookingStatus: isFutureDate
       ? "FUTURE_DATE"
@@ -452,7 +449,7 @@ export async function getDoctorAvailability(doctorId, dateString) {
         appointmentDate: date,
         status: { notIn: ["CANCELLED", "NO_SHOW", "REJECTED", "EXPIRED"] },
       },
-      select: { startTime: true },
+      select: { startTime: true, endTime: true },
     }),
   ]);
 
@@ -500,7 +497,7 @@ export async function getDoctorMonthlyAvailability(doctorId, monthString) {
         appointmentDate: { gte: firstDay, lte: lastDay },
         status: { notIn: ["CANCELLED", "NO_SHOW", "REJECTED", "EXPIRED"] },
       },
-      select: { appointmentDate: true, startTime: true },
+      select: { appointmentDate: true, startTime: true, endTime: true },
     }),
   ]);
 
@@ -546,6 +543,7 @@ export async function getDoctorMonthlyAvailability(doctorId, monthString) {
       hasClinicSchedule: availability.hasClinicSchedule,
       methods: availability.methods,
       appointmentWindows: availability.appointmentWindows,
+      appointmentTimes: availability.appointmentTimes,
       bookingOpensAt: availability.bookingOpensAt,
       bookingStatus: availability.bookingStatus,
     });

@@ -878,11 +878,18 @@ try {
   );
   queueSessionIds.push(manuallyAssignedQueue.queueSessionId);
 
+  /* Dated yesterday on purpose. This appointment exists only so an unposted
+     bill can hang off it; nothing asserts on its date or time. Dated today with
+     a hardcoded 22:45 it collided with the slot the scheduler picks whenever
+     this suite runs between 22:31 and 22:35 -- firstSlotStart lands on 22:45
+     then, and the unique key is (patient, doctor, date, startTime). */
+  const draftBillingDate = new Date(`${appointmentDate}T00:00:00.000Z`);
+  draftBillingDate.setUTCDate(draftBillingDate.getUTCDate() - 1);
   const draftBillingAppointment = await prisma.appointment.create({
     data: {
       patientId: patientRecord.id,
       doctorId: doctorUser.doctor.id,
-      appointmentDate: new Date(`${appointmentDate}T00:00:00.000Z`),
+      appointmentDate: draftBillingDate,
       startTime: "22:45",
       endTime: "23:15",
       reasonForVisit: "Draft billing visibility check",
@@ -1025,7 +1032,7 @@ try {
     data: {
       patientId: patientRecord.id,
       doctorId: doctorUser.doctor.id,
-      appointmentDate: new Date(`${appointmentDate}T00:00:00.000Z`),
+      appointmentDate: pastQueueDate,
       startTime: "23:15",
       endTime: "23:45",
       reasonForVisit: "Online payment sync check",
@@ -1053,6 +1060,16 @@ try {
       paymongoStatus: "active",
     },
   });
+  await prisma.paymentCheckoutSession.create({
+    data: {
+      paymentId: onlineSyncPayment.id,
+      gatewaySessionId: onlineSyncPayment.paymongoCheckoutSessionId,
+      expectedAmountCentavos: 12500,
+      expectedCurrency: "PHP",
+      billRevision: onlineSyncPayment.billRevision,
+      lifecycle: "ACTIVE",
+    },
+  });
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url, options) => {
     if (String(url).includes(onlineSyncPayment.paymongoCheckoutSessionId)) {
@@ -1076,6 +1093,7 @@ try {
                       type: "payment",
                       attributes: {
                         amount: 12500,
+                        currency: "PHP",
                         paid_at: Math.floor(Date.now() / 1000),
                         payment_intent_id: `pi_patient_flow_${stamp}`,
                         source: { type: "gcash" },
@@ -1238,12 +1256,21 @@ try {
     await new Promise((resolve) => server.close(resolve));
   }
 
-  if (queueSessionIds.length > 0) {
+  const fixtureQueueSessions = doctorUserId
+    ? await prisma.queueSession.findMany({
+        where: { doctor: { userId: doctorUserId } },
+        select: { id: true },
+      })
+    : [];
+  const allQueueSessionIds = [
+    ...new Set([...queueSessionIds, ...fixtureQueueSessions.map((session) => session.id)]),
+  ];
+  if (allQueueSessionIds.length > 0) {
     await prisma.queue.deleteMany({
-      where: { queueSessionId: { in: queueSessionIds } },
+      where: { queueSessionId: { in: allQueueSessionIds } },
     });
     await prisma.queueSession.deleteMany({
-      where: { id: { in: queueSessionIds } },
+      where: { id: { in: allQueueSessionIds } },
     });
   }
 

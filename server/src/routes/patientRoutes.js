@@ -76,7 +76,6 @@ patientRouter.get("/queue", getQueue);
 patientRouter.get("/payments", getPayments);
 patientRouter.post(
   "/payments/:id/paymongo-checkout",
-  requireReverification,
   createPayMongoCheckout,
 );
 patientRouter.post(
@@ -85,7 +84,6 @@ patientRouter.post(
 );
 patientRouter.patch(
   "/payments/:id/pay",
-  requireReverification,
   payPayment,
 );
 patientRouter.get("/medical-request-price-rules", getMedicalRequestPriceRules);

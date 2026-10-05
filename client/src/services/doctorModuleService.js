@@ -154,6 +154,21 @@ export async function getSecretaryPayments(filters = {}) {
   return response.data.payments;
 }
 
+export async function getSecretaryCheckoutExceptions(cursor) {
+  const response = await api.get("/doctor/payments/reconciliation", {
+    params: cursor ? { cursor } : {},
+  });
+  return response.data;
+}
+
+export async function reviewSecretaryCheckoutException(checkoutId, note, checkoutSessionId) {
+  const response = await api.patch(
+    `/doctor/payments/reconciliation/${checkoutId}/review`,
+    { note, checkoutSessionId },
+  );
+  return response.data;
+}
+
 export async function getDoctorPriceRules() {
   const response = await api.get("/doctor/price-rules");
   return response.data.priceRules;

@@ -473,3 +473,101 @@ Two things only the user can settle:
    feature's reviews.
 
 I did not edit `.agents/state/tasks.md`; the caller is reconciling it.
+
+## Round 2 (2026-10-03)
+
+- Scope reviewed: the fix round answering Round 1 F1-F9, plus the archive service's safety and audit paths. I am a fresh reviewer agent and did not implement these changes.
+- Spec: revision 3. It adds follow-ups but changes no D1-D12 decision or AC1-AC14 criterion, so plan 4's revision-2 scope and task mapping remain applicable. Its header and the implementation report still cite revision 2; see F3.
+- Baseline: no committed application baseline. `HEAD` is `f53709b`; most application files are staged additions and the feature artifacts and archive service are untracked. I read `git status`, the available working-tree diff against the index, and the full untracked files. The index cannot isolate the prior review round from concurrent branch edits, so authorship of unrelated edits is unproven.
+- Verdict: **changes-requested**.
+
+### Checks (run by this reviewer)
+
+| Command | Result |
+| --- | --- |
+| `npm run lint` | Pass, exit 0; ESLint printed no findings. |
+| `npm run build` | Pass, exit 0; Vite transformed 279 modules and built in 1.48 s. The 974.96 kB JavaScript chunk warning is the known project warning. |
+| `npm run db:validate` | Pass, exit 0; Prisma reported the schema valid. |
+| `npm run test` | **Fail, exit 1** in `test:staff` at `staff-flow.test.js:541`: `409: A closed queue session cannot be reopened.` The three archive suites immediately before it all passed. The staff fixture completes its only 08:00-08:30 queued visit before later trying to pause that session; at 19:53 Singapore time, auto-close correctly closes a session with no active entries. The staff test and closure service have no working-tree diff against the index, so this is pre-existing relative to this review's archive changes. The chain stopped there; later suites were not run. The staff suite's `finally` cleanup completed. |
+| `npm run test:e2e` | **Failed**. Eight tests reported: 3 passed, 5 failed after the dev server logged `ClerkRuntimeError: Failed to load Clerk JS` from the remote `star-llama-12.clerk.accounts.dev` script. The runner hung during shutdown; I interrupted it after all eight results had printed, and the process exited 1. These browser smoke tests do not cover the protected archive UI. |
+
+### Acceptance and traceability
+
+Round 1's source and test mapping still applies except where noted. `yes` here means the code and available test evidence meet the criterion; it does not claim a live Clerk or signed-in UI check.
+
+| Criterion | Result | Evidence or remaining limit |
+| --- | --- | --- |
+| AC1 | yes | `patient-directory-archive-flow.test.js:139-189` now compares account, appointment, queue and payment counts before and after. |
+| AC2 | yes | Staff and doctor directory filtering, with a positive doctor control, in `patient-directory-archive-flow.test.js:192-208`. |
+| AC3 | code/test yes; UI unverified | Staff archived details and the doctor serializer are exercised at `patient-directory-archive-flow.test.js:211-225,379-403`; no protected-page rendering test. |
+| AC4 | yes | Staff, secretary and administrator restore paths in the archive and restore suites; both directory endpoints checked. |
+| AC5 | yes | Role and permission refusals, including both staff mutation routes, in `patient-directory-access-flow.test.js:125-177`. |
+| AC6 | code yes; UI unverified | Doctor host passes no mutation callbacks; `PatientDirectoryPage.jsx:26,332-350` renders no action without them. |
+| AC7 | yes, for state present at guard read | Active-visit 409 test and `patientArchiveService.js:120-140`; concurrent state transitions remain F1. |
+| AC8 | yes, for `UNPAID` as specified | Posted-bill 409 test and `patientArchiveService.js:142-162`; `REJECTED` remains an accepted follow-up. |
+| AC9 | yes | Blank-reason 400 and no archive asserted at `patient-directory-archive-flow.test.js:121-136`. |
+| AC10 | yes | Walk-in and self-booking restore tests at `patient-directory-restore-flow.test.js:111-166,229-333`. |
+| AC11 | unverified | `requireReverification` is mounted, but test auth bypasses the real Clerk challenge; requires real personnel MFA. |
+| AC12 | **no** | Audit assertions cover successful requests, but archive and manual restore can commit without an audit on an audit-write failure (F2). |
+| AC13 | yes, within the current 200-row result | Patient archive ID is taken from the administrator API and used to restore in `patient-directory-restore-flow.test.js:175-218`. The shared 200-row limit is recorded as a spec follow-up. |
+| AC14 | code yes; UI unverified | Generic restoration wording and entity labels in `adminController.js:188-194`, `AdminArchivePage.jsx:98-106`; dashboard tile corrected at `AdminDashboard.jsx:63`. |
+
+| Plan task | Result | Evidence |
+| --- | --- | --- |
+| T4.1-T4.2 | met | Extracted page is 433 lines; archive, restore and access suites are 442, 347 and 224 lines, with 254-line support module. |
+| T4.3 | **not met** | Serializable call exists, but the source comment and design still overstate the protection (F1). |
+| T4.4-T4.5 | met | Administrator list/restore test and wording sites above. |
+| T4.6-T4.7 | met | Dialog-local error now clears on opening, cancelling and view change (`PatientDirectoryPage.jsx:124-138,360-406`); date formatter and throwing fallback remain. |
+| T4.8-T4.13 | met | Secretary path, doctor positive control and archived serializer, permission routes, automatic restore and AC1 preservation assertions are in the three focused suites. |
+| T4.14 | partly met | Earlier corrections were made; source comment at `patientArchiveService.js:102-104` is still false, and spec revision references lag (F1, F3). |
+
+### Findings
+
+| # | Severity | Finding | Where | Required fix |
+| --- | --- | --- | --- | --- |
+| F1 | **major** | The remaining race is broader than the accepted follow-up says. The archive transaction reads the active-appointment predicate and writes `Archive`. A serializable check-in transaction reads and updates the appointment but never checks `Archive`. Archive first, check-in second is a valid serial execution that leaves an archived patient in the queue; PostgreSQL need not abort either side. Serializable isolation alone therefore does **not** close the window against check-in or consultation transitions, contrary to the service comment, design table and spec revision 3 follow-up. The current tests do not exercise this ordering. This is an inference from the code paths and PostgreSQL's guarantee of *some* valid serial order ([PostgreSQL transaction isolation](https://www.postgresql.org/docs/current/transaction-iso.html#XACT-SERIALIZABLE)). | `patientArchiveService.js:102-104,120-127,164-184`; `staffService.js:418-458`; `doctorModuleService.js:1108-1145`; `design.md:143-150`; `spec.md` Follow-ups | Correct the false source/design claim. Amend the approved spec to choose between accepting the broader race and enforcing the invariant when an existing appointment changes status. If enforcing it, update the plan so the status-changing paths coordinate with archive state and test the interleaving. A lock without a post-archive restore/check on the status-changing side is insufficient: it still permits the valid archive-then-check-in order. |
+| F2 | **major** | Audit and state change are not atomic for manual archive or restore. `archivePatient` commits its serializable transaction, then `writeAuditTrail` uses the default Prisma client. `restorePatient` with its default client updates `Archive`, then writes the audit. If the audit insert fails, the HTTP request reports failure after the patient visibility has changed and without the D12/AC12 audit entry. The automatic restore passes a transaction client and does not have this split. | `patientArchiveService.js:164-194,200-230`; `auditService.js:12-33` | Write the archive audit in the same archive transaction. Make the manual restore update and audit one transaction while preserving the existing caller-supplied transaction for automatic restore. Add a focused rollback test or equivalent failure-path proof. |
+| F3 | minor | The spec is revision 3, while plan 4, design and the implementation report still identify revision 2. Revision 3 only changes follow-ups, so this does not invalidate the D/AC mapping, but the traceability labels are stale. | `spec.md:1-7`; `plan-4-review-fixes.md:16`; `design.md:4`; `impl-4-review-fixes.md:16` | Record explicit revalidation against spec revision 3 in the planner/implementer owned artifacts when addressing F1. |
+
+F1 has a deterministic form as well as a concurrent one. A patient with a
+`CONFIRMED` appointment today passes the archive guard, because D9 names only
+`CHECKED_IN`, `IN_QUEUE` and `IN_CONSULTATION`. A later staff or doctor check-in
+changes that existing appointment to `IN_QUEUE` through
+`checkInAppointmentToQueue`, without checking or restoring the `Archive` row
+(`staffService.js:418-458`, `doctorModuleService.js:1108-1145`,
+`appointmentCheckInService.js:65-102`). The patient stays hidden in the default
+directory while the visit is active even when the two requests run strictly one
+after the other. This code path needs to be covered by the decision and fix for
+F1; changing isolation alone cannot address it.
+
+No new dependency, schema change or migration appeared in this fix round. The administrator's shared 200-row cap and `REJECTED` bill rule are accepted spec follow-ups, so this review does not re-litigate them. The unrelated test time-of-day fix in `patient-flow.test.js` is disclosed in `impl-4` and is outside plan 4's archive code; no further scope expansion was found.
+
+### Unverified manual and operational checks
+
+- The protected Patients pages and administrator Archives page have not been exercised by this reviewer with signed-in role accounts. `manual-verification.md` remains the click-through list for the Archived filter, row controls, dialog errors, restoration, keyboard access and wording.
+- AC11 needs a real Clerk personnel MFA session because the integration harness bypasses reverification.
+- No concurrency test currently proves the archive guard against simultaneous check-in or bill posting.
+- The expert-skill index and folder scan contain only `sdd-*` workflow skills; no additional review skill applies.
+
+### Approved spec revision 4 after this review began
+
+The user approved spec revision 4 while this round's checks were running. It
+selects enforcing the archive invariant, atomic auditing, pagination of all
+archives, and continued archiving with a posted `REJECTED` bill. It changes
+D9-D12, adds D13 and AC15-AC19, and supersedes the revision-3 decision question
+in F1. Current code does not meet AC15-AC18: bill posting and check-in do not
+restore the archive, concurrent paths do not coordinate, audit writes are not
+atomic, and `listArchives()` still has `take: 200` without pagination. AC19 is
+consistent with the existing `UNPAID`-only guard. Plan 4 targets spec revision
+2 and must be revalidated or replaced by a new approved plan before those new
+behaviors are implemented. This does not change the Round 2 verdict on the
+reviewed code: **changes-requested**.
+
+### Next step
+
+Use `/sdd-plan` against approved spec revision 4, then `/sdd-implement` for its
+new criteria and F1-F2. An independent reviewer should rerun the checks and
+review the new diff before this feature can be approved. The unrelated staff
+test clock failure also needs a separate fix before a full green test chain can
+be claimed; the Clerk browser check needs a reachable Clerk script or a test
+environment that does not depend on it.

@@ -1,6 +1,10 @@
 import { prisma } from "../config/prisma.js";
 import { AppError } from "../common/utils/AppError.js";
-import { runSerializableTransaction } from "../common/utils/transaction.js";
+import {
+  isSerializationConflict,
+  lockUserForUpdate,
+  runSerializableTransaction,
+} from "../common/utils/transaction.js";
 import {
   buildPatientSearchWhere,
   patientSearchTokens,
@@ -9,6 +13,7 @@ import { orderQueueBoard } from "./queueOrderService.js";
 import {
   listArchivedPatientIds,
   listArchivedPatients,
+  restorePatient,
 } from "./patientArchiveService.js";
 import { registerWalkInVisit } from "./walkInService.js";
 import {
@@ -1173,7 +1178,7 @@ export async function assignSecretaryAppointmentToQueue(userId, appointmentId) {
     if (error.code === "P2002") {
       throw new AppError("This appointment already has a queue number.", 409);
     }
-    if (error.code === "P2034") {
+    if (isSerializationConflict(error)) {
       throw new AppError(
         "This appointment changed while the patient was being checked in. Refresh the appointment list.",
         409,
@@ -1225,6 +1230,16 @@ export async function autoAssignSecretaryQueueNumbers(userId, input) {
       async (transaction) => {
         const ids = [];
 
+        // Preserve queue-number order below while acquiring every patient
+        // lock in stable account-id order across concurrent bulk operations.
+        const patients = await transaction.patient.findMany({
+          where: { id: { in: readyAppointments.map((item) => item.patientId) } },
+          select: { userId: true },
+        });
+        for (const userIdToLock of [...new Set(patients.map((item) => item.userId))].sort()) {
+          await lockUserForUpdate(transaction, userIdToLock);
+        }
+
         for (const appointment of readyAppointments) {
           const freshAppointment = await transaction.appointment.findFirst({
             where: {
@@ -1270,7 +1285,7 @@ export async function autoAssignSecretaryQueueNumbers(userId, input) {
     if (error.code === "P2002") {
       throw new AppError("One or more appointments already have queue numbers.", 409);
     }
-    if (error.code === "P2034") {
+    if (isSerializationConflict(error)) {
       throw new AppError(
         "The appointment list changed while queue numbers were assigned. Refresh the queue.",
         409,
@@ -1376,6 +1391,13 @@ export async function updateSecretaryQueueEntryStatus(
   try {
     await prisma.$transaction(
       async (transaction) => {
+        if (["CALLED", "SERVING"].includes(status)) {
+          await restorePatient({ actorUserId: userId }, queue.patientId, {
+            automatic: true,
+            database: transaction,
+            missingIsError: false,
+          });
+        }
         if (["CALLED", "SERVING"].includes(status)) {
           const activeEntry = await transaction.queue.findFirst({
             where: {

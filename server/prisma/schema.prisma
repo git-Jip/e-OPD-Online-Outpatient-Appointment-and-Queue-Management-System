@@ -161,6 +161,7 @@ enum PaymentMethod {
   CARD
   E_WALLET
   ONLINE
+  FULL_DISCOUNT
 }
 
 enum PaymentStatus {
@@ -290,6 +291,7 @@ model User {
   notifications             Notification[]
   paymentsRecorded          PaymentRecord[]      @relation("PaymentRecordedBy")
   paymentsVerified          PaymentRecord[]      @relation("PaymentVerifiedBy")
+  checkoutExceptionsReviewed PaymentCheckoutSession[] @relation("CheckoutExceptionReviewedBy")
   servicePriceRulesCreated  ServicePriceRule[]   @relation("ServicePriceRuleCreatedBy")
   servicePriceRulesUpdated  ServicePriceRule[]   @relation("ServicePriceRuleUpdatedBy")
   discountRulesCreated      DiscountRule[]       @relation("DiscountRuleCreatedBy")
@@ -760,6 +762,10 @@ model PaymentRecord {
   paymongoStatus            String?           @db.VarChar(50)
   paymongoWebhookEventId    String?           @unique @db.VarChar(100)
   paymongoCheckoutCreatedAt DateTime?
+  billRevision              Int               @default(0)
+  gatewayOperationToken     String?           @unique @db.VarChar(100)
+  gatewayOperationKind      String?           @db.VarChar(30)
+  gatewayOperationStartedAt DateTime?
   paymongoQrGeneratedAt     DateTime?
   paymongoQrExpiresAt       DateTime?
   paidAt                    DateTime?
@@ -777,12 +783,44 @@ model PaymentRecord {
   verifiedBy                User?             @relation("PaymentVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
   lineItems                 PaymentLineItem[]
   discounts                 PaymentDiscount[]
+  checkoutSessions          PaymentCheckoutSession[]
 
   @@index([status, createdAt])
   @@index([servicePriceRuleId])
   @@index([recordedById])
   @@index([paymongoPaymentIntentId])
   @@map("Payment")
+}
+
+model PaymentCheckoutSession {
+  id                     String        @id @default(uuid()) @db.Uuid
+  paymentId              String        @db.Uuid
+  expectedAmountCentavos Int?
+  expectedCurrency       String?       @db.VarChar(3)
+  billRevision           Int?
+    idempotencyKey         String?       @unique @db.VarChar(100)
+    requestPayload         Json?
+  gatewaySessionId       String?       @unique @db.VarChar(100)
+  gatewayCheckoutUrl     String?       @db.VarChar(1000)
+  lifecycle              String        @default("PREPARING") @db.VarChar(30)
+  gatewayPaymentId       String?       @unique @db.VarChar(100)
+  gatewayEventId         String?       @unique @db.VarChar(100)
+  paidAmountCentavos     Int?
+  paidCurrency           String?       @db.VarChar(3)
+  paidAt                 DateTime?
+  reconciliationReason   String?       @db.VarChar(100)
+  reconciliationStatus   String?       @db.VarChar(20)
+  reviewNote             String?       @db.VarChar(1000)
+  reviewedById           String?       @db.Uuid
+  reviewedAt             DateTime?
+  createdAt              DateTime      @default(now())
+  updatedAt              DateTime      @updatedAt
+  payment                PaymentRecord @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  reviewedBy             User?         @relation("CheckoutExceptionReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([paymentId, lifecycle])
+  @@index([reconciliationStatus, createdAt])
+  @@index([reviewedById])
 }
 
 model PaymentLineItem {

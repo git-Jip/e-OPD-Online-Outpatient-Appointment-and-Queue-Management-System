@@ -94,9 +94,11 @@ export async function restoreDatabaseBackup(backupId, confirmation) {
   return response.data.backup;
 }
 
-export async function getArchives() {
-  const response = await api.get("/admin/archives");
-  return response.data.archives;
+export async function getArchives(cursor = null) {
+  const response = await api.get("/admin/archives", {
+    params: { limit: 50, ...(cursor ? { cursor } : {}) },
+  });
+  return response.data;
 }
 
 export async function restoreArchive(archiveId) {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import {
   getSensitiveActionError,
@@ -13,26 +13,31 @@ import { getApiError } from "../../services/api.js";
 export function AdminArchivePage() {
   const restoreWithVerification = useReverifiedAction(restoreArchive);
   const [archives, setArchives] = useState([]);
+  const [cursor, setCursor] = useState(null);
+  const [cursorHistory, setCursorHistory] = useState([]);
+  const [nextCursor, setNextCursor] = useState(null);
   const [loading, setLoading] = useState(true);
   const [restoringId, setRestoringId] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
-  async function loadArchives() {
+  const loadArchives = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      setArchives(await getArchives());
+      const page = await getArchives(cursor);
+      setArchives(page.archives);
+      setNextCursor(page.nextCursor);
     } catch (requestError) {
       setError(getApiError(requestError));
     } finally {
       setLoading(false);
     }
-  }
+  }, [cursor]);
 
   useEffect(() => {
     loadArchives();
-  }, []);
+  }, [loadArchives]);
 
   useRealtimeRefresh(loadArchives);
 
@@ -76,7 +81,7 @@ export function AdminArchivePage() {
       <div className="mt-6 grid gap-4">
         {loading ? (
           <div className="rounded-2xl border border-hairline bg-white p-6 text-ink-soft">
-            Loading archived accounts...
+            Loading archives...
           </div>
         ) : null}
         {!loading && archives.length === 0 ? (
@@ -145,6 +150,33 @@ export function AdminArchivePage() {
               </article>
             ))
           : null}
+      </div>
+      <div className="mt-5 flex items-center justify-between gap-3">
+        <button
+          type="button"
+          className="quiet-action"
+          disabled={loading || cursorHistory.length === 0}
+          onClick={() => {
+            setCursor(cursorHistory.at(-1) ?? null);
+            setCursorHistory((history) => history.slice(0, -1));
+          }}
+        >
+          Previous archives
+        </button>
+        <span className="text-sm text-ink-soft">
+          Page {cursorHistory.length + 1}
+        </span>
+        <button
+          type="button"
+          className="quiet-action"
+          disabled={loading || !nextCursor}
+          onClick={() => {
+            setCursorHistory((history) => [...history, cursor]);
+            setCursor(nextCursor);
+          }}
+        >
+          Next archives
+        </button>
       </div>
     </section>
   );

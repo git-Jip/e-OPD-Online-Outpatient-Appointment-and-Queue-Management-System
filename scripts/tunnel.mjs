@@ -23,6 +23,7 @@ let devProcesses = [];
 let tunnelProcess = null;
 let currentHost = "";
 let shuttingDown = false;
+let restoredEnv = null;
 
 function resolveCloudflared() {
   if (process.env.CLOUDFLARED_PATH) {
@@ -46,6 +47,17 @@ function killTree(child) {
   child.kill();
 }
 
+async function getEnvValue(file, key) {
+  try {
+    const content = await readFile(file, "utf8");
+    const pattern = new RegExp(`^${key}=(.*)` + "$", "m");
+    const match = content.match(pattern);
+    return match ? match[1].trim().replace(/^"|"$/g, "") : "";
+  } catch {
+    return "";
+  }
+}
+
 async function setEnvValue(file, key, value) {
   let content;
 
@@ -67,8 +79,35 @@ async function setEnvValue(file, key, value) {
 }
 
 async function syncTunnelHost(host) {
+  /* A quick tunnel hostname dies with this process and never resolves
+     again. Left behind in server/.env it stays the address the payment
+     gateway sends patients back to on the next plain `npm run dev`, which
+     is a page that cannot load. What the files said before the first
+     rotation is kept here and put back on the way out. */
+  restoredEnv ??= {
+    tunnelHost: await getEnvValue(clientEnvFile, "EOPD_TUNNEL_HOST"),
+    clientUrl: await getEnvValue(serverEnvFile, "CLIENT_URL"),
+  };
+
   await setEnvValue(clientEnvFile, "EOPD_TUNNEL_HOST", host);
   await setEnvValue(serverEnvFile, "CLIENT_URL", `https://${host}`);
+}
+
+async function restoreLocalHost() {
+  if (!restoredEnv) {
+    return;
+  }
+
+  const { tunnelHost, clientUrl } = restoredEnv;
+  restoredEnv = null;
+
+  // A tunnel hostname inherited from an earlier run is as dead as the one
+  // this run made, so neither is handed back.
+  const keptHost = tunnelHost.endsWith(".trycloudflare.com") ? "" : tunnelHost;
+  const keptUrl = !clientUrl || hostPattern.test(clientUrl) ? clientOrigin : clientUrl;
+
+  await setEnvValue(clientEnvFile, "EOPD_TUNNEL_HOST", keptHost);
+  await setEnvValue(serverEnvFile, "CLIENT_URL", keptUrl);
 }
 
 function stopDevProcesses() {
@@ -158,6 +197,9 @@ function shutDown(exitCode = 0) {
   killTree(tunnelProcess);
   stopDevProcesses();
   process.exitCode = exitCode;
+  restoreLocalHost().catch((error) => {
+    console.error("Unable to restore the local development hostname.", error);
+  });
 }
 
 process.on("SIGINT", () => shutDown());

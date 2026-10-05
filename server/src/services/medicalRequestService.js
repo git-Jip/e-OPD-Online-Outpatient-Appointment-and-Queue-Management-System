@@ -1,6 +1,7 @@
 import path from "node:path";
 import { AppError } from "../common/utils/AppError.js";
 import { getBusinessDateText } from "../common/utils/date.js";
+import { runSerializableTransaction } from "../common/utils/transaction.js";
 import { prisma } from "../config/prisma.js";
 import {
   deleteMedicalRequestDocument,
@@ -943,7 +944,35 @@ export async function cancelPatientMedicalRequest(userId, requestId, reason) {
     );
   }
 
-  const updated = await prisma.$transaction(async (transaction) => {
+  const updated = await runSerializableTransaction(prisma, async (transaction) => {
+    const current = await transaction.medicalRequest.findUniqueOrThrow({
+      where: { id: request.id },
+      include: medicalRequestInclude,
+    });
+    if (!cancellableStatuses.includes(current.status)) {
+      throw new AppError(
+        "Only pending or in-review medical requests can be cancelled.",
+        409,
+      );
+    }
+    if (current.paymentRecord) {
+      const payment = current.paymentRecord;
+      const checkoutCount = await transaction.paymentCheckoutSession.count({
+        where: { paymentId: payment.id },
+      });
+      if (
+        !["UNPAID", "REJECTED"].includes(payment.status) ||
+        payment.paymongoCheckoutSessionId ||
+        payment.paymongoPaymentIntentId ||
+        payment.gatewayOperationToken ||
+        checkoutCount > 0
+      ) {
+        throw new AppError(
+          "This request has payment activity that must be resolved before cancellation.",
+          409,
+        );
+      }
+    }
     await transaction.medicalRequest.update({
       where: { id: request.id },
       data: {
@@ -953,9 +982,9 @@ export async function cancelPatientMedicalRequest(userId, requestId, reason) {
       },
     });
 
-    if (request.paymentRecord) {
+    if (current.paymentRecord) {
       await transaction.paymentRecord.delete({
-        where: { id: request.paymentRecord.id },
+        where: { id: current.paymentRecord.id },
       });
     }
 

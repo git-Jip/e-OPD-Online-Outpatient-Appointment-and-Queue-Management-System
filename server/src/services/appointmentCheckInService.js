@@ -4,6 +4,7 @@ import {
   getBusinessTimeText,
 } from "../common/utils/date.js";
 import { assignQueueEntry } from "./queueService.js";
+import { restorePatient } from "./patientArchiveService.js";
 
 export const APPOINTMENT_CHECK_IN_EARLY_MINUTES = 30;
 export const APPOINTMENT_CHECK_IN_GRACE_MINUTES = 15;
@@ -73,6 +74,11 @@ export async function checkInAppointmentToQueue(
   }
 
   assertAppointmentCanCheckIn(appointment, now);
+  await restorePatient({ actorUserId }, appointment.patientId, {
+    automatic: true,
+    database: transaction,
+    missingIsError: false,
+  });
   const checkedInAt = appointment.checkedInAt ?? now;
   const transition = await transaction.appointment.updateMany({
     where: {

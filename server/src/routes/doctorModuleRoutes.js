@@ -17,6 +17,7 @@ import {
   getAppointments,
   getMedicalRequests,
   getPayments,
+  getCheckoutExceptions,
   getPaymentQrStatus,
   getPriorityRequests,
   getActivePriceRules,
@@ -31,6 +32,7 @@ import {
   reviewAppointment,
   reviewMedicalRequest,
   reviewPayment,
+  reviewCheckoutException,
   saveAppointmentDiagnosis,
   saveMedicalRequestPayment,
   savePayment,
@@ -120,6 +122,16 @@ doctorModuleRouter.get(
   "/payments",
   authorizeRoles("DOCTOR_SECRETARY"),
   getPayments,
+);
+doctorModuleRouter.get(
+  "/payments/reconciliation",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  getCheckoutExceptions,
+);
+doctorModuleRouter.patch(
+  "/payments/reconciliation/:id/review",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  reviewCheckoutException,
 );
 doctorModuleRouter.get(
   "/price-rules",

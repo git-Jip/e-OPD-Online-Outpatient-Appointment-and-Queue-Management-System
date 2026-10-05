@@ -1,7 +1,7 @@
 import { AppError } from "../common/utils/AppError.js";
 import { getBusinessDateText } from "../common/utils/date.js";
 import { prisma } from "../config/prisma.js";
-import { runSerializableTransaction } from "../common/utils/transaction.js";
+import { lockUserForUpdate } from "../common/utils/transaction.js";
 import { writeAuditTrail } from "./auditService.js";
 import { toDatabaseDate } from "./doctorService.js";
 
@@ -92,25 +92,60 @@ async function findActiveArchive(database, patientId) {
   });
 }
 
-export async function archivePatient(actor, patientId, reason) {
-  /* Serializable, not merely transactional.
-   *
-     An earlier version wrapped these guards in a plain `prisma.$transaction`
-     and claimed that closed the race. It did not: that runs at READ
-     COMMITTED, where each statement takes a fresh snapshot and a plain SELECT
-     takes no lock, so a check-in or a posted bill committing between a guard
-     read and the upsert still got through. Isolation is what closes the
-     window -- the conflicting pair now fails and replays from a fresh
-     snapshot, and the helper retries P2034 for us.
+async function requireSecretaryPatientScope(transaction, actorUserId, patientId) {
+  const secretary = await transaction.doctorSecretary.findUnique({
+    where: { userId: actorUserId },
+    select: { assignedDoctorId: true, isActive: true },
+  });
+  const completedVisit = secretary?.isActive
+    ? await transaction.appointment.findFirst({
+        where: {
+          patientId,
+          doctorId: secretary.assignedDoctorId,
+          status: "COMPLETED",
+        },
+        select: { id: true },
+      })
+    : null;
+  if (!completedVisit) {
+    throw new AppError("Patient record not found.", 404);
+  }
+}
 
-     Safe to raise here because archivePatient owns this transaction and
-     shares it with nothing; booking and walk-in registration are untouched. */
-  const result = await runSerializableTransaction(prisma, async (transaction) => {
-    const patient = await transaction.patient.findUnique({
-      where: { id: patientId },
-    });
-    if (!patient) {
-      throw new AppError("Patient record not found.", 404);
+async function lockPatient(transaction, patientId) {
+  const patient = await transaction.patient.findUnique({
+    where: { id: patientId },
+  });
+  if (!patient) {
+    throw new AppError("Patient record not found.", 404);
+  }
+  await lockUserForUpdate(transaction, patient.userId);
+  return patient;
+}
+
+export async function archivePatient(
+  actor,
+  patientId,
+  reason,
+  { assignedDoctorScope = false } = {},
+) {
+  const result = await prisma.$transaction(async (transaction) => {
+    const patient = await lockPatient(transaction, patientId);
+
+    /* A physical row-version change makes an older SERIALIZABLE check-in
+       snapshot retry after taking this shared lock. The account values stay
+       unchanged, including updatedAt. READ COMMITTED guard reads below see
+       any activity that committed before this lock was acquired. */
+    await transaction.$executeRaw`
+      UPDATE "User" SET "id" = "id" WHERE "id" = ${patient.userId}::uuid
+    `;
+
+    if (assignedDoctorScope) {
+      await requireSecretaryPatientScope(
+        transaction,
+        actor.actorUserId,
+        patientId,
+      );
     }
 
     if (await findActiveArchive(transaction, patientId)) {
@@ -161,7 +196,7 @@ export async function archivePatient(actor, patientId, reason) {
       );
     }
 
-    return transaction.archive.upsert({
+    const archive = await transaction.archive.upsert({
       where: {
         entityType_entityId: { entityType: ENTITY_TYPE, entityId: patientId },
       },
@@ -181,15 +216,17 @@ export async function archivePatient(actor, patientId, reason) {
         archivedById: actor.actorUserId,
       },
     });
-  });
 
-  await writeAuditTrail({
-    ...actor,
-    action: "PATIENT_ARCHIVED",
-    entityType: ENTITY_TYPE,
-    entityId: patientId,
-    newValues: { reason },
-  });
+    await writeAuditTrail({
+      ...actor,
+      database: transaction,
+      action: "PATIENT_ARCHIVED",
+      entityType: ENTITY_TYPE,
+      entityId: patientId,
+      newValues: { reason },
+    });
+    return archive;
+  }, { isolationLevel: "ReadCommitted" });
 
   return { id: result.id, archivedAt: result.archivedAt.toISOString() };
 }
@@ -200,32 +237,48 @@ export async function archivePatient(actor, patientId, reason) {
 export async function restorePatient(
   actor,
   patientId,
-  { automatic = false, database = prisma, missingIsError = true } = {},
+  {
+    automatic = false,
+    database = prisma,
+    missingIsError = true,
+    assignedDoctorScope = false,
+  } = {},
 ) {
-  const archive = await findActiveArchive(database, patientId);
+  const restore = async (transaction) => {
+    await lockPatient(transaction, patientId);
+    if (assignedDoctorScope) {
+      await requireSecretaryPatientScope(
+        transaction,
+        actor.actorUserId,
+        patientId,
+      );
+    }
+    const archive = await findActiveArchive(transaction, patientId);
 
-  if (!archive) {
-    if (missingIsError) {
-      throw new AppError("This patient is not archived.", 404);
+    if (!archive) {
+      if (missingIsError) {
+        throw new AppError("This patient is not archived.", 404);
+      }
+      return { restored: false };
     }
 
-    return { restored: false };
-  }
+    await transaction.archive.update({
+      where: { id: archive.id },
+      data: { restoredById: actor.actorUserId, restoredAt: new Date() },
+    });
 
-  await database.archive.update({
-    where: { id: archive.id },
-    data: { restoredById: actor.actorUserId, restoredAt: new Date() },
-  });
+    await writeAuditTrail({
+      ...actor,
+      database: transaction,
+      action: "PATIENT_RESTORED",
+      entityType: ENTITY_TYPE,
+      entityId: patientId,
+      oldValues: { reason: archive.reason },
+      newValues: { automatic },
+    });
 
-  await writeAuditTrail({
-    ...actor,
-    database,
-    action: "PATIENT_RESTORED",
-    entityType: ENTITY_TYPE,
-    entityId: patientId,
-    oldValues: { reason: archive.reason },
-    newValues: { automatic },
-  });
+    return { restored: true };
+  };
 
-  return { restored: true };
+  return database === prisma ? prisma.$transaction(restore) : restore(database);
 }

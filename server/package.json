@@ -32,8 +32,14 @@
     "test:secretary-walk-in": "tsx tests/run-integration-test.js tests/integration/secretary-walk-in-flow.test.js",
     "test:record-claim": "tsx tests/run-integration-test.js tests/integration/patient-record-claim-flow.test.js",
     "test:directory-archive": "tsx tests/run-integration-test.js tests/integration/patient-directory-archive-flow.test.js",
+    "test:directory-atomic": "tsx tests/run-integration-test.js tests/integration/patient-directory-atomicity-flow.test.js",
     "test:directory-restore": "tsx tests/run-integration-test.js tests/integration/patient-directory-restore-flow.test.js",
-    "test:directory-access": "tsx tests/run-integration-test.js tests/integration/patient-directory-access-flow.test.js"
+    "test:directory-active": "tsx tests/run-integration-test.js tests/integration/patient-directory-active-visit-flow.test.js",
+    "test:directory-race": "tsx tests/run-integration-test.js tests/integration/patient-directory-race-flow.test.js",
+    "test:directory-access": "tsx tests/run-integration-test.js tests/integration/patient-directory-access-flow.test.js",
+    "test:appointment-slots": "tsx tests/run-integration-test.js tests/integration/appointment-slot-integrity-flow.test.js",
+    "test:appointment-intervals": "node tests/unit/appointment-intervals.test.js",
+    "test:payment-foundation": "tsx tests/run-integration-test.js tests/integration/payment-foundation-flow.test.js"
   },
   "dependencies": {
     "@clerk/express": "^2.1.36",

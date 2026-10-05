@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import { hash } from "bcryptjs";
 import { app } from "../../src/app.js";
 import { prisma } from "../../src/config/prisma.js";
+import { archivePatient } from "../../src/services/patientArchiveService.js";
 import { ensureSystemRoles } from "../../src/services/roleService.js";
 
 const stamp = Date.now().toString().slice(-8);
@@ -14,6 +15,7 @@ let server;
 let baseUrl;
 let adminUserId;
 let patientUserId;
+let pagedPatientId;
 let patientRoleId;
 let adminRoleId;
 let priceRuleId;
@@ -249,6 +251,23 @@ try {
     }),
   });
   const archiveId = archived.archive.id;
+  await prisma.archive.update({
+    where: { id: archiveId },
+    data: { archivedAt: new Date("2029-01-02T00:00:00.000Z") },
+  });
+  pagedPatientId = (await prisma.patient.findUniqueOrThrow({
+    where: { userId: patientUserId },
+    select: { id: true },
+  })).id;
+  const patientArchive = await archivePatient(
+    { actorUserId: adminUserId },
+    pagedPatientId,
+    "Older patient directory archive",
+  );
+  await prisma.archive.update({
+    where: { id: patientArchive.id },
+    data: { archivedAt: new Date("2029-01-01T00:00:00.000Z") },
+  });
 
   await assert.rejects(
     request("/patient/profile", { headers: patientHeaders }),
@@ -261,6 +280,56 @@ try {
     archives.archives.some((archive) => archive.id === archiveId),
     true,
   );
+
+  const pageFixturePrefix = `admin-utilities-page-${stamp}-`;
+  await prisma.archive.createMany({
+    data: Array.from({ length: 205 }, (_, index) => ({
+      entityType: index % 2 === 0 ? "PATIENT" : "USER",
+      entityId: `${pageFixturePrefix}${index}`,
+      snapshot: { name: `Page test ${index}` },
+      archivedById: adminUserId,
+      archivedAt: new Date("2030-01-01T00:00:00.000Z"),
+    })),
+  });
+  const pageIds = new Set();
+  const olderArchivePages = new Map();
+  let pageCursor = null;
+  for (let pageNumber = 0; pageNumber < 5; pageNumber += 1) {
+    const page = await request(
+      `/admin/archives?limit=50${pageCursor ? `&cursor=${pageCursor}` : ""}`,
+      { headers: adminHeaders },
+    );
+    const fixtures = page.archives.filter((archive) =>
+      archive.entityId.startsWith(pageFixturePrefix),
+    );
+    assert.equal(fixtures.length, pageNumber < 4 ? 50 : 5);
+    for (const archive of fixtures) {
+      assert.equal(pageIds.has(archive.id), false);
+      pageIds.add(archive.id);
+    }
+    for (const archive of page.archives) {
+      if ([archiveId, patientArchive.id].includes(archive.id)) {
+        olderArchivePages.set(archive.id, pageNumber);
+      }
+    }
+    pageCursor = page.nextCursor;
+  }
+  assert.equal(pageIds.size, 205);
+  assert.equal(olderArchivePages.get(archiveId), 4);
+  assert.equal(olderArchivePages.get(patientArchive.id), 4);
+  await assert.rejects(
+    request("/admin/archives?limit=101", { headers: adminHeaders }),
+    /400: Please check the submitted information/,
+  );
+
+  const restoredPatientArchive = await request(
+    `/admin/archives/${patientArchive.id}/restore`,
+    { method: "PATCH", headers: adminHeaders },
+  );
+  assert.equal(restoredPatientArchive.status, "RESTORED");
+  assert.ok((await prisma.archive.findUniqueOrThrow({
+    where: { id: patientArchive.id },
+  })).restoredAt);
 
   const restored = await request(`/admin/archives/${archiveId}/restore`, {
     method: "PATCH",
@@ -345,6 +414,9 @@ try {
   }
 
   if (adminUserId) {
+    await prisma.archive.deleteMany({
+      where: { entityId: { startsWith: `admin-utilities-page-${stamp}-` } },
+    });
     if (priceRuleId) {
       await prisma.servicePriceRule.deleteMany({ where: { id: priceRuleId } });
     }
@@ -368,6 +440,11 @@ try {
         entityType: "USER",
         entityId: patientUserId,
       },
+    });
+  }
+  if (pagedPatientId) {
+    await prisma.archive.deleteMany({
+      where: { entityType: "PATIENT", entityId: pagedPatientId },
     });
   }
   if (adminUserId || patientUserId) {
