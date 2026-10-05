@@ -1,0 +1,526 @@
+import assert from "node:assert/strict";
+import { hash } from "bcryptjs";
+import { app } from "../../src/app.js";
+import { getBusinessDateText } from "../../src/common/utils/date.js";
+import { prisma } from "../../src/config/prisma.js";
+import { ensureSystemRoles } from "../../src/services/roleService.js";
+
+const stamp = Date.now().toString().slice(-8);
+const password = "SecretaryWalkIn123!";
+const patientEmail = `secretary-walkin-patient-${stamp}@eopd.test`;
+const outsidePatientEmail = `secretary-walkin-outside-${stamp}@eopd.test`;
+const doctorEmail = `secretary-walkin-doctor-${stamp}@eopd.test`;
+const otherDoctorEmail = `secretary-walkin-other-doctor-${stamp}@eopd.test`;
+const secretaryEmail = `secretary-walkin-secretary-${stamp}@eopd.test`;
+const staffEmail = `secretary-walkin-staff-${stamp}@eopd.test`;
+
+const today = getBusinessDateText();
+const tomorrow = getBusinessDateText(new Date(Date.now() + 24 * 60 * 60 * 1000));
+
+let server;
+let baseUrl;
+let doctorId;
+let otherDoctorId;
+let secretaryUserId;
+let createdUserIds = [];
+
+async function request(path, options = {}) {
+  const response = await fetch(`${baseUrl}${path}`, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+  const body = await response.json();
+
+  if (!response.ok) {
+    const error = new Error(`${response.status}: ${body.message}`);
+    error.status = response.status;
+    error.details = body.details ?? null;
+    throw error;
+  }
+
+  return body;
+}
+
+function newPatientPayload(suffix) {
+  return {
+    firstName: "Walkin",
+    lastName: `Secretary${suffix}`,
+    contactNumber: `0921${stamp}${suffix}`,
+    addressLine: "Balayan, Batangas",
+    dateOfBirth: "1990-01-15",
+  };
+}
+
+async function main() {
+  await ensureSystemRoles();
+
+  const [patientRole, doctorRole, secretaryRole, staffRole] = await Promise.all([
+    prisma.role.findUniqueOrThrow({ where: { code: "PATIENT" } }),
+    prisma.role.findUniqueOrThrow({ where: { code: "DOCTOR" } }),
+    prisma.role.findUniqueOrThrow({ where: { code: "DOCTOR_SECRETARY" } }),
+    prisma.role.findUniqueOrThrow({ where: { code: "OPD_STAFF" } }),
+  ]);
+  const passwordHash = await hash(password, 4);
+
+  const patientUser = await prisma.user.create({
+    data: {
+      email: patientEmail,
+      passwordHash,
+      roleId: patientRole.id,
+      termsAcceptedAt: new Date(),
+      termsVersion: "1.0",
+      patient: {
+        create: {
+          firstName: "Existing",
+          lastName: "Patient",
+          contactNumber: `0922${stamp}`,
+          addressLine: "Balayan, Batangas",
+          dateOfBirth: new Date("1994-02-02T00:00:00.000Z"),
+        },
+      },
+    },
+    include: { patient: true },
+  });
+
+  // Never seen by the assigned doctor -- proves the search widening.
+  const outsidePatientUser = await prisma.user.create({
+    data: {
+      email: outsidePatientEmail,
+      passwordHash,
+      roleId: patientRole.id,
+      termsAcceptedAt: new Date(),
+      termsVersion: "1.0",
+      patient: {
+        create: {
+          firstName: "Outside",
+          lastName: `Zzscope${stamp}`,
+          contactNumber: `0923${stamp}`,
+          addressLine: "Calaca, Batangas",
+          dateOfBirth: new Date("1988-06-06T00:00:00.000Z"),
+        },
+      },
+    },
+    include: { patient: true },
+  });
+
+  const doctorUser = await prisma.user.create({
+    data: {
+      email: doctorEmail,
+      passwordHash,
+      roleId: doctorRole.id,
+      termsAcceptedAt: new Date(),
+      termsVersion: "1.0",
+      doctor: {
+        create: {
+          firstName: "Assigned",
+          lastName: "Doctor",
+          contactNumber: `0924${stamp}`,
+          licenseNumber: `SEC-WI-DOC-${stamp}`,
+          specialization: "General Medicine",
+          roomNumber: "OPD-2",
+        },
+      },
+    },
+    include: { doctor: true },
+  });
+  doctorId = doctorUser.doctor.id;
+
+  const otherDoctorUser = await prisma.user.create({
+    data: {
+      email: otherDoctorEmail,
+      passwordHash,
+      roleId: doctorRole.id,
+      termsAcceptedAt: new Date(),
+      termsVersion: "1.0",
+      doctor: {
+        create: {
+          firstName: "Other",
+          lastName: "Doctor",
+          contactNumber: `0925${stamp}`,
+          licenseNumber: `SEC-WI-OTHER-${stamp}`,
+          specialization: "Internal Medicine",
+          roomNumber: "OPD-3",
+        },
+      },
+    },
+    include: { doctor: true },
+  });
+  otherDoctorId = otherDoctorUser.doctor.id;
+
+  const secretaryUser = await prisma.user.create({
+    data: {
+      email: secretaryEmail,
+      passwordHash,
+      roleId: secretaryRole.id,
+      termsAcceptedAt: new Date(),
+      termsVersion: "1.0",
+      doctorSecretary: {
+        create: {
+          assignedDoctorId: doctorUser.doctor.id,
+          employeeNumber: `SEC-WI-${stamp}`,
+          firstName: "Assigned",
+          lastName: "Secretary",
+          contactNumber: `0926${stamp}`,
+        },
+      },
+    },
+  });
+  secretaryUserId = secretaryUser.id;
+
+  const staffUser = await prisma.user.create({
+    data: {
+      email: staffEmail,
+      passwordHash,
+      roleId: staffRole.id,
+      termsAcceptedAt: new Date(),
+      termsVersion: "1.0",
+      opdStaff: {
+        create: {
+          employeeNumber: `SEC-WI-STAFF-${stamp}`,
+          firstName: "OPD",
+          lastName: "Staff",
+          contactNumber: `0927${stamp}`,
+          position: "OPD Clerk",
+        },
+      },
+    },
+  });
+
+  createdUserIds = [
+    patientUser.id,
+    outsidePatientUser.id,
+    doctorUser.id,
+    otherDoctorUser.id,
+    secretaryUser.id,
+    staffUser.id,
+  ];
+
+  server = app.listen(0);
+  await new Promise((resolve) => server.once("listening", resolve));
+  baseUrl = `http://127.0.0.1:${server.address().port}/api`;
+
+  const [secretaryLogin, staffLogin, doctorLogin] = await Promise.all([
+    request("/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email: secretaryEmail, password }),
+    }),
+    request("/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email: staffEmail, password }),
+    }),
+    request("/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email: doctorEmail, password }),
+    }),
+  ]);
+  const secretaryHeaders = {
+    Authorization: `Bearer ${secretaryLogin.accessToken}`,
+  };
+  const staffHeaders = { Authorization: `Bearer ${staffLogin.accessToken}` };
+  const doctorHeaders = { Authorization: `Bearer ${doctorLogin.accessToken}` };
+
+  // 1. A secretary cannot create the official record of a first-time patient.
+  const usersBeforeDeniedNewPatient = await prisma.user.count();
+  const deniedNewPatient = await request("/doctor/walk-ins", {
+    method: "POST",
+    headers: secretaryHeaders,
+    body: JSON.stringify({
+      newPatient: newPatientPayload("1"),
+      appointmentDate: today,
+      startTime: "07:00",
+      endTime: "07:30",
+      reasonForVisit: "Fever",
+    }),
+  }).then(
+    () => null,
+    (error) => error,
+  );
+  assert.equal(deniedNewPatient?.status, 400);
+  assert.equal(
+    await prisma.user.count(),
+    usersBeforeDeniedNewPatient,
+    "a secretary request must not create a patient shell",
+  );
+
+  // 2. Happy path: an existing registered patient joins the assigned queue.
+  const firstWalkIn = await request("/doctor/walk-ins", {
+    method: "POST",
+    headers: secretaryHeaders,
+    body: JSON.stringify({
+      existingPatientId: patientUser.patient.id,
+      appointmentDate: today,
+      startTime: "08:00",
+      endTime: "08:30",
+      reasonForVisit: "Fever",
+      priorityCategory: "SENIOR_CITIZEN",
+    }),
+  });
+  assert.equal(firstWalkIn.queueNumber, 1);
+
+  const firstAppointment = await prisma.appointment.findUniqueOrThrow({
+    where: { id: firstWalkIn.appointmentId },
+    include: { queue: { include: { priorityRequest: true } } },
+  });
+  assert.equal(firstAppointment.doctorId, doctorId);
+  assert.equal(firstAppointment.status, "IN_QUEUE");
+  assert.equal(firstAppointment.source, "WALK_IN");
+  assert.equal(firstAppointment.bookedById, secretaryUserId);
+  assert.equal(firstAppointment.queue.priorityRequest.status, "PENDING");
+
+  // 3. THE critical test: a posted doctorId must be ignored, not honoured.
+  //    Asserting only the 201 would pass with the hole wide open.
+  const injected = await request("/doctor/walk-ins", {
+    method: "POST",
+    headers: secretaryHeaders,
+    body: JSON.stringify({
+      doctorId: otherDoctorId,
+      existingPatientId: patientUser.patient.id,
+      appointmentDate: today,
+      startTime: "09:00",
+      endTime: "09:30",
+    }),
+  });
+  const injectedAppointment = await prisma.appointment.findUniqueOrThrow({
+    where: { id: injected.appointmentId },
+  });
+  assert.equal(
+    injectedAppointment.doctorId,
+    doctorId,
+    "a posted doctorId must be stripped, never honoured",
+  );
+  const otherDoctorSession = await prisma.queueSession.findFirst({
+    where: { doctorId: otherDoctorId },
+  });
+  assert.equal(
+    otherDoctorSession,
+    null,
+    "no queue session may be created for another doctor",
+  );
+
+  // 4. An existing patient visit never creates another User row.
+  const usersBefore = await prisma.user.count();
+  const existingWalkIn = await request("/doctor/walk-ins", {
+    method: "POST",
+    headers: secretaryHeaders,
+    body: JSON.stringify({
+      existingPatientId: patientUser.patient.id,
+      appointmentDate: today,
+      startTime: "10:00",
+      endTime: "10:30",
+    }),
+  });
+  assert.equal(existingWalkIn.queueNumber, 3);
+  assert.equal(await prisma.user.count(), usersBefore);
+
+  // 5. Walk-ins are same-day only.
+  await assert.rejects(
+    request("/doctor/walk-ins", {
+      method: "POST",
+      headers: secretaryHeaders,
+      body: JSON.stringify({
+        existingPatientId: patientUser.patient.id,
+        appointmentDate: tomorrow,
+        startTime: "08:00",
+        endTime: "08:30",
+      }),
+    }),
+    /400:.*today/,
+  );
+
+  // 6. A paused session rejects new entries. The secretary is the one who
+  //    pauses, so pause-then-register is a realistic sequence.
+  const session = await prisma.queueSession.findFirstOrThrow({
+    where: { doctorId },
+  });
+  await request(`/doctor/queue-sessions/${session.id}/status`, {
+    method: "PATCH",
+    headers: secretaryHeaders,
+    body: JSON.stringify({ status: "PAUSED" }),
+  });
+  await assert.rejects(
+    request("/doctor/walk-ins", {
+      method: "POST",
+      headers: secretaryHeaders,
+      body: JSON.stringify({
+        existingPatientId: outsidePatientUser.patient.id,
+        appointmentDate: today,
+        startTime: "12:00",
+        endTime: "12:30",
+      }),
+    }),
+    /409:/,
+  );
+  await request(`/doctor/queue-sessions/${session.id}/status`, {
+    method: "PATCH",
+    headers: secretaryHeaders,
+    body: JSON.stringify({ status: "OPEN" }),
+  });
+
+  // 7 + 8. Role denials. Case 8 pins the secretary-only decision so nobody
+  //        silently drops the per-route guard later.
+  for (const [label, headers] of [
+    ["opd staff", staffHeaders],
+    ["doctor", doctorHeaders],
+  ]) {
+    await assert.rejects(
+      request("/doctor/walk-ins", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          existingPatientId: patientUser.patient.id,
+          appointmentDate: today,
+          startTime: "13:00",
+          endTime: "13:30",
+        }),
+      }),
+      /403:/,
+      `${label} must not reach secretary walk-in registration`,
+    );
+  }
+
+  // 9. The search reaches outside the assigned doctor -- the deliberate
+  //    widening -- but returns a reduced record, and the scoped directory is
+  //    unaffected.
+  const search = await request(
+    `/doctor/walk-in-patients?search=Zzscope${stamp}`,
+    { headers: secretaryHeaders },
+  );
+  assert.equal(search.patients.length, 1);
+  const [found] = search.patients;
+  assert.equal(found.id, outsidePatientUser.patient.id);
+  assert.equal(found.seenByYourDoctor, false);
+  assert.equal(found.contactNumberSuffix, `0923${stamp}`.slice(-4));
+  for (const leaked of [
+    "email",
+    "addressLine",
+    "visitHistory",
+    "latestAppointment",
+    "contactNumber",
+  ]) {
+    assert.equal(
+      leaked in found,
+      false,
+      `walk-in search must not expose ${leaked}`,
+    );
+  }
+
+  /* 9b. Multi-word terms. The single-token assertions above cannot catch a
+     broken tokenizer: "Zzscope..." happens to split into fragments that are
+     both substrings of the same last name, so it passes either way. These
+     search across the first/last name boundary, which only works when the
+     term is split on whitespace. */
+  async function searchTerm(term) {
+    const result = await request(
+      `/doctor/walk-in-patients?search=${encodeURIComponent(term)}`,
+      { headers: secretaryHeaders },
+    );
+    return result.patients;
+  }
+
+  const fullName = await searchTerm(`Outside Zzscope${stamp}`);
+  assert.equal(fullName.length, 1, "a full name must find the patient");
+  assert.equal(fullName[0].id, outsidePatientUser.patient.id);
+
+  const reversedName = await searchTerm(`Zzscope${stamp} Outside`);
+  assert.equal(
+    reversedName.length,
+    1,
+    "word order must not matter -- people type names both ways",
+  );
+
+  /* Passes before and after the tokenizer fix, so it is not a regression
+     catch. It exists to stop a future change flipping the per-token AND to an
+     OR, which would quietly turn this scoped lookup into a browsable
+     directory. */
+  assert.equal(
+    (await searchTerm(`Outside Zzznomatch${stamp}`)).length,
+    0,
+    "every token must match -- more words must narrow, never widen",
+  );
+
+  await assert.rejects(
+    request("/doctor/walk-in-patients", { headers: secretaryHeaders }),
+    /400:/,
+    "search term is required -- this endpoint is never a directory",
+  );
+
+  const scopedDirectory = await request("/doctor/patients", {
+    headers: secretaryHeaders,
+  });
+  assert.equal(
+    scopedDirectory.patients.some(
+      (patient) => patient.id === outsidePatientUser.patient.id,
+    ),
+    false,
+    "the scoped patient directory must stay scoped",
+  );
+
+  // 11. Audit proves the scoping from the log alone.
+  const audit = await prisma.auditTrail.findFirst({
+    where: {
+      action: "WALK_IN_REGISTERED_BY_SECRETARY",
+      entityId: firstWalkIn.appointmentId,
+    },
+  });
+  assert.ok(audit, "secretary walk-ins are audited under their own action");
+  assert.equal(audit.actorUserId, secretaryUserId);
+  assert.equal(audit.newValues.doctorId, doctorId);
+  assert.equal(audit.newValues.patientSource, "EXISTING");
+
+  console.log(
+    "Secretary existing-patient walk-ins, forced doctor scoping, and the reduced patient search are correct.",
+  );
+}
+
+main()
+  .catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    /* Resolve fixtures by email prefix rather than trusting the ids captured
+       during the run: if main() throws before they are assigned, the rows
+       would leak and pollute later patient searches. */
+    const fixtureUsers = await prisma.user.findMany({
+      where: {
+        email: { startsWith: "secretary-walkin-" },
+      },
+      select: { id: true },
+    });
+    const userIds = [
+      ...new Set([...createdUserIds, ...fixtureUsers.map((user) => user.id)]),
+    ];
+    const fixtureDoctors = await prisma.doctor.findMany({
+      where: { userId: { in: userIds } },
+      select: { id: true },
+    });
+    const doctorIds = [
+      ...new Set([...fixtureDoctors.map((d) => d.id), doctorId, otherDoctorId]),
+    ].filter(Boolean);
+
+    await prisma.auditTrail.deleteMany({
+      where: { actorUserId: { in: userIds } },
+    });
+    await prisma.notification.deleteMany({
+      where: { userId: { in: userIds } },
+    });
+    await prisma.priorityRequest.deleteMany({
+      where: { queue: { queueSession: { doctorId: { in: doctorIds } } } },
+    });
+    await prisma.queue.deleteMany({
+      where: { queueSession: { doctorId: { in: doctorIds } } },
+    });
+    await prisma.queueSession.deleteMany({
+      where: { doctorId: { in: doctorIds } },
+    });
+    await prisma.appointment.deleteMany({
+      where: { doctorId: { in: doctorIds } },
+    });
+    await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+
+    await prisma.$disconnect();
+    server?.close();
+  });

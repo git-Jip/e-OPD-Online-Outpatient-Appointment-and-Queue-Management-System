@@ -1,0 +1,43 @@
+# Dependencies
+node_modules/
+client/node_modules/
+server/node_modules/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+client/.env
+client/.env.*
+!client/.env.example
+server/.env
+server/.env.*
+!server/.env.example
+
+# Generated output
+client/dist/
+server/src/generated/prisma/
+server/storage/backups/*
+server/storage/exports/*
+server/storage/medical-requests/*
+
+# Test and coverage output
+coverage/
+test-results/
+playwright-report/
+
+# Logs and local databases
+*.log
+*.db
+local.db/
+npm-debug.log*
+
+# Editors and operating systems
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Temporary files
+.tmp/
+tmp/

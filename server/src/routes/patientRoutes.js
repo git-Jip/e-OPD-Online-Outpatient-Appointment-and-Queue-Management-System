@@ -1,0 +1,98 @@
+import { Router } from "express";
+import rateLimit, { ipKeyGenerator } from "express-rate-limit";
+import {
+  bookAppointment,
+  cancelAppointment,
+  cancelMedicalRequest,
+  createPayMongoCheckout,
+  createMedicalRequest,
+  createRecordClaim,
+  downloadMedicalRequestDocument,
+  getAppointments,
+  getMedicalRequestPriceRules,
+  getMedicalRequests,
+  getPayments,
+  getProfile,
+  getQueue,
+  getRecordClaims,
+  markMedicalRequestRead,
+  payPayment,
+  removeRecordClaim,
+  syncOnlinePayment,
+  updateProfile,
+} from "../controllers/patientController.js";
+import {
+  authenticate,
+  authorizePermission,
+  authorizeRoles,
+  requireCompletePatientProfile,
+  requireReverification,
+} from "../middleware/auth.js";
+
+/* Saving a profile is the only place the system will tell anyone that a
+   matching hospital record exists. Somebody who already knows a name and date
+   of birth could otherwise use it to find out whether that person is a patient
+   here, so the attempts are bounded and every disclosure is audited. Keyed on
+   the account rather than the address, because the account is what had to be
+   created to reach this route at all. */
+const recordMatchLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  keyGenerator: (req) => req.auth?.userId ?? ipKeyGenerator(req.ip),
+});
+
+export const patientRouter = Router();
+
+patientRouter.use(
+  authenticate,
+  authorizeRoles("PATIENT"),
+  authorizePermission("PATIENT_PORTAL_ACCESS"),
+);
+patientRouter.get("/profile", getProfile);
+patientRouter.put(
+  "/profile",
+  recordMatchLimiter,
+  requireReverification,
+  updateProfile,
+);
+/* Mounted above the complete-profile gate on purpose: a patient waiting on a
+   link has no patient record yet, and the gate would lock them out of the only
+   screen that tells them what is happening. */
+patientRouter.get("/record-claims", getRecordClaims);
+patientRouter.post(
+  "/record-claims",
+  recordMatchLimiter,
+  requireReverification,
+  createRecordClaim,
+);
+patientRouter.delete("/record-claims/:targetPatientId", removeRecordClaim);
+patientRouter.use(requireCompletePatientProfile);
+patientRouter.get("/appointments", getAppointments);
+patientRouter.post("/appointments", bookAppointment);
+patientRouter.patch("/appointments/:id/cancel", cancelAppointment);
+patientRouter.get("/queue", getQueue);
+patientRouter.get("/payments", getPayments);
+patientRouter.post(
+  "/payments/:id/paymongo-checkout",
+  createPayMongoCheckout,
+);
+patientRouter.post(
+  "/payments/:id/online-payment-sync",
+  syncOnlinePayment,
+);
+patientRouter.patch(
+  "/payments/:id/pay",
+  payPayment,
+);
+patientRouter.get("/medical-request-price-rules", getMedicalRequestPriceRules);
+patientRouter.get("/medical-requests", getMedicalRequests);
+patientRouter.post("/medical-requests", createMedicalRequest);
+patientRouter.get(
+  "/medical-requests/:id/document",
+  requireReverification,
+  downloadMedicalRequestDocument,
+);
+patientRouter.patch("/medical-requests/:id/read", markMedicalRequestRead);
+patientRouter.patch("/medical-requests/:id/cancel", cancelMedicalRequest);

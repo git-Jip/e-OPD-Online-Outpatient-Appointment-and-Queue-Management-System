@@ -1,0 +1,1 @@
+ALTER TYPE "DoctorBookingMode" ADD VALUE IF NOT EXISTS 'BOTH';

@@ -8,4 +8,4 @@ accepted decision without the user's approval.
 
 | # | Decision | Status |
 | --- | --- | --- |
-| <!-- 0001 --> | <!-- Customer reviews are never edited by staff --> | <!-- accepted --> |
+| [0001](0001-payment-release-reverification-exceptions.md) | Reverification exceptions for release and payments | accepted |

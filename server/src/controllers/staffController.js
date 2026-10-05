@@ -1,0 +1,202 @@
+import {
+  approveRecordClaimSchema,
+  createPriorityRequestSchema,
+  archivePatientSchema,
+  patientSearchSchema,
+  recordClaimQuerySchema,
+  rejectRecordClaimSchema,
+  priorityQuerySchema,
+  processAppointmentSchema,
+  queueQuerySchema,
+  queueSessionStatusSchema,
+  queueStatusSchema,
+  staffAppointmentQuerySchema,
+  staffIdSchema,
+  staffProfileSchema,
+  verifyPrioritySchema,
+  walkInRegistrationSchema,
+} from "../common/validators/staffSchemas.js";
+import { AppError } from "../common/utils/AppError.js";
+import {
+  createPriorityRequest,
+  listPriorityRequests,
+  listQueueSessions,
+  listStaffAppointments,
+  listStaffDoctors,
+  getStaffProfileForUser,
+  processStaffAppointment,
+  registerWalkIn,
+  searchPatients,
+  updateQueueEntryStatus,
+  updateQueueSessionStatus,
+  updateStaffProfile,
+  verifyPriorityRequest,
+} from "../services/staffService.js";
+import { requestAuditContext } from "../services/auditService.js";
+import {
+  archivePatient,
+  restorePatient,
+} from "../services/patientArchiveService.js";
+import { listDuplicateFlags } from "../services/patientMatchService.js";
+import {
+  approveRecordClaim,
+  listRecordClaims,
+  rejectRecordClaim,
+} from "../services/patientRecordClaimService.js";
+
+export async function getProfile(req, res) {
+  const profile = await getStaffProfileForUser(req.auth.userId);
+  res.json({ profile });
+}
+
+export async function updateProfile(req, res) {
+  const input = staffProfileSchema.parse(req.body);
+  const profile = await updateStaffProfile(req.auth.userId, input);
+  res.json({ message: "Profile updated successfully.", profile });
+}
+
+export async function getDoctors(_req, res) {
+  const doctors = await listStaffDoctors();
+  res.json({ doctors });
+}
+
+export async function findPatients(req, res) {
+  const { search, view } = patientSearchSchema.parse(req.query);
+  const patients = await searchPatients(search, view);
+  res.json({ patients });
+}
+
+export async function archivePatientRecord(req, res) {
+  const { id } = staffIdSchema.parse(req.params);
+  const { reason } = archivePatientSchema.parse(req.body);
+  const archive = await archivePatient(requestAuditContext(req), id, reason);
+  res.status(201).json({ message: "Patient archived.", archive });
+}
+
+export async function restorePatientRecord(req, res) {
+  const { id } = staffIdSchema.parse(req.params);
+  await restorePatient(requestAuditContext(req), id);
+  res.json({ message: "Patient restored." });
+}
+
+export async function createWalkIn(req, res) {
+  const input = walkInRegistrationSchema.parse(req.body);
+  const result = await registerWalkIn(req.auth.userId, input);
+  res.status(201).json({
+    message: `Walk-in registered with queue number ${result.queueNumber}.`,
+    ...result,
+  });
+}
+
+export async function getAppointments(req, res) {
+  const query = staffAppointmentQuerySchema.parse(req.query);
+  const appointments = await listStaffAppointments(query);
+  res.json({ appointments });
+}
+
+export async function processAppointment(req, res) {
+  const { id } = staffIdSchema.parse(req.params);
+  const input = processAppointmentSchema.parse(req.body);
+  const appointment = await processStaffAppointment(
+    req.auth.userId,
+    id,
+    input,
+  );
+  res.json({
+    message:
+      input.status === "CHECKED_IN"
+        ? `Patient checked in. Queue #${appointment.queue.queueNumber} was assigned.`
+        : "Appointment processed successfully.",
+    appointment,
+  });
+}
+
+export async function getQueues(req, res) {
+  const query = queueQuerySchema.parse(req.query);
+  const sessions = await listQueueSessions(query);
+  res.json({ sessions });
+}
+
+export async function updateQueue(req, res) {
+  const { id } = staffIdSchema.parse(req.params);
+  const { status } = queueStatusSchema.parse(req.body);
+  if (status === "CALLED") {
+    throw new AppError("Only the doctor's secretary can call a patient.", 403);
+  }
+  const queue = await updateQueueEntryStatus(req.auth.userId, id, status);
+  res.json({ message: "Queue status updated.", queue });
+}
+
+export async function updateQueueSession(req, res) {
+  const { id } = staffIdSchema.parse(req.params);
+  const { status } = queueSessionStatusSchema.parse(req.body);
+  const session = await updateQueueSessionStatus(
+    req.auth.userId,
+    id,
+    status,
+  );
+  res.json({ message: "Queue session updated.", session });
+}
+
+export async function addPriorityRequest(req, res) {
+  const input = createPriorityRequestSchema.parse(req.body);
+  const request = await createPriorityRequest(req.auth.userId, input);
+  res.status(201).json({
+    message: "Priority request created for staff verification.",
+    request,
+  });
+}
+
+export async function getPriorityRequests(req, res) {
+  const query = priorityQuerySchema.parse(req.query);
+  const requests = await listPriorityRequests(query);
+  res.json({ requests });
+}
+
+export async function verifyPriority(req, res) {
+  const { id } = staffIdSchema.parse(req.params);
+  const input = verifyPrioritySchema.parse(req.body);
+  const request = await verifyPriorityRequest(
+    req.auth.userId,
+    id,
+    input,
+  );
+  res.json({ message: "Priority request reviewed.", request });
+}
+
+export async function getRecordClaims(req, res) {
+  const query = recordClaimQuerySchema.parse(req.query);
+  const claims = await listRecordClaims(query);
+  res.json({ claims });
+}
+
+export async function approveRecordClaimRequest(req, res) {
+  const { id } = staffIdSchema.parse(req.params);
+  const { reviewNote } = approveRecordClaimSchema.parse(req.body);
+  const claim = await approveRecordClaim(
+    requestAuditContext(req),
+    id,
+    reviewNote,
+  );
+  res.json({
+    message:
+      "Identity confirmed. The hospital record is now linked to the patient's account.",
+    claim,
+  });
+}
+
+export async function rejectRecordClaimRequest(req, res) {
+  const { id } = staffIdSchema.parse(req.params);
+  const { reviewNote } = rejectRecordClaimSchema.parse(req.body);
+  const claim = await rejectRecordClaim(
+    requestAuditContext(req),
+    id,
+    reviewNote,
+  );
+  res.json({ message: "Record link request rejected.", claim });
+}
+
+export async function getDuplicateFlags(_req, res) {
+  const flags = await listDuplicateFlags();
+  res.json({ flags });
+}

@@ -1,0 +1,153 @@
+import { clerkClient } from "@clerk/express";
+import { createInterface } from "node:readline/promises";
+import { stdin as input, stdout as output } from "node:process";
+import { ZodError } from "zod";
+import { createManagedUserSchema } from "../src/common/validators/adminSchemas.js";
+import { clerkEnv, env } from "../src/config/env.js";
+import { prisma } from "../src/config/prisma.js";
+import { ensureSystemRoles } from "../src/services/roleService.js";
+
+const prompt = createInterface({ input, output });
+
+async function ask(label) {
+  return (await prompt.question(label)).trim();
+}
+
+try {
+  if (!clerkEnv.isConfigured) {
+    throw new Error(
+      "Configure Clerk before creating the first administrator account.",
+    );
+  }
+
+  console.log("Create the first e-OPD administrator account.");
+
+  const details = createManagedUserSchema.parse({
+    role: "ADMIN",
+    firstName: await ask("First name: "),
+    middleName: await ask("Middle name (optional): "),
+    lastName: await ask("Last name: "),
+    suffix: await ask("Suffix (optional): "),
+    contactNumber: await ask("Contact number: "),
+    employeeNumber: await ask("Employee number: "),
+    position:
+      (await ask("Position (press Enter for System Administrator): ")) ||
+      "System Administrator",
+    email: await ask("Email address: "),
+    password: "",
+    licenseNumber: "",
+    specialization: "",
+    department: "",
+    roomNumber: "",
+  });
+
+  await ensureSystemRoles();
+  const role = await prisma.role.findUniqueOrThrow({
+    where: { code: "ADMIN" },
+  });
+  let user = await prisma.user.create({
+    data: {
+      email: details.email,
+      passwordHash: null,
+      roleId: role.id,
+      termsAcceptedAt: new Date(),
+      termsVersion: "1.0",
+      administrator: {
+        create: {
+          employeeNumber: details.employeeNumber,
+          firstName: details.firstName,
+          middleName: details.middleName || null,
+          lastName: details.lastName,
+          suffix: details.suffix || null,
+          contactNumber: details.contactNumber,
+          position: details.position,
+        },
+      },
+    },
+  });
+
+  let invitationSent = false;
+  try {
+    const clerkUsers = await clerkClient.users.getUserList({
+      emailAddress: [details.email],
+      limit: 2,
+    });
+    const existing = clerkUsers.data.find((candidate) =>
+      candidate.emailAddresses.some(
+        (address) =>
+          address.emailAddress.trim().toLowerCase() === details.email,
+      ),
+    );
+
+    if (existing) {
+      const verified = existing.emailAddresses.some(
+        (address) =>
+          address.emailAddress.trim().toLowerCase() === details.email &&
+          address.verification?.status === "verified",
+      );
+      if (!verified) {
+        throw new Error(
+          "This email exists in Clerk but is not verified. Verify it first.",
+        );
+      }
+
+      user = await prisma.user.update({
+        where: { id: user.id },
+        data: {
+          firebaseUid: `clerk:${existing.id}`,
+          emailVerifiedAt: new Date(),
+        },
+      });
+    } else {
+      await clerkClient.invitations.createInvitation({
+        emailAddress: details.email,
+        notify: true,
+        expiresInDays: 7,
+        redirectUrl: new URL("/signup", env.CLIENT_URL).toString(),
+        publicMetadata: { eopdRole: "ADMIN" },
+      });
+      invitationSent = true;
+    }
+  } catch (error) {
+    await prisma.user.delete({ where: { id: user.id } }).catch(() => {});
+    throw error;
+  }
+
+  await prisma.auditTrail.create({
+    data: {
+      actorUserId: user.id,
+      action: "INITIAL_ADMIN_CREATED",
+      entityType: "USER",
+      entityId: user.id,
+      newValues: {
+        email: details.email,
+        role: "ADMIN",
+        status: "ACTIVE",
+        invitationSent,
+      },
+    },
+  });
+
+  console.log(
+    invitationSent
+      ? "Administrator account created and Clerk invitation sent."
+      : "Administrator account created and linked to the existing Clerk user.",
+  );
+} catch (error) {
+  if (error instanceof ZodError) {
+    for (const issue of error.issues) {
+      console.error(`${issue.path.join(".") || "Field"}: ${issue.message}`);
+    }
+    process.exitCode = 1;
+  } else if (error.code === "P2002") {
+    console.error(
+      "That email, employee number, contact number, or Clerk identity is already in use.",
+    );
+    process.exitCode = 1;
+  } else {
+    throw error;
+  }
+} finally {
+  prompt.close();
+  await prisma.$disconnect();
+}

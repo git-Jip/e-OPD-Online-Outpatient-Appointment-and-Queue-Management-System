@@ -1,0 +1,222 @@
+import { Router } from "express";
+import {
+  addUnavailability,
+  addPriorityRequest,
+  archivePatientRecord,
+  autoAssignQueues,
+  assignAppointmentQueue,
+  createSecretaryWalkIn,
+  findWalkInPatients,
+  callQueue,
+  cancelAppointment,
+  cancelAppointmentsByDate,
+  createSchedule,
+  deleteMedicalRequestDocument,
+  deleteSchedule,
+  generatePaymentQr,
+  getAppointments,
+  getMedicalRequests,
+  getPayments,
+  getCheckoutExceptions,
+  getPaymentQrStatus,
+  getPriorityRequests,
+  getActivePriceRules,
+  getPatients,
+  getProfile,
+  getSchedules,
+  getUnavailability,
+  notifyQueue,
+  releaseMedicalRequest,
+  removeUnavailability,
+  restorePatientRecord,
+  reviewAppointment,
+  reviewMedicalRequest,
+  reviewPayment,
+  reviewCheckoutException,
+  saveAppointmentDiagnosis,
+  saveMedicalRequestPayment,
+  savePayment,
+  uploadMedicalRequestDocument,
+  updateProfile,
+  updateQueueSession,
+  updateSchedule,
+  verifyPriority,
+} from "../controllers/doctorModuleController.js";
+import { uploadMedicalRequestDocument as uploadDocument } from "../middleware/upload.js";
+import {
+  authenticate,
+  authorizePermission,
+  authorizeRoles,
+  requireReverification,
+} from "../middleware/auth.js";
+
+export const doctorModuleRouter = Router();
+
+doctorModuleRouter.use(
+  authenticate,
+  authorizeRoles("DOCTOR", "DOCTOR_SECRETARY"),
+  authorizePermission("DOCTOR_MODULE_ACCESS"),
+);
+doctorModuleRouter.get("/profile", getProfile);
+doctorModuleRouter.put("/profile", requireReverification, updateProfile);
+doctorModuleRouter.get("/schedules", getSchedules);
+doctorModuleRouter.post("/schedules", createSchedule);
+doctorModuleRouter.put("/schedules/:id", updateSchedule);
+doctorModuleRouter.delete("/schedules/:id", deleteSchedule);
+doctorModuleRouter.get("/unavailability", getUnavailability);
+doctorModuleRouter.post("/unavailability", addUnavailability);
+doctorModuleRouter.delete("/unavailability/:id", removeUnavailability);
+doctorModuleRouter.get("/appointments", getAppointments);
+doctorModuleRouter.patch(
+  "/appointments/:id/diagnosis",
+  authorizeRoles("DOCTOR"),
+  saveAppointmentDiagnosis,
+);
+doctorModuleRouter.get("/patients", getPatients);
+/* Narrowed to the secretary inside a router both roles share, the same way
+   the diagnosis route above is narrowed to the doctor. The permission is the
+   control; the role check is a second one, so granting a doctor the
+   permission by mistake still does not hand them the action. */
+doctorModuleRouter.post(
+  "/patients/:id/archive",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  authorizePermission("ARCHIVE_PATIENT_DIRECTORY"),
+  requireReverification,
+  archivePatientRecord,
+);
+doctorModuleRouter.post(
+  "/patients/:id/restore",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  authorizePermission("ARCHIVE_PATIENT_DIRECTORY"),
+  requireReverification,
+  restorePatientRecord,
+);
+doctorModuleRouter.get(
+  "/medical-requests",
+  getMedicalRequests,
+);
+doctorModuleRouter.patch(
+  "/medical-requests/:id",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  reviewMedicalRequest,
+);
+doctorModuleRouter.post(
+  "/medical-requests/:id/document",
+  authorizeRoles("DOCTOR"),
+  requireReverification,
+  uploadDocument.single("document"),
+  uploadMedicalRequestDocument,
+);
+doctorModuleRouter.delete(
+  "/medical-requests/:id/document",
+  authorizeRoles("DOCTOR"),
+  requireReverification,
+  deleteMedicalRequestDocument,
+);
+doctorModuleRouter.patch(
+  "/medical-requests/:id/release",
+  authorizeRoles("DOCTOR"),
+  releaseMedicalRequest,
+);
+doctorModuleRouter.get(
+  "/payments",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  getPayments,
+);
+doctorModuleRouter.get(
+  "/payments/reconciliation",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  getCheckoutExceptions,
+);
+doctorModuleRouter.patch(
+  "/payments/reconciliation/:id/review",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  reviewCheckoutException,
+);
+doctorModuleRouter.get(
+  "/price-rules",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  getActivePriceRules,
+);
+doctorModuleRouter.post(
+  "/appointments/:id/payment",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  savePayment,
+);
+doctorModuleRouter.post(
+  "/medical-requests/:id/payment",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  saveMedicalRequestPayment,
+);
+doctorModuleRouter.patch(
+  "/payments/:id/verify",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  reviewPayment,
+);
+doctorModuleRouter.post(
+  "/payments/:id/qr",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  generatePaymentQr,
+);
+doctorModuleRouter.get(
+  "/payments/:id/qr",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  getPaymentQrStatus,
+);
+doctorModuleRouter.patch(
+  "/queues/:id/status",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  callQueue,
+);
+doctorModuleRouter.patch(
+  "/queue-sessions/:id/status",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  updateQueueSession,
+);
+doctorModuleRouter.post(
+  "/queues/auto-assign",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  autoAssignQueues,
+);
+doctorModuleRouter.post(
+  "/queues/:id/notify",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  notifyQueue,
+);
+doctorModuleRouter.get(
+  "/priority-requests",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  getPriorityRequests,
+);
+doctorModuleRouter.post(
+  "/priority-requests",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  addPriorityRequest,
+);
+doctorModuleRouter.patch(
+  "/priority-requests/:id/verify",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  verifyPriority,
+);
+doctorModuleRouter.post(
+  "/appointments/:id/queue",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  assignAppointmentQueue,
+);
+doctorModuleRouter.post(
+  "/walk-ins",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  createSecretaryWalkIn,
+);
+doctorModuleRouter.get(
+  "/walk-in-patients",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  findWalkInPatients,
+);
+doctorModuleRouter.post("/appointment-cancellations", cancelAppointmentsByDate);
+doctorModuleRouter.patch(
+  "/appointments/:id/review",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  reviewAppointment,
+);
+doctorModuleRouter.patch("/appointments/:id/cancel", cancelAppointment);

@@ -1,0 +1,342 @@
+import {
+  useAuth as useClerkAuth,
+  useClerk,
+  useSession,
+} from "@clerk/react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import { clerkPaths, isClerkConfigured } from "../config/clerk.js";
+import { getCurrentUser, syncClerkSession } from "../services/authService.js";
+import {
+  getApiError,
+  personnelMfaRequiredEvent,
+  sessionExpiredEvent,
+  setApiAccessTokenProvider,
+} from "../services/api.js";
+
+const AuthContext = createContext(null);
+const retiredTokenKey = "eopd_access_token";
+let sessionSyncCache = null;
+
+function getRequestedAuthMode() {
+  const queryMode = new URLSearchParams(window.location.search).get("mode");
+
+  if (queryMode === "sign-up" || queryMode === "sign-in") {
+    return queryMode;
+  }
+
+  return window.location.pathname.startsWith("/signup")
+    ? "sign-up"
+    : "sign-in";
+}
+
+function getSessionSync(key, createRequest) {
+  if (sessionSyncCache?.key === key) {
+    return sessionSyncCache.promise;
+  }
+
+  const promise = createRequest();
+  sessionSyncCache = { key, promise };
+  return promise;
+}
+
+function clearSessionSync() {
+  sessionSyncCache = null;
+}
+
+function UnconfiguredAuthProvider({ children }) {
+  useEffect(() => {
+    localStorage.removeItem(retiredTokenKey);
+    setApiAccessTokenProvider(null);
+  }, []);
+
+  const value = useMemo(
+    () => ({
+      user: null,
+      loading: false,
+      authError: "",
+      authenticationConfigured: false,
+      clerkSignedIn: false,
+      async completeClerkSession() {
+        throw new Error("Clerk authentication is not configured.");
+      },
+      async refreshUser() {
+        return null;
+      },
+      async retryAuthSync() {
+        return null;
+      },
+      async logout() {},
+    }),
+    [],
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+function ClerkAuthProvider({ children }) {
+  const clerk = useClerk();
+  const {
+    getToken,
+    isLoaded: isClerkLoaded,
+    isSignedIn,
+    sessionId,
+  } = useClerkAuth();
+  const { session } = useSession();
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState("");
+  const [retryCount, setRetryCount] = useState(0);
+
+  useEffect(() => {
+    localStorage.removeItem(retiredTokenKey);
+    setApiAccessTokenProvider(() => getToken());
+
+    return () => setApiAccessTokenProvider(null);
+  }, [getToken]);
+
+  const synchronizeSession = useCallback(
+    async (mode = getRequestedAuthMode(), suppliedToken) => {
+      const clerkToken = suppliedToken ?? (await getToken());
+
+      if (!clerkToken) {
+        throw new Error("Your secure session is not ready. Please try again.");
+      }
+
+      try {
+        return await syncClerkSession(clerkToken, mode);
+      } catch (error) {
+        const isExistingAccount =
+          mode === "sign-up" &&
+          error.response?.status === 409 &&
+          /already has an account|already exists|sign in instead/i.test(
+            error.response?.data?.message ?? "",
+          );
+
+        if (isExistingAccount) {
+          return syncClerkSession(clerkToken, "sign-in");
+        }
+
+        throw error;
+      }
+    },
+    [getToken],
+  );
+
+  useEffect(() => {
+    let active = true;
+
+    if (!isClerkLoaded) {
+      setLoading(true);
+      return () => {
+        active = false;
+      };
+    }
+
+    if (!isSignedIn || !sessionId) {
+      clearSessionSync();
+      setUser(null);
+      setAuthError("");
+      setLoading(false);
+      return () => {
+        active = false;
+      };
+    }
+
+    if (session?.currentTask) {
+      setUser(null);
+      setAuthError("");
+      setLoading(false);
+      return () => {
+        active = false;
+      };
+    }
+
+    const mode = getRequestedAuthMode();
+    const syncKey = `${sessionId}:${mode}:${retryCount}`;
+    setLoading(true);
+    setAuthError("");
+
+    getSessionSync(syncKey, () => synchronizeSession(mode))
+      .then((result) => {
+        if (active) {
+          setUser(result.user);
+        }
+      })
+      .catch((error) => {
+        if (active) {
+          setUser(null);
+          setAuthError(getApiError(error));
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [
+    isClerkLoaded,
+    isSignedIn,
+    retryCount,
+    session?.currentTask,
+    sessionId,
+    synchronizeSession,
+  ]);
+
+  useEffect(() => {
+    const clearExpiredSession = () => {
+      clearSessionSync();
+      setUser(null);
+      setAuthError("Your secure session expired. Please sign in again.");
+      void clerk.signOut({ redirectUrl: clerkPaths.signIn });
+    };
+
+    window.addEventListener(sessionExpiredEvent, clearExpiredSession);
+    return () =>
+      window.removeEventListener(sessionExpiredEvent, clearExpiredSession);
+  }, [clerk]);
+
+  useEffect(() => {
+    let active = true;
+    let redirecting = false;
+
+    const redirectToPersonnelMfa = async () => {
+      if (redirecting) {
+        return;
+      }
+      redirecting = true;
+      clearSessionSync();
+      setLoading(true);
+      setAuthError("");
+
+      try {
+        const result = await synchronizeSession("sign-in");
+        if (active) {
+          setUser(result.user);
+        }
+      } catch (error) {
+        if (active) {
+          setAuthError(getApiError(error));
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+          if (
+            window.location.pathname !== clerkPaths.personnelMfaEnrollment
+          ) {
+            window.location.assign(clerkPaths.personnelMfaEnrollment);
+          }
+        }
+      }
+    };
+
+    window.addEventListener(
+      personnelMfaRequiredEvent,
+      redirectToPersonnelMfa,
+    );
+    return () => {
+      active = false;
+      window.removeEventListener(
+        personnelMfaRequiredEvent,
+        redirectToPersonnelMfa,
+      );
+    };
+  }, [synchronizeSession]);
+
+  const completeClerkSession = useCallback(
+    async (clerkToken, mode = getRequestedAuthMode()) => {
+      setLoading(true);
+      setAuthError("");
+
+      try {
+        const result = await synchronizeSession(mode, clerkToken);
+        setUser(result.user);
+        return result;
+      } catch (error) {
+        setUser(null);
+        setAuthError(getApiError(error));
+        throw error;
+      } finally {
+        setLoading(false);
+      }
+    },
+    [synchronizeSession],
+  );
+
+  const refreshUser = useCallback(async () => {
+    const result = await getCurrentUser();
+    setUser((currentUser) => ({
+      ...result.user,
+      ...(result.user.mfa || !currentUser?.mfa
+        ? {}
+        : { mfa: currentUser.mfa }),
+    }));
+    return result.user;
+  }, []);
+
+  const retryAuthSync = useCallback(async () => {
+    clearSessionSync();
+    setRetryCount((current) => current + 1);
+  }, []);
+
+  const logout = useCallback(async () => {
+    clearSessionSync();
+    setUser(null);
+    setAuthError("");
+    await clerk.signOut({ redirectUrl: clerkPaths.signIn });
+  }, [clerk]);
+
+  const value = useMemo(
+    () => ({
+      user,
+      loading,
+      authError,
+      authenticationConfigured: true,
+      clerkSignedIn: Boolean(isSignedIn),
+      completeClerkSession,
+      refreshUser,
+      retryAuthSync,
+      logout,
+    }),
+    [
+      authError,
+      completeClerkSession,
+      isSignedIn,
+      loading,
+      logout,
+      refreshUser,
+      retryAuthSync,
+      user,
+    ],
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function AuthProvider({ children }) {
+  if (!isClerkConfigured) {
+    return <UnconfiguredAuthProvider>{children}</UnconfiguredAuthProvider>;
+  }
+
+  return <ClerkAuthProvider>{children}</ClerkAuthProvider>;
+}
+
+export function useAuth() {
+  const context = useContext(AuthContext);
+
+  if (!context) {
+    throw new Error("useAuth must be used inside AuthProvider.");
+  }
+
+  return context;
+}

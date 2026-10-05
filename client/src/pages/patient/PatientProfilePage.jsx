@@ -1,0 +1,399 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { FormField } from "../../components/common/FormField.jsx";
+import { ExistingRecordMatchDialog } from "../../components/patient/ExistingRecordMatchDialog.jsx";
+import { useAuth } from "../../contexts/AuthContext.jsx";
+import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
+import {
+  getSensitiveActionError,
+  useReverifiedAction,
+} from "../../hooks/useReverifiedAction.js";
+import { getApiError } from "../../services/api.js";
+import {
+  dismissRecordClaim,
+  getPatientProfile,
+  submitRecordClaim,
+  updatePatientProfile,
+} from "../../services/patientService.js";
+import { patientRecordLinkPath } from "../../utils/auth.js";
+import { getLocalDateText } from "../../utils/date.js";
+
+const today = getLocalDateText();
+const seniorCitizenAge = 60;
+
+function getAgeOn(dateOfBirth, dateText) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth ?? "")) {
+    return null;
+  }
+
+  const years = Number(dateText.slice(0, 4)) - Number(dateOfBirth.slice(0, 4));
+  return dateText.slice(5) < dateOfBirth.slice(5) ? years - 1 : years;
+}
+
+export function PatientProfilePage() {
+  const { refreshUser } = useAuth();
+  const navigate = useNavigate();
+  const savePatientProfile = useReverifiedAction(updatePatientProfile);
+  const sendRecordClaim = useReverifiedAction(submitRecordClaim);
+  const [matchCandidates, setMatchCandidates] = useState([]);
+  const [profile, setProfile] = useState(null);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [patientRegistrationType, setPatientRegistrationType] = useState("");
+  const [priorityTouched, setPriorityTouched] = useState(false);
+  const dirtyRef = useRef(false);
+
+  const loadProfile = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
+    setError("");
+
+    try {
+      const nextProfile = await getPatientProfile();
+
+      if (!nextProfile) {
+        setError("Profile could not be loaded. Please try again.");
+        return;
+      }
+
+      if (silent && dirtyRef.current) return;
+
+      setProfile(nextProfile);
+      setPatientRegistrationType(
+        nextProfile.id
+          ? nextProfile.isExistingHospitalPatient
+            ? "old"
+            : "new"
+          : "",
+      );
+    } catch (requestError) {
+      setError(getApiError(requestError));
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadProfile();
+  }, [loadProfile]);
+
+  useRealtimeRefresh(() => {
+    if (!dirtyRef.current) loadProfile({ silent: true });
+  });
+
+  function updateField(event) {
+    dirtyRef.current = true;
+    const { name, value } = event.target;
+
+    if (name === "priorityCategory") {
+      setPriorityTouched(true);
+    }
+
+    setProfile((current) => {
+      const next = { ...current, [name]: value };
+
+      // During sign-up, suggest the senior citizen lane from the birth date
+      // until the patient makes their own choice; the secretary still
+      // verifies it at the clinic.
+      if (name === "dateOfBirth" && current.needsCompletion && !priorityTouched) {
+        const isSenior = (getAgeOn(value, today) ?? 0) >= seniorCitizenAge;
+        if (isSenior && !current.priorityCategory) {
+          next.priorityCategory = "SENIOR_CITIZEN";
+        } else if (!isSenior && current.priorityCategory === "SENIOR_CITIZEN") {
+          next.priorityCategory = "";
+        }
+      }
+
+      return next;
+    });
+  }
+
+  function updateExistingHospitalPatient(value) {
+    dirtyRef.current = true;
+    setPatientRegistrationType(value ? "old" : "new");
+    setProfile((current) => ({
+      ...current,
+      isExistingHospitalPatient: value,
+      ...(value
+        ? {}
+        : {
+            lastHospitalVisitDate: "",
+            previousHospitalDoctor: "",
+          }),
+    }));
+    setError("");
+    setMessage("");
+  }
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    setError("");
+    setMessage("");
+
+    if (profile.needsCompletion && !patientRegistrationType) {
+      setError("Choose if you are a new or old patient before completing your profile.");
+      return;
+    }
+
+    setSaving(true);
+
+    try {
+      setProfile(await savePatientProfile(profile));
+      dirtyRef.current = false;
+      await refreshUser();
+      setMessage("Profile updated successfully.");
+    } catch (requestError) {
+      /* The save was refused because these details already belong to a record.
+         The form keeps its values: whichever way the patient answers, they
+         either continue straight from here or come back to it. */
+      const details = requestError.response?.data?.details;
+
+      if (details?.code === "PATIENT_RECORD_MATCH_FOUND") {
+        setMatchCandidates(details.candidates);
+        return;
+      }
+
+      if (details?.code === "PATIENT_RECORD_CLAIM_PENDING") {
+        navigate(patientRecordLinkPath);
+        return;
+      }
+
+      setError(getSensitiveActionError(requestError));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function claimExistingRecord(candidate) {
+    try {
+      await sendRecordClaim({ ...profile, targetPatientId: candidate.id });
+    } catch (claimError) {
+      throw new Error(getSensitiveActionError(claimError), {
+        cause: claimError,
+      });
+    }
+
+    setMatchCandidates([]);
+    await refreshUser();
+    navigate(patientRecordLinkPath);
+  }
+
+  async function setAsideExistingRecord(candidate) {
+    try {
+      await dismissRecordClaim(candidate.id);
+    } catch (dismissError) {
+      throw new Error(getApiError(dismissError), { cause: dismissError });
+    }
+
+    // Dropped from the list rather than closing outright, so a second match is
+    // still answered before the patient is sent back to the form.
+    setMatchCandidates((current) =>
+      current.filter((entry) => entry.id !== candidate.id),
+    );
+    setMessage("Record set aside. Save your profile again to continue.");
+  }
+
+  if (loading) {
+    return (
+      <section className="mx-auto max-w-4xl">
+        <div className="patient-hero-card">
+          <p className="text-sm font-semibold text-accent-700">
+            Patient profile
+          </p>
+          <p className="mt-3 text-2xl font-semibold tracking-tight text-ink">
+            Loading profile...
+          </p>
+          <p className="mt-2 text-sm font-semibold leading-6 text-ink-soft">
+            Please wait while we get your patient details.
+          </p>
+        </div>
+      </section>
+    );
+  }
+
+  const needsPatientTypeChoice = Boolean(
+    profile?.needsCompletion && !patientRegistrationType,
+  );
+  const shouldShowHospitalFields = Boolean(profile?.isExistingHospitalPatient);
+
+  return (
+    <section className="mx-auto max-w-4xl">
+      <div className="patient-hero-card">
+        <p className="text-sm font-semibold text-accent-700">
+          {profile?.needsCompletion ? "Profile required" : "Patient access"}
+        </p>
+        <h1 className="mt-3 text-4xl font-semibold tracking-tight text-ink">
+          {profile?.needsCompletion
+            ? "Complete your patient profile"
+            : "Patient profile"}
+        </h1>
+        <p className="mt-3 text-sm font-semibold leading-6 text-ink-soft">
+          {profile?.needsCompletion
+            ? "Your Google account is connected. Complete your patient profile before booking appointments."
+            : "Keep your contact and address information current."}
+        </p>
+      </div>
+
+      {message ? (
+        <div className="status-success">
+          {message}
+        </div>
+      ) : null}
+      {error ? <div className="status-error">{error}</div> : null}
+
+      {profile && needsPatientTypeChoice ? (
+        <section className="mt-6 rounded-xl border border-brand-100 bg-white p-5">
+          <h2 className="text-xl font-semibold tracking-tight text-ink">
+            Have you visited this hospital before?
+          </h2>
+          <p className="mt-2 text-sm font-semibold leading-6 text-ink-soft">
+            This helps the hospital match your Google account with the right patient record.
+          </p>
+
+          <div className="mt-5 grid gap-3 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => updateExistingHospitalPatient(false)}
+              className="rounded-2xl border border-brand-100 bg-white p-5 text-left transition hover:border-brand-300 "
+            >
+              <span className="block font-semibold text-ink">
+                New patient
+              </span>
+              <span className="mt-2 block text-sm font-semibold leading-6 text-ink-soft">
+                This is my first time registering with the hospital.
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => updateExistingHospitalPatient(true)}
+              className="rounded-2xl border border-brand-deep-100 bg-white p-5 text-left transition hover:border-brand-300 "
+            >
+              <span className="block font-semibold text-ink">
+                Old patient
+              </span>
+              <span className="mt-2 block text-sm font-semibold leading-6 text-ink-soft">
+                I already have a hospital record here.
+              </span>
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      {profile && !needsPatientTypeChoice ? (
+        <form
+          onSubmit={handleSubmit}
+          className="mt-6 grid gap-4 rounded-xl border border-brand-100 bg-white p-5 sm:grid-cols-2"
+        >
+          <div className="mb-1 sm:col-span-2">
+            <div className="flex items-center gap-3">
+              <span className="grid h-9 w-9 place-items-center rounded-2xl bg-accent-cta text-sm font-semibold text-white">
+                1
+              </span>
+              <h2 className="text-lg font-semibold tracking-tight text-ink">
+                Patient information
+              </h2>
+            </div>
+            <p className="mt-1 text-sm font-semibold leading-6 text-ink-soft">
+              These details are used for hospital records and appointment verification.
+            </p>
+          </div>
+          <FormField label="First name" name="firstName" required value={profile.firstName} onChange={updateField} />
+          <FormField label="Middle name" name="middleName" value={profile.middleName} onChange={updateField} />
+          <FormField label="Last name" name="lastName" required value={profile.lastName} onChange={updateField} />
+          <FormField label="Suffix" name="suffix" value={profile.suffix} onChange={updateField} />
+          <div>
+            <FormField
+              label="Email address"
+              name="email"
+              type="email"
+              value={profile.email}
+              readOnly
+              disabled
+            />
+            <p className="mt-1.5 text-sm font-semibold text-ink-soft">
+              Your verified sign-in address. Change it from Account security.
+            </p>
+          </div>
+          <FormField label="Contact number" name="contactNumber" required value={profile.contactNumber} onChange={updateField} />
+          <label className="text-sm font-semibold text-ink">
+            Gender
+            <select
+              name="gender"
+              value={profile.gender ?? ""}
+              onChange={updateField}
+              className="aesthetic-input mt-1"
+            >
+              <option value="">Prefer not to say</option>
+              <option value="Female">Female</option>
+              <option value="Male">Male</option>
+            </select>
+          </label>
+          <FormField label="Date of birth" name="dateOfBirth" type="date" max={today} required value={profile.dateOfBirth} onChange={updateField} />
+          <FormField label="Postal code" name="postalCode" value={profile.postalCode} onChange={updateField} />
+          {shouldShowHospitalFields ? (
+            <>
+              <FormField label="Last visit date" name="lastHospitalVisitDate" type="date" max={today} value={profile.lastHospitalVisitDate} onChange={updateField} />
+              <FormField label="Previous doctor" name="previousHospitalDoctor" value={profile.previousHospitalDoctor} onChange={updateField} className="sm:col-span-2" />
+            </>
+          ) : null}
+          <FormField label="Address" name="addressLine" required value={profile.addressLine} onChange={updateField} className="sm:col-span-2" />
+          <FormField label="City / Municipality" name="city" value={profile.city} onChange={updateField} />
+          <FormField label="Province" name="province" value={profile.province} onChange={updateField} />
+          <div className="sm:col-span-2">
+            <label className="text-sm font-semibold text-ink">
+              Priority lane
+              <select
+                name="priorityCategory"
+                value={profile.priorityCategory ?? ""}
+                onChange={updateField}
+                className="aesthetic-input mt-1"
+              >
+                <option value="">None</option>
+                <option value="SENIOR_CITIZEN">Senior citizen</option>
+                <option value="PERSON_WITH_DISABILITY">Person with disability</option>
+                <option value="PREGNANT">Pregnant</option>
+              </select>
+            </label>
+            <p className="mt-2 text-sm font-semibold leading-6 text-ink-soft">
+              Bring your Senior Citizen ID, PWD ID, or maternal record. The
+              doctor&apos;s secretary verifies it at each visit before priority
+              applies.
+            </p>
+          </div>
+          <button disabled={saving} className="primary-action w-full sm:col-span-2">
+            {saving
+              ? "Saving..."
+              : profile.needsCompletion
+                ? "Complete profile"
+                : "Save profile"}
+          </button>
+        </form>
+      ) : (
+        <div className="patient-empty-state mt-6">
+          <p className="text-xl font-semibold tracking-tight text-ink">
+            We could not open your profile.
+          </p>
+          <p className="mt-2 text-sm font-semibold leading-6 text-ink-soft">
+            This can happen if the server is still starting or your session needs to refresh.
+          </p>
+          <button
+            type="button"
+            onClick={loadProfile}
+            className="primary-action mt-4"
+          >
+            Try again
+          </button>
+        </div>
+      )}
+
+      <ExistingRecordMatchDialog
+        open={matchCandidates.length > 0}
+        candidates={matchCandidates}
+        onClose={() => setMatchCandidates([])}
+        onClaim={claimExistingRecord}
+        onDismiss={setAsideExistingRecord}
+      />
+    </section>
+  );
+}

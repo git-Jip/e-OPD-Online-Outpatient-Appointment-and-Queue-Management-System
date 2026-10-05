@@ -1,0 +1,106 @@
+import { z } from "zod";
+
+const optionalText = (maximum) =>
+  z.string().trim().max(maximum).optional().or(z.literal(""));
+
+const optionalPastDate = z.preprocess(
+  (value) => (value === "" || value === null ? undefined : value),
+  z.coerce.date().refine((date) => date < new Date(), {
+    message: "Last visit date must be in the past.",
+  }).optional(),
+);
+
+export const updatePatientProfileSchema = z.object({
+  firstName: z.string().trim().min(2).max(100),
+  middleName: optionalText(100),
+  lastName: z.string().trim().min(2).max(100),
+  suffix: optionalText(20),
+  contactNumber: z
+    .string()
+    .trim()
+    .regex(/^\+?[0-9]{10,15}$/, "Enter a valid contact number."),
+  gender: optionalText(30),
+  addressLine: z.string().trim().min(5).max(255),
+  city: optionalText(100),
+  province: optionalText(100),
+  postalCode: optionalText(20),
+  dateOfBirth: z.coerce.date().refine((date) => date < new Date(), {
+    message: "Date of birth must be in the past.",
+  }),
+  isExistingHospitalPatient: z.boolean().optional().default(false),
+  hospitalPatientNumber: optionalText(50),
+  lastHospitalVisitDate: optionalPastDate,
+  previousHospitalDoctor: optionalText(100),
+  priorityCategory: z.preprocess(
+    (value) => (value === "" ? null : value),
+    z
+      .enum(["SENIOR_CITIZEN", "PERSON_WITH_DISABILITY", "PREGNANT"])
+      .nullable()
+      .optional(),
+  ),
+});
+
+export const availabilityQuerySchema = z.object({
+  date: z.string().date(),
+});
+
+export const monthlyAvailabilityQuerySchema = z.object({
+  month: z.string().regex(/^\d{4}-\d{2}$/, "Month must use YYYY-MM format."),
+});
+
+export const bookAppointmentSchema = z.object({
+  doctorId: z.string().uuid(),
+  appointmentDate: z.string().date(),
+  startTime: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+    .optional(),
+  bookingPath: z.enum(["SCHEDULE", "APPOINTMENT"]).optional(),
+  reasonForVisit: z
+    .string()
+    .trim()
+    .min(5, "Checkup concern must contain at least 5 characters.")
+    .max(500),
+}).superRefine((input, context) => {
+  if (input.bookingPath === "APPOINTMENT" && !input.startTime) {
+    context.addIssue({
+      code: "custom",
+      path: ["startTime"],
+      message: "Select a preferred appointment time.",
+    });
+  }
+});
+
+export const cancelAppointmentSchema = z.object({
+  reason: optionalText(500),
+});
+
+export const createMedicalRequestSchema = z.object({
+  appointmentId: z.string().uuid(),
+  requestType: z.enum([
+    "MEDICAL_CERTIFICATE",
+    "MEDICAL_ABSTRACT",
+    "PRESCRIPTION_COPY",
+    "LABORATORY_REQUEST",
+    "OTHER",
+  ]),
+  purpose: z.string().trim().min(5).max(500),
+  details: optionalText(1000),
+  preferredDate: z.string().date().optional().or(z.literal("")),
+});
+
+export const cancelMedicalRequestSchema = z.object({
+  reason: optionalText(500),
+});
+
+export const idParamSchema = z.object({
+  id: z.string().uuid(),
+});
+
+export const submitRecordClaimSchema = z.object({
+  targetPatientId: z.string().uuid(),
+});
+
+export const recordClaimTargetParamSchema = z.object({
+  targetPatientId: z.string().uuid(),
+});

@@ -1,0 +1,706 @@
+@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap");
+@import "tailwindcss";
+
+/* The colour system.
+ *
+ * Every colour the interface uses is named here for what it MEANS, not for what
+ * hue it happens to be, so the hospital's palette can change in this block
+ * instead of across 55 files. Values are Tailwind v4's own OKLCH definitions,
+ * copied rather than aliased: once the call sites stop using `cyan-*` and
+ * friends, Tailwind stops emitting those variables and an alias would dangle.
+ *
+ * The split that matters: BRAND is decoration, STATUS is information. A patient
+ * reads status colour to know whether a bill is paid or a queue claim is
+ * approved, so the status ramps must stay legible no matter what the brand
+ * does. `accent` stays off status surfaces except approved-priority
+ * queue-number tiles; the adjacent text-and-glyph badge identifies the meaning
+ * without relying on orange, which sits close to `pending` in hue.
+ */
+@theme {
+  /* --- Brand: the primary ramp, built on the green in the hospital's logo
+         (#00b040, kept exactly at 500).
+         CHROME ONLY. It is never a status tone, because at 142 degrees it is
+         close enough to the emerald `success` ramp that their pale fills are
+         indistinguishable -- a CHECKED IN badge and a COMPLETED badge would
+         have looked the same. Buttons use 600 and darker; 500 itself is too
+         light to carry white text. ------------------------------------------ */
+  --color-brand-50: #ebfbf0;
+  --color-brand-100: #cff5dc;
+  --color-brand-200: #9debba;
+  --color-brand-300: #5cdb8f;
+  --color-brand-400: #17c663;
+  --color-brand-500: #00b040; /* The logo green. 2.9:1 -- never white text. */
+  --color-brand-600: #007c2d; /* Primary fill. 5.4:1 against white. */
+  --color-brand-700: #016326;
+  --color-brand-800: #05501f;
+  --color-brand-900: #07411b;
+  --color-brand-950: #02240e;
+
+  /* --- Brand deep: the far stop of every brand gradient. A cooler pine, so a
+         two-stop gradient still reads as a sweep rather than a flat fill. ----- */
+  --color-brand-deep-50: #eef9f6;
+  --color-brand-deep-100: #d4efe8;
+  --color-brand-deep-200: #a6ddd0;
+  --color-brand-deep-300: #6dc4b1;
+  --color-brand-deep-400: #38a68f;
+  --color-brand-deep-500: #1a8a73;
+  --color-brand-deep-600: #12705d;
+  --color-brand-deep-700: #0e5a4b; /* Gradient far stop. 8.1:1 against white. */
+  --color-brand-deep-800: #0b4a3e;
+  --color-brand-deep-900: #093c33;
+  --color-brand-deep-950: #04221c;
+
+  /* --- Accent: the orange in the hospital's logo (#f87810, kept exactly at
+         500). IDENTITY ONLY -- the mark, the favicon, the app icons, the public
+         landing page, where it is the PRIMARY colour and green supports it.
+         Approved-priority queue-number tiles are an explicit status exception;
+         the priority badge supplies explicit text and a glyph. Other workspace
+         status surfaces keep orange out because it is close to `pending` amber.
+
+         Carrying it as a button fill means DARK text, never white: 500 is
+         2.7:1 against white and 600 only 3.6:1, both below AA. 500 under
+         `neutral-900` measures ~6.5:1, which is why `.landing-cta` is built
+         that way rather than on the browner 700. ------------------------- */
+  --color-accent-50: #fff4ec;
+  --color-accent-100: #ffe6d3;
+  --color-accent-200: #fecaa6;
+  --color-accent-300: #fdaa6f;
+  --color-accent-400: #fb9a4a;
+  --color-accent-500: #f87810; /* The logo orange. 2.7:1 -- never white text. */
+  --color-accent-600: #dd6108; /* 3.6:1 against white: fails AA. Fills only. */
+  --color-accent-700: #b34d08; /* 5.3:1 against white, for accent text. */
+  --color-accent-800: #8f3e0d;
+  --color-accent-900: #74340e;
+  --color-accent-950: #3f1904;
+
+  /* Not a ramp step: the one orange dark enough to carry WHITE text. 500 is
+     2.7:1 and 600 is 3.6:1, both under AA; 700 clears it at 5.3:1 but has gone
+     brown. This sits at 4.6:1 -- the same ratio Apple's own #0071e3 button
+     hits -- and keeps the fill vivid. Use it for filled controls with white
+     labels; use the ramp for everything else. */
+  --color-accent-cta: #c25400;
+
+  /* --- Status: happening right now. Violet, because the two states it marks
+         -- a patient in consultation, a patient being served -- sit next to
+         "completed" in the same list, and a second green there would be one
+         green too many. The original code used violet for this before the
+         status maps were consolidated. --------------------------------------- */
+  --color-active-50: oklch(96.9% 0.016 293.756);
+  --color-active-100: oklch(94.3% 0.029 294.588);
+  --color-active-200: oklch(89.4% 0.057 293.283);
+  --color-active-300: oklch(81.1% 0.111 293.571);
+  --color-active-400: oklch(70.2% 0.183 293.541);
+  --color-active-500: oklch(60.6% 0.25 292.717);
+  --color-active-600: oklch(54.1% 0.281 293.009);
+  --color-active-700: oklch(49.1% 0.27 292.581);
+  --color-active-800: oklch(43.2% 0.232 292.759);
+  --color-active-900: oklch(38% 0.189 293.745);
+  --color-active-950: oklch(28.3% 0.141 291.089);
+
+  /* --- Status: approved, paid, completed, success. ---------------------- */
+  --color-success-50: oklch(97.9% 0.021 166.113);
+  --color-success-100: oklch(95% 0.052 163.051);
+  --color-success-200: oklch(90.5% 0.093 164.15);
+  --color-success-300: oklch(84.5% 0.143 164.978);
+  --color-success-400: oklch(76.5% 0.177 163.223);
+  --color-success-500: oklch(69.6% 0.17 162.48);
+  --color-success-600: oklch(59.6% 0.145 163.225);
+  --color-success-700: oklch(50.8% 0.118 165.612);
+  --color-success-800: oklch(43.2% 0.095 166.913);
+  --color-success-900: oklch(37.8% 0.077 168.94);
+  --color-success-950: oklch(26.2% 0.051 172.552);
+
+  /* --- Status: awaiting a decision, skipped, needs attention. ----------- */
+  --color-pending-50: oklch(98.7% 0.022 95.277);
+  --color-pending-100: oklch(96.2% 0.059 95.617);
+  --color-pending-200: oklch(92.4% 0.12 95.746);
+  --color-pending-300: oklch(87.9% 0.169 91.605);
+  --color-pending-400: oklch(82.8% 0.189 84.429);
+  --color-pending-500: oklch(76.9% 0.188 70.08);
+  --color-pending-600: oklch(66.6% 0.179 58.318);
+  --color-pending-700: oklch(55.5% 0.163 48.998);
+  --color-pending-800: oklch(47.3% 0.137 46.201);
+  --color-pending-900: oklch(41.4% 0.112 45.904);
+  --color-pending-950: oklch(27.9% 0.077 45.635);
+
+  /* --- Status: rejected, cancelled, failed, destructive. ---------------- */
+  --color-danger-50: oklch(97.1% 0.013 17.38);
+  --color-danger-100: oklch(93.6% 0.032 17.717);
+  --color-danger-200: oklch(88.5% 0.062 18.334);
+  --color-danger-300: oklch(80.8% 0.114 19.571);
+  --color-danger-400: oklch(70.4% 0.191 22.216);
+  --color-danger-500: oklch(63.7% 0.237 25.331);
+  --color-danger-600: oklch(57.7% 0.245 27.325);
+  --color-danger-700: oklch(50.5% 0.213 27.518);
+  --color-danger-800: oklch(44.4% 0.177 26.899);
+  --color-danger-900: oklch(39.6% 0.141 25.723);
+  --color-danger-950: oklch(25.8% 0.092 26.042);
+
+  /* --- Status: confirmed, called, in progress. Shares blue with
+         brand-deep today and must not be merged with it: when the brand turns
+         green, "confirmed" stays blue. ------------------------------------- */
+  --color-info-50: oklch(97% 0.014 254.604);
+  --color-info-100: oklch(93.2% 0.032 255.585);
+  --color-info-200: oklch(88.2% 0.059 254.128);
+  --color-info-300: oklch(80.9% 0.105 251.813);
+  --color-info-400: oklch(70.7% 0.165 254.624);
+  --color-info-500: oklch(62.3% 0.214 259.815);
+  --color-info-600: oklch(54.6% 0.245 262.881);
+  --color-info-700: oklch(48.8% 0.243 264.376);
+  --color-info-800: oklch(42.4% 0.199 265.638);
+  --color-info-900: oklch(37.9% 0.146 265.522);
+  --color-info-950: oklch(28.2% 0.091 267.935);
+
+  /* --- Brand-tinted neutrals.
+         These replaced a hand-written table that repainted `slate-950` as navy
+         for some properties and some opacity steps but not others, so the same
+         class was two colours depending on where you used it. Each job is named
+         separately now, and every opacity step derives from the token. -------- */
+  --color-ink: #1d1d1f; /* Headings. Apple's near-black. */
+  --color-ink-soft: #6e6e73; /* Secondary copy. */
+  /* Hero panels stay dark so the white text inside 28 pages keeps working, but
+     the field is neutral now, not deep green: green is not a background colour
+     anywhere in the product. */
+  --color-hero: #1d1d1f;
+  --color-hero-edge: #3a3a3c;
+  /* Cards carry a whisper of the logo green instead of being plain white:
+     #00b040 at 6% over white. Written as the resolved hex rather than an alpha
+     so a card reads the same whether it sits on white or on the #f5f5f7 canvas
+     -- a translucent fill would sink into the canvas and lose the value gap
+     that replaced the old shadows. Change this one line to retune the tint. */
+  --color-card: #f0faf4;
+  /* White. The tinted card is what separates a surface from the page now,
+     so the page itself does not need a value of its own. `canvas-muted`
+     below stays grey: it is a hover/zone tone, not the page. */
+  --color-canvas: #ffffff;
+  --color-canvas-soft: #fbfbfd; /* Inset panels inside a workspace. */
+  --color-canvas-muted: #f5f5f7; /* The next step down again. */
+  --color-hairline: #d2d2d7; /* Card borders and rules. */
+}
+
+:root {
+  /* Height of the fixed public header. Single source of truth for the bar
+     itself, the landing hero's top padding, and every anchor scroll offset.
+     The media query below must stay in sync with Tailwind's `lg` (64rem). */
+  /* 72px = the 48px logo lockup + the bar's py-3 (24px). Keep this equal to the
+     logo height plus the bar's padding, or the bar's natural height and its
+     min-height disagree.
+
+     The logo is a 2.09:1 lockup with a three-line wordmark, so its legibility
+     is a direct function of this number: the wordmark renders at height/6.6.
+     The header was briefly 88/112px to make that wordmark 12px; the user found
+     the header too big and chose proportion over legibility. Do not "restore"
+     the larger size on legibility grounds -- that is a settled trade. */
+  --eopd-header-h: 4.5rem; /* Mobile public header content height. */
+  --eopd-safe-top: env(safe-area-inset-top, 0px);
+  --eopd-header-total: calc(var(--eopd-header-h) + var(--eopd-safe-top));
+  --eopd-auth-header-h: 4.5625rem; /* 72px content + 1px divider. */
+  --eopd-auth-header-total: calc(var(--eopd-auth-header-h) + var(--eopd-safe-top));
+
+  /* Height of the fixed mobile dashboard tab bar. Single source of truth for
+     the bar itself and for the bottom clearance every dashboard page needs so
+     the bar never covers its last card. The lg media query below must stay in
+     sync with Tailwind's `lg` (64rem), where the sidebar replaces the bar.
+     index.html uses viewport-fit=cover so installed iOS apps expose the safe
+     area inset here instead of putting controls behind the home indicator. */
+  --eopd-tabbar-h: 3.5rem; /* 56px: py-1.5 (12) + pill h-7 (28) + gap-1 (4) + label (12) */
+  --eopd-tabbar-total: calc(var(--eopd-tabbar-h) + env(safe-area-inset-bottom, 0px));
+  font-family:
+    "Manrope", "Segoe UI", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+    Arial, sans-serif;
+  color: var(--color-ink-soft);
+  background: var(--color-canvas);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  font-feature-settings: "liga" 1, "calt" 1;
+}
+
+@media (min-width: 1024px) {
+  :root {
+    /* The logo lockup, not the 46px pill nav, is the tallest item once lg
+     kicks in: 56 + lg:py-4 (32) = 88. */
+    --eopd-header-h: 5.5rem; /* 88px */
+
+    /* No bar at lg. Zeroing the total rather than the height keeps an iPad in
+       landscape (>=1024px, non-zero inset) from gaining dead padding. */
+    --eopd-tabbar-total: 0px;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  margin: 0;
+  font-family: inherit;
+  font-weight: 400;
+  /* Flat. This used to be a green 32px graph-paper grid over a vertical ramp;
+     both are gone, so the page behind every surface is one value. */
+  background-color: var(--color-canvas);
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button,
+a,
+input,
+select,
+textarea {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 3px solid color-mix(in oklab, var(--color-brand-deep-600) 22%, transparent);
+  outline-offset: 2px;
+}
+
+input,
+select,
+textarea {
+  color: var(--color-ink-soft);
+}
+
+h1,
+h2,
+h3,
+.font-black,
+.font-extrabold,
+.page-title,
+.primary-action,
+.quiet-action,
+.soft-pill {
+  font-family:
+    "Plus Jakarta Sans", "Manrope", "Segoe UI", ui-sans-serif, system-ui,
+    sans-serif;
+}
+
+textarea {
+  resize: vertical;
+}
+
+::selection {
+  background: color-mix(in oklab, var(--color-accent-500) 22%, transparent);
+}
+
+@keyframes toast-dismiss {
+  0%,
+  78% {
+    opacity: 1;
+    transform: translateY(0);
+    visibility: visible;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translateY(-0.5rem);
+    visibility: hidden;
+  }
+}
+
+@layer components {
+  .workspace-main {
+    background-color: var(--color-canvas);
+  }
+
+  .surface-card {
+    @apply rounded-2xl border border-hairline bg-white;
+  }
+
+  .section-card {
+    @apply rounded-2xl border border-hairline bg-white p-5 sm:p-6;
+  }
+
+  .page-title {
+    @apply text-2xl font-semibold tracking-tight text-ink sm:text-3xl;
+  }
+
+  .page-subtitle {
+    @apply mt-2 max-w-3xl text-sm leading-6 text-ink-soft sm:text-base;
+  }
+
+  .status-success {
+    @apply fixed right-4 top-24 z-50 max-w-sm rounded-xl border border-success-200 bg-success-50 p-3 text-sm font-bold text-success-800 shadow-lg shadow-success-900/10 sm:right-6;
+    animation: toast-dismiss 4.5s ease forwards;
+    margin-top: 0 !important;
+  }
+
+  .status-error {
+    @apply fixed right-4 top-24 z-50 max-w-sm rounded-xl border border-danger-200 bg-danger-50 p-3 text-sm font-bold text-danger-700 shadow-lg shadow-danger-900/10 sm:right-6;
+    animation: toast-dismiss 5.5s ease forwards;
+    margin-top: 0 !important;
+  }
+
+  .status-warning {
+    @apply fixed right-4 top-24 z-50 max-w-sm rounded-xl border border-pending-200 bg-pending-50 p-3 text-sm font-bold text-pending-800 shadow-lg shadow-pending-900/10 sm:right-6;
+    animation: toast-dismiss 5s ease forwards;
+    margin-top: 0 !important;
+  }
+
+  /* The landing page runs on pure neutral greys while the rest of the app keeps
+     its green-tinted ones. Scoped to the subtree rather than changed at
+     `@theme`, because `--color-ink` and `--color-canvas` are read by every
+     workspace surface and this feature only covers the landing page.
+     Orange has to be the only warm colour here or it stops reading as the
+     primary, which is why these are neutral and not `stone`. */
+  /* Apple's own neutral values, which are near-neutral rather than pure grey:
+     #1d1d1f primary text, #6e6e73 secondary, #f5f5f7 the alternating band,
+     #d2d2d7 dividers. They still satisfy "no temperature" -- orange stays the
+     only warm thing here -- and they are what makes the page read as Apple
+     rather than as generic flat design. */
+  .landing-page {
+    --color-ink: #1d1d1f;
+    --color-ink-soft: #6e6e73;
+    --color-canvas: #ffffff;
+    --color-canvas-soft: #fbfbfd;
+    --color-canvas-muted: #f5f5f7;
+    --color-hairline: #d2d2d7;
+  }
+
+  /* The landing page's primary button. Deliberately NOT `.primary-action`:
+     that class is used in 30 files and is still green. White label, so the fill
+     is `accent-cta` (4.6:1) rather than the logo orange, which would put white
+     at 2.7:1. Hover goes one step DARKER, not lighter, so contrast only ever
+     improves. Pill geometry and 600 weight, not 900, because Apple never sets
+     a control heavier than semibold. */
+  .landing-cta {
+    @apply rounded-full px-6 py-3 font-semibold text-white transition disabled:opacity-60;
+    background-color: var(--color-accent-cta);
+  }
+
+  .landing-cta:hover:not(:disabled) {
+    background-color: var(--color-accent-700);
+  }
+
+  .landing-secondary {
+    @apply rounded-full border border-hairline bg-white px-6 py-3 font-semibold text-ink transition hover:bg-canvas-muted;
+  }
+
+  .landing-hero {
+    min-height: clamp(34rem, 82svh, 40rem);
+  }
+
+  @media (min-width: 640px) {
+    .landing-hero {
+      min-height: clamp(38rem, 94svh, 54rem);
+    }
+  }
+
+  .aesthetic-input {
+    @apply w-full rounded-xl border border-hairline bg-white px-4 py-3 text-ink outline-none transition duration-200 placeholder:text-ink-soft focus:border-accent-500 focus:ring-4 focus:ring-accent-100;
+  }
+
+  /* The deep orange, not the logo orange: at #c25400 a filled control cannot be
+     mistaken for a pale amber `pending` chip beside it, which is the collision
+     this palette has always guarded against. White label measures 4.6:1. */
+  .primary-action {
+    @apply rounded-full px-5 py-3 font-semibold text-white transition disabled:opacity-60;
+    background-color: var(--color-accent-cta);
+  }
+
+  .primary-action:hover:not(:disabled) {
+    background-color: var(--color-accent-700);
+  }
+
+  .soft-pill {
+    @apply rounded-full border border-brand-200 bg-brand-50 px-4 py-2 text-xs font-semibold text-brand-800;
+  }
+
+  .glass-panel {
+    @apply border border-hairline bg-white;
+  }
+
+  .data-card {
+    @apply rounded-xl border border-hairline bg-white p-4;
+  }
+
+  .patient-card {
+    @apply rounded-2xl border border-hairline bg-white p-5 transition duration-200 hover:border-accent-300;
+  }
+
+  /* Hero cards come in a light and a dark form, and the text inside them is
+     written ONCE in shared components -- DoctorAppointmentsPage and
+     DoctorSchedulePage render the same header for the doctor (dark) and the
+     secretary (light). Hardcoding light-on-dark colours there is what made
+     converting a single module impossible without breaking the other.
+
+     So each card publishes its own tones and the header reads them. Flipping a
+     hero light is now one line here instead of a hunt through call sites. */
+  .patient-hero-card,
+  .secretary-hero-card,
+  .doctor-hero-card,
+  .staff-hero-card,
+  .admin-hero-card,
+  .shared-hero-card {
+    @apply relative overflow-hidden rounded-3xl border border-hairline bg-card p-6 text-ink sm:p-8;
+    --hero-eyebrow: var(--color-accent-700);
+    --hero-body: var(--color-ink-soft);
+  }
+
+  /* `.dashboard-hero-card` and `.module-hero-card` used to live here as the dark
+     variant. Every module is light now and nothing referenced them any more, so
+     they are gone rather than left as dead rules that the next person would
+     copy. `--color-hero` itself stays: modal scrims still use it.
+
+     If a dark hero is ever wanted again, add it back here with the two tone
+     variables set to their light-on-dark values (accent-300 / neutral-300) --
+     that is all the shared headers need. */
+
+  .patient-empty-state {
+    @apply rounded-2xl border border-dashed border-hairline bg-white p-8 text-center text-ink-soft;
+  }
+
+  .patient-info-strip {
+    @apply rounded-xl border border-hairline bg-white p-4;
+  }
+
+  .patient-card-muted {
+    @apply rounded-xl border border-hairline bg-white p-4;
+  }
+
+  .patient-kpi-card {
+    @apply rounded-xl border border-hairline bg-white p-4;
+  }
+
+  .quiet-action {
+    @apply rounded-full border border-hairline bg-white px-5 py-2.5 text-sm font-semibold text-ink transition hover:bg-canvas-muted;
+  }
+
+  /* Shared public site header (landing + legal pages). Every dark surface
+     below mixes from --color-hero, so the header follows the palette and any
+     opacity step is safe -- the old hand-written override table only covered
+     six steps and let the rest fall through to near-black. */
+  .public-navbar {
+    @apply fixed inset-x-0 top-0 z-50;
+    padding-top: var(--eopd-safe-top);
+    background-color: transparent;
+    transition:
+      background-color 240ms ease,
+      box-shadow 240ms ease;
+  }
+
+  /* The bottom hairline is a box-shadow rather than a border so the rendered
+     height stays exactly --eopd-header-h. */
+  /* White, not the deep green it used to be. The landing hero is white now, so
+     a green bar would be the largest block of brand colour on a page whose
+     whole point is that green and orange are accents. Legal pages inherit it,
+     which is what we want: they were the only other caller. */
+  .public-navbar-solid {
+    background-color: #ffffff;
+    box-shadow: 0 1px 0 0 var(--color-hairline);
+  }
+
+  /* Keeps --eopd-header-h authoritative while the compact base controls keep
+     the authenticated header usable at the supported 320px minimum width. */
+  .public-navbar-bar {
+    min-height: var(--eopd-header-h);
+  }
+
+  /* The readability scrim that used to sit here is gone. It existed because the
+     hero's overlay was a left-to-right ramp that decayed to 10% on the right,
+     where the auth links sit, leaving white text at 1.62:1 over the photo's
+     blown-out sky (~#E6E8EA). The hero now carries ONE flat overlay at 80%
+     across its full width, which composites that same sky to #385D48 and puts
+     white text at 7.4:1 unaided.
+
+     If the hero overlay ever goes back to a ramp, or drops below ~55%, the
+     scrim has to come back: the navbar is transparent over the photo until the
+     page scrolls, and nothing else protects it. */
+
+  .dashboard-tabbar {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  /* Keeps --eopd-tabbar-h authoritative rather than a guess, the same way
+     .public-navbar-bar does for --eopd-header-h. */
+  .dashboard-tabbar-row {
+    min-height: var(--eopd-tabbar-h);
+  }
+
+  .public-navbar-panel {
+    background-color: var(--color-hero);
+    box-shadow:
+      inset 0 1px 0 0 rgb(255 255 255 / 0.15),
+      0 18px 36px -18px color-mix(in oklab, var(--color-hero) 75%, transparent);
+  }
+}
+
+@layer utilities {
+  .font-black,
+  .font-extrabold {
+    font-weight: 700;
+  }
+
+  .font-bold {
+    font-weight: 600;
+  }
+
+  .font-semibold {
+    font-weight: 600;
+  }
+
+  .font-medium {
+    font-weight: 500;
+  }
+}
+
+/* Inside a workspace the neutral greys pick up a little of the brand, so cards
+   sit on the tinted canvas instead of floating on a cold grey. Driven by tokens
+   so the tint follows the palette rather than having to be re-picked by hand. */
+.workspace-main .border-slate-200,
+.workspace-main .border-slate-100 {
+  border-color: var(--color-hairline);
+}
+
+.workspace-main .bg-slate-50 {
+  background-color: var(--color-canvas-soft);
+}
+
+.workspace-main .bg-slate-100 {
+  background-color: var(--color-canvas-muted);
+}
+
+.workspace-main table thead {
+  background-color: var(--color-canvas-muted);
+}
+
+.workspace-main table tbody tr {
+  transition: background-color 160ms ease;
+}
+
+.workspace-main table tbody tr:hover {
+  background-color: var(--color-canvas-soft);
+}
+
+/* Spacing owed to the fixed public header. Unlayered on purpose: rules inside
+   @layer components lose to Tailwind utilities, and these must win so the
+   header height stays defined in exactly one place (--eopd-header-h). */
+.public-header-offset {
+  /* 1.5rem, not 2rem: the header itself grew 20px on mobile to fit the real
+     logo, and this gives most of that back so the phone hero does not lose the
+     vertical space the mobile pass reclaimed. */
+  padding-top: calc(var(--eopd-header-total) + 1.5rem);
+}
+
+.public-anchor-offset {
+  scroll-margin-top: calc(var(--eopd-header-total) + 0.75rem);
+}
+
+.safe-area-footer {
+  padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
+}
+
+.auth-shell-header {
+  padding-top: var(--eopd-safe-top);
+}
+
+.dashboard-topbar {
+  padding-top: calc(0.5rem + var(--eopd-safe-top));
+}
+
+/* Bottom clearance owed to the fixed mobile tab bar. Unlayered for the same
+   reason as .public-header-offset above: rules inside @layer components lose
+   to Tailwind utilities, and this has to beat main's py-6 so the last card is
+   never left under the bar. Collapses to a plain 1.5rem at lg. */
+.dashboard-main-offset {
+  padding-bottom: calc(var(--eopd-tabbar-total) + 1.5rem);
+}
+
+@media (min-width: 640px) {
+  .public-header-offset {
+    padding-top: calc(var(--eopd-header-total) + 3.5rem);
+  }
+}
+
+@media (min-width: 1024px) {
+  .public-header-offset {
+    padding-top: calc(var(--eopd-header-total) + 4.25rem);
+  }
+
+  /* At desktop size the auth screen is a fixed app screen: the page itself
+     never scrolls. The two columns are exactly the viewport minus the header.
+     Only the FORM column scrolls inside itself, because its height is the one
+     we do not control -- Clerk adds fields for two-factor, errors and
+     verification codes -- and a locked page that hides the submit button is
+     worse than a scrollbar. The visual column absorbs the slack in its photo
+     instead (see `flex-1 min-h-0` on the plate).
+     Below lg the columns stack and the page scrolls normally; a phone cannot
+     fit both, and forcing it there would hide the form outright. */
+  .auth-shell-viewport {
+    height: calc(100svh - var(--eopd-auth-header-total));
+    overflow: hidden;
+  }
+
+  .auth-shell-visual {
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .auth-shell-form {
+    height: 100%;
+    overflow-y: auto;
+  }
+
+  .dashboard-topbar {
+    padding-top: calc(0.75rem + var(--eopd-safe-top));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .public-navbar {
+    transition: none;
+  }
+}
+
+.legal-document section + section {
+  margin-top: 2rem;
+  padding-top: 2rem;
+  border-top: 1px solid #e2e8f0;
+}
+
+.legal-document h2 {
+  color: var(--color-ink);
+  font-family: "Plus Jakarta Sans", "Manrope", sans-serif;
+  font-size: 1.125rem;
+  font-weight: 800;
+  line-height: 1.5;
+}
+
+.legal-document p,
+.legal-document ul {
+  margin-top: 0.75rem;
+  color: #475569;
+  font-size: 0.9375rem;
+  line-height: 1.75;
+}
+
+.legal-document ul {
+  list-style: disc;
+  padding-left: 1.25rem;
+}
+
+.legal-document li + li {
+  margin-top: 0.5rem;
+}
+
+.legal-document a {
+  color: var(--color-brand-700);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

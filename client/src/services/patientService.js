@@ -1,0 +1,125 @@
+import { api } from "./api.js";
+
+export async function getPatientProfile() {
+  const response = await api.get("/patient/profile");
+  return response.data.profile;
+}
+
+export async function updatePatientProfile(profile) {
+  const response = await api.put("/patient/profile", profile);
+  return response.data.profile;
+}
+
+export async function getDoctors() {
+  const response = await api.get("/doctors");
+  return response.data.doctors;
+}
+
+export async function getDoctorAvailability(doctorId, date) {
+  const response = await api.get(`/doctors/${doctorId}/availability`, {
+    params: { date },
+  });
+  return response.data;
+}
+
+export async function getDoctorMonthlyAvailability(doctorId, month) {
+  const response = await api.get(`/doctors/${doctorId}/monthly-availability`, {
+    params: { month },
+  });
+  return response.data;
+}
+
+export async function getAppointments() {
+  const response = await api.get("/patient/appointments");
+  return response.data.appointments;
+}
+
+export async function bookAppointment(details) {
+  const response = await api.post("/patient/appointments", details);
+  return response.data.appointment;
+}
+
+export async function cancelAppointment(appointmentId) {
+  const response = await api.patch(`/patient/appointments/${appointmentId}/cancel`);
+  return response.data.appointment;
+}
+
+export async function getPatientQueue() {
+  const response = await api.get("/patient/queue");
+  return response.data.queues;
+}
+
+export async function getPatientPayments() {
+  const response = await api.get("/patient/payments");
+  return response.data.payments;
+}
+
+export async function submitPatientPayment(paymentId, details) {
+  const response = await api.patch(`/patient/payments/${paymentId}/pay`, details);
+  return response.data.payment;
+}
+
+export async function createPayMongoCheckout(paymentId) {
+  const response = await api.post(`/patient/payments/${paymentId}/paymongo-checkout`);
+  return response.data.checkout;
+}
+
+export async function syncOnlinePayment(paymentId) {
+  const response = await api.post(
+    `/patient/payments/${paymentId}/online-payment-sync`,
+  );
+  return response.data.payment;
+}
+
+export async function getMedicalRequests() {
+  const response = await api.get("/patient/medical-requests");
+  return response.data.requests;
+}
+
+export async function getMedicalRequestPriceRules() {
+  const response = await api.get("/patient/medical-request-price-rules");
+  return response.data.priceRules;
+}
+
+export async function createMedicalRequest(details) {
+  const response = await api.post("/patient/medical-requests", details);
+  return response.data.request;
+}
+
+export async function cancelMedicalRequest(requestId) {
+  const response = await api.patch(
+    `/patient/medical-requests/${requestId}/cancel`,
+  );
+  return response.data.request;
+}
+
+export async function markMedicalRequestRead(requestId) {
+  const response = await api.patch(
+    `/patient/medical-requests/${requestId}/read`,
+  );
+  return response.data.request;
+}
+
+export async function downloadMedicalRequestDocument(requestId) {
+  const response = await api.get(`/patient/medical-requests/${requestId}/document`, {
+    responseType: "blob",
+  });
+  return response.data;
+}
+
+export async function getRecordClaims() {
+  const response = await api.get("/patient/record-claims");
+  return response.data.claims;
+}
+
+export async function submitRecordClaim(details) {
+  const response = await api.post("/patient/record-claims", details);
+  return response.data.claim;
+}
+
+export async function dismissRecordClaim(targetPatientId) {
+  const response = await api.delete(
+    `/patient/record-claims/${targetPatientId}`,
+  );
+  return response.data.claim;
+}

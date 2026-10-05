@@ -1,0 +1,252 @@
+# Doctor Modules
+
+The Doctor role provides clinic availability setup, appointment monitoring, patient record review for completed consultations, approved medical request document preparation, profile management, and notification review for the authenticated doctor's own OPD work area. Doctor access is protected by Doctor Module permission and is limited to the doctor's own schedules, appointments, patient records, and related medical requests.
+
+## 1.1 Doctor Dashboard Module
+
+The Doctor Dashboard Module summarizes the doctor's operational workspace and links the doctor to schedule management, appointment monitoring, and patient records.
+
+### Figure 1: Hierarchical Diagram of Doctor Dashboard Module
+
+```mermaid
+flowchart TB
+    M["Doctor Dashboard<br/>1.1"]
+    M --> A["Clinic Setup Summary<br/>1.1.1"]
+    M --> B["Patient Flow Summary<br/>1.1.2"]
+    M --> C["Patient Record Summary<br/>1.1.3"]
+    M --> D["Workspace Shortcuts<br/>1.1.4"]
+```
+
+This figure illustrates the Doctor Dashboard Module, which consists of Clinic Setup Summary, Patient Flow Summary, Patient Record Summary, and Workspace Shortcuts submodules.
+
+### 1.1.1 Clinic Setup Summary
+
+The Clinic Setup Summary submodule presents the doctor's schedule-related work area and reminds the doctor to keep weekly clinic hours and schedule exceptions current.
+
+### 1.1.2 Patient Flow Summary
+
+The Patient Flow Summary submodule summarizes the appointment and queue-facing responsibilities of the doctor, including patient bookings, queue status, and cancellation activity.
+
+### 1.1.3 Patient Record Summary
+
+The Patient Record Summary submodule highlights completed consultations and saved diagnoses as the basis for doctor-side patient record review.
+
+### 1.1.4 Workspace Shortcuts
+
+The Workspace Shortcuts submodule provides direct navigation to schedule management, appointment monitoring, and patient record review so the doctor can move quickly from the dashboard into operational work.
+
+## 1.2 Schedules Module
+
+The Schedules Module allows the doctor to maintain weekly clinic availability, control whether schedules are active for online booking, and cancel scheduled patients for a selected clinic date.
+
+### Figure 2: Hierarchical Diagram of Schedules Module
+
+```mermaid
+flowchart TB
+    M["Schedules<br/>1.2"]
+    M --> A["Weekly Schedule Form<br/>1.2.1"]
+    M --> B["Weekly Schedule List<br/>1.2.2"]
+    M --> C["Schedule Status Control<br/>1.2.3"]
+    M --> D["Clinic Day Cancellation<br/>1.2.4"]
+```
+
+This figure illustrates the Schedules Module, which consists of Weekly Schedule Form, Weekly Schedule List, Schedule Status Control, and Clinic Day Cancellation submodules. The module presents the week as seven day sections, each listing that day's booking windows and offering an action to add one, with a day that has no window shown as closed. Each window carries a booking method of by schedule, by appointment, or both, which alone decides what that day accepts. Adding and editing a window both open a focused dialog named for the window being changed.
+
+### 1.2.1 Weekly Schedule Form
+
+The Weekly Schedule Form submodule lets the doctor add or edit a weekly clinic schedule by selecting the clinic day, start time, end time, patient booking opening time, effective coverage dates, and whether the schedule is active for online booking.
+
+### 1.2.2 Weekly Schedule List
+
+The Weekly Schedule List submodule displays existing weekly clinic schedules with their day, clinic hours, patient booking opening time, effective coverage, and active or inactive state.
+
+### 1.2.3 Schedule Status Control
+
+The Schedule Status Control submodule allows the doctor to edit an existing schedule or delete an active schedule. Deleting a schedule removes it from online booking while preserving existing appointments.
+
+### 1.2.4 Clinic Day Cancellation
+
+The Clinic Day Cancellation submodule allows the doctor to select a weekly schedule and clinic date, then cancel the scheduled patients for that doctor on that date. Each affected appointment is cancelled, an in-app notice is created, and a PhilSMS cancellation alert is queued for a patient with a valid Philippine mobile number.
+
+## 1.3 Appointments Module
+
+The Appointments Module allows the doctor to review today's appointment records by default, including automatically queued same-day clinic bookings, filter appointment history or another date when needed, record visit diagnoses, and cancel eligible appointments.
+
+### Figure 3: Hierarchical Diagram of Appointments Module
+
+```mermaid
+flowchart TB
+    M["Appointments<br/>1.3"]
+    M --> A["Appointment Worklist<br/>1.3.1"]
+    M --> B["Status and Date Filters<br/>1.3.2"]
+    M --> C["Diagnosis Entry<br/>1.3.3"]
+    M --> D["Appointment Cancellation<br/>1.3.4"]
+```
+
+This figure illustrates the Appointments Module, which consists of Appointment Worklist, Status and Date Filters, Diagnosis Entry, and Appointment Cancellation submodules.
+
+### 1.3.1 Appointment Worklist
+
+The Appointment Worklist submodule opens on the current business date automatically and displays active operational appointments with patient contact information, appointment date and time, source, checkup concern submitted by the patient, status, diagnosis when recorded, and queue details when a queue entry exists. By default, the worklist includes pending, confirmed, checked-in, queued, and in-consultation appointments. Completed consultations leave the default worklist and are reviewed in Patient Records, while the related draft bill is handled in Payments.
+
+### 1.3.2 Status and Date Filters
+
+The Status and Date Filters submodule supports returning to today's active appointments, choosing another appointment date, opening history, and filtering by appointment status, including pending, rejected, confirmed, checked in, in queue, in consultation, completed, cancelled, expired, and no show. Completed, cancelled, rejected, expired, and no-show records appear through explicit filters or history rather than the default active worklist.
+
+### 1.3.3 Diagnosis Entry
+
+The Diagnosis Entry submodule allows the doctor to save or update the diagnosis only while the linked queue entry is `SERVING` and the patient is shown as Now serving. This rule applies to approved by-appointment visits and automatically queued same-day clinic bookings. Diagnosis entry is unavailable before the patient's turn and after the consultation is completed; completed diagnoses remain read-only in Patient Records.
+
+### 1.3.4 Appointment Cancellation
+
+The Appointment Cancellation submodule allows the doctor to cancel eligible pending, confirmed, checked-in, or queued appointments with an optional note for the patient. Cancellation updates the appointment, clears any active queue entry, and notifies the patient.
+
+## 1.4 Patient Records Module
+
+The Patient Records Module allows the doctor to review patients with completed consultations under the doctor's care, including completed visit concerns, diagnoses, and related patient details.
+
+### Figure 4: Hierarchical Diagram of Patient Records Module
+
+```mermaid
+flowchart TB
+    M["Patient Records<br/>1.4"]
+    M --> A["Completed Patient List<br/>1.4.1"]
+    M --> B["Patient Record Details<br/>1.4.2"]
+    M --> C["Completed Consultation History<br/>1.4.3"]
+```
+
+This figure illustrates the Patient Records Module, which consists of Completed Patient List, Patient Record Details, and Completed Consultation History submodules.
+
+### 1.4.1 Completed Patient List
+
+The Completed Patient List submodule displays patients who have at least one completed consultation with the authenticated doctor. The list supports search by patient name, contact number, or email address and shows visit counts based on completed consultations in the doctor's scope.
+
+### 1.4.2 Patient Record Details
+
+The Patient Record Details submodule opens after selecting a patient and displays personal details, hospital patient details, gender when provided, contact information, address, and latest completed OPD visit information for the authenticated doctor.
+
+### 1.4.3 Completed Consultation History
+
+The Completed Consultation History submodule displays completed consultations for the selected patient under the authenticated doctor, including consultation date, schedule type, checkup concern submitted by the patient, and diagnosis recorded by the doctor.
+
+## 1.5 Doctor Profile Module
+
+The Doctor Profile Module lets the doctor maintain professional and contact information used by patients and hospital personnel.
+
+### Figure 5: Hierarchical Diagram of Doctor Profile Module
+
+```mermaid
+flowchart TB
+    M["Doctor Profile<br/>1.5"]
+    M --> A["Profile Summary<br/>1.5.1"]
+    M --> B["Professional Information<br/>1.5.2"]
+    M --> C["Booking Configuration<br/>1.5.3"]
+```
+
+This figure illustrates the Doctor Profile Module, which consists of Profile Summary, Professional Information, and Booking Configuration submodules.
+
+### 1.5.1 Profile Summary
+
+The Profile Summary submodule displays read-only identifiers and key doctor details such as license number, specialization, booking type, and room assignment.
+
+### 1.5.2 Professional Information
+
+The Professional Information submodule allows the doctor to update editable personal, contact, department, specialization, room, secretary contact, and professional biography information.
+
+### 1.5.3 Booking Configuration
+
+The Booking Configuration submodule allows the doctor to set whether patients can see the doctor in the booking list and whether the doctor accepts visits by schedule or by appointment.
+
+## 1.6 Medical Requests Module
+
+The Medical Requests Module allows the doctor to prepare approved patient medical document requests, monitor secretary-posted payment readiness, and release prepared documents after secretary payment verification.
+
+### Figure 6: Hierarchical Diagram of Medical Requests Module
+
+```mermaid
+flowchart TB
+    M["Medical Requests<br/>1.6"]
+    M --> A["Preparation Filters<br/>1.6.1"]
+    M --> B["Compact Request Worklist<br/>1.6.2"]
+    M --> C["Request Details<br/>1.6.3"]
+    M --> D["Document Actions<br/>1.6.4"]
+```
+
+This figure illustrates the Medical Requests Module, which consists of Preparation Filters, Compact Request Worklist, Request Details, and Document Actions submodules.
+
+### 1.6.1 Preparation Filters
+
+The Preparation Filters submodule separates approved requests that need doctor action from completed, rejected, cancelled, or released request history.
+
+### 1.6.2 Compact Request Worklist
+
+The Compact Request Worklist submodule displays each request in a condensed card with request type, patient name, appointment schedule, request status, payment state, document state, preferred release date, and primary actions.
+
+### 1.6.3 Request Details
+
+The Request Details submodule opens only when the doctor selects View details and shows contact information, request purpose, appointment details, request notes, and prepared document metadata. Prepared medical certificates include their issue date and optional valid-until date.
+
+### 1.6.4 Document Actions
+
+The Document Actions submodule allows the doctor to upload or replace a prepared PDF, JPG, or PNG document for in-review or ready requests, remove an editable prepared document, and release a prepared document only after the related payment is verified by the secretary. Medical certificate upload requires an issue date, defaulted to the current hospital date, and provides an optional doctor-controlled valid-until date. File selection is retained immediately, invalid type, size, or certificate date order is reported before upload, progress remains visible during transfer, background worklist refresh pauses until completion, and document uploads use a longer request timeout than ordinary page data.
+
+## 1.7 Notifications Module
+
+The Notifications Module provides in-app notification access for appointment, queue, payment, and medical request updates associated with the authenticated user.
+
+### Figure 7: Hierarchical Diagram of Notifications Module
+
+```mermaid
+flowchart TB
+    M["Notifications<br/>1.7"]
+    M --> A["Notification Dropdown<br/>1.7.1"]
+    M --> B["Notification List<br/>1.7.2"]
+    M --> C["Read Status Management<br/>1.7.3"]
+```
+
+This figure illustrates the Notifications Module, which consists of Notification Dropdown, Notification List, and Read Status Management submodules.
+
+### 1.7.1 Notification Dropdown
+
+The Notification Dropdown submodule displays recent in-app notifications from the top navigation and provides quick access to related records where available.
+
+### 1.7.2 Notification List
+
+The Notification List submodule displays persisted notifications for the signed-in user, including unread filtering and notification details.
+
+### 1.7.3 Read Status Management
+
+The Read Status Management submodule allows the user to mark individual notifications as read or mark all notifications as read.
+
+## 1.8 Account Security Module
+
+The Account Security Module lets the doctor manage a Clerk username, sign-in methods, required authenticator-app MFA, backup codes, passwords, connected accounts, and active sessions. The doctor cannot access the personnel workspace or protected APIs until an authenticator is enrolled and the current session has verified the second factor. Uploading, replacing, or deleting a patient medical document requires recent strict multi-factor reverification. Releasing a prepared document uses the signed-in session without an extra challenge and still requires verified payment.
+
+### Figure 8: Hierarchical Diagram of Account Security Module
+
+```mermaid
+flowchart TB
+    M["Account Security<br/>1.8"]
+    M --> A["MFA and Recovery Codes<br/>1.8.1"]
+    M --> B["Sign-in Methods and Sessions<br/>1.8.2"]
+    M --> C["Document-Action Reverification<br/>1.8.3"]
+    M --> D["Email-Verified Password Change<br/>1.8.4"]
+```
+
+This figure illustrates the Account Security Module, which consists of MFA and Recovery Codes, Sign-in Methods and Sessions, Document-Action Reverification, and Email-Verified Password Change submodules.
+
+### 1.8.1 MFA and Recovery Codes
+
+The MFA and Recovery Codes submodule provides the required authenticator-app enrollment and one-time backup-code management through Clerk. Doctor access remains blocked until authenticator enrollment and second-factor sign-in are complete.
+
+### 1.8.2 Sign-in Methods and Sessions
+
+The Sign-in Methods and Sessions submodule supports password and connected-account management plus active-session review or revocation.
+
+### 1.8.3 Document-Action Reverification
+
+The Document-Action Reverification submodule prompts the doctor for fresh multi-factor proof before document upload, replacement, or deletion and retries the original operation only after successful verification. Document release does not request this additional challenge.
+
+### 1.8.4 Email-Verified Password Change
+
+The Email-Verified Password Change submodule sends a six-digit Clerk code to the doctor's verified primary email before accepting the current and replacement passwords. A successful change revokes the doctor's other sessions.

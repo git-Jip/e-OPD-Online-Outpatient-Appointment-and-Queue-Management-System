@@ -1,0 +1,449 @@
+import assert from "node:assert/strict";
+import { hash } from "bcryptjs";
+import { prisma } from "../../src/config/prisma.js";
+import {
+  enforcePersonnelMfa,
+  enforceRoleReverification,
+  enforceStrictReverification,
+  getRoleReverificationPreset,
+} from "../../src/middleware/auth.js";
+import {
+  getRoleMfaState,
+  hasVerifiedSecondFactor,
+  requiresPersonnelMfa,
+} from "../../src/security/mfaPolicy.js";
+import {
+  login,
+  signUpPatient,
+  syncClerkUser,
+} from "../../src/services/authService.js";
+import { ensureSystemRoles } from "../../src/services/roleService.js";
+
+const password = "RoleTest123!";
+const passwordHash = await hash(password, 4);
+const testDomain = "eopd-role-test.local";
+
+const roleCases = [
+  {
+    role: "DOCTOR",
+    email: `doctor@${testDomain}`,
+    redirectPath: "/doctor/dashboard",
+    profile: {
+      doctor: {
+        create: {
+          firstName: "Test",
+          lastName: "Doctor",
+          contactNumber: "09170000001",
+          licenseNumber: "ROLE-TEST-MD",
+          specialization: "General Medicine",
+        },
+      },
+    },
+  },
+  {
+    role: "OPD_STAFF",
+    email: `staff@${testDomain}`,
+    redirectPath: "/staff/dashboard",
+    profile: {
+      opdStaff: {
+        create: {
+          employeeNumber: "ROLE-TEST-STAFF",
+          firstName: "Test",
+          lastName: "Staff",
+          contactNumber: "09170000002",
+          position: "OPD Staff",
+        },
+      },
+    },
+  },
+  {
+    role: "ADMIN",
+    email: `admin@${testDomain}`,
+    redirectPath: "/admin/dashboard",
+    profile: {
+      administrator: {
+        create: {
+          employeeNumber: "ROLE-TEST-ADMIN",
+          firstName: "Test",
+          lastName: "Administrator",
+          contactNumber: "09170000003",
+        },
+      },
+    },
+  },
+];
+
+try {
+  await ensureSystemRoles();
+
+  const existingPatientSignup = await signUpPatient({
+    firstName: "Existing",
+    lastName: "Patient",
+    contactNumber: "09170000005",
+    addressLine: "Test Address",
+    dateOfBirth: new Date("1990-01-01"),
+    isExistingHospitalPatient: true,
+    lastHospitalVisitDate: new Date("2025-01-15"),
+    previousHospitalDoctor: "Dr. Maria Santos",
+    email: `existing-patient@${testDomain}`,
+    password,
+    termsAccepted: true,
+  });
+
+  const existingPatientProfile = await prisma.patient.findUniqueOrThrow({
+    where: { userId: existingPatientSignup.user.id },
+  });
+
+  assert.equal(existingPatientProfile.isExistingHospitalPatient, true);
+  assert.equal(
+    existingPatientProfile.lastHospitalVisitDate.toISOString().slice(0, 10),
+    "2025-01-15",
+  );
+  assert.equal(
+    existingPatientProfile.previousHospitalDoctor,
+    "Dr. Maria Santos",
+  );
+
+  await assert.rejects(
+    signUpPatient({
+      firstName: "Duplicate",
+      lastName: "Patient",
+      contactNumber: "09170000006",
+      addressLine: "Test Address",
+      dateOfBirth: new Date("1991-01-01"),
+      email: `existing-patient@${testDomain}`,
+      password,
+      termsAccepted: true,
+    }),
+    /This email already has an account\. Please sign in instead\./,
+  );
+
+  await assert.rejects(
+    syncClerkUser(
+      {
+        id: "role-test-existing-patient-google-signup",
+        primaryEmailAddress: {
+          emailAddress: `existing-patient@${testDomain}`,
+          verification: { status: "verified" },
+        },
+        emailAddresses: [],
+      },
+      { mode: "sign-up" },
+    ),
+    /This email already has an account\. Please sign in instead\./,
+  );
+
+  for (const roleCase of roleCases) {
+    const role = await prisma.role.findUniqueOrThrow({
+      where: { code: roleCase.role },
+    });
+
+    await prisma.user.create({
+      data: {
+        email: roleCase.email,
+        passwordHash,
+        roleId: role.id,
+        termsAcceptedAt: new Date(),
+        termsVersion: "1.0",
+        ...roleCase.profile,
+      },
+    });
+
+    const result = await login({
+      email: roleCase.email,
+      password,
+    });
+
+    assert.equal(result.user.role, roleCase.role);
+    assert.equal(result.redirectPath, roleCase.redirectPath);
+  }
+
+  const googleAdminResult = await syncClerkUser({
+    id: "role-test-google-admin",
+    primaryEmailAddress: {
+      emailAddress: `admin@${testDomain}`,
+      verification: { status: "verified" },
+    },
+    emailAddresses: [],
+  });
+
+  assert.equal(googleAdminResult.user.role, "ADMIN");
+  assert.equal(googleAdminResult.redirectPath, "/admin/dashboard");
+
+  const googlePatientResult = await syncClerkUser(
+    {
+      id: "role-test-google-patient",
+      legalAcceptedAt: Date.now(),
+      primaryEmailAddress: {
+        emailAddress: `google-patient@${testDomain}`,
+        verification: { status: "verified" },
+      },
+      emailAddresses: [],
+    },
+    { mode: "sign-up" },
+  );
+
+  assert.equal(googlePatientResult.user.role, "PATIENT");
+  assert.equal(googlePatientResult.user.profileComplete, false);
+  assert.equal(googlePatientResult.redirectPath, "/patient/profile");
+
+  const googlePatientRecord = await prisma.patient.findUnique({
+    where: { userId: googlePatientResult.user.id },
+  });
+
+  assert.equal(googlePatientRecord, null);
+
+  await assert.rejects(
+    syncClerkUser(
+      {
+        id: "role-test-no-legal-consent",
+        primaryEmailAddress: {
+          emailAddress: `no-legal-consent@${testDomain}`,
+          verification: { status: "verified" },
+        },
+        emailAddresses: [],
+      },
+      { mode: "sign-up" },
+    ),
+    /Accept the e-OPD Terms and Conditions and Privacy Notice/,
+  );
+
+  await assert.rejects(
+    syncClerkUser(
+      {
+        id: "role-test-unknown-sign-in",
+        primaryEmailAddress: {
+          emailAddress: `unknown-sign-in@${testDomain}`,
+          verification: { status: "verified" },
+        },
+        emailAddresses: [],
+      },
+      { mode: "sign-in" },
+    ),
+    /No e-OPD account is linked to this sign-in\./,
+  );
+  assert.equal(
+    await prisma.user.findUnique({
+      where: { email: `unknown-sign-in@${testDomain}` },
+    }),
+    null,
+  );
+
+  await assert.rejects(
+    syncClerkUser(
+      {
+        id: "role-test-unverified-sign-up",
+        primaryEmailAddress: {
+          emailAddress: `unverified-sign-up@${testDomain}`,
+          verification: { status: "unverified" },
+        },
+        emailAddresses: [],
+      },
+      { mode: "sign-up" },
+    ),
+    /Verify your primary email address before accessing e-OPD\./,
+  );
+
+  let responseStatus = null;
+  let responseBody = null;
+  let nextCalled = false;
+  const response = {
+    status(code) {
+      responseStatus = code;
+      return this;
+    },
+    json(body) {
+      responseBody = body;
+      return this;
+    },
+  };
+  enforceStrictReverification(
+    {
+      has(input) {
+        assert.deepEqual(input, { reverification: "strict_mfa" });
+        return false;
+      },
+    },
+    response,
+    () => {
+      nextCalled = true;
+    },
+  );
+  assert.equal(responseStatus, 403);
+  assert.equal(nextCalled, false);
+  assert.equal(responseBody.clerk_error.reason, "reverification-error");
+
+  enforceStrictReverification(
+    { has: () => true },
+    response,
+    () => {
+      nextCalled = true;
+    },
+  );
+  assert.equal(nextCalled, true);
+
+  assert.equal(requiresPersonnelMfa("PATIENT"), false);
+  assert.equal(getRoleReverificationPreset("PATIENT"), "strict");
+  assert.equal(
+    hasVerifiedSecondFactor({ factorVerificationAge: [0, -1] }),
+    false,
+  );
+  assert.equal(
+    hasVerifiedSecondFactor({ factorVerificationAge: [0, 0] }),
+    true,
+  );
+  assert.equal(hasVerifiedSecondFactor({ factorVerificationAge: null }), false);
+
+  const patientMfaState = getRoleMfaState({
+    auth: { factorVerificationAge: [0, -1] },
+    role: "PATIENT",
+    totpEnabled: false,
+  });
+  assert.deepEqual(patientMfaState, {
+    required: false,
+    enrolled: false,
+    sessionVerified: false,
+    accessBlocked: false,
+  });
+  assert.doesNotThrow(() =>
+    enforcePersonnelMfa(
+      { factorVerificationAge: [0, -1] },
+      "PATIENT",
+    ),
+  );
+
+  for (const personnelRole of [
+    "DOCTOR",
+    "DOCTOR_SECRETARY",
+    "OPD_STAFF",
+    "ADMIN",
+  ]) {
+    assert.equal(requiresPersonnelMfa(personnelRole), true);
+    assert.equal(getRoleReverificationPreset(personnelRole), "strict_mfa");
+
+    assert.throws(
+      () =>
+        enforcePersonnelMfa(
+          { factorVerificationAge: [0, -1] },
+          personnelRole,
+        ),
+      (error) =>
+        error.statusCode === 403 &&
+        error.details?.code === "PERSONNEL_MFA_REQUIRED",
+    );
+    assert.doesNotThrow(() =>
+      enforcePersonnelMfa(
+        { factorVerificationAge: [0, 0] },
+        personnelRole,
+      ),
+    );
+
+    assert.equal(
+      getRoleMfaState({
+        auth: { factorVerificationAge: [0, -1] },
+        role: personnelRole,
+        totpEnabled: false,
+      }).accessBlocked,
+      true,
+    );
+    assert.equal(
+      getRoleMfaState({
+        auth: { factorVerificationAge: [0, -1] },
+        role: personnelRole,
+        totpEnabled: true,
+      }).accessBlocked,
+      true,
+    );
+    assert.equal(
+      getRoleMfaState({
+        auth: { factorVerificationAge: [0, 0] },
+        role: personnelRole,
+        totpEnabled: true,
+      }).accessBlocked,
+      false,
+    );
+  }
+
+  assert.equal(requiresPersonnelMfa("FUTURE_PERSONNEL_ROLE"), true);
+
+  for (const { role, expectedPreset } of [
+    { role: "PATIENT", expectedPreset: "strict" },
+    { role: "DOCTOR", expectedPreset: "strict_mfa" },
+  ]) {
+    responseStatus = null;
+    responseBody = null;
+    nextCalled = false;
+
+    enforceRoleReverification(
+      {
+        has(input) {
+          assert.deepEqual(input, { reverification: expectedPreset });
+          return false;
+        },
+      },
+      role,
+      response,
+      () => {
+        nextCalled = true;
+      },
+    );
+
+    assert.equal(responseStatus, 403);
+    assert.equal(nextCalled, false);
+    assert.equal(responseBody.clerk_error.reason, "reverification-error");
+    assert.equal(responseBody.clerk_error.metadata.reverification, expectedPreset);
+  }
+
+  await prisma.role.update({
+    where: { code: "OPD_STAFF" },
+    data: { isActive: false },
+  });
+
+  await assert.rejects(
+    login({
+      email: `staff@${testDomain}`,
+      password,
+    }),
+    /This account role is not active\./,
+  );
+
+  await prisma.role.update({
+    where: { code: "PATIENT" },
+    data: { isActive: false },
+  });
+
+  await assert.rejects(
+    signUpPatient({
+      firstName: "Inactive",
+      lastName: "Patient",
+      contactNumber: "09170000004",
+      addressLine: "Test Address",
+      dateOfBirth: new Date("1990-01-01"),
+      email: `inactive-patient@${testDomain}`,
+      password,
+      termsAccepted: true,
+    }),
+    /Patient registration is currently unavailable\./,
+  );
+
+  console.log("Doctor, OPD staff, and admin redirects are correct.");
+} finally {
+  await prisma.role
+    .update({
+      where: { code: "PATIENT" },
+      data: { isActive: true },
+    })
+    .catch(() => {});
+  await prisma.role
+    .update({
+      where: { code: "OPD_STAFF" },
+      data: { isActive: true },
+    })
+    .catch(() => {});
+  await prisma.user.deleteMany({
+    where: {
+      email: { endsWith: `@${testDomain}` },
+    },
+  });
+  await prisma.$disconnect();
+}

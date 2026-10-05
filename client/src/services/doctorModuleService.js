@@ -1,0 +1,306 @@
+import { api } from "./api.js";
+
+export async function getDoctorModuleProfile() {
+  const response = await api.get("/doctor/profile");
+  return response.data.profile;
+}
+
+export async function updateDoctorModuleProfile(profile) {
+  const response = await api.put("/doctor/profile", profile);
+  return response.data.profile;
+}
+
+export async function getDoctorSchedules() {
+  const response = await api.get("/doctor/schedules");
+  return response.data.schedules;
+}
+
+export async function createDoctorSchedule(schedule) {
+  const response = await api.post("/doctor/schedules", schedule);
+  return response.data.schedule;
+}
+
+export async function updateDoctorSchedule(scheduleId, schedule) {
+  const response = await api.put(`/doctor/schedules/${scheduleId}`, schedule);
+  return response.data.schedule;
+}
+
+export async function deleteDoctorSchedule(scheduleId) {
+  const response = await api.delete(`/doctor/schedules/${scheduleId}`);
+  return response.data.schedule;
+}
+
+export async function getDoctorUnavailability() {
+  const response = await api.get("/doctor/unavailability");
+  return response.data.unavailability;
+}
+
+export async function addDoctorUnavailability(period) {
+  const response = await api.post("/doctor/unavailability", period);
+  return response.data;
+}
+
+export async function removeDoctorUnavailability(exceptionId) {
+  const response = await api.delete(
+    `/doctor/unavailability/${exceptionId}`,
+  );
+  return response.data;
+}
+
+export async function getDoctorAppointments(filters = {}) {
+  const response = await api.get("/doctor/appointments", {
+    params: filters,
+  });
+  return response.data;
+}
+
+export async function getDoctorPatients(filters = {}) {
+  const response = await api.get("/doctor/patients", {
+    params: filters,
+  });
+  return response.data.patients;
+}
+
+export async function archiveDoctorPatient(patientId, reason) {
+  const response = await api.post(`/doctor/patients/${patientId}/archive`, {
+    reason,
+  });
+  return response.data.archive;
+}
+
+export async function restoreDoctorPatient(patientId) {
+  const response = await api.post(`/doctor/patients/${patientId}/restore`);
+  return response.data;
+}
+
+export async function getSecretaryMedicalRequests(filters = {}) {
+  const response = await api.get("/doctor/medical-requests", {
+    params: filters,
+  });
+  return response.data;
+}
+
+export async function getDoctorMedicalRequests(filters = {}) {
+  const response = await api.get("/doctor/medical-requests", {
+    params: filters,
+  });
+  return response.data;
+}
+
+export async function reviewSecretaryMedicalRequest(requestId, details) {
+  const response = await api.patch(
+    `/doctor/medical-requests/${requestId}`,
+    details,
+  );
+  return response.data.request;
+}
+
+export async function uploadDoctorMedicalRequestDocument(
+  requestId,
+  file,
+  metadata,
+  onProgress,
+) {
+  const formData = new FormData();
+  formData.append("document", file);
+  if (metadata?.issueDate) {
+    formData.append("issueDate", metadata.issueDate);
+  }
+  if (metadata?.validUntil) {
+    formData.append("validUntil", metadata.validUntil);
+  }
+
+  const response = await api.post(
+    `/doctor/medical-requests/${requestId}/document`,
+    formData,
+    {
+      headers: {
+        "Content-Type": "multipart/form-data",
+      },
+      timeout: 120000,
+      onUploadProgress: (event) => {
+        if (!onProgress) return;
+
+        const ratio = event.total
+          ? event.loaded / event.total
+          : event.progress;
+        if (typeof ratio === "number") {
+          onProgress(Math.min(100, Math.round(ratio * 100)));
+        }
+      },
+    },
+  );
+  return response.data.request;
+}
+
+export async function removeDoctorMedicalRequestDocument(requestId) {
+  const response = await api.delete(
+    `/doctor/medical-requests/${requestId}/document`,
+  );
+  return response.data.request;
+}
+
+export async function releaseDoctorMedicalRequest(requestId) {
+  const response = await api.patch(
+    `/doctor/medical-requests/${requestId}/release`,
+  );
+  return response.data.request;
+}
+
+export async function getSecretaryPayments(filters = {}) {
+  const response = await api.get("/doctor/payments", {
+    params: filters,
+  });
+  return response.data.payments;
+}
+
+export async function getSecretaryCheckoutExceptions() {
+  const response = await api.get("/doctor/payments/reconciliation");
+  return response.data.exceptions;
+}
+
+export async function reviewSecretaryCheckoutException(checkoutId, note, checkoutSessionId) {
+  const response = await api.patch(
+    `/doctor/payments/reconciliation/${checkoutId}/review`,
+    { note, checkoutSessionId },
+  );
+  return response.data;
+}
+
+export async function getDoctorPriceRules() {
+  const response = await api.get("/doctor/price-rules");
+  return response.data.priceRules;
+}
+
+export async function saveSecretaryPayment(appointmentId, payment) {
+  const response = await api.post(
+    `/doctor/appointments/${appointmentId}/payment`,
+    payment,
+  );
+  return response.data.payment;
+}
+
+export async function saveSecretaryMedicalRequestPayment(requestId, payment) {
+  const response = await api.post(
+    `/doctor/medical-requests/${requestId}/payment`,
+    payment,
+  );
+  return response.data.payment;
+}
+
+export async function verifySecretaryPayment(paymentId, details) {
+  const response = await api.patch(
+    `/doctor/payments/${paymentId}/verify`,
+    details,
+  );
+  return response.data.payment;
+}
+
+export async function generateSecretaryPaymentQr(paymentId) {
+  const response = await api.post(`/doctor/payments/${paymentId}/qr`);
+  return response.data;
+}
+
+export async function getSecretaryPaymentQrStatus(paymentId) {
+  const response = await api.get(`/doctor/payments/${paymentId}/qr`);
+  return response.data;
+}
+
+export async function updateSecretaryQueueStatus(queueId, status) {
+  const response = await api.patch(`/doctor/queues/${queueId}/status`, {
+    status,
+  });
+  return response.data.queue;
+}
+
+export async function updateSecretaryQueueSessionStatus(sessionId, status) {
+  const response = await api.patch(
+    `/doctor/queue-sessions/${sessionId}/status`,
+    { status },
+  );
+  return response.data.session;
+}
+
+export async function autoAssignSecretaryQueues(date) {
+  const response = await api.post("/doctor/queues/auto-assign", { date });
+  return response.data.assignedAppointments;
+}
+
+export async function createSecretaryPriorityRequest(queueEntryId, category) {
+  const response = await api.post("/doctor/priority-requests", {
+    queueEntryId,
+    category,
+  });
+  return response.data.request;
+}
+
+export async function getSecretaryPriorityRequests(filters = {}) {
+  const response = await api.get("/doctor/priority-requests", {
+    params: filters,
+  });
+  return response.data.requests;
+}
+
+export async function verifySecretaryPriorityRequest(requestId, details) {
+  const response = await api.patch(
+    `/doctor/priority-requests/${requestId}/verify`,
+    details,
+  );
+  return response.data.request;
+}
+
+export async function notifySecretaryQueuePatient(queueId, noticeType) {
+  const response = await api.post(`/doctor/queues/${queueId}/notify`, {
+    noticeType,
+  });
+  return response.data.queue;
+}
+
+export async function assignSecretaryAppointmentQueue(appointmentId) {
+  const response = await api.post(`/doctor/appointments/${appointmentId}/queue`);
+  return response.data.appointment;
+}
+
+export async function cancelDoctorAppointment(appointmentId, reason) {
+  const response = await api.patch(
+    `/doctor/appointments/${appointmentId}/cancel`,
+    { reason },
+  );
+  return response.data.appointment;
+}
+
+export async function reviewDoctorAppointment(appointmentId, details) {
+  const response = await api.patch(
+    `/doctor/appointments/${appointmentId}/review`,
+    details,
+  );
+  return response.data.appointment;
+}
+
+export async function saveDoctorAppointmentDiagnosis(appointmentId, diagnosis) {
+  const response = await api.patch(
+    `/doctor/appointments/${appointmentId}/diagnosis`,
+    { diagnosis },
+  );
+  return response.data.appointment;
+}
+
+export async function cancelDoctorAppointmentsByDate(details) {
+  const response = await api.post("/doctor/appointment-cancellations", details);
+  return response.data;
+}
+
+export async function registerSecretaryWalkIn(details) {
+  const response = await api.post("/doctor/walk-ins", details);
+  return response.data;
+}
+
+/* `signal` is optional so the existing callers are unaffected; the live search
+   dropdown passes one so a superseded keystroke can be cancelled. */
+export async function searchSecretaryWalkInPatients(search, { signal } = {}) {
+  const response = await api.get("/doctor/walk-in-patients", {
+    params: { search },
+    signal,
+  });
+  return response.data.patients;
+}

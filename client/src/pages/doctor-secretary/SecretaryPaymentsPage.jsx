@@ -1,0 +1,196 @@
+import { useCallback, useEffect, useState } from "react";
+import { PaymentWorkspacePage } from "../common/PaymentWorkspacePage.jsx";
+import { getApiError } from "../../services/api.js";
+import {
+  generateSecretaryPaymentQr,
+  getSecretaryCheckoutExceptions,
+  getDoctorAppointments,
+  getDoctorPriceRules,
+  getSecretaryPaymentQrStatus,
+  getSecretaryPayments,
+  saveSecretaryMedicalRequestPayment,
+  saveSecretaryPayment,
+  reviewSecretaryCheckoutException,
+  verifySecretaryPayment,
+} from "../../services/doctorModuleService.js";
+
+/* Module scope so this array keeps one identity across renders. Passed inline
+   as a literal it was a new array every render, which made PaymentWorkspacePage
+   rebuild loadData every render, which re-fired the effect that calls loadData
+   -- an endless render/request loop that unmounted the page. */
+const billableStatuses = ["COMPLETED"];
+
+function gatewayAmount(centavos, currency) {
+  return centavos === null || centavos === undefined
+    ? "Unknown"
+    : `${currency || "PHP"} ${(centavos / 100).toFixed(2)}`;
+}
+
+function CheckoutReconciliationPanel() {
+  const [items, setItems] = useState([]);
+  const [notes, setNotes] = useState({});
+  const [checkoutIds, setCheckoutIds] = useState({});
+  const [busyId, setBusyId] = useState("");
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      setItems(await getSecretaryCheckoutExceptions());
+      setError("");
+    } catch (requestError) {
+      setError(getApiError(requestError));
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") load();
+    }, 10000);
+    return () => window.clearInterval(timer);
+  }, [load]);
+
+  async function markReviewed(item) {
+    const note = notes[item.id]?.trim() ?? "";
+    const checkoutSessionId = checkoutIds[item.id]?.trim() ?? "";
+    if (!note) {
+      setError("Enter a review note before marking an item reviewed.");
+      return;
+    }
+    if (item.reason === "CHECKOUT_OUTCOME_UNCERTAIN" && !checkoutSessionId) {
+      setError("Enter the exact PayMongo checkout ID before resolving this request.");
+      return;
+    }
+    setBusyId(item.id);
+    setError("");
+    setMessage("");
+    try {
+      await reviewSecretaryCheckoutException(item.id, note, checkoutSessionId || undefined);
+      setItems((current) => current.filter((entry) => entry.id !== item.id));
+      setNotes((current) => {
+        const next = { ...current };
+        delete next[item.id];
+        return next;
+      });
+      setCheckoutIds((current) => {
+        const next = { ...current };
+        delete next[item.id];
+        return next;
+      });
+      setMessage("Checkout exception marked reviewed. The bill was not credited or refunded.");
+    } catch (requestError) {
+      setError(getApiError(requestError));
+    } finally {
+      setBusyId("");
+    }
+  }
+
+  return (
+    <section className="rounded-xl border border-brand-100 bg-white p-5" aria-labelledby="checkout-reconciliation-title">
+      <h2 id="checkout-reconciliation-title" className="text-xl font-semibold text-ink">
+        Checkout payments needing follow-up {items.length > 0 ? `(${items.length})` : ""}
+      </h2>
+      <p className="mt-1 text-sm text-ink-soft">
+        Review a payment here only after handling the money outside e-OPD. This action does not refund or credit a bill.
+      </p>
+      {error ? <p className="status-error mt-3" role="alert">{error}</p> : null}
+      {message ? <p className="status-success mt-3" role="status">{message}</p> : null}
+      {items.length === 0 ? (
+        <p className="mt-4 text-sm text-ink-soft">No checkout payments need follow-up.</p>
+      ) : (
+        <div className="mt-4 grid gap-3">
+          {items.map((item) => (
+            <article key={item.id} className="rounded-lg border border-hairline p-4">
+              <h3 className="font-semibold text-ink">{item.patientName} · {item.context}</h3>
+              <p className="mt-1 text-sm text-ink-soft">
+                Gateway: {gatewayAmount(item.paidAmountCentavos, item.paidCurrency)} · Expected: {gatewayAmount(item.expectedAmountCentavos, item.expectedCurrency)} · Current bill: PHP {Number(item.billAmountDue).toFixed(2)} ({item.billStatus})
+              </p>
+              <p className="mt-1 text-sm text-ink-soft">
+                Reason: {item.reason?.replaceAll("_", " ") ?? "Needs review"} · Received: {item.paidAt ? new Date(item.paidAt).toLocaleString() : "Time unavailable"}
+              </p>
+              <p className="mt-1 break-all text-xs text-ink-soft">
+                Checkout {item.checkoutSessionId ?? "Unknown"} · Payment {item.gatewayPaymentId ?? "Unknown"}
+              </p>
+              {item.reason === "CHECKOUT_OUTCOME_UNCERTAIN" ? (
+                <>
+                  <p className="mt-2 text-sm text-ink-soft">
+                    Find the exact checkout in PayMongo using request {item.id}. The bill stays blocked until e-OPD confirms that checkout is expired. If no checkout can be found, leave this item open.
+                  </p>
+                  <label className="mt-3 block text-sm text-ink" htmlFor={`checkout-id-${item.id}`}>
+                    Exact PayMongo checkout ID
+                  </label>
+                  <input
+                    id={`checkout-id-${item.id}`}
+                    value={checkoutIds[item.id] ?? ""}
+                    maxLength={100}
+                    onChange={(event) => setCheckoutIds((current) => ({
+                      ...current, [item.id]: event.target.value,
+                    }))}
+                    className="aesthetic-input mt-1 w-full"
+                    placeholder="cs_..."
+                  />
+                </>
+              ) : null}
+              <label className="mt-3 block text-sm text-ink" htmlFor={`checkout-note-${item.id}`}>
+                Resolution note
+              </label>
+              <textarea
+                id={`checkout-note-${item.id}`}
+                value={notes[item.id] ?? ""}
+                maxLength={1000}
+                onChange={(event) => setNotes((current) => ({ ...current, [item.id]: event.target.value }))}
+                className="aesthetic-input mt-1 min-h-20 w-full"
+                placeholder="Record how the payment was handled outside e-OPD"
+              />
+              <button
+                type="button"
+                className="quiet-action mt-3"
+                disabled={busyId === item.id || !(notes[item.id] ?? "").trim() ||
+                  (item.reason === "CHECKOUT_OUTCOME_UNCERTAIN" &&
+                    !(checkoutIds[item.id] ?? "").trim())}
+                onClick={() => markReviewed(item)}
+              >
+                {busyId === item.id ? "Saving review..." : "Mark reviewed"}
+              </button>
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function SecretaryPaymentsPage() {
+  const getBillableAppointments = useCallback(
+    async (filters) => {
+      const result = await getDoctorAppointments(filters);
+      return result.appointments;
+    },
+    [],
+  );
+
+  return (
+    <PaymentWorkspacePage
+      getAppointmentsForBilling={getBillableAppointments}
+      getPaymentRecords={getSecretaryPayments}
+      generatePaymentQr={generateSecretaryPaymentQr}
+      getPaymentQrStatus={getSecretaryPaymentQrStatus}
+      getPriceRules={getDoctorPriceRules}
+      saveMedicalRequestPaymentRecord={saveSecretaryMedicalRequestPayment}
+      savePaymentRecord={saveSecretaryPayment}
+      verifyPaymentRecord={verifySecretaryPayment}
+      canVerifyPayments
+      recordMode="CHARGE_ONLY"
+      billableStatuses={billableStatuses}
+      showHeaderControls={false}
+      headerVariant="compact"
+      filterPaymentsByDate={false}
+      autoRefreshMs={10000}
+      headerEyebrow="Doctor secretary billing"
+      headerTitle="Payments"
+      headerDescription="Review bills, record received payments, and resolve exceptional online payments for the assigned doctor."
+      reconciliationPanel={<CheckoutReconciliationPanel />}
+    />
+  );
+}

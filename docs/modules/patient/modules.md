@@ -1,0 +1,325 @@
+# Patient Modules
+
+The Patient role provides profile completion, doctor browsing, appointment booking and management, medical request management, payment submission and history, queue monitoring, and notifications for the authenticated patient's own records. Patient routes require Patient Portal permission and profile completion before doctor, appointment, queue, payment, and medical request workflows are available.
+
+## 1.1 Patient Dashboard Module
+
+The Patient Dashboard Module gives the patient a current overview of queue position, the nearest active appointment, appointment tasks, payments, medical requests, and next steps for OPD visits.
+
+### Figure 1: Hierarchical Diagram of Patient Dashboard Module
+
+```mermaid
+flowchart TB
+    M["Patient Dashboard<br/>1.1"]
+    M --> A["Live Queue Monitor<br/>1.1.1"]
+    M --> B["Upcoming Appointment Summary<br/>1.1.2"]
+    M --> C["Quick Action Grid<br/>1.1.3"]
+    M --> D["Next Step Guide<br/>1.1.4"]
+```
+
+This figure illustrates the Patient Dashboard Module, which consists of Live Queue Monitor, Upcoming Appointment Summary, Quick Action Grid, and Next Step Guide submodules.
+
+### 1.1.1 Live Queue Monitor
+
+The Live Queue Monitor submodule displays the patient's active queue number, currently serving number, doctor, specialization, room, queue status, people ahead, and visit date. The dashboard queue view refreshes automatically.
+
+### 1.1.2 Upcoming Appointment Summary
+
+The Upcoming Appointment Summary submodule displays the nearest active appointment with the doctor, specialization, appointment date and time or clinic-queue context, current status, and access to the full Appointments page.
+
+### 1.1.3 Quick Action Grid
+
+The Quick Action Grid submodule links the patient to the doctor directory, appointment management, medical requests, and payments.
+
+### 1.1.4 Next Step Guide
+
+The Next Step Guide submodule gives the patient a concise checklist for booking an appointment, checking queue information, and monitoring the queue number.
+
+## 1.2 Doctors Module
+
+The Doctors Module allows the patient to browse available doctors before beginning a booking, review professional and clinic information, and then choose an available appointment method for the selected doctor.
+
+### Figure 2: Hierarchical Diagram of Doctors Module
+
+```mermaid
+flowchart TB
+    M["Doctors<br/>1.2"]
+    M --> A["Doctor Directory<br/>1.2.1"]
+    M --> B["Doctor Profile<br/>1.2.2"]
+    M --> C["Clinic and Booking Availability<br/>1.2.3"]
+    M --> D["Appointment Booking<br/>1.2.4"]
+```
+
+This figure illustrates the Doctors Module, which consists of Doctor Directory, Doctor Profile, Clinic and Booking Availability, and Appointment Booking submodules.
+
+### 1.2.1 Doctor Directory
+
+The Doctor Directory submodule is available directly from the patient's primary navigation. It displays active doctors who accept appointments and allows the patient to filter the directory by medical field before selecting a doctor.
+
+### 1.2.2 Doctor Profile
+
+The Doctor Profile submodule presents the selected doctor's name, specialization, department, room, clinic days, booking opening times, accepted booking methods, and configured consultation prices before the patient starts scheduling.
+
+### 1.2.3 Clinic and Booking Availability
+
+The Clinic and Booking Availability submodule shows the selected doctor's clinic-day information and booking methods. For by-appointment requests, a responsive scheduler card provides month navigation, disables past dates and elapsed times, and presents standard preferred-time choices while clearly stating that the secretary must still approve the request. By-schedule booking remains limited to the current clinic day and configured opening time.
+
+### 1.2.4 Appointment Booking
+
+The Appointment Booking submodule becomes available after the patient reviews a doctor. It records the selected doctor, date, time, and checkup concern. A by-appointment patient selects and confirms a preferred date and time in the scheduler before the checkup-concern field and final submission become available. When the patient selects today's by-schedule clinic, the booking is confirmed automatically and receives the next queue number without secretary approval. By-appointment bookings remain pending until the secretary approves or rejects them, and approval reserves the time without issuing a queue number before clinic check-in.
+
+## 1.3 Appointment Management Module
+
+The Appointment Management Module allows the patient to track active appointment requests, open the doctor directory for a new visit, cancel eligible appointments, access live queue details, and review completed or otherwise closed appointment records.
+
+### Figure 3: Hierarchical Diagram of Appointment Management Module
+
+```mermaid
+flowchart TB
+    M["Appointment Management<br/>1.3"]
+    M --> A["Active Appointments<br/>1.3.1"]
+    M --> B["Past Appointment Records<br/>1.3.2"]
+    M --> C["Queue Access and Status Details<br/>1.3.3"]
+    M --> D["Patient Cancellation<br/>1.3.4"]
+```
+
+This figure illustrates the Appointment Management Module, which consists of Active Appointments, Past Appointment Records, Queue Access and Status Details, and Patient Cancellation submodules.
+
+### 1.3.1 Active Appointments
+
+The Active Appointments submodule displays pending, confirmed, checked-in, in-queue, and in-consultation appointments with doctor information, appointment date and time or clinic-queue context, checkup concern, current status, and access to the Doctors Module for another booking. A confirmed by-appointment record explains that clinic check-in is available from thirty minutes before through fifteen minutes after the reserved start time and that the queue number is issued after arrival is verified. Active records prioritize the nearest scheduled visit.
+
+### 1.3.2 Past Appointment Records
+
+The Past Appointment Records submodule displays completed, cancelled, rejected, expired, and no-show appointments as compact read-only rows. On desktop, one shared header labels Date, Doctor, Visit details, and Status instead of repeating labels in every row. Checkup concern and result or diagnosis are grouped under Visit details. The large queue-number panel and live-queue action are reserved for active appointments. An appointment becomes expired when its appointment date has passed without reaching a terminal outcome, and past records place the most recently closed appointment first.
+
+### 1.3.3 Queue Access and Status Details
+
+The Queue Access and Status Details submodule shows the current appointment status and assigned queue number when available. Same-day by-schedule bookings enter the queue immediately. An approved by-appointment visit remains confirmed without a queue number until OPD staff or the assigned doctor's secretary checks the patient in during the arrival window, at which point the queue number is issued. Active queued appointments provide contextual access to the detailed live Queue page.
+
+### 1.3.4 Patient Cancellation
+
+The Patient Cancellation submodule allows the patient to cancel eligible pending, confirmed, or waiting queue appointments. Cancellation updates the appointment and clears any active queue entry.
+
+## 1.4 Medical Requests Module
+
+The Medical Requests Module allows the patient to request medical documents, see the price for each request type, track request status, download released documents, and cancel eligible requests.
+
+### Figure 4: Hierarchical Diagram of Medical Requests Module
+
+```mermaid
+flowchart TB
+    M["Medical Requests<br/>1.4"]
+    M --> A["Request Price Reference<br/>1.4.1"]
+    M --> B["Medical Request Form<br/>1.4.2"]
+    M --> C["Request Tracking List<br/>1.4.3"]
+    M --> D["Document Download and Cancellation<br/>1.4.4"]
+```
+
+This figure illustrates the Medical Requests Module, which consists of Request Price Reference, Medical Request Form, Request Tracking List, and Document Download and Cancellation submodules.
+
+### 1.4.1 Request Price Reference
+
+The Request Price Reference submodule displays the active price associated with each medical request type, including medical certificate, medical abstract, prescription copy, laboratory request, and other request categories when configured.
+
+### 1.4.2 Medical Request Form
+
+The Medical Request Form submodule lets the patient create a request by selecting a request type, linking an appointment when applicable, entering the purpose, adding details, and choosing a preferred release date. The page uses a bounded wide layout on large displays with a proportional form and summary column; the summary becomes a compact section below the form when the available width is constrained.
+
+### 1.4.3 Request Tracking List
+
+The Request Tracking List submodule displays pending, in-review, ready-for-release, and rejected requests as compact selectable rows with request type, purpose, preferred release date, billing state, price, and current status. Its status filters are grouped with the tracking heading instead of being separated across the page. Selecting a row opens a focused page-root dialog with the complete request details, linked appointment, doctor, activity dates, rejection reason when present, billing summary, payment navigation when required, and cancellation controls when allowed. Released documents move to the patient mailbox, and patient-cancelled requests are not shown. When no request needs attention, the complete tracking section is hidden; when requests exist, status filters with zero matching records are omitted.
+
+### 1.4.4 Document Download and Cancellation
+
+The Document Download and Cancellation submodule lets the patient cancel pending or in-review medical requests when cancellation is still allowed. After cancellation, the request is removed from patient tracking. Released documents are downloaded from the patient mailbox. Medical certificates retain their issue date and optional valid-until date; expired certificates remain available for reference and download.
+
+## 1.5 Payments Module
+
+The Payments Module allows the patient to view existing OPD charges, open online checkout when configured, or request cash payment onsite.
+
+### Figure 5: Hierarchical Diagram of Payments Module
+
+```mermaid
+flowchart TB
+    M["Payments<br/>1.5"]
+    M --> A["Current Payment Worklist<br/>1.5.1"]
+    M --> B["Amount Due Details<br/>1.5.2"]
+    M --> C["Payment Submission<br/>1.5.3"]
+    M --> D["Payment History<br/>1.5.4"]
+```
+
+This figure illustrates the Payments Module, which consists of Current Payment Worklist, Amount Due Details, Payment Submission, and Payment History submodules.
+
+### 1.5.1 Current Payment Worklist
+
+The Current Payment Worklist submodule displays posted unpaid, pending-verification, and rejected payment records with appointment or medical request context, doctor, service price rule, bill line items, method, provider, reference, hosted-checkout or secretary-generated QR state when present, rejection reason, and verification status. Filters narrow the current worklist by payable, pending, or correction-required status. Consultation and medical request draft bills remain hidden until the secretary posts the final bill.
+
+### 1.5.2 Amount Due Details
+
+The Amount Due Details submodule presents bill breakdown, subtotal, discount, and amount due for each recorded charge so the patient can review the final amount before paying.
+
+### 1.5.3 Payment Submission
+
+The Payment Submission submodule allows the patient to choose online payment or cash onsite from a two-card payment-method selector for unpaid or rejected posted bills. The selector explains that online methods continue through secure hosted checkout and that choosing Cash records only a pay-onsite request; the payment remains unpaid until the secretary records the received cash. The assigned doctor's secretary may also present a dynamic QR Ph code for the exact bill amount at the clinic. While that QR is active, the patient page shows Payment pending and temporarily disables conflicting hosted-checkout and cash-choice actions. The payment card shows only one primary state: Unpaid while choosing, Pay onsite after the cash choice is saved, Payment pending after online checkout begins, while a secretary-generated QR is active, or while a received payment awaits review, and Paid after verification. Reopening a saved onsite request preselects Cash onsite, while switching to Online clears the stored onsite request before checkout. A fully paid onsite payment is verified when the secretary records it, while valid paid webhooks verify online and QR payments automatically when the amount covers the posted bill. The application also re-checks the relevant checkout session or payment intent so webhook delivery delays do not leave paid bills marked unpaid.
+
+Hosted checkout navigates the current browser tab to PayMongo. On return, a public result screen links back to the patient's Payments page, which reconciles the bill and continues checking while gateway confirmation is pending. Returning from checkout alone never marks a bill paid.
+
+### 1.5.4 Payment History
+
+The Payment History submodule lists verified appointment and medical request payments as compact, read-only rows ordered by the most recent verification or payment time. Selecting a row opens a near-full-screen receipt dialog with the transaction ID, doctor and visit or request context, paid date, payment method, provider, external reference, itemized charges, subtotal, discount, total bill, amount paid, and balance. The dialog keeps its header and action bar visible and scrolls only its body when the receipt exceeds the available screen height.
+
+## 1.6 Queue Module
+
+The Queue Module provides detailed live queue monitoring for the patient's active queue entries. Patients reach this detailed view contextually from the dashboard queue monitor or an active queued appointment.
+
+### Figure 6: Hierarchical Diagram of Queue Module
+
+```mermaid
+flowchart TB
+    M["Queue<br/>1.6"]
+    M --> A["Queue Cards<br/>1.6.1"]
+    M --> B["Queue Position Details<br/>1.6.2"]
+    M --> C["Priority Status Display<br/>1.6.3"]
+```
+
+This figure illustrates the Queue Module, which consists of Queue Cards, Queue Position Details, and Priority Status Display submodules.
+
+### 1.6.1 Queue Cards
+
+The Queue Cards submodule displays each active queue entry for the patient with queue number, queue status, doctor, and specialization.
+
+### 1.6.2 Queue Position Details
+
+The Queue Position Details submodule shows people ahead and the currently serving number so the patient can monitor progress before and during the visit.
+
+### 1.6.3 Priority Status Display
+
+The Priority Status Display submodule shows the priority category and verification status when a priority claim exists for the patient's queue entry, such as a senior citizen claim that is pending verification at the clinic, approved, or not approved. A claim is created automatically when a patient with a declared priority lane joins a doctor's queue, and the patient receives an in-app notification when the assigned doctor's secretary approves or rejects it, including the secretary's note for a rejected claim.
+
+## 1.7 Patient Profile Module
+
+The Patient Profile Module allows the patient to complete or update the personal, contact, address, hospital record, and priority lane information required for patient portal use.
+
+### Figure 7: Hierarchical Diagram of Patient Profile Module
+
+```mermaid
+flowchart TB
+    M["Patient Profile<br/>1.7"]
+    M --> A["Patient Type Selection<br/>1.7.1"]
+    M --> B["Patient Information Form<br/>1.7.2"]
+    M --> C["Hospital History Fields<br/>1.7.3"]
+    M --> D["Priority Declaration<br/>1.7.4"]
+```
+
+This figure illustrates the Patient Profile Module, which consists of Patient Type Selection, Patient Information Form, Hospital History Fields, and Priority Declaration submodules.
+
+### 1.7.1 Patient Type Selection
+
+The Patient Type Selection submodule appears when profile completion is required and asks whether the user is a new patient or an existing hospital patient. Completing the profile may surface a hospital record already created for the patient at the OPD counter, which is handled by the Hospital Record Link Module.
+
+### 1.7.2 Patient Information Form
+
+The Patient Information Form submodule collects and updates the patient's name, contact number, gender when provided, date of birth, address, city, province, and postal code. The account email address is shown but not editable here, because it is the address verified at sign-in and is managed from Account Security. A contact number may be shared with a family member, so it is not required to be unique.
+
+### 1.7.3 Hospital History Fields
+
+The Hospital History Fields submodule appears for existing hospital patients and captures prior hospital visit information such as last visit date and previous doctor.
+
+### 1.7.4 Priority Declaration
+
+The Priority Declaration submodule allows the patient to declare a priority lane of senior citizen, person with disability, or pregnancy during sign-up profile completion and to change or remove it later. During sign-up, the senior citizen lane is suggested automatically when the date of birth indicates an age of sixty or older until the patient makes a different choice. The declaration does not grant priority by itself; each time the patient joins a doctor's queue, it becomes a pending priority claim that the assigned doctor's secretary verifies against the patient's physical identification or maternal record at the clinic.
+
+## 1.8 Notifications Module
+
+The Notifications Module provides in-app notification access for appointment, queue, payment, and medical request updates for the patient. Separate PhilSMS operational alerts are sent when the patient reaches third place in the active queue and when a doctor cancels the patient's appointment; SMS delivery records do not appear in the in-app unread list.
+
+### Figure 8: Hierarchical Diagram of Notifications Module
+
+```mermaid
+flowchart TB
+    M["Notifications<br/>1.8"]
+    M --> A["Notification Dropdown<br/>1.8.1"]
+    M --> B["Notification List<br/>1.8.2"]
+    M --> C["Read Status Management<br/>1.8.3"]
+```
+
+This figure illustrates the Notifications Module, which consists of Notification Dropdown, Notification List, and Read Status Management submodules.
+
+### 1.8.1 Notification Dropdown
+
+The Notification Dropdown submodule displays recent notifications from the top navigation. The separate patient mailbox lists every released medical document in a scrollable compact list and displays a badge for unread documents only. Selecting a document immediately marks it as read, decreases the badge, and saves its read state while keeping it available in the mailbox. The selected document opens in a focused modal with its request type, releasing doctor, related appointment, release time, file information, and download action. Medical certificate details show the issue date and optional valid-until date. When that date has passed, the modal warns that the certificate is expired but keeps its download available because external recipients determine whether a newer certificate is required. The modal renders outside the sticky topbar and stays within the visible browser height by keeping its header and actions fixed while only its details area scrolls. Prepared documents that have not yet been released do not appear in the patient mailbox.
+
+### 1.8.2 Notification List
+
+The Notification List submodule displays persisted notifications for the patient account, including unread filtering and notification details.
+
+### 1.8.3 Read Status Management
+
+The Read Status Management submodule allows the patient to mark individual notifications as read or mark all notifications as read.
+
+## 1.9 Account Security Module
+
+The Account Security Module lets the patient manage a Clerk username, sign-in methods, optional authenticator-app MFA, backup codes, passwords, connected accounts, and active sessions. The patient may sign in with a configured username or verified email and password, use an email code, or continue with Google without enrolling an authenticator. Updating personal profile information and downloading a released medical document require recent Clerk reverification using an available verification factor. Choosing cash onsite, changing that choice, and starting hosted checkout use the signed-in session without an extra reverification prompt; existing payment checks still apply.
+
+### Figure 9: Hierarchical Diagram of Account Security Module
+
+```mermaid
+flowchart TB
+    M["Account Security<br/>1.9"]
+    M --> A["MFA and Recovery Codes<br/>1.9.1"]
+    M --> B["Sign-in Methods and Sessions<br/>1.9.2"]
+    M --> C["Sensitive-Action Reverification<br/>1.9.3"]
+    M --> D["Email-Verified Password Change<br/>1.9.4"]
+```
+
+This figure illustrates the Account Security Module, which consists of MFA and Recovery Codes, Sign-in Methods and Sessions, Sensitive-Action Reverification, and Email-Verified Password Change submodules.
+
+### 1.9.1 MFA and Recovery Codes
+
+The MFA and Recovery Codes submodule allows the patient to enroll an authenticator app and manage one-time backup codes through Clerk. Enrollment is optional for the Patient role.
+
+### 1.9.2 Sign-in Methods and Sessions
+
+The Sign-in Methods and Sessions submodule supports password and connected-account management plus active-session review or revocation.
+
+### 1.9.3 Sensitive-Action Reverification
+
+The Sensitive-Action Reverification submodule prompts the patient for fresh Clerk verification through an available factor before protected profile updates and medical-document downloads and retries the original action only after successful verification. Payment actions do not request this additional challenge.
+
+### 1.9.4 Email-Verified Password Change
+
+The Email-Verified Password Change submodule sends a six-digit Clerk code to the patient's verified primary email before accepting the current and replacement passwords. A successful change revokes the patient's other sessions.
+
+## 1.10 Hospital Record Link Module
+
+The Hospital Record Link Module allows a patient who was registered at the OPD counter before creating an online account to have that existing hospital record added to their account, after OPD staff confirm their identity in person.
+
+### Figure 10: Hierarchical Diagram of Hospital Record Link Module
+
+```mermaid
+flowchart TB
+    M["Hospital Record Link<br/>1.10"]
+    M --> A["Existing Record Match Prompt<br/>1.10.1"]
+    M --> B["Record Link Request<br/>1.10.2"]
+    M --> C["Pending Verification Status<br/>1.10.3"]
+    M --> D["Not-Me Dismissal<br/>1.10.4"]
+```
+
+This figure illustrates the Hospital Record Link Module, which consists of Existing Record Match Prompt, Record Link Request, Pending Verification Status, and Not-Me Dismissal submodules.
+
+### 1.10.1 Existing Record Match Prompt
+
+The Existing Record Match Prompt submodule appears when the details entered during profile completion match a hospital record created at the OPD counter that no account has claimed. The profile is not saved while a match is unanswered, because the system cannot join two records that both hold visit history. Each match is shown with a partially masked name, birth year, the last four digits of the contact number when the number matched, the month the record was registered, and the month of the last visit, which is enough for the patient to recognise their own record without revealing another person's details.
+
+### 1.10.2 Record Link Request
+
+The Record Link Request submodule submits the patient's request to link the matching record. Submitting a request does not link anything on its own; it records the details the patient entered so OPD staff can compare them against a physical identification document at the counter.
+
+### 1.10.3 Pending Verification Status
+
+The Pending Verification Status submodule explains what the patient must do at the OPD counter and updates automatically once staff decide. While a request is waiting the patient has no patient record yet, so the rest of the patient portal stays unavailable; the patient may withdraw the request at any time and continue as a new patient instead. On approval the linked record's visit history, queue records, and notifications appear in the account immediately. On rejection the staff note is shown and the patient continues with a new record.
+
+### 1.10.4 Not-Me Dismissal
+
+The Not-Me Dismissal submodule lets the patient state that a matched record is not theirs and continue setting up their own record right away. A dismissed record is not offered again.

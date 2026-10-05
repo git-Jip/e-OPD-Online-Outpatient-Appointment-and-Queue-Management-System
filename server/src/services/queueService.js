@@ -1,0 +1,226 @@
+import { prisma } from "../config/prisma.js";
+import { AppError } from "../common/utils/AppError.js";
+import { getBusinessDateText } from "../common/utils/date.js";
+import { getPatientForUser } from "./patientService.js";
+import { expirePastAppointments } from "./appointmentExpiryService.js";
+import { enqueueThirdInLineSms } from "./smsService.js";
+import { orderQueueBoard, queueLaneOf } from "./queueOrderService.js";
+
+const activeQueueStatuses = ["WAITING", "CALLED", "SERVING"];
+
+function doctorName(doctor) {
+  return [doctor.firstName, doctor.middleName, doctor.lastName, doctor.suffix]
+    .filter(Boolean)
+    .join(" ");
+}
+
+function toDatabaseDate(dateString) {
+  return new Date(`${dateString}T00:00:00.000Z`);
+}
+
+/**
+ * Cancels an active queue entry and clears its serving indicator.
+ * @param transaction - Active database transaction.
+ * @param queue - Queue entry to cancel.
+ * @returns Whether an active queue entry was cancelled.
+ */
+export async function cancelActiveQueueEntry(
+  transaction,
+  queue,
+  { enqueueNearAlert = true } = {},
+) {
+  if (!queue || !activeQueueStatuses.includes(queue.status)) {
+    return false;
+  }
+
+  await transaction.queue.update({
+    where: { id: queue.id },
+    data: { status: "CANCELLED" },
+  });
+  await transaction.queueSession.updateMany({
+    where: {
+      id: queue.queueSessionId,
+      currentlyServingNumber: queue.queueNumber,
+    },
+    data: { currentlyServingNumber: null },
+  });
+
+  if (enqueueNearAlert) {
+    await enqueueThirdInLineSms(transaction, queue.queueSessionId);
+  }
+
+  return true;
+}
+
+export async function assignQueueEntry(
+  transaction,
+  userId,
+  appointment,
+  priorityCategory,
+) {
+  let session = await transaction.queueSession.upsert({
+    where: {
+      doctorId_queueDate: {
+        doctorId: appointment.doctorId,
+        queueDate: appointment.appointmentDate,
+      },
+    },
+    update: {},
+    create: {
+      doctorId: appointment.doctorId,
+      queueDate: appointment.appointmentDate,
+      openedById: userId,
+    },
+  });
+
+  if (session.status !== "OPEN") {
+    throw new AppError(
+      `The doctor's queue is ${session.status.toLowerCase()} and cannot accept new entries.`,
+      409,
+    );
+  }
+
+  session = await transaction.queueSession.update({
+    where: { id: session.id },
+    data: { lastIssuedNumber: { increment: 1 } },
+  });
+
+  const queue = await transaction.queue.create({
+    data: {
+      queueSessionId: session.id,
+      appointmentId: appointment.id,
+      patientId: appointment.patientId,
+      queueNumber: session.lastIssuedNumber,
+      createdById: userId,
+    },
+  });
+
+  await transaction.appointment.update({
+    where: { id: appointment.id },
+    data: {
+      status: "IN_QUEUE",
+      checkedInAt: appointment.checkedInAt ?? new Date(),
+    },
+  });
+
+  const patient = await transaction.patient.findUniqueOrThrow({
+    where: { id: appointment.patientId },
+  });
+
+  // An explicit walk-in claim wins; otherwise the patient's declared category
+  // becomes a pending claim for the secretary to verify at this visit.
+  const claimedCategory = priorityCategory || patient.priorityCategory;
+  if (claimedCategory) {
+    await transaction.priorityRequest.create({
+      data: {
+        patientId: appointment.patientId,
+        appointmentId: appointment.id,
+        queueEntryId: queue.id,
+        category: claimedCategory,
+      },
+    });
+  }
+
+  await transaction.notification.create({
+    data: {
+      userId: patient.userId,
+      appointmentId: appointment.id,
+      queueEntryId: queue.id,
+      type: "QUEUE_UPDATE",
+      channel: "IN_APP",
+      status: "SENT",
+      title: "Queue number assigned",
+      message: `Your OPD queue number is ${queue.queueNumber}.`,
+      sentAt: new Date(),
+    },
+  });
+
+  await enqueueThirdInLineSms(transaction, session.id);
+
+  return queue;
+}
+
+export async function getPatientQueues(userId) {
+  const patient = await getPatientForUser(userId);
+  await expirePastAppointments({ patientId: patient.id });
+  const today = toDatabaseDate(getBusinessDateText());
+  const queues = await prisma.queue.findMany({
+    where: {
+      patientId: patient.id,
+      status: { in: ["WAITING", "CALLED", "SERVING"] },
+      queueSession: {
+        queueDate: today,
+      },
+    },
+    include: {
+      appointment: true,
+      priorityRequest: true,
+      queueSession: {
+        include: { doctor: true },
+      },
+    },
+    orderBy: { checkedInAt: "desc" },
+  });
+
+  return Promise.all(
+    queues.map(async (queue) => {
+      let peopleAhead = 0;
+
+      if (queue.status === "WAITING") {
+        const waitingQueues = await prisma.queue.findMany({
+          where: {
+            queueSessionId: queue.queueSessionId,
+            status: "WAITING",
+          },
+          select: {
+            id: true,
+            queueNumber: true,
+            status: true,
+            priorityRequest: {
+              select: { status: true },
+            },
+            appointment: {
+              select: { startTime: true, source: true, bookingPath: true },
+            },
+          },
+        });
+
+        // Counts the patients still waiting ahead of this one on the same
+        // lane order the secretary board shows, so the two never disagree.
+        peopleAhead = Math.max(
+          0,
+          orderQueueBoard(waitingQueues).findIndex(
+            (other) => other.id === queue.id,
+          ),
+        );
+      }
+
+      return {
+        id: queue.id,
+        queueNumber: queue.queueNumber,
+        status: queue.status,
+        peopleAhead,
+        currentlyServingNumber: queue.queueSession.currentlyServingNumber,
+        checkedInAt: queue.checkedInAt,
+        lane: queueLaneOf(queue.appointment),
+        priority: {
+          category: queue.priorityRequest?.category ?? null,
+          verificationStatus: queue.priorityRequest?.status ?? null,
+        },
+        doctor: {
+          id: queue.queueSession.doctor.id,
+          name: doctorName(queue.queueSession.doctor),
+          specialization: queue.queueSession.doctor.specialization,
+          roomNumber: queue.queueSession.doctor.roomNumber,
+        },
+        appointment: queue.appointment
+          ? {
+              id: queue.appointment.id,
+              date: queue.appointment.appointmentDate.toISOString().slice(0, 10),
+              startTime: queue.appointment.startTime,
+            }
+          : null,
+      };
+    }),
+  );
+}
