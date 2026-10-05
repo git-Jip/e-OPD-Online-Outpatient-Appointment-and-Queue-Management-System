@@ -44,6 +44,10 @@ The Notification Module provides system-generated alerts related to appointments
 
 The Patient Module allows patients to manage profile and appointment-related activities. It includes profile management, direct doctor browsing, appointment booking, appointment cancellation, medical request submission, history viewing, queue monitoring, payment-related access, and notification viewing.
 
+### Public FAQ
+
+A public FAQ explains how e-OPD works, including booking, visits, payments, and documents. Its answers describe documented system behavior and do not state hospital hours, fees, departments, locations, or contact numbers without hospital-provided facts. It remains a separate page from the landing page.
+
 ### Doctor Module
 
 The Doctor Module allows doctors to manage professional outpatient activities. It includes profile management, schedule management, appointment cancellation, appointment monitoring, patient record review, and medical request management.
@@ -61,6 +65,10 @@ The Utility Module allows administrators to oversee and maintain system-level op
 ### Electronic Medical Record
 
 The system is not a complete electronic medical record system. It supports outpatient records and appointment-related information only, and it should not be documented as a full hospital EMR.
+
+### Emergency Care
+
+e-OPD is not an emergency-care service or a substitute for professional medical advice. For urgent or life-threatening concerns, patients should go to the nearest emergency department or contact local emergency services.
 
 ### Dependence On External Services
 
@@ -92,7 +100,7 @@ The proposed limitation mentions dependence on online payment platforms. The cur
 
 ### Doctor Medical Request Management
 
-The proposed Doctor Module includes medical request management. The current implementation separates this workflow by role: doctor secretaries approve or reject incoming requests for the assigned doctor, while doctors prepare, upload, update, and release approved documents after secretary payment verification.
+The proposed Doctor Module includes medical request management. The current implementation separates this workflow by role: doctor secretaries approve or reject incoming requests for the assigned doctor, and doctors prepare, upload, and update approved documents. The secretary then posts the bill and verifies payment before the doctor releases the document.
 
 ### Doctor Patient Record Review
 
@@ -269,7 +277,7 @@ List expected pages, dashboards, forms, tables, filters, actions, and user flows
 - The secretary Appointment history view should open on all completed consultations for the assigned doctor, including consultations completed today, and allow optional date filtering. The OPD staff Appointments module should provide a read-only completed-consultation history across the entire OPD with optional date and doctor filters.
 - The default Appointments list should show active operational statuses only; completed visits belong in Patient Records and billing work belongs in Payments.
 - The landing page should use the real hospital image only in its upper hero, show both Book appointment and Sign in in the first viewport, place white informational tiles on a light-grey band after the hero, and avoid extending the hospital photo into the rest of the page.
-- The public pages (landing, Terms, Privacy) should share one fixed, solid header. It stays a single row at every width: below the desktop breakpoint the landing section links collapse into a hamburger disclosure panel, while Sign In remains visible in the bar at all widths so the smallest phones keep an account entry point. Pages without landing sections omit those anchors. Header height is defined once as a CSS variable and drives both the hero top padding and every anchor scroll offset.
+- The public pages (landing, Terms, Privacy, FAQ) should share one fixed, solid header. It stays a single row at every width: below the desktop breakpoint the landing section links collapse into a hamburger disclosure panel, while Sign In remains visible in the bar at all widths so the smallest phones keep an account entry point. Pages without landing sections omit those anchors and retain a mobile menu for the FAQ link. Header height is defined once as a CSS variable and drives both the hero top padding and every anchor scroll offset. The focused payment-return page is exempt from this shared-header rule.
 - The patient profile form should present the account email address as read-only, because it is the address verified at sign-in and is changed from Account Security. A matched hospital record should open in a page-root dialog offering, per candidate, a confirmation that the record is theirs and a statement that it is not, and should say plainly that confirming only starts an in-person check at the OPD counter. The form's entered values must survive either answer.
 - The patient pending-link screen should explain what to bring to the OPD counter, update itself when staff decide without the patient reloading, and always offer to withdraw the request and continue as a new patient.
 - The OPD Patients module should contain record-link requests, ordered longest-waiting first and filterable by status, with two identity columns side by side: what the patient entered online, frozen at submission, and what the counter recorded. Rejection should require a note before the control is usable. The same module should list suspected duplicate records as a read-only follow-up view. The separate Record links navigation item and page may be removed only after these functions and existing pending requests remain accessible in Patients.

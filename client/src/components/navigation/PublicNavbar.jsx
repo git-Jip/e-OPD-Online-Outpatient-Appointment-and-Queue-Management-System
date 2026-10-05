@@ -47,8 +47,8 @@ function NavIcon({ name, className = "h-6 w-6" }) {
  *           scroll listener is mounted). "overlay" starts transparent behind a
  *           readability scrim so the landing hero reads full-bleed, then turns
  *           solid once the page scrolls.
- * sections  Anchor links for the current page. Passing [] on pages with no
- *           matching sections also drops the hamburger and the panel.
+ * sections  Anchor links for the current page. Pages without anchors still
+ *           offer the FAQ through a menu below the sm breakpoint.
  */
 export function PublicNavbar({ variant = "solid", sections = PUBLIC_NAV_SECTIONS }) {
   const { user } = useAuth();
@@ -112,10 +112,12 @@ export function PublicNavbar({ variant = "solid", sections = PUBLIC_NAV_SECTIONS
     };
   }, [open]);
 
-  // Rotating a tablet up to desktop width hides the panel via lg:hidden but
-  // would otherwise leave the open state behind, ready to flip back on rotate.
+  // Closing the menu at its visibility breakpoint avoids leaving an open
+  // panel behind when the viewport grows and then shrinks again.
   useEffect(() => {
-    const desktop = window.matchMedia(DESKTOP_QUERY);
+    const desktop = window.matchMedia(
+      showSections ? DESKTOP_QUERY : "(min-width: 640px)",
+    );
 
     function closeOnDesktop(event) {
       if (event.matches) {
@@ -126,7 +128,7 @@ export function PublicNavbar({ variant = "solid", sections = PUBLIC_NAV_SECTIONS
     desktop.addEventListener("change", closeOnDesktop);
 
     return () => desktop.removeEventListener("change", closeOnDesktop);
-  }, []);
+  }, [showSections]);
 
   return (
     <header
@@ -134,6 +136,21 @@ export function PublicNavbar({ variant = "solid", sections = PUBLIC_NAV_SECTIONS
       className={`public-navbar ${solid ? "public-navbar-solid" : ""}`}
     >
       <div className="public-navbar-bar relative mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-3 sm:gap-4 sm:px-6 lg:px-8 lg:py-4">
+        {/* The hospital's actual logo, not a redrawn fragment of it: the
+            wordmark and the green swoosh are part of the mark and were missing
+            while this slot held a cross-only SVG. It is sized by height, and
+            --eopd-header-h is set to that height plus this bar's padding -- the
+            two must move together or the bar's natural height and its
+            min-height disagree.
+
+            The hospital name is NOT repeated beside it: the logo says it. That
+            also retires the old subtitle, which wrapped between lg and xl and
+            pushed the header to 92px.
+
+            No "e-OPD" text beside it: the logo is the brand, and the pair made
+            the header taller than it earned. That leaves this link with no text
+            content at all, which is why it carries an explicit aria-label --
+            without one the home link has no accessible name. */}
         <Link to="/" aria-label="e-OPD home" className="flex min-w-0 items-center">
           <HospitalLogo plated={false} className="h-12 lg:h-14" />
         </Link>
@@ -156,6 +173,23 @@ export function PublicNavbar({ variant = "solid", sections = PUBLIC_NAV_SECTIONS
         ) : null}
 
         <div className="flex items-center gap-1 sm:gap-2">
+          {/* A react-router Link, deliberately NOT an entry in
+              PUBLIC_NAV_SECTIONS. That array renders raw <a href>, which would
+              full-page-reload the SPA, and it is gated by showSections, which
+              is false on /terms, /privacy and /faq -- so an entry there would
+              never appear on the very pages a reader is most likely to want it
+              from. Keeping it out of that nav also preserves the e2e assertion
+              that the sections nav holds exactly three anchors.
+
+              Hidden below sm so it stays out of the bar at the supported 320px
+              minimum; the menu carries it there on every public page. */}
+          <Link
+            to="/faq"
+            className="hidden rounded-full px-4 py-2.5 text-sm font-semibold text-ink transition hover:bg-black/5 sm:inline-flex"
+          >
+            FAQ
+          </Link>
+
           {dashboardPath ? (
             <Link
               to={dashboardPath}
@@ -182,19 +216,17 @@ export function PublicNavbar({ variant = "solid", sections = PUBLIC_NAV_SECTIONS
             </>
           )}
 
-          {showSections ? (
-            <button
-              ref={toggleRef}
-              type="button"
-              aria-controls={PANEL_ID}
-              aria-expanded={open}
-              aria-label={open ? "Close menu" : "Open menu"}
-              onClick={() => setOpen((current) => !current)}
-              className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-ink transition hover:bg-black/5 sm:h-11 sm:w-11 lg:hidden"
-            >
-              <NavIcon name={open ? "close" : "menu"} />
-            </button>
-          ) : null}
+          <button
+            ref={toggleRef}
+            type="button"
+            aria-controls={PANEL_ID}
+            aria-expanded={open}
+            aria-label={open ? "Close menu" : "Open menu"}
+            onClick={() => setOpen((current) => !current)}
+            className={`grid h-10 w-10 shrink-0 place-items-center rounded-full text-ink transition hover:bg-black/5 sm:h-11 sm:w-11 ${showSections ? "lg:hidden" : "sm:hidden"}`}
+          >
+            <NavIcon name={open ? "close" : "menu"} />
+          </button>
         </div>
       </div>
 
@@ -202,10 +234,13 @@ export function PublicNavbar({ variant = "solid", sections = PUBLIC_NAV_SECTIONS
           max-height-0 panel stays in the accessibility tree and in the tab
           order, so a closed menu would still announce its links and catch
           keyboard focus. Animate it and that regression comes back. */}
-      {showSections && open ? (
-        <div id={PANEL_ID} className="public-navbar-panel relative lg:hidden">
+      {open ? (
+        <div
+          id={PANEL_ID}
+          className={`public-navbar-panel relative ${showSections ? "lg:hidden" : "sm:hidden"}`}
+        >
           <nav
-            aria-label="Site sections"
+            aria-label={showSections ? "Site sections" : "Public navigation"}
             className="mx-auto flex max-w-7xl flex-col gap-1 px-4 pb-4 pt-2 sm:px-6"
           >
             {sections.map((item) => (
@@ -218,6 +253,16 @@ export function PublicNavbar({ variant = "solid", sections = PUBLIC_NAV_SECTIONS
                 {item.label}
               </a>
             ))}
+
+            {/* A Link, not an anchor: /faq is a route. This is how FAQ stays
+                reachable below sm, where the bar's own FAQ link is hidden. */}
+            <Link
+              to="/faq"
+              onClick={() => setOpen(false)}
+              className="rounded-xl px-4 py-3 text-base font-medium text-ink transition hover:bg-black/5"
+            >
+              FAQ
+            </Link>
           </nav>
         </div>
       ) : null}

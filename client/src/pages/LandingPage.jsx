@@ -9,7 +9,7 @@ import { PublicNavbar } from "../components/navigation/PublicNavbar.jsx";
 /* Layout contract for this page, so a later edit does not drift back:
  *
  *   purpose     a portal entrance, not a brochure. Its two account doors are
- *               Book appointment and Sign in; the separate legal pages
+ *               Book appointment and Sign in; the separate FAQ and legal pages
  *               provide information without becoming more hero actions.
  *               Four sections, not seven.
  *   background  white and #f5f5f7 only, alternating. Neither green nor orange
@@ -348,8 +348,9 @@ export function LandingPage() {
           Copyright 2026 Balayan Bayview Hospital and Medical Center e-OPD.
           Secure outpatient appointment management.
         </p>
+        {/* "Legal" no longer describes this nav now that it carries the FAQ. */}
         <nav
-          aria-label="Legal"
+          aria-label="Public pages"
           className="mt-4 flex flex-wrap justify-center gap-x-6 gap-y-2"
         >
           <Link
@@ -363,6 +364,9 @@ export function LandingPage() {
             to="/privacy"
           >
             Privacy Notice
+          </Link>
+          <Link className="font-medium text-ink hover:text-accent-700" to="/faq">
+            FAQ
           </Link>
         </nav>
       </footer>

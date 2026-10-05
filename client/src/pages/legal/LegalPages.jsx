@@ -6,7 +6,20 @@ import { PublicNavbar } from "../../components/navigation/PublicNavbar.jsx";
 
 const EFFECTIVE_DATE = "September 17, 2026";
 
-function LegalShell({ eyebrow, title, summary, children }) {
+/* Exported so /faq can be a sibling of /terms and /privacy rather than a
+ * second public-document construction.
+ *
+ * `meta` defaults to the effective-date line the legal documents need, so both
+ * of them render exactly as before. A page that is not a dated, versioned
+ * document passes meta={null} -- an FAQ carries no effective date, and printing
+ * one would be a false claim. */
+export function LegalShell({
+  eyebrow,
+  title,
+  summary,
+  meta = `Effective date: ${EFFECTIVE_DATE} · Version 1.0`,
+  children,
+}) {
   return (
     <main className="min-h-screen bg-canvas-soft text-ink">
       <PublicNavbar sections={[]} />
@@ -15,7 +28,7 @@ function LegalShell({ eyebrow, title, summary, children }) {
         <p className="text-sm font-semibold text-accent-700">{eyebrow}</p>
         <h1 className="mt-3 text-3xl font-semibold tracking-tight text-ink sm:text-4xl">{title}</h1>
         <p className="mt-4 max-w-2xl text-base leading-7 text-ink-soft">{summary}</p>
-        <p className="mt-3 text-sm text-ink-soft">Effective date: {EFFECTIVE_DATE} · Version 1.0</p>
+        {meta ? <p className="mt-3 text-sm text-ink-soft">{meta}</p> : null}
 
         <div className="legal-document mt-9 rounded-2xl border border-hairline bg-white p-6 sm:p-10">
           {children}

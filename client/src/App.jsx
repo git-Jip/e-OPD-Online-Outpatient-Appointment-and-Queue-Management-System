@@ -52,6 +52,7 @@ import { PaymentPage } from "./pages/patient/PaymentPage.jsx";
 import { PatientProfilePage } from "./pages/patient/PatientProfilePage.jsx";
 import { PatientRecordLinkPage } from "./pages/patient/PatientRecordLinkPage.jsx";
 import { QueuePage } from "./pages/patient/QueuePage.jsx";
+import { FaqPage } from "./pages/FaqPage.jsx";
 import { PrivacyPage, TermsPage } from "./pages/legal/LegalPages.jsx";
 import { ProtectedRoute, RoleRedirect } from "./routes/ProtectedRoute.jsx";
 
@@ -61,6 +62,7 @@ export function App() {
       <Route path="/" element={<LandingPage />} />
       <Route path="/terms" element={<TermsPage />} />
       <Route path="/privacy" element={<PrivacyPage />} />
+      <Route path="/faq" element={<FaqPage />} />
       {/* Public on purpose: the gateway returns here by top-level navigation,
           before any session is restored. See PaymentReturnPage. */}
       <Route path="/payment-return" element={<PaymentReturnPage />} />
