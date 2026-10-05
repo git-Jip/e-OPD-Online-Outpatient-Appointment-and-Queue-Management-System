@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { BrandMark } from "./BrandMark.jsx";
+import { HospitalLogo } from "./HospitalLogo.jsx";
 import { useRegisterSW } from "virtual:pwa-register/react";
 
 const DASHBOARD_ROUTE_PATTERN =
@@ -38,7 +39,9 @@ function OfflineScreen() {
   return (
     <main className="grid min-h-[100svh] place-items-center bg-canvas-soft px-5 py-10">
       <section className="w-full max-w-lg rounded-3xl border border-hairline bg-white p-7 text-center sm:p-10">
-        <BrandMark className="mx-auto h-16 w-16" />
+        {/* No mx-auto: the card is text-center and the bare logo is
+            inline-level, so it centres itself. */}
+        <HospitalLogo plated={false} className="h-16" />
         <p className="mt-6 text-sm font-semibold text-accent-700">
           Connection required
         </p>

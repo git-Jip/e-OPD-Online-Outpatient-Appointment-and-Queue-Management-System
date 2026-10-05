@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { BrandMark } from "../common/BrandMark.jsx";
+import { HospitalLogo } from "../common/HospitalLogo.jsx";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { getRoleDashboardPath } from "../../utils/auth.js";
 
@@ -8,10 +8,9 @@ import { getRoleDashboardPath } from "../../utils/auth.js";
    boundary (allowConstantExport does not cover array literals), and the only
    caller that needs a different set passes sections={[]} explicitly. */
 const PUBLIC_NAV_SECTIONS = [
-  { label: "Features", href: "#features" },
-  { label: "Services", href: "#services" },
-  { label: "Process", href: "#process" },
-  { label: "About", href: "#about" },
+  { label: "What you can do", href: "#what-you-can-do" },
+  { label: "How it works", href: "#how-it-works" },
+  { label: "Before you visit", href: "#before-you-visit" },
 ];
 
 const PANEL_ID = "public-navbar-panel";
@@ -135,20 +134,8 @@ export function PublicNavbar({ variant = "solid", sections = PUBLIC_NAV_SECTIONS
       className={`public-navbar ${solid ? "public-navbar-solid" : ""}`}
     >
       <div className="public-navbar-bar relative mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-3 sm:gap-4 sm:px-6 lg:px-8 lg:py-4">
-        <Link to="/" className="flex min-w-0 items-center gap-2 sm:gap-3">
-          <BrandMark className="h-10 w-10 sm:h-11 sm:w-11" />
-          <span className="min-w-0">
-            <span className="block text-lg font-semibold leading-5 tracking-tight text-ink sm:text-xl">
-              e-OPD
-            </span>
-            {/* Hidden between lg and xl: that is where the pill nav and the auth
-                buttons appear but the bar is not yet wide enough for all three,
-                so the subtitle wraps to a second line and pushes the header to
-                92px, desyncing it from --eopd-header-h. */}
-            <span className="hidden text-xs font-medium tracking-tight text-ink-soft sm:block lg:hidden xl:block">
-              Balayan Bayview Hospital and Medical Center
-            </span>
-          </span>
+        <Link to="/" aria-label="e-OPD home" className="flex min-w-0 items-center">
+          <HospitalLogo plated={false} className="h-12 lg:h-14" />
         </Link>
 
         {showSections ? (
