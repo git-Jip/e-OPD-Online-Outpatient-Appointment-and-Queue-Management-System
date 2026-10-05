@@ -120,6 +120,11 @@ export const archiveUserSchema = z.object({
   reason: z.string().trim().min(3).max(500),
 });
 
+export const archivePageQuerySchema = z.object({
+  cursor: z.uuid().optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+
 export const recoverUserMfaSchema = z.object({
   reason: z
     .string()

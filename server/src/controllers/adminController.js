@@ -1,7 +1,10 @@
+import { createReadStream } from "node:fs";
+import { pipeline } from "node:stream/promises";
 import {
   adminIdSchema,
   adminUserQuerySchema,
   archiveUserSchema,
+  archivePageQuerySchema,
   assignUserRoleSchema,
   auditTrailQuerySchema,
   createManagedUserSchema,
@@ -160,7 +163,9 @@ export async function makeBackup(req, res) {
 export async function downloadBackup(req, res) {
   const { id } = adminIdSchema.parse(req.params);
   const backup = await getBackupDownload(id);
-  res.download(backup.storagePath, backup.fileName);
+  res.attachment(backup.fileName);
+  res.type("application/octet-stream");
+  await pipeline(createReadStream(backup.storagePath), res);
 }
 
 export async function restoreDatabaseBackup(req, res) {
@@ -180,9 +185,9 @@ export async function archiveUserAccount(req, res) {
   res.json({ message: "User account archived.", archive });
 }
 
-export async function getArchives(_req, res) {
-  const archives = await listArchives();
-  res.json({ archives });
+export async function getArchives(req, res) {
+  const query = archivePageQuerySchema.parse(req.query);
+  res.json(await listArchives(query));
 }
 
 export async function restoreArchivedUser(req, res) {

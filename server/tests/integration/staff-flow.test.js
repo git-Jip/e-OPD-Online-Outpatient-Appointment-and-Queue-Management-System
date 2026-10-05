@@ -538,6 +538,32 @@ try {
   assert.equal(confirmed.appointment.status, "CONFIRMED");
   assert.equal(confirmed.appointment.queue, null);
 
+  // Keep a real patient waiting while the pause behavior is checked. Without
+  // active work, the 08:30 fallback clinic end can auto-close this session
+  // before the assertion when the suite runs later in the day.
+  const sessionKeeper = await prisma.appointment.create({
+    data: {
+      patientId: walkInAppointment.patientId,
+      doctorId: doctorUser.doctor.id,
+      appointmentDate: today,
+      startTime: "23:00",
+      endTime: "23:30",
+      source: "ONLINE",
+      bookingPath: "SCHEDULE",
+      status: "IN_QUEUE",
+      bookedById: walkInUserId,
+      checkedInAt: new Date(),
+    },
+  });
+  const sessionKeeperQueue = await prisma.queue.create({
+    data: {
+      queueSessionId,
+      appointmentId: sessionKeeper.id,
+      patientId: walkInAppointment.patientId,
+      queueNumber: 999,
+      createdById: staffUserId,
+    },
+  });
   await request(`/doctor/queue-sessions/${queueSessionId}/status`, {
     method: "PATCH",
     headers: secretaryHeaders,
@@ -563,6 +589,8 @@ try {
     headers: secretaryHeaders,
     body: JSON.stringify({ status: "OPEN" }),
   });
+  await prisma.queue.delete({ where: { id: sessionKeeperQueue.id } });
+  await prisma.appointment.delete({ where: { id: sessionKeeper.id } });
 
   const checkedIn = await request(
     `/staff/appointments/${onlineAppointment.id}`,

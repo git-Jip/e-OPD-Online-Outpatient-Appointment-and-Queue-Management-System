@@ -994,7 +994,7 @@ export async function archiveUser(actor, userId, reason) {
       },
     });
     await transaction.userSession.deleteMany({ where: { userId } });
-    return transaction.archive.upsert({
+    const savedArchive = await transaction.archive.upsert({
       where: {
         entityType_entityId: {
           entityType: "USER",
@@ -1017,15 +1017,16 @@ export async function archiveUser(actor, userId, reason) {
         archivedById: actor.actorUserId,
       },
     });
-  });
-
-  await writeAuditTrail({
-    ...actor,
-    action: "USER_ARCHIVED",
-    entityType: "USER",
-    entityId: userId,
-    oldValues: { status: user.status },
-    newValues: { status: "ARCHIVED", reason },
+    await writeAuditTrail({
+      ...actor,
+      database: transaction,
+      action: "USER_ARCHIVED",
+      entityType: "USER",
+      entityId: userId,
+      oldValues: { status: user.status },
+      newValues: { status: "ARCHIVED", reason },
+    });
+    return savedArchive;
   });
 
   return {
@@ -1034,21 +1035,28 @@ export async function archiveUser(actor, userId, reason) {
   };
 }
 
-export async function listArchives() {
+export async function listArchives({ cursor, limit = 50 } = {}) {
   /* Every entity type, not just USER. The page is the only place an
      administrator can see or undo an archive, and patient archives exist now;
      filtering them out here is what made them invisible and their Restore
      unreachable. Spec r2 D11. */
-  const archives = await prisma.archive.findMany({
+  if (cursor && !await prisma.archive.findUnique({
+    where: { id: cursor }, select: { id: true },
+  })) {
+    throw new AppError("Archive page cursor is invalid.", 400);
+  }
+  const rows = await prisma.archive.findMany({
     include: {
       archivedBy: { include: userInclude },
       restoredBy: { include: userInclude },
     },
-    orderBy: { archivedAt: "desc" },
-    take: 200,
+    orderBy: [{ archivedAt: "desc" }, { id: "desc" }],
+    ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+    take: limit + 1,
   });
 
-  return archives.map((archive) => ({
+  const hasNext = rows.length > limit;
+  const archives = rows.slice(0, limit).map((archive) => ({
     id: archive.id,
     entityType: archive.entityType,
     entityId: archive.entityId,
@@ -1061,6 +1069,10 @@ export async function listArchives() {
       ? serializeManagedUser(archive.restoredBy).name
       : null,
   }));
+  return {
+    archives,
+    nextCursor: hasNext ? archives.at(-1).id : null,
+  };
 }
 
 export async function restoreArchive(actor, archiveId) {
@@ -1108,15 +1120,15 @@ export async function restoreArchive(actor, archiveId) {
         restoredAt: new Date(),
       },
     });
-  });
-
-  await writeAuditTrail({
-    ...actor,
-    action: "USER_RESTORED",
-    entityType: "USER",
-    entityId: archive.entityId,
-    oldValues: { status: "ARCHIVED" },
-    newValues: { status: originalStatus },
+    await writeAuditTrail({
+      ...actor,
+      database: transaction,
+      action: "USER_RESTORED",
+      entityType: "USER",
+      entityId: archive.entityId,
+      oldValues: { status: "ARCHIVED" },
+      newValues: { status: originalStatus },
+    });
   });
 
   return { status: originalStatus };

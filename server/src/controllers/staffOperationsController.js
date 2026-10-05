@@ -1,3 +1,5 @@
+import { createReadStream } from "node:fs";
+import { pipeline } from "node:stream/promises";
 import {
   createReportSchema,
   operationIdSchema,
@@ -54,5 +56,7 @@ export async function generateReport(req, res) {
 export async function downloadReport(req, res) {
   const { id } = operationIdSchema.parse(req.params);
   const report = await getReportDownload(req.auth.userId, id);
-  res.download(report.storagePath, report.fileName);
+  res.attachment(report.fileName);
+  res.type("text/csv");
+  await pipeline(createReadStream(report.storagePath), res);
 }

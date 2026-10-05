@@ -88,6 +88,10 @@ export const paymentQuerySchema = z.object({
     .default("ALL"),
 });
 
+export const checkoutExceptionQuerySchema = z.object({
+  cursor: z.uuid().optional(),
+});
+
 export const verifyPaymentSchema = z
   .object({
     status: z.enum(["VERIFIED", "REJECTED"]),
@@ -127,4 +131,9 @@ export const createReportSchema = z
 
 export const operationIdSchema = z.object({
   id: z.uuid(),
+});
+
+export const checkoutExceptionReviewSchema = z.object({
+  note: z.string().trim().min(1).max(1000),
+  checkoutSessionId: z.string().trim().max(100).optional(),
 });

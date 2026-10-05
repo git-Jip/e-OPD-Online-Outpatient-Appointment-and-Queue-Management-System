@@ -1,11 +1,15 @@
 import { prisma } from "../config/prisma.js";
 import { AppError } from "../common/utils/AppError.js";
-import { runSerializableTransaction } from "../common/utils/transaction.js";
+import {
+  isSerializationConflict,
+  runSerializableTransaction,
+} from "../common/utils/transaction.js";
 import { buildPatientSearchWhere } from "../common/utils/patientSearch.js";
 import { orderQueueBoard } from "./queueOrderService.js";
 import {
   listArchivedPatientIds,
   listArchivedPatients,
+  restorePatient,
 } from "./patientArchiveService.js";
 import { expirePastAppointments } from "./appointmentExpiryService.js";
 import { getBusinessDateText } from "../common/utils/date.js";
@@ -536,7 +540,7 @@ export async function processStaffAppointment(
     if (error.code === "P2002") {
       throw new AppError("This appointment is already checked in.", 409);
     }
-    if (error.code === "P2034") {
+    if (isSerializationConflict(error)) {
       throw new AppError(
         "This appointment changed while it was being updated. Refresh the appointment list.",
         409,
@@ -655,6 +659,13 @@ export async function updateQueueEntryStatus(userId, queueId, status) {
   try {
     await prisma.$transaction(
       async (transaction) => {
+        if (["CALLED", "SERVING"].includes(status)) {
+          await restorePatient({ actorUserId: userId }, queue.patientId, {
+            automatic: true,
+            database: transaction,
+            missingIsError: false,
+          });
+        }
         if (status === "CALLED") {
           const activeEntry = await transaction.queue.findFirst({
             where: {

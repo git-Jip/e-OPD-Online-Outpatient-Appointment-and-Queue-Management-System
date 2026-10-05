@@ -1,7 +1,7 @@
 # Design: Archive a patient from the patient directory
 
 - Feature: `.agents/features/20261002-patient-directory-archive/spec.md`
-- Spec revision: 2
+- Spec revision: 5
 - Risk lane: high-risk (authorization policy and patient-record visibility)
 
 ## Context and constraints
@@ -115,67 +115,40 @@ validation before any side effect (AC9).
 
 ## Failure, security, and rollback
 
-**Failure path. Corrected after review 1.**
+**Revision 5 concurrency protocol.** The previous serializable-only archive
+guard left a race with READ COMMITTED writers and did not cover activity that
+starts immediately after an archive commits. Those older risk acceptances are
+superseded by D10 and D13.
 
-> Revision 1 of this design said: "Every guard runs inside the same
-> transaction as the archive write. Checking guards outside the transaction
-> leaves a window where a patient is checked in, or a bill posted, between the
-> check and the write." **That was wrong.** The transaction was opened with no
-> `isolationLevel`, so it ran at PostgreSQL READ COMMITTED, where every
-> statement takes a fresh snapshot and a plain `SELECT` takes no row or
-> predicate lock. Wrapping the guard reads in such a transaction buys nothing
-> over running them outside it. The race stayed open, and `impl-1` repeated the
-> claim.
+Every archive, manual restore, appointment creation, check-in or active queue
+transition, and posted-`UNPAID` bill transition for a patient must take the
+same `User` row `FOR UPDATE` lock, using the patient's `userId`, before it
+checks or changes archive state. Take locks for multiple patients in a stable
+id order. The archive transaction uses READ COMMITTED, locks that row, performs
+a value-preserving raw `User` update to create a row version, then reads the
+active-visit and posted-unpaid guards and upserts `Archive`. An active visit or
+posted unpaid bill seen after the lock returns D9's conflict. The marker
+changes no account field and invalidates a stale snapshot in an already-open
+SERIALIZABLE booking or check-in transaction; that transaction retries P2034
+and rechecks the archive after locking. READ COMMITTED writers wait for the
+lock and read the committed archive state afterward. Every writer must recheck
+archive state after acquiring the lock, even if it made earlier reads.
 
-The guards run inside the archive transaction, and that transaction runs at
-serializable isolation through `runSerializableTransaction`
-(`server/src/common/utils/transaction.js:7-25`), which already retries P2034.
+If archive commits first, a later activity or bill writer restores the patient
+inside its own transaction. If activity or bill posting commits first, the
+archive's guarded read sees it and fails. A restored row and its
+`PATIENT_RESTORED` audit are committed with the triggering work. This applies
+to a `REJECTED` bill becoming posted `UNPAID`; a remaining `REJECTED` bill by
+itself still does not block archive. Real database interleaving tests must
+cover both commit orders and the SERIALIZABLE retry path.
 
-**What that does and does not close. Corrected again after review 4.**
-
-> A second, narrower claim replaced the first one and was also wrong: that
-> serializable isolation now makes a concurrent check-in or posted bill fail
-> and replay. PostgreSQL serializable snapshot isolation only tracks
-> read/write dependencies **among transactions that are themselves
-> serializable**. A writer running at READ COMMITTED takes no part in that
-> monitoring: it neither aborts nor causes the serializable reader to abort.
-
-So the window is closed only against counterparties that are already
-serializable, and open against the ones that are not:
-
-| Counterparty | Isolation | Window |
-| --- | --- | --- |
-| Check-in to queue, in-consultation transitions | serializable (`doctorModuleService.js:1108,1223,1461`, `staffService.js:418,724`) | **closed** |
-| `registerWalkInVisit` creating a `CHECKED_IN` appointment | READ COMMITTED (`walkInService.js:220`) | **open** |
-| Every posted-bill writer | READ COMMITTED (`paymentService.js:334,625,745,883`, `staffOperationsService.js:428,610,746`) | **open** |
-
-The two open ones are the likelier counterparties in practice, so the residual
-risk is real, not theoretical: a patient can be checked in at the counter, or a
-bill posted, in the moment between a guard read and the upsert, and be archived
-anyway.
-
-It is accepted rather than closed because the window is milliseconds wide, the
-action is reversible, every archive is audited, and the directory is a
-visibility state — nothing clinical or financial depends on it. Closing it
-properly needs the same lock taken from both sides (`lockUserForUpdate`,
-`server/src/common/utils/transaction.js:33-39`) in `archivePatient`,
-`registerWalkInVisit` and all seven bill-posting call sites. That is a change
-to shared booking, walk-in and payment workflows, so it belongs to its own spec
-decision and plan, not to this feature. Recorded in the spec Follow-ups.
-
-`archivePatient` owns its own transaction and shares it with no other
-workflow, so raising its isolation level does not affect booking or walk-in
-registration. The booking and walk-in paths both
-already run in `prisma.$transaction`
-(`server/src/services/appointmentService.js:250`,
-`server/src/services/walkInService.js:219`), so the return-visit restore joins
-an existing transaction rather than opening its own.
-
-If the audit write fails after a successful archive, the archive stands and the
-error surfaces — matching `archiveUser()`, which also audits after its
-transaction commits (`server/src/services/adminService.js:1008`). Do not widen
-the transaction to cover the audit write; that would be a behaviour change to a
-shared helper and is out of scope.
+**Audit failure.** Manual patient archive/restore writes the required audit
+row through the same transaction client as the archive change. The automatic
+restore does the same in its caller's transaction. Administrator USER archive
+and restore also write their required audit row in the transaction that
+changes the account and archive row. Failure to insert an audit row rolls back
+the associated state change. This supersedes the older audit-after-commit
+behavior of `archivePatient()` and `adminService.archiveUser()`.
 
 **Authorization and privacy.** Four independent controls, all server-side:
 `authenticate`, the router's role guard, `ARCHIVE_PATIENT_DIRECTORY`, and

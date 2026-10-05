@@ -1,6 +1,9 @@
 import { prisma } from "../config/prisma.js";
 import { AppError } from "../common/utils/AppError.js";
-import { runSerializableTransaction } from "../common/utils/transaction.js";
+import {
+  isSerializationConflict,
+  runSerializableTransaction,
+} from "../common/utils/transaction.js";
 import { restorePatient } from "./patientArchiveService.js";
 import {
   getBusinessDateText,
@@ -15,19 +18,10 @@ import { expirePastAppointments } from "./appointmentExpiryService.js";
 import { getPatientForUser } from "./patientService.js";
 import { assignQueueEntry, cancelActiveQueueEntry } from "./queueService.js";
 import { triggerSmsDispatch } from "./smsService.js";
-
-function timeToMinutes(time) {
-  const [hours, minutes] = time.split(":").map(Number);
-  return hours * 60 + minutes;
-}
-
-function minutesToTime(totalMinutes) {
-  const hours = Math.floor(totalMinutes / 60)
-    .toString()
-    .padStart(2, "0");
-  const minutes = (totalMinutes % 60).toString().padStart(2, "0");
-  return `${hours}:${minutes}`;
-}
+import {
+  fullAppointmentSlot,
+  terminalAppointmentStatuses,
+} from "./appointmentIntervals.js";
 
 /* Which paths a doctor offers on one date, from that date's weekly windows.
  *
@@ -182,59 +176,10 @@ export async function bookPatientAppointment(userId, input) {
           },
         )
       : input.startTime
-        ? await (async () => {
-            /* A request must land inside a window the doctor opened for
-             * appointments on that weekday. Without this check the path
-             * ignored the weekly schedule entirely, so a request for 2am on a
-             * Sunday reached the secretary to be rejected by hand. */
-            const windows = await getDoctorAppointmentWindows(
-              input.doctorId,
-              input.appointmentDate,
-            );
-
-            if (windows.length === 0) {
-              throw new AppError(
-                "The doctor does not accept appointment requests on this date.",
-                409,
-              );
-            }
-
-            const window = windows.find(
-              (item) =>
-                input.startTime >= item.startTime &&
-                input.startTime < item.endTime,
-            );
-
-            if (!window) {
-              const offered = windows
-                .map((item) => `${item.startTime} to ${item.endTime}`)
-                .join(", ");
-              throw new AppError(
-                `Select a time inside the appointment hours for this date (${offered}).`,
-                409,
-              );
-            }
-
-            return {
-              scheduleId: null,
-              startTime: input.startTime,
-              // The window owns the visit length; 30 minutes used to be
-              // hardcoded regardless of how the doctor configured the day.
-              endTime: minutesToTime(
-                Math.min(
-                  timeToMinutes(input.startTime) + window.slotDurationMinutes,
-                  timeToMinutes(window.endTime),
-                ),
-              ),
-            };
-          })()
+        ? { scheduleId: null, startTime: input.startTime }
         : (() => {
             throw new AppError("Select a preferred appointment time.", 400);
           })();
-
-  if (bookingPath === "APPOINTMENT" && slot.endTime > "23:59") {
-    throw new AppError("Select an appointment time before 11:30 PM.", 400);
-  }
 
   if (
     bookingPath === "APPOINTMENT" &&
@@ -251,6 +196,55 @@ export async function bookPatientAppointment(userId, input) {
       try {
         appointmentId = await prisma.$transaction(
           async (transaction) => {
+            if (input.appointmentDate < getBusinessDateText()) {
+              throw new AppError("Appointments cannot be booked in the past.", 400);
+            }
+            if (
+              bookingPath === "SCHEDULE" &&
+              input.appointmentDate !== getBusinessDateText()
+            ) {
+              throw new AppError("Patient booking opens on the clinic day only.", 409);
+            }
+            let bookingSlot = slot;
+            if (bookingPath === "APPOINTMENT") {
+              if (
+                input.appointmentDate === getBusinessDateText() &&
+                input.startTime <= getBusinessTimeText()
+              ) {
+                throw new AppError("Select a future appointment time.", 400);
+              }
+              const windows = await getDoctorAppointmentWindows(
+                input.doctorId,
+                input.appointmentDate,
+                transaction,
+              );
+              const fullSlot = windows
+                .map((window) => fullAppointmentSlot(window, input.startTime))
+                .find(Boolean);
+              if (!fullSlot) {
+                if (
+                  windows.length > 0 &&
+                  !windows.some(
+                    (window) =>
+                      input.startTime >= window.startTime &&
+                      input.startTime < window.endTime,
+                  )
+                ) {
+                  const offered = windows
+                    .map((window) => `${window.startTime} to ${window.endTime}`)
+                    .join(", ");
+                  throw new AppError(
+                    `Select a time inside the appointment hours for this date (${offered}).`,
+                    409,
+                  );
+                }
+                throw new AppError(
+                  "Select a complete appointment time aligned with the doctor's schedule.",
+                  409,
+                );
+              }
+              bookingSlot = { scheduleId: null, ...fullSlot };
+            }
             if (bookingPath === "SCHEDULE") {
               const existingScheduleBooking =
                 await transaction.appointment.findFirst({
@@ -278,17 +272,17 @@ export async function bookPatientAppointment(userId, input) {
               }
             }
 
-            const schedule = slot.scheduleId
+            const schedule = bookingSlot.scheduleId
               ? await transaction.doctorSchedule.findFirst({
                   where: {
-                    id: slot.scheduleId,
+                    id: bookingSlot.scheduleId,
                     doctorId: input.doctorId,
                     isActive: true,
                   },
                   select: { maxPatients: true },
                 })
               : null;
-            if (slot.scheduleId && !schedule) {
+            if (bookingSlot.scheduleId && !schedule) {
               throw new AppError(
                 "The selected appointment slot is no longer available.",
                 409,
@@ -304,8 +298,8 @@ export async function bookPatientAppointment(userId, input) {
                   OR: [
                     { startTime: null, endTime: null },
                     {
-                      startTime: { lt: slot.endTime },
-                      endTime: { gt: slot.startTime },
+                      startTime: { lt: bookingSlot.endTime },
+                      endTime: { gt: bookingSlot.startTime },
                     },
                   ],
                 },
@@ -321,27 +315,40 @@ export async function bookPatientAppointment(userId, input) {
               where: {
                 doctorId: input.doctorId,
                 appointmentDate,
-                startTime: slot.startTime,
+                ...(bookingPath === "APPOINTMENT"
+                  ? {
+                      startTime: { lt: bookingSlot.endTime },
+                      endTime: { gt: bookingSlot.startTime },
+                    }
+                  : { startTime: bookingSlot.startTime }),
                 status: {
-                  notIn: ["CANCELLED", "NO_SHOW", "REJECTED", "EXPIRED"],
+                  notIn: terminalAppointmentStatuses,
                 },
               },
             });
-            if (bookedCount >= (schedule?.maxPatients ?? 1)) {
+            if (bookedCount >= (bookingPath === "APPOINTMENT" ? 1 : (schedule?.maxPatients ?? 1))) {
               throw new AppError(
                 "The selected appointment slot is no longer available.",
                 409,
               );
             }
 
+            // Lock the patient before creating work that would make an archive
+            // stale. If an archive won first, restore it in this transaction.
+            await restorePatient({ actorUserId: userId }, patient.id, {
+              automatic: true,
+              database: transaction,
+              missingIsError: false,
+            });
+
             const createdAppointment = await transaction.appointment.create({
               data: {
                 patientId: patient.id,
                 doctorId: input.doctorId,
-                scheduleId: slot.scheduleId,
+                scheduleId: bookingSlot.scheduleId,
                 appointmentDate,
-                startTime: slot.startTime,
-                endTime: slot.endTime,
+                startTime: bookingSlot.startTime,
+                endTime: bookingSlot.endTime,
                 reasonForVisit: input.reasonForVisit,
                 source: "ONLINE",
                 bookingPath,
@@ -349,16 +356,6 @@ export async function bookPatientAppointment(userId, input) {
                 bookedById: userId,
                 confirmedAt: joinsClinicQueueImmediately ? new Date() : null,
               },
-            });
-
-            /* A patient who books again must not stay invisible to the desk
-               that is about to see them. No-op for the overwhelming majority
-               of bookings, where nothing was archived, and idempotent because
-               this transaction can be retried. */
-            await restorePatient({ actorUserId: userId }, patient.id, {
-              automatic: true,
-              database: transaction,
-              missingIsError: false,
             });
 
             if (joinsClinicQueueImmediately) {
@@ -390,7 +387,7 @@ export async function bookPatientAppointment(userId, input) {
                   channel: "IN_APP",
                   status: "SENT",
                   title: "Appointment request received",
-                  message: `Your appointment request for ${input.appointmentDate} at ${slot.startTime} has been received and is waiting for approval.`,
+                  message: `Your appointment request for ${input.appointmentDate} at ${bookingSlot.startTime} has been received and is waiting for approval.`,
                   sentAt: new Date(),
                 },
               });
@@ -402,7 +399,7 @@ export async function bookPatientAppointment(userId, input) {
         );
         break;
       } catch (transactionError) {
-        if (transactionError.code === "P2034" && attempt < 2) {
+        if (isSerializationConflict(transactionError) && attempt < 2) {
           continue;
         }
         throw transactionError;
@@ -422,7 +419,7 @@ export async function bookPatientAppointment(userId, input) {
         409,
       );
     }
-    if (error.code === "P2034") {
+    if (isSerializationConflict(error)) {
       throw new AppError(
         "The appointment list changed while booking. Please try again.",
         409,

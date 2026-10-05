@@ -227,6 +227,9 @@ export function BookAppointmentPage({ directoryMode = false }) {
     }
 
     let isActive = true;
+    setAppointmentDays([]);
+    setStartTime("");
+    setScheduleConfirmed(false);
     getDoctorMonthlyAvailability(doctorId, appointmentMonth)
       .then((result) => {
         if (isActive) {
@@ -256,27 +259,11 @@ export function BookAppointmentPage({ directoryMode = false }) {
 
   const appointmentTimeOptions = useMemo(() => {
     const day = appointmentDays.find((item) => item.date === appointmentDate);
-    const times = [];
-
-    for (const window of day?.appointmentWindows ?? []) {
-      const step = Math.max(window.slotDurationMinutes || 30, 5);
-      const toMinutes = (value) => {
-        const [hours, minutes] = value.split(":").map(Number);
-        return hours * 60 + minutes;
-      };
-      const end = toMinutes(window.endTime);
-
-      for (let start = toMinutes(window.startTime); start < end; start += step) {
-        times.push(
-          `${String(Math.floor(start / 60)).padStart(2, "0")}:${String(
-            start % 60,
-          ).padStart(2, "0")}`,
-        );
-      }
-    }
-
-    return Array.from(new Set(times)).sort();
+    return (day?.appointmentTimes ?? []).map((slot) => slot.startTime);
   }, [appointmentDays, appointmentDate]);
+  const selectedAppointmentTimeIsOpen =
+    appointmentDateOptions.has(appointmentDate) &&
+    appointmentTimeOptions.includes(startTime);
   const selectedDoctor = useMemo(
     () => doctors.find((doctor) => doctor.id === doctorId),
     [doctors, doctorId],
@@ -343,6 +330,11 @@ export function BookAppointmentPage({ directoryMode = false }) {
 
   async function handleSubmit(event) {
     event.preventDefault();
+    if (bookingPath === "APPOINTMENT" &&
+        (!scheduleConfirmed || !selectedAppointmentTimeIsOpen)) {
+      setError("That appointment time is no longer available. Choose another time.");
+      return;
+    }
     setBooking(true);
     setError("");
 
@@ -744,12 +736,10 @@ export function BookAppointmentPage({ directoryMode = false }) {
               ) : (
                 <AppointmentScheduler
                   date={appointmentDate}
-                  time={startTime}
+                  time={selectedAppointmentTimeIsOpen ? startTime : ""}
                   minDate={today}
                   timeSlots={appointmentTimeOptions}
-                  selectableDates={
-                    appointmentDays.length > 0 ? appointmentDateOptions : null
-                  }
+                  selectableDates={appointmentDateOptions}
                   onMonthChange={setAppointmentMonth}
                   onDateChange={(nextDate) => {
                     setAppointmentDate(nextDate);
@@ -767,13 +757,16 @@ export function BookAppointmentPage({ directoryMode = false }) {
                     setScheduleConfirmed(false);
                     setMessage("");
                   }}
-                  onConfirm={() => setScheduleConfirmed(true)}
+                  onConfirm={() => {
+                    if (selectedAppointmentTimeIsOpen) setScheduleConfirmed(true);
+                  }}
                 />
               )}
             </section>
 
             {appointmentDate &&
-            (bookingPath === "SCHEDULE" || scheduleConfirmed) ? (
+            (bookingPath === "SCHEDULE" ||
+              (scheduleConfirmed && selectedAppointmentTimeIsOpen)) ? (
               <section className="section-card bg-white">
                 <label className="block">
                   <span className="mb-1.5 block text-sm font-medium text-ink">What is the checkup for?</span>
@@ -793,7 +786,8 @@ export function BookAppointmentPage({ directoryMode = false }) {
                   disabled={
                     !doctorId ||
                     !appointmentDate ||
-                    (bookingPath === "APPOINTMENT" && !startTime) ||
+                    (bookingPath === "APPOINTMENT" &&
+                      !selectedAppointmentTimeIsOpen) ||
                     (bookingPath === "SCHEDULE" && slots.length === 0) ||
                     booking
                   }

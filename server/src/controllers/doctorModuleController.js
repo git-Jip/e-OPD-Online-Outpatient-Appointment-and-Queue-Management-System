@@ -57,6 +57,8 @@ import {
 import { requestAuditContext } from "../services/auditService.js";
 import {
   operationIdSchema,
+  checkoutExceptionReviewSchema,
+  checkoutExceptionQuerySchema,
   paymentQuerySchema,
   recordPaymentSchema,
   verifyPaymentSchema,
@@ -73,8 +75,10 @@ import {
   generateSecretaryPaymentQr,
   listActiveServicePriceRules,
   listSecretaryPayments,
+  listSecretaryCheckoutExceptions,
   recordSecretaryMedicalRequestPayment,
   recordSecretaryPayment,
+  reviewSecretaryCheckoutException,
   syncSecretaryPaymentQr,
   verifySecretaryPayment,
 } from "../services/staffOperationsService.js";
@@ -169,13 +173,17 @@ export async function getPatients(req, res) {
 export async function archivePatientRecord(req, res) {
   const { id } = doctorModuleIdSchema.parse(req.params);
   const { reason } = archivePatientSchema.parse(req.body);
-  const archive = await archivePatient(requestAuditContext(req), id, reason);
+  const archive = await archivePatient(requestAuditContext(req), id, reason, {
+    assignedDoctorScope: true,
+  });
   res.status(201).json({ message: "Patient archived.", archive });
 }
 
 export async function restorePatientRecord(req, res) {
   const { id } = doctorModuleIdSchema.parse(req.params);
-  await restorePatient(requestAuditContext(req), id);
+  await restorePatient(requestAuditContext(req), id, {
+    assignedDoctorScope: true,
+  });
   res.json({ message: "Patient restored." });
 }
 
@@ -246,6 +254,21 @@ export async function getPayments(req, res) {
   const query = paymentQuerySchema.parse(req.query);
   const payments = await listSecretaryPayments(req.auth.userId, query);
   res.json({ payments });
+}
+
+export async function getCheckoutExceptions(req, res) {
+  const query = checkoutExceptionQuerySchema.parse(req.query);
+  const page = await listSecretaryCheckoutExceptions(req.auth.userId, query);
+  res.json(page);
+}
+
+export async function reviewCheckoutException(req, res) {
+  const { id } = operationIdSchema.parse(req.params);
+  const { note, checkoutSessionId } = checkoutExceptionReviewSchema.parse(req.body);
+  const result = await reviewSecretaryCheckoutException(
+    req.auth.userId, id, note, checkoutSessionId,
+  );
+  res.json({ message: "Checkout exception marked reviewed.", ...result });
 }
 
 export async function getActivePriceRules(_req, res) {

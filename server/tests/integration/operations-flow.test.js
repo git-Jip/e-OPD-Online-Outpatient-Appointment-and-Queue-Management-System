@@ -440,12 +440,13 @@ try {
     where: { id: reportId },
   });
   reportPath = reportRecord.storagePath;
+  assert.equal((await fs.stat(reportPath)).isFile(), true);
   const download = await fetch(
     `${baseUrl}/staff/reports/${reportId}/download`,
     { headers: staffHeaders },
   );
-  assert.equal(download.status, 200);
   const csv = await download.text();
+  assert.equal(download.status, 200, csv);
   assert.match(csv, /Amount Due/u);
   assert.match(csv, /Operations Patient/u);
 

@@ -1,8 +1,13 @@
 import crypto from "node:crypto";
 import { AppError } from "../common/utils/AppError.js";
+import {
+  isSerializationConflict,
+  runSerializableTransaction,
+} from "../common/utils/transaction.js";
 import { env, payMongoEnv } from "../config/env.js";
 import { prisma } from "../config/prisma.js";
 import { getPatientForUser } from "./patientService.js";
+import { restorePatient } from "./patientArchiveService.js";
 
 const PAYMONGO_QR_EXPIRY_SECONDS = 30 * 60;
 const ACTIVE_PAYMONGO_QR_STATUSES = new Set([
@@ -102,16 +107,12 @@ async function payMongoRequest(path, options, failureMessage) {
 }
 
 function payMongoLineItems(payment) {
-  const items = payment.lineItems?.length
-    ? payment.lineItems
-    : [{ label: paymentSourceLabel(payment), amount: payment.amountDue }];
-
-  return items.map((item) => ({
-    amount: toCentavos(item.amount),
+  return [{
+    amount: toCentavos(payment.amountDue),
     currency: "PHP",
-    name: item.label,
+    name: paymentSourceLabel(payment),
     quantity: 1,
-  }));
+  }];
 }
 
 function parsePayMongoSignatureHeader(header) {
@@ -220,6 +221,347 @@ async function fetchPayMongoCheckoutSession(checkoutSessionId) {
   );
 }
 
+async function expirePayMongoCheckoutSession(checkoutSessionId) {
+  return payMongoRequest(
+    `/checkout_sessions/${checkoutSessionId}/expire`,
+    { method: "POST", headers: payMongoHeaders() },
+    "Online checkout could not be expired.",
+  );
+}
+
+async function flagPaidCheckoutForReconciliation(
+  checkoutSessionId,
+  paymentId,
+  actorUserId,
+  session,
+) {
+  const payments = session.attributes?.payments ?? [];
+  const paidPayment = payments.find((item) => item.attributes?.status === "paid");
+  await prisma.$transaction(async (transaction) => {
+    await transaction.$queryRaw`
+      SELECT "id" FROM "Payment" WHERE "id" = ${paymentId}::uuid FOR UPDATE
+    `;
+    const history = await transaction.paymentCheckoutSession.findUnique({
+      where: { gatewaySessionId: checkoutSessionId },
+    });
+    if (!history || history.paymentId !== paymentId ||
+        history.lifecycle === "PAID" ||
+        history.reconciliationStatus === "PENDING" ||
+        history.reconciliationStatus === "REVIEWED") {
+      return;
+    }
+    await transaction.paymentCheckoutSession.update({
+      where: { id: history.id },
+      data: {
+        lifecycle: "PAID_EXCEPTION",
+        gatewayPaymentId: paidPayment?.id ?? null,
+        paidAmountCentavos: Number.isInteger(paidPayment?.attributes?.amount)
+          ? paidPayment.attributes.amount : null,
+        paidCurrency: paidPayment?.attributes?.currency ?? null,
+        reconciliationReason: "PAID_DURING_CHECKOUT_CHANGE",
+        reconciliationStatus: "PENDING",
+      },
+    });
+    await transaction.auditTrail.create({
+      data: {
+        actorUserId,
+        action: "PAYMONGO_CHECKOUT_RECONCILIATION_REQUIRED",
+        entityType: "PAYMENT",
+        entityId: paymentId,
+        newValues: {
+          checkoutHistoryId: history.id,
+          checkoutSessionId,
+          reason: "PAID_DURING_CHECKOUT_CHANGE",
+        },
+      },
+    });
+  });
+}
+
+async function confirmCheckoutExpired(checkoutSessionId, paymentId, actorUserId) {
+  let session;
+  try {
+    session = await expirePayMongoCheckoutSession(checkoutSessionId);
+  } catch {
+    try {
+      session = await fetchPayMongoCheckoutSession(checkoutSessionId);
+    } catch {
+      throw new AppError(
+        "Online checkout state is uncertain. Retry after its status can be checked.",
+        409,
+      );
+    }
+  }
+  const status = String(session.attributes?.status ?? "").toLowerCase();
+  if (status === "paid" && paymentId) {
+    const paidPayment = session.attributes?.payments?.find(
+      (item) => item.attributes?.status === "paid",
+    );
+    if (paidPayment && Number.isInteger(paidPayment.attributes?.amount) &&
+        paidPayment.attributes?.currency) {
+      const payment = await prisma.paymentRecord.findUnique({
+        where: { id: paymentId },
+        include: payMongoPaymentInclude,
+      });
+      if (payment) {
+        await applyPayMongoPayment(
+          payment,
+          getPayMongoEvent({ data: session }),
+          "PAYMONGO_STATUS_CONFIRMED",
+        );
+      }
+    } else {
+      await flagPaidCheckoutForReconciliation(
+        checkoutSessionId, paymentId, actorUserId, session,
+      );
+    }
+  }
+  if (status !== "expired") {
+    throw new AppError(
+      "An online payment is paid or still in progress. Resolve it before changing this bill.",
+      409,
+    );
+  }
+  return session;
+}
+
+export async function resolveUncertainPayMongoCheckout(
+  actorUserId,
+  paymentId,
+  historyId,
+  checkoutSessionId,
+  note,
+) {
+  const sessionId = String(checkoutSessionId ?? "").trim();
+  if (!sessionId || sessionId.length > 100) {
+    throw new AppError("Enter the exact PayMongo checkout ID for this request.", 400);
+  }
+  const session = await fetchPayMongoCheckoutSession(sessionId);
+  const metadata = session.attributes?.metadata ?? {};
+  if (session.id !== sessionId ||
+      metadata.checkout_history_id !== historyId ||
+      metadata.payment_record_id !== paymentId) {
+    throw new AppError("That PayMongo checkout does not match this bill and request.", 409);
+  }
+
+  const operationToken = await prisma.$transaction(async (transaction) => {
+    await transaction.$queryRaw`
+      SELECT "id" FROM "Payment" WHERE "id" = ${paymentId}::uuid FOR UPDATE
+    `;
+    const bill = await transaction.paymentRecord.findUniqueOrThrow({
+      where: { id: paymentId },
+    });
+    const history = await transaction.paymentCheckoutSession.findUniqueOrThrow({
+      where: { id: historyId },
+    });
+    if (history.paymentId !== paymentId ||
+        history.reconciliationStatus !== "PENDING" ||
+        history.reconciliationReason !== "CHECKOUT_OUTCOME_UNCERTAIN" ||
+        history.lifecycle !== "PREPARING" ||
+        bill.gatewayOperationKind !== "CHECKOUT" ||
+        !bill.gatewayOperationToken ||
+        (history.gatewaySessionId && history.gatewaySessionId !== sessionId)) {
+      throw new AppError("This checkout changed while it was being recovered.", 409);
+    }
+    if (!history.gatewaySessionId) {
+      await transaction.paymentCheckoutSession.update({
+        where: { id: historyId },
+        data: {
+          gatewaySessionId: sessionId,
+          gatewayCheckoutUrl: session.attributes?.checkout_url ?? null,
+        },
+      });
+      await transaction.auditTrail.create({
+        data: {
+          actorUserId,
+          action: "PAYMONGO_UNCERTAIN_CHECKOUT_IDENTIFIED",
+          entityType: "PAYMENT",
+          entityId: paymentId,
+          newValues: { checkoutHistoryId: historyId, checkoutSessionId: sessionId },
+        },
+      });
+    }
+    return bill.gatewayOperationToken;
+  });
+
+  await confirmCheckoutExpired(sessionId, paymentId, actorUserId);
+  await prisma.$transaction(async (transaction) => {
+    await transaction.$queryRaw`
+      SELECT "id" FROM "Payment" WHERE "id" = ${paymentId}::uuid FOR UPDATE
+    `;
+    const bill = await transaction.paymentRecord.findUniqueOrThrow({
+      where: { id: paymentId },
+    });
+    const history = await transaction.paymentCheckoutSession.findUniqueOrThrow({
+      where: { id: historyId },
+    });
+    if (bill.gatewayOperationToken !== operationToken ||
+        history.gatewaySessionId !== sessionId ||
+        history.reconciliationStatus !== "PENDING" ||
+        history.lifecycle === "PAID_EXCEPTION" ||
+        history.lifecycle === "PAID") {
+      throw new AppError("This checkout changed while it was expiring.", 409);
+    }
+    await transaction.paymentCheckoutSession.update({
+      where: { id: historyId },
+      data: {
+        lifecycle: "EXPIRED",
+        reconciliationStatus: "REVIEWED",
+        reviewNote: note,
+        reviewedById: actorUserId,
+        reviewedAt: new Date(),
+      },
+    });
+    await transaction.paymentRecord.update({
+      where: { id: paymentId },
+      data: {
+        gatewayOperationToken: null,
+        gatewayOperationKind: null,
+        gatewayOperationStartedAt: null,
+      },
+    });
+    await transaction.auditTrail.create({
+      data: {
+        actorUserId,
+        action: "PAYMONGO_UNCERTAIN_CHECKOUT_EXPIRED_AND_REVIEWED",
+        entityType: "PAYMENT",
+        entityId: paymentId,
+        newValues: { checkoutHistoryId: historyId, checkoutSessionId: sessionId, note },
+      },
+    });
+  });
+  return { status: "REVIEWED" };
+}
+
+export function hasUnresolvedPayMongoCheckout(payment) {
+  return Boolean(payment?.paymongoCheckoutSessionId) &&
+    !["expired", "cancelled", "failed"].includes(
+      String(payment.paymongoStatus ?? "").toLowerCase(),
+    );
+}
+
+export async function hasBlockingPayMongoCheckout(database, payment) {
+  if (!hasUnresolvedPayMongoCheckout(payment)) return false;
+  const history = await database.paymentCheckoutSession.findUnique({
+    where: { gatewaySessionId: payment.paymongoCheckoutSessionId },
+  });
+  return !(
+    history?.paymentId === payment.id &&
+    history.reconciliationStatus === "REVIEWED" &&
+    history.lifecycle === "PAID_EXCEPTION"
+  );
+}
+
+export function hasUnresolvedPayMongoQr(payment) {
+  return Boolean(payment?.paymongoQrGeneratedAt) &&
+    Boolean(payment?.paymongoPaymentIntentId) &&
+    !["expired", "cancelled", "failed"].includes(
+      String(payment.paymongoStatus ?? "").toLowerCase(),
+    );
+}
+
+export async function expirePayMongoCheckoutBeforeChange(
+  actorUserId,
+  paymentId,
+  reason,
+) {
+  const payment = await prisma.paymentRecord.findUnique({
+    where: { id: paymentId },
+  });
+  const resumingExpiry = payment?.gatewayOperationKind === "EXPIRE_CHECKOUT" &&
+    Boolean(payment.gatewayOperationToken);
+  if (!payment || (!hasUnresolvedPayMongoCheckout(payment) && !resumingExpiry)) {
+    return { expired: false };
+  }
+  if (payment.gatewayOperationToken && !resumingExpiry) {
+    throw new AppError("Another payment change is in progress. Refresh and retry.", 409);
+  }
+  const history = await prisma.paymentCheckoutSession.findUnique({
+    where: { gatewaySessionId: payment.paymongoCheckoutSessionId },
+  });
+  if (!history || history.paymentId !== payment.id) {
+    throw new AppError("The online checkout needs staff reconciliation before this bill can change.", 409);
+  }
+  if (history.reconciliationStatus === "REVIEWED" &&
+      history.lifecycle === "PAID_EXCEPTION") {
+    return { expired: false, reviewed: true };
+  }
+  const operationToken = resumingExpiry
+    ? payment.gatewayOperationToken : crypto.randomUUID();
+  if (!resumingExpiry) {
+    const claimed = await prisma.paymentRecord.updateMany({
+      where: {
+        id: payment.id,
+        billRevision: payment.billRevision,
+        gatewayOperationToken: null,
+        paymongoCheckoutSessionId: payment.paymongoCheckoutSessionId,
+      },
+      data: {
+        gatewayOperationToken: operationToken,
+        gatewayOperationKind: "EXPIRE_CHECKOUT",
+        gatewayOperationStartedAt: new Date(),
+      },
+    });
+    if (claimed.count !== 1) {
+      throw new AppError("Another payment change is in progress. Refresh and retry.", 409);
+    }
+  }
+  await confirmCheckoutExpired(payment.paymongoCheckoutSessionId, payment.id, actorUserId);
+  await prisma.$transaction(async (transaction) => {
+    await transaction.$queryRaw`
+      SELECT "id" FROM "Payment" WHERE "id" = ${payment.id}::uuid FOR UPDATE
+    `;
+    const current = await transaction.paymentRecord.findUniqueOrThrow({
+      where: { id: payment.id },
+    });
+    if (current.gatewayOperationToken !== operationToken ||
+        current.paymongoCheckoutSessionId !== payment.paymongoCheckoutSessionId ||
+        current.billRevision !== payment.billRevision) {
+      throw new AppError("This bill changed while its checkout was expiring.", 409);
+    }
+    const latestHistory = await transaction.paymentCheckoutSession.findUniqueOrThrow({
+      where: { id: history.id },
+    });
+    if (latestHistory.reconciliationStatus === "PENDING" ||
+        latestHistory.lifecycle === "PAID_EXCEPTION") {
+      throw new AppError("A checkout payment needs reconciliation before this bill can change.", 409);
+    }
+    await transaction.paymentCheckoutSession.update({
+      where: { id: history.id },
+      data: { lifecycle: "EXPIRED" },
+    });
+    await transaction.paymentRecord.update({
+      where: { id: payment.id },
+      data: {
+        paymongoStatus: "expired",
+        gatewayOperationToken: null,
+        gatewayOperationKind: null,
+        gatewayOperationStartedAt: null,
+      },
+    });
+    await transaction.auditTrail.create({
+      data: {
+        actorUserId,
+        action: "PAYMONGO_CHECKOUT_EXPIRED",
+        entityType: "PAYMENT",
+        entityId: payment.id,
+        newValues: {
+          checkoutSessionId: payment.paymongoCheckoutSessionId,
+          reason,
+        },
+      },
+    });
+  });
+  return { expired: true };
+}
+
+function gatewayStateMatches(current, original) {
+  return current.paymongoCheckoutSessionId === original.paymongoCheckoutSessionId &&
+    current.paymongoPaymentIntentId === original.paymongoPaymentIntentId &&
+    current.paymongoQrGeneratedAt?.getTime() === original.paymongoQrGeneratedAt?.getTime() &&
+    current.paymongoStatus === original.paymongoStatus;
+}
+
 async function fetchPayMongoPaymentIntent(paymentIntentId) {
   return payMongoRequest(
     `/payment_intents/${paymentIntentId}`,
@@ -314,12 +656,32 @@ async function applyPayMongoPayment(payment, event, auditAction) {
       reason: "Online payment is not paid yet.",
     };
   }
-
-  if (
-    payment.status === "VERIFIED" &&
-    payment.paymongoPaymentId === event.payment?.id
-  ) {
+  if (payment.status === "VERIFIED" &&
+      event.payment?.id && payment.paymongoPaymentId === event.payment.id) {
     return { processed: true, paymentId: payment.id, duplicate: true };
+  }
+
+  const isCurrentQr = Boolean(payment.paymongoQrGeneratedAt) &&
+    !event.checkoutSessionId &&
+    event.paymentIntentId === payment.paymongoPaymentIntentId;
+  const checkout = isCurrentQr ? null : event.checkoutSessionId
+    ? (await prisma.paymentCheckoutSession.findUnique({
+        where: { gatewaySessionId: event.checkoutSessionId },
+      })) ?? (event.metadata.checkout_history_id
+        ? await prisma.paymentCheckoutSession.findUnique({
+            where: { id: event.metadata.checkout_history_id },
+          }) : null)
+    : event.metadata.checkout_history_id
+      ? await prisma.paymentCheckoutSession.findUnique({
+          where: { id: event.metadata.checkout_history_id },
+        })
+      : null;
+  if (!isCurrentQr && (!checkout || checkout.paymentId !== payment.id)) {
+    return {
+      processed: false,
+      paymentId: payment.id,
+      reason: "Paid checkout could not be matched to retained history.",
+    };
   }
 
   const paidAmount = fromCentavos(event.paymentAttributes.amount);
@@ -331,7 +693,96 @@ async function applyPayMongoPayment(payment, event, auditAction) {
   const patientUserId =
     payment.appointment?.patient.userId ?? payment.medicalRequest?.patient.userId;
 
-  await prisma.$transaction(async (transaction) => {
+  const outcome = await runSerializableTransaction(prisma, async (transaction) => {
+    await transaction.$queryRaw`
+      SELECT "id" FROM "Payment" WHERE "id" = ${payment.id}::uuid FOR UPDATE
+    `;
+    const current = await transaction.paymentRecord.findUniqueOrThrow({
+      where: { id: payment.id },
+    });
+    if (current.status === "VERIFIED" && event.payment?.id &&
+        current.paymongoPaymentId === event.payment.id) {
+      return "duplicate";
+    }
+    if (isCurrentQr && (
+      current.paymongoPaymentIntentId !== event.paymentIntentId ||
+      !current.paymongoQrGeneratedAt ||
+      !["UNPAID", "REJECTED"].includes(current.status)
+    )) {
+      throw new AppError("The QR bill changed while payment was being confirmed.", 409);
+    }
+    if (!isCurrentQr) {
+      const history = await transaction.paymentCheckoutSession.findUniqueOrThrow({
+        where: { id: checkout.id },
+      });
+      const gatewayPaymentId = event.payment?.id ?? null;
+      const paidCentavos = Number(event.paymentAttributes.amount);
+      const paidCurrency = String(event.paymentAttributes.currency ?? "").toUpperCase();
+      const sameEvidence = (
+        (gatewayPaymentId && history.gatewayPaymentId === gatewayPaymentId) ||
+        (event.eventId && history.gatewayEventId === event.eventId)
+      );
+      if (sameEvidence && history.lifecycle === "PAID") {
+        return "duplicate";
+      }
+      if (sameEvidence && ["PENDING", "REVIEWED"].includes(history.reconciliationStatus)) {
+        return history.reconciliationStatus === "REVIEWED"
+          ? "reviewed_duplicate" : "exception_duplicate";
+      }
+      const settlingDuringExpiry = current.gatewayOperationKind === "EXPIRE_CHECKOUT" &&
+        Boolean(current.gatewayOperationToken) &&
+        current.paymongoCheckoutSessionId === history.gatewaySessionId;
+      const exceptionReason =
+        history.expectedAmountCentavos === null ||
+        history.expectedCurrency === null || history.billRevision === null
+          ? "LEGACY_AMOUNT_UNKNOWN"
+          : !Number.isInteger(paidCentavos) ||
+              history.expectedAmountCentavos !== paidCentavos ||
+              history.expectedCurrency !== paidCurrency || paidCurrency !== "PHP"
+            ? "AMOUNT_OR_CURRENCY_MISMATCH"
+            : !current.isPosted ||
+                !["UNPAID", "REJECTED"].includes(current.status) ||
+                !history.gatewaySessionId ||
+                current.paymongoCheckoutSessionId !== history.gatewaySessionId ||
+                (event.checkoutSessionId &&
+                  current.paymongoCheckoutSessionId !== event.checkoutSessionId) ||
+                current.billRevision !== history.billRevision ||
+                (current.gatewayOperationToken && !settlingDuringExpiry) ||
+                toCentavos(current.amountDue) !== history.expectedAmountCentavos
+              ? "SUPERSEDED_OR_CHANGED_BILL"
+              : null;
+      if (exceptionReason) {
+        await transaction.paymentCheckoutSession.update({
+          where: { id: history.id },
+          data: {
+            lifecycle: "PAID_EXCEPTION",
+            ...(event.checkoutSessionId && !history.gatewaySessionId
+              ? { gatewaySessionId: event.checkoutSessionId } : {}),
+            gatewayPaymentId,
+            gatewayEventId: event.eventId ?? null,
+            paidAmountCentavos: Number.isInteger(paidCentavos) ? paidCentavos : null,
+            paidCurrency: paidCurrency || null,
+            paidAt,
+            reconciliationReason: exceptionReason,
+            reconciliationStatus: "PENDING",
+          },
+        });
+        await transaction.auditTrail.create({
+          data: {
+            action: "PAYMONGO_CHECKOUT_RECONCILIATION_REQUIRED",
+            entityType: "PAYMENT",
+            entityId: payment.id,
+            newValues: {
+              checkoutHistoryId: history.id,
+              checkoutSessionId: history.gatewaySessionId,
+              paymentId: gatewayPaymentId,
+              reason: exceptionReason,
+            },
+          },
+        });
+        return "exception";
+      }
+    }
     await transaction.paymentRecord.update({
       where: { id: payment.id },
       data: {
@@ -354,8 +805,27 @@ async function applyPayMongoPayment(payment, event, auditAction) {
         verifiedById: null,
         verifiedAt: isFullyPaid ? new Date() : null,
         rejectionReason: null,
+        ...(current.gatewayOperationKind === "EXPIRE_CHECKOUT" ? {
+          gatewayOperationToken: null,
+          gatewayOperationKind: null,
+          gatewayOperationStartedAt: null,
+        } : {}),
       },
     });
+
+    if (!isCurrentQr) {
+      await transaction.paymentCheckoutSession.update({
+        where: { id: checkout.id },
+        data: {
+          lifecycle: "PAID",
+          gatewayPaymentId: event.payment?.id ?? null,
+          gatewayEventId: event.eventId ?? null,
+          paidAmountCentavos: Number(event.paymentAttributes.amount),
+          paidCurrency: String(event.paymentAttributes.currency).toUpperCase(),
+          paidAt,
+        },
+      });
+    }
 
     if (patientUserId) {
       await transaction.notification.create({
@@ -391,9 +861,17 @@ async function applyPayMongoPayment(payment, event, auditAction) {
         },
       },
     });
+    return "applied";
   });
 
-  return { processed: true, paymentId: payment.id };
+  return {
+    processed: true,
+    paymentId: payment.id,
+    ...(["duplicate", "reviewed_duplicate", "exception_duplicate"].includes(outcome)
+      ? { duplicate: true } : {}),
+    ...(["exception", "exception_duplicate"].includes(outcome)
+      ? { reconciliationRequired: true } : {}),
+  };
 }
 
 function serializePatientPayment(payment) {
@@ -621,14 +1099,32 @@ async function attachPayMongoQrPaymentMethod(paymentIntent, paymentMethod) {
   );
 }
 
-async function markPayMongoQrUnavailable(payment, gatewayStatus, eventId) {
-  await prisma.$transaction(async (transaction) => {
+function matchesCurrentQrEvent(payment, event) {
+  return Boolean(payment.paymongoQrGeneratedAt) && (
+    Boolean(event.paymentIntentId) &&
+      event.paymentIntentId === payment.paymongoPaymentIntentId ||
+    event.eventType === "qrph.expired" &&
+      Boolean(event.resourceId) &&
+      event.resourceId === payment.paymongoQrPaymentMethodId
+  );
+}
+
+async function markPayMongoQrUnavailable(payment, gatewayStatus, event) {
+  if (!matchesCurrentQrEvent(payment, event)) return false;
+  return runSerializableTransaction(prisma, async (transaction) => {
+    await transaction.$queryRaw`
+      SELECT "id" FROM "Payment" WHERE "id" = ${payment.id}::uuid FOR UPDATE
+    `;
+    const current = await transaction.paymentRecord.findUniqueOrThrow({
+      where: { id: payment.id },
+    });
+    if (!matchesCurrentQrEvent(current, event)) return false;
     await transaction.paymentRecord.update({
       where: { id: payment.id },
       data: {
         paymongoStatus: gatewayStatus,
-        paymongoWebhookEventId: eventId ?? payment.paymongoWebhookEventId,
-        ...(payment.paymongoQrGeneratedAt
+        paymongoWebhookEventId: event.eventId ?? current.paymongoWebhookEventId,
+        ...(current.paymongoQrGeneratedAt
           ? { paymongoQrExpiresAt: new Date() }
           : {}),
       },
@@ -639,12 +1135,13 @@ async function markPayMongoQrUnavailable(payment, gatewayStatus, eventId) {
         entityType: "PAYMENT",
         entityId: payment.id,
         newValues: {
-          eventId: eventId ?? null,
-          paymentIntentId: payment.paymongoPaymentIntentId,
+          eventId: event.eventId ?? null,
+          paymentIntentId: current.paymongoPaymentIntentId,
           status: gatewayStatus,
         },
       },
     });
+    return true;
   });
 }
 
@@ -661,6 +1158,14 @@ export async function generatePayMongoPaymentQr(actorUserId, paymentId) {
   }
   if (Number(payment.amountDue) < 1) {
     throw new AppError("A payment QR requires an amount due of at least PHP 1.00.", 409);
+  }
+  if (payment.gatewayOperationToken) {
+    throw new AppError("An online payment change is in progress. Retry after it is resolved.", 409);
+  }
+  if (await prisma.paymentCheckoutSession.count({
+    where: { paymentId, reconciliationStatus: "PENDING" },
+  }) > 0) {
+    throw new AppError("A checkout payment needs reconciliation before a QR can start.", 409);
   }
 
   const checkoutStatus = String(payment.paymongoStatus ?? "").toLowerCase();
@@ -742,7 +1247,27 @@ export async function generatePayMongoPaymentQr(actorUserId, paymentId) {
   const gatewayStatus =
     attachedIntent.attributes?.status ?? "awaiting_next_action";
 
-  await prisma.$transaction(async (transaction) => {
+  try {
+    await prisma.$transaction(async (transaction) => {
+    const billPatientId = patientForPayment(payment)?.id;
+    if (!billPatientId) {
+      throw new AppError("Payment patient could not be identified.", 409);
+    }
+    await restorePatient({ actorUserId }, billPatientId, {
+      automatic: true,
+      database: transaction,
+      missingIsError: false,
+    });
+    const current = await transaction.paymentRecord.findUniqueOrThrow({
+      where: { id: payment.id },
+    });
+    if (!current.isPosted || !["UNPAID", "REJECTED"].includes(current.status) ||
+        toCentavos(current.amountDue) !== toCentavos(payment.amountDue) ||
+        !gatewayStateMatches(current, payment) ||
+        current.gatewayOperationToken ||
+        await hasBlockingPayMongoCheckout(transaction, current)) {
+      throw new AppError("This bill changed while its payment QR was prepared. Refresh the payment list.", 409);
+    }
     await transaction.paymentRecord.update({
       where: { id: payment.id },
       data: {
@@ -783,7 +1308,11 @@ export async function generatePayMongoPaymentQr(actorUserId, paymentId) {
         },
       },
     });
-  });
+    });
+  } catch (error) {
+    await cancelPayMongoPaymentIntent(attachedIntent.id);
+    throw error;
+  }
 
   payment = await getPayMongoPaymentRecord(payment.id);
   return paymentQrResult(payment, attachedIntent);
@@ -827,13 +1356,27 @@ export async function syncPayMongoPaymentQr(paymentId) {
     : (intentStatus || payment.paymongoStatus || "awaiting_next_action");
 
   if (nextGatewayStatus !== payment.paymongoStatus) {
-    payment = await prisma.paymentRecord.update({
-      where: { id: payment.id },
-      data: {
-        paymongoStatus: nextGatewayStatus,
-        ...(expired ? { paymongoQrExpiresAt: new Date() } : {}),
-      },
-      include: payMongoPaymentInclude,
+    payment = await prisma.$transaction(async (transaction) => {
+      await transaction.$queryRaw`
+        SELECT "id" FROM "Payment" WHERE "id" = ${payment.id}::uuid FOR UPDATE
+      `;
+      const current = await transaction.paymentRecord.findUniqueOrThrow({
+        where: { id: payment.id },
+        include: payMongoPaymentInclude,
+      });
+      if (current.paymongoPaymentIntentId !== paymentIntent.id ||
+          !current.paymongoQrGeneratedAt ||
+          current.paymongoCheckoutSessionId !== payment.paymongoCheckoutSessionId) {
+        return current;
+      }
+      return transaction.paymentRecord.update({
+        where: { id: payment.id },
+        data: {
+          paymongoStatus: nextGatewayStatus,
+          ...(expired ? { paymongoQrExpiresAt: new Date() } : {}),
+        },
+        include: payMongoPaymentInclude,
+      });
     });
   }
 
@@ -880,7 +1423,18 @@ export async function cancelPayMongoPaymentQr(
     await cancelPayMongoPaymentIntent(paymentIntent.id);
   }
 
-  await prisma.$transaction(async (transaction) => {
+  const cancelled = await prisma.$transaction(async (transaction) => {
+    await transaction.$queryRaw`
+      SELECT "id" FROM "Payment" WHERE "id" = ${payment.id}::uuid FOR UPDATE
+    `;
+    const current = await transaction.paymentRecord.findUniqueOrThrow({
+      where: { id: payment.id },
+    });
+    if (current.paymongoPaymentIntentId !== paymentIntent.id ||
+        !current.paymongoQrGeneratedAt ||
+        current.paymongoCheckoutSessionId !== payment.paymongoCheckoutSessionId) {
+      return false;
+    }
     await transaction.paymentRecord.update({
       where: { id: payment.id },
       data: {
@@ -900,9 +1454,10 @@ export async function cancelPayMongoPaymentQr(
         },
       },
     });
+    return true;
   });
 
-  return { cancelled: true };
+  return { cancelled };
 }
 
 export async function listPatientPayments(userId) {
@@ -923,7 +1478,11 @@ export async function listPatientPayments(userId) {
   return payments.map(serializePatientPayment);
 }
 
-export async function createPatientPayMongoCheckout(userId, paymentId) {
+export async function createPatientPayMongoCheckout(
+  userId,
+  paymentId,
+  clientOrigin = env.CLIENT_URL,
+) {
   const patient = await getPatientForUser(userId);
   const payment = await prisma.paymentRecord.findFirst({
     where: {
@@ -949,6 +1508,50 @@ export async function createPatientPayMongoCheckout(userId, paymentId) {
     throw new AppError("This payment does not have an amount due.", 409);
   }
 
+  if (payment.gatewayOperationKind === "CHECKOUT" &&
+      payment.gatewayOperationToken) {
+    const latest = await prisma.paymentCheckoutSession.findFirst({
+      where: { paymentId: payment.id, idempotencyKey: { not: null } },
+      orderBy: { createdAt: "desc" },
+    });
+    if (latest?.lifecycle === "EXPIRED" && latest.gatewaySessionId) {
+      await prisma.$transaction(async (transaction) => {
+        await transaction.$queryRaw`
+          SELECT "id" FROM "Payment" WHERE "id" = ${payment.id}::uuid FOR UPDATE
+        `;
+        const current = await transaction.paymentRecord.findUniqueOrThrow({
+          where: { id: payment.id },
+        });
+        const history = await transaction.paymentCheckoutSession.findUniqueOrThrow({
+          where: { id: latest.id },
+        });
+        if (current.gatewayOperationToken !== payment.gatewayOperationToken ||
+            history.lifecycle !== "EXPIRED" ||
+            history.reconciliationStatus === "PENDING") {
+          throw new AppError("Checkout recovery needs staff reconciliation.", 409);
+        }
+        await transaction.paymentRecord.update({
+          where: { id: payment.id },
+          data: {
+            gatewayOperationToken: null,
+            gatewayOperationKind: null,
+            gatewayOperationStartedAt: null,
+          },
+        });
+        await transaction.auditTrail.create({
+          data: {
+            actorUserId: userId,
+            action: "PAYMONGO_EXPIRED_CHECKOUT_RECOVERED",
+            entityType: "PAYMENT",
+            entityId: payment.id,
+            newValues: { checkoutHistoryId: history.id },
+          },
+        });
+      });
+      return createPatientPayMongoCheckout(userId, paymentId, clientOrigin);
+    }
+  }
+
   if (paymentQrState(payment)?.active) {
     throw new AppError(
       "A secretary-generated QR payment is already pending for this bill.",
@@ -956,81 +1559,450 @@ export async function createPatientPayMongoCheckout(userId, paymentId) {
     );
   }
 
-  const successUrl = `${env.CLIENT_URL}/patient/payments?payment=${payment.id}&checkout=success`;
-  const cancelUrl = `${env.CLIENT_URL}/patient/payments?payment=${payment.id}&checkout=cancelled`;
-  const response = await fetch(`${env.PAYMONGO_API_BASE_URL}/checkout_sessions`, {
-    method: "POST",
-    headers: payMongoHeaders(),
-    body: JSON.stringify({
-      data: {
-        attributes: {
-          billing: {
-            name: fullName(patient),
-            email: patient.user.email,
-            phone: patient.contactNumber,
-            address: {
-              line1: patient.addressLine,
-              line2: "",
-              city: patient.city,
-              state: patient.province,
-              postal_code: patient.postalCode,
-              country: "PH",
-            },
+  const returnOrigin = String(clientOrigin || env.CLIENT_URL).replace(/\/$/, "");
+  const successUrl = `${returnOrigin}/payment-return?payment=${payment.id}&checkout=success`;
+  const cancelUrl = `${returnOrigin}/payment-return?payment=${payment.id}&checkout=cancelled`;
+  const checkoutPayload = (historyId, billRevision) => ({
+    data: {
+      attributes: {
+        billing: {
+          name: fullName(patient),
+          email: patient.user.email,
+          phone: patient.contactNumber,
+          address: {
+            line1: patient.addressLine,
+            line2: "",
+            city: patient.city,
+            state: patient.province,
+            postal_code: patient.postalCode,
+            country: "PH",
           },
-          cancel_url: cancelUrl,
-          description: paymentSourceLabel(payment),
-          line_items: payMongoLineItems(payment),
-          metadata: {
-            payment_record_id: payment.id,
-            patient_id: patient.id,
-            source: payment.medicalRequestId ? "medical_request" : "appointment",
-          },
-          payment_method_types: payMongoEnv.paymentMethodTypes,
-          reference_number: `EOPD-${payment.id}`,
-          send_email_receipt: true,
-          show_description: true,
-          show_line_items: true,
-          success_url: successUrl,
         },
+        cancel_url: cancelUrl,
+        description: paymentSourceLabel(payment),
+        line_items: payMongoLineItems(payment),
+        metadata: {
+          payment_record_id: payment.id,
+          checkout_history_id: historyId,
+          bill_revision: String(billRevision),
+          patient_id: patient.id,
+          source: payment.medicalRequestId ? "medical_request" : "appointment",
+        },
+        payment_method_types: payMongoEnv.paymentMethodTypes,
+        reference_number: `EOPD-${payment.id}`,
+        send_email_receipt: true,
+        show_description: true,
+        show_line_items: true,
+        success_url: successUrl,
       },
-    }),
+    },
   });
 
-  const body = await response.json().catch(() => ({}));
+  let operationToken = crypto.randomUUID();
+  let idempotencyKey = crypto.randomUUID();
+  const claim = await runSerializableTransaction(prisma, async (transaction) => {
+    const current = await transaction.paymentRecord.findUniqueOrThrow({
+      where: { id: payment.id },
+    });
+    if (current.gatewayOperationKind === "CHECKOUT" &&
+        current.gatewayOperationToken) {
+      const pending = await transaction.paymentCheckoutSession.findFirst({
+        where: {
+          paymentId: payment.id,
+          lifecycle: { in: ["PREPARING", "CREATED"] },
+        },
+        orderBy: { createdAt: "desc" },
+      });
+      if (pending?.requestPayload && pending.idempotencyKey &&
+          (pending.lifecycle === "CREATED" ||
+            Date.now() - pending.createdAt.getTime() < 23 * 60 * 60 * 1000) &&
+          pending.billRevision === current.billRevision + 1) {
+        return {
+          historyId: pending.id,
+          billRevision: current.billRevision,
+          priorSessionId: current.paymongoCheckoutSessionId,
+          priorUnresolved: hasUnresolvedPayMongoCheckout(current),
+          operationToken: current.gatewayOperationToken,
+          idempotencyKey: pending.idempotencyKey,
+          requestPayload: pending.requestPayload,
+          resumeCreated: pending.lifecycle === "CREATED",
+          createdSessionId: pending.gatewaySessionId,
+          createdCheckoutUrl: pending.gatewayCheckoutUrl,
+        };
+      }
+      if (pending?.lifecycle === "PREPARING" &&
+          (Date.now() - pending.createdAt.getTime() >= 23 * 60 * 60 * 1000 ||
+           !pending.requestPayload)) {
+        if (pending.reconciliationStatus !== "PENDING") {
+          await transaction.paymentCheckoutSession.update({
+            where: { id: pending.id },
+            data: {
+              reconciliationStatus: "PENDING",
+              reconciliationReason: "CHECKOUT_OUTCOME_UNCERTAIN",
+            },
+          });
+          await transaction.auditTrail.create({
+            data: {
+              actorUserId: userId,
+              action: "PAYMONGO_CHECKOUT_RECONCILIATION_REQUIRED",
+              entityType: "PAYMENT",
+              entityId: payment.id,
+              newValues: {
+                checkoutHistoryId: pending.id,
+                reason: "CHECKOUT_OUTCOME_UNCERTAIN",
+              },
+            },
+          });
+        }
+        return { requiresReconciliation: true };
+      }
+      throw new AppError("Checkout creation needs staff reconciliation before retrying.", 409);
+    }
+    if (!current.isPosted || !["UNPAID", "REJECTED"].includes(current.status) ||
+        toCentavos(current.amountDue) <= 0 ||
+        toCentavos(current.amountDue) !== toCentavos(payment.amountDue) ||
+        current.billRevision !== payment.billRevision ||
+        current.gatewayOperationToken || hasUnresolvedPayMongoQr(current)) {
+      throw new AppError("This bill changed or has another payment in progress. Refresh the payment list.", 409);
+    }
+    if (await transaction.paymentCheckoutSession.count({
+      where: { paymentId: current.id, reconciliationStatus: "PENDING" },
+    }) > 0) {
+      throw new AppError("A checkout payment needs reconciliation before another can start.", 409);
+    }
+    const claimed = await transaction.paymentRecord.updateMany({
+      where: {
+        id: payment.id,
+        billRevision: current.billRevision,
+        gatewayOperationToken: null,
+      },
+      data: {
+        gatewayOperationToken: operationToken,
+        gatewayOperationKind: "CHECKOUT",
+        gatewayOperationStartedAt: new Date(),
+      },
+    });
+    if (claimed.count !== 1) {
+      throw new AppError("Another payment change is in progress. Refresh and retry.", 409);
+    }
+    const historyId = crypto.randomUUID();
+    const requestPayload = checkoutPayload(historyId, current.billRevision + 1);
+    const history = await transaction.paymentCheckoutSession.create({
+      data: {
+        id: historyId,
+        paymentId: payment.id,
+        expectedAmountCentavos: toCentavos(current.amountDue),
+        expectedCurrency: "PHP",
+        billRevision: current.billRevision + 1,
+        idempotencyKey,
+        requestPayload,
+        lifecycle: "PREPARING",
+      },
+    });
+    await transaction.auditTrail.create({
+      data: {
+        actorUserId: userId,
+        action: "PAYMONGO_CHECKOUT_PREPARING",
+        entityType: "PAYMENT",
+        entityId: payment.id,
+        newValues: {
+          checkoutHistoryId: history.id,
+          amountCentavos: toCentavos(current.amountDue),
+          billRevision: current.billRevision + 1,
+        },
+      },
+    });
+    return {
+      historyId: history.id,
+      billRevision: current.billRevision,
+      priorSessionId: current.paymongoCheckoutSessionId,
+      priorUnresolved: hasUnresolvedPayMongoCheckout(current),
+      operationToken,
+      idempotencyKey,
+      requestPayload,
+      resumeCreated: false,
+    };
+  });
+  if (claim.requiresReconciliation) {
+    throw new AppError("Checkout creation needs staff reconciliation before retrying.", 409);
+  }
+  operationToken = claim.operationToken;
+  idempotencyKey = claim.idempotencyKey;
 
-  if (!response.ok) {
-    throw new AppError(
-      "Online checkout could not be created.",
-      response.status,
-      body,
-    );
+  /* Replay the exact persisted body with the same gateway idempotency key. */
+  const requestPayload = claim.requestPayload;
+
+  if (claim.priorUnresolved) {
+    const prior = await prisma.paymentCheckoutSession.findUnique({
+      where: { gatewaySessionId: claim.priorSessionId },
+    });
+    if (!prior || prior.paymentId !== payment.id) {
+      throw new AppError("The prior checkout needs staff reconciliation before another can start.", 409);
+    }
+    if (prior.reconciliationStatus !== "REVIEWED") {
+      await confirmCheckoutExpired(claim.priorSessionId, payment.id, userId);
+      await prisma.$transaction(async (transaction) => {
+        const current = await transaction.paymentRecord.findUniqueOrThrow({
+          where: { id: payment.id },
+        });
+        if (current.gatewayOperationToken !== operationToken ||
+            current.paymongoCheckoutSessionId !== claim.priorSessionId) {
+          throw new AppError("The bill changed while the old checkout was expiring.", 409);
+        }
+        await transaction.paymentCheckoutSession.update({
+          where: { id: prior.id },
+          data: { lifecycle: "EXPIRED" },
+        });
+        await transaction.paymentRecord.update({
+          where: { id: payment.id },
+          data: { paymongoStatus: "expired" },
+        });
+        await transaction.auditTrail.create({
+          data: {
+            actorUserId: userId,
+            action: "PAYMONGO_CHECKOUT_EXPIRED",
+            entityType: "PAYMENT",
+            entityId: payment.id,
+            newValues: { checkoutSessionId: claim.priorSessionId },
+          },
+        });
+      });
+    }
   }
 
-  const checkoutSession = body.data;
+  let checkoutSession;
+  if (claim.resumeCreated) {
+    if (!claim.createdSessionId) {
+      throw new AppError("The saved checkout needs staff reconciliation.", 409);
+    }
+    checkoutSession = await fetchPayMongoCheckoutSession(claim.createdSessionId);
+    const status = String(checkoutSession.attributes?.status ?? "").toLowerCase();
+    if (status === "expired") {
+      await prisma.$transaction(async (transaction) => {
+        await transaction.$queryRaw`
+          SELECT "id" FROM "Payment" WHERE "id" = ${payment.id}::uuid FOR UPDATE
+        `;
+        const current = await transaction.paymentRecord.findUniqueOrThrow({
+          where: { id: payment.id },
+        });
+        if (current.gatewayOperationToken !== operationToken) {
+          throw new AppError("The bill changed while checkout was recovering.", 409);
+        }
+        await transaction.paymentCheckoutSession.update({
+          where: { id: claim.historyId },
+          data: { lifecycle: "EXPIRED" },
+        });
+        await transaction.auditTrail.create({
+          data: {
+            actorUserId: userId,
+            action: "PAYMONGO_CREATED_CHECKOUT_EXPIRED",
+            entityType: "PAYMENT",
+            entityId: payment.id,
+            newValues: { checkoutHistoryId: claim.historyId },
+          },
+        });
+      });
+      return createPatientPayMongoCheckout(userId, paymentId, clientOrigin);
+    }
+    if (status === "paid") {
+      await flagPaidCheckoutForReconciliation(
+        claim.createdSessionId, payment.id, userId, checkoutSession,
+      );
+    }
+    if (!["active", "open"].includes(status)) {
+      throw new AppError("The saved checkout needs staff reconciliation before retrying.", 409);
+    }
+    checkoutSession.attributes.checkout_url ??= claim.createdCheckoutUrl;
+  } else {
+    const response = await fetch(`${env.PAYMONGO_API_BASE_URL}/checkout_sessions`, {
+      method: "POST",
+      headers: { ...payMongoHeaders(), "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify(requestPayload),
+    });
+
+    const body = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      if (response.status >= 400 && response.status < 500 &&
+          ![408, 409, 429].includes(response.status)) {
+        await prisma.$transaction(async (transaction) => {
+          await transaction.paymentCheckoutSession.update({
+            where: { id: claim.historyId },
+            data: { lifecycle: "FAILED" },
+          });
+          await transaction.paymentRecord.update({
+            where: { id: payment.id },
+            data: {
+              gatewayOperationToken: null,
+              gatewayOperationKind: null,
+              gatewayOperationStartedAt: null,
+            },
+          });
+          await transaction.auditTrail.create({
+            data: {
+              actorUserId: userId,
+              action: "PAYMONGO_CHECKOUT_FAILED",
+              entityType: "PAYMENT",
+              entityId: payment.id,
+              newValues: { checkoutHistoryId: claim.historyId },
+            },
+          });
+        });
+      }
+      throw new AppError(
+        "Online checkout could not be created.",
+        response.status,
+        body,
+      );
+    }
+    checkoutSession = body.data;
+  }
   const attributes = checkoutSession?.attributes ?? {};
   if (!checkoutSession?.id || !attributes.checkout_url) {
     throw new AppError("Online checkout did not return a payment link.", 502);
   }
 
-  await prisma.paymentRecord.update({
-    where: { id: payment.id },
-    data: {
-      method: "ONLINE",
-      status: "UNPAID",
-      paymentProvider: "PayMongo",
-      externalReference: null,
-      onsitePaymentRequestedAt: null,
-      rejectionReason: null,
-      paymongoCheckoutSessionId: checkoutSession.id,
-      paymongoCheckoutUrl: attributes.checkout_url,
-      paymongoPaymentIntentId: null,
-      paymongoQrPaymentMethodId: null,
-      paymongoStatus: attributes.status ?? "active",
-      paymongoCheckoutCreatedAt: new Date(),
-      paymongoQrGeneratedAt: null,
-      paymongoQrExpiresAt: null,
-    },
-  });
+  if (!claim.resumeCreated) {
+    await prisma.$transaction(async (transaction) => {
+      await transaction.paymentCheckoutSession.update({
+        where: { id: claim.historyId },
+        data: {
+          gatewaySessionId: checkoutSession.id,
+          gatewayCheckoutUrl: attributes.checkout_url,
+          lifecycle: "CREATED",
+        },
+      });
+      await transaction.auditTrail.create({
+        data: {
+          actorUserId: userId,
+          action: "PAYMONGO_CHECKOUT_CREATED",
+          entityType: "PAYMENT",
+          entityId: payment.id,
+          newValues: {
+            checkoutHistoryId: claim.historyId,
+            checkoutSessionId: checkoutSession.id,
+          },
+        },
+      });
+    });
+  }
+
+  try {
+    await runSerializableTransaction(prisma, async (transaction) => {
+    await restorePatient({ actorUserId: userId }, patient.id, {
+      automatic: true,
+      database: transaction,
+      missingIsError: false,
+    });
+    await transaction.$queryRaw`
+      SELECT "id" FROM "Payment" WHERE "id" = ${payment.id}::uuid FOR UPDATE
+    `;
+    const current = await transaction.paymentRecord.findUniqueOrThrow({
+      where: { id: payment.id },
+    });
+    if (current.paymongoCheckoutSessionId === checkoutSession.id &&
+        current.billRevision === claim.billRevision + 1 &&
+        current.gatewayOperationToken === null) {
+      const history = await transaction.paymentCheckoutSession.findUniqueOrThrow({
+        where: { id: claim.historyId },
+      });
+      if (history.lifecycle === "ACTIVE") return;
+    }
+    if (!current.isPosted || !["UNPAID", "REJECTED"].includes(current.status) ||
+        toCentavos(current.amountDue) !== toCentavos(payment.amountDue) ||
+        current.billRevision !== claim.billRevision ||
+        current.gatewayOperationToken !== operationToken ||
+        hasUnresolvedPayMongoQr(current)) {
+      throw new AppError("This bill changed while online checkout was prepared. Refresh the payment list.", 409);
+    }
+    if (await transaction.paymentCheckoutSession.count({
+      where: { paymentId: payment.id, reconciliationStatus: "PENDING" },
+    }) > 0) {
+      throw new AppError("A paid checkout needs reconciliation before another can start.", 409);
+    }
+    await transaction.paymentRecord.update({
+      where: { id: payment.id },
+      data: {
+        method: "ONLINE",
+        status: "UNPAID",
+        paymentProvider: "PayMongo",
+        externalReference: null,
+        onsitePaymentRequestedAt: null,
+        rejectionReason: null,
+        paymongoCheckoutSessionId: checkoutSession.id,
+        paymongoCheckoutUrl: attributes.checkout_url,
+        paymongoPaymentIntentId: null,
+        paymongoQrPaymentMethodId: null,
+        paymongoStatus: attributes.status ?? "active",
+        paymongoCheckoutCreatedAt: new Date(),
+        paymongoQrGeneratedAt: null,
+        paymongoQrExpiresAt: null,
+        billRevision: { increment: 1 },
+        gatewayOperationToken: null,
+        gatewayOperationKind: null,
+        gatewayOperationStartedAt: null,
+      },
+    });
+    await transaction.paymentCheckoutSession.update({
+      where: { id: claim.historyId },
+      data: { lifecycle: "ACTIVE" },
+    });
+    await transaction.auditTrail.create({
+      data: {
+        actorUserId: userId,
+        action: "PAYMONGO_CHECKOUT_ATTACHED",
+        entityType: "PAYMENT",
+        entityId: payment.id,
+        newValues: {
+          checkoutHistoryId: claim.historyId,
+          checkoutSessionId: checkoutSession.id,
+          amountCentavos: toCentavos(payment.amountDue),
+        },
+      },
+    });
+    }, { maxRetries: 8, retryDelayMs: 25 });
+  } catch (error) {
+    const attached = await prisma.paymentRecord.findUnique({
+      where: { id: payment.id },
+      select: { paymongoCheckoutSessionId: true, billRevision: true },
+    });
+    const savedHistory = await prisma.paymentCheckoutSession.findUnique({
+      where: { id: claim.historyId },
+      select: { lifecycle: true },
+    });
+    if (attached?.paymongoCheckoutSessionId === checkoutSession.id &&
+        attached.billRevision === claim.billRevision + 1 &&
+        savedHistory?.lifecycle === "ACTIVE") {
+      return {
+        checkoutUrl: attributes.checkout_url,
+        checkoutSessionId: checkoutSession.id,
+      };
+    }
+    if (isSerializationConflict(error)) {
+      throw new AppError("Another checkout update is in progress. Please retry.", 409);
+    }
+    try {
+      await confirmCheckoutExpired(checkoutSession.id, payment.id, userId);
+      await prisma.$transaction(async (transaction) => {
+        await transaction.paymentCheckoutSession.update({
+          where: { id: claim.historyId },
+          data: { lifecycle: "EXPIRED" },
+        });
+        await transaction.auditTrail.create({
+          data: {
+            actorUserId: userId,
+            action: "PAYMONGO_UNATTACHED_CHECKOUT_EXPIRED",
+            entityType: "PAYMENT",
+            entityId: payment.id,
+            newValues: { checkoutHistoryId: claim.historyId },
+          },
+        });
+      });
+    } catch {
+      // The durable operation token keeps this bill blocked for reconciliation.
+    }
+    throw error;
+  }
 
   return {
     checkoutUrl: attributes.checkout_url,
@@ -1106,15 +2078,40 @@ export async function submitPatientPayment(userId, paymentId, input) {
   }
 
   if (input.method === "ONLINE" && Number(input.amountPaid) === 0) {
-    const updated = await prisma.paymentRecord.update({
-      where: { id: paymentId },
-      data: {
-        method: "ONLINE",
-        paymentProvider: payment.paymongoCheckoutSessionId ? "PayMongo" : null,
-        externalReference: null,
-        onsitePaymentRequestedAt: null,
-      },
-      include: patientPaymentInclude,
+    const updated = await runSerializableTransaction(prisma, async (transaction) => {
+      await transaction.$queryRaw`
+        SELECT "id" FROM "Payment" WHERE "id" = ${paymentId}::uuid FOR UPDATE
+      `;
+      const current = await transaction.paymentRecord.findUniqueOrThrow({
+        where: { id: paymentId },
+      });
+      if (!current.isPosted || !["UNPAID", "REJECTED"].includes(current.status) ||
+          current.gatewayOperationToken ||
+          await hasBlockingPayMongoCheckout(transaction, current) ||
+          hasUnresolvedPayMongoQr(current)) {
+        throw new AppError("An online payment is in progress. Refresh your payments.", 409);
+      }
+      const saved = await transaction.paymentRecord.update({
+        where: { id: paymentId },
+        data: {
+          method: "ONLINE",
+          paymentProvider: current.paymongoCheckoutSessionId ? "PayMongo" : null,
+          externalReference: null,
+          onsitePaymentRequestedAt: null,
+          billRevision: { increment: 1 },
+        },
+        include: patientPaymentInclude,
+      });
+      await transaction.auditTrail.create({
+        data: {
+          actorUserId: userId,
+          action: "PATIENT_ONLINE_PAYMENT_SELECTED",
+          entityType: "PAYMENT",
+          entityId: paymentId,
+          newValues: { method: "ONLINE", billRevision: saved.billRevision },
+        },
+      });
+      return saved;
     });
 
     return serializePatientPayment(updated);
@@ -1128,45 +2125,84 @@ export async function submitPatientPayment(userId, paymentId, input) {
       );
     }
 
-    const updated = await prisma.paymentRecord.update({
-      where: { id: paymentId },
-      data: {
-        amountPaid: 0,
-        method: "CASH",
-        status: "UNPAID",
-        paymentProvider: null,
-        externalReference: null,
-        paymongoCheckoutSessionId: null,
-        paymongoCheckoutUrl: null,
-        paymongoPaymentId: null,
-        paymongoPaymentIntentId: null,
-        paymongoQrPaymentMethodId: null,
-        paymongoStatus: null,
-        paymongoCheckoutCreatedAt: null,
-        paymongoQrGeneratedAt: null,
-        paymongoQrExpiresAt: null,
-        paidAt: null,
-        onsitePaymentRequestedAt: new Date(),
-        verifiedById: null,
-        verifiedAt: null,
-        rejectionReason: null,
-      },
-      include: patientPaymentInclude,
-    });
-
-    await prisma.notification.create({
-      data: {
+    if (payment.paymongoCheckoutSessionId) {
+      await expirePayMongoCheckoutBeforeChange(
         userId,
-        appointmentId: payment.appointmentId,
-        medicalRequestId: payment.medicalRequestId,
-        type: payment.medicalRequestId ? "GENERAL" : "APPOINTMENT_UPDATED",
-        channel: "IN_APP",
-        status: "SENT",
-        title: "Pay onsite selected",
-        message:
-          "Please pay cash at the OPD desk. The secretary will record the received payment.",
-        sentAt: new Date(),
-      },
+        paymentId,
+        "Patient chose cash onsite",
+      );
+    }
+
+    const updated = await prisma.$transaction(async (transaction) => {
+      await restorePatient({ actorUserId: userId }, patient.id, {
+        automatic: true,
+        database: transaction,
+        missingIsError: false,
+      });
+      await transaction.$queryRaw`
+        SELECT "id" FROM "Payment" WHERE "id" = ${paymentId}::uuid FOR UPDATE
+      `;
+      const current = await transaction.paymentRecord.findUniqueOrThrow({
+        where: { id: paymentId },
+      });
+      if (!current.isPosted || !["UNPAID", "REJECTED"].includes(current.status)) {
+        throw new AppError("This bill changed while cash was selected. Refresh your payments.", 409);
+      }
+      if (current.gatewayOperationToken) {
+        throw new AppError("An online payment change is in progress. Retry after it is resolved.", 409);
+      }
+      if (await transaction.paymentCheckoutSession.count({
+        where: { paymentId: current.id, reconciliationStatus: "PENDING" },
+      }) > 0) {
+        throw new AppError("A checkout payment needs reconciliation before cash can be selected.", 409);
+      }
+      if (await hasBlockingPayMongoCheckout(transaction, current)) {
+        throw new AppError("An online checkout is active. Ask the secretary to resolve it before choosing cash.", 409);
+      }
+      if (paymentQrState(current)?.active) {
+        throw new AppError("A QR payment is already pending. Ask the secretary to cancel it before choosing cash onsite.", 409);
+      }
+      const saved = await transaction.paymentRecord.update({
+        where: { id: paymentId },
+        data: {
+          amountPaid: 0,
+          method: "CASH",
+          status: "UNPAID",
+          paymentProvider: null,
+          externalReference: null,
+          paymongoCheckoutSessionId: null,
+          paymongoCheckoutUrl: null,
+          paymongoPaymentId: null,
+          paymongoPaymentIntentId: null,
+          paymongoQrPaymentMethodId: null,
+          paymongoStatus: null,
+          paymongoCheckoutCreatedAt: null,
+          paymongoQrGeneratedAt: null,
+          paymongoQrExpiresAt: null,
+          billRevision: { increment: 1 },
+          paidAt: null,
+          onsitePaymentRequestedAt: new Date(),
+          verifiedById: null,
+          verifiedAt: null,
+          rejectionReason: null,
+        },
+        include: patientPaymentInclude,
+      });
+      await transaction.notification.create({
+        data: {
+          userId,
+          appointmentId: payment.appointmentId,
+          medicalRequestId: payment.medicalRequestId,
+          type: payment.medicalRequestId ? "GENERAL" : "APPOINTMENT_UPDATED",
+          channel: "IN_APP",
+          status: "SENT",
+          title: "Pay onsite selected",
+          message:
+            "Please pay cash at the OPD desk. The secretary will record the received payment.",
+          sentAt: new Date(),
+        },
+      });
+      return saved;
     });
 
     return serializePatientPayment(updated);
@@ -1234,13 +2270,13 @@ export async function processPayMongoWebhook(rawBody, signatureHeader) {
   }
 
   if (event.eventType === "payment.failed") {
-    await markPayMongoQrUnavailable(payment, "failed", event.eventId);
-    return { processed: true, paymentId: payment.id };
+    const processed = await markPayMongoQrUnavailable(payment, "failed", event);
+    return { processed, paymentId: payment.id };
   }
 
   if (event.eventType === "qrph.expired") {
-    await markPayMongoQrUnavailable(payment, "expired", event.eventId);
-    return { processed: true, paymentId: payment.id };
+    const processed = await markPayMongoQrUnavailable(payment, "expired", event);
+    return { processed, paymentId: payment.id };
   }
 
   return applyPayMongoPayment(payment, event, "PAYMONGO_WEBHOOK_PROCESSED");

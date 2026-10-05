@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { AuthLayout } from "./layouts/AuthLayout.jsx";
 import { DashboardLayout } from "./layouts/DashboardLayout.jsx";
 import { LandingPage } from "./pages/LandingPage.jsx";
+import { PaymentReturnPage } from "./pages/PaymentReturnPage.jsx";
 import { NotificationPage } from "./pages/NotificationPage.jsx";
 import { AdminArchivePage } from "./pages/administrator/AdminArchivePage.jsx";
 import { AdminAuditPage } from "./pages/administrator/AdminAuditPage.jsx";
@@ -60,6 +61,9 @@ export function App() {
       <Route path="/" element={<LandingPage />} />
       <Route path="/terms" element={<TermsPage />} />
       <Route path="/privacy" element={<PrivacyPage />} />
+      {/* Public on purpose: the gateway returns here by top-level navigation,
+          before any session is restored. See PaymentReturnPage. */}
+      <Route path="/payment-return" element={<PaymentReturnPage />} />
       <Route element={<AuthLayout />}>
         <Route path="/login/*" element={<LoginPage />} />
         <Route path="/signup/patient" element={<Navigate to="/signup" replace />} />

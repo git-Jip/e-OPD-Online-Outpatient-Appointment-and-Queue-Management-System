@@ -1,5 +1,15 @@
 const DEFAULT_MAX_RETRIES = 2;
 
+export function isSerializationConflict(error) {
+  return (
+    error?.code === "P2034" ||
+    (error?.code === "P2010" &&
+      ["40001", "40P01"].includes(
+        error.meta?.driverAdapterError?.cause?.originalCode,
+      ))
+  );
+}
+
 /**
  * Runs a database operation at serializable isolation and retries conflicts
  * that are safe to replay from a fresh snapshot.
@@ -7,7 +17,11 @@ const DEFAULT_MAX_RETRIES = 2;
 export async function runSerializableTransaction(
   database,
   operation,
-  { retryCodes = ["P2034"], maxRetries = DEFAULT_MAX_RETRIES } = {},
+  {
+    retryCodes = ["P2034"],
+    maxRetries = DEFAULT_MAX_RETRIES,
+    retryDelayMs = 0,
+  } = {},
 ) {
   const retryableCodes = new Set(retryCodes);
 
@@ -17,8 +31,15 @@ export async function runSerializableTransaction(
         isolationLevel: "Serializable",
       });
     } catch (error) {
-      if (!retryableCodes.has(error.code) || attempt >= maxRetries) {
+      if (
+        (!retryableCodes.has(error.code) &&
+          !(retryableCodes.has("P2034") && isSerializationConflict(error))) ||
+        attempt >= maxRetries
+      ) {
         throw error;
+      }
+      if (retryDelayMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
       }
     }
   }

@@ -1,5 +1,30 @@
 # Prompts: Archive a patient from the patient directory
 
+## Current work (spec revision 5, 2026-10-03)
+
+Review 4 round 2 requested more changes. Plans 1-4 and the older status notes
+below are historical; their accepted residual race and audit-after-commit
+claims are superseded by spec revision 5 and `design.md`. Plans 5-9 were
+approved by the user on 2026-10-03. Implement and independently review them in order:
+
+```text
+/sdd-implement .agents/features/20261002-patient-directory-archive/plan-5-archive-transaction-and-scope.md
+/sdd-review .agents/features/20261002-patient-directory-archive/plan-5-archive-transaction-and-scope.md
+/sdd-implement .agents/features/20261002-patient-directory-archive/plan-6-active-visit-restoration.md
+/sdd-review .agents/features/20261002-patient-directory-archive/plan-6-active-visit-restoration.md
+/sdd-implement .agents/features/20261002-patient-directory-archive/plan-7-bill-restoration.md
+/sdd-review .agents/features/20261002-patient-directory-archive/plan-7-bill-restoration.md
+/sdd-implement .agents/features/20261002-patient-directory-archive/plan-8-race-proof.md
+/sdd-review .agents/features/20261002-patient-directory-archive/plan-8-race-proof.md
+/sdd-implement .agents/features/20261002-patient-directory-archive/plan-9-admin-archive-pages.md
+/sdd-review .agents/features/20261002-patient-directory-archive/plan-9-admin-archive-pages.md
+```
+
+Run each review in a separate session or with a fresh reviewer agent, and do
+not start the next implementation until the preceding review passes. Plan 9
+can follow plan 5 independently of plans 6-8, but must pass before this feature
+is considered complete. No plan 5-9 application change has been implemented.
+
 ## Where this feature actually stands (2026-10-02)
 
 All three plans are **implemented**. None are shipped. Nothing is committed.

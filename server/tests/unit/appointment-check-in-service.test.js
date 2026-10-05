@@ -82,12 +82,25 @@ await assert.rejects(
 await assert.rejects(
   checkInAppointmentToQueue(
     {
+      patient: {
+        findUnique: async () => ({
+          userId: "00000000-0000-0000-0000-000000000003",
+        }),
+      },
+      archive: {
+        findFirst: async () => null,
+      },
+      $queryRaw: async () => [],
       appointment: {
         updateMany: async () => ({ count: 0 }),
       },
     },
     "00000000-0000-0000-0000-000000000001",
-    { ...appointment, id: "00000000-0000-0000-0000-000000000002" },
+    {
+      ...appointment,
+      id: "00000000-0000-0000-0000-000000000002",
+      patientId: "00000000-0000-0000-0000-000000000004",
+    },
     new Date("2026-09-25T01:45:00.000Z"),
   ),
   /changed while the patient was being checked in/,

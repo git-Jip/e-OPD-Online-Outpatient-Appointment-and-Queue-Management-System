@@ -9,6 +9,7 @@ import {
   updatePatientProfileSchema,
 } from "../common/validators/patientSchemas.js";
 import { submitPatientPaymentSchema } from "../common/validators/paymentSchemas.js";
+import { resolveClientOrigin } from "../config/allowedOrigin.js";
 import {
   bookPatientAppointment,
   cancelPatientAppointment,
@@ -134,7 +135,11 @@ export async function payPayment(req, res) {
 
 export async function createPayMongoCheckout(req, res) {
   const { id } = idParamSchema.parse(req.params);
-  const checkout = await createPatientPayMongoCheckout(req.auth.userId, id);
+  const checkout = await createPatientPayMongoCheckout(
+    req.auth.userId,
+    id,
+    resolveClientOrigin(req),
+  );
   res.status(201).json({
     message: "Online checkout created.",
     checkout,

@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
-import {
-  getSensitiveActionError,
-  useReverifiedAction,
-} from "../../hooks/useReverifiedAction.js";
 import { getApiError } from "../../services/api.js";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
@@ -27,7 +23,6 @@ const emptyForm = {
 };
 
 const emptyListLoader = async () => [];
-const emptyMutation = async () => null;
 const defaultBillableStatuses = [];
 const defaultHistoryPaymentStatuses = ["VERIFIED"];
 const defaultWorklistPaymentStatuses = [
@@ -63,6 +58,24 @@ const iconPaths = {
   x: "M18 6 6 18M6 6l12 12",
 };
 
+/* Every dialog on this page is mounted through here, on <body>.
+ *
+ * The charge panel these dialogs are written inside is `xl:sticky`, and a
+ * sticky element is its own stacking context: a `fixed inset-0 z-50` child
+ * of it cannot rise above anything outside that panel, however high its
+ * z-index goes. On a wide screen that left the dashboard top bar (z-20) and
+ * sidebar (z-30) painting over the open dialog, and the backdrop dimming
+ * only the panel. Mounting the layer on <body> puts it back in the page's
+ * own stacking order, where z-50 means what it says. */
+function ModalLayer({ children }) {
+  return createPortal(
+    <div className="fixed inset-0 z-50 grid place-items-center bg-hero/35 p-4">
+      {children}
+    </div>,
+    document.body,
+  );
+}
+
 function LineIcon({ name, className = "h-5 w-5" }) {
   return (
     <svg aria-hidden="true" className={className} fill="none" viewBox="0 0 24 24">
@@ -91,6 +104,7 @@ function methodLabel(method) {
     CASH: "Cash",
     E_WALLET: "E-wallet",
     ONLINE: "Online",
+    FULL_DISCOUNT: "Full discount",
   };
 
   return labels[method] ?? method?.replaceAll("_", " ") ?? "Unknown";
@@ -265,7 +279,7 @@ function additionalServicesMatch(left, right) {
 }
 
 function FieldLabel({ children }) {
-  return <span className="text-sm text-slate-700">{children}</span>;
+  return <span className="text-sm text-ink">{children}</span>;
 }
 
 function SummaryRail({ summary }) {
@@ -297,17 +311,17 @@ function SummaryRail({ summary }) {
   ];
 
   return (
-    <div className="grid gap-px overflow-hidden rounded-lg border border-slate-200 bg-slate-200 sm:grid-cols-2 xl:grid-cols-4">
+    <div className="grid gap-px overflow-hidden rounded-lg border border-hairline bg-hairline sm:grid-cols-2 xl:grid-cols-4">
       {items.map((item) => (
         <div key={item.label} className="bg-white p-4">
-          <div className="flex items-center gap-2 text-xs uppercase tracking-wide text-slate-500">
+          <div className="flex items-center gap-2 text-xs uppercase tracking-wide text-ink-soft">
             <LineIcon name={item.icon} className="h-4 w-4" />
             <span>{item.label}</span>
           </div>
           <p className="mt-2 truncate text-lg tabular-nums text-ink">
             {item.value}
           </p>
-          <p className="mt-1 text-xs text-slate-500">{item.helper}</p>
+          <p className="mt-1 text-xs text-ink-soft">{item.helper}</p>
         </div>
       ))}
     </div>
@@ -338,8 +352,8 @@ function PaymentRow({
 
   return (
     <article
-      className={`border-t border-slate-100 first:border-t-0 ${
-        canSelect ? "cursor-pointer hover:bg-brand-50/60" : "hover:bg-slate-50/70"
+      className={`border-t border-hairline first:border-t-0 ${
+        canSelect ? "cursor-pointer hover:bg-brand-50/60" : "hover:bg-canvas-soft/70"
       } ${isSelected ? "bg-brand-50/60 ring-1 ring-inset ring-brand-200" : ""}`}
       onClick={canSelect ? () => onSelect(payment) : undefined}
       onKeyDown={
@@ -362,20 +376,20 @@ function PaymentRow({
             <p className="truncate text-sm text-ink">
               {paymentPatientName(payment)}
             </p>
-            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-500">
+            <span className="rounded-full bg-canvas-muted px-2 py-0.5 text-[11px] font-semibold text-ink-soft">
               {paymentTypeLabel(payment)}
             </span>
           </div>
-          <p className="mt-1 truncate text-sm text-slate-500">
+          <p className="mt-1 truncate text-sm text-ink-soft">
             {paymentContext(payment)}
           </p>
         </div>
 
         <div className="tabular-nums">
-          <p className="text-sm font-bold text-ink">
+          <p className="text-sm font-semibold text-ink">
             {money(amountDue)}
           </p>
-          <p className="mt-1 truncate text-xs text-slate-500">
+          <p className="mt-1 truncate text-xs text-ink-soft">
             {payment.status === "UNPAID" && !payment.isPosted
               ? helperText
               : balance > 0
@@ -385,7 +399,7 @@ function PaymentRow({
         </div>
 
         <div className="lg:justify-self-end">
-          <StatusBadge status={payment.status} />
+          <StatusBadge kind="payment" status={payment.status} />
         </div>
       </div>
 
@@ -423,30 +437,30 @@ function PaymentQrModal({
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-[90] flex items-center justify-center overflow-hidden bg-hero/55 p-3 backdrop-blur-[2px] sm:p-6"
+      className="fixed inset-0 z-[90] flex items-center justify-center overflow-hidden bg-hero/55 p-3-[2px] sm:p-6"
     >
       <section
         role="dialog"
         aria-modal="true"
         aria-labelledby="payment-qr-title"
-        className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl shadow-slate-950/25 sm:max-h-[calc(100dvh-3rem)]"
+        className="flex max-h-[calc(100dvh-1.5rem)] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-hairline bg-white sm:max-h-[calc(100dvh-3rem)]"
       >
-        <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-100 px-5 py-4 sm:px-6">
+        <header className="flex shrink-0 items-start justify-between gap-4 border-b border-hairline px-5 py-4 sm:px-6">
           <div className="flex min-w-0 items-start gap-3">
             <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-700 ring-1 ring-brand-100">
               <LineIcon name="qr" />
             </span>
             <div className="min-w-0">
-              <p className="text-xs font-black uppercase tracking-[0.16em] text-brand-700">
+              <p className="text-sm font-semibold text-accent-700">
                 QR Ph payment
               </p>
               <h2
                 id="payment-qr-title"
-                className="mt-1 text-xl font-black tracking-tight text-ink"
+                className="mt-1 text-xl font-semibold tracking-tight text-ink"
               >
                 Scan to pay
               </h2>
-              <p className="mt-1 truncate text-sm font-medium text-slate-500">
+              <p className="mt-1 truncate text-sm font-medium text-ink-soft">
                 {paymentPatientName(payment)} | {paymentTypeLabel(payment)}
               </p>
             </div>
@@ -455,7 +469,7 @@ function PaymentQrModal({
             type="button"
             onClick={onClose}
             aria-label="Close payment QR"
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-xl font-medium text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-xl font-medium text-ink-soft transition hover:bg-canvas-muted hover:text-ink"
           >
             ×
           </button>
@@ -469,11 +483,11 @@ function PaymentQrModal({
           ) : null}
 
           <div className="grid gap-5 md:grid-cols-[minmax(17rem,0.9fr)_minmax(0,1.1fr)] md:items-center">
-            <div className="grid min-h-80 place-items-center rounded-2xl border border-slate-200 bg-slate-50 p-5">
+            <div className="grid min-h-80 place-items-center rounded-2xl border border-hairline bg-canvas-soft p-5">
               {loading ? (
                 <div className="text-center">
                   <span className="mx-auto block h-10 w-10 animate-spin rounded-full border-4 border-brand-100 border-t-brand-700" />
-                  <p className="mt-4 text-sm font-bold text-slate-600">
+                  <p className="mt-4 text-sm font-semibold text-ink-soft">
                     Generating secure QR...
                   </p>
                 </div>
@@ -482,7 +496,7 @@ function PaymentQrModal({
                   <span className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-success-100">
                     <LineIcon name="check" className="h-8 w-8" />
                   </span>
-                  <p className="mt-4 text-lg font-black">Payment received</p>
+                  <p className="mt-4 text-lg font-semibold">Payment received</p>
                   <p className="mt-1 text-sm font-medium text-success-700">
                     PayMongo confirmed this transaction.
                   </p>
@@ -491,14 +505,14 @@ function PaymentQrModal({
                 <img
                   src={qr.imageUrl}
                   alt={`QR Ph payment code for ${paymentPatientName(payment)}`}
-                  className="aspect-square w-full max-w-72 rounded-xl border border-slate-200 bg-white object-contain p-3 shadow-sm"
+                  className="aspect-square w-full max-w-72 rounded-xl border border-hairline bg-white object-contain p-3"
                 />
               ) : (
                 <div className="text-center text-pending-700">
                   <span className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-pending-100">
                     <LineIcon name="refresh" className="h-8 w-8" />
                   </span>
-                  <p className="mt-4 text-lg font-black">QR no longer active</p>
+                  <p className="mt-4 text-lg font-semibold">QR no longer active</p>
                   <p className="mt-1 text-sm font-medium text-pending-700">
                     Generate a new code before the patient pays.
                   </p>
@@ -507,11 +521,11 @@ function PaymentQrModal({
             </div>
 
             <div className="space-y-4">
-              <div className="rounded-2xl bg-gradient-to-br from-brand-950 to-brand-deep-900 p-5 text-white">
-                <p className="text-xs font-black uppercase tracking-[0.15em] text-brand-200">
+              <div className="rounded-2xl bg-hero p-5 text-white">
+                <p className="text-xs font-semibold text-brand-200">
                   Exact amount
                 </p>
-                <p className="mt-2 text-4xl font-black tabular-nums">
+                <p className="mt-2 text-4xl font-semibold tabular-nums">
                   {money(payment.amountDue)}
                 </p>
                 <div className="mt-4 flex items-center justify-between gap-3 border-t border-white/15 pt-4">
@@ -522,17 +536,17 @@ function PaymentQrModal({
                         ? "Time remaining"
                         : "Expired"}
                   </span>
-                  <span className="font-mono text-lg font-black tabular-nums">
+                  <span className="font-mono text-lg font-semibold tabular-nums">
                     {isPaid ? "PAID" : formatCountdown(remaining)}
                   </span>
                 </div>
               </div>
 
-              <div className="rounded-xl border border-slate-200 p-4">
-                <p className="text-sm font-black text-ink-soft">
+              <div className="rounded-xl border border-hairline p-4">
+                <p className="text-sm font-semibold text-ink-soft">
                   Patient instructions
                 </p>
-                <ol className="mt-3 space-y-2 text-sm font-medium leading-6 text-slate-600">
+                <ol className="mt-3 space-y-2 text-sm font-medium leading-6 text-ink-soft">
                   <li>1. Open a participating bank or e-wallet app.</li>
                   <li>2. Scan the QR Ph code and confirm the encoded amount.</li>
                   <li>3. Keep this window open until payment is confirmed.</li>
@@ -540,7 +554,7 @@ function PaymentQrModal({
               </div>
 
               {qr?.expiresAt && !isPaid ? (
-                <p className="text-xs font-semibold text-slate-500">
+                <p className="text-xs font-semibold text-ink-soft">
                   Expires {formatDateTime(qr.expiresAt)}. The same active code is
                   reused if this window is reopened.
                 </p>
@@ -549,8 +563,8 @@ function PaymentQrModal({
           </div>
         </div>
 
-        <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-4 sm:px-6">
-          <p className="max-w-md text-xs font-semibold leading-5 text-slate-500">
+        <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-hairline bg-canvas-soft px-5 py-4 sm:px-6">
+          <p className="max-w-md text-xs font-semibold leading-5 text-ink-soft">
             QR payments are confirmed by PayMongo. Do not record the same payment
             manually while this code is active.
           </p>
@@ -592,6 +606,7 @@ function PaymentReceiptModal({ payment, onClose }) {
   const amountPaid = Number(payment.amountPaid ?? 0);
   const discount = Number(payment.totalDiscount ?? 0);
   const balance = Math.max(amountDue - amountPaid, 0);
+  const fullDiscount = payment.method === "FULL_DISCOUNT";
   const paymentMethod = [
     methodLabel(payment.method),
     payment.paymentProvider,
@@ -607,30 +622,30 @@ function PaymentReceiptModal({ payment, onClose }) {
           onClose();
         }
       }}
-      className="fixed inset-0 z-[80] flex items-center justify-center overflow-hidden bg-hero/55 p-3 backdrop-blur-[2px] sm:p-6"
+      className="fixed inset-0 z-[80] flex items-center justify-center overflow-hidden bg-hero/55 p-3-[2px] sm:p-6"
     >
       <section
         role="dialog"
         aria-modal="true"
         aria-labelledby="payment-receipt-title"
-        className="flex h-[calc(100dvh-1.5rem)] w-full max-w-7xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl shadow-slate-950/25 sm:h-[calc(100dvh-3rem)]"
+        className="flex h-[calc(100dvh-1.5rem)] w-full max-w-7xl flex-col overflow-hidden rounded-2xl border border-hairline bg-white sm:h-[calc(100dvh-3rem)]"
       >
-        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-100 px-5 py-4 sm:px-6">
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-hairline px-5 py-4 sm:px-6">
           <div className="flex min-w-0 items-start gap-3">
             <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-success-50 text-success-700 ring-1 ring-success-100">
               <LineIcon name="check" />
             </span>
             <div className="min-w-0">
-              <p className="text-xs font-black uppercase tracking-[0.16em] text-success-700">
-                Verified transaction
+              <p className="text-sm font-semibold text-success-700">
+                {fullDiscount ? "Fully discounted bill" : "Verified transaction"}
               </p>
               <h2
                 id="payment-receipt-title"
-                className="mt-1 text-xl font-black tracking-tight text-ink"
+                className="mt-1 text-xl font-semibold tracking-tight text-ink"
               >
-                Payment receipt
+                {fullDiscount ? "Bill settlement" : "Payment receipt"}
               </h2>
-              <p className="mt-1 truncate text-sm font-medium text-slate-500">
+              <p className="mt-1 truncate text-sm font-medium text-ink-soft">
                 {paymentPatientName(payment)} | {paymentTypeLabel(payment)}
               </p>
             </div>
@@ -639,7 +654,7 @@ function PaymentReceiptModal({ payment, onClose }) {
             type="button"
             onClick={onClose}
             aria-label="Close payment receipt"
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-xl font-medium text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-xl font-medium text-ink-soft transition hover:bg-canvas-muted hover:text-ink"
           >
             ×
           </button>
@@ -651,69 +666,69 @@ function PaymentReceiptModal({ payment, onClose }) {
               <div className="rounded-xl border border-success-100 bg-success-50/70 px-4 py-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <p className="text-sm font-bold text-success-950">
-                      Payment completed
+                    <p className="text-sm font-semibold text-success-950">
+                      {fullDiscount ? "Bill settled by full discount" : "Payment completed"}
                     </p>
                     <p className="mt-1 text-xs font-medium text-success-700">
-                      Paid {formatDateTime(payment.paidAt ?? payment.verifiedAt)}
+                      {fullDiscount ? "Settled" : "Paid"} {formatDateTime(payment.paidAt ?? payment.verifiedAt)}
                     </p>
                   </div>
-                  <p className="text-2xl font-black tabular-nums text-success-800">
+                  <p className="text-2xl font-semibold tabular-nums text-success-800">
                     {money(amountPaid)}
                   </p>
                 </div>
               </div>
 
               <div>
-                <h3 className="text-sm font-black uppercase tracking-wide text-slate-800">
+                <h3 className="text-sm font-semibold uppercase tracking-wide text-ink">
                   Transaction details
                 </h3>
-                <dl className="mt-3 grid gap-x-5 gap-y-4 rounded-xl border border-slate-200 p-4 sm:grid-cols-2">
+                <dl className="mt-3 grid gap-x-5 gap-y-4 rounded-xl border border-hairline p-4 sm:grid-cols-2">
                   <div className="sm:col-span-2">
-                    <dt className="text-xs font-black uppercase tracking-wide text-slate-400">
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
                       Transaction ID
                     </dt>
-                    <dd className="mt-1 break-all font-mono text-xs font-bold text-slate-700">
+                    <dd className="mt-1 break-all font-mono text-xs font-semibold text-ink">
                       {payment.id}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs font-black uppercase tracking-wide text-slate-400">
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
                       Patient
                     </dt>
-                    <dd className="mt-1 text-sm font-bold text-slate-800">
+                    <dd className="mt-1 text-sm font-semibold text-ink">
                       {paymentPatientName(payment)}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs font-black uppercase tracking-wide text-slate-400">
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
                       Doctor
                     </dt>
-                    <dd className="mt-1 text-sm font-semibold text-slate-700">
+                    <dd className="mt-1 text-sm font-semibold text-ink">
                       {paymentDoctorName(payment)}
                     </dd>
                   </div>
                   <div className="sm:col-span-2">
-                    <dt className="text-xs font-black uppercase tracking-wide text-slate-400">
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
                       Visit or request
                     </dt>
-                    <dd className="mt-1 text-sm font-semibold text-slate-700">
+                    <dd className="mt-1 text-sm font-semibold text-ink">
                       {paymentVisitLabel(payment)}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs font-black uppercase tracking-wide text-slate-400">
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
                       Payment method
                     </dt>
-                    <dd className="mt-1 text-sm font-semibold text-slate-700">
+                    <dd className="mt-1 text-sm font-semibold text-ink">
                       {paymentMethod}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-xs font-black uppercase tracking-wide text-slate-400">
+                    <dt className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
                       Reference
                     </dt>
-                    <dd className="mt-1 break-all text-sm font-semibold text-slate-700">
+                    <dd className="mt-1 break-all text-sm font-semibold text-ink">
                       {payment.externalReference || "No external reference"}
                     </dd>
                   </div>
@@ -721,34 +736,34 @@ function PaymentReceiptModal({ payment, onClose }) {
               </div>
             </div>
 
-            <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 sm:p-5">
+            <div className="rounded-xl border border-hairline bg-canvas-soft/60 p-4 sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <p className="text-xs font-black uppercase tracking-[0.16em] text-brand-700">
+                  <p className="text-sm font-semibold text-accent-700">
                     Receipt breakdown
                   </p>
-                  <h3 className="mt-1 text-lg font-black text-ink">
+                  <h3 className="mt-1 text-lg font-semibold text-ink">
                     Itemized charges
                   </h3>
                 </div>
-                <StatusBadge status={payment.status} />
+                <StatusBadge kind="payment" status={payment.status} />
               </div>
 
-              <div className="mt-4 overflow-hidden rounded-lg border border-slate-200 bg-white">
-                <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-4 border-b border-slate-100 bg-slate-50 px-4 py-2.5 text-xs font-black uppercase tracking-wide text-slate-400">
+              <div className="mt-4 overflow-hidden rounded-lg border border-hairline bg-white">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-4 border-b border-hairline bg-canvas-soft px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-ink-soft">
                   <span>Description</span>
                   <span>Amount</span>
                 </div>
-                <div className="divide-y divide-slate-100">
+                <div className="divide-y divide-hairline">
                   {billItems.map((item) => (
                     <div
                       key={item.id ?? `${item.label}-${item.sortOrder}`}
                       className="grid grid-cols-[minmax(0,1fr)_auto] gap-4 px-4 py-3 text-sm"
                     >
-                      <span className="min-w-0 break-words font-medium text-slate-700">
+                      <span className="min-w-0 break-words font-medium text-ink">
                         {item.label}
                       </span>
-                      <span className="font-bold tabular-nums text-ink">
+                      <span className="font-semibold tabular-nums text-ink">
                         {money(item.amount)}
                       </span>
                     </div>
@@ -758,32 +773,32 @@ function PaymentReceiptModal({ payment, onClose }) {
 
               <dl className="mt-4 grid gap-2.5 text-sm">
                 <div className="flex items-center justify-between gap-4">
-                  <dt className="text-slate-500">Subtotal</dt>
-                  <dd className="font-bold tabular-nums text-slate-800">
+                  <dt className="text-ink-soft">Subtotal</dt>
+                  <dd className="font-semibold tabular-nums text-ink">
                     {money(payment.subtotal)}
                   </dd>
                 </div>
                 <div className="flex items-center justify-between gap-4">
-                  <dt className="text-slate-500">Discount</dt>
-                  <dd className="font-bold tabular-nums text-slate-800">
+                  <dt className="text-ink-soft">Discount</dt>
+                  <dd className="font-semibold tabular-nums text-ink">
                     {discount > 0 ? `-${money(discount)}` : money(0)}
                   </dd>
                 </div>
-                <div className="flex items-center justify-between gap-4 border-t border-slate-200 pt-3">
-                  <dt className="font-bold text-slate-700">Total bill</dt>
-                  <dd className="text-lg font-black tabular-nums text-ink">
+                <div className="flex items-center justify-between gap-4 border-t border-hairline pt-3">
+                  <dt className="font-semibold text-ink">Total bill</dt>
+                  <dd className="text-lg font-semibold tabular-nums text-ink">
                     {money(amountDue)}
                   </dd>
                 </div>
                 <div className="flex items-center justify-between gap-4">
-                  <dt className="font-bold text-success-700">Amount paid</dt>
-                  <dd className="text-lg font-black tabular-nums text-success-700">
+                  <dt className="font-semibold text-success-700">Amount received</dt>
+                  <dd className="text-lg font-semibold tabular-nums text-success-700">
                     {money(amountPaid)}
                   </dd>
                 </div>
-                <div className="flex items-center justify-between gap-4 border-t border-slate-200 pt-3">
-                  <dt className="font-bold text-slate-700">Balance</dt>
-                  <dd className="font-black tabular-nums text-ink">
+                <div className="flex items-center justify-between gap-4 border-t border-hairline pt-3">
+                  <dt className="font-semibold text-ink">Balance</dt>
+                  <dd className="font-semibold tabular-nums text-ink">
                     {money(balance)}
                   </dd>
                 </div>
@@ -792,8 +807,8 @@ function PaymentReceiptModal({ payment, onClose }) {
           </div>
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50 px-5 py-4 sm:px-6">
-          <p className="text-xs font-semibold text-slate-500">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-hairline bg-canvas-soft px-5 py-4 sm:px-6">
+          <p className="text-xs font-semibold text-ink-soft">
             This verified transaction is read-only.
           </p>
           <button type="button" onClick={onClose} className="quiet-action">
@@ -846,6 +861,10 @@ export function PaymentWorkspacePage({
   billableStatuses = defaultBillableStatuses,
   headerEyebrow = "OPD billing",
   headerVariant = "hero",
+  /* Was hardcoded to `secretary-hero-card`, which OPD staff also rendered
+     because they never pass headerVariant -- a staff page wearing a class
+     named for the secretary. Each caller names its own hero now. */
+  headerClassName = "shared-hero-card",
   headerTitle = "Payment workspace",
   headerDescription = "Review posted payments, verify references, and record outpatient charges.",
   showHeaderControls = true,
@@ -853,17 +872,8 @@ export function PaymentWorkspacePage({
   autoRefreshMs = 0,
   worklistPaymentStatuses = defaultWorklistPaymentStatuses,
   historyPaymentStatuses = defaultHistoryPaymentStatuses,
+  reconciliationPanel = null,
 }) {
-  const generateQrWithVerification = useReverifiedAction(
-    generatePaymentQr ?? emptyMutation,
-  );
-  const saveMedicalRequestPaymentWithVerification = useReverifiedAction(
-    saveMedicalRequestPaymentRecord,
-  );
-  const savePaymentWithVerification = useReverifiedAction(savePaymentRecord);
-  const verifyPaymentWithVerification = useReverifiedAction(
-    verifyPaymentRecord,
-  );
   const [date, setDate] = useState(today);
   const [appointments, setAppointments] = useState([]);
   const [payments, setPayments] = useState([]);
@@ -1504,7 +1514,7 @@ export function PaymentWorkspacePage({
     setMessage("");
 
     try {
-      const result = await generateQrWithVerification(payment.id);
+      const result = await generatePaymentQr(payment.id);
       setQrDialog(result);
       setQrNow(Date.now());
       setPayments((current) =>
@@ -1516,7 +1526,7 @@ export function PaymentWorkspacePage({
         setMessage("QR payment confirmed and moved to History.");
       }
     } catch (requestError) {
-      setQrError(getSensitiveActionError(requestError));
+      setQrError(getApiError(requestError));
     } finally {
       setQrLoading(false);
     }
@@ -1585,12 +1595,12 @@ export function PaymentWorkspacePage({
       };
 
       if (selectedReviewPayment?.medicalRequest?.id) {
-        await saveMedicalRequestPaymentWithVerification(
+        await saveMedicalRequestPaymentRecord(
           selectedReviewPayment.medicalRequest.id,
           paymentPayload,
         );
       } else {
-        await savePaymentWithVerification(form.appointmentId, paymentPayload);
+        await savePaymentRecord(form.appointmentId, paymentPayload);
       }
       setMessage(
         isChargeOnly
@@ -1611,7 +1621,7 @@ export function PaymentWorkspacePage({
       setBillBreakdownOpen(false);
       await loadData();
     } catch (requestError) {
-      setError(getSensitiveActionError(requestError));
+      setError(getApiError(requestError));
     } finally {
       setSaving(false);
     }
@@ -1627,7 +1637,7 @@ export function PaymentWorkspacePage({
     setMessage("");
 
     try {
-      await verifyPaymentWithVerification(paymentId, {
+      await verifyPaymentRecord(paymentId, {
         rejectionReason: reason,
         status: decision,
       });
@@ -1643,7 +1653,7 @@ export function PaymentWorkspacePage({
       setRejectionReason("");
       await loadData();
     } catch (requestError) {
-      setError(getSensitiveActionError(requestError));
+      setError(getApiError(requestError));
     }
   }
 
@@ -1667,7 +1677,7 @@ export function PaymentWorkspacePage({
           }
         />
       ) : (
-      <div className="secretary-hero-card">
+      <div className={headerClassName}>
         <div
           className={`grid gap-4 ${
             showHeaderControls
@@ -1676,13 +1686,13 @@ export function PaymentWorkspacePage({
           }`}
         >
           <div>
-            <p className="text-xs uppercase tracking-[0.18em] text-brand-300">
+            <p className="text-sm font-semibold text-(--hero-eyebrow)">
               {headerEyebrow}
             </p>
-            <h1 className="mt-1 text-2xl font-medium tracking-tight text-white">
+            <h1 className="mt-1 text-2xl font-semibold tracking-tight">
               {headerTitle}
             </h1>
-            <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300">
+            <p className="mt-2 max-w-3xl text-sm leading-6 text-(--hero-body)">
               {headerDescription}
             </p>
           </div>
@@ -1711,15 +1721,15 @@ export function PaymentWorkspacePage({
           ) : null}
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-white/10 pt-3 text-xs text-slate-300">
+        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-white/10 pt-3 text-xs text-neutral-300">
           <span>Updated {formatSyncTime(lastUpdated)}</span>
-          <span className="h-1 w-1 rounded-full bg-slate-300" />
+          <span className="h-1 w-1 rounded-full bg-hairline" />
           <span>{summary.review} for review</span>
-          <span className="h-1 w-1 rounded-full bg-slate-300" />
+          <span className="h-1 w-1 rounded-full bg-hairline" />
           <span>
             {paymentView === "HISTORY" ? "History" : "Worklist"} view
           </span>
-          <span className="h-1 w-1 rounded-full bg-slate-300" />
+          <span className="h-1 w-1 rounded-full bg-hairline" />
           <span>{filteredPayments.length} records</span>
         </div>
       </div>
@@ -1727,6 +1737,7 @@ export function PaymentWorkspacePage({
 
       {message ? <div className="status-success">{message}</div> : null}
       {error ? <div className="status-error">{error}</div> : null}
+      {reconciliationPanel}
 
       <div
         className={`grid gap-5 xl:items-start ${
@@ -1735,11 +1746,11 @@ export function PaymentWorkspacePage({
             : ""
         }`}
       >
-        <section className="overflow-hidden rounded-xl border border-brand-100 bg-white shadow-sm shadow-brand-950/5">
-          <div className="space-y-4 border-b border-slate-100 p-5">
+        <section className="overflow-hidden rounded-xl border border-brand-100 bg-white">
+          <div className="space-y-4 border-b border-hairline p-5">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
-                <p className="text-xs uppercase tracking-[0.18em] text-slate-500">
+                <p className="text-sm font-medium text-ink-soft">
                   {paymentView === "HISTORY"
                     ? "Transaction history"
                     : "Payment worklist"}
@@ -1809,10 +1820,10 @@ export function PaymentWorkspacePage({
                     setBillBreakdownOpen(false);
                     setForm(emptyForm);
                   }}
-                  className={`h-10 rounded-lg border px-3 py-2 text-sm font-bold ${
+                  className={`h-10 rounded-lg border px-3 py-2 text-sm font-semibold ${
                     paymentView === "HISTORY"
-                      ? "border-brand-600 bg-brand-600 text-white"
-                      : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                      ? "border-accent-cta bg-accent-cta text-white"
+                      : "border-hairline bg-white text-ink-soft hover:bg-canvas-soft"
                   }`}
                 >
                   History ({viewCounts.history})
@@ -1825,20 +1836,20 @@ export function PaymentWorkspacePage({
             ) : null}
           </div>
 
-          <div className="hidden grid-cols-[minmax(0,1.5fr)_0.8fr_auto] gap-4 border-b border-slate-100 bg-slate-50 px-5 py-3 text-xs uppercase tracking-wide text-slate-500 lg:grid">
+          <div className="hidden grid-cols-[minmax(0,1.5fr)_0.8fr_auto] gap-4 border-b border-hairline bg-canvas-soft px-5 py-3 text-xs uppercase tracking-wide text-ink-soft lg:grid">
             <span>Patient</span>
             <span>Amount due</span>
             <span className="text-right">Status</span>
           </div>
 
           {loading ? (
-            <div className="p-8 text-sm text-slate-500">
+            <div className="p-8 text-sm text-ink-soft">
               Loading payment records...
             </div>
           ) : filteredPayments.length === 0 ? (
             <div className="p-10 text-center">
-              <p className="text-sm text-slate-700">No payment records found.</p>
-              <p className="mt-1 text-sm text-slate-500">
+              <p className="text-sm text-ink">No payment records found.</p>
+              <p className="mt-1 text-sm text-ink-soft">
                 {paymentView === "HISTORY"
                   ? "Verified payments will appear here after review."
                   : showHeaderControls
@@ -1867,13 +1878,10 @@ export function PaymentWorkspacePage({
         </section>
 
         {canRecordPayments && paymentView !== "HISTORY" ? (
-          <form
-            onSubmit={submitPayment}
-            className="rounded-xl border border-brand-100 bg-gradient-to-br from-white to-brand-50/35 shadow-sm shadow-brand-950/5 xl:sticky xl:top-24"
-          >
-          <div className="border-b border-slate-100 p-5">
+          <div className="rounded-xl border border-brand-100 bg-white xl:sticky xl:top-24">
+          <div className="border-b border-hairline p-5">
             <div>
-              <p className="text-xs uppercase tracking-[0.18em] text-slate-500">
+              <p className="text-sm font-medium text-ink-soft">
                 {paymentView === "HISTORY"
                   ? "Transaction record"
                   : "Payment entry"}
@@ -1885,7 +1893,7 @@ export function PaymentWorkspacePage({
                     ? "Charge review"
                     : "New receipt"}
               </h2>
-              <p className="mt-2 text-sm leading-6 text-slate-500">
+              <p className="mt-2 text-sm leading-6 text-ink-soft">
                 {paymentView === "HISTORY"
                   ? "Select a verified transaction to view its read-only receipt and itemized charges."
                   : isChargeOnly
@@ -1918,42 +1926,42 @@ export function PaymentWorkspacePage({
               </label>
             ) : null}
 
-            <div className="border-y border-slate-100 py-4">
+            <div className="border-y border-hairline py-4">
               {hasSelectedReviewTarget ? (
                 <>
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="text-xs uppercase tracking-wide text-slate-500">
+                      <p className="text-xs uppercase tracking-wide text-ink-soft">
                         {paymentView === "HISTORY"
                           ? "Payment receipt"
                           : "Patient review"}
                       </p>
-                      <p className="mt-1 truncate text-sm font-bold text-ink">
+                      <p className="mt-1 truncate text-sm font-semibold text-ink">
                         {selectedPatientName}
                       </p>
-                      <p className="mt-1 truncate text-xs text-slate-500">
+                      <p className="mt-1 truncate text-xs text-ink-soft">
                         {selectedPatientContext}
                       </p>
                     </div>
-                    <span className="rounded-full border border-brand-100 bg-brand-50 px-3 py-1 text-xs font-bold text-brand-700">
+                    <span className="rounded-full border border-brand-100 bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700">
                       {selectedTypeLabel}
                     </span>
                   </div>
                   {paymentView === "HISTORY" && selectedReviewPayment ? (
-                    <dl className="mt-4 grid gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm sm:grid-cols-2">
+                    <dl className="mt-4 grid gap-3 rounded-lg border border-hairline bg-canvas-soft p-3 text-sm sm:grid-cols-2">
                       <div className="sm:col-span-2">
-                        <dt className="text-xs uppercase tracking-wide text-slate-500">
+                        <dt className="text-xs uppercase tracking-wide text-ink-soft">
                           Transaction ID
                         </dt>
-                        <dd className="mt-1 break-all font-mono text-xs font-bold text-slate-800">
+                        <dd className="mt-1 break-all font-mono text-xs font-semibold text-ink">
                           {selectedReviewPayment.id}
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-xs uppercase tracking-wide text-slate-500">
+                        <dt className="text-xs uppercase tracking-wide text-ink-soft">
                           Paid on
                         </dt>
-                        <dd className="mt-1 font-semibold text-slate-800">
+                        <dd className="mt-1 font-semibold text-ink">
                           {formatDateTime(
                             selectedReviewPayment.paidAt ??
                               selectedReviewPayment.verifiedAt,
@@ -1961,10 +1969,10 @@ export function PaymentWorkspacePage({
                         </dd>
                       </div>
                       <div>
-                        <dt className="text-xs uppercase tracking-wide text-slate-500">
+                        <dt className="text-xs uppercase tracking-wide text-ink-soft">
                           Payment method
                         </dt>
-                        <dd className="mt-1 font-semibold text-slate-800">
+                        <dd className="mt-1 font-semibold text-ink">
                           {methodLabel(selectedReviewPayment.method)}
                           {selectedReviewPayment.paymentProvider
                             ? ` | ${selectedReviewPayment.paymentProvider}`
@@ -1972,10 +1980,10 @@ export function PaymentWorkspacePage({
                         </dd>
                       </div>
                       <div className="sm:col-span-2">
-                        <dt className="text-xs uppercase tracking-wide text-slate-500">
+                        <dt className="text-xs uppercase tracking-wide text-ink-soft">
                           Reference
                         </dt>
-                        <dd className="mt-1 break-all font-semibold text-slate-800">
+                        <dd className="mt-1 break-all font-semibold text-ink">
                           {selectedReviewPayment.externalReference ||
                             "No external reference"}
                         </dd>
@@ -1983,12 +1991,12 @@ export function PaymentWorkspacePage({
                     </dl>
                   ) : null}
                   {selectedReviewPayment ? (
-                    <div className="mt-4 rounded-lg border border-slate-100 bg-white p-3">
+                    <div className="mt-4 rounded-lg border border-hairline bg-white p-3">
                       <div className="flex items-center justify-between gap-3">
-                        <span className="text-xs uppercase tracking-wide text-slate-500">
+                        <span className="text-xs uppercase tracking-wide text-ink-soft">
                           Bill summary
                         </span>
-                        <StatusBadge status={selectedReviewPayment.status} />
+                        <StatusBadge kind="payment" status={selectedReviewPayment.status} />
                       </div>
                       {selectedReviewPayment.status === "UNPAID" &&
                       !selectedReviewPayment.isPosted ? (
@@ -2017,24 +2025,24 @@ export function PaymentWorkspacePage({
                         </p>
                       ) : null}
                       <div className="mt-3 flex items-end justify-between gap-4">
-                        <span className="text-sm text-slate-500">
+                        <span className="text-sm text-ink-soft">
                           Amount due
                         </span>
-                        <span className="tabular-nums text-2xl font-black text-ink">
+                        <span className="tabular-nums text-2xl font-semibold text-ink">
                           {money(selectedAmountDue)}
                         </span>
                       </div>
                       <div className="mt-3 grid gap-2 text-sm">
                         <div className="flex items-center justify-between gap-3">
-                          <span className="text-slate-500">Amount paid</span>
-                          <span className="font-bold tabular-nums text-ink">
+                          <span className="text-ink-soft">Amount paid</span>
+                          <span className="font-semibold tabular-nums text-ink">
                             {money(selectedAmountPaid)}
                           </span>
                         </div>
                         <div className="flex items-center justify-between gap-3">
-                          <span className="text-slate-500">Balance</span>
+                          <span className="text-ink-soft">Balance</span>
                           <span
-                            className={`font-bold tabular-nums ${
+                            className={`font-semibold tabular-nums ${
                               selectedBalance > 0
                                 ? "text-pending-700"
                                 : "text-success-700"
@@ -2049,7 +2057,7 @@ export function PaymentWorkspacePage({
                         onClick={() =>
                           setBillBreakdownOpen((currentOpen) => !currentOpen)
                         }
-                        className="mt-3 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50"
+                        className="mt-3 w-full rounded-lg border border-hairline bg-white px-3 py-2 text-sm font-semibold text-ink-soft hover:bg-canvas-soft"
                       >
                         {billBreakdownOpen
                           ? paymentView === "HISTORY"
@@ -2062,7 +2070,7 @@ export function PaymentWorkspacePage({
                             } (${paymentBillItems(selectedReviewPayment).length})`}
                       </button>
                       {billBreakdownOpen ? (
-                        <div className="mt-3 space-y-3 border-t border-slate-100 pt-3 text-sm">
+                        <div className="mt-3 space-y-3 border-t border-hairline pt-3 text-sm">
                           <div className="space-y-2">
                             {paymentBillItems(selectedReviewPayment).map(
                               (item) => (
@@ -2070,55 +2078,55 @@ export function PaymentWorkspacePage({
                                   key={item.id ?? `${item.label}-${item.sortOrder}`}
                                   className="flex items-center justify-between gap-3"
                                 >
-                                  <span className="min-w-0 truncate text-slate-600">
+                                  <span className="min-w-0 truncate text-ink-soft">
                                     {item.label}
                                   </span>
-                                  <span className="shrink-0 font-bold tabular-nums text-ink">
+                                  <span className="shrink-0 font-semibold tabular-nums text-ink">
                                     {money(item.amount)}
                                   </span>
                                 </div>
                               ),
                             )}
                           </div>
-                          <dl className="grid gap-2 border-t border-slate-100 pt-3">
+                          <dl className="grid gap-2 border-t border-hairline pt-3">
                             <div className="flex items-center justify-between gap-3">
-                              <dt className="text-slate-500">Subtotal</dt>
-                              <dd className="font-bold tabular-nums text-slate-800">
+                              <dt className="text-ink-soft">Subtotal</dt>
+                              <dd className="font-semibold tabular-nums text-ink">
                                 {money(selectedReviewPayment.subtotal)}
                               </dd>
                             </div>
                             <div className="flex items-center justify-between gap-3">
-                              <dt className="text-slate-500">Discount</dt>
-                              <dd className="font-bold tabular-nums text-slate-800">
+                              <dt className="text-ink-soft">Discount</dt>
+                              <dd className="font-semibold tabular-nums text-ink">
                                 {Number(selectedReviewPayment.totalDiscount) > 0
                                   ? `-${money(selectedReviewPayment.totalDiscount)}`
                                   : money(0)}
                               </dd>
                             </div>
-                            <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-2">
-                              <dt className="font-bold text-slate-700">
+                            <div className="flex items-center justify-between gap-3 border-t border-hairline pt-2">
+                              <dt className="font-semibold text-ink">
                                 Total bill
                               </dt>
-                              <dd className="font-black tabular-nums text-ink">
+                              <dd className="font-semibold tabular-nums text-ink">
                                 {money(selectedReviewPayment.amountDue)}
                               </dd>
                             </div>
                             {paymentView === "HISTORY" ? (
                               <div className="flex items-center justify-between gap-3">
-                                <dt className="font-bold text-success-700">
+                                <dt className="font-semibold text-success-700">
                                   Amount paid
                                 </dt>
-                                <dd className="font-black tabular-nums text-success-700">
+                                <dd className="font-semibold tabular-nums text-success-700">
                                   {money(selectedReviewPayment.amountPaid)}
                                 </dd>
                               </div>
                             ) : null}
                           </dl>
-                          <div className="grid gap-1 border-t border-slate-100 pt-2">
-                            <span className="text-xs uppercase tracking-wide text-slate-500">
+                          <div className="grid gap-1 border-t border-hairline pt-2">
+                            <span className="text-xs uppercase tracking-wide text-ink-soft">
                               Reference
                             </span>
-                            <span className="text-slate-700">
+                            <span className="text-ink">
                               {selectedReviewPayment.paidAt
                                 ? methodLabel(selectedReviewPayment.method)
                                 : selectedPaymentHasActiveQr
@@ -2149,7 +2157,7 @@ export function PaymentWorkspacePage({
                       <button
                         type="button"
                         onClick={openChargeEditor}
-                        className="rounded-lg border border-brand-200 bg-white px-3 py-2 text-sm font-bold text-brand-700 hover:bg-brand-50"
+                        className="rounded-lg border border-brand-200 bg-white px-3 py-2 text-sm font-semibold text-brand-700 hover:bg-brand-50"
                       >
                         {selectedPaymentIsPosted
                           ? "Edit bill"
@@ -2160,7 +2168,7 @@ export function PaymentWorkspacePage({
                           <button
                             type="button"
                             onClick={() => openPaymentQr(selectedReviewPayment)}
-                            className="rounded-lg border border-brand-deep-200 bg-white px-3 py-2 text-sm font-bold text-brand-deep-700 hover:bg-brand-deep-50"
+                            className="rounded-lg border border-brand-deep-200 bg-white px-3 py-2 text-sm font-semibold text-brand-deep-700 hover:bg-brand-deep-50"
                           >
                             {selectedPaymentHasActiveQr
                               ? "View payment QR"
@@ -2174,7 +2182,7 @@ export function PaymentWorkspacePage({
                         <button
                           type="button"
                           onClick={openOnsitePayment}
-                          className="rounded-lg border border-pending-200 bg-white px-3 py-2 text-sm font-bold text-pending-700 hover:bg-pending-50"
+                          className="rounded-lg border border-pending-200 bg-white px-3 py-2 text-sm font-semibold text-pending-700 hover:bg-pending-50"
                         >
                           Record payment received
                         </button>
@@ -2210,7 +2218,7 @@ export function PaymentWorkspacePage({
                             onClick={() =>
                               review(selectedReviewPayment.id, "VERIFIED")
                             }
-                            className="rounded-md bg-gradient-to-r from-brand-600 to-brand-deep-700 px-3 py-2 text-sm font-bold text-white shadow-sm shadow-brand-deep-700/20 hover:from-brand-700 hover:to-brand-deep-800"
+                            className="rounded-md bg-accent-cta px-3 py-2 text-sm font-semibold text-white hover:from-brand-700 hover:to-brand-deep-800"
                           >
                             Verify
                           </button>
@@ -2237,7 +2245,7 @@ export function PaymentWorkspacePage({
                                 setRejectingPaymentId("");
                                 setRejectionReason("");
                               }}
-                              className="rounded-md border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-700"
+                              className="rounded-md border border-hairline bg-white px-4 py-2.5 text-sm text-ink"
                             >
                               Cancel
                             </button>
@@ -2261,7 +2269,7 @@ export function PaymentWorkspacePage({
                   ) : null}
                 </>
               ) : (
-                <p className="text-sm text-slate-500">
+                <p className="text-sm text-ink-soft">
                   {paymentView === "HISTORY"
                     ? "Select a transaction to view its receipt and itemized breakdown."
                     : "Select a patient visit to review and adjust the charge."}
@@ -2271,25 +2279,26 @@ export function PaymentWorkspacePage({
 
           </div>
           {showChargeEditor ? (
-            <div className="fixed inset-0 z-50 grid place-items-center bg-hero/35 p-4">
-              <div
+            <ModalLayer>
+              <form
                 aria-modal="true"
                 role="dialog"
-                className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-2xl shadow-slate-950/20"
+                onSubmit={submitPayment}
+                className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl border border-hairline bg-white"
               >
-                <div className="flex items-start justify-between gap-4 border-b border-slate-100 p-5">
+                <div className="flex items-start justify-between gap-4 border-b border-hairline p-5">
                   <div>
-                    <p className="text-xs uppercase tracking-[0.18em] text-brand-700">
+                    <p className="text-sm font-semibold text-brand-700">
                       {selectedPaymentIsPosted ? "Edit bill" : "Post bill"}
                     </p>
-                    <h3 className="mt-1 text-lg font-bold text-ink">
+                    <h3 className="mt-1 text-lg font-semibold text-ink">
                       {selectedPatientName}
                     </h3>
                   </div>
                   <button
                     type="button"
                     onClick={closeChargeEditor}
-                    className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-50"
+                    className="grid h-9 w-9 place-items-center rounded-lg border border-hairline bg-white text-ink-soft hover:bg-canvas-soft"
                     aria-label="Close edit bill"
                     title="Close"
                   >
@@ -2305,7 +2314,7 @@ export function PaymentWorkspacePage({
                     </p>
                   ) : null}
                   <div>
-                    <p className="text-xs uppercase tracking-wide text-slate-500">
+                    <p className="text-xs uppercase tracking-wide text-ink-soft">
                       Bill details
                     </p>
                     <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -2361,13 +2370,13 @@ export function PaymentWorkspacePage({
                     </div>
                   </div>
 
-                  <div className="border-y border-slate-100 py-4">
+                  <div className="border-y border-hairline py-4">
                     <div className="flex items-center justify-between gap-3">
                       <div>
-                        <p className="text-xs uppercase tracking-wide text-slate-500">
+                        <p className="text-xs uppercase tracking-wide text-ink-soft">
                           Additional services
                         </p>
-                        <p className="mt-1 text-sm text-slate-500">
+                        <p className="mt-1 text-sm text-ink-soft">
                           Add billable services or adjustments when needed.
                         </p>
                       </div>
@@ -2428,22 +2437,22 @@ export function PaymentWorkspacePage({
                         ))}
                       </div>
                     ) : (
-                      <p className="mt-3 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-500">
+                      <p className="mt-3 rounded-lg border border-hairline bg-white px-3 py-2 text-sm text-ink-soft">
                         No additional services added.
                       </p>
                     )}
                   </div>
 
-                  <div className="rounded-lg bg-slate-50 p-3">
+                  <div className="rounded-lg bg-canvas-soft p-3">
                     <div className="flex items-center justify-between gap-4 text-sm">
-                      <span className="text-slate-500">Subtotal</span>
-                      <span className="tabular-nums text-slate-700">
+                      <span className="text-ink-soft">Subtotal</span>
+                      <span className="tabular-nums text-ink">
                         {money(computedSubtotal)}
                       </span>
                     </div>
                     <div className="mt-2 flex items-center justify-between gap-4">
-                      <span className="text-sm text-slate-500">Amount due</span>
-                      <span className="tabular-nums text-lg font-black text-ink">
+                      <span className="text-sm text-ink-soft">Amount due</span>
+                      <span className="tabular-nums text-lg font-semibold text-ink">
                         {money(computedDue)}
                       </span>
                     </div>
@@ -2460,7 +2469,7 @@ export function PaymentWorkspacePage({
                     <button
                       type="button"
                       onClick={closeChargeEditor}
-                      className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-600 hover:bg-slate-50"
+                      className="rounded-lg border border-hairline bg-white px-4 py-2.5 text-sm font-semibold text-ink-soft hover:bg-canvas-soft"
                     >
                       Cancel
                     </button>
@@ -2476,30 +2485,31 @@ export function PaymentWorkspacePage({
                     </button>
                   </div>
                 </div>
-              </div>
-            </div>
+              </form>
+            </ModalLayer>
           ) : null}
 
           {showOnsitePaymentForm ? (
-            <div className="fixed inset-0 z-50 grid place-items-center bg-hero/35 p-4">
-              <div
+            <ModalLayer>
+              <form
                 aria-modal="true"
                 role="dialog"
-                className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-2xl shadow-slate-950/20"
+                onSubmit={submitPayment}
+                className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-hairline bg-white"
               >
-                <div className="flex items-start justify-between gap-4 border-b border-slate-100 p-5">
+                <div className="flex items-start justify-between gap-4 border-b border-hairline p-5">
                   <div>
-                    <p className="text-xs uppercase tracking-[0.18em] text-pending-700">
+                    <p className="text-sm font-semibold text-pending-700">
                       Record received payment
                     </p>
-                    <h3 className="mt-1 text-lg font-bold text-ink">
+                    <h3 className="mt-1 text-lg font-semibold text-ink">
                       {selectedPatientName}
                     </h3>
                   </div>
                   <button
                     type="button"
                     onClick={closeOnsitePayment}
-                    className="grid h-9 w-9 place-items-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-50"
+                    className="grid h-9 w-9 place-items-center rounded-lg border border-hairline bg-white text-ink-soft hover:bg-canvas-soft"
                     aria-label="Close received payment entry"
                     title="Close"
                   >
@@ -2518,7 +2528,7 @@ export function PaymentWorkspacePage({
                   <div className="rounded-lg bg-pending-50 p-3">
                     <div className="flex items-center justify-between gap-4">
                       <span className="text-sm text-pending-900">Amount due</span>
-                      <span className="tabular-nums text-lg font-black text-ink">
+                      <span className="tabular-nums text-lg font-semibold text-ink">
                         {money(computedDue)}
                       </span>
                     </div>
@@ -2580,7 +2590,7 @@ export function PaymentWorkspacePage({
                     <button
                       type="button"
                       onClick={closeOnsitePayment}
-                      className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-600 hover:bg-slate-50"
+                      className="rounded-lg border border-hairline bg-white px-4 py-2.5 text-sm font-semibold text-ink-soft hover:bg-canvas-soft"
                     >
                       Cancel
                     </button>
@@ -2592,10 +2602,10 @@ export function PaymentWorkspacePage({
                     </button>
                   </div>
                 </div>
-              </div>
-            </div>
+              </form>
+            </ModalLayer>
           ) : null}
-        </form>
+        </div>
         ) : null}
       </div>
       </section>

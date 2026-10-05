@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { hash } from "bcryptjs";
 import { app } from "../../src/app.js";
 import { getBusinessDateText } from "../../src/common/utils/date.js";
 import { prisma } from "../../src/config/prisma.js";
+import { checkInAppointmentToQueue } from "../../src/services/appointmentCheckInService.js";
 import { ensureSystemRoles } from "../../src/services/roleService.js";
 import {
   cleanUpFixtures,
@@ -137,6 +139,13 @@ async function main() {
     autoRestore.newValues.automatic,
     true,
     "an automatic restore is marked as such",
+  );
+  assert.equal(
+    await prisma.auditTrail.count({
+      where: { action: "PATIENT_RESTORED", entityId: settledPatientId },
+    }),
+    1,
+    "a return walk-in writes exactly one restore audit",
   );
 
   // 13. An administrator can restore a patient archive from the Archives
@@ -330,6 +339,83 @@ async function main() {
   });
   assert.ok(bookerArchive.restoredAt, "restoredAt is set");
   assert.ok(bookerArchive.restoredById, "and records who restored it");
+
+  const checkInFixture = await registerWalkIn(
+    staffHeaders,
+    "Checking",
+    `In${stamp}`,
+    `0958${stamp}`,
+  );
+  await prisma.appointment.update({
+    where: { id: checkInFixture.appointmentId },
+    data: { status: "COMPLETED" },
+  });
+  const checkInPatient = await prisma.patient.findUniqueOrThrow({
+    where: { id: checkInFixture.patientId },
+  });
+  const confirmedVisit = await prisma.appointment.create({
+    data: {
+      patientId: checkInPatient.id,
+      doctorId,
+      appointmentDate: new Date(`${today}T00:00:00.000Z`),
+      startTime: "17:10",
+      endTime: "17:40",
+      source: "ONLINE",
+      bookingPath: "SCHEDULE",
+      status: "CONFIRMED",
+      bookedById: checkInPatient.userId,
+      confirmedAt: new Date(),
+    },
+  });
+  await request(`/staff/patients/${checkInPatient.id}/archive`, {
+    method: "POST",
+    headers: staffHeaders,
+    body: JSON.stringify({ reason: "Archived before confirmed visit check-in." }),
+  });
+  const restoresBeforeCheckIn = await prisma.auditTrail.count({
+    where: { action: "PATIENT_RESTORED", entityId: checkInPatient.id },
+  });
+  await assert.rejects(
+    prisma.$transaction((transaction) =>
+      checkInAppointmentToQueue(transaction, randomUUID(), confirmedVisit),
+    ),
+    "a failed restore audit rejects check-in",
+  );
+  assert.equal(
+    (await prisma.appointment.findUniqueOrThrow({
+      where: { id: confirmedVisit.id },
+    })).status,
+    "CONFIRMED",
+  );
+  assert.equal(
+    (await prisma.archive.findFirstOrThrow({
+      where: { entityType: "PATIENT", entityId: checkInPatient.id },
+    })).restoredAt,
+    null,
+    "failed restore audit leaves the patient archived",
+  );
+  await request(`/staff/appointments/${confirmedVisit.id}`, {
+    method: "PATCH",
+    headers: staffHeaders,
+    body: JSON.stringify({ status: "CHECKED_IN" }),
+  });
+  const checkedIn = await prisma.appointment.findUniqueOrThrow({
+    where: { id: confirmedVisit.id },
+  });
+  assert.equal(checkedIn.status, "IN_QUEUE");
+  assert.ok(
+    (await prisma.archive.findFirstOrThrow({
+      where: { entityType: "PATIENT", entityId: checkInPatient.id },
+    })).restoredAt,
+    "check-in restores the archived patient",
+  );
+  assert.equal(
+    await prisma.auditTrail.count({
+      where: { action: "PATIENT_RESTORED", entityId: checkInPatient.id },
+    }),
+    restoresBeforeCheckIn + 1,
+    "check-in writes exactly one automatic restore audit",
+  );
 
   console.log(
     "Patient directory restore paths - return visit, self-booking, secretary and administrator - are correct.",

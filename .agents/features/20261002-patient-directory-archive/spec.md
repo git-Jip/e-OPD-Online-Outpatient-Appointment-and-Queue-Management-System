@@ -2,7 +2,7 @@
 artifact: spec
 schema: 1
 feature: 20261002-patient-directory-archive
-revision: 3
+revision: 5
 status: spec-approved
 risk: high-risk
 ---
@@ -10,10 +10,10 @@ risk: high-risk
 # Archive a patient from the patient directory
 
 - Feature id: 20261002-patient-directory-archive
-- Revision: 3
+- Revision: 5
 - Status: spec-approved
 - Risk lane: high-risk (authorization policy and patient-record visibility)
-- Approved by: user, 2026-10-02
+- Approved by: user, 2026-10-03 (revision 5 scope confirmed)
 - Related decisions: none new. Follows
   `.agents/decisions/0001-payment-release-reverification-exceptions.md` by not
   adding itself to that list of exceptions.
@@ -88,6 +88,44 @@ Facts found in the code:
 - Structured API conflicts are an established pattern the client switches on,
   for example `PATIENT_RECORD_MATCH_FOUND` and `WALK_IN_DUPLICATE_CANDIDATES`
   (`.agents/rules/project.md`, Conventions).
+- `server/src/services/patientArchiveService.js:95-192` checks the active
+  visit and posted unpaid bill before writing the archive, then writes its
+  audit row after the archive transaction commits. Manual restore at
+  `:200-228` also updates before the audit write.
+- `server/src/services/staffService.js:418-458` can check in a previously
+  confirmed appointment without checking whether its patient was archived.
+  A patient can therefore become hidden mid-visit even without concurrent
+  requests. The secretary check-in and bulk queue paths have the same
+  transition responsibility in `server/src/services/doctorModuleService.js`.
+- `server/src/services/adminService.js:1037-1048` returns only the newest
+  200 user and patient archives together. The administrator page has no
+  control for reaching older rows.
+- `server/src/services/adminService.js:988-1029,1096-1120` also commits
+  administrator USER archive and restore changes before writing their
+  required audits.
+- The secretary archive and restore routes require
+  `ARCHIVE_PATIENT_DIRECTORY` but do not check that the patient belongs to
+  the secretary's assigned doctor. The secretary directory read is scoped
+  to that doctor's completed patients.
+
+## Reproduction and root-cause evidence for revision 4
+
+- Archive a patient who has a `CONFIRMED` appointment today, then check them
+  in. The archive guard excludes `CONFIRMED`, and the check-in path does not
+  restore the archive, so a patient can remain hidden during an active visit.
+- Race an archive guard read with a check-in or posted bill. The counterpart
+  does not coordinate on the patient before changing visit or bill state.
+  Serializable isolation on archive alone cannot enforce the invariant.
+- Make the archive or manual restore audit insert fail after its data change.
+  Today the data transaction has already committed, so the required audit row
+  is absent.
+- Create more than 200 archives and open the administrator Archives page.
+  Rows beyond the first 200 have no navigation path.
+- As a doctor secretary, call the archive endpoint with another doctor's
+  patient ID. Today the permission check alone can permit the global change
+  even though that patient is outside the secretary's directory.
+- Make a USER archive or restore audit insert fail. Today the account and
+  archive rows can remain changed without the required audit.
 
 ## Decisions
 
@@ -97,14 +135,15 @@ Facts found in the code:
 | D2 | Is anything else changed by archiving? | No. The patient record, user account, sign-in, appointments, queue entries and bills are untouched. Archiving is a directory-visibility state only. | Keeps the blast radius at "a row is hidden" and makes the action trivially reversible. |
 | D3 | Can an archived patient still be found? | Yes. Every directory gains an **Archived** filter listing archived patients with the reason, who archived them and when. | Nothing is lost, so a mistake costs one click rather than a support ticket. |
 | D4 | Where does restoring happen? | On the Patients page itself, from the Archived filter, for the same roles that may archive. | Closes the loop where the mistake is made; an everyday tidy-up should not need an administrator. |
-| D5 | Who may archive and restore? | A new `ARCHIVE_PATIENT_DIRECTORY` permission, granted by default to `DOCTOR_SECRETARY` and `OPD_STAFF`. | Follows the `PATIENT_RECORD_CLAIM_REVIEW` precedent: an administrator can withdraw the capability without disabling the whole workspace. |
+| D5 | Who may archive and restore? | A new `ARCHIVE_PATIENT_DIRECTORY` permission, granted by default to `DOCTOR_SECRETARY` and `OPD_STAFF`. A secretary may change only patients in the assigned doctor's patient-directory scope (currently patients with a completed appointment under that doctor); OPD staff may act hospital-wide. | The permission remains revocable, while the secretary's mutation scope matches the directory they can work with. |
 | D6 | What can a doctor do? | View only. A doctor sees the Archived filter and can open an archived patient's record, but gets no Archive or Restore control. | A clinician must not lose sight of a patient's visit history because the front desk tidied a list. |
 | D7 | Is re-verification required? | Yes, on both archive and restore, using the existing `requireReverification` middleware. | Follows the standing convention for personnel actions with side effects, so this feature adds no new exception to ADR 0001. One prompt covers a run of archiving inside the ten-minute window. |
 | D8 | Is a reason required? | Yes. A non-empty reason, at most 500 characters, is mandatory and is stored on the `Archive` row, shown in the Archived list, and written to the audit trail. | The next person sees why a patient disappeared instead of guessing. |
-| D9 | What blocks archiving? | A patient with an appointment today in `CHECKED_IN`, `IN_QUEUE` or `IN_CONSULTATION`, or with any posted `UNPAID` payment record, cannot be archived. The API returns a structured conflict naming which condition applied. | Archiving someone mid-visit or mid-billing hides them from the people who still have to act on them. |
-| D10 | What happens when an archived patient returns? | Creating an appointment for them — by self-booking or walk-in — restores them automatically in the same transaction, with an audit entry marking the restore automatic. | A patient standing at the counter must not be invisible in the list staff are working from. |
-| D11 | What happens to the administrator Archives page? | **Revised in r2.** `listArchives()` stops filtering to `USER` so patient archives are listed, `restoreArchive()` handles `entityType: "PATIENT"`, and the page labels the entity type and uses wording that fits both. | An administrator must be able to see and undo a patient archive; the page is the only place that oversight exists. r1 assumed the listing was already unfiltered, so it asked only for the restore half and would have shipped a branch no one could reach. |
-| D12 | What is audited? | `PATIENT_ARCHIVED` and `PATIENT_RESTORED` entries through the existing `writeAuditTrail`, carrying the reason and whether the restore was automatic. | Matches how `USER_ARCHIVED` / `USER_RESTORED` already record the admin flow. |
+| D9 | What blocks archiving? | A patient with an appointment today in `CHECKED_IN`, `IN_QUEUE` or `IN_CONSULTATION`, or with any posted `UNPAID` payment record, cannot be archived. The API returns a structured conflict naming which condition applied. A posted `REJECTED` bill alone does not block archiving. | Active visits and posted unpaid bills need staff attention. The user explicitly chose to allow archiving when a bill is `REJECTED`, despite its payable state. |
+| D10 | What happens when an archived patient has new active work? | Creating an appointment, checking in or moving an existing visit into an active queue state, or making a bill posted `UNPAID` automatically restores the patient in the same transaction, with an audit entry marking the restore automatic. | A returning patient or a newly payable bill must become visible to staff without a separate manual step. |
+| D11 | What happens to the administrator Archives page? | **Revised in r2 and r4.** List both user and patient archives, restore either, label the entity type accurately, and provide pages so every archive remains reachable beyond 200 rows. | Administrator oversight must reach older records as routine patient archiving grows. |
+| D12 | What is audited? | `PATIENT_ARCHIVED` and `PATIENT_RESTORED` entries carry the reason and whether the restore was automatic. Administrator `USER_ARCHIVED` and `USER_RESTORED` entries keep their current details. For either entity type, the archive or restore and its required audit row succeed or roll back together. | An unaudited patient-directory or user-account archive state change is not an acceptable success. |
+| D13 | What if archiving and new activity happen together? | Coordinate changes for the same patient. If an active visit or posted unpaid bill wins, archiving returns the D9 conflict; if archiving wins, the later activity performs D10's automatic restore. | Neither order may leave a patient archived while an active visit or posted unpaid bill exists. |
 
 ## Out of scope
 
@@ -115,6 +154,9 @@ Facts found in the code:
   rejected in D2. Too large a blast radius for a list that only needs tidying.
 - **Per-doctor archiving**: rejected in D1. The `Archive` table models one state
   per entity.
+- **Hospital-wide secretary archive access**: rejected in revision 5. OPD staff
+  retain hospital-wide access; a secretary is limited to patients linked to
+  the assigned doctor.
 - **Bulk archive and auto-archive by inactivity**: postponed. Neither was asked
   for, and both are easier to judge once the single-patient action is in use.
 - **A patient-facing signal that they were archived**: out of scope. Archiving
@@ -154,8 +196,9 @@ Facts found in the code:
 - AC9: IF an archive request carries an empty or missing reason, THEN THE SYSTEM
   SHALL reject it and archive nothing.
 - AC10: WHEN an appointment is created for an archived patient by self-booking
-  or by walk-in registration, THE SYSTEM SHALL restore that patient in the same
-  transaction and SHALL record the restore as automatic.
+  or by walk-in registration, or an existing appointment becomes active through
+  check-in or queue assignment, THE SYSTEM SHALL restore that patient in the
+  same transaction and SHALL record the restore as automatic.
 - AC11: WHEN an archive or restore request is made without a current
   re-verification, THE SYSTEM SHALL return the Clerk re-verification challenge
   before any side effect.
@@ -167,6 +210,28 @@ Facts found in the code:
   with its entity type, and SHALL restore it successfully when asked.
 - AC14: THE SYSTEM SHALL NOT describe a restored patient archive to the
   administrator as a restored user account.
+- AC15: WHEN a bill for an archived patient becomes posted `UNPAID`, THE
+  SYSTEM SHALL restore the patient in the same transaction and record the
+  automatic restore, including when a posted `REJECTED` bill becomes
+  `UNPAID`.
+- AC16: IF archive or restore races with check-in, queue assignment, or a
+  posted unpaid bill, THEN THE SYSTEM SHALL apply D13's order and SHALL NOT
+  leave the patient archived with an active visit or posted unpaid bill.
+- AC17: IF the required archive or restore audit insert fails for a patient
+  directory or user account, THEN THE SYSTEM SHALL roll back the associated
+  archive state change.
+- AC18: WHEN more than 200 archives exist, THE SYSTEM SHALL provide stable
+  page navigation that lets an administrator reach and restore every older
+  user or patient archive.
+- AC19: IF a patient has a posted `REJECTED` bill but no D9 blocking
+  condition, THEN THE SYSTEM SHALL allow archiving.
+- AC20: IF a doctor secretary attempts to archive or restore a patient outside
+  the assigned doctor's patient-directory scope, THEN THE SYSTEM SHALL reject the request
+  without changing the archive or writing a success audit; OPD staff retain
+  hospital-wide access.
+- AC21: WHEN an administrator archives or restores a USER account, THE SYSTEM
+  SHALL commit its account change, archive row, and `USER_ARCHIVED` or
+  `USER_RESTORED` audit entry together.
 
 ## Non-functional and operational checks
 
@@ -175,8 +240,8 @@ Facts found in the code:
 | Security | Both endpoints sit behind `authenticate`, the existing role guards, the new `ARCHIVE_PATIENT_DIRECTORY` permission and `requireReverification`. The permission is seeded through `ensureSystemRoles()` and is revocable by an administrator. | AC5, AC11; integration test covering a caller without the permission. |
 | Privacy | Archiving reveals nothing new. The Archived list shows only fields the same roles can already see in the directory, plus the reason and actor. No new endpoint reports whether a person is a patient of the hospital. | AC3; `project.md` Boundaries. |
 | Accessibility | The archive control is a real `<button>` with an accessible name that includes the patient's name, placed outside the row button so it is independently reachable by keyboard. The Archived filter is a labelled control, and status is never conveyed by colour alone. | Manual keyboard pass; `project.md` Conventions. |
-| Performance | The directory queries gain one `NOT EXISTS` style condition against `Archive` on the already-unique `(entityType, entityId)` key. Page sizes are unchanged (200 unfiltered, 20–50 on search). | `listDoctorPatients()` and `searchPatients()` after the change. |
-| Observability | Every archive and restore writes an audit entry through the existing `writeAuditTrail`; the automatic restore is distinguishable from a manual one. | AC12. |
+| Performance | The directory queries gain one `NOT EXISTS` style condition against `Archive` on the already-unique `(entityType, entityId)` key. Directory page sizes are unchanged; administrator archives load in bounded pages with a stable order. | `listDoctorPatients()`, `searchPatients()`, AC18. |
+| Observability | Every archive and restore writes an audit entry in the same transaction; the automatic restore is distinguishable from a manual one. | AC12, AC17. |
 | Rollback | No schema change and no migration, so rollback is a code revert. Any `Archive` rows left behind with `entityType: "PATIENT"` become inert and hide nobody once the query condition is gone. | D1 facts; `Archive` is additive. |
 
 ## Follow-ups
@@ -188,30 +253,21 @@ Facts found in the code:
   (`GET /doctor/walk-in-patients`).
 - Whether `MANAGE_ARCHIVES` should be renamed or its description updated now
   that the Archives page holds more than user accounts.
-- **The archive race is narrowed, not closed** (review 1 F1, review 4 F1).
-  `archivePatient` runs at serializable, which only constrains counterparties
-  that are themselves serializable. `registerWalkInVisit` and every
-  posted-bill writer run at READ COMMITTED, so a patient can still be checked
-  in or billed in the moment between a guard read and the archive write.
-  Accepted for now: milliseconds wide, reversible, audited. Closing it needs
-  `lockUserForUpdate` taken from both sides, which changes shared booking,
-  walk-in and payment workflows and needs its own decision.
-- **Should a posted `REJECTED` payment also block archiving?** (review 1 F8).
-  D9 and AC8 say `UNPAID` explicitly, but `createPatientPayMongoCheckout`
-  (`paymentService.js:945-947`) treats `REJECTED` as still payable, so a
-  patient who owes money can be archived.
-- **The archive write is not doctor-scoped while the read beside it is**
-  (review 1 F6). A secretary may archive any patient id, not only their own
-  doctor’s. D1 makes archiving global so this is intended, but the asymmetry
-  was never a conscious decision and should be confirmed.
-- **The Archives page now shares one 200-row budget between two entity types**
-  (review 4 F5). `listArchives()` keeps `take: 200` with no pagination, filter
-  or count. Patient archiving is meant to be routine and user archiving is
-  rare, so past 200 rows an administrator silently loses the oldest user
-  archives. Decide whether the page needs an entity-type filter or pagination.
 
 ## Change log
 
+- 2026-10-03: revision 5. The user extended the atomic audit rule to
+  administrator USER account archive and restore and limited doctor secretary
+  archive/restore to the assigned doctor's patients. D5 and D12 changed,
+  AC17 broadened, and AC20-AC21 added. Any plan targeting revision 4 is stale;
+  the planner must cover both account audit paths and secretary scope.
+- 2026-10-03: revision 4. The user approved closing the archive race, automatic
+  restore for new active visits and posted unpaid bills, atomic archive and
+  restore audits, pagination of all administrator archives, and continued
+  archiving with a posted `REJECTED` bill. D9-D12 changed, D13 and AC15-AC19
+  added, and AC10 broadened. Plans 1-4 and design notes require revalidation
+  against this revision; a new plan must cover the added behavior. The prior
+  residual-race and audit-after-commit acceptance is superseded.
 - 2026-10-02: spec approved. Revision 1.
 - 2026-10-02: revision 3. Added four Follow-ups carried over from reviews 1 and
   4 (the residual archive race, REJECTED bills, the unscoped secretary write,
