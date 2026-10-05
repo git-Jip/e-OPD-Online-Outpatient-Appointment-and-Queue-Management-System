@@ -31,6 +31,8 @@ let server;
 let baseUrl;
 let doctorId;
 let createdUserIds = [];
+let counterPaymentId;
+let counterMedicalRequestId;
 
 async function request(path, options = {}) {
   const response = await fetch(`${baseUrl}${path}`, {
@@ -74,6 +76,25 @@ function profilePayload(overrides = {}) {
     dateOfBirth: "1960-03-12",
     ...overrides,
   };
+}
+
+async function assertCounterDataHidden(headers, medicalRequestId, notificationId) {
+  for (const path of [
+    "/patient/appointments",
+    "/patient/queue",
+    "/patient/payments",
+    "/patient/medical-requests",
+    `/patient/medical-requests/${medicalRequestId}/document`,
+  ]) {
+    const error = await expectRejection(request(path, { headers }));
+    assert.equal(error?.status, 403, `${path} must be gated before linking`);
+  }
+
+  const inbox = await request("/notifications", { headers });
+  assert.ok(
+    inbox.notifications.every((entry) => entry.id !== notificationId),
+    "counter notifications must stay on the counter shell before approval",
+  );
 }
 
 async function main() {
@@ -195,6 +216,33 @@ async function main() {
   assert.equal(counterNotifications.length, 1, "the queue number was notified");
   assert.equal(counterNotifications[0].type, "QUEUE_UPDATE");
 
+  const counterPayment = await prisma.paymentRecord.create({
+    data: {
+      appointmentId: walkIn.appointmentId,
+      subtotal: 650,
+      amountDue: 650,
+      method: "CASH",
+      isPosted: true,
+    },
+  });
+  counterPaymentId = counterPayment.id;
+  const counterMedicalRequest = await prisma.medicalRequest.create({
+    data: {
+      patientId: shellPatient.id,
+      requestType: "MEDICAL_CERTIFICATE",
+      purpose: "Pre-link ownership check",
+      status: "RELEASED",
+      documentFileName: "counter-record.pdf",
+      documentStoragePath: "test/counter-record.pdf",
+    },
+  });
+  counterMedicalRequestId = counterMedicalRequest.id;
+  await assertCounterDataHidden(
+    claimantHeaders,
+    counterMedicalRequestId,
+    counterNotifications[0].id,
+  );
+
   /* 2. The same person signs up and fills in the profile form, writing their
         number with the country code this time. */
   const matchError = await expectRejection(
@@ -254,6 +302,11 @@ async function main() {
   assert.equal(pendingSession.user.pendingRecordClaim, true);
   assert.equal(pendingSession.user.profileComplete, false);
   assert.equal(pendingSession.redirectPath, "/patient/link-record");
+  await assertCounterDataHidden(
+    claimantHeaders,
+    counterMedicalRequestId,
+    counterNotifications[0].id,
+  );
 
   // 6. Saving the profile again while waiting says so, rather than repeating
   //    the match prompt the patient has already answered.
@@ -594,6 +647,14 @@ main()
       where: { actorUserId: { in: userIds } },
     });
     await prisma.notification.deleteMany({ where: { userId: { in: userIds } } });
+    if (counterPaymentId) {
+      await prisma.paymentRecord.deleteMany({ where: { id: counterPaymentId } });
+    }
+    if (counterMedicalRequestId) {
+      await prisma.medicalRequest.deleteMany({
+        where: { id: counterMedicalRequestId },
+      });
+    }
 
     if (doctorId) {
       await prisma.priorityRequest.deleteMany({

@@ -21,6 +21,7 @@
     "test:secretary": "tsx tests/run-integration-test.js tests/integration/secretary-medical-requests-flow.test.js",
     "test:payment-qr": "tsx tests/run-integration-test.js tests/integration/secretary-payment-qr-flow.test.js",
     "test:staff": "tsx tests/run-integration-test.js tests/integration/staff-flow.test.js",
+    "test:walk-in-invitation": "tsx tests/run-integration-test.js tests/integration/walk-in-invitation-flow.test.js",
     "test:operations": "tsx tests/run-integration-test.js tests/integration/operations-flow.test.js",
     "test:admin": "tsx tests/run-integration-test.js tests/integration/admin-users-flow.test.js",
     "test:admin-utils": "tsx tests/run-integration-test.js tests/integration/admin-utilities-flow.test.js",

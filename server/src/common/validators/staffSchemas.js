@@ -16,8 +16,15 @@ export const patientSearchSchema = z.object({
 export { archivePatientSchema } from "./doctorModuleSchemas.js";
 
 export const walkInRegistrationSchema = withWalkInRefinements(
-  walkInVisitBaseSchema.extend({ doctorId: z.string().uuid() }),
-);
+  walkInVisitBaseSchema.extend({
+    doctorId: z.string().uuid(),
+    invitePatient: z.boolean().optional().default(false),
+    inviteEmail: z.string().trim().email().max(255).optional().or(z.literal("")),
+  }),
+).refine((input) => !input.invitePatient || Boolean(input.inviteEmail), {
+  path: ["inviteEmail"],
+  message: "Enter the patient's email to send an invitation.",
+});
 
 export const staffAppointmentQuerySchema = z.object({
   date: z.string().date().optional(),
