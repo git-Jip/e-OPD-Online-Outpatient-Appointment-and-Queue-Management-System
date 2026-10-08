@@ -170,10 +170,13 @@ export function LandingPage() {
           className={`${shell} grid items-center gap-10 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]`}
         >
           <div>
-            {/* text-6xl at lg, not 7xl: 72px in a 55% column wraps to three
-                long lines and pushes the doors under the fold. */}
-            <h1 className="text-[2.5rem] font-semibold leading-[1.05] tracking-tight text-ink sm:text-6xl">
-              Balayan Bayview Hospital{" "}
+            {/* The hospital's full registered name, not a shortened form.
+                It is long, so the type steps down from the earlier sm:text-6xl:
+                at 60px in this 55% column the full name plus "Online OPD" runs
+                to five lines and pushes both doors under the fold, which AC2
+                forbids. Re-measure at 1280x720 before changing this size. */}
+            <h1 className="text-[2rem] font-semibold leading-[1.08] tracking-tight text-ink sm:text-[2.75rem] lg:text-5xl">
+              Balayan Bayview Hospital and Medical Center{" "}
               <span className="text-accent-600">Online OPD</span>
             </h1>
 

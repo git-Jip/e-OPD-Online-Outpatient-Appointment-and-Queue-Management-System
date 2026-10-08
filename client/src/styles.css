@@ -313,6 +313,21 @@ textarea {
   }
 }
 
+/* Edge and IE draw their own reveal and clear controls inside a password field
+   once it has a value, so every PasswordField showed TWO eyes in Edge: the
+   native one and the component's own button at
+   components/common/PasswordField.jsx:78. The native control is unstyleable,
+   does not follow the component's aria-pressed state, and only appears while
+   the field is non-empty -- which is why the confirm field looked different
+   from the one being typed into.
+
+   Unlayered on purpose: these are vendor pseudo-elements and must not be
+   outranked by a utility. */
+input::-ms-reveal,
+input::-ms-clear {
+  display: none;
+}
+
 @layer components {
   .workspace-main {
     background-color: var(--color-canvas);
@@ -599,6 +614,18 @@ textarea {
 
 .public-anchor-offset {
   scroll-margin-top: calc(var(--eopd-header-total) + 0.75rem);
+}
+
+/* The mobile tab bar scrolls sideways through every destination. A visible
+   scrollbar under a 56px bar eats most of the label row, and touch platforms
+   already show an overlay one while scrolling. Unlayered so it is not
+   outranked by overflow-x-auto. */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 .safe-area-footer {

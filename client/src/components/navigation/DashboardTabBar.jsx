@@ -1,23 +1,22 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import { LineIcon } from "./LineIcon.jsx";
-import { getActiveNavigationItem, getTabLayout } from "./dashboardNavigation.js";
+import { getActiveNavigationItem } from "./dashboardNavigation.js";
 
-const SHEET_ID = "dashboard-more-sheet";
+/* Every destination is in the bar and the row scrolls sideways. There is no
+ * More button and no bottom sheet: an overflow menu hid whole sections behind
+ * an extra tap and a second navigation pattern, and which sections were hidden
+ * depended on the role.
+ *
+ * The cost of scrolling is that an off-screen tab is easy to miss, so the bar
+ * scrolls the active item into view -- otherwise a staff member deep in the
+ * list would land on a page whose tab is not visible.
+ */
 
-/* Must stay in sync with Tailwind's `lg` and the lg:hidden below, where the
-   sidebar takes over and this bar is removed. */
-const DESKTOP_QUERY = "(min-width: 1024px)";
-
-/* Tailwind only sees class names it can read as literals, so a grid-cols-${n}
-   template would ship an unstyled bar in the production build. */
-const COLUMN_CLASS = {
-  4: "grid-cols-4",
-  5: "grid-cols-5",
-};
-
+/* At 320px, 80px slots hid every item after the fourth with no visual cue.
+   A slightly wider slot leaves the next item partially visible. */
 const SLOT_CLASS =
-  "flex h-full min-w-0 flex-col items-center justify-center gap-1 px-0.5 py-1.5 transition";
+  "flex h-full w-[5.25rem] min-w-0 flex-col items-center justify-center gap-1 px-0.5 py-1.5 transition";
 
 const LABEL_CLASS = "w-full truncate text-center text-[11px] font-semibold leading-[1.1]";
 
@@ -29,177 +28,48 @@ function slotTone(isActive) {
    full-slot gradient is far too heavy, so the bar carries the same gradient
    tokens on a small pill behind the icon instead. */
 function pillTone(isActive) {
-  return isActive
-    ? "bg-accent-cta text-white"
-    : "";
+  return isActive ? "bg-accent-cta text-white" : "";
 }
 
 export function DashboardTabBar({ navigation, pathname }) {
-  const { primary, overflow } = getTabLayout(navigation);
   const activeItem = getActiveNavigationItem(pathname, navigation);
-  const activeInOverflow = overflow.some((item) => item.to === activeItem?.to);
+  const activeRef = useRef(null);
 
-  const moreRef = useRef(null);
-  const [open, setOpen] = useState(false);
-
-  // A link to the route already showing does not change `pathname`, so the
-  // per-link onClick below is needed too; this covers programmatic navigation.
+  /* Without this, navigating to a section whose tab sits off the right of the
+     bar leaves the bar looking as though nothing is selected. `nearest` keeps
+     it from scrolling when the tab is already visible. */
   useEffect(() => {
-    setOpen(false);
+    activeRef.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [pathname]);
 
-  useEffect(() => {
-    if (!open) {
-      return undefined;
-    }
-
-    function closeOnEscape(event) {
-      if (event.key === "Escape") {
-        setOpen(false);
-        moreRef.current?.focus();
-      }
-    }
-
-    document.addEventListener("keydown", closeOnEscape);
-
-    return () => document.removeEventListener("keydown", closeOnEscape);
-  }, [open]);
-
-  // The bar is lg:hidden, so rotating a tablet up to desktop would otherwise
-  // leave the sheet open in state, ready to reappear on the next rotation.
-  useEffect(() => {
-    const desktop = window.matchMedia(DESKTOP_QUERY);
-
-    function closeOnDesktop(event) {
-      if (event.matches) {
-        setOpen(false);
-      }
-    }
-
-    desktop.addEventListener("change", closeOnDesktop);
-
-    return () => desktop.removeEventListener("change", closeOnDesktop);
-  }, []);
-
-  const slotCount = primary.length + (overflow.length > 0 ? 1 : 0);
-
   return (
-    <>
-      <nav
-        aria-label="Primary navigation"
-        className="dashboard-tabbar fixed inset-x-0 bottom-0 z-40 border-t border-hairline bg-white/95 lg:hidden"
-      >
-        <ul className={`dashboard-tabbar-row mx-auto grid max-w-lg px-1 ${COLUMN_CLASS[slotCount]}`}>
-          {primary.map((item) => {
-            const isActive = activeItem?.to === item.to;
+    <nav
+      aria-label="Primary navigation"
+      className="dashboard-tabbar fixed inset-x-0 bottom-0 z-40 border-t border-hairline bg-white/95 lg:hidden"
+    >
+      <ul className="dashboard-tabbar-row no-scrollbar flex overflow-x-auto px-1">
+        {navigation.map((item) => {
+          const isActive = activeItem?.to === item.to;
 
-            return (
-              <li key={item.to}>
-                <Link
-                  to={item.to}
-                  aria-current={isActive ? "page" : undefined}
-                  className={`${SLOT_CLASS} ${slotTone(isActive)}`}
-                >
-                  <span
-                    className={`grid h-7 w-12 place-items-center rounded-full transition ${pillTone(isActive)}`}
-                  >
-                    <LineIcon name={item.icon} className="h-5 w-5" />
-                  </span>
-                  <span className={LABEL_CLASS}>{item.tabLabel ?? item.label}</span>
-                </Link>
-              </li>
-            );
-          })}
-
-          {overflow.length > 0 ? (
-            <li>
-              <button
-                ref={moreRef}
-                type="button"
-                aria-controls={SHEET_ID}
-                aria-expanded={open}
-                onClick={() => setOpen((current) => !current)}
-                className={`${SLOT_CLASS} w-full ${slotTone(activeInOverflow || open)}`}
+          return (
+            <li key={item.to} className="shrink-0">
+              <Link
+                ref={isActive ? activeRef : undefined}
+                to={item.to}
+                aria-current={isActive ? "page" : undefined}
+                className={`${SLOT_CLASS} ${slotTone(isActive)}`}
               >
                 <span
-                  className={`grid h-7 w-12 place-items-center rounded-full transition ${pillTone(activeInOverflow || open)}`}
+                  className={`grid h-7 w-12 place-items-center rounded-full transition ${pillTone(isActive)}`}
                 >
-                  <LineIcon name="more" className="h-5 w-5" />
+                  <LineIcon name={item.icon} className="h-5 w-5" />
                 </span>
-                <span className={LABEL_CLASS}>More</span>
-                {/* aria-current would be wrong on a control that does not
-                    navigate, so the current section is named here instead. */}
-                {activeInOverflow ? (
-                  <span className="sr-only">(current section: {activeItem.label})</span>
-                ) : null}
-              </button>
+                <span className={LABEL_CLASS}>{item.tabLabel ?? item.label}</span>
+              </Link>
             </li>
-          ) : null}
-        </ul>
-      </nav>
-
-      {/* Unmounted when closed rather than faded out, for the reason documented
-          in PublicNavbar.jsx: a hidden-by-opacity panel stays in the
-          accessibility tree and the tab order. */}
-      {open ? (
-        <>
-          {/* The scrim already intercepts every outside pointer event, so there
-              is deliberately no document-level mousedown listener here. */}
-          <div
-            role="presentation"
-            onMouseDown={(event) => {
-              if (event.target === event.currentTarget) {
-                setOpen(false);
-              }
-            }}
-            className="fixed inset-0 z-[45] bg-hero/45-[2px] lg:hidden"
-          />
-
-          <div
-            id={SHEET_ID}
-            className="dashboard-tabbar fixed inset-x-0 bottom-0 z-[45] rounded-t-2xl border-t border-hairline bg-white lg:hidden"
-          >
-            <div className="mx-auto max-w-lg px-3 pb-3 pt-2">
-              <div aria-hidden="true" className="mx-auto mb-2 h-1 w-10 rounded-full bg-hairline" />
-              <p className="px-2 pb-1 text-sm font-semibold text-accent-700">
-                More
-              </p>
-
-              <ul className="grid max-h-[60dvh] gap-1 overflow-y-auto">
-                {overflow.map((item) => {
-                  const isActive = activeItem?.to === item.to;
-
-                  return (
-                    <li key={item.to}>
-                      <Link
-                        to={item.to}
-                        aria-current={isActive ? "page" : undefined}
-                        onClick={() => setOpen(false)}
-                        className={`group flex min-w-0 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
-                          isActive
-                            ? "bg-accent-cta text-white"
-                            : "text-ink-soft hover:bg-canvas-muted hover:text-ink"
-                        }`}
-                      >
-                        <span
-                          className={`grid h-9 w-9 place-items-center rounded-lg border transition ${
-                            isActive
-                              ? "border-white/15 bg-white/10 text-white"
-                              : "border-hairline bg-white text-brand-800 group-hover:border-brand-200 group-hover:bg-brand-50"
-                          }`}
-                        >
-                          <LineIcon name={item.icon} className="h-4.5 w-4.5" />
-                        </span>
-                        <span className="min-w-0 truncate">{item.label}</span>
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          </div>
-        </>
-      ) : null}
-    </>
+          );
+        })}
+      </ul>
+    </nav>
   );
 }

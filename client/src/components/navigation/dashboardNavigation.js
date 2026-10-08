@@ -3,10 +3,9 @@
    mobile tab bar can share it without either file losing its fast-refresh
    boundary (allowConstantExport does not cover functions or array literals). */
 
-/* `tabLabel` is the short form used by the mobile tab bar, where a slot is only
-   ~58px wide at 320px. It is populated on the items that can become tabs -- the
-   first five of each role -- and falls back to `label` when a full label
-   already fits. Items that only ever appear in the More sheet do not need one. */
+/* `tabLabel` is the short form used by the mobile tab bar. Every role
+   destination appears there; the row scrolls horizontally when needed.
+   Items without a short form use `label`. */
 export const roleNavigation = {
   PATIENT: [
     { label: "Dashboard", tabLabel: "Home", to: "/patient/dashboard", icon: "dashboard" },
@@ -52,8 +51,6 @@ export const roleNavigation = {
   ],
 };
 
-export const MAX_PRIMARY_TABS = 4;
-
 export function matchesNavigationItem(pathname, item) {
   return pathname === item.to || pathname.startsWith(`${item.to}/`);
 }
@@ -80,19 +77,4 @@ export function getPageTitle(pathname, navigation) {
   }
 
   return activeItem?.label ?? "Dashboard";
-}
-
-/* Tab priority follows the existing sidebar order rather than a second list, so
-   mobile and desktop stay in the same order and there is one thing to edit. A
-   role with exactly five items shows all five: burying a single item behind
-   More would cost a tap and save nothing. */
-export function getTabLayout(navigation) {
-  if (navigation.length <= MAX_PRIMARY_TABS + 1) {
-    return { primary: navigation, overflow: [] };
-  }
-
-  return {
-    primary: navigation.slice(0, MAX_PRIMARY_TABS),
-    overflow: navigation.slice(MAX_PRIMARY_TABS),
-  };
 }
