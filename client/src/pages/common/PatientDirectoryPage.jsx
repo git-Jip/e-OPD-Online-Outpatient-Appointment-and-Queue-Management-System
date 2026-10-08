@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
@@ -22,6 +22,7 @@ export function PatientDirectoryPage({
      are absent from the DOM rather than rendered and disabled. */
   archivePatient,
   restorePatient,
+  renderAccountConnection,
 }) {
   const canArchive = Boolean(archivePatient && restorePatient);
   // Hooks are unconditional; the no-op keeps that true for the doctor view.
@@ -54,8 +55,11 @@ export function PatientDirectoryPage({
   const [archiveError, setArchiveError] = useState("");
   const [archiveReason, setArchiveReason] = useState("");
   const [workingPatientId, setWorkingPatientId] = useState("");
+  const activeRef = useRef(false);
+  const requestRef = useRef(0);
 
   const refreshPatients = useCallback(async () => {
+    const request = ++requestRef.current;
     setLoading(true);
     setError("");
 
@@ -64,6 +68,7 @@ export function PatientDirectoryPage({
         ...(submittedSearch ? { search: submittedSearch } : {}),
         view,
       });
+      if (!activeRef.current || request !== requestRef.current) return;
       setPatients(nextPatients);
       setSelectedPatient((current) =>
         current
@@ -72,11 +77,24 @@ export function PatientDirectoryPage({
       );
       setLastUpdated(new Date());
     } catch (requestError) {
-      setError(getApiError(requestError));
+      if (activeRef.current && request === requestRef.current) setError(getApiError(requestError));
     } finally {
-      setLoading(false);
+      if (activeRef.current && request === requestRef.current) setLoading(false);
     }
   }, [loadPatients, submittedSearch, view]);
+
+  async function refreshAfterAccountConnection() {
+    setMessage("The patient account was connected.");
+    await refreshPatients();
+  }
+
+  useEffect(() => {
+    activeRef.current = true;
+    return () => {
+      activeRef.current = false;
+      requestRef.current += 1;
+    };
+  }, []);
 
   useEffect(() => {
     refreshPatients();
@@ -102,7 +120,16 @@ export function PatientDirectoryPage({
 
   function submitSearch(event) {
     event.preventDefault();
-    setSubmittedSearch(search.trim());
+    const next = search.trim();
+    if (next === submittedSearch) {
+      refreshPatients();
+      return;
+    }
+    requestRef.current += 1;
+    setPatients([]);
+    setSelectedPatient(null);
+    setLoading(true);
+    setSubmittedSearch(next);
   }
 
   /* The server owns every guard. The client only reads the code it sends
@@ -122,6 +149,10 @@ export function PatientDirectoryPage({
   }
 
   function changeView(nextView) {
+    if (nextView === view) return;
+    requestRef.current += 1;
+    setPatients([]);
+    setLoading(true);
     setView(nextView);
     // The open record may not exist in the view being switched to.
     setSelectedPatient(null);
@@ -192,7 +223,13 @@ export function PatientDirectoryPage({
             aria-label="Clear search"
             onClick={() => {
               setSearch("");
-              setSubmittedSearch("");
+              if (submittedSearch) {
+                requestRef.current += 1;
+                setPatients([]);
+                setSelectedPatient(null);
+                setLoading(true);
+                setSubmittedSearch("");
+              }
             }}
             className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full text-ink-soft transition hover:bg-canvas-muted hover:text-ink-soft"
           >
@@ -426,6 +463,9 @@ export function PatientDirectoryPage({
         patient={selectedPatient}
         mode={mode}
         showVisitHistory={showVisitHistory}
+        accountConnection={selectedPatient && renderAccountConnection
+          ? renderAccountConnection(selectedPatient, view, refreshAfterAccountConnection)
+          : null}
         onClose={() => setSelectedPatient(null)}
       />
     </section>

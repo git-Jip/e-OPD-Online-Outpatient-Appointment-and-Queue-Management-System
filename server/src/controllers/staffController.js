@@ -3,6 +3,7 @@ import {
   createPriorityRequestSchema,
   archivePatientSchema,
   patientSearchSchema,
+  pendingClaimParamsSchema,
   recordClaimQuerySchema,
   rejectRecordClaimSchema,
   priorityQuerySchema,
@@ -33,14 +34,16 @@ import {
   verifyPriorityRequest,
 } from "../services/staffService.js";
 import { requestAuditContext } from "../services/auditService.js";
+import { resolveClientOrigin } from "../config/allowedOrigin.js";
 import {
   archivePatient,
   restorePatient,
 } from "../services/patientArchiveService.js";
 import { listDuplicateFlags } from "../services/patientMatchService.js";
+import { completeAccountPairing } from "../services/patientAccountConnectionService.js";
 import {
-  approveRecordClaim,
   listRecordClaims,
+  listPendingRecordClaimsForTarget,
   rejectRecordClaim,
 } from "../services/patientRecordClaimService.js";
 
@@ -81,7 +84,11 @@ export async function restorePatientRecord(req, res) {
 
 export async function createWalkIn(req, res) {
   const input = walkInRegistrationSchema.parse(req.body);
-  const result = await registerWalkIn(req.auth.userId, input);
+  const result = await registerWalkIn(
+    req.auth.userId,
+    input,
+    resolveClientOrigin(req),
+  );
   res.status(201).json({
     message: `Walk-in registered with queue number ${result.queueNumber}.`,
     ...result,
@@ -172,17 +179,29 @@ export async function getRecordClaims(req, res) {
 
 export async function approveRecordClaimRequest(req, res) {
   const { id } = staffIdSchema.parse(req.params);
-  const { reviewNote } = approveRecordClaimSchema.parse(req.body);
-  const claim = await approveRecordClaim(
+  const { pairingId, physicalIdChecked, reviewNote } = approveRecordClaimSchema.parse(req.body);
+  const connection = await completeAccountPairing(
     requestAuditContext(req),
-    id,
-    reviewNote,
+    pairingId,
+    { physicalIdChecked, note: reviewNote, expectedLegacyClaimId: id },
   );
   res.json({
     message:
       "Identity confirmed. The hospital record is now linked to the patient's account.",
-    claim,
+    connection,
   });
+}
+
+export async function getPendingRecordClaimsForPatient(req, res) {
+  const { id } = staffIdSchema.parse(req.params);
+  res.json({ claims: await listPendingRecordClaimsForTarget(id) });
+}
+
+export async function refusePendingRecordClaimRequest(req, res) {
+  const { id, claimId } = pendingClaimParamsSchema.parse(req.params);
+  const { reviewNote } = rejectRecordClaimSchema.parse(req.body);
+  const claim = await rejectRecordClaim(requestAuditContext(req), claimId, reviewNote, id);
+  res.json({ message: "Pending request refused.", claim });
 }
 
 export async function rejectRecordClaimRequest(req, res) {

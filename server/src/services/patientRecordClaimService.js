@@ -12,21 +12,9 @@ import {
   maskCandidate,
 } from "./patientMatchService.js";
 
-/* Linking a patient to the record the OPD counter already created for them.
- *
- * The whole point of this module is that it is the ONLY way a counter-created
- * record changes hands, and that the change is never automatic. A patient asks;
- * an OPD staff member checks a physical ID at the counter and decides. Nothing
- * here approves anything on its own.
- *
- * On approval the Patient row moves to the account the patient signed up with,
- * rather than the Clerk identity moving onto the shell. Appointments, queue
- * entries, priority requests and medical requests all reference Patient.id, so
- * they follow for free; notifications are the only thing keyed to the user, and
- * one updateMany carries them across. Going the other way would mean releasing
- * and re-taking two unique columns in the right order, changing the id every
- * request is authenticated as, and leaving the claim row pointing at a retired
- * account.
+/* Request retrieval, withdrawal and refusal stay here. The only ownership
+ * transfer now lives in patientAccountConnectionService and requires a bound
+ * patient session plus the staff member's in-person decision.
  */
 
 function fullName(patient) {
@@ -267,6 +255,10 @@ export async function dismissRecordClaim(context, targetPatientId) {
 
   const claim = await runSerializableTransaction(prisma, async (transaction) => {
     await lockUserForUpdate(transaction, userId);
+    await transaction.$queryRaw`
+      SELECT "id" FROM "PatientProfile"
+      WHERE "id" = ${targetPatientId}::uuid FOR UPDATE
+    `;
 
     const existing = await transaction.patientRecordClaim.findUnique({
       where: {
@@ -282,6 +274,12 @@ export async function dismissRecordClaim(context, targetPatientId) {
         "That record has already been linked to your account.",
         409,
       );
+    }
+    if (existing?.status === "REJECTED") {
+      throw new AppError("This request was already refused by OPD staff.", 409);
+    }
+    if (existing?.status === "DISMISSED") {
+      return existing;
     }
 
     const target = await transaction.patient.findFirst({
@@ -310,6 +308,11 @@ export async function dismissRecordClaim(context, targetPatientId) {
         status: "DISMISSED",
         resolvedAt: new Date(),
       },
+    });
+
+    await transaction.patientAccountPairing.updateMany({
+      where: { targetPatientId, consumedAt: null, cancelledAt: null },
+      data: { cancelledAt: new Date() },
     });
 
     /* A strong match that the patient rejects is exactly the case staff need
@@ -357,194 +360,17 @@ export async function listRecordClaims({ status = "PENDING" } = {}) {
   return claims.map(serializeClaimForStaff);
 }
 
-/**
- * Links a verified patient to the record the counter created for them.
- * @param context - Audit context for the reviewing staff member.
- * @param claimId - Claim being approved.
- * @param note - Optional note from the reviewer.
- * @returns The approved claim.
- */
-export async function approveRecordClaim(context, claimId, note) {
-  const result = await runSerializableTransaction(prisma, async (transaction) => {
-    const claim = await transaction.patientRecordClaim.findUnique({
-      where: { id: claimId },
-      include: {
-        claimant: {
-          select: {
-            id: true,
-            status: true,
-            deletedAt: true,
-            accountOrigin: true,
-            role: { select: { code: true } },
-            patient: { select: { id: true } },
-          },
-        },
-        target: {
-          select: {
-            id: true,
-            userId: true,
-            user: {
-              select: {
-                id: true,
-                accountOrigin: true,
-                firebaseUid: true,
-                status: true,
-                deletedAt: true,
-              },
-            },
-          },
-        },
-      },
-    });
-
-    /* Everything below is re-checked here rather than when the list was drawn.
-       A clerk can have the page open for an hour, and in that time the claimant
-       could have completed a profile, the record could have been claimed by
-       someone else, or either account could have been suspended. */
-    if (!claim) {
-      throw new AppError("Record link request not found.", 404);
-    }
-
-    if (claim.status !== "PENDING") {
-      throw new AppError("This request has already been reviewed.", 409);
-    }
-
-    if (claim.claimant.status !== "ACTIVE" || claim.claimant.deletedAt) {
-      throw new AppError("The requesting account is no longer active.", 409);
-    }
-
-    if (claim.claimant.role.code !== "PATIENT") {
-      throw new AppError("The requesting account is not a patient account.", 409);
-    }
-
-    if (claim.claimant.accountOrigin !== "SELF_SIGNUP") {
-      throw new AppError(
-        "The requesting account is not an online patient account.",
-        409,
-      );
-    }
-
-    if (claim.claimant.patient) {
-      throw new AppError(
-        "The requesting account already has its own patient record. Linking would leave two records for one person, which staff must reconcile manually.",
-        409,
-      );
-    }
-
-    const shell = claim.target.user;
-
-    if (
-      shell.accountOrigin !== "STAFF_REGISTERED" ||
-      shell.firebaseUid ||
-      shell.status !== "ACTIVE" ||
-      shell.deletedAt
-    ) {
-      throw new AppError(
-        "This hospital record has already been linked to an account.",
-        409,
-      );
-    }
-
-    const now = new Date();
-
-    // 1. The record changes hands. Patient.userId is unique and the claimant
-    //    has no record of their own, so nothing collides.
-    await transaction.patient.update({
-      where: { id: claim.target.id },
-      data: { userId: claim.claimant.id },
-    });
-
-    // 2. Queue and appointment notifications raised at the counter are the only
-    //    other thing keyed to the retired account. Without this the patient
-    //    would open a linked record with an empty notification history.
-    await transaction.notification.updateMany({
-      where: { userId: shell.id },
-      data: { userId: claim.claimant.id },
-    });
-
-    // 3. Retire the shell. Its synthetic email is already unique per
-    //    registration, so nothing has to be renamed to free it.
-    await transaction.userSession.deleteMany({ where: { userId: shell.id } });
-    await transaction.user.update({
-      where: { id: shell.id },
-      data: { status: "ARCHIVED", deletedAt: now },
-    });
-
-    /* 4. accountOrigin stays SELF_SIGNUP: this login really was created by
-          self-signup, and marking it STAFF_REGISTERED would make it look like a
-          claimable shell to every predicate in patientMatchService. */
-    await transaction.user.update({
-      where: { id: claim.claimant.id },
-      data: { claimedAt: now },
-    });
-
-    const updated = await transaction.patientRecordClaim.update({
-      where: { id: claim.id },
-      data: {
-        status: "APPROVED",
-        reviewedById: context.actorUserId,
-        reviewedAt: now,
-        reviewNote: note || null,
-        resolvedAt: now,
-        previousPatientUserId: shell.id,
-      },
-      include: staffClaimInclude,
-    });
-
-    // 5. The record now belongs to somebody, so every other request for it is
-    //    answered. Leaving them pending would offer a second clerk an approval
-    //    that could no longer be valid.
-    await transaction.patientRecordClaim.updateMany({
-      where: {
-        targetPatientId: claim.target.id,
-        status: "PENDING",
-        id: { not: claim.id },
-      },
-      data: {
-        status: "REJECTED",
-        reviewedById: context.actorUserId,
-        reviewedAt: now,
-        reviewNote: "This record was linked to another account.",
-        resolvedAt: now,
-      },
-    });
-
-    await transaction.notification.create({
-      data: {
-        userId: claim.claimant.id,
-        type: "GENERAL",
-        channel: "IN_APP",
-        status: "SENT",
-        title: "Hospital record linked",
-        message:
-          "OPD staff confirmed your identity. Your existing hospital record and visit history are now available in your account.",
-        sentAt: now,
-      },
-    });
-
-    await writeAuditTrail({
-      database: transaction,
-      ...context,
-      action: "PATIENT_RECORD_CLAIM_APPROVED",
-      entityType: "PATIENT_RECORD_CLAIM",
-      entityId: updated.id,
-      oldValues: { patientUserId: shell.id },
-      newValues: {
-        patientId: claim.target.id,
-        patientUserId: claim.claimant.id,
-        note: note || null,
-      },
-    });
-
-    return {
-      claim: updated,
-      shellUserId: shell.id,
-      patientId: claim.target.id,
-      claimantUserId: claim.claimant.id,
-    };
+export async function listPendingRecordClaimsForTarget(targetPatientId) {
+  const target = await prisma.patient.findUnique({
+    where: { id: targetPatientId }, select: { id: true },
   });
-
-  return serializeClaimForStaff(result.claim);
+  if (!target) throw new AppError("Patient record not found.", 404);
+  const claims = await prisma.patientRecordClaim.findMany({
+    where: { targetPatientId, status: "PENDING" },
+    include: staffClaimInclude,
+    orderBy: { submittedAt: "asc" },
+  });
+  return claims.map(serializeClaimForStaff);
 }
 
 /**
@@ -554,16 +380,28 @@ export async function approveRecordClaim(context, claimId, note) {
  * @param note - Reason shown to the patient.
  * @returns The rejected claim.
  */
-export async function rejectRecordClaim(context, claimId, note) {
+export async function rejectRecordClaim(context, claimId, note, targetPatientId = null) {
   const claim = await runSerializableTransaction(prisma, async (transaction) => {
-    const existing = await transaction.patientRecordClaim.findUnique({
+    const initial = await transaction.patientRecordClaim.findUnique({
       where: { id: claimId },
-      select: { id: true, status: true, claimantUserId: true },
+      select: { id: true, targetPatientId: true },
     });
-
-    if (!existing) {
+    if (!initial || (targetPatientId && initial.targetPatientId !== targetPatientId)) {
       throw new AppError("Record link request not found.", 404);
     }
+    await transaction.$queryRaw`
+      SELECT "id" FROM "PatientProfile"
+      WHERE "id" = ${initial.targetPatientId}::uuid FOR UPDATE
+    `;
+    const target = await transaction.patient.findFirst({
+      where: { id: initial.targetPatientId, user: CLAIMABLE_SHELL_USER },
+      select: { userId: true },
+    });
+    if (!target) throw new AppError("This counter record is no longer available.", 409);
+    const existing = await transaction.patientRecordClaim.findUnique({
+      where: { id: claimId },
+      select: { id: true, status: true, claimantUserId: true, targetPatientId: true },
+    });
 
     if (existing.status !== "PENDING") {
       throw new AppError("This request has already been reviewed.", 409);
@@ -580,6 +418,11 @@ export async function rejectRecordClaim(context, claimId, note) {
         resolvedAt: now,
       },
       include: staffClaimInclude,
+    });
+
+    await transaction.patientAccountPairing.updateMany({
+      where: { targetPatientId: existing.targetPatientId, consumedAt: null, cancelledAt: null },
+      data: { cancelledAt: now },
     });
 
     await transaction.notification.create({
@@ -600,7 +443,12 @@ export async function rejectRecordClaim(context, claimId, note) {
       action: "PATIENT_RECORD_CLAIM_REJECTED",
       entityType: "PATIENT_RECORD_CLAIM",
       entityId: updated.id,
-      newValues: { targetPatientId: updated.targetPatientId, note },
+      newValues: {
+        targetPatientId: updated.targetPatientId,
+        claimantUserId: existing.claimantUserId,
+        formerShellUserId: target.userId,
+        note,
+      },
     });
 
     return updated;

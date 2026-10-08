@@ -6,7 +6,7 @@ import {
   cancelMedicalRequest,
   createPayMongoCheckout,
   createMedicalRequest,
-  createRecordClaim,
+  retireRecordClaimRequest,
   downloadMedicalRequestDocument,
   getAppointments,
   getMedicalRequestPriceRules,
@@ -28,6 +28,13 @@ import {
   requireCompletePatientProfile,
   requireReverification,
 } from "../middleware/auth.js";
+import {
+  bindPatientPairing,
+  cancelCurrentPatientPairing,
+  getCurrentPatientPairing,
+  pairingIpLimiter,
+  patientPairingBindLimiter,
+} from "../controllers/patientAccountPairingController.js";
 
 /* Saving a profile is the only place the system will tell anyone that a
    matching hospital record exists. Somebody who already knows a name and date
@@ -64,10 +71,21 @@ patientRouter.get("/record-claims", getRecordClaims);
 patientRouter.post(
   "/record-claims",
   recordMatchLimiter,
-  requireReverification,
-  createRecordClaim,
+  retireRecordClaimRequest,
 );
 patientRouter.delete("/record-claims/:targetPatientId", removeRecordClaim);
+patientRouter.post(
+  "/account-pairings/bind",
+  patientPairingBindLimiter,
+  pairingIpLimiter,
+  bindPatientPairing,
+);
+patientRouter.get("/account-pairings/current", getCurrentPatientPairing);
+patientRouter.delete(
+  "/account-pairings/current",
+  pairingIpLimiter,
+  cancelCurrentPatientPairing,
+);
 patientRouter.use(requireCompletePatientProfile);
 patientRouter.get("/appointments", getAppointments);
 patientRouter.post("/appointments", bookAppointment);

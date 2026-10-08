@@ -147,11 +147,16 @@ build's chunk-size warning is expected.
 - Page-level success/warning/error messages are fixed **toasts**; field-level
   validation stays beside its field.
 - Server validation uses Zod. Protected sensitive endpoints return a Clerk
-  reverification challenge **before** a side effect: patient actions need an
-  available factor, personnel actions need strict MFA, within a ten-minute
-  window. Doctor medical-request release and patient or doctor-secretary
-  payment actions are approved exceptions to the extra challenge; normal
-  session, role, permission, payment, and release checks still apply.
+  reverification challenge **before** a side effect: patient actions normally
+  need an available factor, personnel actions normally need strict MFA, within
+  a ten-minute window. Doctor medical-request release, patient or doctor-secretary
+  payment actions, OPD staff patient account-connection actions, and patient
+  counter-code redemption are approved exceptions to the extra challenge.
+  Personnel MFA at sign-in remains mandatory. Staff connection actions retain
+  their separate permission; patient redemption retains a signed-in account,
+  verified email and consent. Older-record ID and exact-account checks, code
+  limits, conflict checks, and audit still apply; unrelated sensitive actions
+  still reverify.
 - Structured API conflicts carry a code the client switches on — e.g.
   `PATIENT_RECORD_MATCH_FOUND`, `PATIENT_RECORD_CLAIM_PENDING`,
   `WALK_IN_DUPLICATE_CANDIDATES`.
@@ -171,9 +176,18 @@ steps it applies to. Nothing is overridden today.
 ## Boundaries
 
 - Never: expose the Clerk secret key, Supabase service-role key, PayMongo secret,
-  or PhilSMS token to the client, or put them in any `VITE_` variable. Never add
-  an automatic path that links a counter-created patient record to an online
-  account — only OPD staff checking a physical ID may do that. Never add a
+  or PhilSMS token to the client, or put them in any `VITE_` variable. Never link
+  a counter-created patient record to an online account by email, phone,
+  demographics or invitation alone. The sole automatic exception is the one
+  brand-new record created by the current OPD walk-in registration: authorized
+  OPD staff with `PATIENT_RECORD_CLAIM_REVIEW` and an authenticator-backed
+  personnel session issue a
+  five-minute, single-use code from that registration's success state. An
+  eligible authenticated patient may redeem it within 15 minutes of the
+  registration, without an ID check or later staff approval. Staff cancel the
+  handoff if the patient leaves; conflicting requests stop connection. Any
+  pre-existing record or later connection still requires OPD staff to check a
+  physical ID and the exact authenticated account. Never add a
   standing endpoint that reports whether a person is a patient of the hospital.
   Never re-enable local password sign-up, sign-in, or reset outside
   `NODE_ENV=test`. Never let a secretary mark a QR scan paid without PayMongo
@@ -188,3 +202,16 @@ steps it applies to. Nothing is overridden today.
 - The open question in `docs/proposed-project.md` — how to reconcile two patient
   records that both carry clinical history — is unresolved. Do not invent an
   answer in code.
+
+## Change log
+
+- 2026-10-08: Added the approved account-connection exception to the extra
+  staff reverification prompt. Impact: authenticated OPD staff with the
+  separate permission may issue or decide a connection without a second
+  Clerk challenge, and patients may redeem a valid counter code without a
+  second email prompt; personnel sign-in MFA and all record-specific checks stay.
+
+- 2026-10-08: Narrowed the counter-record linking boundary for the approved
+  assisted-account spec revision 5. Impact: plans and code may allow automatic
+  connection only for a new same-registration record with the short-lived code;
+  pre-existing records retain the physical-ID and exact-account check.

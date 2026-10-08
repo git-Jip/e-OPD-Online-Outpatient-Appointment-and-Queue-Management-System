@@ -53,7 +53,7 @@ function getClerkIdentityId(clerkUserId) {
   return `${clerkIdentityPrefix}${clerkUserId}`;
 }
 
-function getVerifiedPrimaryEmail(clerkUser) {
+export function getVerifiedPrimaryEmail(clerkUser) {
   const primaryEmailAddress =
     clerkUser.primaryEmailAddress ??
     clerkUser.emailAddresses?.find(
@@ -74,7 +74,7 @@ function getVerifiedPrimaryEmail(clerkUser) {
   return primaryEmailAddress.emailAddress.trim().toLowerCase();
 }
 
-function getLegalAcceptedAt(clerkUser) {
+export function getLegalAcceptedAt(clerkUser) {
   if (!clerkUser.legalAcceptedAt) {
     throw new AppError(
       "Accept the e-OPD Terms and Conditions and Privacy Notice before creating an account.",

@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { prisma } from "../config/prisma.js";
+import { env } from "../config/env.js";
 import { AppError } from "../common/utils/AppError.js";
 import { restorePatient } from "./patientArchiveService.js";
 import { getBusinessDateText } from "../common/utils/date.js";
@@ -11,6 +12,11 @@ import {
   patientContactFields,
 } from "../common/utils/phone.js";
 import { flagSuspectedDuplicates } from "./patientMatchService.js";
+import { createRegistrationHandoff } from "../security/patientRegistrationHandoff.js";
+import {
+  attemptPatientInvitation,
+  isInvitationEligibleUser,
+} from "./patientInvitationService.js";
 
 /* Shared walk-in visit registration.
  *
@@ -53,7 +59,15 @@ async function findWalkInDuplicateCandidates(transaction, input) {
       suffix: true,
       contactNumber: true,
       dateOfBirth: true,
-      user: { select: { firebaseUid: true } },
+      user: {
+        select: {
+          accountOrigin: true,
+          firebaseUid: true,
+          status: true,
+          deletedAt: true,
+          role: { select: { code: true } },
+        },
+      },
       appointments: {
         select: { appointmentDate: true },
         orderBy: { appointmentDate: "desc" },
@@ -79,6 +93,7 @@ function maskForCounter(patient) {
     lastVisitDate:
       patient.appointments[0]?.appointmentDate.toISOString().slice(0, 10) ?? null,
     isLinkedOnline: Boolean(patient.user.firebaseUid),
+    isInvitationEligible: isInvitationEligibleUser(patient.user),
   };
 }
 
@@ -200,6 +215,7 @@ export async function registerWalkInVisit({
   doctorId,
   auditAction,
   input,
+  clientOrigin,
 }) {
   if (input.appointmentDate !== getBusinessDateText()) {
     throw new AppError("Walk-in visits must use today's date.", 400);
@@ -221,6 +237,7 @@ export async function registerWalkInVisit({
     const patient = input.existingPatientId
       ? await transaction.patient.findUnique({
           where: { id: input.existingPatientId },
+          include: { user: { include: { role: true } } },
         })
       : await createWalkInPatient(transaction, input.newPatient, {
           confirmedNewPerson: input.confirmedNewPerson,
@@ -270,25 +287,80 @@ export async function registerWalkInVisit({
     );
     return {
       appointmentId: appointment.id,
+      registrationCreatedAt: appointment.createdAt,
+      patientId: patient.id,
       queueNumber: queue.queueNumber,
       patientSource: input.existingPatientId ? "EXISTING" : "NEW",
+      invitationEligible: input.existingPatientId
+        ? isInvitationEligibleUser(patient.user)
+        : true,
     };
   });
   void triggerSmsDispatch();
 
-  await prisma.auditTrail.create({
-    data: {
-      actorUserId,
-      action: auditAction,
-      entityType: "APPOINTMENT",
-      entityId: result.appointmentId,
-      // doctorId is recorded so the scoping is provable from the log alone.
-      newValues: { ...result, doctorId: doctor.id },
-    },
-  });
+  try {
+    await prisma.auditTrail.create({
+      data: {
+        actorUserId,
+        action: auditAction,
+        entityType: "APPOINTMENT",
+        entityId: result.appointmentId,
+        // doctorId is recorded so the scoping is provable from the log alone.
+        newValues: {
+          appointmentId: result.appointmentId,
+          queueNumber: result.queueNumber,
+          patientSource: result.patientSource,
+          doctorId: doctor.id,
+        },
+      },
+    });
+  } catch {
+    // A committed visit must still return its queue number if auditing fails.
+    console.warn("Walk-in registration audit could not be recorded.");
+  }
 
-  return {
+  const response = {
     appointmentId: result.appointmentId,
     queueNumber: result.queueNumber,
+  };
+
+  // The secretary schema has no invitation fields, so its response is unchanged.
+  if (!Object.hasOwn(input, "invitePatient")) {
+    return response;
+  }
+
+  const staffResponse = {
+    ...response,
+    patientId: result.patientId,
+    accountConnectionEligible: result.invitationEligible,
+  };
+  if (result.patientSource === "NEW") {
+    try {
+      staffResponse.registrationHandoff = createRegistrationHandoff({
+        appointmentId: result.appointmentId,
+        patientId: result.patientId,
+        staffUserId: actorUserId,
+        createdAt: result.registrationCreatedAt,
+      }, env.PATIENT_ACCOUNT_PAIRING_SECRET);
+    } catch {
+      // Registration and queue issuance already committed; fail this optional
+      // handoff closed without inviting another registration attempt.
+      staffResponse.registrationHandoffUnavailable = true;
+    }
+  }
+
+  if (!input.invitePatient) {
+    return { ...staffResponse, invitationSent: false };
+  }
+
+  return {
+    ...staffResponse,
+    ...(await attemptPatientInvitation({
+      email: input.inviteEmail,
+      clientOrigin,
+      actorUserId,
+      appointmentId: result.appointmentId,
+      eligible: result.invitationEligible,
+    })),
   };
 }

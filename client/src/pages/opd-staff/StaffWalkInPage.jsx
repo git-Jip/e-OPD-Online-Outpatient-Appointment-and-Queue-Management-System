@@ -13,6 +13,8 @@ export function StaffWalkInPage() {
       searchPatients={searchStaffPatients}
       loadDoctors={getStaffDoctors}
       queueLinkTo="/staff/appointments"
+      allowPatientInvitation
+      allowPatientConnection
     />
   );
 }

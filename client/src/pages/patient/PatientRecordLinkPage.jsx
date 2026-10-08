@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { PatientCounterConnection } from "../../components/patient/PatientCounterConnection.jsx";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
@@ -9,15 +10,8 @@ import {
 } from "../../services/patientService.js";
 import { patientProfileSetupPath } from "../../utils/auth.js";
 
-/* Where a patient waits while the OPD counter confirms that an existing record
- * is theirs.
- *
- * They have no patient record yet, so the rest of the portal is closed to them.
- * That is the price of having no way to merge two records after the fact: the
- * decision has to be made before a second record exists. The withdraw control
- * is what keeps that from being a lockout -- it is always available, and it
- * returns them to the profile form immediately.
- */
+/* An account without a patient record can present a counter code here. Earlier
+ * pending requests remain visible and withdrawable until staff resolve them. */
 
 function formatDateTime(value) {
   return new Date(value).toLocaleString("en-PH", {
@@ -27,22 +21,39 @@ function formatDateTime(value) {
 }
 
 export function PatientRecordLinkPage() {
-  const { refreshUser } = useAuth();
+  const { user } = useAuth();
+  return <PatientRecordLinkContent key={user?.id ?? "signed-out"} />;
+}
+
+function PatientRecordLinkContent() {
+  const { user, refreshUser } = useAuth();
   const navigate = useNavigate();
+  const activeRef = useRef(false);
+  const requestRef = useRef(null);
+  const withdrawingRef = useRef(false);
   const [claims, setClaims] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [withdrawing, setWithdrawing] = useState(false);
 
   const loadClaims = useCallback(async () => {
-    try {
-      setClaims(await getRecordClaims());
-      setError("");
-    } catch (requestError) {
-      setError(getApiError(requestError));
-    } finally {
-      setLoading(false);
-    }
+    if (requestRef.current) return requestRef.current;
+    const request = (async () => {
+      try {
+        const next = await getRecordClaims();
+        if (activeRef.current) {
+          setClaims(next);
+          setError("");
+        }
+      } catch (requestError) {
+        if (activeRef.current) setError(getApiError(requestError));
+      } finally {
+        requestRef.current = null;
+        if (activeRef.current) setLoading(false);
+      }
+    })();
+    requestRef.current = request;
+    return request;
   }, []);
 
   /* Both, on purpose. The socket makes the approval land while the patient is
@@ -50,41 +61,51 @@ export function PatientRecordLinkPage() {
      backgrounded tab, which is the difference between a patient who thinks it
      worked and one who thinks it did not. */
   useEffect(() => {
+    activeRef.current = true;
     loadClaims();
     const timer = window.setInterval(loadClaims, 15000);
-    return () => window.clearInterval(timer);
+    return () => {
+      activeRef.current = false;
+      window.clearInterval(timer);
+    };
   }, [loadClaims]);
   useRealtimeRefresh(loadClaims);
 
   const pending = claims.find((claim) => claim.status === "PENDING");
-  const approved = claims.find((claim) => claim.status === "APPROVED");
   const rejected = claims.find((claim) => claim.status === "REJECTED");
 
-  // The approval already moved the record onto this account, so re-reading the
-  // session is all that is left before the portal opens.
-  useEffect(() => {
-    if (!approved) {
-      return;
-    }
-
-    refreshUser().then(() => navigate("/patient/dashboard", { replace: true }));
-  }, [approved, navigate, refreshUser]);
-
   async function withdraw() {
-    if (!pending) {
+    if (!pending || withdrawingRef.current) {
       return;
     }
 
+    withdrawingRef.current = true;
     setWithdrawing(true);
     setError("");
 
     try {
       await dismissRecordClaim(pending.targetPatientId);
-      await refreshUser();
-      navigate(patientProfileSetupPath, { replace: true });
+      const account = await refreshUser();
+      if (!activeRef.current) return;
+      if (account.profileComplete) {
+        navigate("/patient/dashboard", { replace: true });
+      } else {
+        await loadClaims();
+        if (!activeRef.current) return;
+        navigate(patientProfileSetupPath, { replace: true });
+      }
     } catch (requestError) {
-      setError(getApiError(requestError));
-      setWithdrawing(false);
+      const account = await refreshUser().catch(() => null);
+      if (!activeRef.current) return;
+      if (account?.profileComplete) {
+        navigate("/patient/dashboard", { replace: true });
+      } else {
+        await loadClaims();
+        if (activeRef.current) setError(getApiError(requestError));
+      }
+    } finally {
+      withdrawingRef.current = false;
+      if (activeRef.current) setWithdrawing(false);
     }
   }
 
@@ -93,7 +114,7 @@ export function PatientRecordLinkPage() {
       <section className="mx-auto max-w-3xl">
         <div className="patient-hero-card">
           <p className="mt-3 text-2xl font-semibold tracking-tight text-ink">
-            Loading your request...
+            Loading your connection status...
           </p>
         </div>
       </section>
@@ -107,12 +128,12 @@ export function PatientRecordLinkPage() {
           Hospital record
         </p>
         <h1 className="mt-3 text-4xl font-semibold tracking-tight text-ink">
-          {pending ? "Waiting for verification" : "Record link request"}
+          {pending ? "Complete your counter connection" : "Connect your hospital record"}
         </h1>
         <p className="mt-2 text-sm font-semibold leading-6 text-ink-soft">
           {pending
-            ? "OPD staff need to confirm in person that the hospital record belongs to you."
-            : "Your request has been reviewed."}
+            ? "Your earlier request is still waiting. Visit the OPD counter with your physical ID and sign in privately."
+            : "If OPD staff registered your record before you signed in, they can help you connect it here."}
         </p>
       </div>
 
@@ -128,26 +149,23 @@ export function PatientRecordLinkPage() {
       {pending ? (
         <div className="patient-empty-state mt-6 text-left">
           <p className="text-xl font-semibold tracking-tight text-ink">
-            Bring a valid government ID to the OPD counter
+            Bring your physical ID to the OPD counter
           </p>
           <ol className="mt-4 space-y-3 text-sm font-semibold leading-6 text-ink-soft">
             <li>
               <span className="font-semibold text-ink-soft">1.</span> Go to the OPD
-              counter at Balayan Bayview Hospital and Medical Center during
-              clinic hours.
+              counter at Balayan Bayview Hospital and Medical Center.
             </li>
             <li>
               <span className="font-semibold text-ink-soft">2.</span> Tell the
-              staff you requested to link your existing hospital record online.
+              staff you have an earlier request and want to connect your signed-in account.
             </li>
             <li>
-              <span className="font-semibold text-ink-soft">3.</span> Show your ID.
-              Once staff confirm it, your past visits appear in this account
-              straight away.
+              <span className="font-semibold text-ink-soft">3.</span> Sign in privately, enter the code staff provide below, and show your ID. Staff must confirm both before the record becomes available.
             </li>
           </ol>
           <p className="mt-4 text-xs font-semibold text-ink-soft">
-            {`Requested ${formatDateTime(pending.submittedAt)}. This page updates on its own once staff approve it.`}
+            {`Requested ${formatDateTime(pending.submittedAt)}. This page checks for updates while it is open.`}
           </p>
 
           <div className="mt-6 border-t border-hairline pt-5">
@@ -169,7 +187,7 @@ export function PatientRecordLinkPage() {
         <div className="patient-empty-state mt-6 text-left">
           <p className="text-xl font-semibold tracking-tight text-ink">
             {rejected
-              ? "Staff could not confirm the record is yours"
+              ? "An earlier request was refused"
               : "No request is waiting"}
           </p>
           {rejected?.reviewNote ? (
@@ -177,10 +195,7 @@ export function PatientRecordLinkPage() {
               {`Reason given: ${rejected.reviewNote}`}
             </p>
           ) : null}
-          <p className="mt-2 text-sm font-semibold leading-6 text-ink-soft">
-            You can finish setting up your profile as a new patient. If you
-            believe this is a mistake, ask OPD staff at the counter.
-          </p>
+          <p className="mt-2 text-sm font-semibold leading-6 text-ink-soft">You may continue as a new patient, or ask OPD staff at the counter about an existing record.</p>
           <button
             type="button"
             onClick={() => navigate(patientProfileSetupPath)}
@@ -190,6 +205,10 @@ export function PatientRecordLinkPage() {
           </button>
         </div>
       )}
+      <div className="mt-6">
+        <PatientCounterConnection key={user?.id} pending={Boolean(pending)} />
+      </div>
+      <button type="button" onClick={loadClaims} className="mt-4 text-sm font-semibold text-brand-700">Refresh earlier request status</button>
     </section>
   );
 }

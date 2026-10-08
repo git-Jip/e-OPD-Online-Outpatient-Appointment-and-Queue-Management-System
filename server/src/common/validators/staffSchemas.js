@@ -16,8 +16,15 @@ export const patientSearchSchema = z.object({
 export { archivePatientSchema } from "./doctorModuleSchemas.js";
 
 export const walkInRegistrationSchema = withWalkInRefinements(
-  walkInVisitBaseSchema.extend({ doctorId: z.string().uuid() }),
-);
+  walkInVisitBaseSchema.extend({
+    doctorId: z.string().uuid(),
+    invitePatient: z.boolean().optional().default(false),
+    inviteEmail: z.string().trim().email().max(255).optional().or(z.literal("")),
+  }),
+).refine((input) => !input.invitePatient || Boolean(input.inviteEmail), {
+  path: ["inviteEmail"],
+  message: "Enter the patient's email to send an invitation.",
+});
 
 export const staffAppointmentQuerySchema = z.object({
   date: z.string().date().optional(),
@@ -99,6 +106,11 @@ export const staffIdSchema = z.object({
   id: z.string().uuid(),
 });
 
+export const pendingClaimParamsSchema = z.object({
+  id: z.string().uuid(),
+  claimId: z.string().uuid(),
+});
+
 export const staffProfileSchema = z.object({
   firstName: z.string().trim().min(2).max(100),
   middleName: optionalText(100),
@@ -119,8 +131,10 @@ export const recordClaimQuerySchema = z.object({
 });
 
 export const approveRecordClaimSchema = z.object({
+  pairingId: z.string().uuid(),
+  physicalIdChecked: z.literal(true),
   reviewNote: optionalText(500),
-});
+}).strict();
 
 /* A rejection is the only thing the patient is told about the decision, so it
    has to say something. Mirrors the priority-claim rule. */

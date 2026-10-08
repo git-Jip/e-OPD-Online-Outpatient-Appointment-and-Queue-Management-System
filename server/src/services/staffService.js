@@ -17,6 +17,7 @@ import { toDatabaseDate } from "./doctorService.js";
 import { cancelActiveQueueEntry } from "./queueService.js";
 import { checkInAppointmentToQueue } from "./appointmentCheckInService.js";
 import { registerWalkInVisit } from "./walkInService.js";
+import { isInvitationEligibleUser } from "./patientInvitationService.js";
 import { ensureConsultationCharge } from "./consultationBillingService.js";
 import {
   enqueueThirdInLineSms,
@@ -267,7 +268,7 @@ export async function searchPatients(search, view = "ACTIVE") {
       ...buildPatientSearchWhere(trimmedSearch, { includeEmail: true }),
     },
     include: {
-      user: true,
+      user: { include: { role: true } },
       appointments: {
         include: { doctor: true, queue: true },
         orderBy: [{ appointmentDate: "desc" }, { startTime: "desc" }],
@@ -306,6 +307,7 @@ export async function searchPatients(search, view = "ACTIVE") {
     contactNumber: patient.contactNumber,
     email: patient.user.firebaseUid ? patient.user.email : null,
     hasOnlineAccount: Boolean(patient.user.firebaseUid),
+    isInvitationEligible: isInvitationEligibleUser(patient.user),
     gender: patient.gender,
     dateOfBirth: dateText(patient.dateOfBirth),
     addressLine: patient.addressLine,
@@ -366,7 +368,7 @@ export async function searchPatients(search, view = "ACTIVE") {
   }));
 }
 
-export async function registerWalkIn(userId, input) {
+export async function registerWalkIn(userId, input, clientOrigin) {
   await getStaffForUser(userId);
   // OPD staff work across doctors, so the doctor comes from the request.
   return registerWalkInVisit({
@@ -374,6 +376,7 @@ export async function registerWalkIn(userId, input) {
     doctorId: input.doctorId,
     auditAction: "WALK_IN_REGISTERED",
     input,
+    clientOrigin,
   });
 }
 

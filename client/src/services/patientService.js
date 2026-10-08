@@ -112,9 +112,19 @@ export async function getRecordClaims() {
   return response.data.claims;
 }
 
-export async function submitRecordClaim(details) {
-  const response = await api.post("/patient/record-claims", details);
-  return response.data.claim;
+export async function getCurrentPatientAccountPairing() {
+  const response = await api.get("/patient/account-pairings/current");
+  return response.data.pairing;
+}
+
+export async function bindPatientAccountPairing(code) {
+  const response = await api.post("/patient/account-pairings/bind", { code });
+  return response.data;
+}
+
+export async function cancelPatientAccountPairing() {
+  const response = await api.delete("/patient/account-pairings/current");
+  return response.data.pairing;
 }
 
 export async function dismissRecordClaim(targetPatientId) {

@@ -3,6 +3,7 @@ const DEFAULT_MAX_RETRIES = 2;
 export function isSerializationConflict(error) {
   return (
     error?.code === "P2034" ||
+    ["40001", "40P01"].includes(error?.cause?.originalCode) ||
     (error?.code === "P2010" &&
       ["40001", "40P01"].includes(
         error.meta?.driverAdapterError?.cause?.originalCode,

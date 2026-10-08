@@ -77,28 +77,45 @@ export async function verifyStaffPayment(paymentId, details) {
 export const getStaffMedicalRequestPayments = getStaffPayments;
 export const verifyStaffMedicalRequestPayment = verifyStaffPayment;
 
-export async function getRecordClaims(params = {}) {
-  const response = await api.get("/staff/record-claims", { params });
-  return response.data.claims;
-}
-
-export async function approveRecordClaim(claimId, details) {
-  const response = await api.post(
-    `/staff/record-claims/${claimId}/approve`,
-    details,
-  );
-  return response.data.claim;
-}
-
-export async function rejectRecordClaim(claimId, details) {
-  const response = await api.post(
-    `/staff/record-claims/${claimId}/reject`,
-    details,
-  );
-  return response.data.claim;
-}
-
 export async function getDuplicateFlags() {
   const response = await api.get("/staff/duplicate-flags");
   return response.data.flags;
+}
+
+export async function getPatientPendingRecordClaims(patientId) {
+  const response = await api.get(`/staff/patients/${patientId}/pending-record-claims`);
+  return response.data.claims;
+}
+
+export async function issueStaffAccountPairing(patientId, { legacyClaimId, registrationProof, physicalIdChecked } = {}) {
+  const response = await api.post(`/staff/patients/${patientId}/account-pairings`,
+    {
+      ...(legacyClaimId ? { legacyClaimId } : {}),
+      ...(registrationProof ? { registrationProof } : {}),
+      ...(physicalIdChecked ? { physicalIdChecked: true } : {}),
+    });
+  return response.data;
+}
+
+export async function getStaffAccountPairing(pairingId) {
+  const response = await api.get(`/staff/account-pairings/${pairingId}`);
+  return response.data;
+}
+
+export async function cancelStaffAccountPairing(pairingId) {
+  const response = await api.delete(`/staff/account-pairings/${pairingId}`);
+  return response.data;
+}
+
+export async function completeStaffAccountPairing(pairingId, details) {
+  const response = await api.post(`/staff/account-pairings/${pairingId}/complete`, details);
+  return response.data.connection;
+}
+
+export async function refusePatientPendingRecordClaim(patientId, claimId, reviewNote) {
+  const response = await api.post(
+    `/staff/patients/${patientId}/pending-record-claims/${claimId}/refuse`,
+    { reviewNote },
+  );
+  return response.data.claim;
 }

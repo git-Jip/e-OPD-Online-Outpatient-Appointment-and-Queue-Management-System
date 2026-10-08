@@ -7,8 +7,8 @@ import { FormDialog } from "../common/FormDialog.jsx";
  * The candidate is deliberately thin -- an initial, a birth year, the month of
  * the last visit. That is enough for the right person to say "yes, that was my
  * March check-up" and not enough for anyone else to learn something about a
- * stranger. The decision itself is never made here: saying yes only opens a
- * request that OPD staff verify against a physical ID at the counter.
+ * stranger. The decision itself is never made here: the patient presents their
+ * signed-in account at the counter and staff verify a physical ID.
  */
 
 const matchReasonText = {
@@ -21,7 +21,7 @@ export function ExistingRecordMatchDialog({
   open,
   candidates,
   onClose,
-  onClaim,
+  onConnect,
   onDismiss,
 }) {
   const [busyId, setBusyId] = useState("");
@@ -45,7 +45,7 @@ export function ExistingRecordMatchDialog({
       open={open}
       onClose={onClose}
       title="Is this your hospital record?"
-      description="Someone was registered at the OPD counter with details matching yours. Linking it keeps your past visits, queue history and documents in this account."
+      description="Someone was registered at the OPD counter with details matching yours. Staff must confirm your identity before this account can access that record."
     >
       <div className="space-y-4">
         {error ? (
@@ -96,10 +96,10 @@ export function ExistingRecordMatchDialog({
                 <button
                   type="button"
                   disabled={Boolean(busyId)}
-                  onClick={() => run(() => onClaim(candidate), candidate.id)}
+                  onClick={() => run(() => onConnect(candidate), candidate.id)}
                   className="inline-flex flex-1 items-center justify-center rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
                 >
-                  {busyId === candidate.id ? "Sending..." : "Yes, this is my record"}
+                  Connect at the OPD counter
                 </button>
                 <button
                   type="button"
@@ -115,11 +115,9 @@ export function ExistingRecordMatchDialog({
         </ul>
 
         <p className="text-sm font-semibold leading-6 text-ink-soft">
-          Choosing <span className="font-semibold">Yes</span> does not link anything
-          on its own. Bring a valid government ID to the OPD counter so staff can
-          confirm the record is yours. Choosing{" "}
-          <span className="font-semibold">No</span> lets you finish setting up a new
-          record right away.
+          The counter option keeps your entered details here and does not grant access by itself.
+          Bring a physical ID so staff can verify your account. Choosing{" "}
+          <span className="font-semibold">No</span> sets aside this candidate; save your profile again to continue.
         </p>
       </div>
     </FormDialog>

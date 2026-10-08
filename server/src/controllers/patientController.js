@@ -5,7 +5,6 @@ import {
   createMedicalRequestSchema,
   idParamSchema,
   recordClaimTargetParamSchema,
-  submitRecordClaimSchema,
   updatePatientProfileSchema,
 } from "../common/validators/patientSchemas.js";
 import { submitPatientPaymentSchema } from "../common/validators/paymentSchemas.js";
@@ -23,7 +22,6 @@ import { requestAuditContext } from "../services/auditService.js";
 import {
   dismissRecordClaim,
   listMyRecordClaims,
-  submitRecordClaim,
 } from "../services/patientRecordClaimService.js";
 import { getPatientQueues } from "../services/queueService.js";
 import {
@@ -57,20 +55,10 @@ export async function getRecordClaims(req, res) {
   res.json({ claims });
 }
 
-export async function createRecordClaim(req, res) {
-  const { targetPatientId } = submitRecordClaimSchema.parse(req.body);
-  /* The identity comes from the profile the patient just filled in, not from
-     the request: it is the only thing the counter can check an ID against, and
-     it must be the same data the match was made on. */
-  const input = updatePatientProfileSchema.parse(req.body);
-  const claim = await submitRecordClaim(requestAuditContext(req), {
-    ...input,
-    targetPatientId,
-  });
-  res.status(201).json({
-    message:
-      "Request submitted. Bring a valid ID to the OPD counter so staff can confirm the record is yours.",
-    claim,
+export function retireRecordClaimRequest(_req, res) {
+  res.status(410).json({
+    message: "New record requests are closed. Visit the OPD counter to connect your hospital record.",
+    details: { code: "COUNTER_CONNECTION_REQUIRED" },
   });
 }
 

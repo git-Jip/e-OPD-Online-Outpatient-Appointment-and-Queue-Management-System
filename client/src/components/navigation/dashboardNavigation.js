@@ -40,12 +40,6 @@ export const roleNavigation = {
     { label: "Appointments", tabLabel: "Visits", to: "/staff/appointments", icon: "calendar" },
     { label: "Payments", to: "/staff/payments", icon: "payment" },
     { label: "Reports", to: "/staff/reports", icon: "chart" },
-    {
-      label: "Record links",
-      tabLabel: "Links",
-      to: "/staff/record-claims",
-      icon: "userPlus",
-    },
   ],
   ADMIN: [
     { label: "Dashboard", tabLabel: "Home", to: "/admin/dashboard", icon: "dashboard" },

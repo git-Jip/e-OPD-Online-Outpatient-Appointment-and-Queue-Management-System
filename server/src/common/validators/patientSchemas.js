@@ -11,6 +11,7 @@ const optionalPastDate = z.preprocess(
 );
 
 export const updatePatientProfileSchema = z.object({
+  needsCompletion: z.literal(true).optional(),
   firstName: z.string().trim().min(2).max(100),
   middleName: optionalText(100),
   lastName: z.string().trim().min(2).max(100),
