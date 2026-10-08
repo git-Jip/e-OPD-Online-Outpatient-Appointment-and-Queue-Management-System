@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 610" role="img" aria-label="Process flowchart of the Staff Profile module.">
+<rect width="960" height="610" fill="white"/>
+<g transform="translate(0,-44)">
+<g fill="none" stroke="#111" stroke-width="1.6"><path d="M480 128V172"/><path d="M480 230V274"/><path d="M480 332V376"/><path d="M480 434V478"/><path d="M480 532V576"/></g>
+<polygon points="480,172 475,162 485,162" fill="#111" stroke="none"/><polygon points="480,274 475,264 485,264" fill="#111" stroke="none"/><polygon points="480,376 475,366 485,366" fill="#111" stroke="none"/><polygon points="480,478 475,468 485,468" fill="#111" stroke="none"/><polygon points="480,576 475,566 485,566" fill="#111" stroke="none"/>
+<g fill="white" stroke="#111" stroke-width="1.6"><rect x="422" y="86" width="116" height="42" rx="21" ry="21"/><rect x="375" y="172" width="210" height="58"/><rect x="375" y="274" width="210" height="58"/><rect x="375" y="376" width="210" height="58"/><rect x="375" y="478" width="210" height="54"/><rect x="422" y="576" width="116" height="42" rx="21" ry="21"/></g>
+<g fill="#111" font-family="Arial, Helvetica, sans-serif"><text text-anchor="middle" x="480" y="111.7" font-size="13">Start</text><text text-anchor="middle" x="480" y="197.6" font-size="13">Staff opens the profile</text><text text-anchor="middle" x="480" y="213.8" font-size="13">page</text><text text-anchor="middle" x="480" y="299.6" font-size="13">System shows employee</text><text text-anchor="middle" x="480" y="315.8" font-size="13">number and position</text><text text-anchor="middle" x="480" y="401.6" font-size="13">Staff updates contact and</text><text text-anchor="middle" x="480" y="417.8" font-size="13">position details</text><text text-anchor="middle" x="480" y="509.7" font-size="13">System saves the profile</text><text text-anchor="middle" x="480" y="601.7" font-size="13">End</text></g>
+</g>
+</svg>
