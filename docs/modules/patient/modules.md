@@ -293,7 +293,7 @@ The Email-Verified Password Change submodule sends a six-digit Clerk code to the
 
 ## 1.10 Hospital Record Link Module
 
-The Hospital Record Link Module allows a patient who was registered at the OPD counter before creating an online account to have that existing hospital record added to their account, after OPD staff confirm their identity in person.
+The Hospital Record Link Module lets an eligible signed-in patient enter a five-minute code supplied at the OPD counter. A code for the record created in that same walk-in registration connects it immediately. A code for an older counter record waits for OPD staff to check physical ID and the exact receiving account before connecting its history.
 
 ### Figure 10: Hierarchical Diagram of Hospital Record Link Module
 
@@ -301,24 +301,24 @@ The Hospital Record Link Module allows a patient who was registered at the OPD c
 flowchart TB
     M["Hospital Record Link<br/>1.10"]
     M --> A["Existing Record Match Prompt<br/>1.10.1"]
-    M --> B["Record Link Request<br/>1.10.2"]
-    M --> C["Pending Verification Status<br/>1.10.3"]
+    M --> B["Counter Code Entry<br/>1.10.2"]
+    M --> C["Earlier Request Status<br/>1.10.3"]
     M --> D["Not-Me Dismissal<br/>1.10.4"]
 ```
 
-This figure illustrates the Hospital Record Link Module, which consists of Existing Record Match Prompt, Record Link Request, Pending Verification Status, and Not-Me Dismissal submodules.
+This figure illustrates the Hospital Record Link Module, which consists of Existing Record Match Prompt, Counter Code Entry, Earlier Request Status, and Not-Me Dismissal submodules.
 
 ### 1.10.1 Existing Record Match Prompt
 
-The Existing Record Match Prompt submodule appears when the details entered during profile completion match a hospital record created at the OPD counter that no account has claimed. The profile is not saved while a match is unanswered, because the system cannot join two records that both hold visit history. Each match is shown with a partially masked name, birth year, the last four digits of the contact number when the number matched, the month the record was registered, and the month of the last visit, which is enough for the patient to recognise their own record without revealing another person's details.
+The Existing Record Match Prompt submodule appears when details entered during profile completion match a hospital record created at the OPD counter that no account has claimed. The entered form values remain available while the patient decides whether to visit the counter or state that the candidate is another person. Each match is shown with a partially masked name, birth year, the last four digits of the contact number when the number matched, the month the record was registered, and the month of the last visit.
 
-### 1.10.2 Record Link Request
+### 1.10.2 Counter Code Entry
 
-The Record Link Request submodule submits the patient's request to link the matching record. Submitting a request does not link anything on its own; it records the details the patient entered so OPD staff can compare them against a physical identification document at the counter.
+The Counter Code Entry submodule accepts a single-use code from OPD staff on the patient's own signed-in device. The account must have a verified email and accepted terms. A valid same-registration code connects its new record immediately; an older-record code only presents the account to staff for an in-person identity check. Entering the code does not request an extra email or authenticator prompt.
 
-### 1.10.3 Pending Verification Status
+### 1.10.3 Earlier Request Status
 
-The Pending Verification Status submodule explains what the patient must do at the OPD counter and updates automatically once staff decide. While a request is waiting the patient has no patient record yet, so the rest of the patient portal stays unavailable; the patient may withdraw the request at any time and continue as a new patient instead. On approval the linked record's visit history, queue records, and notifications appear in the account immediately. On rejection the staff note is shown and the patient continues with a new record.
+The Earlier Request Status submodule shows any request submitted before new asynchronous requests were closed. A pending request directs the patient to the OPD counter with physical ID and remains withdrawable by that same account. The page checks for staff decisions while open. On connection the record's existing visits, queue and notifications become available; a refusal shows the staff reason. New matching records are handled through counter connection without submitting another review request.
 
 ### 1.10.4 Not-Me Dismissal
 

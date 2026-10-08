@@ -1,15 +1,19 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { hash } from "bcryptjs";
-import { app } from "../../src/app.js";
 import { getBusinessDateText } from "../../src/common/utils/date.js";
-import { prisma } from "../../src/config/prisma.js";
-import { toDatabaseDate } from "../../src/services/doctorService.js";
-import {
-  attemptPatientInvitation,
-  sendPatientInvitation,
-} from "../../src/services/patientInvitationService.js";
-import { ensureSystemRoles } from "../../src/services/roleService.js";
+process.env.PATIENT_ACCOUNT_PAIRING_SECRET = "3".repeat(64); // Disposable fixture key.
+const [{ app }, { prisma }, { toDatabaseDate }, invitation, { ensureSystemRoles }, pairing] =
+  await Promise.all([
+    import("../../src/app.js"),
+    import("../../src/config/prisma.js"),
+    import("../../src/services/doctorService.js"),
+    import("../../src/services/patientInvitationService.js"),
+    import("../../src/services/roleService.js"),
+    import("../../src/services/patientAccountPairingService.js"),
+  ]);
+const { attemptPatientInvitation, sendPatientInvitation } = invitation;
+const { issueAccountPairing } = pairing;
 
 const stamp = randomUUID().slice(0, 8);
 const password = "WalkInInvite123!";
@@ -213,16 +217,74 @@ async function main() {
   );
   const baseline = await postWalkIn(staffHeaders, visit(newPatient(1), "08:00"));
   assert.equal(baseline.invitationSent, false);
+  assert.ok(baseline.patientId);
+  assert.equal(baseline.accountConnectionEligible, true);
+  assert.ok(baseline.registrationHandoff?.proof);
+  const newCode = await issueAccountPairing({ actorUserId: staff.id }, {
+    targetPatientId: baseline.patientId,
+    registrationProof: baseline.registrationHandoff.proof,
+  });
+  const newPairing = await prisma.patientAccountPairing.findUniqueOrThrow({
+    where: { id: newCode.pairing.id },
+  });
+  assert.equal(newPairing.registrationAppointmentId, baseline.appointmentId);
+  assert.equal(newPairing.automaticUntil.toISOString(),
+    new Date(baseline.registrationHandoff.expiresAt).toISOString());
+  assert.ok(newPairing.expiresAt <= newPairing.automaticUntil);
+  assert.ok(!JSON.stringify(newPairing).includes(newCode.code));
+  const nearDeadline = new Date(newPairing.automaticUntil.getTime() - 1000);
+  const reissued = await issueAccountPairing({ actorUserId: staff.id }, {
+    targetPatientId: baseline.patientId,
+    registrationProof: baseline.registrationHandoff.proof,
+  }, { currentTime: () => nearDeadline });
+  assert.equal(reissued.pairing.expiresAt.toISOString(), newPairing.automaticUntil.toISOString());
+  assert.ok((await prisma.patientAccountPairing.findUniqueOrThrow({
+    where: { id: newPairing.id },
+  })).cancelledAt);
+  let clockReads = 0;
+  await assert.rejects(
+    issueAccountPairing({ actorUserId: staff.id }, {
+      targetPatientId: baseline.patientId,
+      registrationProof: baseline.registrationHandoff.proof,
+    }, { currentTime: () => clockReads++ ? newPairing.automaticUntil : nearDeadline }),
+    (error) => error.statusCode === 409,
+  );
+  assert.equal((await prisma.patientAccountPairing.findUniqueOrThrow({
+    where: { id: reissued.pairing.id },
+  })).cancelledAt, null, "failed deadline crossing must roll back reissue cancellation");
+  await assert.rejects(
+    issueAccountPairing({ actorUserId: staff.id }, {
+      targetPatientId: baseline.patientId,
+      registrationProof: baseline.registrationHandoff.proof + "A",
+    }),
+    (error) => error.statusCode === 409,
+  );
+  await assert.rejects(
+    issueAccountPairing({ actorUserId: staff.id }, {
+      targetPatientId: baseline.patientId,
+      registrationProof: baseline.registrationHandoff.proof,
+    }, { currentTime: () => new Date(baseline.registrationHandoff.expiresAt) }),
+    (error) => error.statusCode === 409,
+  );
   const optedOut = await postWalkIn(
     staffHeaders,
     visit(newPatient(2), "08:30", { invitePatient: false, inviteEmail: invitationEmail }),
   );
   assert.equal(optedOut.invitationSent, false);
+  assert.ok(optedOut.registrationHandoff?.proof);
+  await assert.rejects(
+    issueAccountPairing({ actorUserId: staff.id }, {
+      targetPatientId: optedOut.patientId,
+      registrationProof: baseline.registrationHandoff.proof,
+    }),
+    (error) => error.statusCode === 409,
+  );
   const optedIn = await postWalkIn(
     staffHeaders,
     visit(newPatient(3), "09:00", { invitePatient: true, inviteEmail: invitationEmail }),
   );
   assert.ok(optedIn.queueNumber);
+  assert.equal(optedIn.accountConnectionEligible, true);
   assert.equal(optedIn.invitationSent, false);
   assert.equal(optedIn.invitationError, "not-configured");
   assert.ok(!JSON.stringify(optedIn).includes(invitationEmail));
@@ -230,6 +292,7 @@ async function main() {
     where: { id: optedIn.appointmentId },
     include: { patient: { include: { user: true } } },
   });
+  assert.equal(optedIn.patientId, shell.patientId);
   userIds.push(shell.patient.userId);
   const otherShells = await prisma.appointment.findMany({
     where: { id: { in: [baseline.appointmentId, optedOut.appointmentId] } },
@@ -296,9 +359,19 @@ async function main() {
       }),
     );
     assert.ok(response.queueNumber);
+    assert.equal(response.patientId, patientId);
+    assert.equal(response.accountConnectionEligible, patientId === shell.patientId);
     assert.equal(response.invitationSent, false);
     assert.equal(response.invitationError, reason);
+    assert.equal(response.registrationHandoff, undefined);
   }
+  await assert.rejects(
+    issueAccountPairing({ actorUserId: staff.id }, {
+      targetPatientId: optedIn.patientId,
+      registrationProof: optedIn.registrationHandoff.proof,
+    }),
+    (error) => error.statusCode === 409,
+  );
 
   const audits = await prisma.auditTrail.findMany({
     where: { actorUserId: staff.id, action: "PATIENT_INVITATION_ATTEMPT" },
@@ -371,6 +444,7 @@ main()
     if (server) await new Promise((resolve) => server.close(resolve));
     await prisma.auditTrail.deleteMany({ where: { actorUserId: { in: userIds } } });
     await prisma.notification.deleteMany({ where: { userId: { in: userIds } } });
+    await prisma.patientAccountPairing.deleteMany({ where: { initiatedByUserId: { in: userIds } } });
     if (doctorId) {
       await prisma.priorityRequest.deleteMany({ where: { queue: { queueSession: { doctorId } } } });
       await prisma.queue.deleteMany({ where: { queueSession: { doctorId } } });

@@ -147,11 +147,16 @@ build's chunk-size warning is expected.
 - Page-level success/warning/error messages are fixed **toasts**; field-level
   validation stays beside its field.
 - Server validation uses Zod. Protected sensitive endpoints return a Clerk
-  reverification challenge **before** a side effect: patient actions need an
-  available factor, personnel actions need strict MFA, within a ten-minute
-  window. Doctor medical-request release and patient or doctor-secretary
-  payment actions are approved exceptions to the extra challenge; normal
-  session, role, permission, payment, and release checks still apply.
+  reverification challenge **before** a side effect: patient actions normally
+  need an available factor, personnel actions normally need strict MFA, within
+  a ten-minute window. Doctor medical-request release, patient or doctor-secretary
+  payment actions, OPD staff patient account-connection actions, and patient
+  counter-code redemption are approved exceptions to the extra challenge.
+  Personnel MFA at sign-in remains mandatory. Staff connection actions retain
+  their separate permission; patient redemption retains a signed-in account,
+  verified email and consent. Older-record ID and exact-account checks, code
+  limits, conflict checks, and audit still apply; unrelated sensitive actions
+  still reverify.
 - Structured API conflicts carry a code the client switches on — e.g.
   `PATIENT_RECORD_MATCH_FOUND`, `PATIENT_RECORD_CLAIM_PENDING`,
   `WALK_IN_DUPLICATE_CANDIDATES`.
@@ -175,7 +180,8 @@ steps it applies to. Nothing is overridden today.
   a counter-created patient record to an online account by email, phone,
   demographics or invitation alone. The sole automatic exception is the one
   brand-new record created by the current OPD walk-in registration: authorized
-  OPD staff with `PATIENT_RECORD_CLAIM_REVIEW` and recent strict MFA issue a
+  OPD staff with `PATIENT_RECORD_CLAIM_REVIEW` and an authenticator-backed
+  personnel session issue a
   five-minute, single-use code from that registration's success state. An
   eligible authenticated patient may redeem it within 15 minutes of the
   registration, without an ID check or later staff approval. Staff cancel the
@@ -198,6 +204,12 @@ steps it applies to. Nothing is overridden today.
   answer in code.
 
 ## Change log
+
+- 2026-10-08: Added the approved account-connection exception to the extra
+  staff reverification prompt. Impact: authenticated OPD staff with the
+  separate permission may issue or decide a connection without a second
+  Clerk challenge, and patients may redeem a valid counter code without a
+  second email prompt; personnel sign-in MFA and all record-specific checks stay.
 
 - 2026-10-08: Narrowed the counter-record linking boundary for the approved
   assisted-account spec revision 5. Impact: plans and code may allow automatic

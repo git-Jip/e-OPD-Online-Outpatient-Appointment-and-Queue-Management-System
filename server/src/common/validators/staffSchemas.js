@@ -106,6 +106,11 @@ export const staffIdSchema = z.object({
   id: z.string().uuid(),
 });
 
+export const pendingClaimParamsSchema = z.object({
+  id: z.string().uuid(),
+  claimId: z.string().uuid(),
+});
+
 export const staffProfileSchema = z.object({
   firstName: z.string().trim().min(2).max(100),
   middleName: optionalText(100),
@@ -126,8 +131,10 @@ export const recordClaimQuerySchema = z.object({
 });
 
 export const approveRecordClaimSchema = z.object({
+  pairingId: z.string().uuid(),
+  physicalIdChecked: z.literal(true),
   reviewNote: optionalText(500),
-});
+}).strict();
 
 /* A rejection is the only thing the patient is told about the decision, so it
    has to say something. Mirrors the priority-claim rule. */

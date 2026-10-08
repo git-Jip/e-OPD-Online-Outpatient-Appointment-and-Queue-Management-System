@@ -32,6 +32,7 @@ const envSchema = z
     JWT_EXPIRES_IN: z.string().default("8h"),
     CLERK_PUBLISHABLE_KEY: z.string().min(1).optional(),
     CLERK_SECRET_KEY: z.string().min(1).optional(),
+    PATIENT_ACCOUNT_PAIRING_SECRET: optionalNonEmptyString,
     SMTP_HOST: z.string().min(1).optional(),
     SMTP_PORT: z.coerce.number().int().positive().default(587),
     SMTP_USER: z.string().min(1).optional(),

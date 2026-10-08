@@ -9,3 +9,4 @@ accepted decision without the user's approval.
 | # | Decision | Status |
 | --- | --- | --- |
 | [0001](0001-payment-release-reverification-exceptions.md) | Reverification exceptions for release and payments | accepted |
+| [0002](0002-account-connection-reverification-exception.md) | Reverification exception for OPD patient account connection | accepted |

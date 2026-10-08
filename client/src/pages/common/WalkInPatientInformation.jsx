@@ -1,4 +1,5 @@
 import { formatLongDate } from "../../utils/date.js";
+import { StaffAccountConnection } from "../../components/patient/StaffAccountConnection.jsx";
 
 /* Staff receive the full contact number; the secretary endpoint returns only
    the last four digits. */
@@ -44,6 +45,7 @@ export function WalkInPatientInformation({
   visit,
   updateVisit,
   offerPatientInvitation,
+  allowPatientConnection,
 }) {
   function handleComboKeyDown(event) {
     if (event.key === "Escape") {
@@ -393,6 +395,13 @@ export function WalkInPatientInformation({
             If the patient agrees to an online account, enter their email. Registering the visit requests an invitation; leave this blank if they decline or have no email. They sign up privately with a password or Google.
           </p>
         </div>
+      ) : null}
+      {allowPatientConnection && mode === "existing" && selectedPatient?.isInvitationEligible ? (
+        <StaffAccountConnection
+          key={selectedPatient.id}
+          patientId={selectedPatient.id}
+          patientName={selectedPatient.name}
+        />
       ) : null}
     </div>
   );

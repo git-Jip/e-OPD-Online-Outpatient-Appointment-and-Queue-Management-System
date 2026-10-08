@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { prisma } from "../config/prisma.js";
+import { env } from "../config/env.js";
 import { AppError } from "../common/utils/AppError.js";
 import { restorePatient } from "./patientArchiveService.js";
 import { getBusinessDateText } from "../common/utils/date.js";
@@ -11,6 +12,7 @@ import {
   patientContactFields,
 } from "../common/utils/phone.js";
 import { flagSuspectedDuplicates } from "./patientMatchService.js";
+import { createRegistrationHandoff } from "../security/patientRegistrationHandoff.js";
 import {
   attemptPatientInvitation,
   isInvitationEligibleUser,
@@ -285,6 +287,8 @@ export async function registerWalkInVisit({
     );
     return {
       appointmentId: appointment.id,
+      registrationCreatedAt: appointment.createdAt,
+      patientId: patient.id,
       queueNumber: queue.queueNumber,
       patientSource: input.existingPatientId ? "EXISTING" : "NEW",
       invitationEligible: input.existingPatientId
@@ -325,12 +329,32 @@ export async function registerWalkInVisit({
     return response;
   }
 
+  const staffResponse = {
+    ...response,
+    patientId: result.patientId,
+    accountConnectionEligible: result.invitationEligible,
+  };
+  if (result.patientSource === "NEW") {
+    try {
+      staffResponse.registrationHandoff = createRegistrationHandoff({
+        appointmentId: result.appointmentId,
+        patientId: result.patientId,
+        staffUserId: actorUserId,
+        createdAt: result.registrationCreatedAt,
+      }, env.PATIENT_ACCOUNT_PAIRING_SECRET);
+    } catch {
+      // Registration and queue issuance already committed; fail this optional
+      // handoff closed without inviting another registration attempt.
+      staffResponse.registrationHandoffUnavailable = true;
+    }
+  }
+
   if (!input.invitePatient) {
-    return { ...response, invitationSent: false };
+    return { ...staffResponse, invitationSent: false };
   }
 
   return {
-    ...response,
+    ...staffResponse,
     ...(await attemptPatientInvitation({
       email: input.inviteEmail,
       clientOrigin,

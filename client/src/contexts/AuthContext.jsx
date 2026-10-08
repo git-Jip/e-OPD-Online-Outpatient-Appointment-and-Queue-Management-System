@@ -9,6 +9,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { clerkPaths, isClerkConfigured } from "../config/clerk.js";
@@ -93,6 +94,7 @@ function ClerkAuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState("");
   const [retryCount, setRetryCount] = useState(0);
+  const refreshEpochRef = useRef(0);
 
   useEffect(() => {
     localStorage.removeItem(retiredTokenKey);
@@ -140,6 +142,7 @@ function ClerkAuthProvider({ children }) {
     }
 
     if (!isSignedIn || !sessionId) {
+      refreshEpochRef.current += 1;
       clearSessionSync();
       setUser(null);
       setAuthError("");
@@ -150,6 +153,7 @@ function ClerkAuthProvider({ children }) {
     }
 
     if (session?.currentTask) {
+      refreshEpochRef.current += 1;
       setUser(null);
       setAuthError("");
       setLoading(false);
@@ -195,6 +199,7 @@ function ClerkAuthProvider({ children }) {
 
   useEffect(() => {
     const clearExpiredSession = () => {
+      refreshEpochRef.current += 1;
       clearSessionSync();
       setUser(null);
       setAuthError("Your secure session expired. Please sign in again.");
@@ -215,6 +220,7 @@ function ClerkAuthProvider({ children }) {
         return;
       }
       redirecting = true;
+      refreshEpochRef.current += 1;
       clearSessionSync();
       setLoading(true);
       setAuthError("");
@@ -255,6 +261,7 @@ function ClerkAuthProvider({ children }) {
 
   const completeClerkSession = useCallback(
     async (clerkToken, mode = getRequestedAuthMode()) => {
+      refreshEpochRef.current += 1;
       setLoading(true);
       setAuthError("");
 
@@ -274,22 +281,40 @@ function ClerkAuthProvider({ children }) {
   );
 
   const refreshUser = useCallback(async () => {
+    const expectedSessionId = clerk.session?.id ?? sessionId;
+    const epoch = refreshEpochRef.current;
+    if (!expectedSessionId) {
+      throw new Error("Your secure session is not ready. Please try again.");
+    }
     const result = await getCurrentUser();
-    setUser((currentUser) => ({
-      ...result.user,
-      ...(result.user.mfa || !currentUser?.mfa
-        ? {}
-        : { mfa: currentUser.mfa }),
-    }));
+    if (refreshEpochRef.current !== epoch || clerk.session?.id !== expectedSessionId) {
+      throw new Error("Your sign-in changed while checking account status.");
+    }
+    setUser((currentUser) => {
+      if (refreshEpochRef.current !== epoch || clerk.session?.id !== expectedSessionId) {
+        return currentUser;
+      }
+      return {
+        ...result.user,
+        ...(result.user.mfa || !currentUser?.mfa
+          ? {}
+          : { mfa: currentUser.mfa }),
+      };
+    });
+    if (refreshEpochRef.current !== epoch || clerk.session?.id !== expectedSessionId) {
+      throw new Error("Your sign-in changed while checking account status.");
+    }
     return result.user;
-  }, []);
+  }, [clerk, sessionId]);
 
   const retryAuthSync = useCallback(async () => {
+    refreshEpochRef.current += 1;
     clearSessionSync();
     setRetryCount((current) => current + 1);
   }, []);
 
   const logout = useCallback(async () => {
+    refreshEpochRef.current += 1;
     clearSessionSync();
     setUser(null);
     setAuthError("");

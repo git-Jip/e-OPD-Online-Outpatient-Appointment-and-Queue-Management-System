@@ -37,7 +37,7 @@ The Recent Activity Panels submodule presents current appointment rows, queue la
 
 ## 1.2 Patients Module
 
-The Patients Module provides a searchable OPD-wide patient directory for staff.
+The Patients Module provides a searchable OPD-wide patient directory, in-person account connection for eligible counter records, and read-only possible-duplicate warnings.
 
 ### Figure 2: Hierarchical Diagram of Patients Module
 
@@ -47,9 +47,11 @@ flowchart TB
     M --> A["Patient Search<br/>1.2.1"]
     M --> B["Patient Name List<br/>1.2.2"]
     M --> C["Patient Record Details<br/>1.2.3"]
+    M --> D["Counter Account Connection<br/>1.2.4"]
+    M --> E["Possible Duplicates<br/>1.2.5"]
 ```
 
-This figure illustrates the Patients Module, which consists of Patient Search, Patient Name List, and Patient Record Details submodules.
+This figure illustrates the Patients Module, which consists of Patient Search, Patient Name List, Patient Record Details, Counter Account Connection, and Possible Duplicates submodules.
 
 ### 1.2.1 Patient Search
 
@@ -62,6 +64,14 @@ The Patient Name List submodule displays matching patients by patient name only,
 ### 1.2.3 Patient Record Details
 
 The Patient Record Details submodule opens after selecting a patient name and displays the patient's contact information, online-account state, gender when provided, birth date, hospital patient details, address, total OPD visits, latest checkup concern, doctor's diagnosis when available, and latest appointment status. A record created at the OPD counter that no patient has claimed shows that it is not yet linked to an online account instead of an email address, and is marked as a counter record in the directory list. It also provides a read-only completed consultation history across all OPD doctors, showing each visit date, checkup concern, diagnosis, and responsible doctor.
+
+### 1.2.4 Counter Account Connection
+
+For an eligible active counter record, authorized OPD staff may check the patient's physical ID, issue a five-minute code, and compare the exact signed-in receiving account before confirming the connection. Existing pending requests for that selected record show the submitted identity and counter details; staff may select the requesting account or refuse the request with a reason. Connection preserves the record's visits and queue and requires the separate account-connection permission. Archived records show their details without a connection control.
+
+### 1.2.5 Possible Duplicates
+
+The Possible Duplicates submodule shows recent, read-only warnings about records that may refer to the same person. It states its time and result limits and does not merge patient histories.
 
 ## 1.3 Walk-ins Module
 
@@ -86,7 +96,7 @@ The Patient Selection Mode submodule lets staff choose whether the walk-in visit
 
 ### 1.3.2 New Patient Entry
 
-The New Patient Entry submodule provides the personnel workflow for creating an official hospital record when a first-time walk-in patient is not already registered. It collects required patient identity, contact, address, and birth date information. Before a new record is created the system checks for patients already on file with the same mobile number, or the same name and date of birth, and refuses the registration while showing the matching records so staff can select an existing patient instead. Staff may confirm that the person in front of them is a different patient and register anyway, which is recorded in the audit trail.
+The New Patient Entry submodule provides the personnel workflow for creating an official hospital record when a first-time walk-in patient is not already registered. It collects required patient identity, contact, address, and birth date information. An optional patient-agreed email requests an account invitation after successful registration; staff do not enter a password. Before a new record is created the system checks for patients already on file with the same mobile number, or the same name and date of birth, and refuses the registration while showing the matching records so staff can select an existing patient instead. Staff may confirm that the person in front of them is a different patient and register anyway, which is recorded in the audit trail.
 
 ### 1.3.3 Walk-in Visit Details
 
@@ -94,7 +104,7 @@ The Walk-in Visit Details submodule captures the doctor, same-day appointment da
 
 ### 1.3.4 Immediate Queue Assignment
 
-The Immediate Queue Assignment submodule creates the walk-in appointment as checked in and assigns a queue number immediately when the doctor's queue can accept new entries.
+The Immediate Queue Assignment submodule creates the walk-in appointment as checked in and assigns a queue number immediately when the doctor's queue can accept new entries. After a new-record registration, authorized staff can issue a five-minute code from that registration's success state while the patient is present. An eligible signed-in patient who enters it within the registration window receives that new record without another staff review; cancellation or expiry leaves the visit and queue intact.
 
 ## 1.4 Appointments Module
 
@@ -238,7 +248,7 @@ The Read Status Management submodule allows staff to mark individual notificatio
 
 ## 1.9 Account Security Module
 
-The Account Security Module lets OPD staff manage a Clerk username, sign-in methods, required authenticator-app MFA, backup codes, passwords, connected accounts, and active sessions. OPD staff cannot access the personnel workspace or protected APIs until an authenticator is enrolled and the current session has verified the second factor. Protected personnel actions require recent strict multi-factor reverification. OPD staff retain read-only payment monitoring; payment verification remains with the assigned doctor's secretary.
+The Account Security Module lets OPD staff manage a Clerk username, sign-in methods, required authenticator-app MFA, backup codes, passwords, connected accounts, and active sessions. OPD staff cannot access the personnel workspace or protected APIs until an authenticator is enrolled and the current session has verified the second factor. Protected personnel actions generally require recent strict multi-factor reverification; account-code issuance, older-record connection and pending-request refusal use the current authenticator-backed staff session without an extra prompt. OPD staff retain read-only payment monitoring; payment verification remains with the assigned doctor's secretary.
 
 ### Figure 9: Hierarchical Diagram of Account Security Module
 
@@ -263,36 +273,3 @@ The Sign-in Methods and Sessions submodule supports password and connected-accou
 ### 1.9.3 Email-Verified Password Change
 
 The Email-Verified Password Change submodule sends a six-digit Clerk code to the staff member's verified primary email before accepting the current and replacement passwords. A successful change revokes the staff member's other sessions.
-
-## 1.10 Record Link Requests Module
-
-The Record Link Requests Module allows staff to verify, in person, whether a hospital record created at the OPD counter belongs to a patient who has since created an online account, and to link it when the patient's identity is confirmed.
-
-### Figure 10: Hierarchical Diagram of Record Link Requests Module
-
-```mermaid
-flowchart TB
-    M["Record Link Requests<br/>1.10"]
-    M --> A["Pending Request List<br/>1.10.1"]
-    M --> B["Identity Comparison Panel<br/>1.10.2"]
-    M --> C["Approval and Rejection Decision<br/>1.10.3"]
-    M --> D["Possible Duplicate Flags<br/>1.10.4"]
-```
-
-This figure illustrates the Record Link Requests Module, which consists of Pending Request List, Identity Comparison Panel, Approval and Rejection Decision, and Possible Duplicate Flags submodules.
-
-### 1.10.1 Pending Request List
-
-The Pending Request List submodule shows record link requests awaiting verification, with the longest-waiting request first, and supports filtering by waiting, linked, rejected, or all requests. The list refreshes automatically while the page is open.
-
-### 1.10.2 Identity Comparison Panel
-
-The Identity Comparison Panel submodule presents two identities side by side for each request: the name, date of birth, contact number, and verified account email the patient entered online, frozen at the moment the request was submitted, and the name, date of birth, contact number, address, registration date, and visit count recorded on the counter-created record. Staff compare both against the patient's physical identification document.
-
-### 1.10.3 Approval and Rejection Decision
-
-The Approval and Rejection Decision submodule records the verification outcome. Approval requires recent strict multi-factor reverification and transfers the hospital record to the patient's online account, retiring the counter-created account and carrying its notifications across. Rejection requires a note, which is shown to the patient. Both outcomes notify the patient in-app and write an audit entry that records the staff member, the request, and the accounts involved. A record that has already been linked to another account cannot be approved.
-
-### 1.10.4 Possible Duplicate Flags
-
-The Possible Duplicate Flags submodule lists pairs of records that appear to describe the same person but cannot be linked automatically, because both already belong to live accounts or carry visit history. The list is read-only and exists so staff can reconcile the records manually; the system does not merge records that both hold clinical history.

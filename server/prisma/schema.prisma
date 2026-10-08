@@ -308,6 +308,8 @@ model User {
   syncOperations            SyncOperation[]
   recordClaimsSubmitted     PatientRecordClaim[] @relation("PatientRecordClaimClaimant")
   recordClaimsReviewed      PatientRecordClaim[] @relation("PatientRecordClaimReviewedBy")
+  pairingsInitiated         PatientAccountPairing[] @relation("PatientAccountPairingInitiator")
+  pairingsClaimed           PatientAccountPairing[] @relation("PatientAccountPairingClaimant")
 
   @@index([roleId, status])
   @@index([isDemo])
@@ -371,6 +373,7 @@ model Patient {
   priorityRequests          PriorityRequest[]
   medicalRequests           MedicalRequest[]
   recordClaims              PatientRecordClaim[] @relation("PatientRecordClaimTarget")
+  accountPairings           PatientAccountPairing[]
 
   @@index([lastName, firstName, dateOfBirth])
   @@index([contactNumber])
@@ -546,6 +549,7 @@ model Appointment {
   paymentRecord      PaymentRecord?
   medicalRequests    MedicalRequest[]
   notifications      Notification[]
+  accountPairings     PatientAccountPairing[] @relation("PairingRegistrationAppointment")
 
   @@unique([patientId, doctorId, appointmentDate, startTime])
   @@index([doctorId, appointmentDate, status])
@@ -660,11 +664,42 @@ model PatientRecordClaim {
   claimant               User                     @relation("PatientRecordClaimClaimant", fields: [claimantUserId], references: [id], onDelete: Cascade)
   target                 Patient                  @relation("PatientRecordClaimTarget", fields: [targetPatientId], references: [id], onDelete: Cascade)
   reviewedBy             User?                    @relation("PatientRecordClaimReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+  accountPairings        PatientAccountPairing[]
 
   @@unique([claimantUserId, targetPatientId])
   @@index([status, submittedAt])
   @@index([targetPatientId, status])
   @@index([reviewedById])
+}
+
+model PatientAccountPairing {
+  id                   String              @id @default(uuid()) @db.Uuid
+  codeHash             String              @unique @db.VarChar(64)
+  targetPatientId      String              @db.Uuid
+  initiatedByUserId    String              @db.Uuid
+  claimantUserId       String?             @db.Uuid
+  clerkUserId          String?             @db.VarChar(128)
+  clerkSessionId       String?             @db.VarChar(128)
+  legacyClaimId        String?             @db.Uuid
+  legacyClaimUpdatedAt DateTime?
+  registrationAppointmentId String?        @db.Uuid
+  automaticUntil       DateTime?
+  createdAt            DateTime            @default(now())
+  expiresAt            DateTime
+  boundAt              DateTime?
+  consumedAt           DateTime?
+  cancelledAt          DateTime?
+  target               Patient             @relation(fields: [targetPatientId], references: [id], onDelete: Restrict)
+  initiator            User                @relation("PatientAccountPairingInitiator", fields: [initiatedByUserId], references: [id], onDelete: Restrict)
+  claimant             User?               @relation("PatientAccountPairingClaimant", fields: [claimantUserId], references: [id], onDelete: Restrict)
+  legacyClaim          PatientRecordClaim? @relation(fields: [legacyClaimId], references: [id], onDelete: Restrict)
+  registrationAppointment Appointment?    @relation("PairingRegistrationAppointment", fields: [registrationAppointmentId], references: [id], onDelete: Restrict)
+
+  @@index([initiatedByUserId, targetPatientId, createdAt])
+  @@index([targetPatientId, expiresAt])
+  @@index([claimantUserId, boundAt])
+  @@index([expiresAt])
+  @@index([registrationAppointmentId])
 }
 
 model MedicalRequest {

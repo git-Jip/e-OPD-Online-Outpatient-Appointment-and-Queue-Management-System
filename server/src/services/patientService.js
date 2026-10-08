@@ -159,6 +159,33 @@ export async function updatePatientProfile(context, input) {
           where: { userId },
         });
 
+        if (input.needsCompletion) {
+          if (existingPatient) {
+            throw new AppError(
+              "Your hospital record is now connected. Reload your profile before making changes.",
+              409,
+              { code: "PATIENT_PROFILE_SETUP_STALE" },
+            );
+          }
+          const boundPairing = await transaction.patientAccountPairing.findFirst({
+            where: {
+              claimantUserId: userId,
+              boundAt: { not: null },
+              consumedAt: null,
+              cancelledAt: null,
+              expiresAt: { gt: new Date() },
+            },
+            select: { id: true },
+          });
+          if (boundPairing) {
+            throw new AppError(
+              "Your account is waiting for the OPD counter check. Cancel the code before setting up a new profile.",
+              409,
+              { code: "PATIENT_ACCOUNT_PAIRING_PENDING" },
+            );
+          }
+        }
+
         /* Creating the first record is the one moment a duplicate can be born,
            so matching and creation stay in this transaction. An existing
            patient editing their number to a family member's passes through:

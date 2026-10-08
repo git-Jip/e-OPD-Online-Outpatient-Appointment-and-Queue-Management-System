@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { FormField } from "../../components/common/FormField.jsx";
 import { ExistingRecordMatchDialog } from "../../components/patient/ExistingRecordMatchDialog.jsx";
+import { PatientCounterConnection } from "../../components/patient/PatientCounterConnection.jsx";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import {
@@ -12,7 +13,6 @@ import { getApiError } from "../../services/api.js";
 import {
   dismissRecordClaim,
   getPatientProfile,
-  submitRecordClaim,
   updatePatientProfile,
 } from "../../services/patientService.js";
 import { patientRecordLinkPath } from "../../utils/auth.js";
@@ -31,11 +31,17 @@ function getAgeOn(dateOfBirth, dateText) {
 }
 
 export function PatientProfilePage() {
-  const { refreshUser } = useAuth();
+  const { user } = useAuth();
+  return <PatientProfileContent key={user?.id ?? "signed-out"} />;
+}
+
+function PatientProfileContent() {
+  const { user, refreshUser } = useAuth();
   const navigate = useNavigate();
   const savePatientProfile = useReverifiedAction(updatePatientProfile);
-  const sendRecordClaim = useReverifiedAction(submitRecordClaim);
   const [matchCandidates, setMatchCandidates] = useState([]);
+  const [showCounterConnection, setShowCounterConnection] = useState(false);
+  const [pendingGuidance, setPendingGuidance] = useState(false);
   const [profile, setProfile] = useState(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -131,6 +137,11 @@ export function PatientProfilePage() {
     setError("");
     setMessage("");
 
+    if (profile.needsCompletion && showCounterConnection) {
+      setError("Finish or cancel the counter connection before creating a new profile.");
+      return;
+    }
+
     if (profile.needsCompletion && !patientRegistrationType) {
       setError("Choose if you are a new or old patient before completing your profile.");
       return;
@@ -150,12 +161,15 @@ export function PatientProfilePage() {
       const details = requestError.response?.data?.details;
 
       if (details?.code === "PATIENT_RECORD_MATCH_FOUND") {
+        dirtyRef.current = true;
         setMatchCandidates(details.candidates);
         return;
       }
 
       if (details?.code === "PATIENT_RECORD_CLAIM_PENDING") {
-        navigate(patientRecordLinkPath);
+        dirtyRef.current = true;
+        setPendingGuidance(true);
+        setShowCounterConnection(true);
         return;
       }
 
@@ -165,18 +179,10 @@ export function PatientProfilePage() {
     }
   }
 
-  async function claimExistingRecord(candidate) {
-    try {
-      await sendRecordClaim({ ...profile, targetPatientId: candidate.id });
-    } catch (claimError) {
-      throw new Error(getSensitiveActionError(claimError), {
-        cause: claimError,
-      });
-    }
-
+  function openCounterConnection() {
+    dirtyRef.current = true;
     setMatchCandidates([]);
-    await refreshUser();
-    navigate(patientRecordLinkPath);
+    setShowCounterConnection(true);
   }
 
   async function setAsideExistingRecord(candidate) {
@@ -230,7 +236,7 @@ export function PatientProfilePage() {
         </h1>
         <p className="mt-3 text-sm font-semibold leading-6 text-ink-soft">
           {profile?.needsCompletion
-            ? "Your Google account is connected. Complete your patient profile before booking appointments."
+            ? "Complete your patient profile before booking appointments."
             : "Keep your contact and address information current."}
         </p>
       </div>
@@ -242,13 +248,36 @@ export function PatientProfilePage() {
       ) : null}
       {error ? <div className="status-error">{error}</div> : null}
 
+      {profile?.needsCompletion ? (
+        <div className="mt-6">
+          {showCounterConnection ? (
+            <>
+              <PatientCounterConnection
+                key={user?.id}
+                pending={pendingGuidance}
+                onClose={() => setShowCounterConnection(false)}
+              />
+              {pendingGuidance ? (
+                <button type="button" onClick={() => navigate(patientRecordLinkPath)} className="mt-3 text-sm font-semibold text-brand-700">
+                  View or withdraw your earlier request
+                </button>
+              ) : null}
+            </>
+          ) : (
+            <button type="button" onClick={() => setShowCounterConnection(true)} className="rounded-xl border border-brand-100 bg-white px-5 py-3 text-left text-sm font-semibold text-brand-700">
+              Have a hospital record? Connect it at the OPD counter
+            </button>
+          )}
+        </div>
+      ) : null}
+
       {profile && needsPatientTypeChoice ? (
         <section className="mt-6 rounded-xl border border-brand-100 bg-white p-5">
           <h2 className="text-xl font-semibold tracking-tight text-ink">
             Have you visited this hospital before?
           </h2>
           <p className="mt-2 text-sm font-semibold leading-6 text-ink-soft">
-            This helps the hospital match your Google account with the right patient record.
+            This helps the hospital find the right patient record for your account.
           </p>
 
           <div className="mt-5 grid gap-3 sm:grid-cols-2">
@@ -361,13 +390,18 @@ export function PatientProfilePage() {
               applies.
             </p>
           </div>
-          <button disabled={saving} className="primary-action w-full sm:col-span-2">
+          <button disabled={saving || (profile.needsCompletion && showCounterConnection)} className="primary-action w-full sm:col-span-2">
             {saving
               ? "Saving..."
               : profile.needsCompletion
                 ? "Complete profile"
                 : "Save profile"}
           </button>
+          {profile.needsCompletion && showCounterConnection ? (
+            <p className="text-sm font-semibold text-ink-soft sm:col-span-2">
+              Finish or cancel the counter connection before creating a new profile.
+            </p>
+          ) : null}
         </form>
       ) : !profile ? (
         <div className="patient-empty-state mt-6">
@@ -391,7 +425,7 @@ export function PatientProfilePage() {
         open={matchCandidates.length > 0}
         candidates={matchCandidates}
         onClose={() => setMatchCandidates([])}
-        onClaim={claimExistingRecord}
+        onConnect={openCounterConnection}
         onDismiss={setAsideExistingRecord}
       />
     </section>

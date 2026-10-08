@@ -3,11 +3,18 @@ artifact: plan
 schema: 1
 feature: 20261002-assisted-patient-account-setup
 revision: 1
-status: plan-approved
+status: stale
 risk: high-risk
 ---
 
 # Plan 3: Record-link review inside OPD Patients
+
+> **Superseded on 2026-10-06 by spec revision 4. Do not implement this plan.**
+> The current spec retires the separate review worklist after a verified
+> counter connection replaces it. This document records the earlier approved
+> approach only; the current sequence starts at
+> `plan-3-counter-pairing-server.md` and ends with
+> `plan-7-retire-record-links.md`.
 
 - Feature: `.agents/features/20261002-assisted-patient-account-setup/spec.md`
 - Design: `design.md` (invitation half); this plan preserves the existing
@@ -16,7 +23,8 @@ risk: high-risk
 - Spec revision: 3
 - Depends on: the patient-directory archive's protected UI and strict-MFA
   manual verification being recorded, and Plans 1-2 independently reviewed.
-- Status: plan-approved
+- Status: stale
+- Superseded note: spec revision 4 replaces this plan; historical approval does not apply.
 - Approval: user approved revision 1 against spec revision 3 on 2026-10-05.
 - Estimate: under 400 changed lines if the existing review component is reused.
   Split before retiring the old route and navigation if the diff grows beyond
@@ -150,7 +158,7 @@ to `/staff/patients?view=links` rather than becoming a dead end.
 
 ## Acceptance and rollback
 
-- Spec: AC7, AC8, AC9, AC10, AC11, AC12, AC13, AC14, AC15, AC16
+- Historical coverage only: the current spec assigns these criteria to the revised plans.
 
 This plan owns the record-link and existing-safeguard acceptance criteria. It
 must leave existing server routes and persisted

@@ -53,6 +53,7 @@ export function WalkInRegistrationPage({
   liveSearch = false,
   allowNewPatient = true,
   allowPatientInvitation = false,
+  allowPatientConnection = false,
 }) {
   const [mode, setMode] = useState("existing");
   const [doctors, setDoctors] = useState([]);
@@ -245,6 +246,11 @@ export function WalkInRegistrationPage({
       setLastRegistered({
         queueNumber: result.queueNumber,
         patientName: patientLabel,
+        patientId: result.patientId,
+        accountConnectionEligible: result.accountConnectionEligible,
+        newPatient: mode === "new",
+        registrationHandoff: mode === "new" ? result.registrationHandoff ?? null : null,
+        registrationHandoffUnavailable: mode === "new" && Boolean(result.registrationHandoffUnavailable),
         invitationFeedback: invitationRequested
           ? result.invitationSent
             ? "Clerk accepted the invitation request. Email delivery is not confirmed; ask the patient to check their inbox."
@@ -327,7 +333,11 @@ export function WalkInRegistrationPage({
           doctorSelectable={doctorSelectable}
           fixedDoctorName={fixedDoctorName}
           queueLinkTo={queueLinkTo}
+          allowPatientConnection={allowPatientConnection}
           onDismiss={() => setLastRegistered(null)}
+          onHandoffClosed={() => setLastRegistered((current) => current
+            ? { ...current, registrationHandoff: null, registrationHandoffUnavailable: false, handoffClosed: true }
+            : current)}
         />
       ) : null}
 
@@ -398,7 +408,7 @@ export function WalkInRegistrationPage({
         </div>
       ) : null}
 
-      <form onSubmit={submitWalkIn} className="mt-6 grid gap-6 lg:grid-cols-2">
+      {!lastRegistered ? <form onSubmit={submitWalkIn} className="mt-6 grid gap-6 lg:grid-cols-2">
         <WalkInPatientInformation
           allowNewPatient={allowNewPatient}
           mode={mode}
@@ -431,6 +441,7 @@ export function WalkInRegistrationPage({
           visit={visit}
           updateVisit={updateVisit}
           offerPatientInvitation={offerPatientInvitation}
+          allowPatientConnection={allowPatientConnection}
         />
 
         <WalkInVisitDetails
@@ -444,7 +455,7 @@ export function WalkInRegistrationPage({
           mode={mode}
           selectedPatientId={selectedPatientId}
         />
-      </form>
+      </form> : null}
     </section>
   );
 }

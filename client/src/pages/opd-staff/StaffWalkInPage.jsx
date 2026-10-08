@@ -14,6 +14,7 @@ export function StaffWalkInPage() {
       loadDoctors={getStaffDoctors}
       queueLinkTo="/staff/appointments"
       allowPatientInvitation
+      allowPatientConnection
     />
   );
 }

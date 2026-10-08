@@ -3,18 +3,22 @@ artifact: plan
 schema: 1
 feature: 20261002-assisted-patient-account-setup
 revision: 3
-status: plan-approved
+status: stale
 risk: high-risk
 ---
 
 # Plan 1: Walk-in invitation, server side
+
+> **Historical completed plan:** independently reviewed and committed as
+> `8b947ba` against spec revision 3. Its invitation behavior remains part of
+> revision 4, but this older plan is no longer an implementation authorization.
 
 - Feature: `.agents/features/20261002-assisted-patient-account-setup/spec.md`
 - Design: `.agents/features/20261002-assisted-patient-account-setup/design.md`
 - Implements decisions: D1, D2, D3, D4 (preserved), D5 (preserved), D9
 - Spec revision: 3
 - Depends on: `20261002-patient-directory-archive` in `origin/main`; see "Sequencing".
-- Status: plan-approved
+- Status: stale
 - Approval: user approved revision 3 on 2026-10-05, including the clarified
   invitation-email boundary, selected-record eligibility and access proof.
 - Estimate: about 260 lines of diff; split point: after phase 3, deferring the

@@ -6,12 +6,15 @@ import {
   enforceRoleReverification,
   enforceStrictReverification,
   getRoleReverificationPreset,
+  requireReverification,
 } from "../../src/middleware/auth.js";
 import {
   getRoleMfaState,
   hasVerifiedSecondFactor,
   requiresPersonnelMfa,
 } from "../../src/security/mfaPolicy.js";
+import { patientRouter } from "../../src/routes/patientRoutes.js";
+import { staffRouter } from "../../src/routes/staffRoutes.js";
 import {
   login,
   signUpPatient,
@@ -393,6 +396,35 @@ try {
     assert.equal(responseBody.clerk_error.reason, "reverification-error");
     assert.equal(responseBody.clerk_error.metadata.reverification, expectedPreset);
   }
+
+  function routeUsesReverification(router, path) {
+    const route = router.stack.find(
+      (layer) => layer.route?.path === path && layer.route.methods.post,
+    )?.route;
+    assert.ok(route, `Missing POST ${path}`);
+    return route.stack.some((layer) => layer.handle === requireReverification);
+  }
+
+  for (const path of [
+    "/patients/:id/account-pairings",
+    "/account-pairings/:id/complete",
+    "/patients/:id/pending-record-claims/:claimId/refuse",
+    "/record-claims/:id/approve",
+    "/record-claims/:id/reject",
+  ]) {
+    assert.equal(routeUsesReverification(staffRouter, path), false, path);
+  }
+  assert.equal(
+    routeUsesReverification(patientRouter, "/account-pairings/bind"),
+    false,
+  );
+  for (const path of ["/patients/:id/archive", "/patients/:id/restore"]) {
+    assert.equal(routeUsesReverification(staffRouter, path), true, path);
+  }
+  assert.equal(
+    routeUsesReverification(patientRouter, "/record-claims"),
+    false,
+  );
 
   await prisma.role.update({
     where: { code: "OPD_STAFF" },
