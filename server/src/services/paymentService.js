@@ -1508,6 +1508,9 @@ export async function createPatientPayMongoCheckout(
     throw new AppError("This payment does not have an amount due.", 409);
   }
 
+  // A missing gateway key must fail before the bill is reserved for checkout.
+  payMongoHeaders();
+
   if (payment.gatewayOperationKind === "CHECKOUT" &&
       payment.gatewayOperationToken) {
     const latest = await prisma.paymentCheckoutSession.findFirst({

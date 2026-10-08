@@ -949,6 +949,16 @@ try {
         }),
       /503: Online payment is not configured yet\. Add the payment gateway keys first\./,
     );
+    const unchangedBill = await prisma.paymentRecord.findUniqueOrThrow({
+      where: { id: paymentRecord.id },
+    });
+    assert.equal(unchangedBill.gatewayOperationToken, null);
+    assert.equal(
+      await prisma.paymentCheckoutSession.count({
+        where: { paymentId: paymentRecord.id },
+      }),
+      0,
+    );
   }
 
   await assert.rejects(
@@ -1116,16 +1126,27 @@ try {
     return originalFetch(url, options);
   };
   try {
-    const syncedPayment = await request(
+    const syncRequest = () => request(
       `/patient/payments/${onlineSyncPayment.id}/online-payment-sync`,
-      {
-        method: "POST",
-        headers: authHeaders,
-      },
+      { method: "POST", headers: authHeaders },
     );
-    assert.equal(syncedPayment.payment.status, "VERIFIED");
-    assert.equal(syncedPayment.payment.amountPaid, 125);
-    assert.equal(syncedPayment.payment.method, "E_WALLET");
+    if (!process.env.PAYMONGO_SECRET_KEY) {
+      await assert.rejects(
+        syncRequest,
+        /503: Online payment is not configured yet\. Add the payment gateway keys first\./,
+      );
+      assert.equal(
+        (await prisma.paymentRecord.findUniqueOrThrow({
+          where: { id: onlineSyncPayment.id },
+        })).status,
+        "UNPAID",
+      );
+    } else {
+      const syncedPayment = await syncRequest();
+      assert.equal(syncedPayment.payment.status, "VERIFIED");
+      assert.equal(syncedPayment.payment.amountPaid, 125);
+      assert.equal(syncedPayment.payment.method, "E_WALLET");
+    }
   } finally {
     globalThis.fetch = originalFetch;
   }
