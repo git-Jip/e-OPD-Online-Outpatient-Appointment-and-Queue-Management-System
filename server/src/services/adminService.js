@@ -266,12 +266,12 @@ export async function listManagedUsers(query) {
 }
 
 export async function recoverManagedUserMfa(actor, userId, reason) {
-  if (!clerkEnv.isConfigured) {
-    throw new AppError("Clerk authentication is not configured.", 503);
-  }
-
   if (actor.actorUserId === userId) {
     throw new AppError("You cannot reset your own MFA methods.", 409);
+  }
+
+  if (!clerkEnv.isConfigured) {
+    throw new AppError("Clerk authentication is not configured.", 503);
   }
 
   const user = await prisma.user.findUnique({
