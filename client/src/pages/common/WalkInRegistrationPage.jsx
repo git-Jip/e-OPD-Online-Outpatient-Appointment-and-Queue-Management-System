@@ -1,28 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { usePatientSearch } from "../../hooks/usePatientSearch.js";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
-import { formatLongDate, getLocalDateText } from "../../utils/date.js";
+import { getLocalDateText } from "../../utils/date.js";
+import { WalkInPatientInformation } from "./WalkInPatientInformation.jsx";
+import { WalkInRegistrationSuccess } from "./WalkInRegistrationSuccess.jsx";
+import { WalkInVisitDetails } from "./WalkInVisitDetails.jsx";
 
 const today = getLocalDateText();
 
 /* Mirrors the minimum the search endpoint enforces, so the guidance and the
    server agree. */
 const MINIMUM_SEARCH_LENGTH = 2;
-
-/* Staff receive the full contact number; the secretary endpoint returns only
-   the last four digits. */
-function patientContactLabel(patient) {
-  if (patient.contactNumber) {
-    return patient.contactNumber;
-  }
-
-  return patient.contactNumberSuffix
-    ? `•••• ${patient.contactNumberSuffix}`
-    : "";
-}
 
 const emptyPatient = {
   firstName: "",
@@ -44,6 +34,7 @@ const emptyVisit = {
   endTime: "08:30",
   reasonForVisit: "",
   priorityCategory: "",
+  inviteEmail: "",
 };
 
 export function WalkInRegistrationPage({
@@ -61,6 +52,7 @@ export function WalkInRegistrationPage({
   searchPlaceholder = "Name, contact number, or email",
   liveSearch = false,
   allowNewPatient = true,
+  allowPatientInvitation = false,
 }) {
   const [mode, setMode] = useState("existing");
   const [doctors, setDoctors] = useState([]);
@@ -118,6 +110,9 @@ export function WalkInRegistrationPage({
 
   const liveResults = liveSearch ? live.results : [];
   const showPanel = liveSearch && comboOpen && !selectedPatient;
+  const offerPatientInvitation =
+    allowPatientInvitation &&
+    (mode === "new" || Boolean(selectedPatient?.isInvitationEligible));
 
   // Announced once the typing settles, and only when the count changes, so a
   // screen reader is not interrupted on every keystroke.
@@ -154,11 +149,29 @@ export function WalkInRegistrationPage({
     return () => document.removeEventListener("mousedown", closeWhenOutside);
   }, [showPanel]);
 
+  function resetInvitation() {
+    setVisit((current) => ({ ...current, inviteEmail: "" }));
+  }
+
+  function changeMode(nextMode) {
+    if (nextMode === mode) return;
+    setMode(nextMode);
+    resetInvitation();
+  }
+
+  function changePatientSearch(value) {
+    setPatientSearch(value);
+    setSelectedPatient(null);
+    setSelectedPatientId("");
+    resetInvitation();
+  }
+
   function choosePatient(patient) {
     setSelectedPatient(patient);
     setSelectedPatientId(patient.id);
     setComboOpen(false);
     setActiveIndex(-1);
+    resetInvitation();
   }
 
   function clearSelectedPatient() {
@@ -166,72 +179,7 @@ export function WalkInRegistrationPage({
     setSelectedPatientId("");
     setPatientSearch("");
     live.reset();
-  }
-
-  function handleComboKeyDown(event) {
-    if (event.key === "Escape") {
-      // Stopped so it does not also reach the layout's document-level Escape
-      // handler and close something behind this panel.
-      event.stopPropagation();
-
-      if (comboOpen) {
-        setComboOpen(false);
-        setActiveIndex(-1);
-      } else {
-        setPatientSearch("");
-        live.reset();
-      }
-      return;
-    }
-
-    if (event.key === "Tab") {
-      setComboOpen(false);
-      setActiveIndex(-1);
-      return;
-    }
-
-    if (event.key === "Enter") {
-      /* Safety-critical, not cosmetic: this input sits inside the form whose
-         submit button issues a queue number, so an unprevented Enter would
-         register a walk-in from the search box. */
-      event.preventDefault();
-
-      if (comboOpen && activeIndex >= 0 && liveResults[activeIndex]) {
-        choosePatient(liveResults[activeIndex]);
-      }
-      return;
-    }
-
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
-      return;
-    }
-
-    if (liveResults.length === 0) {
-      return;
-    }
-
-    event.preventDefault();
-
-    if (!comboOpen) {
-      setComboOpen(true);
-      setActiveIndex(event.key === "ArrowDown" ? 0 : liveResults.length - 1);
-      return;
-    }
-
-    /* Wrapping, not clamping: the list is capped at ten, so there is no
-       positional memory to protect, and wrapping saves the common
-       "the one I want is last" move.
-       Home/End are deliberately left alone -- intercepting them would break
-       caret movement in a text input the user is still typing in. */
-    setActiveIndex((current) => {
-      const last = liveResults.length - 1;
-
-      if (event.key === "ArrowDown") {
-        return current >= last ? 0 : current + 1;
-      }
-
-      return current <= 0 ? last : current - 1;
-    });
+    resetInvitation();
   }
 
   async function findPatients(event) {
@@ -282,17 +230,34 @@ export function WalkInRegistrationPage({
             patients.find((item) => item.id === selectedPatientId)?.name ??
             "")
           : [newPatient.firstName, newPatient.lastName].filter(Boolean).join(" ");
+      const { inviteEmail, ...visitDetails } = visit;
+      const agreedEmail = inviteEmail.trim();
+      const invitationRequested = offerPatientInvitation && Boolean(agreedEmail);
       const result = await registerWalkInVisit({
-        ...visit,
+        ...visitDetails,
         existingPatientId: mode === "existing" ? selectedPatientId : "",
         ...(mode === "new" ? { newPatient, confirmedNewPerson } : {}),
+        ...(allowPatientInvitation ? {
+          invitePatient: invitationRequested,
+          ...(invitationRequested ? { inviteEmail: agreedEmail } : {}),
+        } : {}),
       });
       setLastRegistered({
         queueNumber: result.queueNumber,
         patientName: patientLabel,
+        invitationFeedback: invitationRequested
+          ? result.invitationSent
+            ? "Clerk accepted the invitation request. Email delivery is not confirmed; ask the patient to check their inbox."
+            : result.invitationError === "outcome-unknown"
+              ? "The visit is registered. We could not confirm whether Clerk accepted the invitation. Ask the patient to check their inbox before trying again."
+              : result.invitationError === "ineligible"
+                ? "The visit is registered. This record is not eligible for an invitation."
+                : "The visit is registered. The invitation could not be confirmed. Ask the patient to check their inbox before trying again."
+          : null,
       });
       setDuplicateCandidates([]);
       setSelectedPatientId("");
+      setSelectedPatient(null);
       setPatients([]);
       setPatientSearch("");
       submittedSearch.current = "";
@@ -321,11 +286,13 @@ export function WalkInRegistrationPage({
   function selectExistingCandidate(candidate) {
     setDuplicateCandidates([]);
     setMode("existing");
+    resetInvitation();
     setSelectedPatient({
       id: candidate.patientId,
       name: candidate.name,
       dateOfBirth: candidate.dateOfBirth,
       contactNumberSuffix: candidate.contactNumberSuffix,
+      isInvitationEligible: candidate.isInvitationEligible,
     });
     setSelectedPatientId(candidate.patientId);
     setPatientSearch(candidate.name);
@@ -355,35 +322,13 @@ export function WalkInRegistrationPage({
       {/* Deliberately in the normal flow, not the status-success toast: that
           class auto-dismisses after 4.5s and takes the queue number with it. */}
       {lastRegistered ? (
-        <div
-          aria-live="polite"
-          className="mt-5 rounded-xl border border-success-200 bg-success-50 p-5"
-        >
-          <p className="text-sm font-semibold text-success-700">
-            Queue number issued
-          </p>
-          <p className="mt-1 text-4xl font-semibold tracking-tight text-success-900">
-            {lastRegistered.queueNumber}
-          </p>
-          <p className="mt-2 text-sm font-semibold leading-6 text-success-900">
-            {lastRegistered.patientName}
-            {doctorSelectable ? null : ` · ${fixedDoctorName}`}
-          </p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            {queueLinkTo ? (
-              <Link to={queueLinkTo} className="primary-action px-4 py-2.5 text-sm">
-                Open the queue
-              </Link>
-            ) : null}
-            <button
-              type="button"
-              onClick={() => setLastRegistered(null)}
-              className="quiet-action px-4 py-2.5 text-sm"
-            >
-              Register another walk-in
-            </button>
-          </div>
-        </div>
+        <WalkInRegistrationSuccess
+          registration={lastRegistered}
+          doctorSelectable={doctorSelectable}
+          fixedDoctorName={fixedDoctorName}
+          queueLinkTo={queueLinkTo}
+          onDismiss={() => setLastRegistered(null)}
+        />
       ) : null}
 
       {error ? <div className="status-error">{error}</div> : null}
@@ -454,336 +399,51 @@ export function WalkInRegistrationPage({
       ) : null}
 
       <form onSubmit={submitWalkIn} className="mt-6 grid gap-6 lg:grid-cols-2">
-        <div className="rounded-2xl border border-hairline bg-white p-5">
-          <h2 className="text-lg font-semibold text-ink-soft">
-            Patient information
-          </h2>
-          {allowNewPatient ? (
-            <div className="mt-4 flex gap-2">
-              <button
-                type="button"
-                onClick={() => setMode("existing")}
-                className={`rounded-xl px-4 py-2 text-sm font-semibold ${
-                  mode === "existing"
-                    ? "bg-accent-cta text-white"
-                    : "bg-canvas-muted text-ink-soft"
-                }`}
-              >
-                Existing patient
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode("new")}
-                className={`rounded-xl px-4 py-2 text-sm font-semibold ${
-                  mode === "new"
-                    ? "bg-accent-cta text-white"
-                    : "bg-canvas-muted text-ink-soft"
-                }`}
-              >
-                New patient
-              </button>
-            </div>
-          ) : (
-            <p className="mt-3 rounded-xl border border-info-200 bg-info-50 px-3 py-2 text-sm text-info-900">
-              Search for an existing hospital patient record. OPD Staff must
-              register first-time patients before they can be added here.
-            </p>
-          )}
+        <WalkInPatientInformation
+          allowNewPatient={allowNewPatient}
+          mode={mode}
+          onModeChange={changeMode}
+          liveSearch={liveSearch}
+          selectedPatient={selectedPatient}
+          clearSelectedPatient={clearSelectedPatient}
+          comboRef={comboRef}
+          comboOpen={comboOpen}
+          showPanel={showPanel}
+          activeIndex={activeIndex}
+          searchPlaceholder={searchPlaceholder}
+          patientSearch={patientSearch}
+          changePatientSearch={changePatientSearch}
+          setComboOpen={setComboOpen}
+          setActiveIndex={setActiveIndex}
+          live={live}
+          liveResults={liveResults}
+          choosePatient={choosePatient}
+          announcement={announcement}
+          findPatients={findPatients}
+          searchHint={searchHint}
+          setSearchHint={setSearchHint}
+          patients={patients}
+          selectedPatientId={selectedPatientId}
+          newPatient={newPatient}
+          updatePatient={updatePatient}
+          today={today}
+          minimumSearchLength={MINIMUM_SEARCH_LENGTH}
+          visit={visit}
+          updateVisit={updateVisit}
+          offerPatientInvitation={offerPatientInvitation}
+        />
 
-          {mode === "existing" ? (
-            <div className="mt-4">
-              {liveSearch ? (
-                <div ref={comboRef} className="relative">
-                  {selectedPatient ? (
-                    <div className="flex items-start justify-between gap-3 rounded-xl border border-brand-500 bg-brand-50 p-3">
-                      <span>
-                        <span className="block font-semibold text-ink-soft">
-                          {selectedPatient.name}
-                        </span>
-                        <span className="text-sm text-ink-soft">
-                          {patientContactLabel(selectedPatient)}
-                          {" | "}
-                          {formatLongDate(selectedPatient.dateOfBirth)}
-                          {selectedPatient.seenByYourDoctor
-                            ? " | Seen by your doctor"
-                            : ""}
-                        </span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={clearSelectedPatient}
-                        className="quiet-action shrink-0 px-3 py-2 text-sm"
-                      >
-                        Change
-                      </button>
-                    </div>
-                  ) : (
-                    <>
-                      <input
-                        type="text"
-                        role="combobox"
-                        aria-expanded={showPanel}
-                        aria-controls="walk-in-patient-options"
-                        aria-autocomplete="list"
-                        aria-activedescendant={
-                          showPanel && activeIndex >= 0
-                            ? `walk-in-patient-option-${activeIndex}`
-                            : undefined
-                        }
-                        autoComplete="off"
-                        placeholder={searchPlaceholder}
-                        value={patientSearch}
-                        onChange={(event) => {
-                          setPatientSearch(event.target.value);
-                          setComboOpen(true);
-                          setActiveIndex(-1);
-                        }}
-                        onFocus={() => setComboOpen(true)}
-                        onKeyDown={handleComboKeyDown}
-                        className="aesthetic-input"
-                      />
-
-                      {/* Unmounted when closed rather than hidden: an
-                          opacity-hidden panel stays in the accessibility tree
-                          and the tab order. */}
-                      {showPanel ? (
-                        <ul
-                          id="walk-in-patient-options"
-                          role="listbox"
-                          className="absolute inset-x-0 z-50 mt-1 max-h-72 overflow-y-auto rounded-xl border border-hairline bg-white py-1"
-                        >
-                          {live.status === "too-short" ? (
-                            <li className="px-3 py-2 text-sm text-ink-soft">
-                              Type at least {MINIMUM_SEARCH_LENGTH} characters to
-                              search.
-                            </li>
-                          ) : live.status === "pending" ? (
-                            <li className="px-3 py-2 text-sm text-ink-soft">
-                              Searching...
-                            </li>
-                          ) : live.status === "failed" ? (
-                            <li className="px-3 py-2 text-sm text-ink-soft">
-                              Could not search right now. Keep typing to try
-                              again.
-                            </li>
-                          ) : liveResults.length === 0 ? (
-                            <li className="px-3 py-2 text-sm text-ink-soft">
-                              {allowNewPatient
-                                ? "No matching patients. Use New patient to register them."
-                                : "No matching patient record. Ask OPD Staff to register this new patient first."}
-                            </li>
-                          ) : (
-                            liveResults.map((patient, index) => (
-                              <li
-                                key={patient.id}
-                                id={`walk-in-patient-option-${index}`}
-                                role="option"
-                                aria-selected={index === activeIndex}
-                                onMouseDown={(event) => event.preventDefault()}
-                                onMouseEnter={() => setActiveIndex(index)}
-                                onClick={() => choosePatient(patient)}
-                                className={`cursor-pointer px-3 py-2 ${
-                                  index === activeIndex ? "bg-brand-50" : "bg-white"
-                                }`}
-                              >
-                                <span className="block font-semibold text-ink-soft">
-                                  {patient.name}
-                                </span>
-                                <span className="text-sm text-ink-soft">
-                                  {patientContactLabel(patient)}
-                                  {" | "}
-                                  {formatLongDate(patient.dateOfBirth)}
-                                  {patient.seenByYourDoctor
-                                    ? " | Seen by your doctor"
-                                    : ""}
-                                </span>
-                              </li>
-                            ))
-                          )}
-                        </ul>
-                      ) : null}
-                    </>
-                  )}
-
-                  <p aria-atomic="true" aria-live="polite" className="sr-only">
-                    {announcement}
-                  </p>
-                </div>
-              ) : (
-                <>
-              <div className="flex gap-2">
-                <input
-                  minLength="2"
-                  required
-                  placeholder={searchPlaceholder}
-                  value={patientSearch}
-                  onChange={(event) => {
-                    setPatientSearch(event.target.value);
-                    if (searchHint) setSearchHint("");
-                  }}
-                  className="min-w-0 flex-1 rounded-xl border border-hairline px-3 py-2"
-                />
-                <button
-                  type="button"
-                  onClick={findPatients}
-                  className="rounded-xl border border-hairline px-4 py-2 font-semibold"
-                >
-                  Search
-                </button>
-              </div>
-              {searchHint ? (
-                <p className="mt-2 text-sm font-semibold text-ink-soft">
-                  {searchHint}
-                </p>
-              ) : null}
-              <div className="mt-3 grid gap-2">
-                {patients.map((patient) => (
-                  <label
-                    key={patient.id}
-                    className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 ${
-                      selectedPatientId === patient.id
-                        ? "border-brand-500 bg-brand-50"
-                        : "border-hairline"
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="patient"
-                      value={patient.id}
-                      checked={selectedPatientId === patient.id}
-                      onChange={() => setSelectedPatientId(patient.id)}
-                    />
-                    <span>
-                      <span className="block font-semibold text-ink-soft">
-                        {patient.name}
-                      </span>
-                      <span className="text-sm text-ink-soft">
-                        {/* Staff see the full number; the secretary endpoint
-                            returns only the last four digits. */}
-                        {patient.contactNumber ??
-                          (patient.contactNumberSuffix
-                            ? `•••• ${patient.contactNumberSuffix}`
-                            : "")}
-                        {" | "}
-                        {formatLongDate(patient.dateOfBirth)}
-                        {patient.seenByYourDoctor ? " | Seen by your doctor" : ""}
-                      </span>
-                    </span>
-                  </label>
-                ))}
-              </div>
-                </>
-              )}
-            </div>
-          ) : (
-            <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              <label className="text-sm font-medium text-ink">
-                First name
-                <input required name="firstName" value={newPatient.firstName} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
-              </label>
-              <label className="text-sm font-medium text-ink">
-                Last name
-                <input required name="lastName" value={newPatient.lastName} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
-              </label>
-              <label className="text-sm font-medium text-ink">
-                Contact number
-                <input required name="contactNumber" value={newPatient.contactNumber} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
-              </label>
-              <label className="text-sm font-medium text-ink">
-                Gender
-                <select name="gender" value={newPatient.gender} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2">
-                  <option value="">Prefer not to say</option>
-                  <option value="Female">Female</option>
-                  <option value="Male">Male</option>
-                </select>
-              </label>
-              <label className="text-sm font-medium text-ink">
-                Date of birth
-                <input required type="date" max={today} name="dateOfBirth" value={newPatient.dateOfBirth} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
-              </label>
-              <label className="text-sm font-medium text-ink sm:col-span-2">
-                Address
-                <input required name="addressLine" value={newPatient.addressLine} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
-              </label>
-              <label className="text-sm font-medium text-ink">
-                City
-                <input name="city" value={newPatient.city} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
-              </label>
-              <label className="text-sm font-medium text-ink">
-                Province
-                <input name="province" value={newPatient.province} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
-              </label>
-            </div>
-          )}
-        </div>
-
-        <div className="rounded-2xl border border-hairline bg-white p-5">
-          <h2 className="text-lg font-semibold text-ink-soft">Visit details</h2>
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            {doctorSelectable ? (
-              <label className="text-sm font-medium text-ink sm:col-span-2">
-                Doctor
-                <select required name="doctorId" value={visit.doctorId} onChange={updateVisit} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2">
-                  {doctors.map((doctor) => (
-                    <option key={doctor.id} value={doctor.id}>
-                      {doctor.name} - {doctor.specialization}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : (
-              /* Read-only: the server resolves the doctor from the signed-in
-                 secretary, so there is nothing to choose here. */
-              <div className="text-sm font-medium text-ink sm:col-span-2">
-                Doctor
-                <p className="mt-1 rounded-xl border border-hairline bg-canvas-soft px-3 py-2 font-semibold text-ink-soft">
-                  {fixedDoctorName}
-                </p>
-              </div>
-            )}
-            <label className="text-sm font-medium text-ink">
-              Visit date
-              <input required type="date" min={today} max={today} name="appointmentDate" value={visit.appointmentDate} onChange={updateVisit} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
-            </label>
-            <label className="text-sm font-medium text-ink">
-              Priority claim
-              <select name="priorityCategory" value={visit.priorityCategory} onChange={updateVisit} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2">
-                <option value="">None</option>
-                <option value="SENIOR_CITIZEN">Senior citizen</option>
-                <option value="PERSON_WITH_DISABILITY">PWD</option>
-                <option value="PREGNANT">Pregnant</option>
-              </select>
-            </label>
-            <label className="text-sm font-medium text-ink">
-              Start time
-              <input required type="time" name="startTime" value={visit.startTime} onChange={updateVisit} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
-            </label>
-            <label className="text-sm font-medium text-ink">
-              End time
-              <input required type="time" name="endTime" value={visit.endTime} onChange={updateVisit} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
-            </label>
-            <label className="text-sm font-medium text-ink sm:col-span-2">
-              Checkup concern
-              <textarea rows="3" name="reasonForVisit" value={visit.reasonForVisit} onChange={updateVisit} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
-            </label>
-          </div>
-          {visit.priorityCategory ? (
-            <p className="mt-4 rounded-xl bg-pending-50 p-3 text-sm text-pending-800">
-              Priority remains pending until the doctor's secretary verifies
-              the patient's supporting ID or condition.
-            </p>
-          ) : null}
-          <button
-            disabled={
-              saving ||
-              (doctorSelectable && !visit.doctorId) ||
-              (mode === "existing" && !selectedPatientId)
-            }
-            className="mt-5 rounded-xl bg-brand-700 px-4 py-2 font-semibold text-white disabled:opacity-50"
-          >
-            {saving ? "Registering..." : "Register and issue queue number"}
-          </button>
-        </div>
+        <WalkInVisitDetails
+          doctorSelectable={doctorSelectable}
+          doctors={doctors}
+          visit={visit}
+          updateVisit={updateVisit}
+          fixedDoctorName={fixedDoctorName}
+          today={today}
+          saving={saving}
+          mode={mode}
+          selectedPatientId={selectedPatientId}
+        />
       </form>
     </section>
   );

@@ -369,7 +369,7 @@ export function PatientProfilePage() {
                 : "Save profile"}
           </button>
         </form>
-      ) : (
+      ) : !profile ? (
         <div className="patient-empty-state mt-6">
           <p className="text-xl font-semibold tracking-tight text-ink">
             We could not open your profile.
@@ -385,7 +385,7 @@ export function PatientProfilePage() {
             Try again
           </button>
         </div>
-      )}
+      ) : null}
 
       <ExistingRecordMatchDialog
         open={matchCandidates.length > 0}

@@ -1,206 +1,64 @@
-# Design: assisted patient account setup and record-link review
+# Design: assisted patient account setup and counter connection
 
-- Feature: `.agents/features/20261002-assisted-patient-account-setup/spec.md`
-- Spec revision: 3
-- Design revision: 3 (2026-10-05; invitation-email and selected-record eligibility clarified by user)
-- Risk lane: high-risk (authentication, patient-record ownership, health-data access)
+- Feature: .agents/features/20261002-assisted-patient-account-setup/spec.md
+- Spec revision: 5; design revision: 5 (2026-10-08)
+- Status: proposed design for user approval with revised plans; no implementation authorization
+- Risk: high (identity, patient-record ownership and health-data access)
 
-## Scope of this design
+## Decision boundary
 
-Plans 1-2: OPD staff offer online access during walk-in registration, collect
-an email, and request a Clerk invitation. The patient activates it themselves
-and gets their own account. Linking that account to the counter record remains
-the existing patient-initiated claim plus in-person staff approval.
+An agreed email entered in OPD Walk-in Patient information requests a Clerk invitation after the visit and queue commit. No separate opt-in checkbox or staff review is required to send it. The email alone, invitation link, demographics and phone never confer counter-record ownership. A patient signs up privately by password or verified Google and accepts legal terms. Normal signup stores the verified email on the separate online User; the invitation address is absent from the counter shell, local invitation records, audit and logs.
 
-Plan 3: move the existing staff review interface and possible-duplicate view
-under OPD Patients. Keep the claim service, endpoints, permission, strict staff
-reverification and persisted claims. The old URL redirects to the Patients
-view only after signed-in checks show it is equivalent.
+The connection has two distinct paths:
 
-## The constraint everything else follows from
-
-`server/src/services/authService.js:367-377` refuses to link a Clerk identity to
-a `STAFF_REGISTERED` user that has no `firebaseUid`. Its own comment says why:
-
-> "It cannot fire today, because a shell's email is a synthetic placeholder
-> nobody can register -- but the sign-up flow falls back to sign-in on 'already
-> has an account', and sign-in links whatever it finds. Anyone who later records
-> a real email at the counter would turn that fallback into silent account
-> takeover, with no audit entry and no review."
-
-**This feature is the scenario that comment anticipates.** A walk-in record is
-created with a synthetic `walkin.<uuid>@local.eopd` address
-(`server/src/services/walkInService.js:123`) and `accountOrigin:
-"STAFF_REGISTERED"` (`:129`), and `User.email` is `@unique`
-(`server/prisma/schema.prisma`, `model User`).
-
-So the rule this design is built on:
-
-> **The invitation address is never written to the counter record's `User` row,
-> an audit row, another invitation-time local record, or a log.** It is handed
-> to Clerk for the invitation. After patient-owned sign-up, e-OPD's existing
-> flow may store the verified email on the patient's separate online `User` row.
-
-Keeping the real address off the counter record preserves the existing guard.
-Keeping it out of audit and other invitation-time storage avoids an unnecessary
-copy. The later online account is a different record. User clarified this
-boundary on 2026-10-05 (spec D9/AC17).
-
-## Ownership and data flow
-
-```
-walk-in registration
-  ├─ Patient + User (synthetic email, STAFF_REGISTERED, no firebaseUid)   unchanged
-  ├─ Appointment + Queue entry                                             unchanged
-  └─ if the patient opted in and gave an email:
-        clerkClient.invitations.createInvitation({ emailAddress, ... })
-        → audit row: actor, appointment, request outcome and safe reason code;
-          no address, invitation link or token
-```
-
-Then, entirely on the patient's own time:
-
-```
-patient opens the emailed link
-  → a valid emailed Clerk invitation link proves control of that mailbox;
-    an expired link falls back to ordinary sign-up without automatic verification
-  → Clerk collects username, password, legal consent
-  → first e-OPD sign-in: syncClerkUser finds no counter row for that email
-  → ordinary self-signup path creates a fresh User with the verified email;
-    the patient's profile remains separate from the counter Patient record
-  → the account has NO visit history
-```
-
-The counter record and the new account remain **two separate things** until a
-claim is approved. That is D5, and it is the existing behaviour, untouched.
-For a selected existing patient, the server checks the same claimable-shell
-predicate as `patientMatchService.js`: active `STAFF_REGISTERED` patient user,
-no `firebaseUid`, and no deletion. A null `firebaseUid` alone is insufficient:
-older `SELF_SIGNUP` rows can also have one but cannot receive an approved
-record claim. Linked, inactive, deleted or self-signup records still get their
-walk-in visit when the existing visit rules allow it, but no new invitation is
-requested (D1 and D3). The staff search and duplicate-candidate payloads must
-carry a derived `isInvitationEligible` boolean for the UI. The server must
-recheck the predicate when registering the visit; UI state cannot authorize it.
-
-## Record-link review location (Plan 3)
-
-`StaffPatientsPage` owns a directory/links view switch and reads
-`?view=links` for old deep links. It reuses the existing
-`StaffRecordClaimsPage` UI in the links view. That component continues calling
-the same protected `/staff/record-claims` and `/staff/duplicate-flags` APIs;
-moving a React component does not change the server's review authority.
-Approval and rejection continue to require `PATIENT_RECORD_CLAIM_REVIEW` and
-strict staff reverification. A staff member without that permission keeps
-ordinary Patients directory access but cannot fetch or decide claims.
-
-The claimant's submitted name, contact and birth date are snapshots from claim
-submission. The account email displayed beside them is the current verified
-online account email, not a frozen request field. The old
-`/staff/record-claims` page redirects to `/staff/patients?view=links` only after
-pending requests and possible duplicates are verified in Patients. No claim
-rows move, no migration runs, and a code revert restores the old navigation.
-
-## Contracts
-
-### Request
-
-`POST /staff/walk-ins` gains two optional fields on the existing body:
-
-| Field | Type | Meaning |
+| Path | Target | Authority before transfer |
 | --- | --- | --- |
-| `invitePatient` | `boolean`, default `false` | the patient opted in |
-| `inviteEmail` | email string, max 255 | only read when `invitePatient` is true |
+| Same-registration new record | Exactly the single counter Patient created by this successful OPD walk-in registration, with no earlier visits | Authorized OPD staff with PATIENT_RECORD_CLAIM_REVIEW and recent strict MFA issue a five-minute code from that registration success state; an eligible authenticated patient redeems it within 15 minutes of registration; no physical-ID attestation or later staff approval |
+| Pre-existing counter record | Selected active unlinked STAFF_REGISTERED record, including older pending requests and a new record after its 15-minute window | Staff check physical ID and the exact authenticated receiving account; a bound code presents that account; staff with permission and strict MFA approve the transfer |
+| Existing online Patient | Already owned online Patient selected for a walk-in | Reuse its Patient ID; no invitation, new Patient or ownership transfer |
 
-Validated only in the OPD staff schema in
-`server/src/common/validators/staffSchemas.js`, with a refinement rejecting
-opt-in without an address. Do not add the fields to the shared visit base.
-The doctor-secretary schema explicitly rejects both fields rather than silently
-stripping them: changing doctor-secretary authority is out of scope for D1.
+No path merges two Patient records. An online User that already owns a Patient cannot receive a second one. Conflicting pending requests stop automatic connection. The visit and queue survive all invitation, code, Clerk and ownership failures.
 
-### Response
+## Checked repository facts and current mismatch
 
-The existing `{ appointmentId, queueNumber }` gains `invitationSent: boolean`
-and, when false after an attempt, a safe `invitationError` code. `true` means
-Clerk accepted creation of the invitation; it does not prove inbox delivery.
-Never return Clerk's raw error text or whether an address already has an account.
+- server/src/services/walkInService.js:234-295 branches on existingPatientId and returns appointmentId, patientId and patientSource NEW or EXISTING. Its post-commit invitation call is at :325-348. The response has no registration proof.
+- server/src/common/validators/staffSchemas.js:21-26 accepts invitePatient plus conditional inviteEmail. The client can derive invitePatient from a nonempty eligible email; the server remains authoritative.
+- client/src/pages/common/WalkInPatientInformation.jsx:378-410 currently hides inviteEmail behind a checkbox; WalkInRegistrationPage.jsx:238-245 sends an invitation only when checked. These are revision-4 local work, not approved revision-5 behavior.
+- server/prisma/schema.prisma:516-556 has Appointment patientId, bookedById, source and createdAt; :674-698 has PatientAccountPairing with codeHash, target, claimant and expiry, but no registration provenance.
+- server/src/services/patientAccountPairingService.js:48-162 issues five-minute codes; :164-293 binds them to the authenticated account without transferring ownership.
+- server/src/services/patientAccountConnectionService.js:19-209 currently makes staff complete every pairing with physicalIdChecked true. That remains valid only for pre-existing records.
+- server/src/routes/staffRoutes.js:65-87 guards pairing issuance by role and permission but currently applies strict reverification only at final staff completion. Revision 5 moves the strict-MFA requirement to issuance too.
+- server/src/routes/patientRoutes.js:79-88 exposes patient binding before profile completion. The patient session and verified-account gates must remain.
+- client/src/pages/common/WalkInRegistrationSuccess.jsx:35-44 reuses the older-record staff connection component for a new registration. The patient component currently says to wait for staff after every code.
+- client/src/components/navigation/dashboardNavigation.js:44-46 and client/src/App.jsx:134 still expose the separate Record links module. The retirement gate has not passed.
+- Existing review-3 through review-6 artifacts checked revision 4. They are evidence of earlier local work, not a revision-5 pass. Plan 2 has no independent pass and live Clerk activation, redemption and issuance MFA have not been verified.
 
-### Failure is never fatal
+## Registration and invitation
 
-An invitation failure must not roll back the visit. The patient is standing at
-the counter and needs a queue number more than they need a login. So the
-invitation is attempted **after** the visit transaction commits, and its failure
-is reported, not thrown. The response waits for the Clerk request, so a slow
-Clerk call can delay the staff-facing queue confirmation even though the visit
-and queue are already saved. The implementation must bound this wait and report
-an uncertain outcome honestly; it must not retry automatically after a timeout.
+The server commits a walk-in record, appointment and queue entry first. For an eligible new or selected counter record, a nonempty patient-agreed email in Patient information sets the existing invitation request fields. Empty or ineligible input never requests Clerk. Provider acceptance is reported as request accepted, never as guaranteed inbox delivery. Provider failure does not roll back care. No email or invitation token is logged, stored on the shell or used as an ownership selector. Doctor-secretary registration exposes no invitation or code control.
 
-### Clerk not configured
+The new-record handoff is possible only after a successful OPD staff registration response with patientSource NEW. The server creates a purpose-separated, signed, short-lived registration proof from its own transaction result only for the authorized OPD route. The proof contains the appointment, Patient and staff actor IDs and registration timestamp; it contains no patient email, code or medical content. The client keeps it only in the success view's memory, never URL, storage or logs. Losing that view means the no-ID path cannot be reopened. A secretary response, selected patient, resumed visit or later page load receives no new-record proof. The proof is a proposal for implementation, not current behavior.
 
-`clerkEnv.isConfigured` (`server/src/config/env.js:170`) is false in development
-without keys and in `NODE_ENV=test`. When it is false the invitation is skipped
-and reported as not sent, exactly as `createManagedUser` already handles it.
-This is what lets the integration suite run the opt-in path without calling
-Clerk.
+## Pairing provenance and compatibility
 
-## Failure, security, and rollback
+Retain the existing pairing table and initial local migration, which may already have been applied. Plan 3 adds nullable registrationAppointmentId and automaticUntil fields in a second additive local migration, with a constraint that both are null or both populated. A populated pair marks the same-registration path. A null pair marks the older ID-checked path. Older rows remain readable and keep their existing checks. A rollback first disables new issuance/transfer code and retains the additive columns; destructive column removal would need separate authorization after preserving provenance.
 
-**Security.** The route keeps its existing stack: `authenticate`,
-`authorizeRoles("OPD_STAFF")`, `authorizePermission("OPD_OPERATIONS_ACCESS")`
-(`server/src/routes/staffRoutes.js:30-34,53`). No new permission: inviting is
-part of walk-in registration, which OPD staff already own. No reverification is
-added — registering a walk-in does not have one today, and sending an invitation
-to an address the patient just gave in person is not a step up in privilege.
+Issuance of either kind requires active OPD staff, the separate review permission and recent strict staff reverification before code creation. For a same-registration code, the service validates the signed proof and its staff actor, then re-reads the appointment and confirms source WALK_IN, matching Patient and booking actor, committed creation time, no previous visit for that Patient and active unlinked shell. It derives automaticUntil from registration time plus 15 minutes, never client time. A code expires five minutes after issuance or at the 15-minute limit, whichever comes first. Reissue cancels the prior code and cannot extend automaticUntil. For an older record, staff attest a physical-ID check before issuance; final completion checks that attestation and the exact signed-in account. Existing older pairings created before this revision cannot be silently upgraded.
 
-**Staff never learn a credential.** Staff supply an address and nothing else.
-Clerk owns the activation; e-OPD never sees, sets or stores a patient password.
-That is D2, and it is why this is an invitation rather than a backend
-`createUser` call — Clerk's backend user creation marks supplied emails verified
-by default, which would be proof of nothing (spec Problem, last bullet).
+The raw code is shown once at the counter, not emailed, printed, stored in browser state beyond the component, put in a URL or logged. Persist only a keyed hash and safe audit metadata. Wrong, cancelled, expired or used codes give a bounded error. Staff cancel unused code when patient leaves; no server claim of detecting presence. A lost response is resolved by status lookup, not blind replay. A captured unexpired code remains a residual risk until cancellation/expiry; the new path protects only a newly created record with no earlier visits.
 
-**Privacy.** The invitation reveals nothing about whether the address belongs to
-an existing patient; it is an ordinary Clerk invitation. Clerk rejects an
-existing or already-invited address by default, but the staff response must not
-identify that case — it would be an enumeration oracle. Audit only the actor,
-appointment, request outcome and a safe reason category; never persist the
-invitation address, raw Clerk error, link or token.
+## Redemption and ownership
 
-**Rollback.** No schema change and no migration, so a revert is a code revert.
-Invitations already sent remain valid in Clerk and resolve to ordinary
-self-signup accounts, which is the same end state as a patient signing up
-unaided.
+Patient binding uses the authenticated Clerk User/session, verified primary email and legal consent. It rejects staff identities, missing or already-owned Patient profiles, wrong or stale codes, and changed account/session. No client-supplied User ID, email, target Patient ID or registration time is authority. For a same-registration code, bind and ownership transfer share one serializable transaction or an equivalent locked, single-commit operation. The server rechecks code and 15-minute deadlines at transfer time, target provenance and ownership, receiving User, session, and all pending/competing requests. It consumes once, transfers the existing Patient.userId, moves shell notifications, retires the shell, records accurate new-code audit and notifies the patient. It does not say staff checked ID. Only committed ownership opens history through existing access checks.
 
-## Non-functional evidence
+For older records, binding presents a candidate account only. Staff fetch live Clerk session state, compare physical ID and exact receiving account, and complete with strict MFA. Existing PENDING request evidence/status/history stays on its original row. A sole older request can finish at the counter without a new visit; a different-target request or another account's competing request stops the operation until staff resolves it or its owner withdraws. Refusal needs reason, notification and audit. A previous terminal request is not rewritten to fake a new approval. No note-only legacy endpoint can transfer ownership. Race, provider or audit failure leaves the Patient and visit unchanged; the patient can return with ID later.
 
-| Area | Requirement | Evidence |
-| --- | --- | --- |
-| Security | No staff-known credential; no server-side email verification; no automatic record binding; the `authService` guard stays unreachable | AC3, AC5, AC6; integration tests for declined, failed and already-in-use paths, plus pre-link patient-route denial across visits, queue, payments, documents and notifications |
-| Privacy | No invitation address in local invitation records or logs; the response must not disclose whether an address already has an account | AC17; audit and controller review |
-| Accessibility | The opt-in is a labelled checkbox; the email field appears only when it is checked and is then required, with the reason in text not colour | Manual keyboard pass |
-| Performance | The database commits before the Clerk call, but the response waits for a bounded result; measure the staff-facing delay | AC2, AC5 |
-| Observability | `PATIENT_INVITATION_ATTEMPT` audit outcome on accepted and failed requests, with no address or token; audit failure must not undo a committed visit | AC3, AC5, AC17 |
-| Rollback | Code revert; no migration | above |
+## UI and retirement sequence
 
-## Alternatives rejected
+Plan 2 removes the checkbox and places the optional Patient email directly in Patient information. Plan 3 adds safe registration-scoped issuance and provenance. Plan 4 adds the automatic transfer while preserving the older staff decision. Plan 5 shows immediate ownership only after server confirmation for the new path and wait-for-staff guidance only for older records; it keeps profile drafts and withdrawal. Plan 6 exposes the new handoff only in the successful new registration state, and older ID-checked controls in affected OPD Patients/selected patient context. Existing online Patients are reused, and recent possible-duplicate flags remain bounded and read-only. Plan 7 retires the separate Record links navigation/page and creation of new asynchronous requests only after signed-in and live Clerk/MFA checks pass. Historical requests remain retrievable and resolvable.
 
-- **Backend `clerkClient.users.createUser()`** with a staff-set password:
-  rejected by D2, and Clerk marks supplied emails verified by default, so it
-  would prove nothing about mailbox control.
-- **Writing the real email onto the counter record's `User`**: makes the
-  `authService` guard reachable, and `User.email` is unique so it would also
-  collide with any existing account on that address.
-- **Writing the invitation address into audit or logs**: creates an avoidable
-  local copy and contradicts D9; the actor, visit and safe outcome are enough
-  to trace the attempt.
-- **Pre-filing a record claim at the counter**: `PatientRecordClaim.claimantUserId`
-  is non-nullable with a foreign key to `User`, and at invitation time no such
-  user exists. It needs a schema change or a new table, so it is a spec
-  question, recorded in Follow-ups rather than designed here.
-- **Rolling back the visit when an invitation fails**: care must not depend on
-  the portal (D3).
+The unrelated patient-question feature also names some of these routers and client pages. Implement these features sequentially; revalidate the later feature against the resulting code. Do not edit its files during this feature.
 
-Clerk API and invitation behavior checked against the official
-[invitation API](https://clerk.com/docs/reference/backend/invitations/create-invitation)
-and [invitation guide](https://clerk.com/docs/guides/users/inviting) on
-2026-10-05. The configured development instance still needs a live acceptance
-test for username, password and consent.
+## Failure and release gates
+
+Use only a confirmed disposable local database for migration and integration tests. Snapshot pre-existing Patients, appointments, queues, requests and notifications. Prove wrong/replayed/cancelled codes, staff MFA denial, old-record code-only denial, conflicting requests, already-owned accounts, session switch, expired 5-minute and 15-minute windows, and concurrent redemption. Confirm no care rollback or pre-transfer record access. Run project lint, build, schema validation and relevant test chain, then independent review against spec revision 5. A configured development Clerk run must show actual invitation, password or verified Google signup with consent, code redemption, strict staff MFA and correct access. Any failed gate blocks Plan 7 retirement and push; it does not authorize bypass or production data access.
