@@ -113,7 +113,7 @@ export function StaffDashboard() {
               records, and prepare operational reports.
             </p>
           </div>
-          <label className="text-sm font-semibold text-neutral-200">
+          <label className="text-sm font-semibold text-(--hero-body)">
             Dashboard date
             <input
               type="date"
@@ -126,7 +126,7 @@ export function StaffDashboard() {
             />
           </label>
         </div>
-        <p className="mt-4 border-t border-white/10 pt-3 text-sm font-semibold text-neutral-300">
+        <p className="mt-4 border-t border-hairline pt-3 text-sm font-semibold text-(--hero-body)">
           {lastUpdated
             ? `Updated ${lastUpdated.toLocaleTimeString()}`
             : "Loading current records"}

@@ -967,17 +967,17 @@ export function DashboardLayout() {
       <div className="flex min-h-screen flex-col lg:flex-row">
         <aside className="hidden border-hairline bg-white lg:sticky lg:top-0 lg:z-30 lg:block lg:h-screen lg:w-80 lg:shrink-0 lg:border-r">
           <div className="px-5 py-6">
-            {/* 48px lockup = 100px wide against the sidebar's 280px of content
-                width. No "e-OPD" text beside it: the logo carries the brand,
-                and the pair crowded the sidebar head. That leaves this link
-                with no text content, which is why it needs an explicit
-                aria-label -- without one it has no accessible name. */}
+            {/* The full logo and approved short e-OPD label fit the sidebar.
+                Keep an explicit home-link name for screen readers. */}
             <Link
               to="/"
               aria-label="e-OPD home"
-              className="flex items-center"
+              className="flex items-center gap-3"
             >
               <HospitalLogo plated={false} className="h-12" />
+              <span className="text-xl font-semibold tracking-tight text-ink">
+                e-OPD
+              </span>
             </Link>
           </div>
 

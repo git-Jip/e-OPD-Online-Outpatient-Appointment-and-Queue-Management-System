@@ -18,7 +18,7 @@ Run against a dev server (`npm run dev`) and a Clerk instance that is **not**
 
 You need four patients under the same doctor:
 
-- [ ] **A** — a finished visit (appointment `COMPLETED`), no unpaid bill
+- [x] **A** — a finished visit (appointment `COMPLETED`), no unpaid bill
 - [ ] **B** — checked in today (`CHECKED_IN`, `IN_QUEUE` or `IN_CONSULTATION`)
 - [ ] **C** — a posted bill with status `UNPAID`
 - [ ] **D** — any second patient with a finished visit
@@ -30,26 +30,26 @@ accounts need strict MFA.
 
 ## 1. Doctor secretary — `/secretary/patients`
 
-- [ ] **1.1** Patient **A** is listed. The row shows a chevron on the right and
+- [x] **1.1** Patient **A** is listed. The row shows a chevron on the right and
       an **Archive** button. The old "View record" text is gone.
-- [ ] **1.2** Press `Tab` through one row: **two** separate stops — the record
+- [x] **1.2** Press `Tab` through one row: **two** separate stops — the record
       button, then **Archive** — each with a visible focus ring. `Enter` or
       `Space` works on each.
       *(If there is only one stop, the row restructure regressed.)*
-- [ ] **1.3** Click the row (not the button): the record modal opens, and closes
+- [x] **1.3** Click the row (not the button): the record modal opens, and closes
       cleanly.
-- [ ] **1.4** Click **Archive** on **A**: a dialog opens titled "Archive
+- [x] **1.4** Click **Archive** on **A**: a dialog opens titled "Archive
       &lt;name&gt;" with a **Reason** field.
-- [ ] **1.5** Leave the reason empty, or type 1–2 characters: **Archive patient**
+- [x] **1.5** Leave the reason empty, or type 1–2 characters: **Archive patient**
       stays disabled. At 3 characters it enables.
-- [ ] **1.6** Type a reason and confirm. The dialog closes, a message reads
+- [x] **1.6** Type a reason and confirm. The dialog closes, a message reads
       "&lt;name&gt; was archived.", and **A disappears from the list**.
-- [ ] **1.7** Click the **Archived** filter. **A** is listed, showing the reason,
+- [x] **1.7** Click the **Archived** filter. **A** is listed, showing the reason,
       who archived them, and the date (e.g. "October 2, 2026" — a long date, not
       `10/2/2026`).
-- [ ] **1.8** Click **Restore** on **A**. Message reads "&lt;name&gt; was
+- [x] **1.8** Click **Restore** on **A**. Message reads "&lt;name&gt; was
       restored.", and **A** returns under **Active**.
-- [ ] **1.9** Open a record, then switch the filter while the modal is open: the
+- [x] **1.9** Open a record, then switch the filter while the modal is open: the
       modal must close. No stale record from the other view.
 
 ### 1.10 — the bug that was invisible. Do not skip.
@@ -72,24 +72,29 @@ accounts need strict MFA.
 
 The same page, a different (unscoped) list.
 
-- [ ] **2.1** **Archive** and **Restore** both present and working, as in §1.
+- [x] **2.1** **Archive** and **Restore** both present and working, as in §1.
 - [ ] **2.2** Archive **D** here, then check `/secretary/patients`: **D** is gone
       there too. Archiving is global — that is spec D1, not a bug.
 - [ ] **2.3** With **D** archived, search for their name: they do **not** appear
       in results. Switch to **Archived** and search again: they do.
 - [ ] **2.4** Restore **D**.
 
+On 2026-10-10, the OPD Staff search and restore steps passed using **A** again
+as the seeded demo record. **D** was not prepared as a separate patient, so
+the D-specific checks above remain open. See
+`../../state/2026-10-10-protected-ui-verification.md`.
+
 ---
 
 ## 3. Doctor — `/doctor/patients` (read-only)
 
-- [ ] **3.1** Rows have **no Archive button** and no Restore button. Inspect the
+- [x] **3.1** Rows have **no Archive button** and no Restore button. Inspect the
       DOM: the control should be **absent**, not present-and-disabled.
-- [ ] **3.2** The **Archived** filter *is* available, and a doctor can open an
+- [x] **3.2** The **Archived** filter *is* available, and a doctor can open an
       archived patient's record and see their visit history.
       *(A clinician must not lose sight of history because the front desk tidied
       a list — spec D6.)*
-- [ ] **3.3** Tab through a row: **one** stop only.
+- [x] **3.3** Tab through a row: **one** stop only.
 
 ---
 
@@ -97,16 +102,16 @@ The same page, a different (unscoped) list.
 
 This page never showed a patient archive before plan 4.
 
-- [ ] **4.1** Archive a patient as a secretary, then open `/admin/archives`.
+- [x] **4.1** Archive a patient as a secretary, then open `/admin/archives`.
       The patient archive is **listed** alongside user-account archives.
-- [ ] **4.2** The row reads sensibly — a patient name and contact number, **not**
+- [x] **4.2** The row reads sensibly — a patient name and contact number, **not**
       "undefined · undefined".
 - [ ] **4.3** Nothing on the page calls a patient archive a "user account": check
       the page heading, the empty state, the button label, and the message after
       restoring.
-- [ ] **4.4** Click **Restore** on it. It succeeds — **not** "User archive not
+- [x] **4.4** Click **Restore** on it. It succeeds — **not** "User archive not
       found." The message reads "Archive restored."
-- [ ] **4.5** Back in `/secretary/patients`, the patient is under **Active**.
+- [x] **4.5** Back in `/secretary/patients`, the patient is under **Active**.
 - [ ] **4.6** Restore a genuine **user account** archive as well, to confirm that
       path is unchanged.
 
@@ -141,6 +146,14 @@ archive, staff restore:
 - [ ] **6.4** Attempt again and satisfy the challenge. The action succeeds.
 - [ ] **6.5** Archive a second patient immediately. **No second prompt** inside
       the 10-minute window (spec D7).
+
+Partial branch check on 2026-10-10: the Secretary archive route challenged
+before changing demo patient **A**. Cancelling left **A** active and absent from
+Archived; the audit log was not inspected. Retrying and satisfying the Clerk
+challenge archived **A**. The Secretary restore route then challenged, and
+satisfying it restored **A** to Active. OPD Staff challenges, a second archive
+within the ten-minute window, and the audit check remain open, so the combined
+6.1–6.5 items are not ticked.
 
 ---
 

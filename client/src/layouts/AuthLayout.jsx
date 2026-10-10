@@ -72,8 +72,12 @@ export function AuthLayout() {
                 this bar must not grow. Its height is mirrored by
                 --eopd-auth-header-h, which sets the locked desktop viewport,
                 and at 1280x720 the form column already holds 723px in 647px.
-                The hospital name is not repeated beside it -- the logo says it. */}
+                The hospital name is not repeated beside it -- the logo says it.
+                The approved short e-OPD label remains beside the logo. */}
             <HospitalLogo plated={false} className="h-12" />
+            <strong className="text-lg font-semibold leading-5 tracking-tight text-ink sm:text-xl">
+              e-OPD
+            </strong>
           </Link>
         </div>
       </header>

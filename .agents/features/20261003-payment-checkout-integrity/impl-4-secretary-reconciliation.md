@@ -69,3 +69,13 @@ No prior-commit failure proof was performed.
 - Test: created 105 pending checkout histories, including 30 uncertain items with null paid times. Traversed every page without duplicates, proved all 105 reachable, denied a cross-doctor cursor, and reviewed an item after page four.
 - Checks run after this fix: `npm --prefix server run test:payment-qr` passed after the final 30-uncertain-row fixture (exit 0); `npm run lint`, `npm run build`, `npm run db:validate`, and focused `git diff --check` passed (exit 0). The coordinating task's final `npm run check` also passed exit 0. The build emitted only its known chunk-size warning. Signed-in secretary browser interaction was not run.
 - Database impact: none; pagination uses the existing checkout history table and columns, so no migration is needed for this review fix.
+
+## Follow-up 2: Keep checkout review controls visible (2026-10-10)
+
+- Scope: approved Plan 4's Secretary Payments workspace and the project modal-layout rule. No payment contract, review action, or database behavior changed.
+- `FormDialog.jsx` adds opt-in internal body scrolling and an optional fixed footer. Existing callers retain their prior layout.
+- `SecretaryPaymentsPage.jsx` opts its 25-item checkout review dialog into the bounded layout and places Previous, page number, and Next in the fixed footer. The same controls and state transitions remain.
+- Protected browser check on the branch app: six pending items loaded; scrolling moved the list while the heading and footer stayed in place. At 320x720, the dialog height was 688px, its body was internally scrollable, and the root had no horizontal overflow. No exception was marked reviewed.
+- Checks after this follow-up: `npm run lint` passed; `npm run build` passed with the existing large-chunk warning; `npm run db:validate` passed with an inert local schema URL; all 33 branch-targeted browser tests passed; `git diff --check` passed with line-ending warnings only. Five safe server unit suites passed. The full server integration chain was not run against the standing local database; a disposable-database setup command was rejected by automatic policy review before any database change.
+- Expert skills: `sdd-implement`; no additional expert skill in `.agents/skills/` applies to this workspace.
+- Independent re-review pending. The broader branch walkthrough is recorded in `../../state/2026-10-10-protected-ui-verification.md`.

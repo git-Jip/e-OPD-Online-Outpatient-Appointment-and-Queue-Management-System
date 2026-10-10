@@ -51,3 +51,33 @@ risk: high-risk
 - Protected Clerk/MFA secretary interaction and keyboard navigation were not performed; API authorization, semantic labels, buttons, visible text and error roles were checked in code. Live PayMongo resolution is also unverified.
 - If PayMongo never created a session and no exact ID exists, the bill remains blocked. This is fail-closed under AC14 and needs an operational support procedure before launch; it is not treated as a safe note-only override.
 - No payment, refund, credit, or bill change is made by ordinary review closure. The UI explicitly states this.
+
+## Follow-up review (2026-10-10): bounded checkout dialog
+
+- Reviewer: independent reviewer agent; did not implement this follow-up.
+- Baseline: committed `c3b657b`; reviewed the current uncommitted diff in `client/src/components/common/FormDialog.jsx` and `client/src/pages/doctor-secretary/SecretaryPaymentsPage.jsx`. Other modified product files belong to separate polish work and are excluded from this payment verdict.
+- Verdict: **pass** for the local Plan 4 dialog follow-up. The earlier whole-dialog scrolling finding is resolved without changing the payment action or server contract.
+- Expert skills: `sdd-review`; the repository's `document-module` skill does not apply because no `docs/modules/` documentation is in scope.
+
+### Independent checks
+
+| Check | Result |
+| --- | --- |
+| `npm run lint` | Passed, exit 0. |
+| `npm run build` | Passed, exit 0; the existing large-chunk warning remains. The generated CSS includes the `100dvh - 2rem` maximum-height rule. |
+| `npm run db:validate` with an inert local URL | Passed, exit 0; no database connection or mutation. |
+| Safe unit suites: SMS, queue order, appointment check-in, appointment intervals, account pairing code | All five passed. Initial SMS and check-in attempts stopped at environment validation because the review-only dummy JWT secret was too short; both passed on rerun with a valid-length inert value. |
+| `git diff --check` on the two payment files and the separate label/width fixes | Passed, exit 0; Git printed line-ending conversion warnings only. |
+
+### Scope, acceptance, and findings
+
+- Plan 4 T4.3 and AC11: the same scoped exception list, patient/bill context, amount, references, reason, event time, note field, and Review action remain in `SecretaryPaymentsPage.jsx:109-236`. The existing Previous and Next cursor actions have moved into the footer at lines 144-171 with their state transitions unchanged. AC12 and AC18-AC20 remain owned by the unchanged server routes and service reviewed in Round 1; this diff does not alter authorization, review validation, audit, or bill state.
+- The dialog still renders through `createPortal` at page root. `FormDialog.jsx:106-135` bounds the opted-in dialog to viewport height, scrolls only its `min-h-0` body, and keeps the header and footer outside that body. `footer` and `scrollBody` default to off, preserving existing callers. This satisfies the project modal-layout rule for the 25-item checkout list.
+- The branch verification report records a signed-in Secretary check with six pending items: keyboard focus wrapped within the dialog, and at 320x720 the list scrolled while heading and pager stayed visible. No payment exception was marked reviewed.
+- Findings: no blocker, major, or minor finding in this follow-up diff.
+
+### Limits
+
+- I did not use the signed-in browser session or rerun the branch's 33 browser tests independently. Their passing result is recorded by the implementer in `../../state/2026-10-10-protected-ui-verification.md` and is not represented as my command result.
+- I did not run `test:payment-qr` or the full server integration chain against the standing local database. The previous Plan 4 review records those payment-contract checks; this follow-up changes only local dialog layout. Live PayMongo checkout and return remain unverified.
+- No schema, role, permission, status, relationship, or persisted-field change is present in this follow-up; no migration is needed.

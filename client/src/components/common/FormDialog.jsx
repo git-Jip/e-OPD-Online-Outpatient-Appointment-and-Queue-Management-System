@@ -24,6 +24,8 @@ export function FormDialog({
   title,
   description,
   children,
+  footer = null,
+  scrollBody = false,
   maxWidthClassName = "max-w-xl",
 }) {
   const dialogRef = useRef(null);
@@ -101,9 +103,9 @@ export function FormDialog({
         aria-modal="true"
         aria-labelledby="form-dialog-title"
         onKeyDown={handleKeyDown}
-        className={`my-auto w-full ${maxWidthClassName} rounded-2xl border border-hairline bg-white`}
+        className={`my-auto w-full ${maxWidthClassName} rounded-2xl border border-hairline bg-white ${scrollBody ? "flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden" : ""}`}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-hairline p-5 sm:p-6">
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-hairline p-5 sm:p-6">
           <div>
             <h2
               id="form-dialog-title"
@@ -125,7 +127,12 @@ export function FormDialog({
           </button>
         </div>
 
-        <div className="p-5 sm:p-6">{children}</div>
+        <div className={`p-5 sm:p-6 ${scrollBody ? "min-h-0 overflow-y-auto" : ""}`}>
+          {children}
+        </div>
+        {footer ? (
+          <div className="shrink-0 border-t border-hairline p-5 sm:p-6">{footer}</div>
+        ) : null}
       </div>
     </div>,
     document.body,

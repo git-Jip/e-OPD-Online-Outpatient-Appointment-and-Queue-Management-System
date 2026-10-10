@@ -138,8 +138,36 @@ function CheckoutReconciliationPanel() {
         open={open}
         onClose={() => setOpen(false)}
         maxWidthClassName="max-w-5xl"
+        scrollBody
         title="Checkout payments needing follow-up"
         description="Review a payment here only after handling the money outside e-OPD. This action does not refund or credit a bill."
+        footer={(
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <button
+              type="button"
+              className="quiet-action"
+              disabled={loading || Boolean(busyId) || cursorHistory.length === 0}
+              onClick={() => {
+                setCursor(cursorHistory.at(-1) ?? null);
+                setCursorHistory((history) => history.slice(0, -1));
+              }}
+            >
+              Previous checkout payments
+            </button>
+            <span className="text-sm text-ink-soft">Page {cursorHistory.length + 1}</span>
+            <button
+              type="button"
+              className="quiet-action"
+              disabled={loading || Boolean(busyId) || !nextCursor}
+              onClick={() => {
+                setCursorHistory((history) => [...history, cursor]);
+                setCursor(nextCursor);
+              }}
+            >
+              Next checkout payments
+            </button>
+          </div>
+        )}
       >
         {error ? <p className="status-error" role="alert">{error}</p> : null}
         {message ? <p className="status-success" role="status">{message}</p> : null}
@@ -209,31 +237,6 @@ function CheckoutReconciliationPanel() {
           ))}
           </div>
         )}
-        <div className="mt-5 flex items-center justify-between gap-3">
-        <button
-          type="button"
-          className="quiet-action"
-          disabled={loading || Boolean(busyId) || cursorHistory.length === 0}
-          onClick={() => {
-            setCursor(cursorHistory.at(-1) ?? null);
-            setCursorHistory((history) => history.slice(0, -1));
-          }}
-        >
-          Previous checkout payments
-        </button>
-        <span className="text-sm text-ink-soft">Page {cursorHistory.length + 1}</span>
-        <button
-          type="button"
-          className="quiet-action"
-          disabled={loading || Boolean(busyId) || !nextCursor}
-          onClick={() => {
-            setCursorHistory((history) => [...history, cursor]);
-            setCursor(nextCursor);
-          }}
-        >
-          Next checkout payments
-        </button>
-        </div>
       </FormDialog>
     </>
   );
