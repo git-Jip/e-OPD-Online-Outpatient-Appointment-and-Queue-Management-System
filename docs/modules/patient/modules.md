@@ -91,7 +91,7 @@ The Active Appointments submodule displays pending, confirmed, checked-in, in-qu
 
 ### 1.3.2 Past Appointment Records
 
-The Past Appointment Records submodule displays completed, cancelled, rejected, expired, and no-show appointments as compact read-only rows. On desktop, one shared header labels Date, Doctor, Visit details, and Status instead of repeating labels in every row. Checkup concern and result or diagnosis are grouped under Visit details. The large queue-number panel and live-queue action are reserved for active appointments. An appointment becomes expired when its appointment date has passed without reaching a terminal outcome, and past records place the most recently closed appointment first.
+The Past Appointment Records submodule displays completed, cancelled, rejected, expired, and no-show appointments as compact read-only rows. On desktop, one shared header labels Date, Doctor, Visit details, and Status instead of repeating labels in every row. Checkup concern and result or diagnosis are grouped under Visit details. The large queue-number panel and live-queue action are reserved for active appointments. An appointment becomes expired when its appointment date has passed without reaching a terminal outcome. Past records show the newest scheduled visit first, using closure time to order records with the same visit date and time.
 
 ### 1.3.3 Queue Access and Status Details
 

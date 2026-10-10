@@ -14,7 +14,20 @@ import { createPortal } from "react-dom";
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export function FormDialog({ open, onClose, title, description, children }) {
+/* `maxWidthClassName` defaults to the original max-w-xl so the three existing
+   callers are untouched. Only a dialog that genuinely holds wide content --
+   the checkout follow-up queue, which stacks several records with notes --
+   passes something larger. */
+export function FormDialog({
+  open,
+  onClose,
+  title,
+  description,
+  children,
+  footer = null,
+  scrollBody = false,
+  maxWidthClassName = "max-w-xl",
+}) {
   const dialogRef = useRef(null);
   const previouslyFocusedRef = useRef(null);
 
@@ -90,9 +103,9 @@ export function FormDialog({ open, onClose, title, description, children }) {
         aria-modal="true"
         aria-labelledby="form-dialog-title"
         onKeyDown={handleKeyDown}
-        className="my-auto w-full max-w-xl rounded-2xl border border-hairline bg-white"
+        className={`my-auto w-full ${maxWidthClassName} rounded-2xl border border-hairline bg-white ${scrollBody ? "flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden" : ""}`}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-hairline p-5 sm:p-6">
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-hairline p-5 sm:p-6">
           <div>
             <h2
               id="form-dialog-title"
@@ -114,7 +127,12 @@ export function FormDialog({ open, onClose, title, description, children }) {
           </button>
         </div>
 
-        <div className="p-5 sm:p-6">{children}</div>
+        <div className={`p-5 sm:p-6 ${scrollBody ? "min-h-0 overflow-y-auto" : ""}`}>
+          {children}
+        </div>
+        {footer ? (
+          <div className="shrink-0 border-t border-hairline p-5 sm:p-6">{footer}</div>
+        ) : null}
       </div>
     </div>,
     document.body,

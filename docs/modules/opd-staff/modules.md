@@ -165,7 +165,7 @@ The Payment Worklist submodule lists payments pending secretary review by paymen
 
 ### 1.5.2 Payment History
 
-The Payment History submodule lists verified payments as read-only records for monitoring and reporting reference through the History control. Selecting a transaction opens the same near-full-screen, read-only receipt modal used by the secretary, including transaction metadata and the itemized charge breakdown.
+The Payment History submodule lists verified payments as read-only records for monitoring and reporting reference through the History control. Each row shows its paid date and time, or its verification date and time when payment time is unavailable, with an accurate label; a row with neither date says Date not recorded. Selecting a transaction opens the same near-full-screen, read-only receipt modal used by the secretary, including transaction metadata and the itemized charge breakdown.
 
 ## 1.6 Reports Module
 

@@ -27,7 +27,7 @@ function appointmentTimeLabel(appointment) {
     : `${appointment.startTime}-${appointment.endTime}`;
 }
 
-function activeAppointmentTime(appointment) {
+function appointmentVisitTime(appointment) {
   return new Date(
     `${appointment.appointmentDate}T${appointment.startTime || "00:00"}:00`,
   ).getTime();
@@ -129,7 +129,7 @@ export function AppointmentListPage() {
         .filter((appointment) => activeStatuses.includes(appointment.status))
         .sort((left, right) => {
           const scheduledDifference =
-            activeAppointmentTime(left) - activeAppointmentTime(right);
+            appointmentVisitTime(left) - appointmentVisitTime(right);
           if (scheduledDifference !== 0) {
             return scheduledDifference;
           }
@@ -142,7 +142,14 @@ export function AppointmentListPage() {
     () =>
       appointments
         .filter((appointment) => !activeStatuses.includes(appointment.status))
-        .sort((left, right) => pastAppointmentTime(right) - pastAppointmentTime(left)),
+        .sort((left, right) => {
+          const visitDifference =
+            appointmentVisitTime(right) - appointmentVisitTime(left);
+          if (visitDifference !== 0) {
+            return visitDifference;
+          }
+          return pastAppointmentTime(right) - pastAppointmentTime(left);
+        }),
     [appointments],
   );
 

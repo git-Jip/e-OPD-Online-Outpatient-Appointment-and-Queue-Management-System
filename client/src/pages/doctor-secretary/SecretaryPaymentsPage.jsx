@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { FormDialog } from "../../components/common/FormDialog.jsx";
 import { PaymentWorkspacePage } from "../common/PaymentWorkspacePage.jsx";
 import { getApiError } from "../../services/api.js";
 import {
@@ -38,6 +39,7 @@ function CheckoutReconciliationPanel() {
   const [busyId, setBusyId] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [open, setOpen] = useState(false);
 
   const load = useCallback(async () => {
     const requestId = ++latestRequest.current;
@@ -104,25 +106,80 @@ function CheckoutReconciliationPanel() {
     }
   }
 
+  const hasQueue = items.length > 0 || cursorHistory.length > 0 || Boolean(nextCursor);
+
   return (
-    <section className="rounded-xl border border-brand-100 bg-white p-5" aria-labelledby="checkout-reconciliation-title">
-      <h2 id="checkout-reconciliation-title" className="text-xl font-semibold text-ink">
-        Checkout payments needing follow-up
-      </h2>
-      <p className="mt-1 text-sm text-ink-soft">
-        Review a payment here only after handling the money outside e-OPD. This action does not refund or credit a bill.
-      </p>
-      {error ? <p className="status-error mt-3" role="alert">{error}</p> : null}
-      {message ? <p className="status-success mt-3" role="status">{message}</p> : null}
-      {loading ? <p className="mt-4 text-sm text-ink-soft">Loading checkout payments...</p> : null}
-      {!loading && items.length === 0 ? (
-        <p className="mt-4 text-sm text-ink-soft">
-          {cursorHistory.length > 0
-            ? "No checkout payments remain on this page. Go to the previous page."
-            : "No checkout payments need follow-up."}
-        </p>
-      ) : (
-        <div className="mt-4 grid gap-3">
+    <>
+      {hasQueue ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-pending-200 bg-pending-50 p-4">
+          <p className="text-sm font-semibold text-pending-800">
+            {loading
+              ? "Updating checkout follow-up"
+              : items.length === 0
+                ? "Review checkout follow-up"
+                : `${items.length} checkout ${items.length === 1 ? "payment needs" : "payments need"} follow-up`}
+          </p>
+          <button
+            type="button"
+            className="quiet-action"
+            onClick={() => { setMessage(""); setOpen(true); }}
+          >
+            Review
+          </button>
+        </div>
+      ) : null}
+      {error && !open ? (
+        <div className="status-error mt-3 flex flex-wrap items-center gap-3" role="alert">
+          <span>{error}</span>
+          <button type="button" className="quiet-action" onClick={load}>Try again</button>
+        </div>
+      ) : null}
+      <FormDialog
+        open={open}
+        onClose={() => setOpen(false)}
+        maxWidthClassName="max-w-5xl"
+        scrollBody
+        title="Checkout payments needing follow-up"
+        description="Review a payment here only after handling the money outside e-OPD. This action does not refund or credit a bill."
+        footer={(
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <button
+              type="button"
+              className="quiet-action"
+              disabled={loading || Boolean(busyId) || cursorHistory.length === 0}
+              onClick={() => {
+                setCursor(cursorHistory.at(-1) ?? null);
+                setCursorHistory((history) => history.slice(0, -1));
+              }}
+            >
+              Previous checkout payments
+            </button>
+            <span className="text-sm text-ink-soft">Page {cursorHistory.length + 1}</span>
+            <button
+              type="button"
+              className="quiet-action"
+              disabled={loading || Boolean(busyId) || !nextCursor}
+              onClick={() => {
+                setCursorHistory((history) => [...history, cursor]);
+                setCursor(nextCursor);
+              }}
+            >
+              Next checkout payments
+            </button>
+          </div>
+        )}
+      >
+        {error ? <p className="status-error" role="alert">{error}</p> : null}
+        {message ? <p className="status-success" role="status">{message}</p> : null}
+        {loading ? <p className="mt-4 text-sm text-ink-soft">Loading checkout payments...</p> : null}
+        {!loading && items.length === 0 ? (
+          <p className="mt-4 text-sm text-ink-soft">
+            {cursorHistory.length > 0
+              ? "No checkout payments remain on this page. Go to the previous page."
+              : "No checkout payments need follow-up."}
+          </p>
+        ) : (
+          <div className="mt-4 grid gap-3">
           {items.map((item) => (
             <article key={item.id} className="rounded-lg border border-hairline p-4">
               <h3 className="font-semibold text-ink">{item.patientName} · {item.context}</h3>
@@ -178,34 +235,10 @@ function CheckoutReconciliationPanel() {
               </button>
             </article>
           ))}
-        </div>
-      )}
-      <div className="mt-5 flex items-center justify-between gap-3">
-        <button
-          type="button"
-          className="quiet-action"
-          disabled={loading || Boolean(busyId) || cursorHistory.length === 0}
-          onClick={() => {
-            setCursor(cursorHistory.at(-1) ?? null);
-            setCursorHistory((history) => history.slice(0, -1));
-          }}
-        >
-          Previous checkout payments
-        </button>
-        <span className="text-sm text-ink-soft">Page {cursorHistory.length + 1}</span>
-        <button
-          type="button"
-          className="quiet-action"
-          disabled={loading || Boolean(busyId) || !nextCursor}
-          onClick={() => {
-            setCursorHistory((history) => [...history, cursor]);
-            setCursor(nextCursor);
-          }}
-        >
-          Next checkout payments
-        </button>
-      </div>
-    </section>
+          </div>
+        )}
+      </FormDialog>
+    </>
   );
 }
 

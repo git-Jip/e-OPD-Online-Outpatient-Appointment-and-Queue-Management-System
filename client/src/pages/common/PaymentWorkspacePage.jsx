@@ -328,8 +328,23 @@ function SummaryRail({ summary }) {
   );
 }
 
+function historyPaymentDateText(payment) {
+  for (const [label, value] of [
+    ["Paid", payment.paidAt],
+    ["Verified", payment.verifiedAt],
+  ]) {
+    if (!value) continue;
+    const date = new Date(value);
+    if (!Number.isNaN(date.getTime())) {
+      return `${label}: ${formatDateTime(date)}`;
+    }
+  }
+  return "Date not recorded";
+}
+
 function PaymentRow({
   payment,
+  isHistory,
   canSelect,
   isSelected,
   onSelect,
@@ -383,6 +398,11 @@ function PaymentRow({
           <p className="mt-1 truncate text-sm text-ink-soft">
             {paymentContext(payment)}
           </p>
+          {isHistory ? (
+            <p className="mt-1 text-xs text-ink-soft">
+              {historyPaymentDateText(payment)}
+            </p>
+          ) : null}
         </div>
 
         <div className="tabular-nums">
@@ -1721,7 +1741,7 @@ export function PaymentWorkspacePage({
           ) : null}
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-white/10 pt-3 text-xs text-neutral-300">
+        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-hairline pt-3 text-xs text-(--hero-body)">
           <span>Updated {formatSyncTime(lastUpdated)}</span>
           <span className="h-1 w-1 rounded-full bg-hairline" />
           <span>{summary.review} for review</span>
@@ -1862,6 +1882,7 @@ export function PaymentWorkspacePage({
               <PaymentRow
                 key={payment.id}
                 payment={payment}
+                isHistory={paymentView === "HISTORY"}
                 canSelect={
                   paymentView === "HISTORY"
                     ? historyPaymentStatuses.includes(payment.status)

@@ -5,7 +5,9 @@ import { LegalDocumentModalHost } from "../pages/legal/LegalPages.jsx";
 
 const pageCopy = {
   login: {
-    eyebrow: "Secure patient and staff access",
+    /* No eyebrow: the sign-in page leads with its heading. The other three
+       auth pages keep theirs, which is why the render below is conditional
+       rather than the element being deleted. */
     title: "Welcome to e-OPD",
     description:
       "Sign in to manage appointments, follow queue updates, and access the tools assigned to your hospital role.",
@@ -70,7 +72,8 @@ export function AuthLayout() {
                 this bar must not grow. Its height is mirrored by
                 --eopd-auth-header-h, which sets the locked desktop viewport,
                 and at 1280x720 the form column already holds 723px in 647px.
-                The hospital name is not repeated beside it -- the logo says it. */}
+                The hospital name is not repeated beside it -- the logo says it.
+                The approved short e-OPD label remains beside the logo. */}
             <HospitalLogo plated={false} className="h-12" />
             <strong className="text-lg font-semibold leading-5 tracking-tight text-ink sm:text-xl">
               e-OPD
@@ -86,10 +89,16 @@ export function AuthLayout() {
             there is no overlay to get the contrast right. */}
         <section className="auth-shell-visual flex flex-col bg-canvas-muted px-6 py-10 sm:px-10 sm:py-14 lg:px-14">
           <div className="mx-auto flex w-full min-h-0 max-w-xl flex-1 flex-col justify-center">
-            <p className="shrink-0 text-base font-semibold text-accent-700">
-              {copy.eyebrow}
-            </p>
-            <h1 className="mt-3 shrink-0 text-balance text-3xl font-semibold leading-tight tracking-tight text-ink sm:text-4xl lg:text-5xl lg:leading-[1.08]">
+            {copy.eyebrow ? (
+              <p className="shrink-0 text-base font-semibold text-accent-700">
+                {copy.eyebrow}
+              </p>
+            ) : null}
+            <h1
+              className={`shrink-0 text-balance text-3xl font-semibold leading-tight tracking-tight text-ink sm:text-4xl lg:text-5xl lg:leading-[1.08] ${
+                copy.eyebrow ? "mt-3" : ""
+              }`}
+            >
               {withUnbrokenBrand(copy.title)}
             </h1>
             <p className="mt-4 hidden shrink-0 text-lg leading-relaxed text-ink-soft sm:block">
