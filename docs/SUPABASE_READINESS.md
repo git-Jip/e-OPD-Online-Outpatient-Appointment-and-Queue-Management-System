@@ -47,17 +47,30 @@ service role key, then streams authorized downloads through the backend.
 
 ## Database Setup
 
-Use the Supabase direct database connection URL for Prisma migrations. Avoid
-running migrations against a database that already has unmanaged tables unless
-the migration history is checked first.
+Use the Supabase direct database connection URL for Prisma migrations when the
+deployment network can reach it. On an IPv4-only network, use the Session
+pooler URL from that project's Connect panel. Avoid running migrations against
+a database that already has unmanaged tables unless the migration history is
+checked first.
 
-Recommended first commands after setting `DATABASE_URL`:
+For local development, `npm run db:migrate` uses `prisma migrate dev`.
+For a staging or production Supabase database, run the reviewed migration
+history with `prisma migrate deploy` from `server/` instead:
 
 ```powershell
-npm.cmd run db:validate
-npm.cmd run db:migrate
-npm.cmd run db:generate
+npx prisma validate
+npx prisma migrate deploy
+npx prisma generate
 ```
+
+Use TLS for every hosted database connection. For certificate and hostname
+verification, download the project's root certificate from Supabase Database
+Settings and configure the client with `sslmode=verify-full` and `sslrootcert`.
+The staging rehearsal in [SUPABASE_MIGRATION_SCOPE.md](SUPABASE_MIGRATION_SCOPE.md)
+proved this with the Node database client, but full certificate verification
+for Prisma's migration CLI through the Windows Session pooler remains open.
+Resolve that before production migration; do not treat the staging run as a
+production connection-security sign-off.
 
 ## Required Safety Checks
 
