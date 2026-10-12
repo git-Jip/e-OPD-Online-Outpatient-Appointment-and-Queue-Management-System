@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { FormDialog } from "../../components/common/FormDialog.jsx";
 import { PaymentWorkspacePage } from "../common/PaymentWorkspacePage.jsx";
 import { getApiError } from "../../services/api.js";
 import {
@@ -33,6 +34,7 @@ function CheckoutReconciliationPanel() {
   const [busyId, setBusyId] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [open, setOpen] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -86,20 +88,52 @@ function CheckoutReconciliationPanel() {
     }
   }
 
+  /* With nothing outstanding this renders nothing at all. An empty "no
+     exceptions" panel is still a panel, and the worklist is what the secretary
+     came here for. */
+  if (items.length === 0 && !error && !message) {
+    return null;
+  }
+
   return (
-    <section className="rounded-xl border border-brand-100 bg-white p-5" aria-labelledby="checkout-reconciliation-title">
-      <h2 id="checkout-reconciliation-title" className="text-xl font-semibold text-ink">
-        Checkout payments needing follow-up {items.length > 0 ? `(${items.length})` : ""}
-      </h2>
-      <p className="mt-1 text-sm text-ink-soft">
-        Review a payment here only after handling the money outside e-OPD. This action does not refund or credit a bill.
-      </p>
-      {error ? <p className="status-error mt-3" role="alert">{error}</p> : null}
-      {message ? <p className="status-success mt-3" role="status">{message}</p> : null}
-      {items.length === 0 ? (
-        <p className="mt-4 text-sm text-ink-soft">No checkout payments need follow-up.</p>
-      ) : (
-        <div className="mt-4 grid gap-3">
+    <>
+      {/* The list used to sit inline above the worklist: six expanded cards,
+          each with a textarea, pushed the secretary's actual work off screen.
+          It is an exception queue, so it announces itself in one line and opens
+          on demand. pending-* is the project's "needs attention" ramp; the
+          colour is not invented here. */}
+      {items.length > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-pending-200 bg-pending-50 p-4">
+          <p className="text-sm font-semibold text-pending-800">
+            {items.length} checkout{" "}
+            {items.length === 1 ? "payment needs" : "payments need"} follow-up
+          </p>
+          <button
+            type="button"
+            className="quiet-action"
+            onClick={() => setOpen(true)}
+          >
+            Review
+          </button>
+        </div>
+      ) : null}
+
+      <FormDialog
+        open={open}
+        onClose={() => setOpen(false)}
+        maxWidthClassName="max-w-5xl"
+        title="Checkout payments needing follow-up"
+        description="Review a payment here only after handling the money outside e-OPD. This action does not refund or credit a bill."
+      >
+        {error ? <p className="status-error" role="alert">{error}</p> : null}
+        {message ? <p className="status-success" role="status">{message}</p> : null}
+        {items.length === 0 ? (
+          <p className="text-sm text-ink-soft">No checkout payments need follow-up.</p>
+        ) : (
+          /* One column, but in a wide dialog: each record's metadata lines fit
+             on one line instead of wrapping to three, so the cards are shorter
+             even though there is still one per row. */
+          <div className="grid gap-3">
           {items.map((item) => (
             <article key={item.id} className="rounded-lg border border-hairline p-4">
               <h3 className="font-semibold text-ink">{item.patientName} · {item.context}</h3>
@@ -155,9 +189,10 @@ function CheckoutReconciliationPanel() {
               </button>
             </article>
           ))}
-        </div>
-      )}
-    </section>
+          </div>
+        )}
+      </FormDialog>
+    </>
   );
 }
 
