@@ -38,7 +38,16 @@ export function PatientNameItem({ patient, isSelected, onClick, action }) {
         onClick={onClick}
         className="min-w-0 flex-1 px-5 py-4 text-left"
       >
-        <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
+        {/* minmax(16rem,...) on the name track, not minmax(0,...): the second
+            track is `auto`, which sizes to the badges' max-content -- all four
+            on one line. With a 0 minimum the name track collapsed to about a
+            character wide and `break-words` then wrapped the patient's name
+            vertically, one letter per line. A real floor makes the badges wrap
+            instead; they already carry flex-wrap.
+
+            xl, not lg: between 1024px and 1280px the badges and a readable
+            name do not fit side by side, so the row stacks there. */}
+        <div className="grid gap-3 xl:grid-cols-[minmax(16rem,1fr)_auto] xl:items-center">
           <div className="flex min-w-0 items-start gap-3 sm:items-center">
             <span
               className={`grid h-11 w-11 shrink-0 place-items-center rounded-full text-sm font-semibold ${
@@ -64,7 +73,7 @@ export function PatientNameItem({ patient, isSelected, onClick, action }) {
             </div>
           </div>
 
-          <div className="flex min-w-0 flex-wrap items-center gap-2 lg:justify-end">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 xl:justify-end">
             <PatientMeta>{formatPatientType(patient)}</PatientMeta>
             {patient.hasOnlineAccount === false ? (
               <PatientMeta>Counter record</PatientMeta>
