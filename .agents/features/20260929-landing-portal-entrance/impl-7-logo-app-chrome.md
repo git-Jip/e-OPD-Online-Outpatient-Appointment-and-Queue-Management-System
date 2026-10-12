@@ -149,3 +149,25 @@ Not done:
   AC9 reviewer judgement; AC8 reviewer judgement since plan 6.
 - Escaped defects: two caught in-session across the feature; zero known
   outstanding.
+
+## Post-report adjustment, 2026-10-05
+
+The user saw the dashboard sidebar in a running session and asked for the same
+treatment the public header got under U10: remove the "e-OPD" text beside the
+logo and make the logo smaller.
+
+`client/src/layouts/DashboardLayout.jsx:970-978`: the brand block's "e-OPD"
+span is removed, the logo goes `h-14` -> `h-12` (56px -> 48px, so 117px -> 100px
+wide against the sidebar's 280px of content width), and the `Link` gains
+`aria-label="e-OPD home"` because removing the span leaves it with no text
+content and therefore no accessible name -- the same regression U10 created in
+the public header.
+
+Checks: `npm run lint` pass, `npm run build` pass (902ms, pre-existing
+chunk-size warning).
+
+**Not verified by eye.** The dashboard sits behind authentication and I cannot
+reach it from a signed-out browser, exactly as this report's Manual checks
+section already records for the sidebar. The change is a removed text node, one
+size class and an added aria-label; it is not covered by any automated test,
+because no suite can reach an authenticated patient session.

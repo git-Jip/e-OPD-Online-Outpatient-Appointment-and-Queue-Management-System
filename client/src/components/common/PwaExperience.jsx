@@ -144,8 +144,10 @@ export function PwaUpdatePrompt() {
       <div className="flex items-start gap-3">
         <BrandMark className="h-10 w-10" />
         <div className="min-w-0 flex-1">
+          {/* Not "e-OPD update ready": the brand mark sits immediately to the
+              left, so naming the app again in the title repeats it. */}
           <p className="font-semibold text-ink">
-            {needRefresh ? "e-OPD update ready" : "App shell saved"}
+            {needRefresh ? "Update ready" : "App shell saved"}
           </p>
           <p className="mt-1 text-sm leading-5 text-ink-soft">
             {needRefresh
