@@ -58,8 +58,6 @@ export const roleNavigation = {
   ],
 };
 
-export const MAX_PRIMARY_TABS = 4;
-
 export function matchesNavigationItem(pathname, item) {
   return pathname === item.to || pathname.startsWith(`${item.to}/`);
 }
@@ -88,17 +86,3 @@ export function getPageTitle(pathname, navigation) {
   return activeItem?.label ?? "Dashboard";
 }
 
-/* Tab priority follows the existing sidebar order rather than a second list, so
-   mobile and desktop stay in the same order and there is one thing to edit. A
-   role with exactly five items shows all five: burying a single item behind
-   More would cost a tap and save nothing. */
-export function getTabLayout(navigation) {
-  if (navigation.length <= MAX_PRIMARY_TABS + 1) {
-    return { primary: navigation, overflow: [] };
-  }
-
-  return {
-    primary: navigation.slice(0, MAX_PRIMARY_TABS),
-    overflow: navigation.slice(MAX_PRIMARY_TABS),
-  };
-}
