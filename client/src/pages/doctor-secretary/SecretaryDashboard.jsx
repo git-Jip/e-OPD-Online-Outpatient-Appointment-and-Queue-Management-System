@@ -9,6 +9,7 @@ import {
 } from "../../services/doctorModuleService.js";
 import { getLocalDateText } from "../../utils/date.js";
 import { isPaymentForReview } from "../../utils/payments.js";
+import { summarizeSecretaryQueue } from "../../utils/secretaryQueueSummary.js";
 
 /* Sockets are the real refresh path; this interval only covers a dropped
    connection. Slower than StaffDashboard's 15s because this issues five calls
@@ -102,9 +103,7 @@ export function SecretaryDashboard() {
       const paymentsResult = settled(payments);
 
       const todayAppointments = todayResult.value?.appointments ?? [];
-      const queued = todayAppointments.filter((appointment) => appointment.queue);
-      const serving = queued.find((appointment) => appointment.queue.status === "SERVING");
-      const nextWaiting = queued.find((appointment) => appointment.queue.status === "WAITING");
+      const { queued, serving, nextWaiting } = summarizeSecretaryQueue(todayAppointments);
 
       const next = {
         pendingRequests: requestsResult.failed
