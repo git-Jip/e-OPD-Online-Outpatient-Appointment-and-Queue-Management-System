@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { AppointmentScheduler } from "../../components/appointments/AppointmentScheduler.jsx";
+import { DoctorFieldFilter } from "../../components/appointments/DoctorFieldFilter.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
 import {
@@ -384,27 +385,11 @@ export function BookAppointmentPage({ directoryMode = false }) {
               </p>
             </div>
 
-            <div className="mt-6 flex flex-wrap gap-2">
-              {["ALL", ...doctorFields].map((field) => {
-                const isSelected = selectedField === field;
-                const label = field === "ALL" ? "All fields" : field;
-
-                return (
-                  <button
-                    key={field}
-                    type="button"
-                    onClick={() => selectField(field)}
-                    className={`rounded-full border px-3 py-1.5 text-sm font-semibold ${
-                      isSelected
-                        ? "border-accent-cta bg-accent-cta text-white"
-                        : "border-hairline bg-white text-ink hover:border-accent-400 hover:text-accent-700"
-                    }`}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
+            <DoctorFieldFilter
+              fields={doctorFields}
+              selected={selectedField}
+              onSelect={selectField}
+            />
 
             <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
               {filteredDoctors.map((doctor, index) => {
