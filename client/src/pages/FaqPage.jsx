@@ -59,7 +59,7 @@ const FAQ_GROUPS = [
         question: "Will I get a text message?",
         /* proposed-project.md: Notification Module, SMS Notifications */
         answer:
-          "When the SMS service is available and your profile has a valid Philippine mobile number, the system attempts a text when you become third in the active queue or when a doctor cancels your appointment. Delivery is not guaranteed. Other updates appear in the app.",
+          "When you are third in the active queue, the doctor's secretary may send a near-turn text from the queue board. Reaching third place alone does not send one. The system also attempts a text when a doctor cancels your appointment. SMS needs a valid Philippine mobile number and an available service; delivery is not guaranteed. Other updates appear in the app.",
       },
       {
         question: "I qualify as a priority patient. How does that work?",

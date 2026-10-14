@@ -7,13 +7,13 @@ import {
   cancelDoctorAppointment,
   cancelDoctorAppointmentsByDate,
   notifySecretaryQueueEntry,
+  updateSecretaryQueueEntryStatus,
 } from "../../src/services/doctorModuleService.js";
 import { listUserNotifications } from "../../src/services/notificationService.js";
 import { assignQueueEntry } from "../../src/services/queueService.js";
 import { ensureSystemRoles } from "../../src/services/roleService.js";
 import {
   dispatchPendingSms,
-  enqueueThirdInLineSms,
 } from "../../src/services/smsService.js";
 
 const stamp = Date.now().toString().slice(-8);
@@ -117,6 +117,30 @@ try {
   });
   queueSessionId = queues[0].queueSessionId;
 
+  assert.equal(
+    await prisma.notification.count({
+      where: { deduplicationKey: `sms:queue-near:${queues[2].id}` },
+    }),
+    0,
+    "Joining third place must not create an SMS automatically.",
+  );
+  const inbox = await listUserNotifications(patients[2].id, false);
+  assert.equal(
+    inbox.notifications.every((notification) => notification.channel === "IN_APP"),
+    true,
+  );
+
+  await assert.rejects(
+    notifySecretaryQueueEntry(doctorUserId, queues[0].id, "NEAR"),
+    /Only the waiting patient currently third in line/,
+  );
+  const nearNotice = await notifySecretaryQueueEntry(
+    doctorUserId,
+    queues[2].id,
+    "NEAR",
+  );
+  assert.equal(nearNotice.noticeType, "NEAR");
+  assert.equal(nearNotice.smsStatus, "PENDING");
   const nearSms = await prisma.notification.findUniqueOrThrow({
     where: { deduplicationKey: `sms:queue-near:${queues[2].id}` },
   });
@@ -124,21 +148,26 @@ try {
   assert.equal(nearSms.status, "PENDING");
   assert.equal(nearSms.recipient, `6393${stamp}`);
   assert.match(nearSms.message, /now 3rd in line/);
-  const inbox = await listUserNotifications(patients[2].id, false);
-  assert.equal(
-    inbox.notifications.every((notification) => notification.channel === "IN_APP"),
-    true,
-  );
-
-  await prisma.$transaction(async (transaction) => {
-    await enqueueThirdInLineSms(transaction, queueSessionId);
-    await enqueueThirdInLineSms(transaction, queueSessionId);
+  const nearInAppCount = await prisma.notification.count({
+    where: {
+      queueEntryId: queues[2].id,
+      channel: "IN_APP",
+      title: "Your turn is near",
+    },
   });
+  await assert.rejects(
+    notifySecretaryQueueEntry(doctorUserId, queues[2].id, "NEAR"),
+    /already requested/,
+  );
   assert.equal(
     await prisma.notification.count({
-      where: { deduplicationKey: `sms:queue-near:${queues[2].id}` },
+      where: {
+        queueEntryId: queues[2].id,
+        channel: "IN_APP",
+        title: "Your turn is near",
+      },
     }),
-    1,
+    nearInAppCount,
   );
 
   let providerRequest;
@@ -165,21 +194,33 @@ try {
     JSON.parse(providerRequest.options.body).recipient,
     `6393${stamp}`,
   );
-  await assert.rejects(
-    notifySecretaryQueueEntry(doctorUserId, queues[0].id, "NEAR"),
-    /Only the waiting patient currently third in line/,
+  const fourthAppointment = await prisma.appointment.create({
+    data: {
+      patientId: patients[3].patient.id,
+      doctorId,
+      appointmentDate: today,
+      startTime: "11:00",
+      endTime: "11:30",
+      source: "WALK_IN",
+      status: "CHECKED_IN",
+      bookedById: doctorUserId,
+      checkedInAt: new Date(),
+    },
+  });
+  const fourthQueue = await prisma.$transaction((transaction) =>
+    assignQueueEntry(transaction, doctorUserId, fourthAppointment, null),
   );
-  const nearNotice = await notifySecretaryQueueEntry(
-    doctorUserId,
-    queues[2].id,
-    "NEAR",
-  );
-  assert.equal(nearNotice.noticeType, "NEAR");
+  await updateSecretaryQueueEntryStatus(doctorUserId, queues[0].id, "SKIPPED");
   assert.equal(
     await prisma.notification.count({
-      where: { deduplicationKey: `sms:queue-near:${queues[2].id}` },
+      where: { deduplicationKey: `sms:queue-near:${fourthQueue.id}` },
     }),
-    1,
+    0,
+    "Moving into third place must not create an SMS automatically.",
+  );
+  await assert.rejects(
+    notifySecretaryQueueEntry(doctorUserId, queues[2].id, "NEAR"),
+    /Only the waiting patient currently third in line/,
   );
 
   const cancellableAppointment = await prisma.appointment.create({
@@ -268,7 +309,7 @@ try {
   );
 
   console.log(
-    "Third-in-line and doctor-cancellation SMS notifications are queued once and dispatched through PhilSMS.",
+    "Manual third-in-line and automatic doctor-cancellation SMS notifications retain one event each.",
   );
 } finally {
   if (createdUserIds.length > 0) {

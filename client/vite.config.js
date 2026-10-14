@@ -6,6 +6,24 @@ import { cwd } from "node:process";
 
 export default defineConfig(({ mode }) => {
   const { EOPD_TUNNEL_HOST } = loadEnv(mode, cwd(), "EOPD_");
+  if (process.env.EOPD_DEFENSE_PREVIEW === "1" || process.env.VERCEL === "1") {
+    const { VITE_API_URL, VITE_CLERK_PUBLISHABLE_KEY } = loadEnv(mode, cwd(), "VITE_");
+    let apiUrl;
+    try {
+      apiUrl = new URL(VITE_API_URL);
+    } catch {
+      throw new Error("VITE_API_URL must be an HTTPS API URL for the defense preview.");
+    }
+    if (
+      apiUrl.protocol !== "https:" || apiUrl.pathname !== "/api" ||
+      apiUrl.username || apiUrl.password || apiUrl.search || apiUrl.hash
+    ) {
+      throw new Error("VITE_API_URL must be an HTTPS URL ending in /api without credentials or query parameters.");
+    }
+    if (!/^pk_test_[A-Za-z0-9_-]{10,}$/.test(VITE_CLERK_PUBLISHABLE_KEY ?? "")) {
+      throw new Error("VITE_CLERK_PUBLISHABLE_KEY must use the Clerk test environment for the defense preview.");
+    }
+  }
   const allowedHosts = EOPD_TUNNEL_HOST ? [EOPD_TUNNEL_HOST] : [];
   const proxy = {
     "/api": "http://127.0.0.1:4000",

@@ -215,9 +215,12 @@ export function SecretaryQueuePage() {
       const queue = await notifySecretaryQueuePatient(queueId, noticeType);
       setMessage(
         noticeType === "NEAR"
-          ? `Queue number ${queue.queueNumber} was notified that their turn is near.`
+          ? queue.smsStatus === "PENDING"
+            ? `Queue #${queue.queueNumber} received an in-app notice. SMS queued for delivery.`
+            : `Queue #${queue.queueNumber} received an in-app notice, but SMS could not be queued. Check the patient's mobile number.`
           : `Queue number ${queue.queueNumber} was notified that it is their turn.`,
       );
+      if (noticeType === "NEAR") await loadQueue();
     } catch (requestError) {
       setError(getApiError(requestError));
     } finally {
@@ -341,7 +344,7 @@ export function SecretaryQueuePage() {
         <div className="flex flex-wrap items-center gap-2 md:max-w-md md:justify-end">
           {isThirdInLine ? (
             <button type="button" onClick={() => notifyPatient(queueId, "NEAR")} disabled={notifyingQueueId === `${queueId}:NEAR`} className="rounded-lg border border-pending-200 bg-pending-50 px-3 py-2 text-sm font-semibold text-pending-800 disabled:opacity-50">
-              {notifyingQueueId === `${queueId}:NEAR` ? "Notifying..." : "Notify near"}
+              {notifyingQueueId === `${queueId}:NEAR` ? "Sending..." : "Send third-in-line alert"}
             </button>
           ) : null}
           {canNotify ? (
