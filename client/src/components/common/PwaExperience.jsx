@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
+import { api } from "../../services/api.js";
 import { BrandMark } from "./BrandMark.jsx";
 import { HospitalLogo } from "./HospitalLogo.jsx";
 import { useRegisterSW } from "virtual:pwa-register/react";
@@ -18,7 +19,7 @@ function OfflineScreen() {
     setRetryMessage("");
 
     try {
-      const response = await fetch("/api/health", {
+      const response = await fetch(`${api.defaults.baseURL.replace(/\/$/, "")}/health`, {
         cache: "no-store",
         signal: AbortSignal.timeout(5000),
       });

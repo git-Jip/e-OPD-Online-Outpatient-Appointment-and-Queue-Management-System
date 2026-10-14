@@ -1,0 +1,1 @@
+{"buildCommand":"EOPD_DEFENSE_PREVIEW=1 npm run build","rewrites":[{"source":"/(.*)","destination":"/index.html"}]}

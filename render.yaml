@@ -1,0 +1,42 @@
+services:
+  - type: web
+    name: e-opd-defense-api
+    runtime: node
+    region: singapore
+    plan: free
+    rootDir: server
+    autoDeployTrigger: 'off'
+    buildCommand: npm install --include=dev && npm run prisma:generate
+    startCommand: node scripts/assert-defense-preview.js && npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 24.21.0
+      - key: NODE_ENV
+        value: production
+      - key: STORAGE_DRIVER
+        value: supabase
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: CLIENT_URL
+        sync: false
+      - key: CLERK_PUBLISHABLE_KEY
+        sync: false
+      - key: CLERK_SECRET_KEY
+        sync: false
+      - key: PAYMONGO_PUBLIC_KEY
+        sync: false
+      - key: PAYMONGO_SECRET_KEY
+        sync: false
+      - key: PAYMONGO_WEBHOOK_SECRET
+        sync: false
+      - key: PATIENT_ACCOUNT_PAIRING_SECRET
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: BACKUP_ENCRYPTION_KEY
+        generateValue: true
