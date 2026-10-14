@@ -16,6 +16,8 @@ services:
         value: production
       - key: STORAGE_DRIVER
         value: supabase
+      - key: NODE_EXTRA_CA_CERTS
+        value: certs/supabase-root-2021.crt
       - key: DATABASE_URL
         sync: false
       - key: SUPABASE_URL
