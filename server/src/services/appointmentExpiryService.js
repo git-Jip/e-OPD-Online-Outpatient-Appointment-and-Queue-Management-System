@@ -1,9 +1,5 @@
 import { getBusinessDateText } from "../common/utils/date.js";
 import { prisma } from "../config/prisma.js";
-import {
-  enqueueThirdInLineSms,
-  triggerSmsDispatch,
-} from "./smsService.js";
 
 const expirableAppointmentStatuses = [
   "PENDING",
@@ -50,7 +46,6 @@ export async function expirePastAppointments(scope = {}) {
   const expiredAt = new Date();
   const expiredCount = await prisma.$transaction(async (transaction) => {
     let expiredCount = 0;
-    const changedQueueSessionIds = new Set();
 
     for (const appointment of staleAppointments) {
       const updated = await transaction.appointment.updateMany({
@@ -81,7 +76,6 @@ export async function expirePastAppointments(scope = {}) {
           },
         });
         if (skippedQueue.count > 0) {
-          changedQueueSessionIds.add(appointment.queue.queueSessionId);
           await transaction.queueSession.updateMany({
             where: {
               id: appointment.queue.queueSessionId,
@@ -106,12 +100,7 @@ export async function expirePastAppointments(scope = {}) {
       });
     }
 
-    for (const queueSessionId of changedQueueSessionIds) {
-      await enqueueThirdInLineSms(transaction, queueSessionId);
-    }
-
     return expiredCount;
   });
-  void triggerSmsDispatch();
   return expiredCount;
 }

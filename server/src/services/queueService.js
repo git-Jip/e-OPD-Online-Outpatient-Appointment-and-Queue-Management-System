@@ -3,7 +3,6 @@ import { AppError } from "../common/utils/AppError.js";
 import { getBusinessDateText } from "../common/utils/date.js";
 import { getPatientForUser } from "./patientService.js";
 import { expirePastAppointments } from "./appointmentExpiryService.js";
-import { enqueueThirdInLineSms } from "./smsService.js";
 import { orderQueueBoard, queueLaneOf } from "./queueOrderService.js";
 
 const activeQueueStatuses = ["WAITING", "CALLED", "SERVING"];
@@ -24,11 +23,7 @@ function toDatabaseDate(dateString) {
  * @param queue - Queue entry to cancel.
  * @returns Whether an active queue entry was cancelled.
  */
-export async function cancelActiveQueueEntry(
-  transaction,
-  queue,
-  { enqueueNearAlert = true } = {},
-) {
+export async function cancelActiveQueueEntry(transaction, queue) {
   if (!queue || !activeQueueStatuses.includes(queue.status)) {
     return false;
   }
@@ -44,10 +39,6 @@ export async function cancelActiveQueueEntry(
     },
     data: { currentlyServingNumber: null },
   });
-
-  if (enqueueNearAlert) {
-    await enqueueThirdInLineSms(transaction, queue.queueSessionId);
-  }
 
   return true;
 }
@@ -134,8 +125,6 @@ export async function assignQueueEntry(
       sentAt: new Date(),
     },
   });
-
-  await enqueueThirdInLineSms(transaction, session.id);
 
   return queue;
 }

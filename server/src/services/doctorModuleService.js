@@ -640,9 +640,7 @@ export async function addDoctorUnavailability(userId, input) {
         );
       }
 
-      await cancelActiveQueueEntry(transaction, appointment.queue, {
-        enqueueNearAlert: false,
-      });
+      await cancelActiveQueueEntry(transaction, appointment.queue);
 
       await transaction.notification.create({
         data: {
@@ -664,14 +662,6 @@ export async function addDoctorUnavailability(userId, input) {
         cancellationReason:
           input.reason || "Doctor is unavailable at the scheduled time.",
       });
-    }
-
-    for (const queueSessionId of new Set(
-      affected
-        .map((appointment) => appointment.queue?.queueSessionId)
-        .filter(Boolean),
-    )) {
-      await enqueueThirdInLineSms(transaction, queueSessionId);
     }
 
       return {
@@ -774,9 +764,7 @@ export async function cancelDoctorAppointmentsByDate(userId, input) {
             );
           }
 
-          await cancelActiveQueueEntry(transaction, appointment.queue, {
-            enqueueNearAlert: false,
-          });
+          await cancelActiveQueueEntry(transaction, appointment.queue);
 
           await transaction.notification.create({
             data: {
@@ -800,14 +788,6 @@ export async function cancelDoctorAppointmentsByDate(userId, input) {
             ),
             cancellationReason: reason,
           });
-        }
-
-        for (const queueSessionId of new Set(
-          appointments
-            .map((appointment) => appointment.queue?.queueSessionId)
-            .filter(Boolean),
-        )) {
-          await enqueueThirdInLineSms(transaction, queueSessionId);
         }
 
         return appointments.length;
@@ -1464,8 +1444,6 @@ export async function updateSecretaryQueueEntryStatus(
           },
         });
 
-        await enqueueThirdInLineSms(transaction, queue.queueSessionId);
-
         await transaction.auditTrail.create({
           data: {
             actorUserId: userId,
@@ -1545,9 +1523,6 @@ export async function updateSecretaryQueueSessionStatus(
         newValues: { from: session.status, to: status, doctorId: doctor.id },
       },
     });
-    if (status === "OPEN") {
-      await enqueueThirdInLineSms(transaction, sessionId);
-    }
     return saved;
   });
   void triggerSmsDispatch();
@@ -1741,12 +1716,6 @@ export async function verifySecretaryPriorityRequest(
         sentAt: new Date(),
       },
     });
-    if (isApproved) {
-      await enqueueThirdInLineSms(
-        transaction,
-        existing.queue.queueSessionId,
-      );
-    }
     return request;
   });
   void triggerSmsDispatch();
@@ -1785,7 +1754,7 @@ export async function notifySecretaryQueueEntry(userId, queueId, noticeType) {
     ? `Queue number ${queue.queueNumber} is third in line. Please be ready near the clinic.`
     : `Queue number ${queue.queueNumber} is being called. Please proceed to the clinic.`;
 
-  await prisma.$transaction(async (transaction) => {
+  const smsStatus = await prisma.$transaction(async (transaction) => {
     if (
       isNearNotice &&
       !(await isQueueThirdInLine(
@@ -1798,6 +1767,25 @@ export async function notifySecretaryQueueEntry(userId, queueId, noticeType) {
         "Only the waiting patient currently third in line can receive a near-turn notice.",
         409,
       );
+    }
+
+    let nearSmsStatus = null;
+    if (isNearNotice) {
+      const enqueued = await enqueueThirdInLineSms(
+        transaction,
+        queue.queueSessionId,
+      );
+      if (enqueued === 0) {
+        throw new AppError(
+          "The third-in-line alert was already requested for this queue entry.",
+          409,
+        );
+      }
+      const sms = await transaction.notification.findUniqueOrThrow({
+        where: { deduplicationKey: `sms:queue-near:${queue.id}` },
+        select: { status: true },
+      });
+      nearSmsStatus = sms.status;
     }
 
     await transaction.notification.create({
@@ -1828,17 +1816,18 @@ export async function notifySecretaryQueueEntry(userId, queueId, noticeType) {
       },
     });
 
-    if (isNearNotice) {
-      await enqueueThirdInLineSms(transaction, queue.queueSessionId);
-    }
+    return nearSmsStatus;
   });
-  void triggerSmsDispatch();
+  if (isNearNotice && smsStatus === "PENDING") {
+    void triggerSmsDispatch();
+  }
 
   return {
     id: queue.id,
     queueNumber: queue.queueNumber,
     status: queue.status,
     noticeType,
+    smsStatus,
   };
 }
 
@@ -1966,9 +1955,7 @@ export async function cancelDoctorAppointment(
         );
       }
 
-      await cancelActiveQueueEntry(transaction, appointment.queue, {
-        enqueueNearAlert: false,
-      });
+      await cancelActiveQueueEntry(transaction, appointment.queue);
 
       await transaction.notification.create({
         data: {
@@ -1989,13 +1976,6 @@ export async function cancelDoctorAppointment(
         appointmentWhen: appointmentWhen(appointment),
         cancellationReason,
       });
-      if (appointment.queue?.queueSessionId) {
-        await enqueueThirdInLineSms(
-          transaction,
-          appointment.queue.queueSessionId,
-        );
-      }
-
       return transaction.appointment.findUniqueOrThrow({
         where: { id: appointment.id },
         include: {

@@ -232,7 +232,7 @@ The Priority Declaration submodule allows the patient to declare a priority lane
 
 ## 1.8 Notifications Module
 
-The Notifications Module provides in-app notification access for appointment, queue, payment, and medical request updates for the patient. Separate PhilSMS operational alerts are sent when the patient reaches third place in the active queue and when a doctor cancels the patient's appointment; SMS delivery records do not appear in the in-app unread list.
+The Notifications Module provides in-app notification access for appointment, queue, payment, and medical request updates for the patient. The assigned doctor secretary may request a PhilSMS alert when the patient is waiting in third place in the active queue; reaching that position alone does not send a text. Doctor cancellation also queues a PhilSMS alert. SMS delivery records do not appear in the in-app unread list.
 
 ### Figure 8: Hierarchical Diagram of Notifications Module
 

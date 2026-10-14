@@ -19,10 +19,7 @@ import { checkInAppointmentToQueue } from "./appointmentCheckInService.js";
 import { registerWalkInVisit } from "./walkInService.js";
 import { isInvitationEligibleUser } from "./patientInvitationService.js";
 import { ensureConsultationCharge } from "./consultationBillingService.js";
-import {
-  enqueueThirdInLineSms,
-  triggerSmsDispatch,
-} from "./smsService.js";
+import { triggerSmsDispatch } from "./smsService.js";
 
 const activeQueueStatuses = ["WAITING", "CALLED", "SERVING"];
 
@@ -733,7 +730,6 @@ export async function updateQueueEntryStatus(userId, queueId, status) {
           },
         });
 
-        await enqueueThirdInLineSms(transaction, queue.queueSessionId);
       },
       { isolationLevel: "Serializable" },
     );
@@ -798,9 +794,6 @@ export async function updateQueueSessionStatus(userId, sessionId, status) {
         closedAt: status === "CLOSED" ? new Date() : null,
       },
     });
-    if (status === "OPEN") {
-      await enqueueThirdInLineSms(transaction, sessionId);
-    }
     return saved;
   });
   void triggerSmsDispatch();
@@ -899,12 +892,6 @@ export async function verifyPriorityRequest(
         verifiedAt: new Date(),
       },
     });
-    if (input.status === "APPROVED" && existing.queue) {
-      await enqueueThirdInLineSms(
-        transaction,
-        existing.queue.queueSessionId,
-      );
-    }
     return request;
   });
   void triggerSmsDispatch();

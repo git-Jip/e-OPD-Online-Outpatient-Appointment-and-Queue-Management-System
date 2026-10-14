@@ -398,7 +398,9 @@ export async function notifyQueue(req, res) {
   res.json({
     message:
       noticeType === "NEAR"
-        ? `Queue number ${queue.queueNumber} was notified that their turn is near.`
+        ? queue.smsStatus === "PENDING"
+          ? `Queue number ${queue.queueNumber} received an in-app notice, and the SMS was queued for delivery.`
+          : `Queue number ${queue.queueNumber} received an in-app notice, but the SMS could not be queued.`
         : `Queue number ${queue.queueNumber} was notified that it is their turn.`,
     queue,
   });
