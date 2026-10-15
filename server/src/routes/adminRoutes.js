@@ -8,6 +8,7 @@ import {
   getArchives,
   getAuditTrail,
   getBackups,
+  getOffsiteBackupStatus,
   getPermissions,
   getServicePriceRules,
   getUsers,
@@ -101,6 +102,11 @@ adminRouter.get(
   "/backups",
   authorizePermission("MANAGE_BACKUPS"),
   getBackups,
+);
+adminRouter.get(
+  "/backups/offsite-status",
+  authorizePermission("MANAGE_BACKUPS"),
+  getOffsiteBackupStatus,
 );
 adminRouter.post(
   "/backups",

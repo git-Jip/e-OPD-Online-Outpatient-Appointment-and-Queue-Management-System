@@ -9,6 +9,7 @@
     "seed": "tsx prisma/seed.js",
     "seed:demo": "tsx prisma/demo-seed.js",
     "admin:create": "tsx scripts/create-admin.js",
+    "backup:rehearse": "node scripts/rehearse-offsite-backup.js",
     "auth:migrate-clerk": "tsx scripts/migrate-users-to-clerk.js",
     "test:auth": "tsx tests/run-integration-test.js tests/integration/auth-flow.test.js",
     "test:realtime": "tsx tests/integration/realtime-security.test.js",
@@ -48,6 +49,7 @@
     "test:payment-foundation": "tsx tests/run-integration-test.js tests/integration/payment-foundation-flow.test.js"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1152.0",
     "@clerk/express": "^2.1.36",
     "@clerk/shared": "^4.24.0",
     "@prisma/adapter-pg": "^7.10.0",
