@@ -1,0 +1,19 @@
+# Source-selection manifest (version 1)
+
+Plan 1 only inventories the local e-OPD database. It does not import data, create identities, or connect to hosted services. The command requires a loopback PostgreSQL URL in `EOPD_SOURCE_DATABASE_URL`; its connection and transaction are read-only.
+
+The private JSON manifest contains exactly `version`, `snapshotDigest`, `approver`, and `entries`. Each entry contains exactly `type`, `id` (a UUID), and `disposition` (`unreviewed`, `approved`, or `excluded`). Entries cover every inventoried user, patient/personnel profile, appointment, medical request, payment, and queue entry. A generated manifest has `approver: null` and all entries unreviewed. An approval requires an approver object with exactly `name`, `role`, and ISO `reviewedAt`; it must be a named authorized hospital reviewer, not the developer. Unknown fields, duplicate entries, missing entries, unknown IDs, stale digests, demo approvals, role/profile mismatches, and unapproved or missing dependencies fail validation.
+
+The digest covers the sorted table/UUID inventory, relationship keys, role/demo flags, and a SHA-256 fingerprint of each full source row within one repeatable-read snapshot. It is a change detector, not proof that a record is genuine. The manifest includes payment line items, checkout sessions, and priority requests; approving a payment also requires approval of its inventoried children. Local medical files require an explicit source storage root, a confined real path, matching recorded size, and a SHA-256 content digest before their request can be approved. Normal output contains aggregate counts, counts of related tables outside this manifest, and the digest only. UUIDs and document paths stay in a private manifest or process memory; no names, contacts, credentials, or medical text go to standard output. File transfer remains in Plan 4.
+
+## Plan 13: hosted authenticator release contract
+
+The production API starts only with `EOPD_APPLICATION_MFA_RELEASE=enabled`, a valid `MFA_ENCRYPTION_KEY` distinct from the JWT and backup keys, and no local-probe settings. Its `/auth/mfa/*` routes then pass to the existing Clerk identity middleware; the release flag never substitutes for a Clerk session. The production client build requires `VITE_APPLICATION_MFA_RELEASE=enabled` and retains its production API and live Clerk-key checks. Preview builds cannot enable this path.
+
+Before deployment, verify the MFA foundation and attempt-budget migrations on the exact production Supabase project, configure both hosted flags and the server-only encryption key, and complete independent code review and controlled five-role sign-in checks. If any check fails, keep public traffic closed. Once a real user has enrolled, rollback must preserve the MFA gate or close traffic; clearing the flag must never silently downgrade that user's access.
+
+## Plan 15: closed Render Static Site build
+
+The Render Static Site uses `client/scripts/render-build.mjs`. Its default and initial Blueprint setting, `EOPD_STATIC_RELEASE=disabled`, remove any prior `dist` contents and publish one inert holding page without the React bundle, Clerk, API calls, or registration. Unknown release values fail the build. This is necessary because a free static site has no Maintenance Mode and is publicly reachable after creation.
+
+Only a later, separately authorized cutover may set `EOPD_STATIC_RELEASE=enabled`, configure the public API URL and live Clerk publishable key in Render, and run the guarded Vite production build. The existing Vite checks require the approved API URL and application MFA flag. The paid API stays in Maintenance Mode until the real-patient cutover checks pass; reverting the static release setting restores the holding page without weakening API authentication. Blueprint sync and static-site creation are outside Plan 15.

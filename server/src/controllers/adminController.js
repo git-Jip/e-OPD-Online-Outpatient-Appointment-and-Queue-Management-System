@@ -82,11 +82,12 @@ export async function assignUserRole(req, res) {
 
 export async function recoverUserMfa(req, res) {
   const { id } = adminIdSchema.parse(req.params);
-  const { reason } = recoverUserMfaSchema.parse(req.body);
+  const { reason, verifierEmail } = recoverUserMfaSchema.parse(req.body);
   const result = await recoverManagedUserMfa(
     requestAuditContext(req),
     id,
     reason,
+    verifierEmail,
   );
   res.json({
     message: "The user's MFA methods were reset and active sessions revoked.",

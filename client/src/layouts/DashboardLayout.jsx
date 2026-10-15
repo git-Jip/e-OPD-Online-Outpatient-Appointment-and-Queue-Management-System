@@ -844,6 +844,7 @@ function PatientMailboxDropdown() {
 function ProfileMenu({ initials, logout, profilePath, role, userName }) {
   const menuRef = useRef(null);
   const [open, setOpen] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
 
   useEffect(() => {
     function closeWhenOutside(event) {
@@ -868,8 +869,14 @@ function ProfileMenu({ initials, logout, profilePath, role, userName }) {
   }, []);
 
   async function handleLogout() {
-    setOpen(false);
-    await logout();
+    setLogoutError("");
+    try {
+      await logout();
+      setOpen(false);
+    } catch {
+      setLogoutError("Could not end your secure session. Try again.");
+      setOpen(true);
+    }
   }
 
   return (
@@ -912,6 +919,7 @@ function ProfileMenu({ initials, logout, profilePath, role, userName }) {
           role="menu"
           className="absolute right-0 top-14 z-50 w-56 overflow-hidden rounded-xl border border-hairline bg-white p-2"
         >
+          {logoutError ? <p role="alert" className="px-3 py-2 text-sm text-danger-700">{logoutError}</p> : null}
           {/* The trigger shows name and role from sm up; below that it is a
               44px avatar, so the panel carries the identity instead. */}
           <div className="border-b border-hairline px-3 pb-2.5 pt-1 sm:hidden">

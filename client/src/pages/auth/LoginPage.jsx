@@ -21,6 +21,7 @@ import {
   isClerkConfigured,
 } from "../../config/clerk.js";
 import { useAuth } from "../../contexts/AuthContext.jsx";
+import { isApplicationMfaClientEnabled } from "../../config/applicationMfa.js";
 import { getUserHomePath } from "../../utils/auth.js";
 import {
   clearGoogleAuthFlow,
@@ -225,6 +226,12 @@ function ConfiguredLoginPage() {
       const emailFactor = factors.find(
         (factor) => factor.strategy === "email_code",
       );
+
+      if (isApplicationMfaClientEnabled && (hasTotp || hasBackupCode)) {
+        throw new Error(
+          "This account still requires Clerk-managed MFA. Contact an administrator to finish the security migration.",
+        );
+      }
 
       if (hasTotp || hasBackupCode) {
         setSecondFactorStrategies(

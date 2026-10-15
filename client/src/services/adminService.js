@@ -29,9 +29,10 @@ export async function archiveManagedUser(userId, reason) {
   return response.data.archive;
 }
 
-export async function recoverManagedUserMfa(userId, reason) {
+export async function recoverManagedUserMfa(userId, reason, verifierEmail) {
   const response = await api.post(`/admin/users/${userId}/mfa-recovery`, {
     reason,
+    verifierEmail,
   });
   return response.data;
 }

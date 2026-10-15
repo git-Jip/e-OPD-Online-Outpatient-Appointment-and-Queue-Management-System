@@ -121,6 +121,7 @@ function getClerkErrorMessage(error) {
 
 function ConfiguredClerkGoogleAuthButton({ loginHint, mode, onError, onStatus }) {
   const clerk = useClerk();
+  const { logout } = useAuth();
   const { isSignedIn } = useClerkAuth();
   const { isLoaded: isSignInLoaded, signIn } = useSignIn();
   const [opening, setOpening] = useState(false);
@@ -142,7 +143,7 @@ function ConfiguredClerkGoogleAuthButton({ loginHint, mode, onError, onStatus })
 
       if (clerk.user) {
         markGoogleRestartAfterSignOut();
-        await clerk.signOut({ redirectUrl: `${origin}${returnPath}` });
+        await logout(`${origin}${returnPath}`);
         return;
       }
 
@@ -184,7 +185,7 @@ function ConfiguredClerkGoogleAuthButton({ loginHint, mode, onError, onStatus })
       onStatus?.("");
       onError?.(getClerkErrorMessage(error));
     }
-  }, [clerk, isLoaded, loginHint, mode, onError, onStatus, opening, signIn]);
+  }, [clerk, isLoaded, loginHint, logout, mode, onError, onStatus, opening, signIn]);
 
   useEffect(() => {
     if (!isLoaded || opening) {

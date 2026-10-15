@@ -8,7 +8,8 @@ import {
 } from "@clerk/react";
 import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useState } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
+import { isApplicationMfaClientEnabled } from "../../config/applicationMfa.js";
 import {
   clerkAuthModeStorageKey,
   clerkPaths,
@@ -824,6 +825,236 @@ export function PersonnelMfaEnrollmentPage() {
   );
 }
 
+function ConnectedAccounts() {
+  const { isLoaded, user } = useUser();
+  const [accounts, setAccounts] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const createAccount = useReverification((params) =>
+    user?.createExternalAccount(params),
+  );
+  const destroyAccount = useReverification((account) => account.destroy());
+
+  useEffect(() => {
+    setAccounts(user?.externalAccounts ?? []);
+  }, [user]);
+
+  async function refreshAccounts() {
+    if (!user) return;
+    setBusy(true);
+    setError("");
+    try {
+      const updated = await user.reload();
+      setAccounts(updated.externalAccounts);
+    } catch (refreshError) {
+      setError(getClerkSecurityError(refreshError));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function connectGoogle() {
+    if (!user) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await createAccount({
+        strategy: "oauth_google",
+        redirectUrl: `${window.location.origin}/account/security`,
+      });
+      const redirectUrl = result?.verification?.externalVerificationRedirectURL;
+      if (!redirectUrl) {
+        throw new Error("Google connection did not start. Please try again.");
+      }
+      window.location.assign(redirectUrl.toString());
+    } catch (connectError) {
+      setError(getClerkSecurityError(connectError));
+      setBusy(false);
+    }
+  }
+
+  async function disconnect(account) {
+    if (!user || !window.confirm(`Disconnect ${account.providerTitle()}?`)) return;
+    setBusy(true);
+    setError("");
+    try {
+      await destroyAccount(account);
+      const updated = await user.reload();
+      setAccounts(updated.externalAccounts);
+      if (updated.externalAccounts.some((item) => item.id === account.id)) {
+        throw new Error("The account is still connected. Please try again.");
+      }
+    } catch (disconnectError) {
+      setError(getClerkSecurityError(disconnectError));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const googleAccountExists = accounts.some(
+    (account) => account.provider === "google" || account.provider === "oauth_google",
+  );
+
+  return (
+    <div className="rounded-xl border border-hairline bg-white p-5 sm:p-6">
+      <h3 className="text-lg font-semibold text-ink">Connected accounts</h3>
+      <p className="mt-1 text-sm text-ink-soft">
+        Manage sign-in providers connected to your account.
+      </p>
+      {error ? <p className="mt-3 text-sm text-danger-800" role="alert">{error}</p> : null}
+      {!isLoaded ? <LoadingSecurityState label="Loading connected accounts..." /> : (
+        <div className="mt-4 space-y-3">
+          {accounts.length === 0 ? (
+            <p className="text-sm text-ink-soft">No external accounts connected.</p>
+          ) : accounts.map((account) => {
+            const verified = account.verification?.status === "verified";
+            const verificationUrl = account.verification?.externalVerificationRedirectURL;
+            return (
+              <div key={account.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-hairline px-4 py-3">
+                <div>
+                  <p className="text-sm font-medium text-ink">{account.providerTitle()}</p>
+                  <p className="text-xs text-ink-soft">{account.accountIdentifier()}</p>
+                  <p className="text-xs text-ink-soft">
+                    {verified
+                      ? "Verified"
+                      : account.verification?.error?.longMessage ?? "Not verified. Complete verification or remove this connection to try again."}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {!verified && verificationUrl ? (
+                    <a className="rounded-lg border border-hairline px-4 py-2 text-sm font-semibold text-accent-700 hover:bg-brand-50" href={verificationUrl.toString()}>
+                      Continue verification
+                    </a>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="rounded-lg border border-hairline px-4 py-2 text-sm font-semibold text-ink hover:bg-brand-50 disabled:opacity-50"
+                    disabled={busy}
+                    onClick={() => disconnect(account)}
+                  >
+                    {verified ? "Disconnect" : "Remove connection"}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+          {!googleAccountExists ? (
+            <button type="button" className="primary-action" disabled={busy} onClick={connectGoogle}>
+              {busy ? "Connecting..." : "Connect Google"}
+            </button>
+          ) : null}
+          <button type="button" className="text-sm font-semibold text-accent-700 underline disabled:opacity-50" disabled={busy} onClick={refreshAccounts}>
+            Refresh connected accounts
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ActiveDevices() {
+  const { isLoaded: isUserLoaded, user } = useUser();
+  const { isLoaded: isSessionLoaded, session } = useSession();
+  const [sessions, setSessions] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [revokingId, setRevokingId] = useState(null);
+  const [error, setError] = useState("");
+  const [loadFailed, setLoadFailed] = useState(false);
+  const revokeSession = useReverification((targetSession) =>
+    targetSession.revoke(),
+  );
+
+  useEffect(() => {
+    if (!isUserLoaded || !user) return;
+    let active = true;
+    setSessions([]);
+    setLoading(true);
+    setError("");
+    setLoadFailed(false);
+    user.getSessions().then(
+      (result) => {
+        if (active) {
+          setSessions(result);
+          setLoading(false);
+        }
+      },
+      (loadError) => {
+        if (active) {
+          setError(getClerkSecurityError(loadError));
+          setLoadFailed(true);
+          setLoading(false);
+        }
+      },
+    );
+    return () => { active = false; };
+  }, [isUserLoaded, user]);
+
+  async function handleRevoke(targetSession) {
+    if (!window.confirm("Sign out this other device?")) return;
+    setRevokingId(targetSession.id);
+    setError("");
+    try {
+      const result = await revokeSession(targetSession);
+      if (!result) throw new Error("Session revocation was cancelled.");
+      setSessions((current) => current.filter((item) => item.id !== targetSession.id));
+    } catch (revokeError) {
+      setError(getClerkSecurityError(revokeError));
+    } finally {
+      setRevokingId(null);
+    }
+  }
+
+  const otherSessions = sessions.filter(
+    (item) => item.status === "active" && item.id !== session?.id,
+  );
+
+  return (
+    <div className="rounded-xl border border-hairline bg-white p-5 sm:p-6">
+      <h3 className="text-lg font-semibold text-ink">Active devices</h3>
+      <p className="mt-1 text-sm text-ink-soft">
+        Review devices signed in to your account and sign out any you do not recognize.
+      </p>
+      {error ? <p className="mt-3 text-sm text-danger-800" role="alert">{error}</p> : null}
+      {!isUserLoaded || !isSessionLoaded || (user && loading) ? (
+        <LoadingSecurityState label="Loading active devices..." />
+      ) : !user || !session ? (
+        <p className="mt-4 text-sm text-ink-soft">Sign in to view active devices.</p>
+      ) : loadFailed ? null : (
+        <div className="mt-4 space-y-3">
+          <p className="rounded-lg border border-brand-200 bg-brand-50 px-4 py-3 text-sm font-medium text-ink">
+            This device is signed in.
+          </p>
+          {otherSessions.length === 0 ? (
+            <p className="text-sm text-ink-soft">No other active devices.</p>
+          ) : otherSessions.map((item) => {
+            const activity = item.latestActivity;
+            const description = [activity?.browserName, activity?.deviceType, activity?.city, activity?.country]
+              .filter(Boolean).join(" · ") || "Other device";
+            return (
+              <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-hairline px-4 py-3">
+                <div>
+                  <p className="text-sm font-medium text-ink">{description}</p>
+                  {item.lastActiveAt ? (
+                    <p className="text-xs text-ink-soft">Last active {new Date(item.lastActiveAt).toLocaleString()}</p>
+                  ) : null}
+                </div>
+                <button
+                  type="button"
+                  className="rounded-lg border border-hairline px-4 py-2 text-sm font-semibold text-ink hover:bg-brand-50 disabled:opacity-50"
+                  disabled={revokingId !== null}
+                  onClick={() => handleRevoke(item)}
+                >
+                  {revokingId === item.id ? "Signing out..." : "Sign out"}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function AccountSecurityPage() {
   const { user: appUser } = useAuth();
 
@@ -843,13 +1074,31 @@ export function AccountSecurityPage() {
           Account security
         </h1>
         <p className="mt-2 max-w-3xl text-sm leading-6 text-ink-soft">
-          {isPatient
+          {isApplicationMfaClientEnabled
+            ? "Manage your password and authenticator security here."
+            : isPatient
             ? "Manage your username, password, and active devices here. Authenticator verification is optional for patients and can be enabled for stronger account protection."
             : "Manage your username, password, backup codes, and active devices here. Authenticator verification is required for personnel accounts."}
         </p>
       </div>
 
       <EmailVerifiedPasswordChange />
+
+      {isApplicationMfaClientEnabled ? (
+        <>
+          <div className="rounded-xl border border-hairline bg-white p-5">
+            <h3 className="text-lg font-semibold text-ink">Authenticator app</h3>
+            <p className="mt-1 text-sm text-ink-soft">
+              {isPatient ? "Optional for patients." : "Required for personnel."}
+            </p>
+            <Link className="primary-action mt-3 inline-flex" to="/account/mfa-enrollment">
+              Open authenticator security
+            </Link>
+          </div>
+          <ConnectedAccounts />
+          <ActiveDevices />
+        </>
+      ) : (
 
       <div className="min-w-0 overflow-x-auto rounded-xl border border-hairline bg-white p-2 sm:p-4">
         <div className="px-2 pb-3 pt-2 sm:px-3">
@@ -875,6 +1124,7 @@ export function AccountSecurityPage() {
           }}
         />
       </div>
+      )}
     </section>
   );
 }

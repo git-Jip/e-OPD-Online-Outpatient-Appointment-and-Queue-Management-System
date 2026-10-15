@@ -14,6 +14,11 @@ import {
   hasVerifiedSecondFactor,
   requiresPersonnelMfa,
 } from "../security/mfaPolicy.js";
+import {
+  getApplicationMfaStatus,
+  getApplicationMfaStepUpStatus,
+} from "../services/applicationMfaService.js";
+import { requireActiveClerkSession } from "../security/clerkSessionStatus.js";
 
 const clerkIdentityPrefix = "clerk:";
 
@@ -27,6 +32,42 @@ export function enforcePersonnelMfa(auth, role) {
     403,
     { code: "PERSONNEL_MFA_REQUIRED" },
   );
+}
+
+export function isApplicationMfaAuthorizationEnabled() {
+  return process.env.EOPD_APPLICATION_MFA_RELEASE === "enabled";
+}
+
+export async function enforceSessionMfa({
+  clerkAuth,
+  user,
+  database = prisma,
+  applicationMfaEnabled = isApplicationMfaAuthorizationEnabled(),
+}) {
+  if (!applicationMfaEnabled) {
+    enforcePersonnelMfa(clerkAuth, user.role.code);
+    return;
+  }
+
+  const status = await getApplicationMfaStatus({
+    userId: user.id,
+    clerkSessionId: clerkAuth.sessionId,
+  }, database);
+  if (requiresPersonnelMfa(user.role.code) &&
+      (!status.enrolled || !status.sessionVerified)) {
+    throw new AppError(
+      "Complete authenticator verification before accessing hospital tools.",
+      403,
+      { code: "PERSONNEL_MFA_REQUIRED" },
+    );
+  }
+  if (user.role.code === "PATIENT" && status.enrolled && !status.sessionVerified) {
+    throw new AppError(
+      "Complete authenticator verification before accessing your account.",
+      403,
+      { code: "PATIENT_MFA_REQUIRED" },
+    );
+  }
 }
 
 async function authenticateLegacyTestToken(req) {
@@ -68,60 +109,145 @@ async function authenticateLegacyTestToken(req) {
   };
 }
 
-export async function authenticate(req, _res, next) {
-  if (isLegacyPasswordAuthEnabled()) {
-    await authenticateLegacyTestToken(req);
-    next();
-    return;
-  }
+export function createAuthenticate({
+  getClerkAuth = getAuth,
+  database = prisma,
+  clerkConfigured = clerkEnv.isConfigured,
+  legacyEnabled = isLegacyPasswordAuthEnabled,
+  applicationMfaEnabled = isApplicationMfaAuthorizationEnabled,
+  verifyClerkSession = requireActiveClerkSession,
+} = {}) {
+  return async function authenticateMiddleware(req, _res, next) {
+    if (legacyEnabled()) {
+      await authenticateLegacyTestToken(req);
+      next();
+      return;
+    }
 
-  if (!clerkEnv.isConfigured) {
-    throw new AppError("Clerk authentication is not configured.", 503);
-  }
+    if (!clerkConfigured) {
+      throw new AppError("Clerk authentication is not configured.", 503);
+    }
 
-  if (!req.headers.authorization?.startsWith("Bearer ")) {
-    throw new AppError("Authentication is required.", 401);
-  }
+    if (!req.headers.authorization?.startsWith("Bearer ")) {
+      throw new AppError("Authentication is required.", 401);
+    }
 
-  const clerkAuth = getAuth(req, { acceptsToken: "session_token" });
-  if (!clerkAuth.isAuthenticated || !clerkAuth.userId) {
-    throw new AppError("Your Clerk session is invalid or expired.", 401);
-  }
+    const clerkAuth = getClerkAuth(req, { acceptsToken: "session_token" });
+    if (!clerkAuth.isAuthenticated || !clerkAuth.userId) {
+      throw new AppError("Your Clerk session is invalid or expired.", 401);
+    }
+    if (applicationMfaEnabled() && !clerkAuth.sessionId) {
+      throw new AppError("Your Clerk session is invalid or expired.", 401);
+    }
 
-  const user = await prisma.user.findUnique({
-    where: { firebaseUid: `${clerkIdentityPrefix}${clerkAuth.userId}` },
-    select: {
-      id: true,
-      status: true,
-      role: {
-        select: {
-          code: true,
-          isActive: true,
+    const user = await database.user.findUnique({
+      where: { firebaseUid: `${clerkIdentityPrefix}${clerkAuth.userId}` },
+      select: {
+        id: true,
+        status: true,
+        role: {
+          select: {
+            code: true,
+            isActive: true,
+          },
         },
       },
+    });
+
+    if (!user || user.status !== "ACTIVE" || !user.role.isActive) {
+      throw new AppError(
+        "Your account is unavailable or has not been linked to e-OPD.",
+        401,
+      );
+    }
+
+    const useApplicationMfa = applicationMfaEnabled();
+    if (useApplicationMfa) {
+      await verifyClerkSession({
+        clerkUserId: clerkAuth.userId,
+        clerkSessionId: clerkAuth.sessionId,
+        localUserId: user.id,
+        request: req,
+        database,
+      });
+    }
+    await enforceSessionMfa({
+      clerkAuth,
+      user,
+      database,
+      applicationMfaEnabled: useApplicationMfa,
+    });
+
+    // Keep Clerk's callable auth accessor intact for downstream checks.
+    Object.assign(req.auth, {
+      clerkUserId: clerkAuth.userId,
+      clerkSessionId: clerkAuth.sessionId,
+      userId: user.id,
+      role: user.role.code,
+    });
+
+    next();
+  };
+}
+
+export const authenticate = createAuthenticate();
+
+async function findMfaLinkedUser(clerkUserId) {
+  return prisma.user.findUnique({
+    where: { firebaseUid: `${clerkIdentityPrefix}${clerkUserId}` },
+    select: {
+      id: true,
+      email: true,
+      status: true,
+      role: { select: { code: true, isActive: true } },
     },
   });
-
-  if (!user || user.status !== "ACTIVE" || !user.role.isActive) {
-    throw new AppError(
-      "Your account is unavailable or has not been linked to e-OPD.",
-      401,
-    );
-  }
-
-  enforcePersonnelMfa(clerkAuth, user.role.code);
-
-  // Clerk stores a callable auth accessor on req.auth. Keep it intact so
-  // downstream step-up checks can call getAuth(req), while exposing the local
-  // database identity expected by the existing controllers.
-  Object.assign(req.auth, {
-    clerkUserId: clerkAuth.userId,
-    userId: user.id,
-    role: user.role.code,
-  });
-
-  next();
 }
+
+// The injectable lookup keeps HTTP boundary tests independent of a live Clerk
+// tenant and patient database. Production always uses Clerk's getAuth.
+export function createAuthenticateMfaIdentity({
+  getClerkAuth = getAuth,
+  findLinkedUser = findMfaLinkedUser,
+  clerkConfigured = clerkEnv.isConfigured,
+  legacyEnabled = isLegacyPasswordAuthEnabled,
+  verifyClerkSession = requireActiveClerkSession,
+} = {}) {
+  return async function authenticateMfaIdentityMiddleware(req, _res, next) {
+    if (legacyEnabled() || !clerkConfigured) {
+      throw new AppError("Clerk authentication is not configured.", 503);
+    }
+    if (!req.headers.authorization?.startsWith("Bearer ")) {
+      throw new AppError("Authentication is required.", 401);
+    }
+    const clerkAuth = getClerkAuth(req, { acceptsToken: "session_token" });
+    if (!clerkAuth.isAuthenticated || !clerkAuth.userId || !clerkAuth.sessionId) {
+      throw new AppError("Your Clerk session is invalid or expired.", 401);
+    }
+    const user = await findLinkedUser(clerkAuth.userId);
+    if (!user || user.status !== "ACTIVE" || !user.role.isActive) {
+      throw new AppError("Your account is unavailable or has not been linked to e-OPD.", 401);
+    }
+    await verifyClerkSession({
+      clerkUserId: clerkAuth.userId,
+      clerkSessionId: clerkAuth.sessionId,
+      localUserId: user.id,
+      request: req,
+    });
+    Object.assign(req.auth, {
+      clerkUserId: clerkAuth.userId,
+      clerkSessionId: clerkAuth.sessionId,
+      userId: user.id,
+      email: user.email,
+      role: user.role.code,
+    });
+    next();
+  };
+}
+
+// Enrollment and challenge routes need a valid Clerk first factor even while
+// the normal personnel middleware blocks access to the rest of the API.
+export const authenticateMfaIdentity = createAuthenticateMfaIdentity();
 
 export function enforceStrictReverification(auth, res, next) {
   if (!auth.has({ reverification: "strict_mfa" })) {
@@ -144,24 +270,59 @@ export function enforceRoleReverification(auth, role, res, next) {
   next();
 }
 
-export function requireReverification(req, res, next) {
-  if (isLegacyPasswordAuthEnabled()) {
+const recentFirstFactor = { afterMinutes: 10, level: "first_factor" };
+
+export function createRequireReverification({
+  getClerkAuth = getAuth,
+  database = prisma,
+  legacyEnabled = isLegacyPasswordAuthEnabled,
+  applicationMfaEnabled = isApplicationMfaAuthorizationEnabled,
+} = {}) {
+  return async function requireReverificationMiddleware(req, res, next) {
+    if (legacyEnabled()) {
+      next();
+      return;
+    }
+
+    const clerkAuth = getClerkAuth(req, { acceptsToken: "session_token" });
+    if (!clerkAuth.isAuthenticated || !clerkAuth.userId || !clerkAuth.sessionId ||
+        clerkAuth.userId !== req.auth.clerkUserId ||
+        clerkAuth.sessionId !== req.auth.clerkSessionId) {
+      throw new AppError("Authentication is required.", 401);
+    }
+
+    if (!applicationMfaEnabled()) {
+      return enforceRoleReverification(clerkAuth, req.auth.role, res, next);
+    }
+
+    const status = await getApplicationMfaStepUpStatus({
+      userId: req.auth.userId,
+      clerkSessionId: clerkAuth.sessionId,
+    }, database);
+    // Clerk's old strict_mfa required both factors for personnel. Its strict
+    // preset required a recent second factor when a patient had one, otherwise
+    // a recent first factor. Preserve those role-specific requirements.
+    const firstFactorRequired = req.auth.role !== "PATIENT" || !status.enrolled;
+    if (firstFactorRequired &&
+        (typeof clerkAuth.has !== "function" ||
+          !clerkAuth.has({ reverification: recentFirstFactor }))) {
+      return res.status(403).json(reverificationError(recentFirstFactor));
+    }
+    if (requiresPersonnelMfa(req.auth.role) &&
+        (!status.enrolled || !status.recentlySteppedUp)) {
+      throw new AppError("Verify your authenticator again before this action.", 403,
+        { code: "APPLICATION_MFA_STEP_UP_REQUIRED" });
+    }
+    if (req.auth.role === "PATIENT" && status.enrolled &&
+        !status.recentlySteppedUp) {
+      throw new AppError("Verify your authenticator again before this action.", 403,
+        { code: "APPLICATION_MFA_STEP_UP_REQUIRED" });
+    }
     next();
-    return;
-  }
-
-  const clerkAuth = getAuth(req, { acceptsToken: "session_token" });
-  if (!clerkAuth.isAuthenticated) {
-    throw new AppError("Authentication is required.", 401);
-  }
-
-  return enforceRoleReverification(
-    clerkAuth,
-    req.auth.role,
-    res,
-    next,
-  );
+  };
 }
+
+export const requireReverification = createRequireReverification();
 
 export function authorizeRoles(...allowedRoles) {
   return (req, _res, next) => {

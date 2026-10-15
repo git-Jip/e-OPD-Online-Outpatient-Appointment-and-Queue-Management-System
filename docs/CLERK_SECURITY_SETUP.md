@@ -8,11 +8,11 @@ Configure both the development and production Clerk instances with these control
 
 - Keep username-or-email/password as the primary first-factor sign-in method, with email-code and Google shown as separate alternatives. New patient registration requires a unique username. Existing patients created before this setting may continue signing in with their verified email and can add a username from Account Security.
 - Keep Clerk's instance-wide **Require MFA** options disabled. Those options apply to every account and cannot express e-OPD's role-based policy.
-- Enable authenticator-app TOTP and one-time backup codes. e-OPD allows patients to enroll optionally and requires enrollment for Doctor, Doctor Secretary, OPD Staff, and Administrator accounts before personnel workspace or protected API access.
-- During authenticator enrollment, the six-digit setup code comes from the authenticator app after scanning Clerk's QR code. Clerk does not send this MFA setup code by email.
-- Disable passkeys so the supported second-factor flow is limited to authenticator-app codes and one-time backup codes.
+- Leave Clerk-native authenticator-app TOTP and backup codes disabled for the Hobby production instance. e-OPD owns authenticator enrollment, verification, and one-time recovery codes. Patients may enroll optionally; Doctor, Doctor Secretary, OPD Staff, and Administrator accounts must enroll before protected access.
+- During enrollment, the six-digit setup code comes from the authenticator app after scanning e-OPD's QR code. It is not sent by email.
+- Disable passkeys; Clerk remains the first-factor identity and session provider.
 - Do not use PhilSMS as the primary second factor. PhilSMS remains an operational notification channel.
-- Keep Clerk reverification enabled for protected actions that still require it. e-OPD requests the `strict` preset for those patient actions so Clerk can use an available verification factor, and the `strict_mfa` preset for those personnel actions. Doctor medical-request release, patient or doctor-secretary payment actions, OPD staff patient account-connection actions, and patient counter-code redemption use the signed-in session without an extra reverification prompt. Personnel authenticator sign-in remains required; normal role, permission, record ownership, payment, and release checks still apply.
+- Protected actions that require reverification use a recent Clerk first-factor check and, for personnel or a patient who opted into MFA, a recent e-OPD authenticator check. Doctor medical-request release, patient or doctor-secretary payment actions, OPD staff patient account-connection actions, and patient counter-code redemption use the signed-in session without an extra reverification prompt. Normal role, permission, record ownership, payment, and release checks still apply.
 - Require express legal consent during sign-up and configure the public Terms and Privacy URLs. Clerk must record the acceptance before it creates a patient identity.
 - Set the application URLs and allowed origins for local development and `https://e-opd-bbhmc.com` before production deployment.
 - Use separate development and production keys. Never place a Clerk secret key in the client environment.
@@ -32,7 +32,7 @@ npx -y clerk@latest config pull --output clerk-config.before.json
 npx -y clerk@latest config schema
 ```
 
-The repository includes `clerk.config.patch.json` with the required MFA, password, legal-consent, attack-protection, phone-factor, and session policy. Review and apply it with:
+The repository includes `clerk.config.patch.json` with Clerk first-factor, legal-consent, attack-protection, phone-factor, and session policy. Its native MFA methods are disabled because e-OPD manages that factor. Review it and apply it only after the application-managed MFA API and client have passed their separate release review:
 
 ```powershell
 npx -y clerk@latest config patch --file clerk.config.patch.json --dry-run
@@ -43,11 +43,11 @@ Do not use `clerk config put`; it replaces the entire instance configuration.
 
 After configuration, verify the effective policy from fresh browser sessions. A newly registered patient must be able to enter the patient flow without authenticator enrollment. An invited Doctor, Doctor Secretary, OPD Staff, or Administrator account must be directed to authenticator enrollment and remain blocked from personnel workspaces and protected APIs until a second factor is verified in the current session.
 
-When applying the personnel requirement to an instance that already has users, revoke existing personnel sessions after applying the policy. This forces personnel to establish a session with a verified second factor. Patient sessions do not need revocation solely because authenticator enrollment is optional for that role.
+When enabling the reviewed application-managed MFA path for an instance that already has personnel users, revoke their existing Clerk sessions. Each new session must pass the e-OPD authenticator challenge. Existing Clerk-native MFA accounts require an explicit identity transition; old Clerk authenticator enrollment is not imported into e-OPD.
 
-## Existing Account Migration
+## Development-Only Legacy Account Migration
 
-The migration script imports existing bcrypt password digests into Clerk without exposing plaintext passwords. It skips demo users, archived users, and addresses under `example.com`, `*.test`, or `*.local` by default. It clears each local password hash only after the Clerk identity is created or matched and the local link succeeds.
+The legacy migration script can import local bcrypt password digests into a development Clerk instance without exposing plaintext passwords. It skips demo users, archived users, and addresses under `example.com`, `*.test`, or `*.local` by default. It clears each local password hash only after the development Clerk identity is created or matched and the local link succeeds. **Do not run this script against the production Clerk instance.** The approved production launch creates new Clerk identities and links only separately approved records after verification; no local development account transfers.
 
 Review the planned counts first:
 
@@ -55,7 +55,7 @@ Review the planned counts first:
 npm --prefix server run auth:migrate-clerk
 ```
 
-Apply the migration during a maintenance window:
+Apply only to an isolated development instance when testing legacy compatibility:
 
 ```powershell
 npm --prefix server run auth:migrate-clerk -- --apply
@@ -65,7 +65,7 @@ Add `--include-demo` only when a development instance intentionally needs demo i
 
 ## Personnel Onboarding
 
-Administrators create personnel records from User Management. Clerk sends a seven-day invitation to the supplied email address. The recipient chooses their username and password, enrolls an authenticator app, saves the generated backup codes, and then signs in with the second factor before entering the personnel workspace. The administrator never chooses or sees a temporary password.
+Administrators create personnel records from User Management. Clerk sends a seven-day invitation to the supplied email address. The recipient chooses their username and password in Clerk, then enrolls an authenticator app in e-OPD and saves the one-time e-OPD recovery codes. The administrator never chooses or sees a temporary password.
 
 ## Email-Verified Password Changes
 
@@ -79,9 +79,9 @@ npm --prefix server run admin:create
 
 ## Recovery
 
-Users with authenticator MFA should first recover access with a backup code or another enrolled Clerk method. If those methods are unavailable, hospital staff must verify the person's identity using the approved offline process. A different administrator then uses **Reset MFA** in User Management and records how identity was verified.
+Users with authenticator MFA should first recover access with an unused e-OPD recovery code. If none remains, hospital staff must verify the person's identity using the approved offline process. A different administrator then uses **Reset MFA** in User Management and records the separate verifier and how identity was checked.
 
-The recovery action requires the administrator's recent strict MFA proof, removes the target user's MFA methods, revokes all target Clerk sessions, and writes an audit entry. Self-reset, unlinked accounts, inactive accounts, and archived accounts are blocked. A patient may sign in after recovery without reenrolling an authenticator and may add it again from Account Security. A Doctor, Doctor Secretary, OPD Staff member, or Administrator must enroll an authenticator again before personnel workspace or protected API access is restored.
+The recovery action requires the administrator's recent Clerk first-factor and e-OPD authenticator proof. It removes the target's e-OPD factor and recovery codes, revokes all target Clerk sessions and local MFA assurance, and writes an audit entry. Self-reset, unlinked accounts, inactive accounts, and archived accounts are blocked. A patient may sign in after recovery without reenrolling; personnel must enroll an authenticator again before protected access is restored.
 
 ## Launch Verification
 
@@ -89,12 +89,12 @@ Complete all of these checks against the production Clerk instance:
 
 1. Register a patient with a username, password, and verified email; confirm the patient can later sign in with either the username or email and that authenticator enrollment remains optional.
 2. Register as a patient with Google, choose the required username when prompted, and confirm no authenticator or emailed MFA code is required solely because Google was used.
-3. Optionally enroll an authenticator from the patient Account Security page and verify that sign-in and backup-code recovery work.
+3. Optionally enroll an e-OPD authenticator from the patient Account Security page and verify that sign-in and one-time recovery-code use work.
 4. Accept each personnel-role invitation and confirm the local role is preserved, authenticator enrollment is required, and workspace and protected API access stay blocked until the second factor is verified.
-5. Use an authenticator code and a backup code in separate personnel test sessions.
-6. Confirm that patient profile updates and released-document downloads request fresh verification through an available Clerk factor, and doctor document upload/delete and other non-exempt protected personnel actions request fresh strict MFA proof.
+5. Use an authenticator code and an e-OPD recovery code in separate personnel test sessions. Revoke a session directly in Clerk and confirm its old token loses protected access and its e-OPD assurance is revoked.
+6. Confirm that patient profile updates and released-document downloads request the correct recent first-factor or e-OPD authenticator proof, and doctor document upload/delete and other non-exempt protected personnel actions require both proofs.
 7. Cancel each type of remaining reverification dialog and confirm the protected action produces no side effect. Confirm doctor medical-request release, patient and secretary payment actions, OPD staff patient account-connection actions, and patient counter-code redemption do not open a second verification dialog while their normal access and record ownership or payment checks still apply.
 8. Run administrator-assisted MFA recovery for a patient and a personnel account, confirm all target sessions are revoked and the audit trail records the reason, and confirm only the personnel account is forced to reenroll before workspace access.
 9. Confirm suspended, inactive, archived, unknown, and unlinked accounts cannot enter the application.
 
-Development keys, an unclaimed Clerk application, disabled authenticator or backup-code support, a bypassable personnel MFA gate, or an untested recovery path are launch blockers.
+Development keys, an unclaimed Clerk application, a closed or bypassable e-OPD MFA path, or an untested recovery path are launch blockers. The local-only MFA probe does not authorize production activation.

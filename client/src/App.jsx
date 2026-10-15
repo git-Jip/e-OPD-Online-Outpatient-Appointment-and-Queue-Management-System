@@ -12,6 +12,8 @@ import { AdminPrivilegesPage } from "./pages/administrator/AdminPrivilegesPage.j
 import { AdminPriceRulesPage } from "./pages/administrator/AdminPriceRulesPage.jsx";
 import { AdminUsersPage } from "./pages/administrator/AdminUsersPage.jsx";
 import { LoginPage } from "./pages/auth/LoginPage.jsx";
+import { ApplicationMfaPage } from "./pages/auth/ApplicationMfaPage.jsx";
+import { isApplicationMfaClientEnabled } from "./config/applicationMfa.js";
 import { SignUpPage } from "./pages/auth/SignUpPage.jsx";
 import {
   AccountSecurityPage,
@@ -72,9 +74,12 @@ export function App() {
         <Route path="/auth/complete" element={<AuthCompletePage />} />
         <Route
           path="/account/mfa-enrollment"
-          element={<PersonnelMfaEnrollmentPage />}
+          element={isApplicationMfaClientEnabled
+            ? <ApplicationMfaPage /> : <PersonnelMfaEnrollmentPage />}
         />
-        <Route path="/tasks/setup-mfa" element={<SetupMfaTaskPage />} />
+        <Route path="/tasks/setup-mfa" element={isApplicationMfaClientEnabled
+          ? <Navigate to="/account/mfa-enrollment" replace />
+          : <SetupMfaTaskPage />} />
         <Route path="/tasks/reset-password" element={<ResetPasswordTaskPage />} />
         <Route path="/sso-callback" element={<Navigate to="/auth/complete" replace />} />
         <Route path="/forgot-password" element={<Navigate to="/login" replace />} />

@@ -5,12 +5,13 @@ import { assertDefensePreviewEnvironment } from "../../scripts/assert-defense-pr
 
 const staging = "cvztirltawmexeaymcht";
 const base = {
+  EOPD_DEFENSE_PREVIEW: "1",
   NODE_ENV: "production",
   STORAGE_DRIVER: "supabase",
   DATABASE_URL: `postgresql://postgres.${staging}:fictional@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres?sslmode=verify-full`,
   SUPABASE_URL: `https://${staging}.supabase.co`,
   SUPABASE_SERVICE_ROLE_KEY: "fictional-server-only-key",
-  CLIENT_URL: "https://e-opd-defense.vercel.app",
+  CLIENT_URL: "https://e-opd-bbhmc-defense-web.onrender.com",
   CLERK_PUBLISHABLE_KEY: "pk_test_abcdefghijk",
   CLERK_SECRET_KEY: "sk_test_abcdefghijk",
   PAYMONGO_PUBLIC_KEY: "pk_test_abcdefghijk",
@@ -28,6 +29,11 @@ assert.doesNotThrow(() => assertDefensePreviewEnvironment({
 }));
 
 for (const [name, value] of [
+  ["EOPD_DEFENSE_PREVIEW", ""],
+  ["EOPD_RELEASE_TARGET", "production"],
+  ["EOPD_APPLICATION_MFA_RELEASE", "enabled"],
+  ["EOPD_APPLICATION_MFA_LOCAL_PROBE", "enabled"],
+  ["EOPD_APPLICATION_MFA_PROBE_TOKEN", "fictional-token"],
   ["NODE_ENV", "development"],
   ["STORAGE_DRIVER", "local"],
   ["DATABASE_URL", "postgresql://postgres.khqovdlsgzjyfzmuckyy:secret@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres?sslmode=verify-full"],
@@ -38,7 +44,9 @@ for (const [name, value] of [
   ["SUPABASE_URL", "https://khqovdlsgzjyfzmuckyy.supabase.co"],
   ["SUPABASE_URL", `http://${staging}.supabase.co`],
   ["CLIENT_URL", "http://localhost:5173"],
-  ["CLIENT_URL", "https://e-opd-defense.vercel.app/other"],
+  ["CLIENT_URL", "https://e-opd-bbhmc-defense-web.onrender.com/other"],
+  ["CLIENT_URL", "https://eopd-bbhmc.com"],
+  ["CLIENT_URL", "https://e-opd-defense.vercel.app"],
   ["CLERK_PUBLISHABLE_KEY", "pk_live_abcdefghijk"],
   ["CLERK_SECRET_KEY", "sk_live_abcdefghijk"],
   ["PAYMONGO_PUBLIC_KEY", "pk_live_abcdefghijk"],
