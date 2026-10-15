@@ -5,6 +5,8 @@ import { LegalLinks } from "../../components/common/LegalLinks.jsx";
 import { PublicNavbar } from "../../components/navigation/PublicNavbar.jsx";
 
 const EFFECTIVE_DATE = "September 17, 2026";
+const DPO_EMAIL = import.meta.env.VITE_DPO_EMAIL;
+const DPO_PHONE = import.meta.env.VITE_DPO_PHONE;
 
 /* Exported so /faq can be a sibling of /terms and /privacy rather than a
  * second public-document construction.
@@ -171,6 +173,9 @@ function PrivacyContent() {
           <li>improve reliability and resolve errors using appropriately limited operational information.</li>
         </ul>
         <p>
+          While PayMongo test keys are in use, a successful hosted test checkout may appear as Paid in e-OPD and produce a receipt without transferring money. A QR Ph code presented by hospital staff can process a real transaction if scanned and paid. The hospital must reconcile these payment records before treating a Paid status or receipt as proof of funds received.
+        </p>
+        <p>
           Processing is based on your consent where required and on other lawful grounds allowed by the Data Privacy Act, including medical treatment, fulfillment of services, legal obligations, protection of life and health, and legitimate interests that do not override your rights.
         </p>
       </section>
@@ -179,6 +184,9 @@ function PrivacyContent() {
         <h2>4. Who may receive information</h2>
         <p>
           Access is limited by role and purpose. Information may be shared with authorized doctors, doctor secretaries, OPD staff, administrators, and other hospital personnel who need it for their duties. Limited information may also be processed by configured providers that support authentication, database or file storage, hosting, payments, email, or SMS. This project is designed to use services such as Clerk, Supabase, PayMongo, Cloudflare, Resend, or PhilSMS only when the hospital has configured and approved them.
+        </p>
+        <p>
+          Hosted checkout sends the patient's name, email address, phone number, address, patient identifier, and bill details to PayMongo. A staff-generated QR sends the patient's name, email address, phone number, bill reference, and amount. This also applies while PayMongo test keys are in use.
         </p>
         <p>
           Information may also be disclosed when required by law, a lawful order, a public health or regulatory duty, or when necessary to protect a person's life, health, or legal rights.
@@ -229,9 +237,11 @@ function PrivacyContent() {
           <li>Address: Brgy. Langgangan, Balayan, Batangas</li>
           <li>Telephone: <a href="tel:+63434073508">(043) 407-3508</a></li>
           <li>Email: <a href="mailto:balayanbayviewhospital@yahoo.com">balayanbayviewhospital@yahoo.com</a></li>
+          {DPO_PHONE ? <li>DPO telephone: <a href={`tel:${DPO_PHONE.replace(/[^\d+]/g, "")}`}>{DPO_PHONE}</a></li> : null}
+          {DPO_EMAIL ? <li>DPO email: <a href={`mailto:${DPO_EMAIL}`}>{DPO_EMAIL}</a></li> : null}
         </ul>
         <p>
-          The hospital must confirm and publish its dedicated DPO email address and telephone number here before the public launch of e-OPD. You may also contact or file a complaint with the <a href="https://privacy.gov.ph/" target="_blank" rel="noreferrer">National Privacy Commission</a>.
+          You may also contact or file a complaint with the <a href="https://privacy.gov.ph/" target="_blank" rel="noreferrer">National Privacy Commission</a>.
         </p>
       </section>
 

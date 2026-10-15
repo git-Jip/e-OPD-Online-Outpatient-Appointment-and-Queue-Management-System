@@ -12,7 +12,7 @@ export default defineConfig(({ mode }) => {
   }
   if (releaseTarget === "production" || process.env.EOPD_DEFENSE_PREVIEW === "1" || process.env.VERCEL === "1") {
     const production = releaseTarget === "production";
-    const { VITE_API_URL, VITE_CLERK_PUBLISHABLE_KEY, VITE_APPLICATION_MFA_RELEASE } = loadEnv(mode, cwd(), "VITE_");
+    const { VITE_API_URL, VITE_CLERK_PUBLISHABLE_KEY, VITE_APPLICATION_MFA_RELEASE, VITE_DPO_EMAIL, VITE_DPO_PHONE } = loadEnv(mode, cwd(), "VITE_");
     const previewDeployment = process.env.EOPD_DEFENSE_PREVIEW === "1" ||
       (process.env.VERCEL === "1" && process.env.VERCEL_ENV !== "production") ||
       (process.env.VERCEL_ENV && process.env.VERCEL_ENV !== "production");
@@ -43,6 +43,15 @@ export default defineConfig(({ mode }) => {
       : /^pk_test_[A-Za-z0-9_-]{10,}$/;
     if (!keyPattern.test(VITE_CLERK_PUBLISHABLE_KEY ?? "")) {
       throw new Error(`VITE_CLERK_PUBLISHABLE_KEY must use the Clerk ${production ? "live" : "test"} environment.`);
+    }
+    if (production) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(VITE_DPO_EMAIL ?? "")) {
+        throw new Error("VITE_DPO_EMAIL must be the hospital-approved DPO email for a production build.");
+      }
+      if (!/^\+?[0-9][0-9 ()-]{6,24}$/.test(VITE_DPO_PHONE ?? "") ||
+        (VITE_DPO_PHONE?.match(/\d/g)?.length ?? 0) < 7) {
+        throw new Error("VITE_DPO_PHONE must be the hospital-approved DPO phone for a production build.");
+      }
     }
   }
   const allowedHosts = EOPD_TUNNEL_HOST ? [EOPD_TUNNEL_HOST] : [];

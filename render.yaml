@@ -76,3 +76,7 @@ services:
         value: 24.21.0
       - key: EOPD_STATIC_RELEASE
         value: disabled
+      - key: VITE_DPO_EMAIL
+        sync: false
+      - key: VITE_DPO_PHONE
+        sync: false
