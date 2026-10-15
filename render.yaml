@@ -60,3 +60,19 @@ services:
         generateValue: true
       - key: BACKUP_ENCRYPTION_KEY
         generateValue: true
+  - type: web
+    name: e-opd-production-web
+    runtime: static
+    rootDir: client
+    autoDeployTrigger: 'off'
+    buildCommand: npm ci --include=dev && npm run build:render
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: NODE_VERSION
+        value: 24.21.0
+      - key: EOPD_STATIC_RELEASE
+        value: disabled

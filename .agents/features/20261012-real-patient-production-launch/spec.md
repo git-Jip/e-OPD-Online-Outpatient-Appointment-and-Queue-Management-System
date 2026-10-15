@@ -2,7 +2,7 @@
 artifact: spec
 schema: 1
 feature: 20261012-real-patient-production-launch
-revision: 5
+revision: 6
 status: spec-approved
 risk: high-risk
 ---
@@ -10,10 +10,10 @@ risk: high-risk
 # Real-patient production launch
 
 - Feature id: 20261012-real-patient-production-launch
-- Revision: 5
+- Revision: 6
 - Status: spec-approved
 - Risk lane: high-risk
-- Approved by: user, revisions 1-2 on 2026-10-12, revision 3 on 2026-10-14, and revisions 4-5 on 2026-10-15
+- Approved by: user, revisions 1-2 on 2026-10-12, revision 3 on 2026-10-14, revisions 4-5 on 2026-10-15, and revision 6 on 2026-10-16
 - Related decisions: none
 
 ## Problem
@@ -30,6 +30,7 @@ Facts found in the repository and local read-only inspection:
 - The existing Supabase staging project contains fictional trials. It is not a production target or a source of production records.
 - A read-only check of the dedicated production project on 2026-10-14 found 0 `User` and 0 `PatientProfile` records. The current local source manifest has 329 entries, all excluded from production by the user's fictional-data clarification.
 - The production project now has a private, empty `e-opd-medical-requests` bucket restricted to PDF, JPEG, and PNG uploads. Protected application uploads/downloads have not yet been tested against it.
+- The paid Render API deployed `e7982de` successfully behind Maintenance Mode after its MFA key was configured. The React client builds locally with the production release flag and the Render API URL, but has not been deployed. Render Static Sites support custom domains and TLS without a site compute charge, but they are publicly reachable after deployment and cannot use the paid web-service Maintenance Mode. The initial site must therefore serve only a closed holding page. Vercel's Hobby plan is restricted to personal or non-commercial use, so it is not the selected real-patient host.
 - Clerk's production Hobby plan does not include authenticator-app MFA or backup codes, although its development instance permits testing them. The current server authorizes personnel by Clerk's second-factor age (`server/src/security/mfaPolicy.js`) and uses Clerk `strict_mfa` reverification (`server/src/middleware/auth.js`). The client uses Clerk TOTP/backup-code enrollment and sign-in (`client/src/pages/auth/ClerkSecurityPages.jsx`, `client/src/pages/auth/LoginPage.jsx`). Those checks cannot simply be disabled on Hobby without weakening the existing role boundary.
 
 ## Decisions
@@ -42,7 +43,7 @@ Facts found in the repository and local read-only inspection:
 | D4 | How will people sign in? | Keep Clerk as the sole runtime identity provider for passwords, email-code and Google sign-in, and sessions. Create identities in a claimed production Clerk instance. New patients register there; personnel are provisioned from an authorized roster. Never reuse development Clerk IDs or credentials. | No local account or record is being transferred; the user chose to retain Clerk rather than migrate identity to Supabase Auth. |
 | D5 | Who may register at launch? | Public patient self-registration is available when the production service opens. | The user wants real patients to join immediately. |
 | D6 | Which external services are live on day one? | Live PayMongo payments and operational PhilSMS, after production configuration and end-to-end verification. | Both are required by the user; a configured secret alone is not proof of working settlement or delivery. |
-| D7 | Where will the public service run? | Use Vercel for the client and Render for the API, with an owned domain for the production Clerk application. The exact domain and paid API instance remain to be selected before public deployment. | The user selected Vercel and Render; Clerk production cannot use a `*.vercel.app` domain. |
+| D7 | Where will the public service run? | Use a free Render Static Site for the React client and the existing paid Render web service for the API. Use the owned `eopd-bbhmc.com` domain for the client and the production Clerk application. Keep API Maintenance Mode on and do not open the client to patient registration until the cutover checks pass. | The user chose Render Static Site on 2026-10-16 after Vercel Hobby's non-commercial restriction was identified; this avoids a second subscription while preserving a paid API. |
 | D8 | How is the transition protected? | Keep local development isolated, verify the production operational tables are empty before opening traffic, establish production backup and restore evidence, and preserve a rollback path. | There is no source-data transfer to reconcile, but new production data still needs recovery protection. |
 | D9 | What happens to the fictional pilot plan? | Do not deploy or promote its data as the real-patient first release. Its earlier approved specification remains historical; this feature supersedes its first-release objective. | The user's later decision changed the launch target. |
 | D10 | What establishes launch authority? | The user reports hospital approval for real-patient use. The launch record must name the approving hospital representative and cutover decision before opening public traffic. | No local identifiable data is being imported, but operational launch authority must remain auditable. |
@@ -97,7 +98,7 @@ Facts found in the repository and local read-only inspection:
 
 ## Follow-ups
 
-- Obtain and verify an owned production domain, select a paid Render API instance, and establish TLS, backup destination, and secret-management settings before public deployment.
+- Verify `eopd-bbhmc.com` on the Render Static Site, configure TLS, backup destination, and secret-management settings before public deployment. The paid API service already exists but remains in Maintenance Mode.
 - Identify the hospital launch approver and record the cutover scope; the user's authorization statement is recorded here but the artifact was not inspected.
 - Do not run the historical row/file import plans. Replace them with an empty-start production preflight and new-record checks. Plans targeting spec revision 1 are stale until rewritten for this decision.
 - Reconcile this feature with the still-uncommitted staging-reliability work and independently review its auth/upload fixes before including them in a release baseline.
@@ -113,3 +114,4 @@ Facts found in the repository and local read-only inspection:
 - 2026-10-14: Revision 3 records the user's Vercel/Render hosting choice and replacement of the defense preview with a real-patient release. D7 and Plan 6 are affected; an owned domain remains a public-launch prerequisite.
 - 2026-10-15: Revision 4 keeps Clerk on the free Hobby plan and requires e-OPD-managed authenticator MFA for personnel, with optional patient MFA and existing recovery and sensitive-action behavior preserved. D4, D11-D12, AC16-AC21, authentication plans, and security documentation are affected. This revision does not authorize removing the existing MFA gate before its replacement passes review.
 - 2026-10-15: Revision 5 records the user's choice of a separate offline hospital staff verifier for assisted MFA recovery. D12 and AC22 replace Plan 11's ambiguous dual-admin language; the server must validate and audit the named staff account before reset.
+- 2026-10-16: Revision 6 replaces the Vercel client host with Render Static Site at the user's request. D7 and the host/domain verification in AC13 are affected. Any plan that deploys the client to Vercel is stale for the real-patient release; the API remains closed in Maintenance Mode until cutover checks pass.
