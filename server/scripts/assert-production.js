@@ -1,6 +1,5 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isIP } from "node:net";
 import { readMfaKey } from "../src/security/applicationMfaCrypto.js";
 
 const PRODUCTION_REF = "khqovdlsgzjyfzmuckyy";
@@ -69,26 +68,15 @@ export function assertProductionEnvironment(config = process.env) {
   requireSetting(config.SUPABASE_STORAGE_BUCKET === "e-opd-medical-requests", "SUPABASE_STORAGE_BUCKET");
 
   const client = parseUrl(config.CLIENT_URL, "CLIENT_URL");
-  requireSetting(
-    client.protocol === "https:" && client.pathname === "/" &&
-      !client.port && !client.username && !client.password &&
-      !client.search && !client.hash && client.hostname.includes(".") &&
-      isIP(client.hostname) === 0 &&
-      client.hostname !== "vercel.app" &&
-      !client.hostname.endsWith(".vercel.app") &&
-      client.hostname !== "onrender.com" &&
-      !client.hostname.endsWith(".onrender.com") &&
-      client.hostname !== "localhost",
-    "CLIENT_URL",
-  );
+  requireSetting(exactOrigin(client, "eopd-bbhmc.com"), "CLIENT_URL");
 
   requireSetting(/^pk_live_[A-Za-z0-9_-]{10,}$/.test(config.CLERK_PUBLISHABLE_KEY ?? ""),
     "CLERK_PUBLISHABLE_KEY");
   requireSetting(/^sk_live_[A-Za-z0-9_-]{10,}$/.test(config.CLERK_SECRET_KEY ?? ""),
     "CLERK_SECRET_KEY");
-  requireSetting(/^pk_live_[A-Za-z0-9_-]{10,}$/.test(config.PAYMONGO_PUBLIC_KEY ?? ""),
+  requireSetting(/^pk_test_[A-Za-z0-9_-]{10,}$/.test(config.PAYMONGO_PUBLIC_KEY ?? ""),
     "PAYMONGO_PUBLIC_KEY");
-  requireSetting(/^sk_live_[A-Za-z0-9_-]{10,}$/.test(config.PAYMONGO_SECRET_KEY ?? ""),
+  requireSetting(/^sk_test_[A-Za-z0-9_-]{10,}$/.test(config.PAYMONGO_SECRET_KEY ?? ""),
     "PAYMONGO_SECRET_KEY");
   requireSetting(
     (config.PAYMONGO_API_BASE_URL ?? "https://api.paymongo.com/v1") === "https://api.paymongo.com/v1",

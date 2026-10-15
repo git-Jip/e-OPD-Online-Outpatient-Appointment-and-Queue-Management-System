@@ -18,11 +18,11 @@ const base = {
   SUPABASE_URL: `https://${production}.supabase.co`,
   SUPABASE_SERVICE_ROLE_KEY: "fictional-server-only-key",
   SUPABASE_STORAGE_BUCKET: "e-opd-medical-requests",
-  CLIENT_URL: "https://opd.example.org",
+  CLIENT_URL: "https://eopd-bbhmc.com",
   CLERK_PUBLISHABLE_KEY: "pk_live_abcdefghijk",
   CLERK_SECRET_KEY: "sk_live_abcdefghijk",
-  PAYMONGO_PUBLIC_KEY: "pk_live_abcdefghijk",
-  PAYMONGO_SECRET_KEY: "sk_live_abcdefghijk",
+  PAYMONGO_PUBLIC_KEY: "pk_test_abcdefghijk",
+  PAYMONGO_SECRET_KEY: "sk_test_abcdefghijk",
   PAYMONGO_API_BASE_URL: "https://api.paymongo.com/v1",
   PAYMONGO_WEBHOOK_SECRET: "whsec_abcdefghijklmno",
   PHILSMS_API_TOKEN: "fictional-philsms-token",
@@ -33,7 +33,7 @@ const base = {
   BACKUP_ENCRYPTION_KEY: "c".repeat(32),
 };
 
-test("accepts only the selected production project with live integrations", () => {
+test("accepts only the selected production project with live Clerk and test payments", () => {
   assert.doesNotThrow(() => assertProductionEnvironment(base));
   assert.doesNotThrow(() => assertProductionEnvironment({
     ...base,
@@ -46,7 +46,7 @@ test("accepts only the selected production project with live integrations", () =
   }));
 });
 
-test("rejects staging, test settings, incomplete integrations, and unsafe URLs by name", () => {
+test("rejects staging, wrong payment mode, incomplete integrations, and unsafe URLs by name", () => {
   for (const [name, value] of [
     ["EOPD_RELEASE_TARGET", "preview"],
     ["EOPD_APPLICATION_MFA_RELEASE", "disabled"],
@@ -64,12 +64,15 @@ test("rejects staging, test settings, incomplete integrations, and unsafe URLs b
     ["SUPABASE_SERVICE_ROLE_KEY", ""],
     ["SUPABASE_STORAGE_BUCKET", "public-files"],
     ["CLIENT_URL", "https://e-opd-defense-preview.vercel.app"],
+    ["CLIENT_URL", "https://opd.example.org"],
+    ["CLIENT_URL", "https://www.eopd-bbhmc.com"],
+    ["CLIENT_URL", "https://eopd-bbhmc.com.evil.example"],
     ["CLIENT_URL", "https://127.0.0.1"],
-    ["CLIENT_URL", "http://opd.example.org"],
+    ["CLIENT_URL", "http://eopd-bbhmc.com"],
     ["CLERK_PUBLISHABLE_KEY", "pk_test_abcdefghijk"],
     ["CLERK_SECRET_KEY", "sk_test_abcdefghijk"],
-    ["PAYMONGO_PUBLIC_KEY", "pk_test_abcdefghijk"],
-    ["PAYMONGO_SECRET_KEY", "sk_test_abcdefghijk"],
+    ["PAYMONGO_PUBLIC_KEY", "pk_live_abcdefghijk"],
+    ["PAYMONGO_SECRET_KEY", "sk_live_abcdefghijk"],
     ["PAYMONGO_API_BASE_URL", "http://example.invalid/collect"],
     ["PAYMONGO_API_BASE_URL", ""],
     ["PAYMONGO_API_BASE_URL", "https://evil.example/v1"],

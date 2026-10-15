@@ -51,6 +51,11 @@ test("Render publishes a closed page until production build guards pass", async 
   const released = run("enabled");
   assert.equal(released.status, 0, `${released.stdout}\n${released.stderr}`);
   assert.ok((await readdir(dist)).includes("assets"));
+  const assets = new URL("assets/", dist);
+  const scripts = (await readdir(assets)).filter((name) => name.endsWith(".js"));
+  const scriptText = (await Promise.all(scripts.map((name) => readFile(new URL(name, assets), "utf8")))).join("\n");
+  assert.match(scriptText, /balayanbayviewhospital@yahoo\.com/);
+  assert.match(scriptText, /\+63434073508/);
 
   const closedAgain = run("disabled");
   assert.equal(closedAgain.status, 0, closedAgain.stderr);
