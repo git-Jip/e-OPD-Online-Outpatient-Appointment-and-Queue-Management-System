@@ -136,8 +136,6 @@ test("the Vercel production build rejects test Clerk keys and a preview API", ()
         VITE_APPLICATION_MFA_RELEASE: "enabled",
         VITE_API_URL: api,
         VITE_CLERK_PUBLISHABLE_KEY: key,
-        VITE_DPO_EMAIL: "dpo@example.org",
-        VITE_DPO_PHONE: "+63212345678",
       },
       encoding: "utf8",
     });
@@ -171,8 +169,6 @@ test("production builds require application MFA and previews keep it closed", ()
         VITE_CLERK_PUBLISHABLE_KEY: hostedEnv.EOPD_RELEASE_TARGET === "production"
           ? "pk_live_abcdefghijk"
           : "pk_test_abcdefghijk",
-        VITE_DPO_EMAIL: "dpo@example.org",
-        VITE_DPO_PHONE: "+63212345678",
       },
       encoding: "utf8",
     });
@@ -197,39 +193,8 @@ test("the actual Vercel production context accepts the reviewed MFA build", () =
       VITE_APPLICATION_MFA_RELEASE: "enabled",
       VITE_API_URL: "https://e-opd-production-api.onrender.com/api",
       VITE_CLERK_PUBLISHABLE_KEY: "pk_live_abcdefghijk",
-      VITE_DPO_EMAIL: "dpo@example.org",
-      VITE_DPO_PHONE: "+63212345678",
     },
     encoding: "utf8",
   });
   assert.equal(command.status, 0, command.stderr.replaceAll("abcdefghijk", "[redacted]"));
-});
-
-test("production builds reject missing hospital DPO contact", () => {
-  const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
-  const clientDir = resolve(repoRoot, "client");
-  const vite = resolve(clientDir, "node_modules/vite/bin/vite.js");
-  for (const [field, value] of [
-    ["VITE_DPO_EMAIL", ""],
-    ["VITE_DPO_EMAIL", "not-an-email"],
-    ["VITE_DPO_PHONE", ""],
-    ["VITE_DPO_PHONE", "123"],
-  ]) {
-    const command = spawnSync(process.execPath, [vite, "build"], {
-      cwd: clientDir,
-      env: {
-        ...process.env,
-        EOPD_RELEASE_TARGET: "production",
-        VITE_APPLICATION_MFA_RELEASE: "enabled",
-        VITE_API_URL: "https://e-opd-production-api.onrender.com/api",
-        VITE_CLERK_PUBLISHABLE_KEY: "pk_live_abcdefghijk",
-        VITE_DPO_EMAIL: "dpo@example.org",
-        VITE_DPO_PHONE: "+63212345678",
-        [field]: value,
-      },
-      encoding: "utf8",
-    });
-    assert.notEqual(command.status, 0);
-    assert.match(command.stderr + command.stdout, new RegExp(field));
-  }
 });

@@ -2,7 +2,7 @@
 artifact: spec
 schema: 1
 feature: 20261012-real-patient-production-launch
-revision: 7
+revision: 8
 status: spec-approved
 risk: high-risk
 ---
@@ -10,10 +10,10 @@ risk: high-risk
 # Real-patient production launch
 
 - Feature id: 20261012-real-patient-production-launch
-- Revision: 7
+- Revision: 8
 - Status: spec-approved
 - Risk lane: high-risk
-- Approved by: user, revisions 1-2 on 2026-10-12, revision 3 on 2026-10-14, revisions 4-5 on 2026-10-15, and revisions 6-7 on 2026-10-16
+- Approved by: user, revisions 1-2 on 2026-10-12, revision 3 on 2026-10-14, revisions 4-5 on 2026-10-15, and revisions 6-8 on 2026-10-16
 - Related decisions: none
 
 ## Problem
@@ -52,6 +52,7 @@ Facts found in the repository and local read-only inspection:
 | D10 | What establishes launch authority? | The user reports hospital approval for real-patient use. Before opening public traffic, the launch record must name the approving hospital representative, record the cutover decision, and explicitly acknowledge that hosted test success marks bills paid without collecting funds while a scanned test-mode QR can process a real transaction. It must record who will reconcile both kinds of records before any later live-payment switch. | The approval and differing financial outcomes need an auditable owner; a Paid label or receipt alone is not evidence of funds received. |
 | D11 | How will required MFA work on Clerk Hobby? | e-OPD will manage authenticator-app verification itself after Clerk authenticates the first factor. Personnel must enroll and verify before any personnel workspace or protected API is available. Clerk Hobby's first-factor session alone never satisfies that gate. | Clerk's native production MFA is paid; the user chose Clerk Hobby with an application-managed second factor. |
 | D12 | Which security behavior remains? | Preserve optional patient authenticator MFA, one-time recovery codes, administrator-assisted recovery, and the existing sensitive-action verification requirements and named exceptions. The application-managed factor must be bound to the current Clerk user and session and checked by the server. For assisted recovery, a hospital staff member verifies identity offline; the system records that active staff account and requires it to differ from both the resetting administrator and the target account. | The user chose a separately recorded offline verifier rather than a second administrator approving in the app. The record documents who was named; it cannot independently prove the offline check occurred. |
+| D13 | Which privacy contact should the public notice publish? | Use the hospital administration email and telephone already shown in the Privacy Notice, and instruct patients to request routing to the Data Protection Officer through those channels. Do not label them as dedicated DPO contacts. | The user chose the current contact details instead of supplying separate DPO details. |
 
 ## Out of scope
 
@@ -78,7 +79,7 @@ Facts found in the repository and local read-only inspection:
 - AC10: BEFORE operational PhilSMS is enabled, THE LAUNCH PROCESS SHALL verify approved sender settings, credits, valid recipients, deduplication, and a controlled live delivery.
 - AC11: BEFORE public cutover, THE LAUNCH PROCESS SHALL verify an empty production operational baseline, with system roles and permissions allowed, and account for any controlled production test records.
 - AC12: BEFORE public cutover, THE LAUNCH PROCESS SHALL prove recoverable production database and medical-file backups and record a tested rollback decision.
-- AC13: BEFORE public cutover, THE LAUNCH PROCESS SHALL verify the selected host/domain, TLS, production secrets, Clerk origins, webhook URLs, privacy notice including real billing details sent to PayMongo test mode, DPO contact, and monitoring.
+- AC13: BEFORE public cutover, THE LAUNCH PROCESS SHALL verify the selected host/domain, TLS, production secrets, Clerk origins, webhook URLs, privacy notice including real billing details sent to PayMongo test mode and the existing hospital channels for routing requests to the DPO, and monitoring.
 - AC14: IF any production preflight, reconciliation, authorization, or integration check fails, THEN THE LAUNCH PROCESS SHALL keep public traffic closed and preserve the production state for correction or rollback.
 - AC15: THE SYSTEM SHALL never expose Supabase service-role, Clerk secret, PayMongo secret, PhilSMS token, medical files, or identifiable patient logs to the client or repository.
 - AC16: WHEN Clerk authenticates a personnel user, THE SYSTEM SHALL withhold every personnel workspace and protected API until that user enrolls and verifies an e-OPD-managed authenticator factor for the current Clerk session.
@@ -95,7 +96,7 @@ Facts found in the repository and local read-only inspection:
 | Area | Requirement | Evidence |
 | --- | --- | --- |
 | Security | Production Clerk, application-managed personnel MFA with optional patient MFA, server-side session-bound proof, protected factor secrets and recovery codes, least-privilege server secrets, private medical bucket, and protected downloads. | Config inspection, auth/authorization and recovery tests, bucket-policy check. |
-| Privacy | No local fictional records in production; notice with hospital DPO contact, verified ownership for new records, and disclosure of real billing details sent to PayMongo test mode. | Empty-source selection, production counts, notice review, access checks. |
+| Privacy | No local fictional records in production; notice with the existing hospital contact channels for DPO routing, verified ownership for new records, and disclosure of real billing details sent to PayMongo test mode. | Empty-source selection, production counts, notice review, access checks. |
 | Financial records | Hosted test success can produce a Paid bill and receipt without funds; a scanned test QR can process a real transaction. The app's Paid status does not distinguish these outcomes. | Controlled hosted and `test_url` QR events, bill/receipt checks, named approval, and reconciliation record. |
 | Accessibility | Public registration and changed linking surfaces must remain usable at supported viewport sizes and by keyboard. | Focused browser checks when UI changes. |
 | Performance | Production API, queue updates, and file operations remain responsive under an agreed launch load. | Load threshold chosen in plan and measured preflight. |
@@ -123,3 +124,4 @@ Facts found in the repository and local read-only inspection:
 - 2026-10-15: Revision 5 records the user's choice of a separate offline hospital staff verifier for assisted MFA recovery. D12 and AC22 replace Plan 11's ambiguous dual-admin language; the server must validate and audit the named staff account before reset.
 - 2026-10-16: Revision 6 replaces the Vercel client host with Render Static Site at the user's request. D7 and the host/domain verification in AC13 are affected. Any plan that deploys the client to Vercel is stale for the real-patient release; the API remains closed in Maintenance Mode until cutover checks pass.
 - 2026-10-16: Revision 7 selects the existing empty Supabase project and one public site, operational PhilSMS, and PayMongo test checkout and secretary QR with the localhost billing behavior. The user retained the scannable QR path after PayMongo's test-mode QR warning. D3, D6, D10, AC9, AC13, and AC23 are affected. Payment and live-cutover plans assuming live PayMongo are stale; completed hosting and MFA infrastructure reviews remain historical evidence.
+- 2026-10-16: Revision 8 uses the hospital email and telephone already in the Privacy Notice as the route to its DPO. D13, AC13, and the privacy check are affected. The contacts are hospital administration channels, not represented as dedicated DPO details.

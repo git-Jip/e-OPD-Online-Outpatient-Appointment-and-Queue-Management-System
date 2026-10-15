@@ -17,8 +17,6 @@ function run(release, overrides = {}) {
       VITE_APPLICATION_MFA_RELEASE: "enabled",
       VITE_API_URL: "https://e-opd-production-api.onrender.com/api",
       VITE_CLERK_PUBLISHABLE_KEY: "pk_live_0123456789abcdef",
-      VITE_DPO_EMAIL: "dpo@example.org",
-      VITE_DPO_PHONE: "+63212345678",
       ...overrides,
     },
     encoding: "utf8",
@@ -44,8 +42,6 @@ test("Render publishes a closed page until production build guards pass", async 
     [{ VITE_APPLICATION_MFA_RELEASE: "" }, /VITE_APPLICATION_MFA_RELEASE must be enabled/],
     [{ VITE_CLERK_PUBLISHABLE_KEY: "pk_test_0123456789abcdef" }, /Clerk live environment/],
     [{ VITE_API_URL: "https://other.example/api" }, /approved HTTPS API URL/],
-    [{ VITE_DPO_EMAIL: "" }, /VITE_DPO_EMAIL must be the hospital-approved DPO email/],
-    [{ VITE_DPO_PHONE: "" }, /VITE_DPO_PHONE must be the hospital-approved DPO phone/],
   ]) {
     const refused = run("enabled", variables);
     assert.notEqual(refused.status, 0);
@@ -58,8 +54,8 @@ test("Render publishes a closed page until production build guards pass", async 
   const assets = new URL("assets/", dist);
   const scripts = (await readdir(assets)).filter((name) => name.endsWith(".js"));
   const scriptText = (await Promise.all(scripts.map((name) => readFile(new URL(name, assets), "utf8")))).join("\n");
-  assert.match(scriptText, /dpo@example\.org/);
-  assert.match(scriptText, /\+63212345678/);
+  assert.match(scriptText, /balayanbayviewhospital@yahoo\.com/);
+  assert.match(scriptText, /\+63434073508/);
 
   const closedAgain = run("disabled");
   assert.equal(closedAgain.status, 0, closedAgain.stderr);

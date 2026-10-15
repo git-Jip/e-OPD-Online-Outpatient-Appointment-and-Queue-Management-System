@@ -5,8 +5,6 @@ import { LegalLinks } from "../../components/common/LegalLinks.jsx";
 import { PublicNavbar } from "../../components/navigation/PublicNavbar.jsx";
 
 const EFFECTIVE_DATE = "September 17, 2026";
-const DPO_EMAIL = import.meta.env.VITE_DPO_EMAIL;
-const DPO_PHONE = import.meta.env.VITE_DPO_PHONE;
 
 /* Exported so /faq can be a sibling of /terms and /privacy rather than a
  * second public-document construction.
@@ -237,8 +235,6 @@ function PrivacyContent() {
           <li>Address: Brgy. Langgangan, Balayan, Batangas</li>
           <li>Telephone: <a href="tel:+63434073508">(043) 407-3508</a></li>
           <li>Email: <a href="mailto:balayanbayviewhospital@yahoo.com">balayanbayviewhospital@yahoo.com</a></li>
-          {DPO_PHONE ? <li>DPO telephone: <a href={`tel:${DPO_PHONE.replace(/[^\d+]/g, "")}`}>{DPO_PHONE}</a></li> : null}
-          {DPO_EMAIL ? <li>DPO email: <a href={`mailto:${DPO_EMAIL}`}>{DPO_EMAIL}</a></li> : null}
         </ul>
         <p>
           You may also contact or file a complaint with the <a href="https://privacy.gov.ph/" target="_blank" rel="noreferrer">National Privacy Commission</a>.
