@@ -17,3 +17,7 @@ Review Plan 7 implementation against the approved plan, spec revision 2, and rea
 ## Plan 8: production access seed
 
 After approval, implement `.agents/features/20261012-real-patient-production-launch/plan-8-production-access-seed.md` against spec revision 2. Review the guarded command independently before its hosted `--apply` run. The production target is `khqovdlsgzjyfzmuckyy`; stop if the observed seed is no longer 5/9/13 or any operational table is nonempty. Rerun Plan 7 preflight after the repair.
+
+## Plan 13: hosted application MFA activation gates
+
+After approval, implement `.agents/features/20261012-real-patient-production-launch/plan-13-hosted-mfa-activation.md` against spec revision 5 in the isolated `patient-launch` checkout. Change only local release-gate code and focused tests. Do not apply hosted migrations, set production secrets, deploy, or open traffic. Record actual checks in `impl-13-hosted-mfa-activation.md`, then obtain an independent review in `review-13-hosted-mfa-activation.md` before rollout.

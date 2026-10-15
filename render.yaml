@@ -18,6 +18,10 @@ services:
         value: production
       - key: EOPD_RELEASE_TARGET
         value: production
+      - key: EOPD_APPLICATION_MFA_RELEASE
+        value: enabled
+      - key: MFA_ENCRYPTION_KEY
+        sync: false
       - key: STORAGE_DRIVER
         value: supabase
       - key: NODE_EXTRA_CA_CERTS

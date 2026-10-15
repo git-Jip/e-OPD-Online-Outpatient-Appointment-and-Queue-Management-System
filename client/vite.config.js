@@ -13,8 +13,17 @@ export default defineConfig(({ mode }) => {
   if (releaseTarget === "production" || process.env.EOPD_DEFENSE_PREVIEW === "1" || process.env.VERCEL === "1") {
     const production = releaseTarget === "production";
     const { VITE_API_URL, VITE_CLERK_PUBLISHABLE_KEY, VITE_APPLICATION_MFA_RELEASE } = loadEnv(mode, cwd(), "VITE_");
-    if (VITE_APPLICATION_MFA_RELEASE === "enabled") {
-      throw new Error("VITE_APPLICATION_MFA_RELEASE cannot be enabled for a hosted build while the API MFA routes are closed.");
+    const previewDeployment = process.env.EOPD_DEFENSE_PREVIEW === "1" ||
+      (process.env.VERCEL === "1" && process.env.VERCEL_ENV !== "production") ||
+      (process.env.VERCEL_ENV && process.env.VERCEL_ENV !== "production");
+    if (previewDeployment && VITE_APPLICATION_MFA_RELEASE === "enabled") {
+      throw new Error("VITE_APPLICATION_MFA_RELEASE cannot be enabled for a preview build.");
+    }
+    if (production && VITE_APPLICATION_MFA_RELEASE !== "enabled") {
+      throw new Error("VITE_APPLICATION_MFA_RELEASE must be enabled for a production build.");
+    }
+    if (!production && VITE_APPLICATION_MFA_RELEASE === "enabled") {
+      throw new Error("VITE_APPLICATION_MFA_RELEASE cannot be enabled for a preview build.");
     }
     let apiUrl;
     try {

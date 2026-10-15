@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isIP } from "node:net";
+import { readMfaKey } from "../src/security/applicationMfaCrypto.js";
 
 const PRODUCTION_REF = "khqovdlsgzjyfzmuckyy";
 
@@ -23,9 +24,16 @@ function exactOrigin(url, hostname) {
 }
 
 export function assertProductionEnvironment(config = process.env) {
-  requireSetting(config.EOPD_APPLICATION_MFA_RELEASE !== "enabled", "EOPD_APPLICATION_MFA_RELEASE");
+  requireSetting(config.EOPD_APPLICATION_MFA_RELEASE === "enabled", "EOPD_APPLICATION_MFA_RELEASE");
   requireSetting(config.EOPD_APPLICATION_MFA_LOCAL_PROBE !== "enabled", "EOPD_APPLICATION_MFA_LOCAL_PROBE");
   requireSetting(!config.EOPD_APPLICATION_MFA_PROBE_TOKEN, "EOPD_APPLICATION_MFA_PROBE_TOKEN");
+  let validMfaKey = true;
+  try {
+    readMfaKey(config);
+  } catch {
+    validMfaKey = false;
+  }
+  requireSetting(validMfaKey, "MFA_ENCRYPTION_KEY");
   requireSetting(config.EOPD_RELEASE_TARGET === "production", "EOPD_RELEASE_TARGET");
   requireSetting(config.NODE_ENV === "production", "NODE_ENV");
   requireSetting(config.STORAGE_DRIVER === "supabase", "STORAGE_DRIVER");

@@ -41,8 +41,7 @@ if (isLegacyPasswordAuthEnabled()) {
 }
 authRouter.post("/clerk/sync", clerkSync);
 authRouter.get("/me", authenticate, currentUser);
-// Permit local end-to-end proof only when both switches are explicit. Production
-// remains closed until the full five-role flow has passed independent review.
+// Keep the local proof isolated from the production release switch.
 function isLoopback(address) {
   return address === "127.0.0.1" || address === "::1" ||
     address === "::ffff:127.0.0.1";
@@ -63,8 +62,17 @@ export function isLocalApplicationMfaProbeEnabled(req, config = process.env) {
   return timingSafeEqual(Buffer.from(supplied), Buffer.from(expected));
 }
 
+export function isApplicationMfaRouteAvailable(req, config = process.env) {
+  if (config.NODE_ENV === "production") {
+    return config.EOPD_APPLICATION_MFA_RELEASE === "enabled" &&
+      config.EOPD_APPLICATION_MFA_LOCAL_PROBE !== "enabled" &&
+      !config.EOPD_APPLICATION_MFA_PROBE_TOKEN;
+  }
+  return isLocalApplicationMfaProbeEnabled(req, config);
+}
+
 authRouter.use("/mfa", (req, _res, next) => {
-  if (isLocalApplicationMfaProbeEnabled(req)) return next();
+  if (isApplicationMfaRouteAvailable(req)) return next();
   next(new AppError("Authenticator setup is not available yet.", 503));
 });
 authRouter.get("/mfa/status", authenticateMfaIdentity, mfaStatus);

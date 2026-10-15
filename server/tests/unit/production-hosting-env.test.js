@@ -9,6 +9,8 @@ const production = "khqovdlsgzjyfzmuckyy";
 const staging = "cvztirltawmexeaymcht";
 const base = {
   EOPD_RELEASE_TARGET: "production",
+  EOPD_APPLICATION_MFA_RELEASE: "enabled",
+  MFA_ENCRYPTION_KEY: "d".repeat(64),
   NODE_ENV: "production",
   STORAGE_DRIVER: "supabase",
   NODE_EXTRA_CA_CERTS: "certs/supabase-root-2021.crt",
@@ -47,7 +49,8 @@ test("accepts only the selected production project with live integrations", () =
 test("rejects staging, test settings, incomplete integrations, and unsafe URLs by name", () => {
   for (const [name, value] of [
     ["EOPD_RELEASE_TARGET", "preview"],
-    ["EOPD_APPLICATION_MFA_RELEASE", "enabled"],
+    ["EOPD_APPLICATION_MFA_RELEASE", "disabled"],
+    ["MFA_ENCRYPTION_KEY", "short"],
     ["EOPD_APPLICATION_MFA_LOCAL_PROBE", "enabled"],
     ["EOPD_APPLICATION_MFA_PROBE_TOKEN", "a".repeat(32)],
     ["NODE_ENV", "development"],
@@ -105,6 +108,15 @@ test("the CLI rejects a wrong target without exposing its password", () => {
   assert.doesNotMatch(command.stderr, /private-sentinel|cvztirltawmexeaymcht/);
 });
 
+test("the authenticator key must be distinct from the application and backup keys", () => {
+  for (const keyName of ["JWT_SECRET", "BACKUP_ENCRYPTION_KEY"]) {
+    assert.throws(
+      () => assertProductionEnvironment({ ...base, [keyName]: base.MFA_ENCRYPTION_KEY }),
+      /Production configuration rejected: MFA_ENCRYPTION_KEY\./,
+    );
+  }
+});
+
 test("the Vercel production build rejects test Clerk keys and a preview API", () => {
   const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
   const clientDir = resolve(repoRoot, "client");
@@ -118,6 +130,7 @@ test("the Vercel production build rejects test Clerk keys and a preview API", ()
       env: {
         ...process.env,
         EOPD_RELEASE_TARGET: "production",
+        VITE_APPLICATION_MFA_RELEASE: "enabled",
         VITE_API_URL: api,
         VITE_CLERK_PUBLISHABLE_KEY: key,
       },
@@ -129,14 +142,15 @@ test("the Vercel production build rejects test Clerk keys and a preview API", ()
   }
 });
 
-test("hosted builds reject the application MFA client until API routes are open", () => {
+test("production builds require application MFA and previews keep it closed", () => {
   const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
   const clientDir = resolve(repoRoot, "client");
   const vite = resolve(clientDir, "node_modules/vite/bin/vite.js");
-  for (const hostedEnv of [
-    { EOPD_RELEASE_TARGET: "production" },
-    { VERCEL: "1" },
-    { EOPD_DEFENSE_PREVIEW: "1" },
+  for (const [hostedEnv, mfaFlag, expected] of [
+    [{ EOPD_RELEASE_TARGET: "production" }, "disabled", /VITE_APPLICATION_MFA_RELEASE must be enabled for a production build/],
+    [{ VERCEL: "1" }, "enabled", /VITE_APPLICATION_MFA_RELEASE cannot be enabled for a preview build/],
+    [{ EOPD_DEFENSE_PREVIEW: "1" }, "enabled", /VITE_APPLICATION_MFA_RELEASE cannot be enabled for a preview build/],
+    [{ EOPD_RELEASE_TARGET: "production", VERCEL: "1", VERCEL_ENV: "preview", EOPD_DEFENSE_PREVIEW: "1" }, "enabled", /VITE_APPLICATION_MFA_RELEASE cannot be enabled for a preview build/],
   ]) {
     const command = spawnSync(process.execPath, [vite, "build"], {
       cwd: clientDir,
@@ -145,8 +159,9 @@ test("hosted builds reject the application MFA client until API routes are open"
         EOPD_RELEASE_TARGET: "",
         EOPD_DEFENSE_PREVIEW: "",
         VERCEL: "",
+        VERCEL_ENV: "",
         ...hostedEnv,
-        VITE_APPLICATION_MFA_RELEASE: "enabled",
+        VITE_APPLICATION_MFA_RELEASE: mfaFlag,
         VITE_API_URL: "https://e-opd-production-api.onrender.com/api",
         VITE_CLERK_PUBLISHABLE_KEY: hostedEnv.EOPD_RELEASE_TARGET === "production"
           ? "pk_live_abcdefghijk"
@@ -155,7 +170,28 @@ test("hosted builds reject the application MFA client until API routes are open"
       encoding: "utf8",
     });
     assert.notEqual(command.status, 0);
-    assert.match(command.stderr + command.stdout, /VITE_APPLICATION_MFA_RELEASE cannot be enabled for a hosted build/);
+    assert.match(command.stderr + command.stdout, expected);
     assert.doesNotMatch(command.stderr + command.stdout, /abcdefghijk/);
   }
+});
+
+test("the actual Vercel production context accepts the reviewed MFA build", () => {
+  const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
+  const clientDir = resolve(repoRoot, "client");
+  const vite = resolve(clientDir, "node_modules/vite/bin/vite.js");
+  const command = spawnSync(process.execPath, [vite, "build"], {
+    cwd: clientDir,
+    env: {
+      ...process.env,
+      EOPD_RELEASE_TARGET: "production",
+      EOPD_DEFENSE_PREVIEW: "",
+      VERCEL: "1",
+      VERCEL_ENV: "production",
+      VITE_APPLICATION_MFA_RELEASE: "enabled",
+      VITE_API_URL: "https://e-opd-production-api.onrender.com/api",
+      VITE_CLERK_PUBLISHABLE_KEY: "pk_live_abcdefghijk",
+    },
+    encoding: "utf8",
+  });
+  assert.equal(command.status, 0, command.stderr.replaceAll("abcdefghijk", "[redacted]"));
 });
