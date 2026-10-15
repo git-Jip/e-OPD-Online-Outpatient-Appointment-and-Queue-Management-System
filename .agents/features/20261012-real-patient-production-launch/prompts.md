@@ -33,3 +33,7 @@ After approval, implement `plan-15-render-static-preparation.md` against spec re
 ## Plan 16: closed Render holding rollout
 
 After approval, execute `plan-16-render-static-holding-rollout.md` against spec revision 6. Disable and verify Blueprint Auto Sync before pushing the exact reviewed commit to `patient-launch`; inspect the Blueprint diff, then manually sync only the closed static site. Prove the hosted artifact has no app bundle or registration, and the API remains in Maintenance Mode. Record the actual checks and request independent operational review. Do not activate the React app, attach the hospital domain, or open patient traffic.
+
+## Plan 17: closed custom domain
+
+Execute `plan-17-closed-custom-domain.md` against spec revision 6. Attach `eopd-bbhmc.com` only to the closed Render Static Site, add exactly Render's requested apex and `www` records in Spaceship without altering the five Clerk CNAMEs, and verify HTTPS holding-page equivalence and API Maintenance Mode. Record actual results and request independent review. Do not activate the application or patient traffic.
