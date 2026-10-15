@@ -31,10 +31,15 @@ export default defineConfig(({ mode }) => {
     } catch {
       throw new Error("VITE_API_URL must be an HTTPS API URL for the hosted build.");
     }
+    const approvedApiHost = production
+      ? "e-opd-production-api.onrender.com"
+      : process.env.EOPD_DEFENSE_PREVIEW === "1"
+        ? "e-opd-bbhmc-defense-api.onrender.com"
+        : null;
     if (
       apiUrl.protocol !== "https:" || apiUrl.pathname !== "/api" ||
       apiUrl.port || apiUrl.username || apiUrl.password || apiUrl.search || apiUrl.hash ||
-      (production && apiUrl.hostname !== "e-opd-production-api.onrender.com")
+      (approvedApiHost && apiUrl.hostname !== approvedApiHost)
     ) {
       throw new Error("VITE_API_URL must be the approved HTTPS API URL ending in /api without credentials or query parameters.");
     }

@@ -5,6 +5,7 @@ lines to `archive/YYYY-MM.md` at the start of each month.
 
 | Feature | Status | Current plan | Owner | Updated | Checks |
 | --- | --- | --- | --- | --- | --- |
+| [20261014-defense-hosting-code](../features/20261014-defense-hosting-code/) | done; hosted rollout pending | 2 of 2; user review passed | implementer | 2026-10-16 | Local guard tests, lint, build, schema validation, and diff checks passed. Blueprint and hosted test flow remain unverified. |
 | <!-- [20260101-example](../features/20260101-example/) --> | <!-- in-progress --> | <!-- 2 of 3 --> | <!-- implementer --> | <!-- 2026-01-02 --> | <!-- types pass, lint pass, test pass, build pass --> |
 | [20261012-secretary-next-up-staging-sms](../features/20261012-secretary-next-up-staging-sms/) | done | 1 of 1; review round 1 passed and committed | implementer | 2026-10-12 | Dashboard next-up fix and one staging queue SMS passed independent review; one text reached the user's handset. Fictional contact replaced and zero pending SMS. Provider approval label and report type remain evidence limits. |
 | [20261012-supabase-staging-clinic-flow](../features/20261012-supabase-staging-clinic-flow/) | done | 1 of 1; review round 1 passed and committed | implementer | 2026-10-12 | Fictional appointment approval and three-person queue passed independent review; no pending SMS or local count change. Dashboard next-up mismatch was resolved by the separately reviewed Secretary/SMS feature. |

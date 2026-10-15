@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const STAGING_REF = "cvztirltawmexeaymcht";
+const DEFENSE_CLIENT_HOST = "e-opd-bbhmc-defense-web.onrender.com";
 
 function requireSetting(valid, name) {
   if (!valid) throw new Error(`Defense preview configuration rejected: ${name}.`);
@@ -22,6 +23,11 @@ function isExactOrigin(url, protocol, hostname) {
 }
 
 export function assertDefensePreviewEnvironment(config = process.env) {
+  requireSetting(config.EOPD_DEFENSE_PREVIEW === "1", "EOPD_DEFENSE_PREVIEW");
+  requireSetting(config.EOPD_RELEASE_TARGET !== "production", "EOPD_RELEASE_TARGET");
+  requireSetting(config.EOPD_APPLICATION_MFA_RELEASE !== "enabled", "EOPD_APPLICATION_MFA_RELEASE");
+  requireSetting(config.EOPD_APPLICATION_MFA_LOCAL_PROBE !== "enabled", "EOPD_APPLICATION_MFA_LOCAL_PROBE");
+  requireSetting(!config.EOPD_APPLICATION_MFA_PROBE_TOKEN, "EOPD_APPLICATION_MFA_PROBE_TOKEN");
   requireSetting(config.NODE_ENV === "production", "NODE_ENV");
   requireSetting(config.STORAGE_DRIVER === "supabase", "STORAGE_DRIVER");
 
@@ -59,10 +65,7 @@ export function assertDefensePreviewEnvironment(config = process.env) {
 
   const client = parseUrl(config.CLIENT_URL, "CLIENT_URL");
   requireSetting(
-    client.protocol === "https:" && client.hostname.endsWith(".vercel.app") &&
-      client.hostname !== "vercel.app" && client.pathname === "/" &&
-      !client.port && !client.username && !client.password &&
-      !client.search && !client.hash,
+    isExactOrigin(client, "https:", DEFENSE_CLIENT_HOST),
     "CLIENT_URL",
   );
 

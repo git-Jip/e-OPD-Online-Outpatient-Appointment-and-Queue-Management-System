@@ -1,0 +1,76 @@
+# Select this file as the Blueprint Path for the separate defense deployment.
+# The production Blueprint continues to use render.yaml.
+services:
+  - type: web
+    name: e-opd-bbhmc-defense-api
+    runtime: node
+    region: singapore
+    plan: free
+    rootDir: server
+    autoDeployTrigger: 'off'
+    buildCommand: npm ci --include=dev && npm run prisma:generate
+    startCommand: node scripts/assert-defense-preview.js && npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 24.21.0
+      - key: NODE_ENV
+        value: production
+      - key: EOPD_DEFENSE_PREVIEW
+        value: '1'
+      - key: EOPD_APPLICATION_MFA_RELEASE
+        value: disabled
+      - key: STORAGE_DRIVER
+        value: supabase
+      - key: NODE_EXTRA_CA_CERTS
+        value: certs/supabase-root-2021.crt
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        value: https://cvztirltawmexeaymcht.supabase.co
+      - key: SUPABASE_STORAGE_BUCKET
+        value: e-opd-medical-requests
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: CLIENT_URL
+        value: https://e-opd-bbhmc-defense-web.onrender.com
+      - key: CLERK_PUBLISHABLE_KEY
+        sync: false
+      - key: CLERK_SECRET_KEY
+        sync: false
+      - key: PAYMONGO_PUBLIC_KEY
+        sync: false
+      - key: PAYMONGO_SECRET_KEY
+        sync: false
+      - key: PAYMONGO_WEBHOOK_SECRET
+        sync: false
+      - key: PAYMONGO_API_BASE_URL
+        value: https://api.paymongo.com/v1
+      - key: PATIENT_ACCOUNT_PAIRING_SECRET
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: BACKUP_ENCRYPTION_KEY
+        generateValue: true
+  - type: web
+    name: e-opd-bbhmc-defense-web
+    runtime: static
+    rootDir: client
+    autoDeployTrigger: 'off'
+    buildCommand: npm ci --include=dev && npm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: NODE_VERSION
+        value: 24.21.0
+      - key: EOPD_DEFENSE_PREVIEW
+        value: '1'
+      - key: VITE_APPLICATION_MFA_RELEASE
+        value: disabled
+      - key: VITE_API_URL
+        value: https://e-opd-bbhmc-defense-api.onrender.com/api
+      - key: VITE_CLERK_PUBLISHABLE_KEY
+        sync: false
