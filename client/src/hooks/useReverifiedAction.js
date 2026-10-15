@@ -2,6 +2,9 @@ import { useCallback } from "react";
 import { useReverification } from "@clerk/react";
 import { isReverificationCancelledError } from "@clerk/react/errors";
 import { getApiError } from "../services/api.js";
+import { isApplicationMfaClientEnabled } from "../config/applicationMfa.js";
+import { stepUpApplicationMfa } from "../services/applicationMfaService.js";
+import { retryAfterApplicationMfaStepUp } from "../utils/applicationMfaStepUp.js";
 
 const cancellationMessage =
   "Verification was cancelled. The action was not completed.";
@@ -55,11 +58,26 @@ export function useReverifiedAction(action) {
     [action],
   );
 
-  return useReverification(axiosCompatibleAction);
+  const clerkReverifiedAction = useReverification(axiosCompatibleAction);
+  return useCallback(async (...args) => {
+    if (!isApplicationMfaClientEnabled) {
+      return clerkReverifiedAction(...args);
+    }
+    return retryAfterApplicationMfaStepUp({
+      action: clerkReverifiedAction,
+      args,
+      requestCode: () => window.prompt(
+        "Enter the current six-digit code from your authenticator app to complete this action:",
+      ),
+      verifyCode: stepUpApplicationMfa,
+    });
+  }, [clerkReverifiedAction]);
 }
 
 export function getSensitiveActionError(error) {
-  return isReverificationCancelledError(error)
-    ? cancellationMessage
-    : getApiError(error);
+  if (isReverificationCancelledError(error) ||
+      error?.code === "APPLICATION_MFA_CANCELLED") {
+    return cancellationMessage;
+  }
+  return error?.message && !error.response ? error.message : getApiError(error);
 }

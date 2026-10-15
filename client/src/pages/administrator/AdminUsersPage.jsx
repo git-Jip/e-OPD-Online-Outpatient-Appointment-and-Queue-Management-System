@@ -345,12 +345,18 @@ export function AdminUsersPage() {
     if (!reason?.trim()) {
       return;
     }
+    const verifierEmail = window.prompt(
+      "Enter the work email of the different staff member who verified this person's identity offline:",
+    );
+    if (!verifierEmail?.trim()) {
+      return;
+    }
 
     setUpdatingId(user.id);
     setMessage("");
     setError("");
     try {
-      await recoverMfaWithVerification(user.id, reason.trim());
+      await recoverMfaWithVerification(user.id, reason.trim(), verifierEmail.trim());
       setMessage(
         user.role === "PATIENT"
           ? "MFA methods were reset and all active Clerk sessions were revoked. Authenticator MFA is optional for patients, so the patient may sign in and enroll again from Account Security."

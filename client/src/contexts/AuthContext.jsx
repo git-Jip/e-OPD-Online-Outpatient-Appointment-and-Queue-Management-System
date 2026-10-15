@@ -13,6 +13,8 @@ import {
   useState,
 } from "react";
 import { clerkPaths, isClerkConfigured } from "../config/clerk.js";
+import { isApplicationMfaClientEnabled } from "../config/applicationMfa.js";
+import { revokeApplicationMfaSession } from "../services/applicationMfaService.js";
 import { getCurrentUser, syncClerkSession } from "../services/authService.js";
 import {
   getApiError,
@@ -313,12 +315,15 @@ function ClerkAuthProvider({ children }) {
     setRetryCount((current) => current + 1);
   }, []);
 
-  const logout = useCallback(async () => {
+  const logout = useCallback(async (redirectUrl = clerkPaths.signIn) => {
+    if (isApplicationMfaClientEnabled && clerk.session?.id) {
+      await revokeApplicationMfaSession();
+    }
     refreshEpochRef.current += 1;
     clearSessionSync();
     setUser(null);
     setAuthError("");
-    await clerk.signOut({ redirectUrl: clerkPaths.signIn });
+    await clerk.signOut({ redirectUrl });
   }, [clerk]);
 
   const value = useMemo(

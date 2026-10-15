@@ -1,18 +1,22 @@
 services:
   - type: web
-    name: e-opd-defense-api
+    name: e-opd-production-api
     runtime: node
     region: singapore
-    plan: free
+    plan: 0.5c-512mb
     rootDir: server
     autoDeployTrigger: 'off'
     buildCommand: npm install --include=dev && npm run prisma:generate
-    startCommand: node scripts/assert-defense-preview.js && npm start
+    startCommand: node scripts/assert-production.js && npm start
     healthCheckPath: /api/health
+    maintenanceMode:
+      enabled: true
     envVars:
       - key: NODE_VERSION
         value: 24.21.0
       - key: NODE_ENV
+        value: production
+      - key: EOPD_RELEASE_TARGET
         value: production
       - key: STORAGE_DRIVER
         value: supabase
@@ -21,7 +25,9 @@ services:
       - key: DATABASE_URL
         sync: false
       - key: SUPABASE_URL
-        sync: false
+        value: https://khqovdlsgzjyfzmuckyy.supabase.co
+      - key: SUPABASE_STORAGE_BUCKET
+        value: e-opd-medical-requests
       - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
       - key: CLIENT_URL
@@ -36,6 +42,14 @@ services:
         sync: false
       - key: PAYMONGO_WEBHOOK_SECRET
         sync: false
+      - key: PAYMONGO_API_BASE_URL
+        value: https://api.paymongo.com/v1
+      - key: PHILSMS_API_TOKEN
+        sync: false
+      - key: PHILSMS_SENDER_ID
+        sync: false
+      - key: PHILSMS_API_BASE_URL
+        value: https://dashboard.philsms.com/api/v3
       - key: PATIENT_ACCOUNT_PAIRING_SECRET
         sync: false
       - key: JWT_SECRET

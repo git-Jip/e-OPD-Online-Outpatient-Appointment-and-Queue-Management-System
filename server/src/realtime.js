@@ -3,12 +3,64 @@ import { Server } from "socket.io";
 import { isAllowedOrigin } from "./config/allowedOrigin.js";
 import { clerkEnv, env } from "./config/env.js";
 import { prisma } from "./config/prisma.js";
-import { hasVerifiedSecondFactor, requiresPersonnelMfa } from "./security/mfaPolicy.js";
+import {
+  enforceSessionMfa,
+  isApplicationMfaAuthorizationEnabled,
+} from "./middleware/auth.js";
+import { requireActiveClerkSession } from "./security/clerkSessionStatus.js";
 
 let io = null;
 
 export function publishDataChanged() {
-  io?.emit("data:changed");
+  if (!io) return;
+  if (!isApplicationMfaAuthorizationEnabled()) {
+    io.emit("data:changed");
+    return;
+  }
+  void emitApplicationMfaDataChanged(io.sockets.sockets.values());
+}
+
+export async function emitApplicationMfaDataChanged(sockets, {
+  database = prisma,
+  fetchSession = (id) => clerkClient.sessions.getSession(id),
+  now = () => new Date(),
+} = {}) {
+  await Promise.all(Array.from(sockets, async (socket) => {
+    if (!socket.connected) return;
+    try {
+      const { userId, role, clerkUserId, clerkSessionId } = socket.data ?? {};
+      if (!userId || !role || !clerkUserId || !clerkSessionId) {
+        throw new Error("Socket identity is incomplete.");
+      }
+      const [user, session] = await Promise.all([
+        database.user.findUnique({
+          where: { id: userId },
+          select: {
+            firebaseUid: true,
+            status: true,
+            role: { select: { code: true, isActive: true } },
+          },
+        }),
+        fetchSession(clerkSessionId),
+      ]);
+      if (!user || user.status !== "ACTIVE" || !user.role.isActive ||
+          user.role.code !== role || user.firebaseUid !== `clerk:${clerkUserId}` ||
+          session?.id !== clerkSessionId || session.userId !== clerkUserId ||
+          session.status !== "active" || !Number.isFinite(session.expireAt) ||
+          session.expireAt * 1000 <= now().getTime()) {
+        throw new Error("Socket session is no longer active.");
+      }
+      await enforceSessionMfa({
+        clerkAuth: { sessionId: clerkSessionId },
+        user: { id: userId, role: { code: role } },
+        database,
+        applicationMfaEnabled: true,
+      });
+      if (socket.connected) socket.emit("data:changed");
+    } catch {
+      socket.disconnect(true);
+    }
+  }));
 }
 
 export async function authenticateSocket(socket) {
@@ -47,12 +99,18 @@ export async function authenticateSocket(socket) {
   if (!user || user.status !== "ACTIVE" || !user.role.isActive) {
     throw new Error("Your account is unavailable or has not been linked to e-OPD.");
   }
-  if (requiresPersonnelMfa(user.role.code) && !hasVerifiedSecondFactor(auth)) {
-    throw new Error("Complete authenticator verification before accessing hospital tools.");
+  if (isApplicationMfaAuthorizationEnabled()) {
+    await requireActiveClerkSession({
+      clerkUserId: auth.userId,
+      clerkSessionId: auth.sessionId,
+    });
   }
+  await enforceSessionMfa({ clerkAuth: auth, user });
 
   socket.data.userId = user.id;
   socket.data.role = user.role.code;
+  socket.data.clerkUserId = auth.userId;
+  socket.data.clerkSessionId = auth.sessionId;
 }
 
 export function attachRealtime(httpServer) {

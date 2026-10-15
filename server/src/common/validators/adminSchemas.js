@@ -131,6 +131,7 @@ export const recoverUserMfaSchema = z.object({
     .trim()
     .min(1, "Record how the user's identity was verified.")
     .max(500),
+  verifierEmail: z.string().trim().toLowerCase().email().max(255).optional(),
 });
 
 const servicePriceRuleFields = {

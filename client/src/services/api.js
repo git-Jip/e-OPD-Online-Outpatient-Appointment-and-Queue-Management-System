@@ -80,6 +80,9 @@ export function isExpiredSessionError(error) {
 }
 
 export function getApiError(error) {
+  if (error.code === "MFA_MODE_MISMATCH") {
+    return error.message;
+  }
   const response = error.response?.data;
 
   if (response?.errors?.length) {

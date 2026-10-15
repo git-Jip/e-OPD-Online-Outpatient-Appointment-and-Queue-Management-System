@@ -19,7 +19,10 @@ import {
   signUpPatient,
   syncClerkUser,
 } from "../services/authService.js";
-import { getRoleMfaState } from "../security/mfaPolicy.js";
+import { getApplicationRoleMfaState, getRoleMfaState } from "../security/mfaPolicy.js";
+import { getApplicationMfaStatus } from "../services/applicationMfaService.js";
+import { isApplicationMfaAuthorizationEnabled } from "../middleware/auth.js";
+import { requireActiveClerkSession } from "../security/clerkSessionStatus.js";
 
 export async function signUp(req, res) {
   const input = signUpSchema.parse(req.body);
@@ -41,42 +44,71 @@ export async function logIn(req, res) {
   });
 }
 
-export async function clerkSync(req, res) {
-  if (!clerkEnv.isConfigured) {
-    throw new AppError("Clerk authentication is not configured.", 503);
-  }
+export function createClerkSync({
+  clerkConfigured = clerkEnv.isConfigured,
+  getClerkAuth = getAuth,
+  getClerkUser = (userId) => clerkClient.users.getUser(userId),
+  syncUser = syncClerkUser,
+  applicationMfaEnabled = isApplicationMfaAuthorizationEnabled,
+  getApplicationStatus = getApplicationMfaStatus,
+  verifyClerkSession = requireActiveClerkSession,
+} = {}) {
+  return async function syncClerkRequest(req, res) {
+    if (!clerkConfigured) {
+      throw new AppError("Clerk authentication is not configured.", 503);
+    }
 
-  if (!req.headers.authorization?.startsWith("Bearer ")) {
-    throw new AppError("Clerk authentication is required.", 401);
-  }
+    if (!req.headers.authorization?.startsWith("Bearer ")) {
+      throw new AppError("Clerk authentication is required.", 401);
+    }
 
-  const clerkAuth = getAuth(req, {
-    acceptsToken: "session_token",
-  });
-  const { isAuthenticated, userId } = clerkAuth;
+    const clerkAuth = getClerkAuth(req, { acceptsToken: "session_token" });
+    const { isAuthenticated, userId } = clerkAuth;
+    if (!isAuthenticated || !userId || !clerkAuth.sessionId) {
+      throw new AppError("Clerk authentication is required.", 401);
+    }
 
-  if (!isAuthenticated || !userId) {
-    throw new AppError("Clerk authentication is required.", 401);
-  }
+    const mfaMode = applicationMfaEnabled() ? "application" : "clerk";
+    const clientMfaMode = req.headers["x-eopd-mfa-mode"];
+    if ((clientMfaMode && clientMfaMode !== mfaMode) ||
+        (mfaMode === "application" && clientMfaMode !== mfaMode)) {
+      throw new AppError("Sign-in configuration is being updated. Please try again later.", 409,
+        { code: "MFA_MODE_MISMATCH" });
+    }
 
-  const clerkUser = await clerkClient.users.getUser(userId);
-  const input = clerkSyncSchema.parse(req.body);
-  const result = await syncClerkUser(clerkUser, { mode: input.mode });
-  const mfa = getRoleMfaState({
-    auth: clerkAuth,
-    role: result.user.role,
-    totpEnabled: clerkUser.totpEnabled,
-  });
+    if (mfaMode === "application") {
+      await verifyClerkSession({
+        clerkUserId: userId,
+        clerkSessionId: clerkAuth.sessionId,
+        request: req,
+      });
+    }
 
-  res.json({
-    message: "Clerk sign-in successful.",
-    ...result,
-    user: {
-      ...result.user,
-      mfa,
-    },
-  });
+    const clerkUser = await getClerkUser(userId);
+    const input = clerkSyncSchema.parse(req.body);
+    const result = await syncUser(clerkUser, { mode: input.mode });
+    const mfa = mfaMode === "application"
+      ? getApplicationRoleMfaState(result.user.role,
+        await getApplicationStatus({
+          userId: result.user.id,
+          clerkSessionId: clerkAuth.sessionId,
+        }))
+      : getRoleMfaState({
+        auth: clerkAuth,
+        role: result.user.role,
+        totpEnabled: clerkUser.totpEnabled,
+      });
+
+    res.json({
+      message: "Clerk sign-in successful.",
+      mfaMode,
+      ...result,
+      user: { ...result.user, mfa },
+    });
+  };
 }
+
+export const clerkSync = createClerkSync();
 
 export async function forgotPassword(req, res) {
   const { email } = forgotPasswordSchema.parse(req.body);

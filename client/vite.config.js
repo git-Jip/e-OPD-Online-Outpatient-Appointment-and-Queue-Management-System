@@ -6,22 +6,34 @@ import { cwd } from "node:process";
 
 export default defineConfig(({ mode }) => {
   const { EOPD_TUNNEL_HOST } = loadEnv(mode, cwd(), "EOPD_");
-  if (process.env.EOPD_DEFENSE_PREVIEW === "1" || process.env.VERCEL === "1") {
-    const { VITE_API_URL, VITE_CLERK_PUBLISHABLE_KEY } = loadEnv(mode, cwd(), "VITE_");
+  const releaseTarget = process.env.EOPD_RELEASE_TARGET;
+  if (releaseTarget && releaseTarget !== "production") {
+    throw new Error("EOPD_RELEASE_TARGET must be production when set.");
+  }
+  if (releaseTarget === "production" || process.env.EOPD_DEFENSE_PREVIEW === "1" || process.env.VERCEL === "1") {
+    const production = releaseTarget === "production";
+    const { VITE_API_URL, VITE_CLERK_PUBLISHABLE_KEY, VITE_APPLICATION_MFA_RELEASE } = loadEnv(mode, cwd(), "VITE_");
+    if (VITE_APPLICATION_MFA_RELEASE === "enabled") {
+      throw new Error("VITE_APPLICATION_MFA_RELEASE cannot be enabled for a hosted build while the API MFA routes are closed.");
+    }
     let apiUrl;
     try {
       apiUrl = new URL(VITE_API_URL);
     } catch {
-      throw new Error("VITE_API_URL must be an HTTPS API URL for the defense preview.");
+      throw new Error("VITE_API_URL must be an HTTPS API URL for the hosted build.");
     }
     if (
       apiUrl.protocol !== "https:" || apiUrl.pathname !== "/api" ||
-      apiUrl.username || apiUrl.password || apiUrl.search || apiUrl.hash
+      apiUrl.port || apiUrl.username || apiUrl.password || apiUrl.search || apiUrl.hash ||
+      (production && apiUrl.hostname !== "e-opd-production-api.onrender.com")
     ) {
-      throw new Error("VITE_API_URL must be an HTTPS URL ending in /api without credentials or query parameters.");
+      throw new Error("VITE_API_URL must be the approved HTTPS API URL ending in /api without credentials or query parameters.");
     }
-    if (!/^pk_test_[A-Za-z0-9_-]{10,}$/.test(VITE_CLERK_PUBLISHABLE_KEY ?? "")) {
-      throw new Error("VITE_CLERK_PUBLISHABLE_KEY must use the Clerk test environment for the defense preview.");
+    const keyPattern = production
+      ? /^pk_live_[A-Za-z0-9_-]{10,}$/
+      : /^pk_test_[A-Za-z0-9_-]{10,}$/;
+    if (!keyPattern.test(VITE_CLERK_PUBLISHABLE_KEY ?? "")) {
+      throw new Error(`VITE_CLERK_PUBLISHABLE_KEY must use the Clerk ${production ? "live" : "test"} environment.`);
     }
   }
   const allowedHosts = EOPD_TUNNEL_HOST ? [EOPD_TUNNEL_HOST] : [];

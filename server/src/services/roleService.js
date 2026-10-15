@@ -1,6 +1,4 @@
-import { prisma } from "../config/prisma.js";
-
-const systemRoles = [
+export const systemRoles = [
   { code: "PATIENT", name: "Patient" },
   { code: "DOCTOR", name: "Doctor" },
   { code: "DOCTOR_SECRETARY", name: "Doctor Secretary" },
@@ -88,7 +86,7 @@ export const requiredAdminPermissions = [
   "MANAGE_PRICE_RULES",
 ];
 
-const defaultRolePermissions = {
+export const defaultRolePermissions = {
   PATIENT: ["PATIENT_PORTAL_ACCESS"],
   DOCTOR: ["DOCTOR_MODULE_ACCESS"],
   DOCTOR_SECRETARY: ["DOCTOR_MODULE_ACCESS", "ARCHIVE_PATIENT_DIRECTORY"],
@@ -107,6 +105,7 @@ const defaultRolePermissions = {
 };
 
 export async function ensureSystemRoles() {
+  const { prisma } = await import("../config/prisma.js");
   for (const role of systemRoles) {
     await prisma.role.upsert({
       where: { code: role.code },

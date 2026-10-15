@@ -7,7 +7,9 @@ import {
   isLegacyPasswordAuthEnabled,
 } from "../config/env.js";
 import { prisma } from "../config/prisma.js";
+import { isApplicationMfaAuthorizationEnabled } from "../middleware/auth.js";
 import { writeAuditTrail } from "./auditService.js";
+import { resetApplicationMfaFactor } from "./applicationMfaService.js";
 import { restorePatient } from "./patientArchiveService.js";
 import {
   requiredAdminPermissions,
@@ -265,16 +267,131 @@ export async function listManagedUsers(query) {
   return users.map(serializeManagedUser);
 }
 
-export async function recoverManagedUserMfa(actor, userId, reason) {
+export async function resolveRecoveryVerifier(database, actorUserId, userId, verifierEmail) {
+  if (typeof verifierEmail !== "string" || !verifierEmail.trim()) {
+    throw new AppError("Name the staff member who verified identity offline.", 409);
+  }
+  const verifier = await database.user.findUnique({
+    where: { email: verifierEmail.trim().toLowerCase() },
+    select: { id: true, status: true, deletedAt: true,
+      role: { select: { code: true, isActive: true } } },
+  });
+  if (!verifier || verifier.id === actorUserId || verifier.id === userId ||
+      verifier.status !== "ACTIVE" || verifier.deletedAt ||
+      !verifier.role?.isActive || verifier.role.code === "PATIENT") {
+    throw new AppError("Choose a different active staff verifier.", 409);
+  }
+  return { verifierUserId: verifier.id, verifierRole: verifier.role.code };
+}
+
+export async function recoverApplicationManagedUserMfa(actor, userId, clerkUserId, reason, verifierEmail, {
+  clerk = clerkClient,
+  database = prisma,
+  audit = writeAuditTrail,
+  resetFactor = resetApplicationMfaFactor,
+} = {}) {
+  if (!actor?.actorUserId || actor.actorUserId === userId ||
+      !clerkUserId || typeof reason !== "string" || !reason.trim()) {
+    throw new AppError("Authenticator recovery context is invalid.", 409);
+  }
+  const verifier = await resolveRecoveryVerifier(
+    database, actor.actorUserId, userId, verifierEmail,
+  );
+  const activeSessionIds = new Set();
+  const pageSize = 500;
+  for (let offset = 0; offset < 10_000; offset += pageSize) {
+    const page = await clerk.sessions.getSessionList({
+      userId: clerkUserId, status: "active", limit: pageSize, offset,
+    });
+    for (const session of page.data) activeSessionIds.add(session.id);
+    if (page.data.length < pageSize || offset + pageSize >= page.totalCount) break;
+    if (offset + pageSize >= 10_000) {
+      throw new AppError("Too many active sessions to reset safely.", 503);
+    }
+  }
+
+  let revokedSessionCount = 0;
+  let failedSessionCount = 0;
+  const auditPartialRecovery = async (failureStage) => audit({
+    ...actor,
+    action: "USER_MFA_RECOVERY_PARTIAL",
+    entityType: "USER",
+    entityId: userId,
+    newValues: {
+      identityVerificationReason: reason,
+      ...verifier,
+      revokedSessionCount,
+      failedSessionCount,
+      failureStage,
+    },
+  });
+  const ids = [...activeSessionIds];
+  for (let offset = 0; offset < ids.length; offset += 10) {
+    const results = await Promise.allSettled(ids.slice(offset, offset + 10)
+      .map((id) => Promise.resolve().then(() => clerk.sessions.revokeSession(id))));
+    revokedSessionCount += results.filter((result) => result.status === "fulfilled").length;
+    failedSessionCount += results.filter((result) => result.status === "rejected").length;
+  }
+  if (failedSessionCount === 0) {
+    let remaining;
+    try {
+      remaining = await clerk.sessions.getSessionList({
+        userId: clerkUserId, status: "active", limit: 1, offset: 0,
+      });
+    } catch {
+      await auditPartialRecovery("FINAL_SESSION_CHECK");
+      throw new AppError(
+        "Active sessions could not be verified. The authenticator remains active; retry recovery.",
+        502,
+      );
+    }
+    if (remaining.data.length > 0) {
+      failedSessionCount = Number.isSafeInteger(remaining.totalCount)
+        ? Math.max(1, remaining.totalCount) : 1;
+    }
+  }
+  if (failedSessionCount > 0) {
+    await auditPartialRecovery("SESSION_REVOCATION");
+    throw new AppError(
+      "Some sessions could not be revoked. The authenticator remains active; retry recovery.",
+      502,
+    );
+  }
+
+  try {
+    await resetFactor({ userId, actor, reason, revokedSessionCount,
+      verifierUserId: verifier.verifierUserId }, database);
+  } catch {
+    await auditPartialRecovery("LOCAL_RESET");
+    throw new AppError(
+      "The authenticator could not be reset after session revocation. Retry recovery.",
+      503,
+    );
+  }
+  return { userId, revokedSessionCount };
+}
+
+export async function recoverManagedUserMfa(actor, userId, reason, verifierEmail, {
+  clerk = clerkClient,
+  database = prisma,
+  audit = writeAuditTrail,
+  resetFactor = resetApplicationMfaFactor,
+  clerkConfigured = clerkEnv.isConfigured,
+  applicationMfaEnabled = isApplicationMfaAuthorizationEnabled,
+} = {}) {
   if (actor.actorUserId === userId) {
     throw new AppError("You cannot reset your own MFA methods.", 409);
   }
 
-  if (!clerkEnv.isConfigured) {
+  if (applicationMfaEnabled() && !verifierEmail) {
+    throw new AppError("Name the staff member who verified identity offline.", 409);
+  }
+
+  if (!clerkConfigured) {
     throw new AppError("Clerk authentication is not configured.", 503);
   }
 
-  const user = await prisma.user.findUnique({
+  const user = await database.user.findUnique({
     where: { id: userId },
     select: {
       id: true,
@@ -293,17 +410,28 @@ export async function recoverManagedUserMfa(actor, userId, reason) {
     throw new AppError("The target account is not linked to Clerk.", 409);
   }
 
-  const sessionPage = await clerkClient.sessions.getSessionList({
+  if (applicationMfaEnabled()) {
+    return recoverApplicationManagedUserMfa(
+      actor, userId, clerkUserId, reason, verifierEmail,
+      { clerk, database, audit, resetFactor },
+    );
+  }
+
+  const verifier = verifierEmail
+    ? await resolveRecoveryVerifier(database, actor.actorUserId, userId, verifierEmail)
+    : null;
+
+  const sessionPage = await clerk.sessions.getSessionList({
     userId: clerkUserId,
     status: "active",
     limit: 500,
   });
 
-  await clerkClient.users.disableUserMFA(clerkUserId);
+  await clerk.users.disableUserMFA(clerkUserId);
 
   const revocationResults = await Promise.allSettled(
     sessionPage.data.map((session) =>
-      clerkClient.sessions.revokeSession(session.id),
+      clerk.sessions.revokeSession(session.id),
     ),
   );
   const revokedSessionCount = revocationResults.filter(
@@ -311,9 +439,9 @@ export async function recoverManagedUserMfa(actor, userId, reason) {
   ).length;
   const failedSessionCount = revocationResults.length - revokedSessionCount;
 
-  await prisma.userSession.deleteMany({ where: { userId } });
+  await database.userSession.deleteMany({ where: { userId } });
 
-  await writeAuditTrail({
+  await audit({
     ...actor,
     action:
       failedSessionCount === 0
@@ -323,6 +451,7 @@ export async function recoverManagedUserMfa(actor, userId, reason) {
     entityId: userId,
     newValues: {
       identityVerificationReason: reason,
+      ...(verifier ?? {}),
       revokedSessionCount,
       failedSessionCount,
     },

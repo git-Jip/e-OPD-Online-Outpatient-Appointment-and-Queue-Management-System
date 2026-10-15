@@ -277,6 +277,10 @@ model User {
   opdStaff                  OPDStaff?
   administrator             Administrator?
   sessions                  UserSession[]
+  mfaFactor                 UserMfaFactor?
+  mfaRecoveryCodes          UserMfaRecoveryCode[]
+  mfaSessions               UserMfaSession[]
+  mfaAttempt                UserMfaAttempt?
   passwordResetTokens       PasswordResetToken[]
   permissionsGranted        RolePermission[]     @relation("PermissionGrantedBy")
   schedulesCreated          DoctorSchedule[]     @relation("ScheduleCreatedBy")
@@ -329,6 +333,53 @@ model UserSession {
   user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, expiresAt])
+}
+
+model UserMfaFactor {
+  userId           String    @id @db.Uuid
+  secretEnvelope   String    @db.Text
+  confirmedAt      DateTime?
+  lastAcceptedStep BigInt?
+  version          Int       @default(1)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model UserMfaRecoveryCode {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  codeHash  String    @db.VarChar(64)
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, codeHash])
+  @@index([userId, usedAt])
+}
+
+model UserMfaSession {
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @db.Uuid
+  clerkSessionId String    @db.VarChar(128)
+  factorVersion  Int
+  verifiedAt     DateTime
+  stepUpAt       DateTime?
+  expiresAt      DateTime
+  revokedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, clerkSessionId])
+  @@index([userId, expiresAt])
+}
+
+model UserMfaAttempt {
+  userId          String   @id @db.Uuid
+  windowStartedAt DateTime
+  attemptCount    Int
+  updatedAt       DateTime @updatedAt
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model PasswordResetToken {
