@@ -29,3 +29,7 @@ After approval, run the single guarded database operation in `plan-14-production
 ## Plan 15: closed Render Static Site preparation
 
 After approval, implement `plan-15-render-static-preparation.md` against spec revision 6. Add only the closed-by-default static build, Render Static Site definition, focused tests, and design note. Run the stated local checks and record actual results in `impl-15-render-static-preparation.md`. Have a separate reviewer record a verdict in `review-15-render-static-preparation.md`. Do not sync the Blueprint, deploy, change production secrets, or open public traffic.
+
+## Plan 16: closed Render holding rollout
+
+After approval, execute `plan-16-render-static-holding-rollout.md` against spec revision 6. Disable and verify Blueprint Auto Sync before pushing the exact reviewed commit to `patient-launch`; inspect the Blueprint diff, then manually sync only the closed static site. Prove the hosted artifact has no app bundle or registration, and the API remains in Maintenance Mode. Record the actual checks and request independent operational review. Do not activate the React app, attach the hospital domain, or open patient traffic.
