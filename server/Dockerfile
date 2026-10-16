@@ -16,7 +16,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --include=dev
 COPY . .
-RUN npm run prisma:generate \
+RUN DATABASE_URL=postgresql://build:build@127.0.0.1:5432/eopd npm run prisma:generate \
     && mkdir -p storage/backups storage/exports \
     && chown -R node:node storage
 
