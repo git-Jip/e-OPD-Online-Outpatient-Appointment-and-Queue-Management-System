@@ -49,6 +49,15 @@ export async function rehearseLatestOffsiteSnapshot(maintenanceUrl) {
     await maintenance.connect();
     await maintenance.query(`CREATE DATABASE "${databaseName}"`);
     created = true;
+    const restoredUrl = new URL(url);
+    restoredUrl.pathname = `/${databaseName}`;
+    const freshDatabase = new pg.Client({ connectionString: restoredUrl.toString() });
+    try {
+      await freshDatabase.connect();
+      await freshDatabase.query("DROP SCHEMA IF EXISTS public CASCADE");
+    } finally {
+      await freshDatabase.end().catch(() => {});
+    }
     const args = [
       "--exit-on-error", "--single-transaction", "--no-owner", "--no-privileges",
       "--host", url.hostname, "--port", url.port || "5432",
@@ -67,8 +76,6 @@ export async function rehearseLatestOffsiteSnapshot(maintenanceUrl) {
       error.code = "RESTORE_REHEARSAL_FAILED";
       throw error;
     }
-    const restoredUrl = new URL(url);
-    restoredUrl.pathname = `/${databaseName}`;
     const restored = new pg.Client({ connectionString: restoredUrl.toString() });
     try {
       await restored.connect();
