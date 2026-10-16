@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const STAGING_REF = "cvztirltawmexeaymcht";
-const DEFENSE_CLIENT_HOST = "e-opd-bbhmc-defense-web.onrender.com";
+const DEFENSE_CLIENT_HOST = "e-opd-bbhmc-demo.onrender.com";
 
 function requireSetting(valid, name) {
   if (!valid) throw new Error(`Defense preview configuration rejected: ${name}.`);
