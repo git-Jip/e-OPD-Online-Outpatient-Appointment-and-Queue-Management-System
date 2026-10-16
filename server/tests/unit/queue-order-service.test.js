@@ -139,9 +139,9 @@ assert.deepEqual(
 // -- status partitioning ---------------------------------------------------
 
 // Serving and called stay ahead of every waiting entry, including an approved
-// priority one, and serving outranks called. Among the two waiting entries
-// there is no third slot to promote into, so the claim follows the regular
-// patient -- see the short-queue case below.
+// priority one, and serving outranks called. Number 1 was already ahead of
+// number 4 before the claim, and a claim never costs a patient their place, so
+// it keeps that order.
 assert.deepEqual(
   numbersOf(
     orderQueueBoard([
@@ -151,14 +151,13 @@ assert.deepEqual(
       entry(4),
     ]),
   ),
-  [3, 2, 4, 1],
+  [3, 2, 1, 4],
 );
 
-/* The sharp edge of this rule: in a short line a verified priority patient can
- * end up LAST, because the first priority slot is position 3. Under the old
- * "all priority first" rule they went straight to the front. This is the
- * intended trade -- regular patients stop being starved -- but it is the case
- * most likely to be questioned at the counter, so it is pinned here. */
+/* The edge of this rule: in a short line a verified priority patient is not
+ * pulled forward, because the first priority slot is position 3 and there is
+ * no such slot yet. Regular patients stop being starved, and the claim still
+ * costs its holder nothing -- they keep the place they arrived in. */
 assert.deepEqual(
   numbersOf(orderQueueBoard([entry(1), entry(2), entry(3, approved)])),
   [1, 2, 3],
@@ -166,6 +165,20 @@ assert.deepEqual(
 assert.deepEqual(
   numbersOf(orderQueueBoard([entry(1), entry(2, approved)])),
   [1, 2],
+);
+
+/* The case the counter reported: the first patient of the morning presents a
+ * PWD ID. The interleave reserves slot 3 for priority, which used to push this
+ * patient from first place to third. A claim only ever moves a patient up. */
+assert.deepEqual(
+  numbersOf(orderQueueBoard([entry(1, approved), entry(2), entry(3)])),
+  [1, 2, 3],
+);
+assert.deepEqual(
+  numbersOf(
+    orderQueueBoard([entry(1, approved), entry(2), entry(3), entry(4, approved)]),
+  ),
+  [1, 2, 4, 3],
 );
 
 // Finished entries sit at the end and carry no position.

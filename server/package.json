@@ -10,7 +10,8 @@
     "seed:demo": "tsx prisma/demo-seed.js",
     "admin:create": "tsx scripts/create-admin.js",
     "auth:migrate-clerk": "tsx scripts/migrate-users-to-clerk.js",
-    "test:auth": "tsx tests/run-integration-test.js tests/integration/auth-flow.test.js",
+    "test:auth": "tsx tests/run-integration-test.js tests/integration/auth-flow.test.js && node tests/unit/clerk-sync-trace.test.js",
+    "test:production-config": "node tests/unit/production-storage-env.test.js",
     "test:realtime": "tsx tests/integration/realtime-security.test.js",
     "test:sms-unit": "tsx tests/unit/sms-service.test.js",
     "test:queue-order": "tsx tests/unit/queue-order-service.test.js",
@@ -38,7 +39,8 @@
     "test:directory-access": "tsx tests/run-integration-test.js tests/integration/patient-directory-access-flow.test.js",
     "test:appointment-slots": "tsx tests/run-integration-test.js tests/integration/appointment-slot-integrity-flow.test.js",
     "test:appointment-intervals": "node tests/unit/appointment-intervals.test.js",
-    "test:payment-foundation": "tsx tests/run-integration-test.js tests/integration/payment-foundation-flow.test.js"
+    "test:payment-foundation": "tsx tests/run-integration-test.js tests/integration/payment-foundation-flow.test.js",
+    "test:payment-rollback": "node tests/integration/payment-rollback.test.js"
   },
   "dependencies": {
     "@clerk/express": "^2.1.36",
@@ -57,6 +59,7 @@
     "morgan": "^1.11.0",
     "multer": "^2.2.0",
     "nodemailer": "^9.0.3",
+    "pdfkit": "^0.20.2",
     "pg": "^8.22.0",
     "socket.io": "^4.8.3",
     "zod": "^4.4.3"

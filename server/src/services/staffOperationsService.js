@@ -15,6 +15,7 @@ import {
 } from "./paymentService.js";
 import { getStaffForUser } from "./staffService.js";
 import { restorePatient } from "./patientArchiveService.js";
+import { renderReportPdf } from "./reportPdfService.js";
 
 function fullName(person) {
   return [
@@ -363,6 +364,7 @@ export async function listSecretaryCheckoutExceptions(userId) {
       paidAmountCentavos: item.paidAmountCentavos,
       paidCurrency: item.paidCurrency,
       paidAt: item.paidAt?.toISOString() ?? null,
+      requestedAt: item.createdAt.toISOString(),
       checkoutSessionId: item.gatewaySessionId,
       gatewayPaymentId: item.gatewayPaymentId,
       reason: item.reconciliationReason,
@@ -1082,29 +1084,52 @@ async function buildReport(type, filters) {
   const dateFilter = appointmentDateFilter(filters);
 
   if (type === "APPOINTMENTS" || type === "PATIENT_VISITS") {
+    const completedOnly = type === "PATIENT_VISITS";
     const appointments = await prisma.appointment.findMany({
       where: {
         appointmentDate: dateFilter,
-        status: type === "PATIENT_VISITS" ? "COMPLETED" : undefined,
+        status: completedOnly ? "COMPLETED" : undefined,
       },
       include: { patient: true, doctor: true },
       orderBy: [{ appointmentDate: "asc" }, { startTime: "asc" }],
     });
+    /* The two reports read the same appointments and differ only in their last
+       column, so the query is shared and only the serialization forks. */
+    const sharedHeaders = [
+      { key: "date", label: "Date" },
+      { key: "time", label: "Time" },
+      { key: "patient", label: "Patient" },
+      { key: "doctor", label: "Doctor" },
+      { key: "source", label: "Source" },
+    ];
+    const sharedRow = (appointment) => ({
+      date: dateText(appointment.appointmentDate),
+      time: `${appointment.startTime}-${appointment.endTime}`,
+      patient: fullName(appointment.patient),
+      doctor: fullName(appointment.doctor),
+      source: appointment.source,
+    });
+
+    /* Completed visits carry the diagnosis where appointments carry the status.
+       The query above filters COMPLETED for this report, so a Status column
+       repeated the same word on every row while the diagnosis -- what the visit
+       was actually about -- was missing. Do not "restore" Status here. */
+    if (completedOnly) {
+      return {
+        headers: [...sharedHeaders, { key: "diagnosis", label: "Diagnosis" }],
+        rows: appointments.map((appointment) => ({
+          ...sharedRow(appointment),
+          /* Nullable in the database even though completing a visit requires
+             one, so it is normalised here and no serializer has to re-check. */
+          diagnosis: appointment.diagnosis ?? "",
+        })),
+      };
+    }
+
     return {
-      headers: [
-        { key: "date", label: "Date" },
-        { key: "time", label: "Time" },
-        { key: "patient", label: "Patient" },
-        { key: "doctor", label: "Doctor" },
-        { key: "source", label: "Source" },
-        { key: "status", label: "Status" },
-      ],
+      headers: [...sharedHeaders, { key: "status", label: "Status" }],
       rows: appointments.map((appointment) => ({
-        date: dateText(appointment.appointmentDate),
-        time: `${appointment.startTime}-${appointment.endTime}`,
-        patient: fullName(appointment.patient),
-        doctor: fullName(appointment.doctor),
-        source: appointment.source,
+        ...sharedRow(appointment),
         status: appointment.status,
       })),
     };
@@ -1153,8 +1178,8 @@ async function buildReport(type, filters) {
         { key: "date", label: "Date" },
         { key: "patient", label: "Patient" },
         { key: "doctor", label: "Doctor" },
-        { key: "due", label: "Amount Due" },
-        { key: "paid", label: "Amount Paid" },
+        { key: "due", label: "Amount Due", align: "right" },
+        { key: "paid", label: "Amount Paid", align: "right" },
         { key: "method", label: "Method" },
         { key: "status", label: "Status" },
       ],
@@ -1221,15 +1246,18 @@ export async function listReports(userId) {
 }
 
 export async function createReport(userId, input) {
-  await getStaffForUser(userId);
+  /* The staff profile is loaded for authorization, and the PDF footer needs the
+     same row to name its author, so the result is kept rather than discarded. */
+  const staff = await getStaffForUser(userId);
   const filters = {
     dateFrom: input.dateFrom || null,
     dateTo: input.dateTo || null,
   };
+  const format = input.format ?? "CSV";
   const record = await prisma.report.create({
     data: {
       type: input.type,
-      format: "CSV",
+      format,
       filters,
       generatedById: userId,
     },
@@ -1240,13 +1268,26 @@ export async function createReport(userId, input) {
     const directory = exportDirectory();
     await fs.mkdir(directory, { recursive: true });
     const stamp = new Date().toISOString().replace(/[:.]/gu, "-");
-    const fileName = `${input.type.toLowerCase()}-${stamp}.csv`;
+    const extension = format === "PDF" ? "pdf" : "csv";
+    const fileName = `${input.type.toLowerCase()}-${stamp}.${extension}`;
     const storagePath = path.join(directory, fileName);
-    await fs.writeFile(
-      storagePath,
-      toCsv(exportData.headers, exportData.rows),
-      "utf8",
-    );
+    if (format === "PDF") {
+      await renderReportPdf({
+        type: input.type,
+        headers: exportData.headers,
+        rows: exportData.rows,
+        dateFrom: filters.dateFrom,
+        dateTo: filters.dateTo,
+        generatedBy: { name: fullName(staff), position: staff.position },
+        storagePath,
+      });
+    } else {
+      await fs.writeFile(
+        storagePath,
+        toCsv(exportData.headers, exportData.rows),
+        "utf8",
+      );
+    }
     const updated = await prisma.report.update({
       where: { id: record.id },
       data: {
@@ -1258,6 +1299,7 @@ export async function createReport(userId, input) {
     });
     await writeAudit(userId, "REPORT_GENERATED", "REPORT", record.id, {
       type: input.type,
+      format,
       rows: exportData.rows.length,
     });
     return serializeReport(updated);
@@ -1291,5 +1333,9 @@ export async function getReportDownload(userId, reportId) {
   } catch {
     throw new AppError("The report file is no longer available.", 404);
   }
-  return { fileName: report.fileName, storagePath: resolvedPath };
+  return {
+    fileName: report.fileName,
+    storagePath: resolvedPath,
+    format: report.format,
+  };
 }

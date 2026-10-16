@@ -366,7 +366,7 @@ export async function searchPatients(search, view = "ACTIVE") {
   }));
 }
 
-export async function registerWalkIn(userId, input) {
+export async function registerWalkIn(userId, input, { clientOrigin } = {}) {
   await getStaffForUser(userId);
   // OPD staff work across doctors, so the doctor comes from the request.
   return registerWalkInVisit({
@@ -374,6 +374,7 @@ export async function registerWalkIn(userId, input) {
     doctorId: input.doctorId,
     auditAction: "WALK_IN_REGISTERED",
     input,
+    clientOrigin,
   });
 }
 

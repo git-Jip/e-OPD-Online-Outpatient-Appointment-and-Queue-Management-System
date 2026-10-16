@@ -17,6 +17,7 @@ import {
   walkInRegistrationSchema,
 } from "../common/validators/staffSchemas.js";
 import { AppError } from "../common/utils/AppError.js";
+import { resolveClientOrigin } from "../config/allowedOrigin.js";
 import {
   createPriorityRequest,
   listPriorityRequests,
@@ -81,7 +82,9 @@ export async function restorePatientRecord(req, res) {
 
 export async function createWalkIn(req, res) {
   const input = walkInRegistrationSchema.parse(req.body);
-  const result = await registerWalkIn(req.auth.userId, input);
+  const result = await registerWalkIn(req.auth.userId, input, {
+    clientOrigin: resolveClientOrigin(req),
+  });
   res.status(201).json({
     message: `Walk-in registered with queue number ${result.queueNumber}.`,
     ...result,

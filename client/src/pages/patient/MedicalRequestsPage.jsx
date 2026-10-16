@@ -13,8 +13,13 @@ import {
   getMedicalRequests,
 } from "../../services/patientService.js";
 import { getLocalDateText } from "../../utils/date.js";
+import { money } from "../../utils/money.js";
 
 const today = getLocalDateText();
+
+/* How far back a visit may be and still be documented. The server refuses an
+ * older visit with the same window, so the picker only offers what it accepts. */
+const requestableVisitWindowDays = 30;
 
 const initialForm = {
   appointmentId: "",
@@ -64,13 +69,6 @@ function requestStatusLabel(request) {
     VERIFIED: "Ready for release",
   };
   return labels[request.payment.status] ?? formatLabel(request.status);
-}
-
-function money(value) {
-  return new Intl.NumberFormat("en-PH", {
-    style: "currency",
-    currency: "PHP",
-  }).format(Number(value ?? 0));
 }
 
 function displayDate(value) {
@@ -570,6 +568,17 @@ export function MedicalRequestsPage() {
   const selectedAppointment = appointments.find(
     (appointment) => appointment.id === form.appointmentId,
   );
+  const requestableAppointments = useMemo(() => {
+    const earliestDate = getLocalDateText(
+      new Date(Date.now() - requestableVisitWindowDays * 24 * 60 * 60 * 1000),
+    );
+
+    return appointments
+      .filter((appointment) => appointment.appointmentDate >= earliestDate)
+      .sort((left, right) =>
+        right.appointmentDate.localeCompare(left.appointmentDate),
+      );
+  }, [appointments]);
   const selectedPriceText = selectedPriceRule
     ? money(selectedPriceRule.amount)
     : "To be set by the clinic";
@@ -766,12 +775,19 @@ export function MedicalRequestsPage() {
                 required
               >
                 <option value="">Select appointment</option>
-                {appointments.map((appointment) => (
+                {requestableAppointments.map((appointment) => (
                   <option key={appointment.id} value={appointment.id}>
                     {appointmentReference(appointment)}
                   </option>
                 ))}
               </select>
+              {requestableAppointments.length === 0 && appointments.length > 0 ? (
+                <p className="mt-1.5 text-sm font-medium text-ink-soft">
+                  Only a visit from the last {requestableVisitWindowDays} days
+                  can be documented, and none of your visits fall in that
+                  window.
+                </p>
+              ) : null}
             </label>
           </div>
 

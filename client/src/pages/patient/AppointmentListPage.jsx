@@ -122,6 +122,7 @@ export function AppointmentListPage() {
   const [message, setMessage] = useState(location.state?.message ?? "");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [showAll, setShowAll] = useState(false);
 
   const activeAppointments = useMemo(
     () =>
@@ -182,6 +183,13 @@ export function AppointmentListPage() {
 
   const visibleAppointments =
     activeTab === "ACTIVE" ? activeAppointments : pastAppointments;
+  /* A patient with years of visits should not scroll past all of them to read
+   * the latest one, so the list opens on the most recent few. */
+  const previewCount = 5;
+  const listedAppointments = showAll
+    ? visibleAppointments
+    : visibleAppointments.slice(0, previewCount);
+  const hasMoreAppointments = visibleAppointments.length > previewCount;
   const showPastList =
     !loading && activeTab === "PAST" && visibleAppointments.length > 0;
 
@@ -222,6 +230,7 @@ export function AppointmentListPage() {
               onClick={() => {
                 setActiveTab(tab.value);
                 setCancelId("");
+                setShowAll(false);
               }}
               className={`rounded-xl border px-4 py-2 text-sm font-semibold transition ${
                 selected
@@ -266,7 +275,7 @@ export function AppointmentListPage() {
             </p>
           </div>
         ) : (
-          visibleAppointments.map((appointment) => {
+          listedAppointments.map((appointment) => {
             if (activeTab === "PAST") {
               return (
                 <PastAppointmentRow
@@ -397,6 +406,28 @@ export function AppointmentListPage() {
             );
           })
         )}
+
+        {!loading && hasMoreAppointments ? (
+          <div
+            className={
+              showPastList
+                ? "bg-canvas-soft/60 px-5 py-3 text-center"
+                : "text-center"
+            }
+          >
+            <button
+              type="button"
+              onClick={() => setShowAll((current) => !current)}
+              className="rounded-xl border border-hairline bg-white px-4 py-2 text-sm font-semibold text-ink-soft transition hover:border-accent-400 hover:text-accent-700"
+            >
+              {showAll
+                ? `Show only the latest ${previewCount}`
+                : `See all ${visibleAppointments.length} ${
+                    activeTab === "ACTIVE" ? "appointments" : "records"
+                  }`}
+            </button>
+          </div>
+        ) : null}
       </div>
     </section>
   );

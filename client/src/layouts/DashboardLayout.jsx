@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { HospitalLogo } from "../components/common/HospitalLogo.jsx";
 import { useAuth } from "../contexts/AuthContext.jsx";
+import { usePwaInstall } from "../hooks/usePwaInstall.js";
 import { useRealtimeRefresh } from "../hooks/useRealtimeRefresh.js";
 import {
   getSensitiveActionError,
@@ -127,6 +128,59 @@ function NavigationList({ navigation, pathname }) {
           </Link>
         );
       })}
+    </div>
+  );
+}
+
+/* Rendered whether or not the browser has offered an install prompt. The
+   button is a fixed part of the sidebar, and `npm run dev` never fires
+   `beforeinstallprompt` at all because vite-plugin-pwa only emits the service
+   worker on a build -- so gating the button on the event would make it look
+   broken in development. When there is nothing to prompt with, the click
+   discloses the manual route instead of doing nothing. */
+function InstallAppButton() {
+  const { canInstall, isInstalled, promptInstall } = usePwaInstall();
+  const [showHint, setShowHint] = useState(false);
+
+  if (isInstalled) {
+    return null;
+  }
+
+  async function handleClick() {
+    if (!canInstall) {
+      setShowHint((open) => !open);
+      return;
+    }
+
+    setShowHint(false);
+    await promptInstall();
+  }
+
+  return (
+    <div className="grid gap-2">
+      <button
+        aria-controls={canInstall ? undefined : "install-app-hint"}
+        aria-expanded={canInstall ? undefined : showHint}
+        className="group flex w-full min-w-0 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-ink-soft transition hover:bg-canvas-muted hover:text-ink"
+        onClick={handleClick}
+        type="button"
+      >
+        <span className="grid h-9 w-9 place-items-center rounded-lg border border-hairline bg-white text-brand-800 transition group-hover:border-brand-200 group-hover:bg-brand-50">
+          <LineIcon name="download" className="h-4.5 w-4.5" />
+        </span>
+        <span className="min-w-0 truncate">Install app</span>
+      </button>
+
+      {showHint ? (
+        <p
+          className="px-3 text-xs leading-5 text-ink-soft"
+          id="install-app-hint"
+        >
+          This browser has not offered an install prompt for e-OPD. Open the
+          browser menu and look for “Install app” or “Add to Home screen”.
+          Desktop Safari and Firefox cannot install web apps.
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -965,7 +1019,7 @@ export function DashboardLayout() {
   return (
     <div className="min-h-screen bg-canvas-muted text-ink">
       <div className="flex min-h-screen flex-col lg:flex-row">
-        <aside className="hidden border-hairline bg-white lg:sticky lg:top-0 lg:z-30 lg:block lg:h-screen lg:w-80 lg:shrink-0 lg:border-r">
+        <aside className="hidden border-hairline bg-white lg:sticky lg:top-0 lg:z-30 lg:flex lg:h-screen lg:w-80 lg:shrink-0 lg:flex-col lg:border-r">
           <div className="px-5 py-6">
             {/* 48px lockup = 100px wide against the sidebar's 280px of content
                 width. No "e-OPD" text beside it: the logo carries the brand,
@@ -981,9 +1035,21 @@ export function DashboardLayout() {
             </Link>
           </div>
 
-          <nav aria-label="Primary navigation" className="lg:px-4">
+          {/* flex-1 + overflow so a long role menu scrolls inside the nav and
+              the install button below stays put instead of being pushed off
+              the bottom of a 100vh sidebar. */}
+          <nav
+            aria-label="Primary navigation"
+            className="lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:px-4"
+          >
             <NavigationList navigation={navigation} pathname={location.pathname} />
           </nav>
+
+          {/* Foot of the sidebar: installing is a one-time action, so it sits
+              under the destinations rather than competing with them. */}
+          <div className="lg:px-4 lg:pb-6 lg:pt-4">
+            <InstallAppButton />
+          </div>
         </aside>
 
         <div className="flex min-w-0 flex-1 flex-col">

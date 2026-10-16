@@ -11,6 +11,7 @@ import {
   getDoctors,
 } from "../../services/patientService.js";
 import { getLocalDateText } from "../../utils/date.js";
+import { money } from "../../utils/money.js";
 
 const today = getLocalDateText();
 
@@ -104,13 +105,6 @@ function formatOpeningTime(time) {
   const period = hours >= 12 ? "PM" : "AM";
   const displayHours = hours % 12 || 12;
   return `${displayHours}:${String(minutes).padStart(2, "0")} ${period}`;
-}
-
-function money(value) {
-  return new Intl.NumberFormat("en-PH", {
-    style: "currency",
-    currency: "PHP",
-  }).format(value);
 }
 
 function doctorAccent(index) {
@@ -256,10 +250,25 @@ export function BookAppointmentPage({ directoryMode = false }) {
     [appointmentDays],
   );
 
-  const appointmentTimeOptions = useMemo(() => {
+  /* Every slot of the chosen date, taken ones included: the scheduler shows
+   * them refused rather than leaving a gap the patient cannot explain. */
+  const appointmentDaySlots = useMemo(() => {
     const day = appointmentDays.find((item) => item.date === appointmentDate);
-    return (day?.appointmentTimes ?? []).map((slot) => slot.startTime);
+    return day?.appointmentSlots ?? [];
   }, [appointmentDays, appointmentDate]);
+  const appointmentTimeOptions = useMemo(
+    () => appointmentDaySlots.map((slot) => slot.startTime),
+    [appointmentDaySlots],
+  );
+  const unavailableAppointmentTimes = useMemo(
+    () =>
+      new Map(
+        appointmentDaySlots
+          .filter((slot) => !slot.available && slot.reason !== "PAST")
+          .map((slot) => [slot.startTime, slot.reason]),
+      ),
+    [appointmentDaySlots],
+  );
   const selectedDoctor = useMemo(
     () => doctors.find((doctor) => doctor.id === doctorId),
     [doctors, doctorId],
@@ -714,6 +723,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
                   time={startTime}
                   minDate={today}
                   timeSlots={appointmentTimeOptions}
+                  unavailableTimes={unavailableAppointmentTimes}
                   selectableDates={appointmentDateOptions}
                   onMonthChange={setAppointmentMonth}
                   onDateChange={(nextDate) => {

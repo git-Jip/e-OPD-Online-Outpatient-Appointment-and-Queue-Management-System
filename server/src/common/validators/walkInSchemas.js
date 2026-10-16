@@ -17,6 +17,7 @@ const timeSchema = z
 
 const optionalText = (maximum) =>
   z.string().trim().max(maximum).optional().or(z.literal(""));
+const inviteEmailSchema = z.string().trim().email().max(255);
 
 export const newWalkInPatientSchema = z.object({
   firstName: z.string().trim().min(2).max(100),
@@ -43,6 +44,9 @@ export const newWalkInPatientSchema = z.object({
 export const walkInVisitBaseSchema = z.object({
   existingPatientId: z.string().uuid().optional().or(z.literal("")),
   newPatient: newWalkInPatientSchema.optional(),
+  invitePatient: z.boolean().optional().default(false),
+  // The address is irrelevant when the patient declines the invitation.
+  inviteEmail: z.unknown().optional(),
   appointmentDate: z.string().date(),
   startTime: timeSchema,
   endTime: timeSchema,
@@ -74,5 +78,19 @@ export function withWalkInRefinements(schema) {
       path: ["confirmedNewPerson"],
       message:
         "A different-person confirmation only applies to a new patient entry.",
-    });
+    })
+    .superRefine((input, context) => {
+      if (input.invitePatient && !inviteEmailSchema.safeParse(input.inviteEmail).success) {
+        context.addIssue({
+          code: "custom",
+          path: ["inviteEmail"],
+          message: "Enter the patient's email address to send an invitation.",
+        });
+      }
+    })
+    .transform(({ inviteEmail, ...input }) =>
+      input.invitePatient
+        ? { ...input, inviteEmail: inviteEmailSchema.parse(inviteEmail) }
+        : input,
+    );
 }

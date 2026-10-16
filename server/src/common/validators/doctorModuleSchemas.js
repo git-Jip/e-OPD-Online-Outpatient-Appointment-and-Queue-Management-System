@@ -10,7 +10,10 @@ import {
    final refinement also keeps official first-time patient registration with
    OPD staff. */
 export const secretaryWalkInRegistrationSchema = withWalkInRefinements(
-  walkInVisitBaseSchema,
+  walkInVisitBaseSchema.extend({
+    invitePatient: z.never().optional(),
+    inviteEmail: z.never().optional(),
+  }),
 ).refine(
   (input) =>
     Boolean(input.existingPatientId) &&

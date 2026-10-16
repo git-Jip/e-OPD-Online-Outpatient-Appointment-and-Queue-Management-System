@@ -15,8 +15,14 @@ import {
   submitRecordClaim,
   updatePatientProfile,
 } from "../../services/patientService.js";
-import { patientRecordLinkPath } from "../../utils/auth.js";
+import { getUserHomePath, patientRecordLinkPath } from "../../utils/auth.js";
 import { getLocalDateText } from "../../utils/date.js";
+import {
+  clearPatientSignupDraft,
+  getPatientSignupDraftForUser,
+  getPatientSignupRecoveryDraftForUser,
+} from "../../utils/patientSignupDraft.js";
+import { clearPatientSignupChoice } from "../../utils/patientSignupChoice.js";
 
 const today = getLocalDateText();
 const seniorCitizenAge = 60;
@@ -31,7 +37,7 @@ function getAgeOn(dateOfBirth, dateText) {
 }
 
 export function PatientProfilePage() {
-  const { refreshUser } = useAuth();
+  const { refreshUser, user } = useAuth();
   const navigate = useNavigate();
   const savePatientProfile = useReverifiedAction(updatePatientProfile);
   const sendRecordClaim = useReverifiedAction(submitRecordClaim);
@@ -43,7 +49,9 @@ export function PatientProfilePage() {
   const [saving, setSaving] = useState(false);
   const [patientRegistrationType, setPatientRegistrationType] = useState("");
   const [priorityTouched, setPriorityTouched] = useState(false);
+  const [needsDraftReview, setNeedsDraftReview] = useState(false);
   const dirtyRef = useRef(false);
+  const autoSaveAttemptRef = useRef(null);
 
   const loadProfile = useCallback(async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
@@ -59,20 +67,33 @@ export function PatientProfilePage() {
 
       if (silent && dirtyRef.current) return;
 
-      setProfile(nextProfile);
-      setPatientRegistrationType(
-        nextProfile.id
-          ? nextProfile.isExistingHospitalPatient
-            ? "old"
-            : "new"
-          : "",
-      );
+      if (!nextProfile.needsCompletion) {
+        clearPatientSignupChoice();
+        clearPatientSignupDraft();
+      }
+
+      const boundDraft = nextProfile.needsCompletion && !nextProfile.id
+        ? getPatientSignupDraftForUser(user?.id)
+        : null;
+      const recoveryDraft = nextProfile.needsCompletion && !nextProfile.id && !boundDraft
+        ? getPatientSignupRecoveryDraftForUser(user?.id)
+        : null;
+      const signupDraft = boundDraft ?? recoveryDraft;
+      const signupChoice = signupDraft?.choice || "";
+      setNeedsDraftReview(Boolean(recoveryDraft));
+      if (signupDraft) dirtyRef.current = true;
+      setProfile(signupDraft
+        ? { ...nextProfile, ...signupDraft.details, isExistingHospitalPatient: signupDraft.choice === "old" }
+        : nextProfile);
+      setPatientRegistrationType(nextProfile.id
+        ? nextProfile.isExistingHospitalPatient ? "old" : "new"
+        : signupChoice);
     } catch (requestError) {
       setError(getApiError(requestError));
     } finally {
       if (!silent) setLoading(false);
     }
-  }, []);
+  }, [user?.id]);
 
   useEffect(() => {
     loadProfile();
@@ -111,6 +132,8 @@ export function PatientProfilePage() {
 
   function updateExistingHospitalPatient(value) {
     dirtyRef.current = true;
+    clearPatientSignupDraft();
+    clearPatientSignupChoice();
     setPatientRegistrationType(value ? "old" : "new");
     setProfile((current) => ({
       ...current,
@@ -126,12 +149,11 @@ export function PatientProfilePage() {
     setMessage("");
   }
 
-  async function handleSubmit(event) {
-    event.preventDefault();
+  const persistProfile = useCallback(async (nextProfile, { redirectAfterCompletion = false } = {}) => {
     setError("");
     setMessage("");
 
-    if (profile.needsCompletion && !patientRegistrationType) {
+    if (nextProfile.needsCompletion && !patientRegistrationType) {
       setError("Choose if you are a new or old patient before completing your profile.");
       return;
     }
@@ -139,10 +161,19 @@ export function PatientProfilePage() {
     setSaving(true);
 
     try {
-      setProfile(await savePatientProfile(profile));
+      const savedProfile = await savePatientProfile(nextProfile);
+      setProfile(savedProfile);
+      if (nextProfile.needsCompletion) {
+        clearPatientSignupChoice();
+        clearPatientSignupDraft();
+      }
+      setNeedsDraftReview(false);
       dirtyRef.current = false;
-      await refreshUser();
+      const refreshedUser = await refreshUser();
       setMessage("Profile updated successfully.");
+      if (redirectAfterCompletion && refreshedUser?.profileComplete) {
+        navigate(getUserHomePath(refreshedUser), { replace: true });
+      }
     } catch (requestError) {
       /* The save was refused because these details already belong to a record.
          The form keeps its values: whichever way the patient answers, they
@@ -163,6 +194,19 @@ export function PatientProfilePage() {
     } finally {
       setSaving(false);
     }
+  }, [navigate, patientRegistrationType, refreshUser, savePatientProfile]);
+
+  useEffect(() => {
+    if (!profile?.needsCompletion || !user?.id || !patientRegistrationType) return;
+    const draft = getPatientSignupDraftForUser(user.id);
+    if (!draft || autoSaveAttemptRef.current === draft.createdAt) return;
+    autoSaveAttemptRef.current = draft.createdAt;
+    void persistProfile(profile, { redirectAfterCompletion: true });
+  }, [patientRegistrationType, persistProfile, profile, user?.id]);
+
+  function handleSubmit(event) {
+    event.preventDefault();
+    void persistProfile(profile);
   }
 
   async function claimExistingRecord(candidate) {
@@ -175,6 +219,8 @@ export function PatientProfilePage() {
     }
 
     setMatchCandidates([]);
+    clearPatientSignupDraft();
+    clearPatientSignupChoice();
     await refreshUser();
     navigate(patientRecordLinkPath);
   }
@@ -230,7 +276,7 @@ export function PatientProfilePage() {
         </h1>
         <p className="mt-3 text-sm font-semibold leading-6 text-ink-soft">
           {profile?.needsCompletion
-            ? "Your Google account is connected. Complete your patient profile before booking appointments."
+            ? "Your secure account is connected. Complete your patient information before booking appointments."
             : "Keep your contact and address information current."}
         </p>
       </div>
@@ -248,7 +294,7 @@ export function PatientProfilePage() {
             Have you visited this hospital before?
           </h2>
           <p className="mt-2 text-sm font-semibold leading-6 text-ink-soft">
-            This helps the hospital match your Google account with the right patient record.
+            This helps the hospital match your online account with the right patient record.
           </p>
 
           <div className="mt-5 grid gap-3 sm:grid-cols-2">
@@ -278,6 +324,33 @@ export function PatientProfilePage() {
             </button>
           </div>
         </section>
+      ) : null}
+
+      {profile?.needsCompletion && !needsPatientTypeChoice ? (
+        <>
+          {needsDraftReview ? (
+            <p className="mt-6 rounded-xl border border-pending-200 bg-pending-50 p-4 text-sm leading-6 text-pending-950">
+              Review your saved details, then select Save profile to finish registration.
+            </p>
+          ) : null}
+          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand-100 bg-white p-4">
+            <p className="font-semibold text-ink">
+              {patientRegistrationType === "old" ? "Existing hospital patient" : "New patient"}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                dirtyRef.current = true;
+                clearPatientSignupChoice();
+                clearPatientSignupDraft();
+                setPatientRegistrationType("");
+              }}
+              className="font-semibold text-accent-700 underline underline-offset-2"
+            >
+              Change patient type
+            </button>
+          </div>
+        </>
       ) : null}
 
       {profile && !needsPatientTypeChoice ? (
@@ -369,7 +442,7 @@ export function PatientProfilePage() {
                 : "Save profile"}
           </button>
         </form>
-      ) : (
+      ) : !profile ? (
         <div className="patient-empty-state mt-6">
           <p className="text-xl font-semibold tracking-tight text-ink">
             We could not open your profile.
@@ -385,7 +458,7 @@ export function PatientProfilePage() {
             Try again
           </button>
         </div>
-      )}
+      ) : null}
 
       <ExistingRecordMatchDialog
         open={matchCandidates.length > 0}

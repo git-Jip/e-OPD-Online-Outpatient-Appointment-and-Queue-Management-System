@@ -444,6 +444,17 @@ export async function listDoctorMedicalRequests(userId, query = {}) {
   };
 }
 
+/* How far back a visit may be and still be documented. Older visits are kept
+ * in the patient's history but are no longer offered as the subject of a
+ * request, so the doctor is not asked to certify a visit they cannot recall. */
+export const requestableVisitWindowDays = 30;
+
+function earliestRequestableVisitDate() {
+  return getBusinessDateText(
+    new Date(Date.now() - requestableVisitWindowDays * 24 * 60 * 60 * 1000),
+  );
+}
+
 export async function createPatientMedicalRequest(userId, input) {
   const patient = await getPatientForUser(userId);
   const appointmentId = input.appointmentId || null;
@@ -460,11 +471,21 @@ export async function createPatientMedicalRequest(userId, input) {
         id: appointmentId,
         patientId: patient.id,
       },
-      select: { id: true },
+      select: { id: true, appointmentDate: true },
     });
 
     if (!appointment) {
       throw new AppError("Appointment not found for this patient.", 404);
+    }
+
+    if (
+      appointment.appointmentDate.toISOString().slice(0, 10) <
+      earliestRequestableVisitDate()
+    ) {
+      throw new AppError(
+        `A document can only be requested for a visit from the last ${requestableVisitWindowDays} days.`,
+        400,
+      );
     }
   }
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
+import { Pager } from "../../components/common/Pager.jsx";
 import { getApiError } from "../../services/api.js";
 import { FormDialog } from "../../components/common/FormDialog.jsx";
 import {
@@ -9,6 +10,14 @@ import {
 } from "../../hooks/useReverifiedAction.js";
 import { PatientRecordModal } from "../../components/patient/PatientRecordModal.jsx";
 import { PatientNameItem } from "../../components/patient/PatientDirectoryRow.jsx";
+
+/* The directory is read a screenful at a time, so the list is paged. */
+const patientsPerPage = 10;
+
+/* The archive endpoint records a reason with the staff member's name, and the
+ * dialog only asks for confirmation, so the origin of the action is what gets
+ * written down. */
+const archiveReason = "Archived from the patient directory.";
 
 export function PatientDirectoryPage({
   headerClassName = "shared-hero-card",
@@ -34,6 +43,7 @@ export function PatientDirectoryPage({
   const runArchive = useReverifiedAction(archivePatient ?? unavailable);
   const runRestore = useReverifiedAction(restorePatient ?? unavailable);
   const [patients, setPatients] = useState([]);
+  const [patientPage, setPatientPage] = useState(1);
   const [selectedPatient, setSelectedPatient] = useState(null);
   const [search, setSearch] = useState("");
   const [submittedSearch, setSubmittedSearch] = useState("");
@@ -43,7 +53,11 @@ export function PatientDirectoryPage({
   const [error, setError] = useState("");
   const [view, setView] = useState("ACTIVE");
   const [message, setMessage] = useState("");
-  const [archiveTarget, setArchiveTarget] = useState(null);
+  /* The rows ticked for the bulk action, kept as ids so a refresh that
+     replaces the patient objects does not drop the selection. */
+  const [selectedIds, setSelectedIds] = useState([]);
+  /* The patients the open dialog is about. Empty means the dialog is closed. */
+  const [archiveTargets, setArchiveTargets] = useState([]);
   /* Held here, not in the page-level `error`.
      `.status-error` is a z-50 toast pinned top-right; the dialog overlay is
      z-[85]. A refusal routed to the toast renders UNDER the scrim, away from
@@ -52,7 +66,6 @@ export function PatientDirectoryPage({
      all. The reason the archive was refused belongs beside the button that
      tried it. */
   const [archiveError, setArchiveError] = useState("");
-  const [archiveReason, setArchiveReason] = useState("");
   const [workingPatientId, setWorkingPatientId] = useState("");
 
   const refreshPatients = useCallback(async () => {
@@ -83,6 +96,48 @@ export function PatientDirectoryPage({
   }, [refreshPatients]);
 
   useRealtimeRefresh(refreshPatients);
+
+  const patientPageCount = Math.max(
+    1,
+    Math.ceil(patients.length / patientsPerPage),
+  );
+  /* A search or a view change can shorten the list under the open page, so the
+   * shown page is clamped instead of landing on nothing. */
+  const currentPatientPage = Math.min(patientPage, patientPageCount);
+  const pagedPatients = patients.slice(
+    (currentPatientPage - 1) * patientsPerPage,
+    currentPatientPage * patientsPerPage,
+  );
+
+  useEffect(() => {
+    setPatientPage(1);
+    setSelectedIds([]);
+  }, [submittedSearch, view]);
+
+  const selectedPatients = patients.filter((patient) =>
+    selectedIds.includes(patient.id),
+  );
+  const pageIsAllSelected =
+    pagedPatients.length > 0 &&
+    pagedPatients.every((patient) => selectedIds.includes(patient.id));
+
+  function toggleSelection(patientId) {
+    setSelectedIds((current) =>
+      current.includes(patientId)
+        ? current.filter((id) => id !== patientId)
+        : [...current, patientId],
+    );
+  }
+
+  function togglePageSelection() {
+    const pageIds = pagedPatients.map((patient) => patient.id);
+
+    setSelectedIds((current) =>
+      pageIsAllSelected
+        ? current.filter((id) => !pageIds.includes(id))
+        : [...new Set([...current, ...pageIds])],
+    );
+  }
 
   useEffect(() => {
     function refreshWhenVisible() {
@@ -132,48 +187,101 @@ export function PatientDirectoryPage({
 
   /* One door into the dialog. A refusal belongs to the patient it was about;
      leaving it set would show "...has an unpaid bill" over the next patient. */
-  function openArchiveDialog(patient) {
-    setArchiveTarget(patient);
-    setArchiveReason("");
+  function openArchiveDialog(targets) {
+    setArchiveTargets(targets);
     setArchiveError("");
   }
 
+  /* One patient or twenty, archiving runs one at a time: a patient with an
+     active visit or an unpaid bill is refused on their own, and the rest of
+     the selection should not be held back by them. */
   async function confirmArchive(event) {
     event.preventDefault();
-    const target = archiveTarget;
-    if (!target) return;
+    if (archiveTargets.length === 0) return;
 
-    setWorkingPatientId(target.id);
     setArchiveError("");
     setMessage("");
 
-    try {
-      await runArchive(target.id, archiveReason.trim());
-      setArchiveTarget(null);
-      setArchiveReason("");
-      setMessage(`${target.name} was archived.`);
-      await refreshPatients();
-    } catch (requestError) {
-      // Dialog stays open, as FormDialog documents, with the reason in it.
-      setArchiveError(describeArchiveFailure(requestError));
-    } finally {
-      setWorkingPatientId("");
+    const archived = [];
+    const refused = [];
+    const refusals = [];
+
+    for (const target of archiveTargets) {
+      setWorkingPatientId(target.id);
+
+      try {
+        await runArchive(target.id, archiveReason);
+        archived.push(target);
+      } catch (requestError) {
+        refused.push(target);
+        refusals.push(`${target.name}: ${describeArchiveFailure(requestError)}`);
+      }
     }
+
+    setWorkingPatientId("");
+
+    if (archived.length > 0) {
+      const archivedIds = archived.map((patient) => patient.id);
+      setSelectedIds((current) =>
+        current.filter((id) => !archivedIds.includes(id)),
+      );
+      setMessage(
+        archived.length === 1
+          ? `${archived[0].name} was archived.`
+          : `${archived.length} patients were archived.`,
+      );
+      await refreshPatients();
+    }
+
+    if (refused.length > 0) {
+      // Dialog stays open, as FormDialog documents, holding only the refusals.
+      setArchiveTargets(refused);
+      setArchiveError(refusals.join(" "));
+      return;
+    }
+
+    setArchiveTargets([]);
   }
 
-  async function restore(patient) {
-    setWorkingPatientId(patient.id);
+  async function restoreSelected() {
+    if (selectedPatients.length === 0) return;
+
     setError("");
     setMessage("");
 
-    try {
-      await runRestore(patient.id);
-      setMessage(`${patient.name} was restored.`);
+    const restored = [];
+    const refusals = [];
+
+    for (const patient of selectedPatients) {
+      setWorkingPatientId(patient.id);
+
+      try {
+        await runRestore(patient.id);
+        restored.push(patient);
+      } catch (requestError) {
+        refusals.push(
+          `${patient.name}: ${getSensitiveActionError(requestError)}`,
+        );
+      }
+    }
+
+    setWorkingPatientId("");
+
+    if (restored.length > 0) {
+      const restoredIds = restored.map((patient) => patient.id);
+      setSelectedIds((current) =>
+        current.filter((id) => !restoredIds.includes(id)),
+      );
+      setMessage(
+        restored.length === 1
+          ? `${restored[0].name} was restored.`
+          : `${restored.length} patients were restored.`,
+      );
       await refreshPatients();
-    } catch (requestError) {
-      setError(getSensitiveActionError(requestError));
-    } finally {
-      setWorkingPatientId("");
+    }
+
+    if (refusals.length > 0) {
+      setError(refusals.join(" "));
     }
   }
 
@@ -218,7 +326,26 @@ export function PatientDirectoryPage({
     </form>
   );
 
-  const refreshButton = (
+  const isWorking = Boolean(workingPatientId);
+  /* The directory refreshes itself on focus, on realtime events and after
+     every action, so the header carries the bulk action instead. A role that
+     cannot archive keeps the manual refresh, since it has nothing to put
+     there. */
+  const headerAction = canArchive ? (
+    <button
+      type="button"
+      disabled={selectedIds.length === 0 || isWorking || loading}
+      onClick={() =>
+        view === "ARCHIVED"
+          ? restoreSelected()
+          : openArchiveDialog(selectedPatients)
+      }
+      className="primary-action px-4 py-2 text-sm disabled:opacity-50"
+    >
+      {view === "ARCHIVED" ? "Restore" : "Archive"}
+      {selectedIds.length > 0 ? ` (${selectedIds.length})` : ""}
+    </button>
+  ) : (
     <button
       type="button"
       onClick={refreshPatients}
@@ -271,7 +398,7 @@ export function PatientDirectoryPage({
         <PageHeader
           title={title}
           description={subtitle}
-          actions={refreshButton}
+          actions={headerAction}
           filters={
             <div className="flex w-full flex-col gap-3">
               {searchForm}
@@ -313,12 +440,25 @@ export function PatientDirectoryPage({
               <p className="text-sm font-semibold text-ink-soft">{recordCountText}</p>
               <p className="mt-1 text-xs text-ink-soft">{updatedText}</p>
             </div>
-            {refreshButton}
+            {headerAction}
           </div>
         </>
       )}
 
       <div className="mt-4 overflow-hidden rounded-xl border border-hairline bg-white">
+        {canArchive && pagedPatients.length > 0 ? (
+          <label className="flex items-center gap-3 border-b border-hairline bg-canvas-soft/70 px-5 py-2.5 text-sm font-medium text-ink-soft">
+            <input
+              type="checkbox"
+              checked={pageIsAllSelected}
+              onChange={togglePageSelection}
+              className="h-4 w-4 accent-[var(--color-accent-cta)]"
+            />
+            {selectedIds.length > 0
+              ? `${selectedIds.length} selected`
+              : `Select patients to ${view === "ARCHIVED" ? "restore" : "archive"}`}
+          </label>
+        ) : null}
         {!loading && patients.length === 0 ? (
           <div className="p-8 text-center text-ink-soft">
             {view === "ARCHIVED"
@@ -326,45 +466,54 @@ export function PatientDirectoryPage({
               : "No patients match this view."}
           </div>
         ) : (
-          patients.map((patient) => (
+          pagedPatients.map((patient) => (
             <PatientNameItem
               key={patient.id}
               patient={patient}
               isSelected={selectedPatient?.id === patient.id}
               onClick={() => setSelectedPatient(patient)}
-              action={
+              leading={
                 canArchive ? (
-                  <button
-                    type="button"
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${patient.name}`}
+                    checked={selectedIds.includes(patient.id)}
                     disabled={workingPatientId === patient.id}
-                    aria-label={`${
-                      view === "ARCHIVED" ? "Restore" : "Archive"
-                    } ${patient.name}`}
-                    onClick={() =>
-                      view === "ARCHIVED"
-                        ? restore(patient)
-                        : openArchiveDialog(patient)
-                    }
-                    className="shrink-0 rounded-lg border border-hairline bg-white px-3 py-2 text-sm font-semibold text-ink-soft transition hover:bg-canvas-soft disabled:opacity-60"
-                  >
-                    {view === "ARCHIVED" ? "Restore" : "Archive"}
-                  </button>
+                    onChange={() => toggleSelection(patient.id)}
+                    className="h-4 w-4 accent-[var(--color-accent-cta)]"
+                  />
                 ) : null
               }
             />
           ))
         )}
+
+        {!loading && patients.length > patientsPerPage ? (
+          <Pager
+            className="border-t border-hairline px-5 py-3"
+            itemName="patient records"
+            page={currentPatientPage}
+            pageCount={patientPageCount}
+            hasPrevious={currentPatientPage > 1}
+            hasNext={currentPatientPage < patientPageCount}
+            onPrevious={() => setPatientPage(currentPatientPage - 1)}
+            onNext={() => setPatientPage(currentPatientPage + 1)}
+          />
+        ) : null}
       </div>
 
       <FormDialog
-        open={Boolean(archiveTarget)}
+        open={archiveTargets.length > 0}
         onClose={() => {
-          setArchiveTarget(null);
-          setArchiveReason("");
+          setArchiveTargets([]);
           setArchiveError("");
         }}
-        title={`Archive ${archiveTarget?.name ?? "patient"}`}
-        description="They leave the patient directory. Their record, visits and bills are untouched, and you can restore them from the Archived view."
+        title={
+          archiveTargets.length === 1
+            ? `Archive ${archiveTargets[0].name}`
+            : `Archive ${archiveTargets.length} patients`
+        }
+        description="They leave the patient directory. Their records, visits and bills are untouched, and you can restore them from the Archived view."
       >
         <form onSubmit={confirmArchive} className="space-y-4">
           {archiveError ? (
@@ -375,34 +524,11 @@ export function PatientDirectoryPage({
               {archiveError}
             </p>
           ) : null}
-          <div>
-            <label
-              htmlFor="archive-reason"
-              className="text-sm font-semibold text-ink"
-            >
-              Reason
-            </label>
-            <textarea
-              id="archive-reason"
-              required
-              minLength={3}
-              maxLength={500}
-              rows={3}
-              value={archiveReason}
-              onChange={(event) => setArchiveReason(event.target.value)}
-              className="mt-2 w-full rounded-lg border border-hairline px-3 py-2 text-sm"
-              placeholder="Why is this patient being archived?"
-            />
-            <p className="mt-1 text-xs text-ink-soft">
-              Recorded with your name so the next person knows why.
-            </p>
-          </div>
           <div className="flex justify-end gap-2">
             <button
               type="button"
               onClick={() => {
-                setArchiveTarget(null);
-                setArchiveReason("");
+                setArchiveTargets([]);
                 setArchiveError("");
               }}
               className="rounded-lg border border-hairline bg-white px-4 py-2.5 text-sm font-semibold text-ink-soft hover:bg-canvas-soft"
@@ -410,13 +536,12 @@ export function PatientDirectoryPage({
               Cancel
             </button>
             <button
-              disabled={
-                archiveReason.trim().length < 3 ||
-                workingPatientId === archiveTarget?.id
-              }
+              disabled={isWorking}
               className="primary-action rounded-lg px-5 py-2.5 text-sm disabled:opacity-60"
             >
-              Archive patient
+              {archiveTargets.length === 1
+                ? "Archive patient"
+                : `Archive ${archiveTargets.length} patients`}
             </button>
           </div>
         </form>

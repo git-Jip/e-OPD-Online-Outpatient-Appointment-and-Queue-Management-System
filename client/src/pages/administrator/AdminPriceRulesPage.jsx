@@ -10,6 +10,7 @@ import {
   updateServicePriceRule,
 } from "../../services/adminService.js";
 import { getApiError } from "../../services/api.js";
+import { money } from "../../utils/money.js";
 
 const emptyForm = {
   code: "",
@@ -63,13 +64,6 @@ const serviceTemplates = [
     description: "Fee for request types that need manual classification.",
   },
 ];
-
-function money(value) {
-  return new Intl.NumberFormat("en-PH", {
-    style: "currency",
-    currency: "PHP",
-  }).format(Number(value ?? 0));
-}
 
 function groupTemplates(templates) {
   return templates.reduce((groups, template) => {
@@ -282,7 +276,7 @@ export function AdminPriceRulesPage() {
                   <thead className="bg-brand-50/70 text-xs uppercase tracking-wide text-ink-soft">
                     <tr>
                       <th className="px-4 py-3">Service</th>
-                      <th className="px-4 py-3">Amount</th>
+                      <th className="px-4 py-3 text-right">Amount</th>
                       <th className="px-4 py-3">Status</th>
                       <th className="px-4 py-3 text-right">Action</th>
                     </tr>
@@ -300,7 +294,7 @@ export function AdminPriceRulesPage() {
                             {rule.description ? ` | ${rule.description}` : ""}
                           </p>
                         </td>
-                        <td className="px-4 py-3 font-semibold tabular-nums text-ink">
+                        <td className="px-4 py-3 text-right font-semibold tabular-nums text-ink">
                           {money(rule.amount)}
                         </td>
                         <td className="px-4 py-3">

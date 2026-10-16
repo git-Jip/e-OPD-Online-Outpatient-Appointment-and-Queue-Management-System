@@ -200,7 +200,9 @@ export async function listManagedUsers(query) {
   const users = await prisma.user.findMany({
     where: {
       role: query.role ? { code: query.role } : undefined,
-      status: query.status || undefined,
+      /* Archived accounts live in Archives, which is where they are restored
+         from. They stay out of the directory unless asked for by name. */
+      status: query.status || { not: "ARCHIVED" },
       OR: search
         ? [
             { email: { contains: search, mode: "insensitive" } },
@@ -916,9 +918,35 @@ export async function updateServicePriceRule(actor, ruleId, input) {
   return serialized;
 }
 
+/* The two filters are chosen from, not typed into, so the page needs the
+   values that exist. Distinct over an indexed column is cheap and keeps the
+   list honest: an action nobody has performed is never offered. */
+export async function listAuditTrailFilters() {
+  const [actions, entityTypes] = await Promise.all([
+    prisma.auditTrail.findMany({
+      distinct: ["action"],
+      select: { action: true },
+      orderBy: { action: "asc" },
+    }),
+    prisma.auditTrail.findMany({
+      distinct: ["entityType"],
+      select: { entityType: true },
+      orderBy: { entityType: "asc" },
+    }),
+  ]);
+
+  return {
+    actions: actions.map((entry) => entry.action).filter(Boolean),
+    entityTypes: entityTypes.map((entry) => entry.entityType).filter(Boolean),
+  };
+}
+
 export async function listAuditTrails(query) {
   const logs = await prisma.auditTrail.findMany({
     where: {
+      /* Still a contains match: the dropdown sends an exact value, but the
+         endpoint is also queried with a prefix such as SERVICE_PRICE_RULE to
+         pull a whole family of actions. */
       action: query.action
         ? { contains: query.action, mode: "insensitive" }
         : undefined,

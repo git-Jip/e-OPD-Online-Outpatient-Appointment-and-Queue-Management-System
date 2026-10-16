@@ -73,6 +73,12 @@ export function SecretaryQueuePage() {
   const [autoAssigning, setAutoAssigning] = useState(false);
   const [prioritySelections, setPrioritySelections] = useState({});
   const [verificationNotes, setVerificationNotes] = useState({});
+  /* Ticked rows. The occasional work -- notifying, skipping, cancelling -- is
+     the same action for many patients, so it is done from one toolbar instead
+     of repeating three buttons on every row. */
+  const [selectedQueueIds, setSelectedQueueIds] = useState([]);
+  const [bulkAction, setBulkAction] = useState("");
+  const [bulkConfirm, setBulkConfirm] = useState("");
   const [verifyingRequestId, setVerifyingRequestId] = useState("");
   const [currentTime, setCurrentTime] = useState(() => new Date());
   const autoAssigningRef = useRef(false);
@@ -136,6 +142,11 @@ export function SecretaryQueuePage() {
       setCallingQueueId("");
     }
   }
+
+  useEffect(() => {
+    setSelectedQueueIds([]);
+    setBulkConfirm("");
+  }, [date]);
 
   async function changeQueueStatus(queueId, status) {
     setError("");
@@ -225,6 +236,94 @@ export function SecretaryQueuePage() {
     }
   }
 
+  const bulkNotifiableStatuses = ["WAITING", "CALLED", "SKIPPED"];
+  const bulkStatusTargets = {
+    SKIPPED: ["WAITING", "CALLED"],
+    CANCELLED: ["WAITING", "CALLED", "SERVING", "SKIPPED"],
+  };
+
+  function selectedWithStatus(allowedStatuses) {
+    return queuedAppointments.filter(
+      (appointment) =>
+        selectedQueueIds.includes(appointment.queue.id) &&
+        allowedStatuses.includes(appointment.queue.status),
+    );
+  }
+
+  async function notifySelected() {
+    const targets = selectedWithStatus(bulkNotifiableStatuses);
+    if (targets.length === 0) return;
+
+    setError("");
+    setMessage("");
+    setBulkAction("NOTIFY");
+
+    const refusals = [];
+    let notified = 0;
+
+    for (const appointment of targets) {
+      try {
+        await notifySecretaryQueuePatient(appointment.queue.id, "TURN");
+        notified += 1;
+      } catch (requestError) {
+        refusals.push(`${appointment.patient.name}: ${getApiError(requestError)}`);
+      }
+    }
+
+    setBulkAction("");
+    if (notified > 0) {
+      setMessage(
+        notified === 1
+          ? "1 patient was notified that it is their turn."
+          : `${notified} patients were notified that it is their turn.`,
+      );
+      setSelectedQueueIds([]);
+    }
+    if (refusals.length > 0) {
+      setError(refusals.join(" "));
+    }
+  }
+
+  async function applyStatusToSelected(status) {
+    const targets = selectedWithStatus(bulkStatusTargets[status] ?? []);
+    if (targets.length === 0) {
+      setBulkConfirm("");
+      return;
+    }
+
+    setError("");
+    setMessage("");
+    setBulkAction(status);
+
+    const refusals = [];
+    let changed = 0;
+
+    for (const appointment of targets) {
+      try {
+        await updateSecretaryQueueStatus(appointment.queue.id, status);
+        changed += 1;
+      } catch (requestError) {
+        refusals.push(`${appointment.patient.name}: ${getApiError(requestError)}`);
+      }
+    }
+
+    setBulkAction("");
+    setBulkConfirm("");
+    if (changed > 0) {
+      const label = formatStatus(status).toLowerCase();
+      setMessage(
+        changed === 1
+          ? `1 patient was marked ${label}.`
+          : `${changed} patients were marked ${label}.`,
+      );
+      setSelectedQueueIds([]);
+      await loadQueue();
+    }
+    if (refusals.length > 0) {
+      setError(refusals.join(" "));
+    }
+  }
+
   async function assignQueue(appointmentId) {
     setError("");
     setMessage("");
@@ -289,7 +388,10 @@ export function SecretaryQueuePage() {
   const nextUpQueueId = queuedAppointments.find(
     (appointment) => appointment.queue.status === "WAITING",
   )?.queue.id;
-  const queueLanes = ["APPOINTMENT", "SCHEDULE"].map((key) => ({
+  /* Booked patients are called from Appointments, so the board carries the
+     by-schedule line only. The Now serving banner still shows whoever is in
+     the room, whichever lane they came from. */
+  const queueLanes = ["SCHEDULE"].map((key) => ({
     key,
     label: queueLaneLabels[key],
     emptyLabel:
@@ -300,6 +402,16 @@ export function SecretaryQueuePage() {
       (appointment) => appointment.queue.lane === key,
     ),
   }));
+  const selectableQueueIds = queuedAppointments
+    .filter(
+      (appointment) =>
+        activeQueueStatuses.includes(appointment.queue.status) &&
+        appointment.queue.lane === "SCHEDULE",
+    )
+    .map((appointment) => appointment.queue.id);
+  const allSelectableChosen =
+    selectableQueueIds.length > 0 &&
+    selectableQueueIds.every((id) => selectedQueueIds.includes(id));
   const hasQueueBoardRecords = queuedAppointments.length > 0 || queueReadyAppointments.length > 0;
   const queueSession = queuedAppointments.find((appointment) => appointment.queue.session)?.queue.session;
 
@@ -321,10 +433,35 @@ export function SecretaryQueuePage() {
       ["WAITING", "CALLED"].includes(queueStatus) &&
       date === today;
     const secondaryActions = secondaryQueueActions[queueStatus] ?? [];
-    const hasMoreActions = canAddPriority || canReviewPriority || secondaryActions.length > 0;
+    /* One row, one visible action: the next step of the line. Notifying,
+     * skipping, cancelling and the priority controls are real but occasional,
+     * so they live behind the overflow instead of four buttons deep. */
+    /* Notify, skip and cancel moved to the toolbar, so the overflow only
+       carries what belongs to this one patient. */
+    const hasMoreActions = isThirdInLine || canAddPriority || canReviewPriority;
+    const isSelectable = activeQueueStatuses.includes(queueStatus);
 
     return (
-      <article key={appointment.id} className="grid gap-4 px-5 py-4 transition hover:bg-canvas-soft/70 md:grid-cols-[3rem_minmax(0,1fr)_auto] md:items-center">
+      <article key={appointment.id} className="grid gap-4 px-5 py-4 transition hover:bg-canvas-soft/70 md:grid-cols-[auto_3rem_minmax(0,1fr)_auto] md:items-center">
+        <div className="flex items-center">
+          {isSelectable ? (
+            <input
+              type="checkbox"
+              aria-label={`Select ${appointment.patient.name}`}
+              checked={selectedQueueIds.includes(queueId)}
+              onChange={() =>
+                setSelectedQueueIds((current) =>
+                  current.includes(queueId)
+                    ? current.filter((id) => id !== queueId)
+                    : [...current, queueId],
+                )
+              }
+              className="h-4 w-4 accent-[var(--color-accent-cta)]"
+            />
+          ) : (
+            <span className="block h-4 w-4" />
+          )}
+        </div>
         <div className={`grid h-11 w-11 place-items-center rounded-lg border text-xl font-semibold ${isApprovedPriority ? "border-accent-200 bg-accent-50 text-accent-700" : "border-brand-100 bg-brand-50 text-brand-800"}`}>{appointment.queue.queueNumber}</div>
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -336,26 +473,21 @@ export function SecretaryQueuePage() {
           </div>
           <p className="mt-1 text-sm text-ink-soft">{appointment.patient.contactNumber} | {appointment.startTime} - {appointment.endTime}</p>
           {appointment.reasonForVisit ? <p className="mt-1 truncate text-sm text-ink-soft">{appointment.reasonForVisit}</p> : null}
+          {queueStatus === "SERVING" && !appointment.diagnosis?.trim() ? (
+            <p className="mt-1 text-xs font-semibold text-pending-700">
+              Waiting for the doctor&apos;s diagnosis
+            </p>
+          ) : null}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 md:max-w-md md:justify-end">
-          {isThirdInLine ? (
-            <button type="button" onClick={() => notifyPatient(queueId, "NEAR")} disabled={notifyingQueueId === `${queueId}:NEAR`} className="rounded-lg border border-pending-200 bg-pending-50 px-3 py-2 text-sm font-semibold text-pending-800 disabled:opacity-50">
-              {notifyingQueueId === `${queueId}:NEAR` ? "Notifying..." : "Notify near"}
-            </button>
-          ) : null}
-          {canNotify ? (
-            <button type="button" onClick={() => notifyPatient(queueId, "TURN")} disabled={notifyingQueueId === `${queueId}:TURN`} className="quiet-action px-3 py-2 text-sm disabled:opacity-50">
-              {notifyingQueueId === `${queueId}:TURN` ? "Notifying..." : "Notify patient"}
-            </button>
-          ) : null}
+        <div className="flex items-center justify-start gap-2 md:justify-end">
           {["WAITING", "SKIPPED"].includes(queueStatus) ? (
-            <button type="button" onClick={() => callPatient(queueId)} disabled={callingQueueId === queueId} className="primary-action px-3 py-2 text-sm disabled:opacity-50">
+            <button type="button" onClick={() => callPatient(queueId)} disabled={callingQueueId === queueId} className="primary-action inline-flex h-10 items-center px-4 py-0 text-sm disabled:opacity-50">
               {callingQueueId === queueId ? "Updating..." : "Call patient"}
             </button>
           ) : null}
           {queueStatus === "CALLED" ? (
-            <button type="button" onClick={() => changeQueueStatus(queueId, "SERVING")} disabled={updatingQueueAction === `${queueId}:SERVING`} className="rounded-lg bg-success-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Serve now</button>
+            <button type="button" onClick={() => changeQueueStatus(queueId, "SERVING")} disabled={updatingQueueAction === `${queueId}:SERVING`} className="inline-flex h-10 items-center rounded-full bg-success-700 px-4 text-sm font-semibold text-white disabled:opacity-50">Serve now</button>
           ) : null}
           {queueStatus === "SERVING" ? (
             <button
@@ -370,34 +502,37 @@ export function SecretaryQueuePage() {
                   ? "Mark the appointment completed"
                   : "The doctor must record a diagnosis first"
               }
-              className="rounded-lg bg-success-700 px-3 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-10 items-center rounded-full bg-success-700 px-4 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
             >
               {updatingQueueAction === `${queueId}:COMPLETED`
                 ? "Updating..."
                 : "Complete"}
             </button>
           ) : null}
-          {queueStatus === "SERVING" && !appointment.diagnosis?.trim() ? (
-            <span className="text-xs font-semibold text-pending-700">
-              Waiting for doctor&apos;s diagnosis
-            </span>
-          ) : null}
-
           {hasMoreActions ? (
-            <details className="w-full sm:relative sm:w-auto">
-              <summary className="quiet-action inline-flex cursor-pointer list-none px-3 py-2 text-sm">More</summary>
-              <div className="mt-2 w-full rounded-lg border border-hairline bg-white p-3 sm:absolute sm:right-0 sm:z-20 sm:w-64">
-                {secondaryActions.map((action) => (
+            <details className="relative">
+              <summary
+                aria-label={`More actions for ${appointment.patient.name}`}
+                title="More actions"
+                className="grid h-10 w-10 cursor-pointer list-none place-items-center rounded-full border border-hairline bg-white text-ink-soft transition hover:border-accent-400 hover:text-accent-700 [&::-webkit-details-marker]:hidden"
+              >
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className="h-5 w-5">
+                  <path d="M5 12h.01M12 12h.01M19 12h.01" stroke="currentColor" strokeLinecap="round" strokeWidth="2.5" />
+                </svg>
+              </summary>
+              <div className="absolute right-0 z-20 mt-2 w-72 rounded-xl border border-hairline bg-white p-2 shadow-lg">
+                {isThirdInLine ? (
                   <button
-                    key={action}
                     type="button"
-                    onClick={() => changeQueueStatus(queueId, action)}
-                    disabled={updatingQueueAction === `${queueId}:${action}`}
-                    className="mb-2 block w-full rounded-lg border border-danger-100 px-3 py-2 text-left text-sm font-semibold text-danger-700 last:mb-0 disabled:opacity-50"
+                    onClick={() => notifyPatient(queueId, "NEAR")}
+                    disabled={notifyingQueueId === `${queueId}:NEAR`}
+                    className="block w-full rounded-lg px-2 py-2 text-left text-sm font-semibold text-ink transition hover:bg-canvas-soft disabled:opacity-50"
                   >
-                    {updatingQueueAction === `${queueId}:${action}` ? "Updating..." : formatStatus(action)}
+                    {notifyingQueueId === `${queueId}:NEAR`
+                      ? "Notifying..."
+                      : "Tell them their turn is near"}
                   </button>
-                ))}
+                ) : null}
                 {canReviewPriority ? (
                   <div className="mt-2 border-t border-hairline pt-3">
                     <p className="mb-2 text-xs font-semibold uppercase text-ink-soft">Verify {formatStatus(priorityClaim.category).toLowerCase()}</p>
@@ -607,6 +742,83 @@ export function SecretaryQueuePage() {
               </article>
               );
             })}
+
+            {selectableQueueIds.length > 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline bg-canvas-soft/70 px-5 py-3">
+                <label className="flex items-center gap-3 text-sm font-medium text-ink-soft">
+                  <input
+                    type="checkbox"
+                    checked={allSelectableChosen}
+                    onChange={() =>
+                      setSelectedQueueIds(
+                        allSelectableChosen ? [] : selectableQueueIds,
+                      )
+                    }
+                    className="h-4 w-4 accent-[var(--color-accent-cta)]"
+                  />
+                  {selectedQueueIds.length > 0
+                    ? `${selectedQueueIds.length} selected`
+                    : "Select patients"}
+                </label>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {bulkConfirm ? (
+                    <>
+                      <span className="text-sm font-semibold text-ink">
+                        {bulkConfirm === "SKIPPED" ? "Skip" : "Cancel"}{" "}
+                        {selectedQueueIds.length === 1
+                          ? "this patient"
+                          : `these ${selectedQueueIds.length} patients`}
+                        ?
+                      </span>
+                      <button
+                        type="button"
+                        disabled={Boolean(bulkAction)}
+                        onClick={() => applyStatusToSelected(bulkConfirm)}
+                        className="inline-flex h-9 items-center rounded-full bg-danger-600 px-4 text-sm font-semibold text-white disabled:opacity-50"
+                      >
+                        {bulkAction ? "Working..." : "Yes, continue"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={Boolean(bulkAction)}
+                        onClick={() => setBulkConfirm("")}
+                        className="quiet-action h-9 px-4 py-0 text-sm disabled:opacity-50"
+                      >
+                        Keep them
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        disabled={selectedQueueIds.length === 0 || Boolean(bulkAction)}
+                        onClick={notifySelected}
+                        className="quiet-action h-9 px-4 py-0 text-sm disabled:opacity-50"
+                      >
+                        {bulkAction === "NOTIFY" ? "Notifying..." : "Notify"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={selectedQueueIds.length === 0 || Boolean(bulkAction)}
+                        onClick={() => setBulkConfirm("SKIPPED")}
+                        className="quiet-action h-9 px-4 py-0 text-sm disabled:opacity-50"
+                      >
+                        Skip
+                      </button>
+                      <button
+                        type="button"
+                        disabled={selectedQueueIds.length === 0 || Boolean(bulkAction)}
+                        onClick={() => setBulkConfirm("CANCELLED")}
+                        className="inline-flex h-9 items-center rounded-full border border-danger-200 px-4 text-sm font-semibold text-danger-700 transition hover:bg-danger-50 disabled:opacity-50"
+                      >
+                        Cancel visit
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            ) : null}
 
             {queueLanes.map((lane) => (
               <section key={lane.key}>

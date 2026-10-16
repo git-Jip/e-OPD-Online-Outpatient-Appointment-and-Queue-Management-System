@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {
   appointmentIntervalsOverlap,
   fullAppointmentSlot,
+  listAppointmentSlots,
   listOpenAppointmentTimes,
 } from "../../src/services/appointmentIntervals.js";
 
@@ -38,6 +39,34 @@ assert.deepEqual(
     [{ startTime: "10:10", endTime: "10:20" }],
   ).map((slot) => slot.startTime),
   ["09:00", "10:30"],
+);
+
+// A taken or blocked time is still listed, so the patient scheduler can show
+// it as refused instead of dropping it out of the grid.
+assert.deepEqual(
+  listAppointmentSlots(
+    [window],
+    [{ startTime: "09:45", endTime: "10:00" }],
+    [{ startTime: "10:10", endTime: "10:20" }],
+  ).map((slot) => [slot.startTime, slot.available, slot.reason]),
+  [
+    ["09:00", true, null],
+    ["09:30", false, "UNAVAILABLE"],
+    ["10:00", false, "TAKEN"],
+    ["10:30", true, null],
+  ],
+);
+assert.deepEqual(
+  listAppointmentSlots([window], [], [], "09:30").map((slot) => [
+    slot.startTime,
+    slot.reason,
+  ]),
+  [
+    ["09:00", "PAST"],
+    ["09:30", "PAST"],
+    ["10:00", null],
+    ["10:30", null],
+  ],
 );
 
 console.log("Appointment interval unit checks passed.");

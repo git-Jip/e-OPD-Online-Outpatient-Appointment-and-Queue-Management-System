@@ -1,5 +1,7 @@
 import crypto from "node:crypto";
+import { clerkClient } from "@clerk/express";
 import { prisma } from "../config/prisma.js";
+import { clerkEnv, env } from "../config/env.js";
 import { AppError } from "../common/utils/AppError.js";
 import { restorePatient } from "./patientArchiveService.js";
 import { getBusinessDateText } from "../common/utils/date.js";
@@ -80,6 +82,79 @@ function maskForCounter(patient) {
       patient.appointments[0]?.appointmentDate.toISOString().slice(0, 10) ?? null,
     isLinkedOnline: Boolean(patient.user.firebaseUid),
   };
+}
+
+export function classifyInvitationFailure(error) {
+  const conflictCodes = new Set([
+    "duplicate_record",
+    "invitation_account_exists",
+    "form_identifier_exists",
+  ]);
+  return error?.errors?.some((item) => conflictCodes.has(item.code))
+    ? "address-already-registered-or-invited"
+    : "delivery-failed";
+}
+
+async function sendPatientInvitation(email, clientOrigin) {
+  // Integration tests can inherit real local Clerk keys. Never send test mail.
+  if (env.NODE_ENV === "test" || !clerkEnv.isConfigured) {
+    return { sent: false, reason: "not-configured" };
+  }
+
+  try {
+    await clerkClient.invitations.createInvitation({
+      emailAddress: email,
+      notify: true,
+      expiresInDays: 7,
+      redirectUrl: new URL("/signup", clientOrigin || env.CLIENT_URL).toString(),
+    });
+    return { sent: true };
+  } catch (error) {
+    // A Clerk error must not reveal whether the address already has an account.
+    return { sent: false, reason: classifyInvitationFailure(error) };
+  }
+}
+
+// Keep the actual Clerk outcome off the staff response. Clerk can reject an
+// address that already has an account, so a delivery flag would reveal it.
+export async function processPatientInvitation({
+  actorUserId,
+  appointmentId,
+  email,
+  clientOrigin,
+  eligible,
+  send = sendPatientInvitation,
+  writeAudit = (data) => prisma.auditTrail.create({ data }),
+}) {
+  let outcome = eligible
+    ? { sent: false, reason: "delivery-failed" }
+    : { sent: false, reason: "already-linked" };
+  if (eligible) {
+    try {
+      outcome = await send(email, clientOrigin);
+    } catch {
+      // A transport or test double must not fail an already committed visit.
+    }
+  }
+
+  const action = outcome.sent
+    ? "PATIENT_INVITATION_SENT"
+    : outcome.reason === "not-configured" || outcome.reason === "already-linked"
+      ? "PATIENT_INVITATION_SKIPPED"
+      : "PATIENT_INVITATION_FAILED";
+  try {
+    await writeAudit({
+      actorUserId,
+      action,
+      entityType: "APPOINTMENT",
+      entityId: appointmentId,
+      newValues: { email, reason: outcome.sent ? null : outcome.reason },
+    });
+  } catch {
+    // Care remains registered if the audit store fails after the attempt.
+    console.error("Patient invitation outcome could not be audited.");
+  }
+  return { invitationRequested: true };
 }
 
 export async function createWalkInPatient(
@@ -200,6 +275,7 @@ export async function registerWalkInVisit({
   doctorId,
   auditAction,
   input,
+  clientOrigin,
 }) {
   if (input.appointmentDate !== getBusinessDateText()) {
     throw new AppError("Walk-in visits must use today's date.", 400);
@@ -221,6 +297,7 @@ export async function registerWalkInVisit({
     const patient = input.existingPatientId
       ? await transaction.patient.findUnique({
           where: { id: input.existingPatientId },
+          include: { user: { select: { firebaseUid: true } } },
         })
       : await createWalkInPatient(transaction, input.newPatient, {
           confirmedNewPerson: input.confirmedNewPerson,
@@ -272,10 +349,12 @@ export async function registerWalkInVisit({
       appointmentId: appointment.id,
       queueNumber: queue.queueNumber,
       patientSource: input.existingPatientId ? "EXISTING" : "NEW",
+      invitationEligible: !input.existingPatientId || !patient.user.firebaseUid,
     };
   });
   void triggerSmsDispatch();
 
+  const { invitationEligible, ...registration } = result;
   await prisma.auditTrail.create({
     data: {
       actorUserId,
@@ -283,12 +362,23 @@ export async function registerWalkInVisit({
       entityType: "APPOINTMENT",
       entityId: result.appointmentId,
       // doctorId is recorded so the scoping is provable from the log alone.
-      newValues: { ...result, doctorId: doctor.id },
+      newValues: { ...registration, doctorId: doctor.id },
     },
   });
+
+  if (input.invitePatient) {
+    await processPatientInvitation({
+      actorUserId,
+      appointmentId: result.appointmentId,
+      email: input.inviteEmail,
+      clientOrigin,
+      eligible: invitationEligible,
+    });
+  }
 
   return {
     appointmentId: result.appointmentId,
     queueNumber: result.queueNumber,
+    invitationRequested: Boolean(input.invitePatient),
   };
 }

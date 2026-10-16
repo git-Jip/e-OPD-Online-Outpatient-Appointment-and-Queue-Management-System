@@ -578,7 +578,13 @@ main()
       where: {
         OR: [
           { email: { startsWith: prefix } },
-          { email: { startsWith: "walkin." }, accountOrigin: "STAFF_REGISTERED" },
+          ...(doctorId
+            ? [{
+                email: { startsWith: "walkin." },
+                accountOrigin: "STAFF_REGISTERED",
+                patient: { appointments: { some: { doctorId } } },
+              }]
+            : []),
         ],
       },
       select: { id: true },

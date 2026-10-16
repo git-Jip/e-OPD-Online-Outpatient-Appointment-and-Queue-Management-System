@@ -12,6 +12,7 @@ import {
   removeDoctorMedicalRequestDocument,
   uploadDoctorMedicalRequestDocument,
 } from "../../services/doctorModuleService.js";
+import { money } from "../../utils/money.js";
 
 const workStatuses = new Set(["IN_REVIEW", "READY_FOR_RELEASE"]);
 const allowedDocumentTypes = new Set([
@@ -67,7 +68,7 @@ function formatAppointment(appointment) {
 }
 
 function formatPaymentAmount(payment) {
-  return `PHP ${Number(payment?.amountDue ?? 0).toFixed(2)}`;
+  return money(payment?.amountDue);
 }
 
 export function DoctorMedicalRequestsPage() {

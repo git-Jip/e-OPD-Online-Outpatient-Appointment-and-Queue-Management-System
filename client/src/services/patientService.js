@@ -64,9 +64,10 @@ export async function createPayMongoCheckout(paymentId) {
   return response.data.checkout;
 }
 
-export async function syncOnlinePayment(paymentId) {
+export async function syncOnlinePayment(paymentId, checkoutHistoryId) {
   const response = await api.post(
     `/patient/payments/${paymentId}/online-payment-sync`,
+    checkoutHistoryId ? { checkoutHistoryId } : {},
   );
   return response.data.payment;
 }

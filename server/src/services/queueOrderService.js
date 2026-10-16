@@ -55,20 +55,34 @@ function byStartTimeThenNumber(left, right) {
   );
 }
 
-// regular 1, regular 2, priority 1, regular 3, regular 4, priority 2, ...
+/* regular 1, regular 2, priority 1, regular 3, regular 4, priority 2, ...
+ *
+ * Two rules, in this order:
+ *   1. A verified claim never costs a patient their place. The patient who
+ *      arrived first and then presented a PWD ID was being sent from first
+ *      place to third, because the interleave reserves slot 3 for priority and
+ *      happily filled it from in front of itself.
+ *   2. A priority patient who is behind is pulled forward to the next priority
+ *      slot, so regular patients keep moving instead of being cleared out. */
 function interleavePriority(entries) {
   const priority = entries.filter(hasApprovedPriority);
   const regular = entries.filter((entry) => !hasApprovedPriority(entry));
+  const naturalIndex = new Map(entries.map((entry, index) => [entry, index]));
   const ordered = [];
 
   while (priority.length > 0 || regular.length > 0) {
     const isPrioritySlot = (ordered.length + 1) % PRIORITY_SLOT_INTERVAL === 0;
-    // On a priority slot with nobody to promote, fall through to the next
-    // regular patient; once regulars run out, the rest of the priority entries
-    // follow in order rather than leaving gaps.
-    const takePriority = isPrioritySlot
-      ? priority.length > 0
-      : regular.length === 0;
+    const nextPriority = priority[0];
+    // Rule 1: this patient's own place in line has come up.
+    const priorityIsDueNow =
+      nextPriority !== undefined &&
+      naturalIndex.get(nextPriority) <= ordered.length;
+
+    const takePriority =
+      nextPriority !== undefined &&
+      // Rule 2, plus the fall-through once the regulars run out.
+      (priorityIsDueNow || isPrioritySlot || regular.length === 0);
+
     ordered.push(takePriority ? priority.shift() : regular.shift());
   }
 

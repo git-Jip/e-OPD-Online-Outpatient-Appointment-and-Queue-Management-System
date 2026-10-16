@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { hash } from "bcryptjs";
 import { app } from "../../src/app.js";
 import {
@@ -9,8 +10,13 @@ import { prisma } from "../../src/config/prisma.js";
 import { ensureSystemRoles } from "../../src/services/roleService.js";
 import { toDatabaseDate } from "../../src/services/doctorService.js";
 import { autoCloseEndedQueueSessions } from "../../src/services/queueSessionClosureService.js";
+import {
+  classifyInvitationFailure,
+  processPatientInvitation,
+} from "../../src/services/walkInService.js";
 
 const stamp = Date.now().toString().slice(-8);
+const walkInFirstName = `Walkin${randomUUID().slice(0, 12)}`;
 const staffEmail = `staff-flow-${stamp}@eopd.test`;
 const doctorEmail = `staff-doctor-${stamp}@eopd.test`;
 const secretaryEmail = `staff-secretary-${stamp}@eopd.test`;
@@ -36,6 +42,7 @@ let nonPatientProfileUserId;
 let queueSessionId;
 let consultationPriceRuleId;
 let consultationPriceRuleSnapshot;
+const additionalPatientUserIds = [];
 
 async function request(path, options = {}) {
   const response = await fetch(`${baseUrl}${path}`, {
@@ -53,6 +60,46 @@ async function request(path, options = {}) {
 }
 
 try {
+  const duplicateReason = classifyInvitationFailure({
+    errors: [{ code: "duplicate_record", longMessage: "private details" }],
+  });
+  assert.equal(duplicateReason, "address-already-registered-or-invited");
+  assert.equal(classifyInvitationFailure({ errors: [{ code: "unknown" }] }), "delivery-failed");
+  const invitationAudits = [];
+  const invitationArguments = {
+    actorUserId: randomUUID(),
+    appointmentId: randomUUID(),
+    email: "invite-probe@example.test",
+    eligible: true,
+    writeAudit: async (data) => invitationAudits.push(data),
+  };
+  const accepted = await processPatientInvitation({
+    ...invitationArguments,
+    send: async () => ({ sent: true }),
+  });
+  const rejected = await processPatientInvitation({
+    ...invitationArguments,
+    send: async () => ({ sent: false, reason: duplicateReason }),
+  });
+  assert.deepEqual(accepted, rejected);
+  assert.deepEqual(accepted, { invitationRequested: true });
+  assert.deepEqual(
+    invitationAudits.map((audit) => audit.action),
+    ["PATIENT_INVITATION_SENT", "PATIENT_INVITATION_FAILED"],
+  );
+  assert.equal(invitationAudits[0].newValues.email, invitationArguments.email);
+  assert.equal(invitationAudits[1].newValues.reason, duplicateReason);
+  assert.deepEqual(
+    await processPatientInvitation({
+      ...invitationArguments,
+      send: async () => ({ sent: true }),
+      writeAudit: async () => {
+        throw new Error("Injected audit failure");
+      },
+    }),
+    { invitationRequested: true },
+  );
+
   await ensureSystemRoles();
   const staffRole = await prisma.role.findUniqueOrThrow({
     where: { code: "OPD_STAFF" },
@@ -233,13 +280,10 @@ try {
     true,
   );
 
-  const walkIn = await request("/staff/walk-ins", {
-    method: "POST",
-    headers: authHeaders,
-    body: JSON.stringify({
+  const walkInInput = {
       existingPatientId: "",
       newPatient: {
-        firstName: "Walkin",
+        firstName: walkInFirstName,
         middleName: "",
         lastName: "Patient",
         suffix: "",
@@ -256,6 +300,22 @@ try {
       endTime: "08:30",
       reasonForVisit: "Walk-in consultation",
       priorityCategory: "SENIOR_CITIZEN",
+  };
+  await assert.rejects(
+    request("/staff/walk-ins", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ ...walkInInput, invitePatient: true }),
+    }),
+    /400:/,
+  );
+  const walkIn = await request("/staff/walk-ins", {
+    method: "POST",
+    headers: authHeaders,
+    body: JSON.stringify({
+      ...walkInInput,
+      invitePatient: true,
+      inviteEmail: `walk-in-invite-${stamp}@example.com`,
     }),
   });
   assert.equal(walkIn.queueNumber, 1);
@@ -266,19 +326,59 @@ try {
   });
   walkInUserId = walkInAppointment.patient.userId;
   queueSessionId = walkInAppointment.queue.queueSessionId;
+  assert.equal(walkIn.invitationRequested, true);
+  assert.equal("invitationSent" in walkIn, false);
+  assert.equal("invitationError" in walkIn, false);
+  const skippedInvitationAudit = await prisma.auditTrail.findFirst({
+    where: {
+      actorUserId: staffUserId,
+      action: "PATIENT_INVITATION_SKIPPED",
+      entityId: walkIn.appointmentId,
+    },
+  });
+  assert.equal(skippedInvitationAudit.newValues.reason, "not-configured");
+  const counterAccount = await prisma.user.findUniqueOrThrow({
+    where: { id: walkInUserId },
+  });
+  assert.match(counterAccount.email, /^walkin\..+@local\.eopd$/);
+  assert.equal(counterAccount.firebaseUid, null);
+  assert.equal(
+    await prisma.patientRecordClaim.count({
+      where: { targetPatientId: walkInAppointment.patientId },
+    }),
+    0,
+  );
+  await assert.rejects(
+    request("/doctor/walk-ins", {
+      method: "POST",
+      headers: secretaryHeaders,
+      body: JSON.stringify({
+        ...walkInInput,
+        existingPatientId: walkInAppointment.patientId,
+        newPatient: undefined,
+        invitePatient: true,
+        inviteEmail: `walk-in-invite-${stamp}@example.com`,
+      }),
+    }),
+    /400:/,
+  );
+  queueSessionId = walkInAppointment.queue.queueSessionId;
   assert.equal(walkInAppointment.status, "IN_QUEUE");
   assert.equal(walkInAppointment.priorityRequest.status, "PENDING");
 
   const patientSearch = await request(
-    "/staff/patients?search=Walkin",
+    `/staff/patients?search=${walkInFirstName}`,
     { headers: authHeaders },
   );
-  assert.equal(patientSearch.patients[0].id, walkInAppointment.patientId);
+  const searchedWalkIn = patientSearch.patients.find(
+    (patient) => patient.id === walkInAppointment.patientId,
+  );
+  assert.ok(searchedWalkIn);
   /* A counter-created record's address is a synthetic walkin.<uuid>@local.eopd
      placeholder that reaches no mailbox. Showing it to staff reads as an
      address the patient actually gave. */
-  assert.equal(patientSearch.patients[0].email, null);
-  assert.equal(patientSearch.patients[0].hasOnlineAccount, false);
+  assert.equal(searchedWalkIn.email, null);
+  assert.equal(searchedWalkIn.hasOnlineAccount, false);
 
   const patientDirectory = await request("/staff/patients", {
     headers: authHeaders,
@@ -466,7 +566,7 @@ try {
   );
 
   const completedPatientRecord = await request(
-    "/staff/patients?search=Walkin",
+    `/staff/patients?search=${walkInFirstName}`,
     { headers: authHeaders },
   );
   const completedVisit = completedPatientRecord.patients
@@ -795,6 +895,103 @@ try {
   });
   assert.equal(skippedSession.currentlyServingNumber, null);
 
+  for (const [offset, fields] of [
+    [0, {}],
+    [1, { invitePatient: false, inviteEmail: "stale-invalid-address" }],
+  ]) {
+    const registration = await request("/staff/walk-ins", {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        ...walkInInput,
+        newPatient: {
+          ...walkInInput.newPatient,
+          firstName: `NoInvite${offset}${stamp}`,
+          contactNumber: `091${5 + offset}${stamp}`,
+        },
+        startTime: `${13 + offset}:00`,
+        endTime: `${13 + offset}:30`,
+        priorityCategory: "",
+        ...fields,
+      }),
+    });
+    assert.equal(registration.invitationRequested, false);
+    const registeredAppointment = await prisma.appointment.findUniqueOrThrow({
+      where: { id: registration.appointmentId },
+      include: { patient: true, queue: true },
+    });
+    additionalPatientUserIds.push(registeredAppointment.patient.userId);
+    assert.equal(
+      await prisma.auditTrail.count({
+        where: {
+          entityId: registration.appointmentId,
+          action: { startsWith: "PATIENT_INVITATION_" },
+        },
+      }),
+      0,
+    );
+    await request(`/doctor/queues/${registeredAppointment.queue.id}/status`, {
+      method: "PATCH",
+      headers: secretaryHeaders,
+      body: JSON.stringify({ status: "CANCELLED" }),
+    });
+  }
+
+  const patientRole = await prisma.role.findUniqueOrThrow({
+    where: { code: "PATIENT" },
+  });
+  const linkedUser = await prisma.user.create({
+    data: {
+      email: `linked-staff-flow-${stamp}@eopd.test`,
+      firebaseUid: `clerk-linked-${randomUUID()}`,
+      roleId: patientRole.id,
+      termsAcceptedAt: new Date(),
+      termsVersion: "1.0",
+      patient: {
+        create: {
+          firstName: "Linked",
+          lastName: "Walkin",
+          contactNumber: `0917${stamp}`,
+          addressLine: "Balayan, Batangas",
+          dateOfBirth: toDatabaseDate("1990-01-01"),
+        },
+      },
+    },
+    include: { patient: true },
+  });
+  additionalPatientUserIds.push(linkedUser.id);
+  const linkedRegistration = await request("/staff/walk-ins", {
+    method: "POST",
+    headers: authHeaders,
+    body: JSON.stringify({
+      ...walkInInput,
+      existingPatientId: linkedUser.patient.id,
+      newPatient: undefined,
+      invitePatient: true,
+      inviteEmail: `linked-invite-${stamp}@example.test`,
+      startTime: "15:00",
+      endTime: "15:30",
+      priorityCategory: "",
+    }),
+  });
+  assert.equal(linkedRegistration.invitationRequested, true);
+  const linkedInviteAudit = await prisma.auditTrail.findFirstOrThrow({
+    where: {
+      entityId: linkedRegistration.appointmentId,
+      action: "PATIENT_INVITATION_SKIPPED",
+    },
+  });
+  assert.equal(linkedInviteAudit.newValues.reason, "already-linked");
+  const linkedAppointment = await prisma.appointment.findUniqueOrThrow({
+    where: { id: linkedRegistration.appointmentId },
+    include: { queue: true },
+  });
+  await request(`/doctor/queues/${linkedAppointment.queue.id}/status`, {
+    method: "PATCH",
+    headers: secretaryHeaders,
+    body: JSON.stringify({ status: "CANCELLED" }),
+  });
+
   await request(`/doctor/queue-sessions/${queueSessionId}/status`, {
     method: "PATCH",
     headers: secretaryHeaders,
@@ -859,6 +1056,9 @@ try {
   console.log(
     "Staff intake and secretary-owned queue and priority workflows are correct.",
   );
+} catch (error) {
+  console.error("Staff flow assertion failed:", error);
+  throw error;
 } finally {
   if (server) {
     await new Promise((resolve) => server.close(resolve));
@@ -907,6 +1107,11 @@ try {
   }
   if (walkInUserId) {
     await prisma.user.deleteMany({ where: { id: walkInUserId } });
+  }
+  if (additionalPatientUserIds.length > 0) {
+    await prisma.user.deleteMany({
+      where: { id: { in: additionalPatientUserIds } },
+    });
   }
   if (nonPatientProfileUserId) {
     await prisma.user.deleteMany({ where: { id: nonPatientProfileUserId } });

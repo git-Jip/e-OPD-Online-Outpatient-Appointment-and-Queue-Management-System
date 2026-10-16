@@ -74,6 +74,9 @@ export function AppointmentScheduler({
   time,
   minDate = getLocalDateText(),
   timeSlots = defaultTimeSlots,
+  // Times that are listed but cannot be requested, as startTime -> reason
+  // ("TAKEN" for a slot another patient holds). Null means "none known".
+  unavailableTimes = null,
   // Dates the doctor does not take requests on. Null means "not restricted",
   // which keeps the component usable without availability data.
   selectableDates = null,
@@ -127,6 +130,10 @@ export function AppointmentScheduler({
   const today = getLocalDateText();
   const previousMonthDisabled = monthText(visibleMonth) <= minDate.slice(0, 7);
   const selectionComplete = Boolean(date && time);
+  const openTimeCount = timeSlots.filter(
+    (slot) =>
+      !unavailableTimes?.get(slot) && !(date === today && slot <= currentTime),
+  ).length;
 
   function changeMonth(offset) {
     setVisibleMonth(
@@ -252,9 +259,16 @@ export function AppointmentScheduler({
               </p>
             ) : null}
             {timeSlots.map((slot) => {
+              const blockedReason = unavailableTimes?.get(slot) ?? null;
               const isPastTime = date === today && slot <= currentTime;
-              const isDisabled = !date || isPastTime;
+              const isDisabled = !date || isPastTime || Boolean(blockedReason);
               const isSelected = slot === time;
+              const blockedLabel =
+                blockedReason === "TAKEN"
+                  ? "already booked"
+                  : blockedReason
+                    ? "not available"
+                    : "";
 
               return (
                 <button
@@ -263,12 +277,20 @@ export function AppointmentScheduler({
                   disabled={isDisabled}
                   onClick={() => onTimeChange(slot)}
                   aria-pressed={isSelected}
+                  aria-label={
+                    blockedLabel
+                      ? `${formatTime(slot)}, ${blockedLabel}`
+                      : undefined
+                  }
+                  title={blockedLabel ? `This time is ${blockedLabel}.` : undefined}
                   className={`rounded-lg border px-3 py-2.5 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
                     isSelected
                       ? "border-brand-deep-700 bg-accent-cta text-white"
-                      : isDisabled
-                        ? "cursor-not-allowed border-hairline bg-canvas-soft text-neutral-300"
-                        : "border-hairline bg-white text-ink hover:border-brand-300 hover:bg-brand-50 hover:text-brand-800"
+                      : blockedReason
+                        ? "cursor-not-allowed border-hairline bg-canvas-soft text-neutral-400 line-through"
+                        : isDisabled
+                          ? "cursor-not-allowed border-hairline bg-canvas-soft text-neutral-300"
+                          : "border-hairline bg-white text-ink hover:border-brand-300 hover:bg-brand-50 hover:text-brand-800"
                   }`}
                 >
                   {formatTime(slot)}
@@ -281,10 +303,10 @@ export function AppointmentScheduler({
             <p className="mt-4 rounded-lg bg-canvas-soft px-3 py-2 text-xs font-semibold text-ink-soft">
               Select a date to enable preferred times.
             </p>
-          ) : date === today &&
-            timeSlots.every((slot) => slot <= currentTime) ? (
+          ) : timeSlots.length > 0 && openTimeCount === 0 ? (
             <p className="mt-4 rounded-lg border border-pending-100 bg-pending-50 px-3 py-2 text-xs font-semibold text-pending-800">
-              No preferred times remain today. Select a future date.
+              Every time on this date is already taken or has passed. Select
+              another date.
             </p>
           ) : null}
         </div>

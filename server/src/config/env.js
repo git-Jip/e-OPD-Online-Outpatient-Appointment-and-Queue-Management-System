@@ -100,6 +100,14 @@ const envSchema = z
     }
 
     if (input.NODE_ENV === "production") {
+      if (input.STORAGE_DRIVER !== "supabase") {
+        context.addIssue({
+          code: "custom",
+          path: ["STORAGE_DRIVER"],
+          message: "Supabase Storage is required in production.",
+        });
+      }
+
       if (!isRealPublishableKey(input.CLERK_PUBLISHABLE_KEY)) {
         context.addIssue({
           code: "custom",

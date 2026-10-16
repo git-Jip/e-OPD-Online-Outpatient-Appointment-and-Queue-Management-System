@@ -3,9 +3,11 @@ import { createPortal } from "react-dom";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
+import { Pager } from "../../components/common/Pager.jsx";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import { isPaymentForReview } from "../../utils/payments.js";
 import { getLocalDateText } from "../../utils/date.js";
+import { money } from "../../utils/money.js";
 
 const today = getLocalDateText();
 
@@ -47,8 +49,14 @@ const paymentTypeFilters = [
   { label: "Medical request", value: "MEDICAL_REQUEST" },
 ];
 
+/* A payment table is read a screenful at a time, so the list is paged rather
+ * than scrolled through hundreds of verified rows. */
+const paymentsPerPage = 10;
+
 const iconPaths = {
   check: "M20 6 9 17l-5-5",
+  chevronLeft: "m15 18-6-6 6-6",
+  chevronRight: "m9 18 6-6-6-6",
   money: "M4 7h16v10H4V7Zm0 3h16M7 14h4",
   plus: "M12 5v14M5 12h14",
   qr: "M4 4h6v6H4V4Zm10 0h6v6h-6V4ZM4 14h6v6H4v-6Zm10 0h2v2h-2v-2Zm4 0h2v6h-2v-6Zm-4 4h2v2h-2v-2Z",
@@ -88,14 +96,6 @@ function LineIcon({ name, className = "h-5 w-5" }) {
       />
     </svg>
   );
-}
-
-function money(value, compact = false) {
-  return new Intl.NumberFormat("en-PH", {
-    style: "currency",
-    currency: "PHP",
-    maximumFractionDigits: compact ? 0 : 2,
-  }).format(Number(value ?? 0));
 }
 
 function methodLabel(method) {
@@ -292,19 +292,19 @@ function SummaryRail({ summary }) {
     },
     {
       label: "Collected",
-      value: money(summary.collected, true),
+      value: money(summary.collected),
       helper: "Amount paid",
       icon: "money",
     },
     {
       label: "Verified",
-      value: money(summary.verified, true),
+      value: money(summary.verified),
       helper: "Confirmed payments",
       icon: "check",
     },
     {
       label: "Open balance",
-      value: money(summary.balance, true),
+      value: money(summary.balance),
       helper: "Remaining due",
       icon: "money",
     },
@@ -385,7 +385,7 @@ function PaymentRow({
           </p>
         </div>
 
-        <div className="tabular-nums">
+        <div className="tabular-nums lg:text-right">
           <p className="text-sm font-semibold text-ink">
             {money(amountDue)}
           </p>
@@ -892,6 +892,7 @@ export function PaymentWorkspacePage({
   const [chargeEditorOpen, setChargeEditorOpen] = useState(false);
   const [onsitePaymentOpen, setOnsitePaymentOpen] = useState(false);
   const [billBreakdownOpen, setBillBreakdownOpen] = useState(false);
+  const [paymentPage, setPaymentPage] = useState(1);
   const [searchDraft, setSearchDraft] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [qrDialog, setQrDialog] = useState(null);
@@ -1055,6 +1056,26 @@ export function PaymentWorkspacePage({
       worklistPaymentStatuses,
     ],
   );
+
+  const paymentPageCount = Math.max(
+    1,
+    Math.ceil(filteredPayments.length / paymentsPerPage),
+  );
+  /* The page can outrun the list when a filter narrows it or a record leaves
+   * the view, so the shown page is clamped rather than left empty. */
+  const currentPaymentPage = Math.min(paymentPage, paymentPageCount);
+  const pagedPayments = useMemo(
+    () =>
+      filteredPayments.slice(
+        (currentPaymentPage - 1) * paymentsPerPage,
+        currentPaymentPage * paymentsPerPage,
+      ),
+    [currentPaymentPage, filteredPayments],
+  );
+
+  useEffect(() => {
+    setPaymentPage(1);
+  }, [activePaymentType, paymentView, searchTerm]);
 
   const selectedReviewPayment = useMemo(
     () =>
@@ -1721,7 +1742,7 @@ export function PaymentWorkspacePage({
           ) : null}
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-white/10 pt-3 text-xs text-neutral-300">
+        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-hairline pt-3 text-xs font-medium text-ink-soft">
           <span>Updated {formatSyncTime(lastUpdated)}</span>
           <span className="h-1 w-1 rounded-full bg-hairline" />
           <span>{summary.review} for review</span>
@@ -1838,7 +1859,7 @@ export function PaymentWorkspacePage({
 
           <div className="hidden grid-cols-[minmax(0,1.5fr)_0.8fr_auto] gap-4 border-b border-hairline bg-canvas-soft px-5 py-3 text-xs uppercase tracking-wide text-ink-soft lg:grid">
             <span>Patient</span>
-            <span>Amount due</span>
+            <span className="text-right">Amount due</span>
             <span className="text-right">Status</span>
           </div>
 
@@ -1858,7 +1879,7 @@ export function PaymentWorkspacePage({
               </p>
             </div>
           ) : (
-            filteredPayments.map((payment) => (
+            pagedPayments.map((payment) => (
               <PaymentRow
                 key={payment.id}
                 payment={payment}
@@ -1875,6 +1896,19 @@ export function PaymentWorkspacePage({
               />
             ))
           )}
+
+          {!loading && filteredPayments.length > paymentsPerPage ? (
+            <Pager
+              className="border-t border-hairline px-5 py-3"
+              itemName="payment records"
+              page={currentPaymentPage}
+              pageCount={paymentPageCount}
+              hasPrevious={currentPaymentPage > 1}
+              hasNext={currentPaymentPage < paymentPageCount}
+              onPrevious={() => setPaymentPage(currentPaymentPage - 1)}
+              onNext={() => setPaymentPage(currentPaymentPage + 1)}
+            />
+          ) : null}
         </section>
 
         {canRecordPayments && paymentView !== "HISTORY" ? (
