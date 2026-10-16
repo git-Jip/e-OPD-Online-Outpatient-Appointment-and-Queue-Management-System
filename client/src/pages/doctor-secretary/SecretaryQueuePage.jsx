@@ -24,12 +24,6 @@ const today = getHospitalDateText();
 const activeQueueStatuses = ["WAITING", "CALLED", "SERVING"];
 const queueReadyStatuses = ["CONFIRMED", "CHECKED_IN"];
 const legacyAutoAssignStatuses = ["CHECKED_IN"];
-const secondaryQueueActions = {
-  WAITING: ["SKIPPED", "CANCELLED"],
-  CALLED: ["SKIPPED", "CANCELLED"],
-  SERVING: ["CANCELLED"],
-  SKIPPED: ["CANCELLED"],
-};
 
 function priorityStateLabel(status) {
   const labels = {
@@ -420,7 +414,6 @@ export function SecretaryQueuePage() {
   function renderQueueRow(appointment) {
     const queueId = appointment.queue.id;
     const queueStatus = appointment.queue.status;
-    const canNotify = ["WAITING", "SKIPPED", "CALLED"].includes(queueStatus);
     const activePosition = appointment.queue.boardPosition;
     const isThirdInLine = queueStatus === "WAITING" && activePosition === 3;
     const priorityClaim = appointment.queue.priority;
@@ -432,7 +425,6 @@ export function SecretaryQueuePage() {
       priorityClaim?.status === "PENDING" &&
       ["WAITING", "CALLED"].includes(queueStatus) &&
       date === today;
-    const secondaryActions = secondaryQueueActions[queueStatus] ?? [];
     /* One row, one visible action: the next step of the line. Notifying,
      * skipping, cancelling and the priority controls are real but occasional,
      * so they live behind the overflow instead of four buttons deep. */

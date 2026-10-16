@@ -119,4 +119,3 @@ export function getPatientSignupRecoveryDraftForUser(userId) {
   const draft = getPatientSignupDraft();
   return userId && draft?.recoveryUserId === userId ? draft : null;
 }
-
