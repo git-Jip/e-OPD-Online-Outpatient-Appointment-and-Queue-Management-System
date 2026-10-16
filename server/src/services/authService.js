@@ -441,15 +441,15 @@ export async function syncClerkUser(clerkUser, options = {}) {
   }
 
   try {
-    user = await prisma.$transaction(async (transaction) => {
-      await transaction.passwordResetToken.deleteMany({
+    const [, , updatedUser] = await prisma.$transaction([
+      prisma.passwordResetToken.deleteMany({
         where: { userId: user.id },
-      });
-      await transaction.userSession.deleteMany({
+      }),
+      prisma.userSession.deleteMany({
         where: { userId: user.id },
-      });
+      }),
 
-      return transaction.user.update({
+      prisma.user.update({
         where: { id: user.id },
         data: {
           email,
@@ -459,8 +459,9 @@ export async function syncClerkUser(clerkUser, options = {}) {
           lastLoginAt: new Date(),
         },
         include: userWithProfile,
-      });
-    });
+      }),
+    ]);
+    user = updatedUser;
   } catch (error) {
     if (error.code === "P2002") {
       throw new AppError(

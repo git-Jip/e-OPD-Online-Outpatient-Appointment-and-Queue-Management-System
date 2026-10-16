@@ -3,6 +3,10 @@ import { z } from "zod";
 const optionalText = (maximum) =>
   z.string().trim().max(maximum).optional().or(z.literal(""));
 
+export const syncOnlinePaymentSchema = z.object({
+  checkoutHistoryId: z.string().uuid().optional(),
+});
+
 export const submitPatientPaymentSchema = z
   .object({
     amountPaid: z.coerce.number().nonnegative().max(1_000_000),
