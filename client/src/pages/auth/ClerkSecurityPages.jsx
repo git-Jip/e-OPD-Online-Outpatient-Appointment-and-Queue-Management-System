@@ -8,7 +8,7 @@ import {
 } from "@clerk/react";
 import { QRCodeSVG } from "qrcode.react";
 import { useEffect, useState } from "react";
-import { Link, Navigate, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { isApplicationMfaClientEnabled } from "../../config/applicationMfa.js";
 import {
   clerkAuthModeStorageKey,
@@ -16,7 +16,9 @@ import {
   isClerkConfigured,
 } from "../../config/clerk.js";
 import { useAuth } from "../../contexts/AuthContext.jsx";
-import { getUserHomePath } from "../../utils/auth.js";
+import { getSignupCompletionPath, getUserHomePath } from "../../utils/auth.js";
+import { clearPatientSignupChoice } from "../../utils/patientSignupChoice.js";
+import { clearPatientSignupDraft } from "../../utils/patientSignupDraft.js";
 import { PasswordField } from "../../components/common/PasswordField.jsx";
 import { PasswordRequirements } from "../../components/common/PasswordRequirements.jsx";
 import { minPasswordLength, passwordHelperText } from "../../config/passwordPolicy.js";
@@ -436,6 +438,7 @@ export function ResetPasswordTaskPage() {
 
 export function AuthCompletePage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const {
     authError,
     clerkSignedIn,
@@ -447,9 +450,16 @@ export function AuthCompletePage() {
 
   useEffect(() => {
     if (!loading && user) {
-      navigate(getUserHomePath(user), { replace: true });
+      const isSignUp = new URLSearchParams(location.search).get("mode") === "sign-up";
+      if (!isSignUp) {
+        clearPatientSignupChoice();
+        clearPatientSignupDraft();
+      }
+      navigate(isSignUp ? getSignupCompletionPath(user) : getUserHomePath(user), {
+        replace: true,
+      });
     }
-  }, [loading, navigate, user]);
+  }, [loading, location.search, navigate, user]);
 
   if (!isClerkConfigured) {
     return <ConfigurationRequired />;
