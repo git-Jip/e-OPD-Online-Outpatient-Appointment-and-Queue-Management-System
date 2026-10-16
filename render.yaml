@@ -61,7 +61,7 @@ services:
       - key: BACKUP_ENCRYPTION_KEY
         generateValue: true
       - key: EOPD_OFFSITE_BACKUP_RELEASE
-        value: disabled
+        value: enabled
       - key: B2_KEY_ID
         sync: false
       - key: B2_APPLICATION_KEY
