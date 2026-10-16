@@ -23,6 +23,8 @@ import {
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { isApplicationMfaClientEnabled } from "../../config/applicationMfa.js";
 import { getUserHomePath } from "../../utils/auth.js";
+import { clearPatientSignupChoice } from "../../utils/patientSignupChoice.js";
+import { clearPatientSignupDraft } from "../../utils/patientSignupDraft.js";
 import {
   clearGoogleAuthFlow,
   hasFreshGoogleSyncPending,
@@ -813,6 +815,11 @@ function ConfiguredLoginPage() {
 }
 
 export function LoginPage() {
+  useEffect(() => {
+    clearPatientSignupChoice();
+    clearPatientSignupDraft();
+  }, []);
+
   if (!isClerkConfigured) {
     return <ConfigurationRequired />;
   }
