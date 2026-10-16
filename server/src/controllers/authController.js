@@ -3,9 +3,7 @@ import {
   getAuth,
 } from "@clerk/express";
 import { clerkEnv } from "../config/env.js";
-import { AppError } from "../common/utils/AppError.js";
 import {
-  clerkSyncSchema,
   forgotPasswordSchema,
   loginSchema,
   resetPasswordSchema,
@@ -20,6 +18,7 @@ import {
   syncClerkUser,
 } from "../services/authService.js";
 import { getRoleMfaState } from "../security/mfaPolicy.js";
+import { createClerkSyncHandler } from "../security/clerkSyncHandler.js";
 
 export async function signUp(req, res) {
   const input = signUpSchema.parse(req.body);
@@ -41,42 +40,13 @@ export async function logIn(req, res) {
   });
 }
 
-export async function clerkSync(req, res) {
-  if (!clerkEnv.isConfigured) {
-    throw new AppError("Clerk authentication is not configured.", 503);
-  }
-
-  if (!req.headers.authorization?.startsWith("Bearer ")) {
-    throw new AppError("Clerk authentication is required.", 401);
-  }
-
-  const clerkAuth = getAuth(req, {
-    acceptsToken: "session_token",
-  });
-  const { isAuthenticated, userId } = clerkAuth;
-
-  if (!isAuthenticated || !userId) {
-    throw new AppError("Clerk authentication is required.", 401);
-  }
-
-  const clerkUser = await clerkClient.users.getUser(userId);
-  const input = clerkSyncSchema.parse(req.body);
-  const result = await syncClerkUser(clerkUser, { mode: input.mode });
-  const mfa = getRoleMfaState({
-    auth: clerkAuth,
-    role: result.user.role,
-    totpEnabled: clerkUser.totpEnabled,
-  });
-
-  res.json({
-    message: "Clerk sign-in successful.",
-    ...result,
-    user: {
-      ...result.user,
-      mfa,
-    },
-  });
-}
+export const clerkSync = createClerkSyncHandler({
+  isConfigured: () => clerkEnv.isConfigured,
+  getSessionAuth: getAuth,
+  fetchClerkUser: (userId) => clerkClient.users.getUser(userId),
+  syncUser: syncClerkUser,
+  getMfaState: getRoleMfaState,
+});
 
 export async function forgotPassword(req, res) {
   const { email } = forgotPasswordSchema.parse(req.body);

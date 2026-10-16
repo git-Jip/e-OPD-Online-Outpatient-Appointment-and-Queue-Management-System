@@ -173,6 +173,160 @@ try {
   assert.equal(googleAdminResult.user.role, "ADMIN");
   assert.equal(googleAdminResult.redirectPath, "/admin/dashboard");
 
+  const retryDoctorEmail = `doctor@${testDomain}`;
+  const originalDoctor = await prisma.user.findUniqueOrThrow({
+    where: { email: retryDoctorEmail },
+  });
+  const legacyExpiry = new Date(Date.now() + 60 * 60 * 1000);
+  await Promise.all([
+    prisma.passwordResetToken.create({
+      data: {
+        userId: originalDoctor.id,
+        tokenHash: "role-test-doctor-reset-token",
+        expiresAt: legacyExpiry,
+      },
+    }),
+    prisma.userSession.create({
+      data: {
+        userId: originalDoctor.id,
+        refreshTokenHash: "role-test-doctor-refresh-token",
+        expiresAt: legacyExpiry,
+      },
+    }),
+  ]);
+  const retryDoctorClerkUser = {
+    id: "role-test-retry-doctor",
+    primaryEmailAddress: {
+      emailAddress: retryDoctorEmail,
+      verification: { status: "verified" },
+    },
+    emailAddresses: [],
+  };
+  let interruptedBeforeTransaction = false;
+  await assert.rejects(
+    syncClerkUser(retryDoctorClerkUser, {
+      mode: "sign-in",
+      onStage(stage) {
+        if (stage === "account-transaction") {
+          interruptedBeforeTransaction = true;
+          throw new Error("Injected local sign-in failure");
+        }
+      },
+    }),
+    /Injected local sign-in failure/,
+  );
+  assert.equal(interruptedBeforeTransaction, true);
+  assert.equal(
+    await prisma.user.count({ where: { email: retryDoctorEmail } }),
+    1,
+  );
+  assert.equal(
+    await prisma.passwordResetToken.count({ where: { userId: originalDoctor.id } }),
+    1,
+  );
+  assert.equal(
+    await prisma.userSession.count({ where: { userId: originalDoctor.id } }),
+    1,
+  );
+
+  const retriedDoctor = await syncClerkUser(retryDoctorClerkUser, {
+    mode: "sign-in",
+  });
+  assert.equal(retriedDoctor.user.id, originalDoctor.id);
+  assert.equal(retriedDoctor.user.role, "DOCTOR");
+  assert.equal(
+    await prisma.user.count({ where: { email: retryDoctorEmail } }),
+    1,
+  );
+  assert.equal(
+    await prisma.passwordResetToken.count({ where: { userId: originalDoctor.id } }),
+    0,
+  );
+  assert.equal(
+    await prisma.userSession.count({ where: { userId: originalDoctor.id } }),
+    0,
+  );
+  assert.equal(
+    (await prisma.user.findUniqueOrThrow({ where: { id: originalDoctor.id } }))
+      .passwordHash,
+    null,
+  );
+
+  const linkedDoctorBeforeFailedBatch = await prisma.user.findUniqueOrThrow({
+    where: { id: originalDoctor.id },
+  });
+  await Promise.all([
+    prisma.passwordResetToken.create({
+      data: {
+        userId: originalDoctor.id,
+        tokenHash: "role-test-doctor-reset-rollback",
+        expiresAt: legacyExpiry,
+      },
+    }),
+    prisma.userSession.create({
+      data: {
+        userId: originalDoctor.id,
+        refreshTokenHash: "role-test-doctor-refresh-rollback",
+        expiresAt: legacyExpiry,
+      },
+    }),
+  ]);
+  const oversizedEmail = `${"x".repeat(260)}@${testDomain}`;
+  let batchFailure;
+  try {
+    await syncClerkUser(
+      {
+        ...retryDoctorClerkUser,
+        primaryEmailAddress: {
+          emailAddress: oversizedEmail,
+          verification: { status: "verified" },
+        },
+      },
+      { mode: "sign-in" },
+    );
+  } catch (error) {
+    batchFailure = error;
+  }
+  assert.ok(batchFailure, "The oversized email must fail during the batch update.");
+  assert.ok(
+    batchFailure.code === "P2000" ||
+      (batchFailure.code === "P2010" &&
+        batchFailure.meta?.driverAdapterError?.cause?.originalCode === "22001"),
+    `Expected a database length error, received ${batchFailure.code ?? "none"}.`,
+  );
+  assert.equal(
+    await prisma.passwordResetToken.count({ where: { userId: originalDoctor.id } }),
+    1,
+  );
+  assert.equal(
+    await prisma.userSession.count({ where: { userId: originalDoctor.id } }),
+    1,
+  );
+  const linkedDoctorAfterFailedBatch = await prisma.user.findUniqueOrThrow({
+    where: { id: originalDoctor.id },
+  });
+  for (const field of [
+    "email",
+    "firebaseUid",
+    "passwordHash",
+    "lastLoginAt",
+  ]) {
+    assert.deepEqual(
+      linkedDoctorAfterFailedBatch[field],
+      linkedDoctorBeforeFailedBatch[field],
+      `${field} changed despite the failed transaction.`,
+    );
+  }
+  await syncClerkUser(retryDoctorClerkUser, { mode: "sign-in" });
+  assert.equal(
+    await prisma.passwordResetToken.count({ where: { userId: originalDoctor.id } }),
+    0,
+  );
+  assert.equal(
+    await prisma.userSession.count({ where: { userId: originalDoctor.id } }),
+    0,
+  );
+
   const googlePatientResult = await syncClerkUser(
     {
       id: "role-test-google-patient",
