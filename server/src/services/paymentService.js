@@ -1460,22 +1460,68 @@ export async function cancelPayMongoPaymentQr(
   return { cancelled };
 }
 
-export async function listPatientPayments(userId) {
+export async function listPatientPayments(userId, query = {}) {
   const patient = await getPatientForUser(userId);
-  const payments = await prisma.paymentRecord.findMany({
-    where: {
-      isPosted: true,
-      OR: [
-        { appointment: { patientId: patient.id } },
-        { medicalRequest: { patientId: patient.id } },
-      ],
-    },
-    include: patientPaymentInclude,
-    orderBy: { createdAt: "desc" },
-    take: 100,
-  });
+  const scope = {
+    isPosted: true,
+    OR: [
+      { appointment: { patientId: patient.id } },
+      { medicalRequest: { patientId: patient.id } },
+    ],
+  };
+  if (!query.page) {
+    const payments = await prisma.paymentRecord.findMany({
+      where: scope,
+      include: patientPaymentInclude,
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    });
+    return payments.map(serializePatientPayment);
+  }
 
-  return payments.map(serializePatientPayment);
+  const page = query.page;
+  const pageSize = query.pageSize ?? 10;
+  const currentWhere = { AND: [scope, { status: { not: "VERIFIED" } }] };
+  const historyWhere = { AND: [scope, { status: "VERIFIED" }] };
+  const filterWhere = query.view === "HISTORY" ? historyWhere : {
+    AND: [currentWhere, query.filter === "PAYABLE"
+      ? { status: { in: ["UNPAID", "REJECTED"] } }
+      : query.filter && query.filter !== "ALL"
+        ? { status: query.filter }
+        : {}],
+  };
+  const [payments, total, currentCount, historyCount, payableTotals, pendingTotals] = await prisma.$transaction(async (transaction) => {
+    const payments = await transaction.paymentRecord.findMany({
+      where: filterWhere,
+      include: patientPaymentInclude,
+      orderBy: query.view === "HISTORY"
+        ? [{ verifiedAt: "desc" }, { paidAt: "desc" }, { id: "desc" }]
+        : [{ createdAt: "desc" }, { id: "desc" }],
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+    });
+    const total = await transaction.paymentRecord.count({ where: filterWhere });
+    const currentCount = await transaction.paymentRecord.count({ where: currentWhere });
+    const historyCount = await transaction.paymentRecord.count({ where: historyWhere });
+    const payableTotals = await transaction.paymentRecord.aggregate({
+      where: { AND: [scope, { status: { in: ["UNPAID", "REJECTED"] } }] },
+      _sum: { amountDue: true },
+    });
+    const pendingTotals = await transaction.paymentRecord.aggregate({
+      where: { AND: [scope, { status: "PENDING_VERIFICATION" }] },
+      _sum: { amountDue: true },
+    });
+    return [payments, total, currentCount, historyCount, payableTotals, pendingTotals];
+  }, { isolationLevel: "RepeatableRead" });
+  return {
+    payments: payments.map(serializePatientPayment),
+    pageInfo: { page, pageSize, total, pageCount: Math.max(1, Math.ceil(total / pageSize)) },
+    counts: { current: currentCount, history: historyCount },
+    summary: {
+      balance: Number(payableTotals._sum.amountDue ?? 0),
+      pending: Number(pendingTotals._sum.amountDue ?? 0),
+    },
+  };
 }
 
 export async function createPatientPayMongoCheckout(

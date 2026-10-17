@@ -49,9 +49,9 @@ export async function getPatientQueue() {
   return response.data.queues;
 }
 
-export async function getPatientPayments() {
-  const response = await api.get("/patient/payments");
-  return response.data.payments;
+export async function getPatientPayments(filters = {}) {
+  const response = await api.get("/patient/payments", { params: filters });
+  return filters.page ? response.data : response.data.payments;
 }
 
 export async function submitPatientPayment(paymentId, details) {

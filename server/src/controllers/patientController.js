@@ -7,7 +7,7 @@ import {
   recordClaimTargetParamSchema,
   updatePatientProfileSchema,
 } from "../common/validators/patientSchemas.js";
-import { submitPatientPaymentSchema } from "../common/validators/paymentSchemas.js";
+import { patientPaymentQuerySchema, submitPatientPaymentSchema } from "../common/validators/paymentSchemas.js";
 import { resolveClientOrigin } from "../config/allowedOrigin.js";
 import {
   bookPatientAppointment,
@@ -104,8 +104,9 @@ export async function getQueue(req, res) {
 }
 
 export async function getPayments(req, res) {
-  const payments = await listPatientPayments(req.auth.userId);
-  res.json({ payments });
+  const query = patientPaymentQuerySchema.parse(req.query);
+  const result = await listPatientPayments(req.auth.userId, query);
+  res.json(query.page ? result : { payments: result });
 }
 
 export async function payPayment(req, res) {

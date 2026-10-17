@@ -64,9 +64,9 @@ export async function getDoctors(_req, res) {
 }
 
 export async function findPatients(req, res) {
-  const { search, view } = patientSearchSchema.parse(req.query);
-  const patients = await searchPatients(search, view);
-  res.json({ patients });
+  const { search, view, pageSize, cursor } = patientSearchSchema.parse(req.query);
+  const result = await searchPatients(search, view, { pageSize, cursor });
+  res.json(pageSize ? result : { patients: result });
 }
 
 export async function archivePatientRecord(req, res) {

@@ -148,6 +148,11 @@ export const doctorPatientQuerySchema = z.object({
   search: z.string().trim().max(100).optional().or(z.literal("")),
   records: z.enum(["ALL", "COMPLETED"]).optional(),
   view: z.enum(["ACTIVE", "ARCHIVED"]).optional(),
+  pageSize: z.coerce.number().int().min(1).max(50).optional(),
+  cursor: z.string().min(1).max(512).optional(),
+}).refine((query) => !query.cursor || query.pageSize, {
+  path: ["pageSize"],
+  message: "A page size is required with a cursor.",
 });
 
 /* Same bounds as archiveUserSchema: a reason short enough to be useless is

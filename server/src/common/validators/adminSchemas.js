@@ -12,6 +12,8 @@ const optionalText = (maximum) =>
 
 const optionalUuid = z.string().uuid().optional().or(z.literal(""));
 export const adminUserQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).optional(),
+  pageSize: z.coerce.number().int().min(1).max(50).optional(),
   search: optionalText(100),
   role: z
     .enum(["PATIENT", "DOCTOR", "DOCTOR_SECRETARY", "OPD_STAFF", "ADMIN"])
