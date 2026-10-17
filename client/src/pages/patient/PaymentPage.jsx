@@ -12,6 +12,10 @@ import {
   submitPatientPayment,
 } from "../../services/patientService.js";
 import { money } from "../../utils/money.js";
+import { Pager } from "../../components/common/Pager.jsx";
+
+/* A patient's receipts pile up over years, so the history is paged. */
+const historyPerPage = 10;
 
 const emptyPaymentForm = {
   method: "ONLINE_CHECKOUT",
@@ -768,6 +772,7 @@ export function PaymentPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [payments, setPayments] = useState([]);
   const [paymentView, setPaymentView] = useState("CURRENT");
+  const [historyPage, setHistoryPage] = useState(1);
   const [selectedReceiptPayment, setSelectedReceiptPayment] = useState(null);
   const [breakdownPaymentId, setBreakdownPaymentId] = useState("");
   const [activeFilter, setActiveFilter] = useState("ALL");
@@ -998,6 +1003,17 @@ export function PaymentPage() {
 
   const visiblePayments =
     paymentView === "HISTORY" ? verifiedPayments : filteredPayments;
+  const historyPageCount = Math.max(
+    1,
+    Math.ceil(verifiedPayments.length / historyPerPage),
+  );
+  /* A verified payment leaving the list must not strand the reader on a page
+     that no longer exists. */
+  const currentHistoryPage = Math.min(historyPage, historyPageCount);
+  const pagedHistory = verifiedPayments.slice(
+    (currentHistoryPage - 1) * historyPerPage,
+    currentHistoryPage * historyPerPage,
+  );
 
   const closeReceipt = useCallback(() => {
     setSelectedReceiptPayment(null);
@@ -1169,6 +1185,7 @@ export function PaymentPage() {
                 setPaymentView(view.value);
                 setBreakdownPaymentId("");
                 setSelectedReceiptPayment(null);
+                setHistoryPage(1);
               }}
               className={`rounded-xl border px-4 py-2 text-sm font-semibold transition ${
                 selected
@@ -1247,7 +1264,7 @@ export function PaymentPage() {
               </span>
             </div>
             <div className="divide-y divide-hairline">
-              {verifiedPayments.map((payment) => (
+              {pagedHistory.map((payment) => (
                 <PaymentHistoryRow
                   key={payment.id}
                   payment={payment}
@@ -1255,6 +1272,18 @@ export function PaymentPage() {
                 />
               ))}
             </div>
+            {verifiedPayments.length > historyPerPage ? (
+              <Pager
+                className="border-t border-hairline px-4 py-3 sm:px-5"
+                itemName="payment records"
+                page={currentHistoryPage}
+                pageCount={historyPageCount}
+                hasPrevious={currentHistoryPage > 1}
+                hasNext={currentHistoryPage < historyPageCount}
+                onPrevious={() => setHistoryPage(currentHistoryPage - 1)}
+                onNext={() => setHistoryPage(currentHistoryPage + 1)}
+              />
+            ) : null}
           </>
         ) : (
           filteredPayments.map((payment) => {
