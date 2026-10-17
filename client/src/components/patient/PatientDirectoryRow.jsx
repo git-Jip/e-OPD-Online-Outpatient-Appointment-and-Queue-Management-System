@@ -21,7 +21,7 @@ function PatientMeta({ children }) {
    an archive control: a <button> inside a <button> is invalid HTML and the
    inner one is not independently reachable by keyboard. The container is now
    plain, and the record button and the action button are siblings. */
-export function PatientNameItem({ patient, isSelected, onClick, action }) {
+export function PatientNameItem({ patient, isSelected, onClick, action, leading }) {
   const latest = patient.latestAppointment;
   const archive = patient.archive;
 
@@ -33,6 +33,7 @@ export function PatientNameItem({ patient, isSelected, onClick, action }) {
           : "bg-white text-ink hover:bg-canvas-soft"
       }`}
     >
+      {leading ? <span className="pl-4">{leading}</span> : null}
       <button
         type="button"
         onClick={onClick}

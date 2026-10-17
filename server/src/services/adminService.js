@@ -199,8 +199,7 @@ function serializeServicePriceRule(rule) {
 
 export async function listManagedUsers(query) {
   const search = query.search?.trim();
-  const users = await prisma.user.findMany({
-    where: {
+  const where = {
       role: query.role ? { code: query.role } : undefined,
       status: query.status || undefined,
       OR: search
@@ -258,13 +257,23 @@ export async function listManagedUsers(query) {
             },
           ]
         : undefined,
-    },
+    };
+  const page = query.page ?? 1;
+  const pageSize = query.pageSize ?? 10;
+  const [users, total] = await Promise.all([
+    prisma.user.findMany({
+    where,
     include: userInclude,
-    orderBy: { createdAt: "desc" },
-    take: 500,
-  });
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    ...(query.page ? { skip: (page - 1) * pageSize, take: pageSize } : { take: 500 }),
+    }),
+    query.page ? prisma.user.count({ where }) : Promise.resolve(0),
+  ]);
 
-  return users.map(serializeManagedUser);
+  const serialized = users.map(serializeManagedUser);
+  return query.page
+    ? { users: serialized, pageInfo: { page, pageSize, total, pageCount: Math.max(1, Math.ceil(total / pageSize)) } }
+    : serialized;
 }
 
 export async function resolveRecoveryVerifier(database, actorUserId, userId, verifierEmail) {

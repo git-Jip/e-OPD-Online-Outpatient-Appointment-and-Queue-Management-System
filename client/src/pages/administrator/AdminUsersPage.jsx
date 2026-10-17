@@ -14,6 +14,7 @@ import {
   updateManagedUserStatus,
 } from "../../services/adminService.js";
 import { getApiError } from "../../services/api.js";
+import { Pager } from "../../components/common/Pager.jsx";
 
 const initialForm = {
   role: "DOCTOR",
@@ -109,6 +110,10 @@ export function AdminUsersPage() {
     updateManagedUserStatus,
   );
   const [users, setUsers] = useState([]);
+  const [userPage, setUserPage] = useState(1);
+  const [pageCount, setPageCount] = useState(1);
+  const pageRef = useRef(1);
+  const usersRequestRef = useRef(0);
   const [filters, setFilters] = useState(initialFilters);
   const [form, setForm] = useState(initialForm);
   const [showForm, setShowForm] = useState(false);
@@ -127,7 +132,8 @@ export function AdminUsersPage() {
   const [roleAssigning, setRoleAssigning] = useState(false);
   const appliedFilters = useRef(initialFilters);
 
-  const loadUsers = useCallback(async (activeFilters) => {
+  const loadUsers = useCallback(async (activeFilters, requestedPage = pageRef.current) => {
+    const request = ++usersRequestRef.current;
     appliedFilters.current = activeFilters;
     setLoading(true);
     setError("");
@@ -136,17 +142,29 @@ export function AdminUsersPage() {
       const cleanFilters = Object.fromEntries(
         Object.entries(activeFilters).filter(([, value]) => value),
       );
-      setUsers(await getManagedUsers(cleanFilters));
+      const result = await getManagedUsers({ ...cleanFilters, page: requestedPage, pageSize: 10 });
+      if (request !== usersRequestRef.current) return;
+      setUsers(result.users);
+      setPageCount(result.pageInfo.pageCount);
+      setUserPage(requestedPage);
+      pageRef.current = requestedPage;
     } catch (requestError) {
-      setError(getApiError(requestError));
+      if (request === usersRequestRef.current) setError(getApiError(requestError));
     } finally {
-      setLoading(false);
+      if (request === usersRequestRef.current) setLoading(false);
     }
   }, []);
 
   const loadDoctorOptions = useCallback(async () => {
     try {
-      const doctors = await getManagedUsers({ role: "DOCTOR" });
+      const doctors = [];
+      let page = 1;
+      while (true) {
+        const result = await getManagedUsers({ role: "DOCTOR", page, pageSize: 50 });
+        doctors.push(...result.users);
+        if (page >= result.pageInfo.pageCount) break;
+        page += 1;
+      }
       setDoctorOptions(
         doctors
           .filter((doctor) => doctor.doctorProfileId)
@@ -212,7 +230,7 @@ export function AdminUsersPage() {
     setRoleSearchLoading(true);
 
     try {
-      const matches = await getManagedUsers({ search: email });
+      const { users: matches } = await getManagedUsers({ search: email, page: 1, pageSize: 10 });
       const exactMatch =
         matches.find((user) => user.email.toLowerCase() === email) ?? null;
 
@@ -295,7 +313,7 @@ export function AdminUsersPage() {
 
   async function submitFilters(event) {
     event.preventDefault();
-    await loadUsers(filters);
+    await loadUsers(filters, 1);
   }
 
   async function changeStatus(userId, status) {
@@ -918,6 +936,16 @@ export function AdminUsersPage() {
           </tbody>
         </table>
       </div>
+      <Pager
+        className="mt-3"
+        itemName="users"
+        page={userPage}
+        pageCount={pageCount}
+        hasPrevious={!loading && userPage > 1}
+        hasNext={!loading && userPage < pageCount}
+        onPrevious={() => loadUsers(appliedFilters.current, userPage - 1)}
+        onNext={() => loadUsers(appliedFilters.current, userPage + 1)}
+      />
     </section>
   );
 }

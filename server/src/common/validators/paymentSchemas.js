@@ -3,6 +3,13 @@ import { z } from "zod";
 const optionalText = (maximum) =>
   z.string().trim().max(maximum).optional().or(z.literal(""));
 
+export const patientPaymentQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).optional(),
+  pageSize: z.coerce.number().int().min(1).max(50).optional(),
+  view: z.enum(["CURRENT", "HISTORY"]).optional(),
+  filter: z.enum(["ALL", "PAYABLE", "PENDING_VERIFICATION", "REJECTED"]).optional(),
+});
+
 export const submitPatientPaymentSchema = z
   .object({
     amountPaid: z.coerce.number().nonnegative().max(1_000_000),

@@ -20,6 +20,7 @@ import { registerWalkInVisit } from "./walkInService.js";
 import { isInvitationEligibleUser } from "./patientInvitationService.js";
 import { ensureConsultationCharge } from "./consultationBillingService.js";
 import { triggerSmsDispatch } from "./smsService.js";
+import { findPatientDirectoryPage } from "./patientDirectoryPage.js";
 
 const activeQueueStatuses = ["WAITING", "CALLED", "SERVING"];
 
@@ -241,7 +242,7 @@ export async function listStaffDoctors() {
   }));
 }
 
-export async function searchPatients(search, view = "ACTIVE") {
+export async function searchPatients(search, view = "ACTIVE", paging = {}) {
   const trimmedSearch = search?.trim() ?? "";
   const archivedView = view === "ARCHIVED";
   const archivedIds = await listArchivedPatientIds();
@@ -249,7 +250,12 @@ export async function searchPatients(search, view = "ACTIVE") {
   /* Nothing archived means the default list needs no condition at all, and
      the archived list is empty without a second query. */
   if (archivedView && archivedIds.length === 0) {
-    return [];
+    if (paging.cursor) {
+      throw new AppError("Patient page cursor is invalid. Start at the first page.", 400);
+    }
+    return paging.pageSize
+      ? { patients: [], pageInfo: { nextCursor: null } }
+      : [];
   }
 
   const archiveScope = archivedView
@@ -258,7 +264,7 @@ export async function searchPatients(search, view = "ACTIVE") {
       ? { id: { notIn: archivedIds } }
       : {};
   const archiveDetails = archivedView ? await listArchivedPatients() : null;
-  const patients = await prisma.patient.findMany({
+  const patientQuery = {
     where: {
       user: { role: { code: "PATIENT" } },
       ...archiveScope,
@@ -275,7 +281,16 @@ export async function searchPatients(search, view = "ACTIVE") {
     },
     orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
     take: trimmedSearch ? 20 : 200,
-  });
+  };
+  const page = paging.pageSize
+    ? await findPatientDirectoryPage(prisma, {
+        where: patientQuery.where,
+        include: patientQuery.include,
+        pageSize: paging.pageSize,
+        cursor: paging.cursor,
+      })
+    : null;
+  const patients = page?.patients ?? await prisma.patient.findMany(patientQuery);
 
   const completedAppointments = patients.length
     ? await prisma.appointment.findMany({
@@ -295,7 +310,7 @@ export async function searchPatients(search, view = "ACTIVE") {
     completedByPatient.set(appointment.patientId, patientVisits);
   }
 
-  return patients.map((patient) => ({
+  const results = patients.map((patient) => ({
     ...(archiveDetails
       ? { archive: archiveDetails.get(patient.id) ?? null }
       : {}),
@@ -363,6 +378,9 @@ export async function searchPatients(search, view = "ACTIVE") {
         }
       : null,
   }));
+  return page
+    ? { patients: results, pageInfo: { nextCursor: page.nextCursor } }
+    : results;
 }
 
 export async function registerWalkIn(userId, input, clientOrigin) {
