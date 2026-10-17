@@ -40,6 +40,8 @@ import {
   listBackups,
   restoreBackup,
 } from "../services/backupService.js";
+import { latestOffsiteBackupStatus } from "../services/offsiteBackupService.js";
+import { offsiteBackupRuntimeStatus } from "../services/offsiteBackupScheduler.js";
 
 export async function getUsers(req, res) {
   const query = adminUserQuerySchema.parse(req.query);
@@ -151,6 +153,11 @@ export async function getAuditTrail(req, res) {
 export async function getBackups(_req, res) {
   const backups = await listBackups();
   res.json({ backups });
+}
+
+export async function getOffsiteBackupStatus(_req, res) {
+  const status = await latestOffsiteBackupStatus();
+  res.json({ ...status, ...offsiteBackupRuntimeStatus() });
 }
 
 export async function makeBackup(req, res) {
