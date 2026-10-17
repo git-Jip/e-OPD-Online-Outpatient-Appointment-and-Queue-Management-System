@@ -172,6 +172,7 @@ try {
 
   assert.equal(googleAdminResult.user.role, "ADMIN");
   assert.equal(googleAdminResult.redirectPath, "/admin/dashboard");
+  assert.equal(googleAdminResult.createdDuringSync, false);
 
   const googlePatientResult = await syncClerkUser(
     {
@@ -189,6 +190,17 @@ try {
   assert.equal(googlePatientResult.user.role, "PATIENT");
   assert.equal(googlePatientResult.user.profileComplete, false);
   assert.equal(googlePatientResult.redirectPath, "/patient/profile");
+  assert.equal(googlePatientResult.createdDuringSync, true);
+
+  const returningPatientResult = await syncClerkUser({
+    id: "role-test-google-patient",
+    primaryEmailAddress: {
+      emailAddress: `google-patient@${testDomain}`,
+      verification: { status: "verified" },
+    },
+    emailAddresses: [],
+  }, { mode: "sign-in" });
+  assert.equal(returningPatientResult.createdDuringSync, false);
 
   const googlePatientRecord = await prisma.patient.findUnique({
     where: { userId: googlePatientResult.user.id },
