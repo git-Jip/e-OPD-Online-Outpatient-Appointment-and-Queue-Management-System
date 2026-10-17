@@ -42,13 +42,16 @@ export function fullAppointmentSlot(window, startTime) {
   return { startTime, endTime: appointmentMinutesToTime(start + duration) };
 }
 
-export function listOpenAppointmentTimes(
+/* Every slot the windows produce, each carrying why it cannot be requested.
+ * The patient scheduler needs the taken ones too: a time that disappears looks
+ * like a time the doctor never offered, so it is listed and refused instead. */
+export function listAppointmentSlots(
   windows,
   unavailableExceptions,
   appointments,
   currentTime = null,
 ) {
-  const times = new Map();
+  const slots = new Map();
   for (const window of windows) {
     if (!Number.isInteger(window.slotDurationMinutes) || window.slotDurationMinutes <= 0) {
       continue;
@@ -61,26 +64,56 @@ export function listOpenAppointmentTimes(
     ) {
       const startTime = appointmentMinutesToTime(start);
       const slot = fullAppointmentSlot(window, startTime);
-      if (!slot || (currentTime && startTime <= currentTime)) {
+      if (!slot) {
         continue;
       }
-      if (
+
+      let reason = null;
+      if (currentTime && startTime <= currentTime) {
+        reason = "PAST";
+      } else if (
         unavailableExceptions.some(
           (exception) =>
             !exception.startTime ||
             !exception.endTime ||
             appointmentIntervalsOverlap(slot, exception),
-        ) ||
+        )
+      ) {
+        reason = "UNAVAILABLE";
+      } else if (
         appointments.some((appointment) =>
           appointmentIntervalsOverlap(slot, appointment),
         )
       ) {
-        continue;
+        reason = "TAKEN";
       }
-      times.set(startTime, slot);
+
+      const entry = { ...slot, available: reason === null, reason };
+      const existing = slots.get(startTime);
+      /* Overlapping windows can offer the same start time; the one that can
+       * still be booked wins. */
+      if (!existing || (!existing.available && entry.available)) {
+        slots.set(startTime, entry);
+      }
     }
   }
-  return [...times.values()].sort((left, right) =>
+  return [...slots.values()].sort((left, right) =>
     left.startTime.localeCompare(right.startTime),
   );
+}
+
+export function listOpenAppointmentTimes(
+  windows,
+  unavailableExceptions,
+  appointments,
+  currentTime = null,
+) {
+  return listAppointmentSlots(
+    windows,
+    unavailableExceptions,
+    appointments,
+    currentTime,
+  )
+    .filter((slot) => slot.available)
+    .map(({ startTime, endTime }) => ({ startTime, endTime }));
 }
