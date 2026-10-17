@@ -57,6 +57,6 @@ export async function downloadReport(req, res) {
   const { id } = operationIdSchema.parse(req.params);
   const report = await getReportDownload(req.auth.userId, id);
   res.attachment(report.fileName);
-  res.type("text/csv");
+  res.type(report.format === "PDF" ? "application/pdf" : "text/csv");
   await pipeline(createReadStream(report.storagePath), res);
 }

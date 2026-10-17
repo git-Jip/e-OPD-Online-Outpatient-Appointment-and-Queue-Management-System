@@ -23,6 +23,7 @@
     "test:staff": "tsx tests/run-integration-test.js tests/integration/staff-flow.test.js",
     "test:walk-in-invitation": "tsx tests/run-integration-test.js tests/integration/walk-in-invitation-flow.test.js",
     "test:operations": "tsx tests/run-integration-test.js tests/integration/operations-flow.test.js",
+    "test:report-pdf": "node tests/unit/report-pdf-service.test.js",
     "test:admin": "tsx tests/run-integration-test.js tests/integration/admin-users-flow.test.js",
     "test:admin-utils": "tsx tests/run-integration-test.js tests/integration/admin-utilities-flow.test.js",
     "prisma:format": "prisma format",
@@ -64,6 +65,7 @@
     "morgan": "^1.11.0",
     "multer": "^2.2.0",
     "nodemailer": "^10.1.1",
+    "pdfkit": "^0.20.2",
     "pg": "^8.22.0",
     "socket.io": "^4.8.3",
     "zod": "^4.4.3"
