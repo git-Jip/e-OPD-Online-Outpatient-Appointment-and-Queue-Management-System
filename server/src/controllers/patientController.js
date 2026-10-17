@@ -7,7 +7,10 @@ import {
   recordClaimTargetParamSchema,
   updatePatientProfileSchema,
 } from "../common/validators/patientSchemas.js";
-import { submitPatientPaymentSchema } from "../common/validators/paymentSchemas.js";
+import {
+  submitPatientPaymentSchema,
+  syncOnlinePaymentSchema,
+} from "../common/validators/paymentSchemas.js";
 import { resolveClientOrigin } from "../config/allowedOrigin.js";
 import {
   bookPatientAppointment,
@@ -136,7 +139,12 @@ export async function createPayMongoCheckout(req, res) {
 
 export async function syncOnlinePayment(req, res) {
   const { id } = idParamSchema.parse(req.params);
-  const payment = await syncPatientOnlinePayment(req.auth.userId, id);
+  const { checkoutHistoryId } = syncOnlinePaymentSchema.parse(req.body ?? {});
+  const payment = await syncPatientOnlinePayment(
+    req.auth.userId,
+    id,
+    checkoutHistoryId,
+  );
   res.json({
     message: "Online payment status checked.",
     payment,

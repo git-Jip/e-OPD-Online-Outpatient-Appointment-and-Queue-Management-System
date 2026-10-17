@@ -788,6 +788,7 @@ export function PaymentPage() {
   const [syncingPaymentId, setSyncingPaymentId] = useState("");
   // The bill returned from checkout while gateway confirmation is pending.
   const [awaitingCheckoutId, setAwaitingCheckoutId] = useState("");
+  const [awaitingCheckoutHistoryId, setAwaitingCheckoutHistoryId] = useState("");
   const handledCheckoutReturnRef = useRef("");
 
   const loadPayments = useCallback(async () => {
@@ -833,16 +834,28 @@ export function PaymentPage() {
 
       setSyncingPaymentId(awaitingCheckoutId);
       try {
-        const synced = await syncOnlinePayment(awaitingCheckoutId);
+        const synced = await syncOnlinePayment(
+          awaitingCheckoutId,
+          awaitingCheckoutHistoryId,
+        );
         if (!active) return;
 
         if (synced.status === "VERIFIED") {
           setAwaitingCheckoutId("");
+          setAwaitingCheckoutHistoryId("");
           setError("");
-          setMessage("Payment verified. It is now in Payment history.");
+          setMessage(synced.reconciliationRequired
+            ? "This bill is verified, but a checkout also needs staff review."
+            : "Payment verified. It is now in Payment history.");
           setPaymentView("HISTORY");
+        } else if (synced.reconciliationRequired) {
+          setAwaitingCheckoutId("");
+          setAwaitingCheckoutHistoryId("");
+          setError("");
+          setMessage("This checkout needs staff review. Your bill has not been changed.");
         } else if (synced.status === "PENDING_VERIFICATION") {
           setAwaitingCheckoutId("");
+          setAwaitingCheckoutHistoryId("");
           setError("");
           setMessage("Payment received and is waiting for review.");
         }
@@ -852,6 +865,7 @@ export function PaymentPage() {
         if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
           if (!active) return;
           setAwaitingCheckoutId("");
+          setAwaitingCheckoutHistoryId("");
           setMessage("");
           setCheckoutReturnError(getApiError(requestError));
         }
@@ -871,12 +885,13 @@ export function PaymentPage() {
       document.removeEventListener("visibilitychange", reconcileCheckout);
       window.clearInterval(checkoutIntervalId);
     };
-  }, [awaitingCheckoutId, loadPayments]);
+  }, [awaitingCheckoutId, awaitingCheckoutHistoryId, loadPayments]);
 
   useEffect(() => {
     const checkoutStatus = searchParams.get("checkout");
     const paymentId = searchParams.get("payment");
-    const returnKey = `${checkoutStatus ?? ""}:${paymentId ?? ""}`;
+    const checkoutHistoryId = searchParams.get("history") ?? "";
+    const returnKey = `${checkoutStatus ?? ""}:${paymentId ?? ""}:${checkoutHistoryId}`;
 
     if (!checkoutStatus || handledCheckoutReturnRef.current === returnKey) {
       return;
@@ -902,16 +917,21 @@ export function PaymentPage() {
       setMessage("Checking online payment status...");
 
       try {
-        const syncedPayment = await syncOnlinePayment(paymentId);
+        const syncedPayment = await syncOnlinePayment(paymentId, checkoutHistoryId);
         if (syncedPayment.status === "VERIFIED") {
-          setMessage("Payment verified. It is now in Payment history.");
+          setMessage(syncedPayment.reconciliationRequired
+            ? "This bill is verified, but a checkout also needs staff review."
+            : "Payment verified. It is now in Payment history.");
           setPaymentView("HISTORY");
           setBreakdownPaymentId("");
+        } else if (syncedPayment.reconciliationRequired) {
+          setMessage("This checkout needs staff review. Your bill has not been changed.");
         } else if (syncedPayment.status === "PENDING_VERIFICATION") {
           setMessage("Payment received and is waiting for review.");
         } else {
           setMessage("Payment confirmation is pending. We'll keep checking.");
           setAwaitingCheckoutId(paymentId);
+          setAwaitingCheckoutHistoryId(checkoutHistoryId);
         }
         await loadPayments();
       } catch (requestError) {
@@ -923,6 +943,7 @@ export function PaymentPage() {
           setError(getApiError(requestError));
           setMessage("Payment confirmation is pending. We'll keep checking.");
           setAwaitingCheckoutId(paymentId);
+          setAwaitingCheckoutHistoryId(checkoutHistoryId);
         }
       } finally {
         setSyncingPaymentId("");

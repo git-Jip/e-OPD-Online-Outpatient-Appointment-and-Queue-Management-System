@@ -21,6 +21,16 @@ import {
    -- an endless render/request loop that unmounted the page. */
 const billableStatuses = ["COMPLETED"];
 
+const checkoutReasonLabels = {
+  AMOUNT_OR_CURRENCY_MISMATCH: "Gateway amount or currency differs from the checkout",
+  CHECKOUT_OUTCOME_UNCERTAIN: "Checkout creation could not be confirmed",
+  GATEWAY_PAYMENT_ID_MISSING: "Gateway payment ID is missing",
+  LEGACY_AMOUNT_UNKNOWN: "Original checkout amount could not be confirmed",
+  NEW_PAYMENT_EVIDENCE_AFTER_REVIEW: "New gateway payment details arrived after staff review",
+  PAID_DURING_CHECKOUT_CHANGE: "Payment arrived while the checkout was changing",
+  SUPERSEDED_OR_CHANGED_BILL: "Payment belongs to an older checkout or changed bill",
+};
+
 function gatewayAmount(centavos, currency) {
   return centavos === null || centavos === undefined
     ? "Unknown"
@@ -100,6 +110,19 @@ function CheckoutReconciliationPanel() {
         await load();
       }
     } catch (requestError) {
+      if (requestError.response?.status === 409) {
+        setNotes((current) => {
+          const next = { ...current };
+          delete next[item.id];
+          return next;
+        });
+        setCheckoutIds((current) => {
+          const next = { ...current };
+          delete next[item.id];
+          return next;
+        });
+        await load();
+      }
       setError(getApiError(requestError));
     } finally {
       setBusyId("");
@@ -187,7 +210,10 @@ function CheckoutReconciliationPanel() {
                 Gateway: {gatewayAmount(item.paidAmountCentavos, item.paidCurrency)} · Expected: {gatewayAmount(item.expectedAmountCentavos, item.expectedCurrency)} · Current bill: PHP {Number(item.billAmountDue).toFixed(2)} ({item.billStatus})
               </p>
               <p className="mt-1 text-sm text-ink-soft">
-                Reason: {item.reason?.replaceAll("_", " ") ?? "Needs review"} · {item.paidAt ? "Received" : "Started"}: {new Date(item.paidAt ?? item.createdAt).toLocaleString()}
+                Reason: {checkoutReasonLabels[item.reason] ?? "Checkout needs manual review"} · {item.paidAt
+                  ? `Paid: ${new Date(item.paidAt).toLocaleString()}`
+                  : `Checkout requested: ${item.requestedAt
+                    ? new Date(item.requestedAt).toLocaleString() : "Time unavailable"}`}
               </p>
               <p className="mt-1 break-all text-xs text-ink-soft">
                 Checkout {item.checkoutSessionId ?? "Unknown"} · Payment {item.gatewayPaymentId ?? "Unknown"}
