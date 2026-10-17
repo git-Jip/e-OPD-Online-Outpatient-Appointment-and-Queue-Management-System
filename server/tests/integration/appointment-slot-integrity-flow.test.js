@@ -177,6 +177,19 @@ async function main() {
   const accepted = await book(headers[1], "09:00");
   assert.equal(accepted.appointment.status, "PENDING");
   assert.equal(accepted.appointment.endTime, "09:30");
+  const secretary = await prisma.user.findUniqueOrThrow({
+    where: { email: emails.secretaryEmail },
+  });
+  assert.equal(
+    await prisma.notification.count({
+      where: {
+        userId: secretary.id,
+        appointmentId: accepted.appointment.id,
+        title: "New appointment request",
+      },
+    }),
+    1,
+  );
   assert.equal((await expectRejection(book(headers[2], "09:00")))?.status, 409);
   const refreshed = await request(
     `/doctors/${doctorId}/availability?date=${dateText}`,
