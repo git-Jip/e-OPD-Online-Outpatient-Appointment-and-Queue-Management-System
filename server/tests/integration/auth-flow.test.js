@@ -168,6 +168,7 @@ try {
   });
 
   assert.equal(googleAdminResult.user.role, "ADMIN");
+  assert.equal(googleAdminResult.createdDuringSync, false);
   assert.equal(googleAdminResult.redirectPath, "/admin/dashboard");
 
   const googlePatientResult = await syncClerkUser(
@@ -184,6 +185,7 @@ try {
   );
 
   assert.equal(googlePatientResult.user.role, "PATIENT");
+  assert.equal(googlePatientResult.createdDuringSync, true);
   assert.equal(googlePatientResult.user.profileComplete, false);
   assert.equal(googlePatientResult.redirectPath, "/patient/profile");
 

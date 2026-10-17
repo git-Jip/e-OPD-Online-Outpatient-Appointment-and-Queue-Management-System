@@ -378,6 +378,7 @@ export async function syncClerkUser(clerkUser, options = {}) {
 
   let user = identityUser ?? emailUser;
   const isAlreadyLinked = Boolean(identityUser);
+  let createdDuringSync = false;
 
   if (!isAlreadyLinked && emailUser && options.mode === "sign-up") {
     throw new AppError(
@@ -430,6 +431,7 @@ export async function syncClerkUser(clerkUser, options = {}) {
       where: { id: createdUser.id },
       include: userWithProfile,
     });
+    createdDuringSync = true;
   }
 
   if (user.status !== "ACTIVE") {
@@ -479,6 +481,7 @@ export async function syncClerkUser(clerkUser, options = {}) {
       : {}),
     user: serializedUser,
     redirectPath: getPatientSetupPath(serializedUser),
+    createdDuringSync,
   };
 }
 

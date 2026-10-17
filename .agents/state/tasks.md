@@ -5,6 +5,7 @@ lines to `archive/YYYY-MM.md` at the start of each month.
 
 | Feature | Status | Current plan | Owner | Updated | Checks |
 | --- | --- | --- | --- | --- | --- |
+| [20261016-patient-signup-registration](../features/20261016-patient-signup-registration/) | approved | Plans 1-2 independently reviewed for spec revision 4 | implementer | 2026-10-16 | Patient form before Clerk, one-entry tab draft, two-column layout, and back path reviewed. Final focused draft checks 4/4, lint, build, schema validation, and diff check passed. Real verified signup/profile save and full staff invitation remain untested. No commit or push. |
 | <!-- [20260101-example](../features/20260101-example/) --> | <!-- in-progress --> | <!-- 2 of 3 --> | <!-- implementer --> | <!-- 2026-01-02 --> | <!-- types pass, lint pass, test pass, build pass --> |
 | [20260927-landing-minimal-orange](../features/20260927-landing-minimal-orange/) | implemented (unreviewed) | none - implemented directly | reviewer | 2026-09-27 | lint pass, build pass |
 | [20260927-app-wide-apple-repaint](../features/20260927-app-wide-apple-repaint/) | implemented (unreviewed) | none - implemented directly, 6 phases | reviewer | 2026-09-27 | lint pass, build pass |
