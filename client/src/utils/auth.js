@@ -39,3 +39,7 @@ export function getUserHomePath(user) {
 
   return getRoleDashboardPath(user?.role);
 }
+
+export function getSignupCompletionPath(user) {
+  return getUserHomePath(user);
+}

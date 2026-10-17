@@ -2,6 +2,7 @@ import {
   useAuth as useClerkAuth,
   useClerk,
   useSession,
+  useSignUp,
 } from "@clerk/react";
 import {
   createContext,
@@ -15,6 +16,13 @@ import {
 import { clerkPaths, isClerkConfigured } from "../config/clerk.js";
 import { isApplicationMfaClientEnabled } from "../config/applicationMfa.js";
 import { revokeApplicationMfaSession } from "../services/applicationMfaService.js";
+import { clearPatientSignupChoice } from "../utils/patientSignupChoice.js";
+import {
+  clearPatientSignupDraft,
+  getPatientSignupDraft,
+  isCurrentClerkSignup,
+  reconcilePatientSignupDraft,
+} from "../utils/patientSignupDraft.js";
 import { getCurrentUser, syncClerkSession } from "../services/authService.js";
 import {
   getApiError,
@@ -85,11 +93,16 @@ function UnconfiguredAuthProvider({ children }) {
 
 function ClerkAuthProvider({ children }) {
   const clerk = useClerk();
+  const { signUp } = useSignUp();
+  const clerkSignUpStatus = signUp?.status;
+  const clerkSignUpUserId = signUp?.createdUserId;
+  const clerkSignUpSessionId = signUp?.createdSessionId;
   const {
     getToken,
     isLoaded: isClerkLoaded,
     isSignedIn,
     sessionId,
+    userId: clerkUserId,
   } = useClerkAuth();
   const { session } = useSession();
   const [user, setUser] = useState(null);
@@ -114,7 +127,19 @@ function ClerkAuthProvider({ children }) {
       }
 
       try {
-        return await syncClerkSession(clerkToken, mode);
+        const result = await syncClerkSession(clerkToken, mode);
+        if (mode === "sign-up") {
+          reconcilePatientSignupDraft(
+            result.user,
+            result.createdDuringSync,
+            isCurrentClerkSignup({
+              status: clerkSignUpStatus,
+              createdUserId: clerkSignUpUserId,
+              createdSessionId: clerkSignUpSessionId,
+            }, clerkUserId, sessionId),
+          );
+        }
+        return result;
       } catch (error) {
         const isExistingAccount =
           mode === "sign-up" &&
@@ -124,13 +149,15 @@ function ClerkAuthProvider({ children }) {
           );
 
         if (isExistingAccount) {
+          clearPatientSignupDraft();
+          clearPatientSignupChoice();
           return syncClerkSession(clerkToken, "sign-in");
         }
 
         throw error;
       }
     },
-    [getToken],
+    [clerkSignUpSessionId, clerkSignUpStatus, clerkSignUpUserId, clerkUserId, getToken, sessionId],
   );
 
   useEffect(() => {
@@ -145,6 +172,10 @@ function ClerkAuthProvider({ children }) {
 
     if (!isSignedIn || !sessionId) {
       refreshEpochRef.current += 1;
+      if (getPatientSignupDraft()?.boundUserId || getPatientSignupDraft()?.recoveryUserId) {
+        clearPatientSignupDraft();
+        clearPatientSignupChoice();
+      }
       clearSessionSync();
       setUser(null);
       setAuthError("");
@@ -202,6 +233,8 @@ function ClerkAuthProvider({ children }) {
   useEffect(() => {
     const clearExpiredSession = () => {
       refreshEpochRef.current += 1;
+      clearPatientSignupDraft();
+      clearPatientSignupChoice();
       clearSessionSync();
       setUser(null);
       setAuthError("Your secure session expired. Please sign in again.");
@@ -316,6 +349,8 @@ function ClerkAuthProvider({ children }) {
   }, []);
 
   const logout = useCallback(async (redirectUrl = clerkPaths.signIn) => {
+    clearPatientSignupChoice();
+    clearPatientSignupDraft();
     if (isApplicationMfaClientEnabled && clerk.session?.id) {
       await revokeApplicationMfaSession();
     }
@@ -354,6 +389,17 @@ function ClerkAuthProvider({ children }) {
 }
 
 export function AuthProvider({ children }) {
+  useEffect(() => {
+    const recheckDraft = () => getPatientSignupDraft();
+    recheckDraft();
+    window.addEventListener("focus", recheckDraft);
+    document.addEventListener("visibilitychange", recheckDraft);
+    return () => {
+      window.removeEventListener("focus", recheckDraft);
+      document.removeEventListener("visibilitychange", recheckDraft);
+    };
+  }, []);
+
   if (!isClerkConfigured) {
     return <UnconfiguredAuthProvider>{children}</UnconfiguredAuthProvider>;
   }

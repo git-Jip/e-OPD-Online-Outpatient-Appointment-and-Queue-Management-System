@@ -51,7 +51,8 @@ function AlertIcon() {
 
 export function AuthLayout() {
   const { pathname } = useLocation();
-  const copy = pathname.startsWith("/signup")
+  const isSignup = pathname.startsWith("/signup");
+  const copy = isSignup
     ? pageCopy.signup
     : pathname.startsWith("/login")
       ? pageCopy.login
@@ -132,8 +133,8 @@ export function AuthLayout() {
           </div>
         </section>
 
-        <section aria-label="Account access" className="auth-shell-form flex items-center justify-center bg-white px-5 py-10 sm:px-10">
-          <div className="w-full max-w-md">
+        <section aria-label="Account access" className="auth-shell-form flex justify-center bg-white px-5 py-10 sm:px-10">
+          <div className={`my-auto w-full ${isSignup ? "max-w-2xl" : "max-w-md"}`}>
             <Outlet />
           </div>
         </section>

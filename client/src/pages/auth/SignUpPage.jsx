@@ -1,13 +1,23 @@
 import { SignUp } from "@clerk/react";
-import { useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   clerkAuthModeStorageKey,
   clerkPaths,
   isClerkConfigured,
 } from "../../config/clerk.js";
 import { useAuth } from "../../contexts/AuthContext.jsx";
-import { getUserHomePath } from "../../utils/auth.js";
+import { PreAccountPatientForm } from "../../components/patient/PreAccountPatientForm.jsx";
+import { getSignupCompletionPath } from "../../utils/auth.js";
+import {
+  clearPatientSignupDraft,
+  getPatientSignupDraft,
+  savePatientSignupDraft,
+} from "../../utils/patientSignupDraft.js";
+import {
+  clearPatientSignupChoice,
+  setPatientSignupChoice,
+} from "../../utils/patientSignupChoice.js";
 
 function LoadingAuthState() {
   return (
@@ -58,6 +68,15 @@ function SyncFailure({ message, onRetry, onSignOut }) {
 
 export function SignUpPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const isPublicSignup = location.pathname.replace(/\/+$/, "") === clerkPaths.signUp;
+  const isInvitationContinuation = location.pathname.replace(/\/+$/, "") === `${clerkPaths.signUp}/continue`;
+  const [patientChoice, setPatientChoice] = useState("");
+  const [accountStep, setAccountStep] = useState(() => {
+    const draft = getPatientSignupDraft();
+    return Boolean(draft && !draft.boundUserId);
+  });
+  const [formDetails, setFormDetails] = useState(null);
   const {
     authError,
     clerkSignedIn,
@@ -73,16 +92,43 @@ export function SignUpPage() {
 
   useEffect(() => {
     if (!loading && user) {
-      navigate(getUserHomePath(user), { replace: true });
+      navigate(getSignupCompletionPath(user), { replace: true });
     }
   }, [loading, navigate, user]);
 
-  if (loading || user) {
-    return <LoadingAuthState />;
+  function choosePatientType(choice) {
+    clearPatientSignupDraft();
+    setPatientSignupChoice(choice);
+    setPatientChoice(choice);
+    setAccountStep(false);
   }
 
-  if (!isClerkConfigured) {
-    return <ConfigurationRequired />;
+  function changePatientType(details) {
+    setFormDetails(details);
+    clearPatientSignupChoice();
+    clearPatientSignupDraft();
+    setPatientChoice("");
+    setAccountStep(false);
+  }
+
+  function continueToAccount(details) {
+    savePatientSignupDraft(patientChoice, details);
+    setFormDetails(details);
+    setAccountStep(true);
+  }
+
+  function editPatientInformation() {
+    const draft = getPatientSignupDraft();
+    if (draft) {
+      setPatientChoice(draft.choice);
+      setFormDetails(draft.details);
+    }
+    setAccountStep(false);
+    if (!isPublicSignup) navigate(clerkPaths.signUp);
+  }
+
+  if (loading || user) {
+    return <LoadingAuthState />;
   }
 
   if (clerkSignedIn && authError) {
@@ -95,9 +141,58 @@ export function SignUpPage() {
     );
   }
 
+  if (!isClerkConfigured) {
+    return <ConfigurationRequired />;
+  }
+
+  if (isPublicSignup && !patientChoice && !accountStep) {
+    return (
+      <section className="w-full" aria-labelledby="patient-type-heading">
+        <p className="text-sm font-semibold text-accent-700">Patient registration</p>
+        <h2 id="patient-type-heading" className="mt-3 text-2xl font-semibold tracking-tight text-ink">
+          Have you visited this hospital before?
+        </h2>
+        <p className="mt-2 text-sm leading-6 text-ink-soft">
+          Choose one to continue creating your e-OPD account.
+        </p>
+        <div className="mt-6 grid gap-3 sm:grid-cols-2">
+          <button type="button" onClick={() => choosePatientType("new")} className="rounded-2xl border border-hairline bg-white p-5 text-left transition hover:border-accent-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-600">
+            <span className="block font-semibold text-ink">New patient</span>
+            <span className="mt-2 block text-sm leading-6 text-ink-soft">I have not visited this hospital before.</span>
+          </button>
+          <button type="button" onClick={() => choosePatientType("old")} className="rounded-2xl border border-hairline bg-white p-5 text-left transition hover:border-accent-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-600">
+            <span className="block font-semibold text-ink">Existing hospital patient</span>
+            <span className="mt-2 block text-sm leading-6 text-ink-soft">I have visited this hospital before.</span>
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  if (isPublicSignup && !accountStep) {
+    return (
+      <PreAccountPatientForm
+        patientChoice={patientChoice}
+        initialDetails={formDetails}
+        onChangeType={changePatientType}
+        onContinue={continueToAccount}
+      />
+    );
+  }
+
   return (
     <div className="w-full">
-      <div className="flex w-full justify-center">
+      {!isInvitationContinuation && accountStep && getPatientSignupDraft() ? (
+        <div className="mb-5 flex items-center justify-between gap-3 rounded-xl border border-hairline bg-canvas-muted px-4 py-3 text-sm">
+          <span className="font-semibold text-ink">
+            {(patientChoice || getPatientSignupDraft()?.choice) === "new" ? "New patient" : "Existing hospital patient"}
+          </span>
+          <button type="button" onClick={editPatientInformation} className="font-semibold text-accent-700 underline underline-offset-2">
+            Edit patient information
+          </button>
+        </div>
+      ) : null}
+      <div className="mx-auto flex w-full max-w-md justify-center">
         <SignUp
           routing="path"
           path={clerkPaths.signUp}
