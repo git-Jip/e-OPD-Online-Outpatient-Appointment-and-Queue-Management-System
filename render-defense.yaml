@@ -33,7 +33,7 @@ services:
       - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
       - key: CLIENT_URL
-        value: https://e-opd-bbhmc-defense-web.onrender.com
+        value: https://e-opd-bbhmc.onrender.com
       - key: CLERK_PUBLISHABLE_KEY
         sync: false
       - key: CLERK_SECRET_KEY
