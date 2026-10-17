@@ -1,0 +1,21 @@
+---
+artifact: review
+schema: 1
+feature: 20261012-staging-access-reliability
+plan: 3
+status: pass
+---
+
+# Review 3: Clerk sync correlation
+
+Independent reviewer; no product code or staging state changed. I reviewed approved spec revision 3, Plan 3, Implementation 3, the actual tracked diff and new auth files against baseline `90802bd`. Other dirty Plan 4 upload work and Plan 5's rejected retry are outside this verdict. Expert skill: `sdd-review`; the skill inventory has no matching non-workflow review skill.
+
+**Verdict: PASS for Plan 3 instrumentation and bounded observation.** The subsequent read-only exact-request/object check closes the earlier final-state evidence gap. The intermittent HTTP 500 remains unresolved: no exact failed request recurred with the new trace, so no database, Clerk, timeout, or retry repair is justified.
+
+- T3.1 / D3, D6: `server/src/app.js:23-27` attaches an opaque request ID only to the sync route and exposes it to the browser. `server/src/security/clerkSyncHandler.js:11-52` marks Clerk retrieval, account work, MFA and response stages without changing the original auth result. `server/src/services/authService.js:321,398,445,477` marks local account boundaries. `server/src/middleware/errorHandler.js:39-43` writes one structured record for traced 5xx failures in place of the raw exception. `server/src/security/clerkSyncTrace.js:53-79` allowlists stage, error class/code and dependency status; no raw message, token, email, Clerk ID, SQL, URL or body enters that record.
+- T3.2 / AC5 safety: `server/tests/unit/clerk-sync-trace.test.js` covers success plus injected Clerk, lookup and transaction failures, one safe record per failure, unchanged generic 500, no private exception text, and unchanged user/MFA response composition. `server/tests/integration/auth-flow.test.js:176-214` checks a controlled failed attempt followed by the same Doctor account and role with no duplicate. Existing integration cases at `:341-406` exercise personnel MFA policy. I did not independently rerun the database-writing integration suite; its prior local disposable-DB pass is an implementer report, not a reviewer observation.
+- T3.3 / AC1, AC5, AC7, AC8: Implementation 3 reports that the first preflighted fictional Doctor reached the correct dashboard, a later switch showed a non-designated Doctor identity and the trial stopped, and a final guarded exact-fictional-Doctor sync returned HTTP 200. The temporary guard was removed. No 500 recurred. Final readback checked 42 migrations, the bucket's private flag and aggregate two-object count, the inactive DEMO rule, and zero pending/processing SMS; trial processes stopped. A subsequent read-only staging SQL check matched exactly one request with ID prefix `106f2906`: `READY_FOR_RELEASE`, `UNPAID`, amount paid `0.00`, unreleased, 626-byte document at the earlier upload timestamp, expected bucket/request-ID path shape, exactly one referenced private Storage object, and one object under that request prefix. These reported values match the earlier fictional request state and meet Plan 3's exact-request/object readback. I did not independently query staging or inspect raw SQL output; hosted facts are implementer-reported. The non-designated identity is a safety stop, not evidence of a server role-mapping defect or a successful targeted sign-in.
+
+Reviewer checks: `node server/tests/unit/clerk-sync-trace.test.js`, `npm run lint`, `npm run build`, dummy-URL `npm run db:validate`, `git diff --check`, `scripts/sync-skills.ps1 -CheckOnly`, and `scripts/sdd-doctor.ps1 -Feature 20261012-staging-access-reliability -AllowProjectTemplate` all exited 0. Build emitted the existing large-chunk advisory; diff check emitted a line-ending warning. Full integration and browser suites were not rerun. No migration is needed because this plan changes no schema, role, permission, status, relationship or persisted field. No commit, push or deployment was reviewed.
+
+Minor test limit: the unit success case injects an MFA-state function instead of exercising the real Clerk gate through HTTP. The policy implementation was not changed, and the existing integration test covers personnel MFA. A future cause-specific fix should include an end-to-end auth regression at the evidenced failing boundary.

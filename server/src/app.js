@@ -16,12 +16,15 @@ import { patientRouter } from "./routes/patientRoutes.js";
 import { payMongoWebhookRouter } from "./routes/payMongoWebhookRoutes.js";
 import { staffRouter } from "./routes/staffRoutes.js";
 import { errorHandler, notFound } from "./middleware/errorHandler.js";
+import { beginClerkSyncTrace } from "./security/clerkSyncTrace.js";
 
 export const app = express();
 
+app.use(beginClerkSyncTrace);
 app.use(helmet());
 app.use(
   cors({
+    exposedHeaders: ["X-Request-ID"],
     origin(origin, callback) {
       if (isAllowedOrigin(origin)) {
         callback(null, true);
