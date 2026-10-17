@@ -53,6 +53,11 @@ export async function getStaffAppointments(filters = {}) {
   return response.data.appointments;
 }
 
+export async function getStaffAppointmentsPage(filters = {}) {
+  const response = await api.get("/staff/appointments", { params: filters });
+  return response.data;
+}
+
 export async function processStaffAppointment(appointmentId, details) {
   const response = await api.patch(
     `/staff/appointments/${appointmentId}`,

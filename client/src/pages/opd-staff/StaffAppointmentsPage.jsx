@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { Pager } from "../../components/common/Pager.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
 import {
-  getStaffAppointments,
+  getStaffAppointmentsPage,
   getStaffDoctors,
   processStaffAppointment,
 } from "../../services/staffService.js";
@@ -13,17 +14,11 @@ import {
 } from "../../utils/appointmentCheckInWindow.js";
 
 const today = getHospitalDateText();
+
+const appointmentsPerPage = 10;
 const statuses = [
-  "PENDING",
-  "REJECTED",
-  "CONFIRMED",
-  "CHECKED_IN",
-  "IN_QUEUE",
-  "IN_CONSULTATION",
-  "COMPLETED",
-  "CANCELLED",
-  "NO_SHOW",
-  "EXPIRED",
+  "PENDING", "REJECTED", "CONFIRMED", "CHECKED_IN", "IN_QUEUE",
+  "IN_CONSULTATION", "COMPLETED", "CANCELLED", "NO_SHOW", "EXPIRED",
 ];
 
 export function StaffAppointmentsPage() {
@@ -38,21 +33,49 @@ export function StaffAppointmentsPage() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [currentTime, setCurrentTime] = useState(() => new Date());
+  const [loading, setLoading] = useState(true);
+  const [cursor, setCursor] = useState(null);
+  const [cursorHistory, setCursorHistory] = useState([]);
+  const [nextCursor, setNextCursor] = useState(null);
+  const [appliedPatient, setAppliedPatient] = useState("");
+  const requestId = useRef(0);
+  const [listFilters, setListFilters] = useState({
+    specialization: "ALL",
+    source: "ALL",
+    patient: "",
+  });
 
   const loadAppointments = useCallback(async () => {
+    const currentRequest = ++requestId.current;
+    setLoading(true);
     setError("");
     try {
-      setAppointments(
-        await getStaffAppointments({
-          ...(filters.date ? { date: filters.date } : {}),
-          ...(filters.doctorId ? { doctorId: filters.doctorId } : {}),
-          ...(filters.status ? { status: filters.status } : {}),
-        }),
-      );
+      const result = await getStaffAppointmentsPage({
+        ...(filters.date ? { date: filters.date } : {}),
+        ...(filters.doctorId ? { doctorId: filters.doctorId } : {}),
+        ...(filters.status ? { status: filters.status } : {}),
+        ...(listFilters.specialization !== "ALL"
+          ? { specialization: listFilters.specialization }
+          : {}),
+        ...(listFilters.source !== "ALL" ? { source: listFilters.source } : {}),
+        ...(appliedPatient ? { patient: appliedPatient } : {}),
+        ...(cursor ? { cursor } : {}),
+        limit: appointmentsPerPage,
+      });
+      if (currentRequest !== requestId.current) return;
+      setAppointments(result.appointments);
+      setNextCursor(result.nextCursor);
     } catch (requestError) {
-      setError(getApiError(requestError));
+      if (currentRequest === requestId.current) setError(getApiError(requestError));
+    } finally {
+      if (currentRequest === requestId.current) setLoading(false);
     }
-  }, [filters.date, filters.doctorId, filters.status]);
+  }, [appliedPatient, cursor, filters.date, filters.doctorId, filters.status, listFilters.source, listFilters.specialization]);
+
+  function resetPaging() {
+    setCursor(null);
+    setCursorHistory([]);
+  }
 
   useEffect(() => {
     getStaffDoctors().then(setDoctors).catch((requestError) => setError(getApiError(requestError)));
@@ -93,8 +116,17 @@ export function StaffAppointmentsPage() {
     }
   }
 
+  const specializations = useMemo(
+    () =>
+      Array.from(
+        new Set(doctors.map((doctor) => doctor.specialization).filter(Boolean)),
+      ).sort((left, right) => left.localeCompare(right)),
+    [doctors],
+  );
+
   function changeView(nextView) {
     setView(nextView);
+    resetPaging();
     setFilters((current) => ({
       ...current,
       date: nextView === "HISTORY" ? "" : today,
@@ -143,25 +175,126 @@ export function StaffAppointmentsPage() {
         </button>
       </div>
 
-      <div className="mt-6 grid gap-3 rounded-2xl border border-hairline bg-white p-4 sm:grid-cols-3">
+      <div className="mt-6 grid gap-3 rounded-2xl border border-hairline bg-white p-4 sm:grid-cols-2 lg:grid-cols-3">
         <label className="text-sm font-semibold text-ink">
           {view === "HISTORY" ? "History date (optional)" : "Appointment date"}
-          <input type="date" max={view === "HISTORY" ? today : undefined} value={filters.date} onChange={(event) => setFilters((current) => ({ ...current, date: event.target.value }))} className="mt-2 w-full rounded-xl border border-hairline px-3 py-2" />
+          <input type="date" max={view === "HISTORY" ? today : undefined} value={filters.date} onChange={(event) => { setFilters((current) => ({ ...current, date: event.target.value })); resetPaging(); }} className="mt-2 w-full rounded-xl border border-hairline px-3 py-2" />
         </label>
-        <select value={filters.doctorId} onChange={(event) => setFilters((current) => ({ ...current, doctorId: event.target.value }))} className="rounded-xl border border-hairline px-3 py-2">
-          <option value="">All doctors</option>
-          {doctors.map((doctor) => <option key={doctor.id} value={doctor.id}>{doctor.name}</option>)}
-        </select>
-        <select disabled={view === "HISTORY"} value={filters.status} onChange={(event) => setFilters((current) => ({ ...current, status: event.target.value }))} className="rounded-xl border border-hairline px-3 py-2 disabled:bg-canvas-muted disabled:text-ink-soft">
-          {view === "HISTORY" ? <option value="COMPLETED">Completed consultations</option> : <option value="">All statuses</option>}
-          {view === "WORKLIST" ? statuses.map((status) => <option key={status} value={status}>{status.replaceAll("_", " ")}</option>) : null}
-        </select>
+        <label className="text-sm font-semibold text-ink">
+          Doctor
+          <select value={filters.doctorId} onChange={(event) => { setFilters((current) => ({ ...current, doctorId: event.target.value })); resetPaging(); }} className="mt-2 w-full rounded-xl border border-hairline px-3 py-2">
+            <option value="">All doctors</option>
+            {doctors.map((doctor) => <option key={doctor.id} value={doctor.id}>{doctor.name}</option>)}
+          </select>
+        </label>
+        <label className="text-sm font-semibold text-ink">
+          Specialization
+          <select
+            value={listFilters.specialization}
+            onChange={(event) => {
+              setListFilters((current) => ({
+                ...current,
+                specialization: event.target.value,
+              }));
+              resetPaging();
+            }}
+            className="mt-2 w-full rounded-xl border border-hairline px-3 py-2"
+          >
+            <option value="ALL">All specializations</option>
+            {specializations.map((specialization) => (
+              <option key={specialization} value={specialization}>
+                {specialization}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="text-sm font-semibold text-ink">
+          Booked through
+          <select
+            value={listFilters.source}
+            onChange={(event) => {
+              setListFilters((current) => ({
+                ...current,
+                source: event.target.value,
+              }));
+              resetPaging();
+            }}
+            className="mt-2 w-full rounded-xl border border-hairline px-3 py-2"
+          >
+            <option value="ALL">All sources</option>
+            <option value="ONLINE">Online</option>
+            <option value="WALK_IN">Walk-in</option>
+          </select>
+        </label>
+        <label className="text-sm font-semibold text-ink">
+          Status
+          <select disabled={view === "HISTORY"} value={filters.status} onChange={(event) => { setFilters((current) => ({ ...current, status: event.target.value })); resetPaging(); }} className="mt-2 w-full rounded-xl border border-hairline px-3 py-2 disabled:bg-canvas-muted">
+            {view === "HISTORY" ? <option value="COMPLETED">Completed consultations</option> : <option value="">All statuses</option>}
+            {view === "WORKLIST" ? statuses.map((status) => <option key={status} value={status}>{status.replaceAll("_", " ")}</option>) : null}
+          </select>
+        </label>
+        <form onSubmit={(event) => { event.preventDefault(); setAppliedPatient(listFilters.patient.trim()); resetPaging(); }} className="text-sm font-semibold text-ink">
+          <label htmlFor="staff-appointment-patient-search">Patient</label>
+          <div className="mt-2 flex gap-2">
+            <input id="staff-appointment-patient-search" type="search" value={listFilters.patient} onChange={(event) => setListFilters((current) => ({ ...current, patient: event.target.value }))} placeholder="Name or contact number" className="min-w-0 flex-1 rounded-xl border border-hairline px-3 py-2" />
+            <button type="submit" className="quiet-action px-4">Search</button>
+          </div>
+        </form>
       </div>
 
-      <div className="mt-5 grid gap-4">
-        {appointments.length === 0 ? (
+      <p className="mt-3 text-sm font-medium text-ink-soft">
+        Showing {appointments.length} {view === "HISTORY" ? "completed consultations" : "appointments"} on page {cursorHistory.length + 1}
+      </p>
+
+      <div
+        className={
+          view === "HISTORY" && appointments.length > 0
+            ? "mt-5 divide-y divide-hairline overflow-hidden rounded-2xl border border-hairline bg-white"
+            : "mt-5 grid gap-4"
+        }
+      >
+        {view === "HISTORY" && appointments.length > 0 ? (
+          <div className="hidden grid-cols-[11rem_minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,1.2fr)_7rem] gap-4 bg-canvas-soft/80 px-5 py-2.5 text-xs font-medium text-ink-soft md:grid">
+            <span>Date and time</span>
+            <span>Patient</span>
+            <span>Doctor</span>
+            <span>Diagnosis</span>
+            <span className="text-right">Status</span>
+          </div>
+        ) : null}
+        {loading ? (
+          <div className="rounded-2xl border border-hairline bg-white p-8 text-center text-ink-soft">Loading appointments...</div>
+        ) : appointments.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-hairline bg-white p-8 text-center text-ink-soft">No appointments match these filters.</div>
         ) : appointments.map((appointment) => {
+          /* A completed visit is a record to scan, not to act on, so it is one
+           * line; the worklist keeps the card, which carries the actions. */
+          if (view === "HISTORY") {
+            return (
+              <div
+                key={appointment.id}
+                className="grid items-center gap-1 px-5 py-3 text-sm md:grid-cols-[11rem_minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,1.2fr)_7rem] md:gap-4"
+              >
+                <span className="font-medium text-ink">
+                  {appointment.appointmentDate} | {appointment.startTime}-{appointment.endTime}
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate font-semibold text-ink">{appointment.patient.name}</p>
+                  <p className="text-xs text-ink-soft">Checkup concern: {appointment.reasonForVisit || "Not recorded"}</p>
+                </div>
+                <span className="truncate text-ink-soft">
+                  {appointment.doctor.name}
+                </span>
+                <span className="truncate text-ink-soft">
+                  {appointment.diagnosis || "Diagnosis not recorded"}
+                </span>
+                <span className="justify-self-start rounded-full bg-success-50 px-3 py-1 text-xs font-semibold text-success-800 md:justify-self-end">
+                  {appointment.status.replaceAll("_", " ")}
+                </span>
+              </div>
+            );
+          }
+
           const checkInWindow = getAppointmentCheckInWindow(
             appointment,
             currentTime,
@@ -207,6 +340,26 @@ export function StaffAppointmentsPage() {
           </article>
           );
         })}
+
+        {cursorHistory.length > 0 || nextCursor ? (
+          <Pager
+            className={
+              view === "HISTORY" ? "px-5 py-3" : "rounded-2xl border border-hairline bg-white px-5 py-3"
+            }
+            itemName="appointments"
+            page={cursorHistory.length + 1}
+            hasPrevious={!loading && cursorHistory.length > 0}
+            hasNext={!loading && Boolean(nextCursor)}
+            onPrevious={() => {
+              setCursor(cursorHistory.at(-1) ?? null);
+              setCursorHistory((history) => history.slice(0, -1));
+            }}
+            onNext={() => {
+              setCursorHistory((history) => [...history, cursor]);
+              setCursor(nextCursor);
+            }}
+          />
+        ) : null}
       </div>
     </section>
   );

@@ -379,29 +379,75 @@ export async function registerWalkIn(userId, input, clientOrigin) {
 
 export async function listStaffAppointments(query) {
   await expirePastAppointments({ doctorId: query.doctorId });
+  const where = {
+    appointmentDate: query.date ? toDatabaseDate(query.date) : undefined,
+    doctorId: query.doctorId,
+    doctor: query.specialization
+      ? { specialization: query.specialization }
+      : undefined,
+    source: query.source,
+    patient: query.patient ? buildPatientSearchWhere(query.patient) : undefined,
+    status: query.status,
+  };
+  const include = {
+    patient: true,
+    doctor: true,
+    queue: true,
+    priorityRequest: true,
+  };
   const appointments = await prisma.appointment.findMany({
-    where: {
-      appointmentDate: query.date ? toDatabaseDate(query.date) : undefined,
-      doctorId: query.doctorId,
-      status: query.status,
-    },
-    include: {
-      patient: true,
-      doctor: true,
-      queue: true,
-      priorityRequest: true,
-    },
+    where,
+    include,
     orderBy:
       query.status === "COMPLETED"
         ? [
             { appointmentDate: "desc" },
             { completedAt: "desc" },
             { startTime: "desc" },
+            { id: "desc" },
           ]
-        : [{ appointmentDate: "desc" }, { startTime: "asc" }],
-    take: 300,
+        : [{ appointmentDate: "desc" }, { startTime: "asc" }, { id: "asc" }],
+    cursor: query.cursor ? { id: query.cursor } : undefined,
+    skip: query.cursor ? 1 : 0,
+    take: query.limit + 1,
   });
-  return appointments.map(serializeAppointment);
+  const page = appointments.slice(0, query.limit);
+  let summary;
+  if (query.summary === "true") {
+    const [statusCounts, worklist] = await Promise.all([
+      prisma.appointment.groupBy({
+        by: ["status"],
+        where,
+        _count: { _all: true },
+      }),
+      prisma.appointment.findMany({
+        where: {
+          ...where,
+          status: { in: ["PENDING", "CONFIRMED", "CHECKED_IN"] },
+        },
+        include,
+        orderBy: [
+          { appointmentDate: "asc" },
+          { startTime: "asc" },
+          { id: "asc" },
+        ],
+        take: 8,
+      }),
+    ]);
+    const counts = Object.fromEntries(
+      statusCounts.map((row) => [row.status, row._count._all]),
+    );
+    summary = {
+      total: statusCounts.reduce((total, row) => total + row._count._all, 0),
+      counts,
+      worklist: worklist.map(serializeAppointment),
+    };
+  }
+  return {
+    appointments: page.map(serializeAppointment),
+    nextCursor: appointments.length > query.limit ? page.at(-1)?.id ?? null : null,
+    ...(summary ? { summary } : {}),
+  };
 }
 
 export async function processStaffAppointment(

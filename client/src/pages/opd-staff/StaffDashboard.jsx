@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import { getApiError } from "../../services/api.js";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getReports } from "../../services/operationsService.js";
-import { getStaffAppointments } from "../../services/staffService.js";
+import { getStaffAppointmentsPage } from "../../services/staffService.js";
 import { getLocalDateText } from "../../utils/date.js";
 
 const today = getLocalDateText();
@@ -40,6 +40,7 @@ function Metric({ label, value, detail, tone = "brand" }) {
 export function StaffDashboard() {
   const [dashboardDate, setDashboardDate] = useState(today);
   const [appointments, setAppointments] = useState([]);
+  const [appointmentSummary, setAppointmentSummary] = useState({ total: 0, counts: {} });
   const [reports, setReports] = useState([]);
   const [loading, setLoading] = useState(true);
   const [lastUpdated, setLastUpdated] = useState(null);
@@ -52,13 +53,14 @@ export function StaffDashboard() {
 
     async function loadDashboard() {
       const results = await Promise.allSettled([
-        getStaffAppointments({ date: dashboardDate }),
+        getStaffAppointmentsPage({ date: dashboardDate, limit: 1, summary: "true" }),
         getReports(),
       ]);
       if (!active) return;
 
       if (results[0].status === "fulfilled") {
-        setAppointments(results[0].value);
+        setAppointments(results[0].value.summary.worklist);
+        setAppointmentSummary(results[0].value.summary);
       }
       if (results[1].status === "fulfilled") {
         setReports(results[1].value);
@@ -80,21 +82,8 @@ export function StaffDashboard() {
     };
   }, [dashboardDate, realtimeRevision]);
 
-  const counts = useMemo(
-    () =>
-      appointments.reduce((summary, appointment) => {
-        summary[appointment.status] = (summary[appointment.status] ?? 0) + 1;
-        return summary;
-      }, {}),
-    [appointments],
-  );
-  const worklist = appointments
-    .filter((appointment) =>
-      ["PENDING", "CONFIRMED", "CHECKED_IN"].includes(appointment.status),
-    )
-    .slice()
-    .sort((left, right) => left.startTime.localeCompare(right.startTime))
-    .slice(0, 8);
+  const counts = appointmentSummary.counts;
+  const worklist = appointments;
   const readyReports = reports.filter((report) => report.status === "READY");
 
   return (
@@ -138,7 +127,7 @@ export function StaffDashboard() {
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Metric
           label="Appointments"
-          value={appointments.length}
+          value={appointmentSummary.total}
           detail="Records for the selected date"
         />
         <Metric
