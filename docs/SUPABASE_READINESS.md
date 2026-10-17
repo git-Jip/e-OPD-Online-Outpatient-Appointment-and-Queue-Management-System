@@ -63,14 +63,24 @@ npx prisma migrate deploy
 npx prisma generate
 ```
 
-Use TLS for every hosted database connection. For certificate and hostname
-verification, download the project's root certificate from Supabase Database
-Settings and configure the client with `sslmode=verify-full` and `sslrootcert`.
-The staging rehearsal in [SUPABASE_MIGRATION_SCOPE.md](SUPABASE_MIGRATION_SCOPE.md)
-proved this with the Node database client, but full certificate verification
-for Prisma's migration CLI through the Windows Session pooler remains open.
-Resolve that before production migration; do not treat the staging run as a
-production connection-security sign-off.
+Use TLS with certificate and hostname validation for every hosted database
+connection. Download the target project's root certificate from Supabase
+Database Settings. The runtime Node/PostgreSQL driver uses `sslmode=verify-full`
+with `sslrootcert`. Prisma's migration CLI uses a separate connection path:
+for the pinned Prisma 7 CLI, include
+`sslmode=require&sslcert=<URL-encoded absolute CA path>&sslaccept=strict`
+in its server-only database URL. Keep the password and full URL out of Git,
+logs, screenshots, and client environment variables. `sslmode=require` alone
+only requires encryption and is insufficient for certificate verification.
+
+The [staging follow-up](SUPABASE_MIGRATION_SCOPE.md#prisma-cli-certificate-follow-up-on-2026-10-12)
+verified this CLI configuration on the Windows Session pooler with read-only
+`prisma migrate status`: the supplied Supabase CA succeeded, an unrelated CA
+failed, and a local hostname-mismatch control stopped before PostgreSQL startup.
+That verifies this CLI version and staging route. Before a production migration,
+repeat a read-only target, certificate, hostname, and migration-history
+preflight against the actual production connection; the staging result is not
+a production connection-security sign-off.
 
 ## Required Safety Checks
 

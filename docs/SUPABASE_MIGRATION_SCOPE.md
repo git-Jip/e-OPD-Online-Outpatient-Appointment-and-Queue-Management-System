@@ -76,6 +76,45 @@ The staging target is a **new**, separately named Supabase project in the existi
 - The schema migration used TLS with `sslmode=require`. The system seed and its database checks used Supabase's root certificate with `verify-full`. Full certificate verification for the Prisma migration CLI through this Windows session-pooler configuration remains to be resolved before production use.
 - No database reset, schema drop, local-source change, application deployment, commit, or push was performed.
 
+### Prisma CLI certificate follow-up on 2026-10-12
+
+- This follow-up used the same fixed staging Session pooler target and Prisma
+  7.10.0 CLI. It ran only read-only `prisma migrate status`; it did not rerun
+  `migrate deploy`, seed data, or change the schema. The staging password entered
+  through a one-use loopback form was used by the local preflight and Prisma
+  child processes; it was not saved in the repository or printed in output.
+- A separate PostgreSQL client first verified the published Supabase Root 2021
+  CA fingerprint (`700723581420DD1AC98FD7E9AC529F0EF210EADCAF87FC868A3AD7D114C2F3B7`),
+  authorized TLS, the fixed staging connection target, and 42 completed
+  migrations. The pooler reports `current_user = postgres` even though the
+  login username includes the staging project reference. The first preflight
+  incorrectly expected those two names to match and stopped before invoking
+  Prisma; the corrected preflight passed.
+- With `sslmode=require`, `sslcert` pointing to that CA, and
+  `sslaccept=strict`, Prisma status exited 0 and reported 42 migrations with
+  the schema up to date. The same command and target with an unrelated valid
+  CA exited 1 with Prisma's generic `Schema engine error`. The only changed
+  connection parameter was the CA file, so this is evidence that the CLI
+  enforced certificate trust.
+- A separate local PostgreSQL TLS mock used a test CA and a certificate valid
+  for `127.0.0.1` only, with a deliberately invalid database password. Both
+  `127.0.0.1` and `127.0.0.2` reached the same IPv4 listener and began TLS.
+  Under the same CLI TLS parameters, the matching address sent PostgreSQL
+  startup data once; the mismatched address sent none. Prisma displayed the
+  same generic error for both mock cases, so the observed startup-data
+  difference is the hostname-validation evidence.
+- The previously open **staging CLI** certificate and hostname verification gap
+  is resolved for this pinned CLI and Session pooler route. The original 2026-10-11
+  schema deployment still used `sslmode=require`; this follow-up does not
+  retroactively change that historical run. The actual production host, CA,
+  access route, migration history, and backup/cutover gates remain unverified.
+
+The Prisma CLI configuration follows the [Prisma PostgreSQL connector
+documentation](https://docs.prisma.io/docs/orm/core-concepts/supported-databases/postgresql)
+and its [strict certificate option](https://docs.prisma.io/docs/orm/v6/overview/databases/postgresql).
+Supabase's [connection guidance](https://supabase.com/docs/guides/database/connecting-to-postgres)
+distinguishes encryption from certificate and hostname verification.
+
 ### Forward sequence and stop points
 
 1. Confirm the new project reference and that its `public` schema has no e-OPD tables or `_prisma_migrations` history. Supabase-owned schemas may already have their own tables; do not clear or modify them.
