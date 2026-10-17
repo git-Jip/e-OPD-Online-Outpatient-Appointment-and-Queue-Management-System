@@ -169,7 +169,7 @@ The Payment History submodule lists verified payments as read-only records for m
 
 ## 1.6 Reports Module
 
-The Reports Module allows staff to generate and download CSV reports for OPD operations.
+The Reports Module allows staff to generate and download CSV or printable PDF reports for OPD operations.
 
 ### Figure 6: Hierarchical Diagram of Reports Module
 
@@ -185,15 +185,15 @@ This figure illustrates the Reports Module, which consists of Report Generation 
 
 ### 1.6.1 Report Generation Form
 
-The Report Generation Form submodule lets staff generate CSV reports for appointments, queue, payments, doctor schedules, and completed patient visits, with optional date range filters.
+The Report Generation Form submodule lets staff choose CSV or PDF for appointments, queue, payments, doctor schedules, and completed patient visits, with optional date range filters. Completed patient visits include the diagnosis in place of the constant Completed status in both formats.
 
 ### 1.6.2 Report Register
 
-The Report Register submodule displays generated report records with type, creation time, status, file information, and error messages when generation fails.
+The Report Register submodule displays generated report records with type, format, creation time, status, file information, and error messages when generation fails.
 
 ### 1.6.3 Report Download
 
-The Report Download submodule allows staff to download CSV files for reports that are ready.
+The Report Download submodule allows staff to download ready CSV or PDF files. Each PDF page bears the hospital letterhead, report dates, the generating staff member's name and position, and its page number.
 
 ## 1.7 Staff Profile Module
 

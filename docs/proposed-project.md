@@ -181,7 +181,7 @@ Document each module and its intended workflows.
 
 ### Reports
 
--
+OPD staff may generate appointments, queue, payments, doctor schedules, and completed patient visits reports as CSV or printable PDF, with an optional date range. Both formats are registered, audited, and available for download. PDFs use the hospital letterhead and identify the staff member who generated them on every page. The completed patient visits report includes the doctor's diagnosis instead of the constant Completed status; the appointments report retains its status column.
 
 ### Administration
 
