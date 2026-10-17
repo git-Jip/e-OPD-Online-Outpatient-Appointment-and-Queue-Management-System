@@ -1045,14 +1045,38 @@ export async function updateServicePriceRule(actor, ruleId, input) {
   return serialized;
 }
 
+/* Group each indexed column in the database so filter options do not require
+   loading the entire audit trail into the application. */
+export async function listAuditTrailFilters() {
+  const [actions, entityTypes] = await Promise.all([
+    prisma.auditTrail.groupBy({
+      by: ["action"],
+      orderBy: { action: "asc" },
+    }),
+    prisma.auditTrail.groupBy({
+      by: ["entityType"],
+      orderBy: { entityType: "asc" },
+    }),
+  ]);
+
+  return {
+    actions: actions.map((entry) => entry.action).filter(Boolean),
+    entityTypes: entityTypes.map((entry) => entry.entityType).filter(Boolean),
+  };
+}
+
 export async function listAuditTrails(query) {
   const logs = await prisma.auditTrail.findMany({
     where: {
       action: query.action
-        ? { contains: query.action, mode: "insensitive" }
+        ? query.exact === "true"
+          ? query.action
+          : { contains: query.action, mode: "insensitive" }
         : undefined,
       entityType: query.entityType
-        ? { contains: query.entityType, mode: "insensitive" }
+        ? query.exact === "true"
+          ? query.entityType
+          : { contains: query.entityType, mode: "insensitive" }
         : undefined,
     },
     include: {

@@ -68,7 +68,7 @@ export async function getAuditTrail(filters = {}) {
   const response = await api.get("/admin/audit-trail", {
     params: filters,
   });
-  return response.data.auditTrails;
+  return response.data;
 }
 
 export async function getBackups() {

@@ -397,6 +397,15 @@ try {
     { headers: adminHeaders },
   );
   assert.equal(priceAudit.auditTrails.length >= 2, true);
+  assert.equal(priceAudit.filters.actions.includes("ROLE_PERMISSIONS_UPDATED"), true);
+  assert.equal(priceAudit.filters.actions.includes("SERVICE_PRICE_RULE_CREATED"), true);
+  assert.equal(priceAudit.filters.entityTypes.includes("ROLE"), true);
+  assert.equal(priceAudit.filters.entityTypes.includes("SERVICE_PRICE_RULE"), true);
+  const exactPriceAudit = await request(
+    "/admin/audit-trail?action=SERVICE_PRICE_RULE&entityType=SERVICE_PRICE_RULE&exact=true",
+    { headers: adminHeaders },
+  );
+  assert.equal(exactPriceAudit.auditTrails.length, 0);
 
   console.log(
     "Administrator privileges, price rules, audit trail, backups, and archive restoration are correct.",
