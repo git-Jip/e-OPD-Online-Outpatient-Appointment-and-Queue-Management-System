@@ -15,10 +15,14 @@ import {
 } from "../../services/adminService.js";
 import { getApiError } from "../../services/api.js";
 import { FormDialog } from "../../components/common/FormDialog.jsx";
+import { Pager } from "../../components/common/Pager.jsx";
 
 /* The archive endpoint records a reason with the administrator's name;
    the dialog only confirms, so the origin of the action is what is kept. */
 const archiveReason = "Archived from user management.";
+
+/* The directory is read a screenful at a time, so the list is paged. */
+const usersPerPage = 10;
 
 const initialForm = {
   role: "DOCTOR",
@@ -121,6 +125,7 @@ export function AdminUsersPage() {
      the same action on any number of accounts, so they are done once from the
      toolbar over the ticked ones. */
   const [selectedUserIds, setSelectedUserIds] = useState([]);
+  const [userPage, setUserPage] = useState(1);
   const [bulkAction, setBulkAction] = useState("");
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [mfaDialogOpen, setMfaDialogOpen] = useState(false);
@@ -309,6 +314,9 @@ export function AdminUsersPage() {
 
   async function submitFilters(event) {
     event.preventDefault();
+    // A new search starts at the top of its own results.
+    setUserPage(1);
+    setSelectedUserIds([]);
     await loadUsers(filters);
   }
 
@@ -335,7 +343,19 @@ export function AdminUsersPage() {
   );
   /* The account signed in now is never a target: an administrator archiving
      themselves would lock the console. */
-  const selectableUsers = users.filter((user) => user.id !== currentUser?.id);
+  const userPageCount = Math.max(1, Math.ceil(users.length / usersPerPage));
+  /* A search can shorten the list under the open page, so the shown page is
+     clamped rather than landing on nothing. */
+  const currentUserPage = Math.min(userPage, userPageCount);
+  const pagedUsers = users.slice(
+    (currentUserPage - 1) * usersPerPage,
+    currentUserPage * usersPerPage,
+  );
+  /* Select-all covers the page in view, not records the administrator cannot
+     see; the account signed in now is never a target. */
+  const selectableUsers = pagedUsers.filter(
+    (user) => user.id !== currentUser?.id,
+  );
   const mfaTargets = selectedUsers.filter((user) => user.clerkLinked);
 
   function toggleUserSelection(userId) {
@@ -972,7 +992,7 @@ export function AdminUsersPage() {
               </tr>
             ) : null}
             {!loading
-              ? users.map((user) => (
+              ? pagedUsers.map((user) => (
                   <tr key={user.id} className="border-t border-hairline">
                     <td className="px-4 py-3">
                       {user.id === currentUser?.id ? (
@@ -1030,6 +1050,19 @@ export function AdminUsersPage() {
           </tbody>
         </table>
         </div>
+
+        {!loading && users.length > usersPerPage ? (
+          <Pager
+            className="border-t border-hairline px-5 py-3"
+            itemName="accounts"
+            page={currentUserPage}
+            pageCount={userPageCount}
+            hasPrevious={currentUserPage > 1}
+            hasNext={currentUserPage < userPageCount}
+            onPrevious={() => setUserPage(currentUserPage - 1)}
+            onNext={() => setUserPage(currentUserPage + 1)}
+          />
+        ) : null}
       </div>
 
       <FormDialog

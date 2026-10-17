@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1370" role="img" aria-labelledby="title desc">
+<title id="title">Patient module entity relationships</title>
+<desc id="desc">Twelve focused entity relationship figures based on the current e-OPD schema.</desc>
+<rect width="1920" height="1370" fill="white"/>
+<text text-anchor="middle" x="960" y="55" font-family="Georgia, 'Times New Roman', serif" font-size="38" font-weight="700">Patient Module Entity Relationships</text>
+<rect x="50" y="90" width="900" height="185" fill="white" stroke="#777" stroke-width="1.4"/>
+<text text-anchor="middle" x="500" y="121" font-family="Georgia, 'Times New Roman', serif" font-size="22" font-weight="700">01 Account and profile</text>
+<g fill="white" stroke="#111" stroke-width="2"><rect x="90" y="166" width="200" height="60"/><polygon points="500,151 585,196 500,241 415,196"/><rect x="710" y="166" width="200" height="60"/></g>
+<g fill="none" stroke="#111" stroke-width="2"><path d="M290 196H415 M585 196H710"/><path d="M300 182v28 M310 182v28"/><circle cx="670" cy="196" r="7" fill="white"/><path d="M693 182v28"/></g>
+<g text-anchor="middle" fill="#111" font-family="Georgia, 'Times New Roman', serif" font-size="16"><text text-anchor="middle" x="190" y="203">User</text><text text-anchor="middle" x="500" y="203">has</text><text text-anchor="middle" x="810" y="203">Patient</text></g>
+<g text-anchor="middle" fill="#333" font-family="Arial, sans-serif" font-size="14"><text text-anchor="middle" x="310" y="256">1</text><text text-anchor="middle" x="675" y="256">0..1</text></g>
+<rect x="970" y="90" width="900" height="185" fill="white" stroke="#777" stroke-width="1.4"/>
+<text text-anchor="middle" x="1420" y="121" font-family="Georgia, 'Times New Roman', serif" font-size="22" font-weight="700">02 Hospital record link</text>
+<g fill="white" stroke="#111" stroke-width="2"><rect x="1010" y="166" width="200" height="60"/><polygon points="1420,151 1505,196 1420,241 1335,196"/><rect x="1630" y="166" width="200" height="60"/></g>
+<g fill="none" stroke="#111" stroke-width="2"><path d="M1210 196H1335 M1505 196H1630"/><path d="M1220 182v28 M1230 182v28"/><circle cx="1590" cy="196" r="7" fill="white"/><path d="M1610 196l20 -14 M1610 196h20 M1610 196l20 14"/></g>
+<g text-anchor="middle" fill="#111" font-family="Georgia, 'Times New Roman', serif" font-size="16"><text text-anchor="middle" x="1110" y="203">User</text><text text-anchor="middle" x="1420" y="203">submits</text><text text-anchor="middle" x="1730" y="203">Patient Record Claim</text></g>
+<g text-anchor="middle" fill="#333" font-family="Arial, sans-serif" font-size="14"><text text-anchor="middle" x="1230" y="256">1</text><text text-anchor="middle" x="1595" y="256">0..many</text></g>
+<rect x="50" y="295" width="900" height="185" fill="white" stroke="#777" stroke-width="1.4"/>
+<text text-anchor="middle" x="500" y="326" font-family="Georgia, 'Times New Roman', serif" font-size="22" font-weight="700">03 Patient appointments</text>
+<g fill="white" stroke="#111" stroke-width="2"><rect x="90" y="371" width="200" height="60"/><polygon points="500,356 585,401 500,446 415,401"/><rect x="710" y="371" width="200" height="60"/></g>
+<g fill="none" stroke="#111" stroke-width="2"><path d="M290 401H415 M585 401H710"/><path d="M300 387v28 M310 387v28"/><circle cx="670" cy="401" r="7" fill="white"/><path d="M690 401l20 -14 M690 401h20 M690 401l20 14"/></g>
+<g text-anchor="middle" fill="#111" font-family="Georgia, 'Times New Roman', serif" font-size="16"><text text-anchor="middle" x="190" y="408">Patient</text><text text-anchor="middle" x="500" y="408">has</text><text text-anchor="middle" x="810" y="408">Appointment</text></g>
+<g text-anchor="middle" fill="#333" font-family="Arial, sans-serif" font-size="14"><text text-anchor="middle" x="310" y="461">1</text><text text-anchor="middle" x="675" y="461">0..many</text></g>
+<rect x="970" y="295" width="900" height="185" fill="white" stroke="#777" stroke-width="1.4"/>
+<text text-anchor="middle" x="1420" y="326" font-family="Georgia, 'Times New Roman', serif" font-size="22" font-weight="700">04 Assigned doctor</text>
+<g fill="white" stroke="#111" stroke-width="2"><rect x="1010" y="371" width="200" height="60"/><polygon points="1420,356 1505,401 1420,446 1335,401"/><rect x="1630" y="371" width="200" height="60"/></g>
+<g fill="none" stroke="#111" stroke-width="2"><path d="M1210 401H1335 M1505 401H1630"/><path d="M1220 387v28 M1230 387v28"/><circle cx="1590" cy="401" r="7" fill="white"/><path d="M1610 401l20 -14 M1610 401h20 M1610 401l20 14"/></g>
+<g text-anchor="middle" fill="#111" font-family="Georgia, 'Times New Roman', serif" font-size="16"><text text-anchor="middle" x="1110" y="408">Doctor</text><text text-anchor="middle" x="1420" y="408">sees</text><text text-anchor="middle" x="1730" y="408">Appointment</text></g>
+<g text-anchor="middle" fill="#333" font-family="Arial, sans-serif" font-size="14"><text text-anchor="middle" x="1230" y="461">1</text><text text-anchor="middle" x="1595" y="461">0..many</text></g>
+<rect x="50" y="500" width="900" height="185" fill="white" stroke="#777" stroke-width="1.4"/>
+<text text-anchor="middle" x="500" y="531" font-family="Georgia, 'Times New Roman', serif" font-size="22" font-weight="700">05 Booking window</text>
+<g fill="white" stroke="#111" stroke-width="2"><rect x="90" y="576" width="200" height="60"/><polygon points="500,561 585,606 500,651 415,606"/><rect x="710" y="576" width="200" height="60"/></g>
+<g fill="none" stroke="#111" stroke-width="2"><path d="M290 606H415 M585 606H710"/><circle cx="305" cy="606" r="7" fill="white"/><path d="M325 592v28"/><circle cx="670" cy="606" r="7" fill="white"/><path d="M690 606l20 -14 M690 606h20 M690 606l20 14"/></g>
+<g text-anchor="middle" fill="#111" font-family="Georgia, 'Times New Roman', serif" font-size="16"><text text-anchor="middle" x="190" y="613">Doctor Schedule</text><text text-anchor="middle" x="500" y="613">supports</text><text text-anchor="middle" x="810" y="613">Appointment</text></g>
+<g text-anchor="middle" fill="#333" font-family="Arial, sans-serif" font-size="14"><text text-anchor="middle" x="310" y="666">0..1</text><text text-anchor="middle" x="675" y="666">0..many</text></g>
+<rect x="970" y="500" width="900" height="185" fill="white" stroke="#777" stroke-width="1.4"/>
+<text text-anchor="middle" x="1420" y="531" font-family="Georgia, 'Times New Roman', serif" font-size="22" font-weight="700">06 Patient queue history</text>
+<g fill="white" stroke="#111" stroke-width="2"><rect x="1010" y="576" width="200" height="60"/><polygon points="1420,561 1505,606 1420,651 1335,606"/><rect x="1630" y="576" width="200" height="60"/></g>
+<g fill="none" stroke="#111" stroke-width="2"><path d="M1210 606H1335 M1505 606H1630"/><path d="M1220 592v28 M1230 592v28"/><circle cx="1590" cy="606" r="7" fill="white"/><path d="M1610 606l20 -14 M1610 606h20 M1610 606l20 14"/></g>
+<g text-anchor="middle" fill="#111" font-family="Georgia, 'Times New Roman', serif" font-size="16"><text text-anchor="middle" x="1110" y="613">Patient</text><text text-anchor="middle" x="1420" y="613">enters</text><text text-anchor="middle" x="1730" y="613">Queue Entry</text></g>
+<g text-anchor="middle" fill="#333" font-family="Arial, sans-serif" font-size="14"><text text-anchor="middle" x="1230" y="666">1</text><text text-anchor="middle" x="1595" y="666">0..many</text></g>
+<rect x="50" y="705" width="900" height="185" fill="white" stroke="#777" stroke-width="1.4"/>
+<text text-anchor="middle" x="500" y="736" font-family="Georgia, 'Times New Roman', serif" font-size="22" font-weight="700">07 Appointment check-in</text>
+<g fill="white" stroke="#111" stroke-width="2"><rect x="90" y="781" width="200" height="60"/><polygon points="500,766 585,811 500,856 415,811"/><rect x="710" y="781" width="200" height="60"/></g>
+<g fill="none" stroke="#111" stroke-width="2"><path d="M290 811H415 M585 811H710"/><circle cx="305" cy="811" r="7" fill="white"/><path d="M325 797v28"/><circle cx="670" cy="811" r="7" fill="white"/><path d="M693 797v28"/></g>
+<g text-anchor="middle" fill="#111" font-family="Georgia, 'Times New Roman', serif" font-size="16"><text text-anchor="middle" x="190" y="818">Appointment</text><text text-anchor="middle" x="500" y="818">may create</text><text text-anchor="middle" x="810" y="818">Queue Entry</text></g>
+<g text-anchor="middle" fill="#333" font-family="Arial, sans-serif" font-size="14"><text text-anchor="middle" x="310" y="871">0..1</text><text text-anchor="middle" x="675" y="871">0..1</text></g>
+<rect x="970" y="705" width="900" height="185" fill="white" stroke="#777" stroke-width="1.4"/>
+<text text-anchor="middle" x="1420" y="736" font-family="Georgia, 'Times New Roman', serif" font-size="22" font-weight="700">08 Priority verification</text>
+<g fill="white" stroke="#111" stroke-width="2"><rect x="1010" y="781" width="200" height="60"/><polygon points="1420,766 1505,811 1420,856 1335,811"/><rect x="1630" y="781" width="200" height="60"/></g>
+<g fill="none" stroke="#111" stroke-width="2"><path d="M1210 811H1335 M1505 811H1630"/><circle cx="1225" cy="811" r="7" fill="white"/><path d="M1245 797v28"/><circle cx="1590" cy="811" r="7" fill="white"/><path d="M1613 797v28"/></g>
+<g text-anchor="middle" fill="#111" font-family="Georgia, 'Times New Roman', serif" font-size="16"><text text-anchor="middle" x="1110" y="818">Queue Entry</text><text text-anchor="middle" x="1420" y="818">may carry</text><text text-anchor="middle" x="1730" y="818">Priority Request</text></g>
+<g text-anchor="middle" fill="#333" font-family="Arial, sans-serif" font-size="14"><text text-anchor="middle" x="1230" y="871">0..1</text><text text-anchor="middle" x="1595" y="871">0..1</text></g>
+<rect x="50" y="910" width="900" height="185" fill="white" stroke="#777" stroke-width="1.4"/>
+<text text-anchor="middle" x="500" y="941" font-family="Georgia, 'Times New Roman', serif" font-size="22" font-weight="700">09 Medical documents</text>
+<g fill="white" stroke="#111" stroke-width="2"><rect x="90" y="986" width="200" height="60"/><polygon points="500,971 585,1016 500,1061 415,1016"/><rect x="710" y="986" width="200" height="60"/></g>
+<g fill="none" stroke="#111" stroke-width="2"><path d="M290 1016H415 M585 1016H710"/><path d="M300 1002v28 M310 1002v28"/><circle cx="670" cy="1016" r="7" fill="white"/><path d="M690 1016l20 -14 M690 1016h20 M690 1016l20 14"/></g>
+<g text-anchor="middle" fill="#111" font-family="Georgia, 'Times New Roman', serif" font-size="16"><text text-anchor="middle" x="190" y="1023">Patient</text><text text-anchor="middle" x="500" y="1023">submits</text><text text-anchor="middle" x="810" y="1023">Medical Request</text></g>
+<g text-anchor="middle" fill="#333" font-family="Arial, sans-serif" font-size="14"><text text-anchor="middle" x="310" y="1076">1</text><text text-anchor="middle" x="675" y="1076">0..many</text></g>
+<rect x="970" y="910" width="900" height="185" fill="white" stroke="#777" stroke-width="1.4"/>
+<text text-anchor="middle" x="1420" y="941" font-family="Georgia, 'Times New Roman', serif" font-size="22" font-weight="700">10 In-app notifications</text>
+<g fill="white" stroke="#111" stroke-width="2"><rect x="1010" y="986" width="200" height="60"/><polygon points="1420,971 1505,1016 1420,1061 1335,1016"/><rect x="1630" y="986" width="200" height="60"/></g>
+<g fill="none" stroke="#111" stroke-width="2"><path d="M1210 1016H1335 M1505 1016H1630"/><path d="M1220 1002v28 M1230 1002v28"/><circle cx="1590" cy="1016" r="7" fill="white"/><path d="M1610 1016l20 -14 M1610 1016h20 M1610 1016l20 14"/></g>
+<g text-anchor="middle" fill="#111" font-family="Georgia, 'Times New Roman', serif" font-size="16"><text text-anchor="middle" x="1110" y="1023">User</text><text text-anchor="middle" x="1420" y="1023">receives</text><text text-anchor="middle" x="1730" y="1023">Notification</text></g>
+<g text-anchor="middle" fill="#333" font-family="Arial, sans-serif" font-size="14"><text text-anchor="middle" x="1230" y="1076">1</text><text text-anchor="middle" x="1595" y="1076">0..many</text></g>
+<rect x="50" y="1115" width="900" height="185" fill="white" stroke="#777" stroke-width="1.4"/>
+<text text-anchor="middle" x="500" y="1146" font-family="Georgia, 'Times New Roman', serif" font-size="22" font-weight="700">11 Consultation billing</text>
+<g fill="white" stroke="#111" stroke-width="2"><rect x="90" y="1191" width="200" height="60"/><polygon points="500,1176 585,1221 500,1266 415,1221"/><rect x="710" y="1191" width="200" height="60"/></g>
+<g fill="none" stroke="#111" stroke-width="2"><path d="M290 1221H415 M585 1221H710"/><circle cx="305" cy="1221" r="7" fill="white"/><path d="M325 1207v28"/><circle cx="670" cy="1221" r="7" fill="white"/><path d="M693 1207v28"/></g>
+<g text-anchor="middle" fill="#111" font-family="Georgia, 'Times New Roman', serif" font-size="16"><text text-anchor="middle" x="190" y="1228">Appointment</text><text text-anchor="middle" x="500" y="1228">may incur</text><text text-anchor="middle" x="810" y="1228">Payment</text></g>
+<g text-anchor="middle" fill="#333" font-family="Arial, sans-serif" font-size="14"><text text-anchor="middle" x="310" y="1281">0..1</text><text text-anchor="middle" x="675" y="1281">0..1</text></g>
+<rect x="970" y="1115" width="900" height="185" fill="white" stroke="#777" stroke-width="1.4"/>
+<text text-anchor="middle" x="1420" y="1146" font-family="Georgia, 'Times New Roman', serif" font-size="22" font-weight="700">12 Document billing</text>
+<g fill="white" stroke="#111" stroke-width="2"><rect x="1010" y="1191" width="200" height="60"/><polygon points="1420,1176 1505,1221 1420,1266 1335,1221"/><rect x="1630" y="1191" width="200" height="60"/></g>
+<g fill="none" stroke="#111" stroke-width="2"><path d="M1210 1221H1335 M1505 1221H1630"/><circle cx="1225" cy="1221" r="7" fill="white"/><path d="M1245 1207v28"/><circle cx="1590" cy="1221" r="7" fill="white"/><path d="M1613 1207v28"/></g>
+<g text-anchor="middle" fill="#111" font-family="Georgia, 'Times New Roman', serif" font-size="16"><text text-anchor="middle" x="1110" y="1228">Medical Request</text><text text-anchor="middle" x="1420" y="1228">may incur</text><text text-anchor="middle" x="1730" y="1228">Payment</text></g>
+<g text-anchor="middle" fill="#333" font-family="Arial, sans-serif" font-size="14"><text text-anchor="middle" x="1230" y="1281">0..1</text><text text-anchor="middle" x="1595" y="1281">0..1</text></g>
+</svg>
+
+
+

@@ -36,7 +36,8 @@ staff choose or see the patient's password.
 - `client/src/services/staffService.js`: `registerWalkIn(details)` posts to
   `/staff/walk-ins`.
 - Plan 1 adds `invitePatient` and `inviteEmail` to that request body, and
-  returns `invitationSent` and `invitationError`.
+  returns only `invitationRequested`. Actual delivery outcome stays in the
+  restricted audit trail so the response cannot reveal an existing account.
 - `.agents/rules/project.md` Conventions: colour is a token never a literal;
   page-level messages are fixed toasts; status carries a glyph as well as a
   colour; files aim under 300 lines, hard limit 500.
@@ -57,19 +58,19 @@ staff choose or see the patient's password.
 - The checkbox must be reachable and operable by keyboard, and its label must be
   associated with it. The email input needs `type="email"`.
 
-### Phase 2: Send it, and say what happened
+### Phase 2: Send it, and explain the next step
 
 - Include both fields in the `registerWalkIn` payload only when the box is
   ticked; send nothing otherwise.
-- On success, the existing confirmation gains one line driven by the response:
-  - `invitationSent: true` → *"An invitation was emailed to &lt;address&gt;."*
-  - `invitationSent: false` → *"The visit is registered. The invitation could
-    not be sent."* plus the reason when the server gave one.
-- **The failure line must not block or alarm.** The visit succeeded; the
-  invitation is an extra. Present it as information, not as an error toast
-  (D3 — care must not depend on the portal).
-- Do not echo the email back anywhere except that one confirmation line, and do
-  not store it in component state after the form resets.
+- On success, the existing confirmation gains one neutral line when
+  `invitationRequested` is true: *"If this address can receive an invitation,
+  the patient will get an email. They can also sign up on their own."* Do not
+  claim delivery or show a reason. Clerk can reject already registered or
+  invited addresses, and a different message would expose that status.
+- The visit remains successful regardless of delivery; present the line as
+  information, not as an error toast (D3 — care must not depend on the portal).
+- Do not echo the email back in the confirmation or store it in component state
+  after the form resets.
 
 ### Phase 3: Only where it belongs
 
@@ -89,7 +90,7 @@ staff choose or see the patient's password.
 | T2.2 | 1 | AC3 | manual: nothing on the form sets, shows or asks for a password |
 | T2.3 | 1 | — | manual: keyboard reaches the box and the field; the label is associated |
 | T2.4 | 2 | AC2 | manual: leaving it unticked sends no invitation and the visit still registers |
-| T2.5 | 2 | AC5 | manual: with Clerk unconfigured the visit succeeds and the line reads "could not be sent" |
+| T2.5 | 2 | AC5 | manual: with Clerk unconfigured the visit succeeds and the neutral request line is shown |
 | T2.6 | 3 | — | manual: the secretary walk-in page renders no invite control at all |
 
 ## Tests

@@ -1,0 +1,146 @@
+<mxfile host="e-OPD docs" type="device">
+  <diagram name="Context diagram">
+    <mxGraphModel dx="1420" dy="970" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1100" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="process0" value="&lt;span style=&quot;font-family: Helvetica, Arial, sans-serif;&quot;&gt;&lt;b&gt;0&lt;/b&gt;&lt;/span&gt;&lt;br&gt;&lt;br&gt;e-OPD: Online Outpatient Appointment and Queue Management System" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#111111;strokeWidth=1.6;fontFamily=Georgia;fontSize=17;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="565" y="385" width="290" height="190" as="geometry" />
+        </mxCell>
+        <mxCell id="patient" value="Patient" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#111111;strokeWidth=1.6;fontFamily=Georgia;fontSize=17;" vertex="1" parent="1">
+          <mxGeometry x="55" y="94" width="190" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="staff" value="OPD Staff" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#111111;strokeWidth=1.6;fontFamily=Georgia;fontSize=17;" vertex="1" parent="1">
+          <mxGeometry x="1175" y="94" width="190" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="secretary" value="Doctor Secretary" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#111111;strokeWidth=1.6;fontFamily=Georgia;fontSize=17;" vertex="1" parent="1">
+          <mxGeometry x="55" y="444" width="190" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="admin" value="Administrator" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#111111;strokeWidth=1.6;fontFamily=Georgia;fontSize=17;" vertex="1" parent="1">
+          <mxGeometry x="1175" y="444" width="190" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="doctor" value="Doctor" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#111111;strokeWidth=1.6;fontFamily=Georgia;fontSize=17;" vertex="1" parent="1">
+          <mxGeometry x="55" y="794" width="190" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="gateway" value="Payment Gateway" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#111111;strokeWidth=1.6;fontFamily=Georgia;fontSize=17;" vertex="1" parent="1">
+          <mxGeometry x="1175" y="794" width="190" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="sms" value="SMS Gateway" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#111111;strokeWidth=1.6;fontFamily=Georgia;fontSize=17;" vertex="1" parent="1">
+          <mxGeometry x="615" y="860" width="190" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="patient-1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#111111;strokeWidth=1.4;endArrow=block;endFill=1;endSize=6;exitX=1;exitY=0.2222;exitDx=0;exitDy=0;entryX=0.2586;entryY=0;entryDx=0;entryDy=0;jettySize=auto;orthogonalLoop=1;" edge="1" parent="1" source="patient" target="process0">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="patient-1-label" value="Registration and profile data&lt;br&gt;Login credentials&lt;br&gt;Appointment booking details&lt;br&gt;Medical document request&lt;br&gt;Payment method selection" style="edgeLabel;html=1;align=left;verticalAlign=bottom;fontFamily=Arial;fontSize=11;labelBackgroundColor=none;" vertex="1" connectable="0" parent="patient-1">
+          <mxGeometry x="-0.7" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="patient-2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#111111;strokeWidth=1.4;endArrow=block;endFill=1;endSize=6;exitX=0.1207;exitY=0;exitDx=0;exitDy=0;entryX=1;entryY=0.7778;entryDx=0;entryDy=0;jettySize=auto;orthogonalLoop=1;" edge="1" parent="1" source="process0" target="patient">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="patient-2-label" value="Account and booking confirmation&lt;br&gt;Queue number and position&lt;br&gt;Bill and payment receipt&lt;br&gt;Released documents&lt;br&gt;Notifications and SMS alerts" style="edgeLabel;html=1;align=left;verticalAlign=top;fontFamily=Arial;fontSize=11;labelBackgroundColor=none;" vertex="1" connectable="0" parent="patient-2">
+          <mxGeometry x="0.7" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="staff-3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#111111;strokeWidth=1.4;endArrow=block;endFill=1;endSize=6;exitX=0;exitY=0.2222;exitDx=0;exitDy=0;entryX=0.7414;entryY=0;entryDx=0;entryDy=0;jettySize=auto;orthogonalLoop=1;" edge="1" parent="1" source="staff" target="process0">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="staff-3-label" value="Walk-in patient registration&lt;br&gt;Patient check-in&lt;br&gt;Appointment cancellation&lt;br&gt;Record link decision&lt;br&gt;Report request" style="edgeLabel;html=1;align=right;verticalAlign=bottom;fontFamily=Arial;fontSize=11;labelBackgroundColor=none;" vertex="1" connectable="0" parent="staff-3">
+          <mxGeometry x="-0.7" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="staff-4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#111111;strokeWidth=1.4;endArrow=block;endFill=1;endSize=6;exitX=0.8793;exitY=0;exitDx=0;exitDy=0;entryX=0;entryY=0.7778;entryDx=0;entryDy=0;jettySize=auto;orthogonalLoop=1;" edge="1" parent="1" source="process0" target="staff">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="staff-4-label" value="Patient directory&lt;br&gt;Appointment and queue lists&lt;br&gt;Payment monitoring&lt;br&gt;Record link requests&lt;br&gt;Generated reports" style="edgeLabel;html=1;align=right;verticalAlign=top;fontFamily=Arial;fontSize=11;labelBackgroundColor=none;" vertex="1" connectable="0" parent="staff-4">
+          <mxGeometry x="0.7" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="secretary-5" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#111111;strokeWidth=1.4;endArrow=block;endFill=1;endSize=6;exitX=1;exitY=0.2222;exitDx=0;exitDy=0;entryX=0;entryY=0.3947;entryDx=0;entryDy=0;jettySize=auto;orthogonalLoop=1;" edge="1" parent="1" source="secretary" target="process0">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="secretary-5-label" value="Schedule updates&lt;br&gt;Appointment approval or rejection&lt;br&gt;Check-in and queue actions&lt;br&gt;Priority verification&lt;br&gt;Bill posting and payment entry" style="edgeLabel;html=1;align=left;verticalAlign=bottom;fontFamily=Arial;fontSize=11;labelBackgroundColor=none;" vertex="1" connectable="0" parent="secretary-5">
+          <mxGeometry x="-0.7" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="secretary-6" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#111111;strokeWidth=1.4;endArrow=block;endFill=1;endSize=6;exitX=0;exitY=0.6053;exitDx=0;exitDy=0;entryX=1;entryY=0.7778;entryDx=0;entryDy=0;jettySize=auto;orthogonalLoop=1;" edge="1" parent="1" source="process0" target="secretary">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="secretary-6-label" value="Pending appointment requests&lt;br&gt;Queue board and line order&lt;br&gt;Priority claims&lt;br&gt;Medical request intake&lt;br&gt;Payment worklist" style="edgeLabel;html=1;align=left;verticalAlign=top;fontFamily=Arial;fontSize=11;labelBackgroundColor=none;" vertex="1" connectable="0" parent="secretary-6">
+          <mxGeometry x="0.7" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="admin-7" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#111111;strokeWidth=1.4;endArrow=block;endFill=1;endSize=6;exitX=0;exitY=0.2222;exitDx=0;exitDy=0;entryX=1;entryY=0.3947;entryDx=0;entryDy=0;jettySize=auto;orthogonalLoop=1;" edge="1" parent="1" source="admin" target="process0">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="admin-7-label" value="Account and role changes&lt;br&gt;Privilege matrix updates&lt;br&gt;Service price rules&lt;br&gt;Backup and restore actions&lt;br&gt;Archive actions" style="edgeLabel;html=1;align=right;verticalAlign=bottom;fontFamily=Arial;fontSize=11;labelBackgroundColor=none;" vertex="1" connectable="0" parent="admin-7">
+          <mxGeometry x="-0.7" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="admin-8" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#111111;strokeWidth=1.4;endArrow=block;endFill=1;endSize=6;exitX=1;exitY=0.6053;exitDx=0;exitDy=0;entryX=0;entryY=0.7778;entryDx=0;entryDy=0;jettySize=auto;orthogonalLoop=1;" edge="1" parent="1" source="process0" target="admin">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="admin-8-label" value="User directory&lt;br&gt;Audit trail entries&lt;br&gt;Price and discount rules&lt;br&gt;Backup register&lt;br&gt;Archived accounts" style="edgeLabel;html=1;align=right;verticalAlign=top;fontFamily=Arial;fontSize=11;labelBackgroundColor=none;" vertex="1" connectable="0" parent="admin-8">
+          <mxGeometry x="0.7" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="doctor-9" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#111111;strokeWidth=1.4;endArrow=block;endFill=1;endSize=6;exitX=1;exitY=0.2222;exitDx=0;exitDy=0;entryX=0.2586;entryY=1;entryDx=0;entryDy=0;jettySize=auto;orthogonalLoop=1;" edge="1" parent="1" source="doctor" target="process0">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="doctor-9-label" value="Clinic schedule updates&lt;br&gt;Consultation diagnosis&lt;br&gt;Prepared document upload&lt;br&gt;Document release&lt;br&gt;Appointment cancellation" style="edgeLabel;html=1;align=left;verticalAlign=bottom;fontFamily=Arial;fontSize=11;labelBackgroundColor=none;" vertex="1" connectable="0" parent="doctor-9">
+          <mxGeometry x="-0.7" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="doctor-10" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#111111;strokeWidth=1.4;endArrow=block;endFill=1;endSize=6;exitX=0.1207;exitY=1;exitDx=0;exitDy=0;entryX=1;entryY=0.7778;entryDx=0;entryDy=0;jettySize=auto;orthogonalLoop=1;" edge="1" parent="1" source="process0" target="doctor">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="doctor-10-label" value="Appointment worklist&lt;br&gt;Patient records&lt;br&gt;Approved medical requests&lt;br&gt;Payment verification state&lt;br&gt;Notifications" style="edgeLabel;html=1;align=left;verticalAlign=top;fontFamily=Arial;fontSize=11;labelBackgroundColor=none;" vertex="1" connectable="0" parent="doctor-10">
+          <mxGeometry x="0.7" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="gateway-11" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#111111;strokeWidth=1.4;endArrow=block;endFill=1;endSize=6;exitX=0;exitY=0.2222;exitDx=0;exitDy=0;entryX=0.7414;entryY=1;entryDx=0;entryDy=0;jettySize=auto;orthogonalLoop=1;" edge="1" parent="1" source="gateway" target="process0">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="gateway-11-label" value="Payment confirmation webhook&lt;br&gt;Reported payment status" style="edgeLabel;html=1;align=right;verticalAlign=bottom;fontFamily=Arial;fontSize=11;labelBackgroundColor=none;" vertex="1" connectable="0" parent="gateway-11">
+          <mxGeometry x="-0.7" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="gateway-12" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#111111;strokeWidth=1.4;endArrow=block;endFill=1;endSize=6;exitX=0.8793;exitY=1;exitDx=0;exitDy=0;entryX=0;entryY=0.7778;entryDx=0;entryDy=0;jettySize=auto;orthogonalLoop=1;" edge="1" parent="1" source="process0" target="gateway">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="gateway-12-label" value="Hosted checkout request&lt;br&gt;QR Ph code request" style="edgeLabel;html=1;align=right;verticalAlign=top;fontFamily=Arial;fontSize=11;labelBackgroundColor=none;" vertex="1" connectable="0" parent="gateway-12">
+          <mxGeometry x="0.7" relative="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="sms-13" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#111111;strokeWidth=1.4;endArrow=block;endFill=1;endSize=6;exitX=0.6053;exitY=0;exitDx=0;exitDy=0;entryX=0.5690;entryY=1;entryDx=0;entryDy=0;jettySize=auto;orthogonalLoop=1;" edge="1" parent="1" source="sms" target="process0">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="sms-13-label" value="Delivery status" style="edgeLabel;html=1;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=11;labelBackgroundColor=none;" vertex="1" connectable="0" parent="sms-13">
+          <mxGeometry x="-1" relative="1" as="geometry">
+            <mxPoint x="85" y="56" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="sms-14" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;strokeColor=#111111;strokeWidth=1.4;endArrow=block;endFill=1;endSize=6;exitX=0.4310;exitY=1;exitDx=0;exitDy=0;entryX=0.3947;entryY=0;entryDx=0;entryDy=0;jettySize=auto;orthogonalLoop=1;" edge="1" parent="1" source="process0" target="sms">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="sms-14-label" value="Queue and cancellation alerts" style="edgeLabel;html=1;align=right;verticalAlign=middle;fontFamily=Arial;fontSize=11;labelBackgroundColor=none;" vertex="1" connectable="0" parent="sms-14">
+          <mxGeometry x="1" relative="1" as="geometry">
+            <mxPoint x="-85" y="56" as="offset" />
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

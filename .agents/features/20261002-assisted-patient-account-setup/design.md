@@ -33,9 +33,9 @@ created with a synthetic `walkin.<uuid>@local.eopd` address
 
 So the rule this design is built on:
 
-> **The patient's real email address is never written to the counter record's
-> `User` row, or to any local row.** It is handed to Clerk for the invitation
-> and not persisted by e-OPD.
+> **The patient's real email address is never written to a patient or account
+> row.** It is handed to Clerk for the invitation and retained only in the
+> restricted invitation audit entry.
 
 That keeps the guard unreachable rather than relaxing it, and it is what makes
 the rest of the feature safe. User decision, 2026-10-03.
@@ -87,24 +87,26 @@ not part of D1.
 
 ### Response
 
-The existing `{ appointmentId, queueNumber }` gains `invitationSent: boolean`
-and, when false after an attempt, `invitationError: string`.
+The existing `{ appointmentId, queueNumber }` gains
+`invitationRequested: boolean`. It reports only that staff requested an
+invitation, not whether Clerk accepted the address or delivered mail. A
+delivery result would reveal whether an address already has an account because
+Clerk can reject existing addresses. Actual outcomes are retained in the
+restricted audit trail.
 
 ### Failure is never fatal
 
 An invitation failure must not roll back the visit. The patient is standing at
 the counter and needs a queue number more than they need a login. So the
 invitation is attempted **after** the visit transaction commits, and its failure
-is reported, not thrown. This mirrors `triggerSmsDispatch()`
+is audited, not thrown. This mirrors `triggerSmsDispatch()`
 (`walkInService.js:270`), which is already fire-and-forget for the same reason.
 
 ### Clerk not configured
 
-`clerkEnv.isConfigured` (`server/src/config/env.js:170`) is false in development
-without keys and in `NODE_ENV=test`. When it is false the invitation is skipped
-and reported as not sent, exactly as `createManagedUser` already handles it.
-This is what lets the integration suite run the opt-in path without calling
-Clerk.
+Without configured Clerk keys, the invitation is skipped and the outcome is
+audited. The public response remains `invitationRequested: true` for an
+opted-in request. Tests suppress live Clerk calls even when local keys exist.
 
 ## Failure, security, and rollback
 
@@ -124,8 +126,8 @@ by default, which would be proof of nothing (spec Problem, last bullet).
 **Privacy.** The invitation reveals nothing about whether the address belongs to
 an existing patient; it is an ordinary Clerk invitation. Nothing in the response
 tells staff whether the address already has an account — that would be an
-enumeration oracle. The audit entry records that an invitation was sent and by
-whom; the address lives in the audit row only.
+enumeration oracle. The audit trail records the attempted address and actual
+outcome; the address lives in the audit row only.
 
 **Rollback.** No schema change and no migration, so a revert is a code revert.
 Invitations already sent remain valid in Clerk and resolve to ordinary
@@ -140,7 +142,7 @@ unaided.
 | Privacy | The response must not disclose whether an address already has an account | Review of the controller's response shape |
 | Accessibility | The opt-in is a labelled checkbox; the email field appears only when it is checked and is then required, with the reason in text not colour | Manual keyboard pass |
 | Performance | One network call to Clerk, after the transaction commits, off the critical path of issuing a queue number | AC2 |
-| Observability | `PATIENT_INVITATION_SENT` audit entry on success; failures surfaced in the response and logged without the token | AC3, AC5 |
+| Observability | Attributable invitation audit entries record success, failure, or a configuration skip without any token; the public response does not reveal delivery outcome | AC3, AC5 |
 | Rollback | Code revert; no migration | above |
 
 ## Alternatives rejected
