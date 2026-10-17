@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import {
@@ -12,6 +12,7 @@ import {
   removeDoctorMedicalRequestDocument,
   uploadDoctorMedicalRequestDocument,
 } from "../../services/doctorModuleService.js";
+import { money } from "../../utils/money.js";
 
 const workStatuses = new Set(["IN_REVIEW", "READY_FOR_RELEASE"]);
 const allowedDocumentTypes = new Set([
@@ -67,7 +68,7 @@ function formatAppointment(appointment) {
 }
 
 function formatPaymentAmount(payment) {
-  return `PHP ${Number(payment?.amountDue ?? 0).toFixed(2)}`;
+  return money(payment?.amountDue);
 }
 
 export function DoctorMedicalRequestsPage() {
@@ -90,15 +91,24 @@ export function DoctorMedicalRequestsPage() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [refreshWarning, setRefreshWarning] = useState("");
+  const [uploadWarning, setUploadWarning] = useState("");
+  const [uncertainUpload, setUncertainUpload] = useState(null);
+  const unresolvedUploadsRef = useRef(new Map());
+  const uploadsInFlightRef = useRef(new Set());
+  const fileInputRefs = useRef(new Map());
 
-  const loadRequests = useCallback(async ({ silent = false } = {}) => {
+  const loadRequests = useCallback(async ({ silent = false, showError = true } = {}) => {
     if (!silent) setLoading(true);
     setError("");
     try {
       const result = await getDoctorMedicalRequests();
       setRequests(result.requests);
+      setRefreshWarning("");
+      return true;
     } catch (requestError) {
-      setError(getApiError(requestError));
+      if (showError) setError(getApiError(requestError));
+      return false;
     } finally {
       if (!silent) setLoading(false);
     }
@@ -181,8 +191,77 @@ export function DoctorMedicalRequestsPage() {
     setSelectedFiles((current) => ({ ...current, [requestId]: file }));
   }
 
+  async function inspectUncertainUpload(attempt) {
+    try {
+      const result = await getDoctorMedicalRequests();
+      setRequests(result.requests);
+      const currentRequest = result.requests.find(
+        (item) => item.id === attempt.requestId,
+      );
+      if (!currentRequest) {
+        const uncheckedAttempt = { ...attempt, checked: false };
+        unresolvedUploadsRef.current.set(attempt.requestId, uncheckedAttempt);
+        setUncertainUpload(uncheckedAttempt);
+        setUploadWarning(
+          "The upload outcome is unknown, and this request was not found in the list. Check it again before uploading another document.",
+        );
+        return;
+      }
+      const checkedAttempt = { ...attempt, checked: true };
+      unresolvedUploadsRef.current.set(attempt.requestId, checkedAttempt);
+      setUncertainUpload(checkedAttempt);
+      const document = currentRequest.document;
+      const currentTime = Date.parse(document?.uploadedAt ?? "");
+      const previousTime = Date.parse(attempt.previousUploadedAt ?? "");
+      const matchingNewDocument =
+        Number.isFinite(currentTime) &&
+        (!Number.isFinite(previousTime) || currentTime > previousTime) &&
+        document.fileName === attempt.fileName &&
+        Number(document.fileSize) === attempt.fileSize;
+
+      setUploadWarning(
+        matchingNewDocument
+          ? "The upload outcome is unknown. This request now lists a newer document with the same name and size. Inspect its details before deciding whether to upload again."
+          : "The upload outcome is unknown. No matching new document is shown yet. Inspect this request before deciding whether to upload again.",
+      );
+    } catch {
+      const uncheckedAttempt = { ...attempt, checked: false };
+      unresolvedUploadsRef.current.set(attempt.requestId, uncheckedAttempt);
+      setUncertainUpload(uncheckedAttempt);
+      setUploadWarning(
+        "The upload outcome is unknown, and the request list could not refresh. Check this request again before deciding whether to upload again.",
+      );
+    }
+  }
+
+  async function refreshUploadStatus() {
+    await loadRequests({ silent: true, showError: false });
+  }
+
+  function allowUploadAfterInspection() {
+    if (!uncertainUpload?.checked) return;
+    unresolvedUploadsRef.current.delete(uncertainUpload.requestId);
+    const next = unresolvedUploadsRef.current.values().next().value ?? null;
+    setUncertainUpload(next);
+    setUploadWarning(
+      next
+        ? "Another request still has an unknown upload outcome. Check its document before uploading again."
+        : "",
+    );
+  }
+
   async function upload(request) {
     const requestId = request.id;
+    if (uploadsInFlightRef.current.has(requestId)) return;
+    const unresolved = unresolvedUploadsRef.current.get(requestId);
+    if (unresolved) {
+      setUncertainUpload(unresolved);
+      setUploadWarning(
+        "The upload outcome for this request is unknown. Check its document before uploading again.",
+      );
+      showDetails(requestId);
+      return;
+    }
     const file = selectedFiles[requestId];
     if (!file) {
       setError("Choose a PDF, JPG, or PNG document before uploading.");
@@ -218,10 +297,12 @@ export function DoctorMedicalRequestsPage() {
       }
     }
 
+    uploadsInFlightRef.current.add(requestId);
     setBusyId(requestId);
     setUploadProgress(0);
     setError("");
     setMessage("");
+    setRefreshWarning("");
     try {
       await uploadDocument(
         requestId,
@@ -233,6 +314,8 @@ export function DoctorMedicalRequestsPage() {
           setUploadProgress(progress);
         },
       );
+      const input = fileInputRefs.current.get(requestId);
+      if (input) input.value = "";
       setSelectedFiles((current) => ({ ...current, [requestId]: null }));
       setCertificateIssueDates((current) => {
         const next = { ...current };
@@ -245,14 +328,34 @@ export function DoctorMedicalRequestsPage() {
         return next;
       });
       setMessage("Document prepared. The patient was notified to pay.");
-      await loadRequests();
+      const refreshed = await loadRequests({ showError: false });
+      if (!refreshed) {
+        setRefreshWarning(
+          "The request list could not refresh. Check the latest request details.",
+        );
+      }
     } catch (requestError) {
-      setError(
-        requestError.code === "ECONNABORTED"
-          ? "The upload took too long. The selected file is still available so you can try again."
-          : getSensitiveActionError(requestError),
-      );
+      if (
+        !requestError.response &&
+        (requestError.request ||
+          ["ECONNABORTED", "ERR_NETWORK", "ETIMEDOUT"].includes(requestError.code))
+      ) {
+        const attempt = {
+          requestId,
+          fileName: file.name,
+          fileSize: file.size,
+          previousUploadedAt: request.document?.uploadedAt ?? null,
+          checked: false,
+        };
+        unresolvedUploadsRef.current.set(requestId, attempt);
+        setUncertainUpload(attempt);
+        showDetails(requestId);
+        await inspectUncertainUpload(attempt);
+      } else {
+        setError(getSensitiveActionError(requestError));
+      }
     } finally {
+      uploadsInFlightRef.current.delete(requestId);
       setUploadProgress(null);
       setBusyId("");
     }
@@ -332,8 +435,56 @@ export function DoctorMedicalRequestsPage() {
         </div>
       </div>
 
-      {message ? <div className="status-success">{message}</div> : null}
-      {error ? <div className="status-error">{error}</div> : null}
+      {message || error || refreshWarning || uploadWarning ? (
+        <div className="fixed right-4 top-24 z-50 flex max-w-sm flex-col gap-2 sm:right-6">
+          {message ? (
+            <div
+              className="status-success"
+              style={{ position: "static", animation: refreshWarning ? "none" : undefined }}
+            >
+              {message}
+            </div>
+          ) : null}
+          {error ? (
+            <div className="status-error" style={{ position: "static" }}>
+              {error}
+            </div>
+          ) : null}
+          {refreshWarning ? (
+            <div className="status-warning" style={{ position: "static", animation: "none" }}>
+              <p>{refreshWarning}</p>
+              <button
+                type="button"
+                onClick={refreshUploadStatus}
+                className="mt-2 underline underline-offset-2"
+              >
+                Refresh request list
+              </button>
+            </div>
+          ) : null}
+          {uploadWarning ? (
+            <div className="status-warning" style={{ position: "static", animation: "none" }}>
+              <p>{uploadWarning}</p>
+              <button
+                type="button"
+                onClick={() => inspectUncertainUpload(uncertainUpload)}
+                className="mt-2 underline underline-offset-2"
+              >
+                Check this request
+              </button>
+              {uncertainUpload?.checked ? (
+                <button
+                  type="button"
+                  onClick={allowUploadAfterInspection}
+                  className="ml-3 underline underline-offset-2"
+                >
+                  I inspected this request
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="grid gap-3">
         {loading ? (
@@ -519,6 +670,10 @@ export function DoctorMedicalRequestsPage() {
                               key={`${request.id}-${
                                 request.document?.uploadedAt ?? "empty"
                               }`}
+                              ref={(element) => {
+                                if (element) fileInputRefs.current.set(request.id, element);
+                                else fileInputRefs.current.delete(request.id);
+                              }}
                               type="file"
                               accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
                               onChange={(event) =>
@@ -579,7 +734,11 @@ export function DoctorMedicalRequestsPage() {
                         <div className="mt-3 flex flex-wrap gap-2">
                           <button
                             type="button"
-                            disabled={!selectedFile || busyId === request.id}
+                            disabled={
+                              !selectedFile ||
+                              busyId === request.id ||
+                              unresolvedUploadsRef.current.has(request.id)
+                            }
                             onClick={() => upload(request)}
                             className="primary-action disabled:opacity-50"
                           >
@@ -602,6 +761,11 @@ export function DoctorMedicalRequestsPage() {
                             </button>
                           ) : null}
                         </div>
+                        {unresolvedUploadsRef.current.has(request.id) ? (
+                          <p className="mt-2 text-xs font-medium text-pending-700">
+                            Upload paused: inspect this request before uploading another document.
+                          </p>
+                        ) : null}
                       </div>
                     ) : null}
                   </div>

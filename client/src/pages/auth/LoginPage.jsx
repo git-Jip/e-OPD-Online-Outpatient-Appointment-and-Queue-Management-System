@@ -800,16 +800,7 @@ function ConfiguredLoginPage() {
         ) : null}
       </div>
 
-      {step === "credentials" ? (
-        <>
-          <div className="mt-5 rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-center text-xs leading-5 text-brand-900">
-            <strong>Patients:</strong> password sign-in is the main option. Email
-            verification code and Google are available as other methods. An
-            authenticator app is optional for patients and required for personnel.
-          </div>
-          <AuthLegalNotice />
-        </>
-      ) : null}
+      {step === "credentials" ? <AuthLegalNotice /> : null}
     </div>
   );
 }

@@ -76,9 +76,6 @@ export function AuthLayout() {
                 The hospital name is not repeated beside it -- the logo says it.
                 The approved short e-OPD label remains beside the logo. */}
             <HospitalLogo plated={false} className="h-12" />
-            <strong className="text-lg font-semibold leading-5 tracking-tight text-ink sm:text-xl">
-              e-OPD
-            </strong>
           </Link>
         </div>
       </header>

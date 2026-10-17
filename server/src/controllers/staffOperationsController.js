@@ -57,6 +57,8 @@ export async function downloadReport(req, res) {
   const { id } = operationIdSchema.parse(req.params);
   const report = await getReportDownload(req.auth.userId, id);
   res.attachment(report.fileName);
-  res.type("text/csv");
+  /* Driven by the stored format: a PDF served as text/csv is opened as text by
+     the browser and saved with the wrong type by anything that trusts it. */
+  res.type(report.format === "PDF" ? "application/pdf" : "text/csv");
   await pipeline(createReadStream(report.storagePath), res);
 }

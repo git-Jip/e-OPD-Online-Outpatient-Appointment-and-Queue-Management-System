@@ -21,7 +21,14 @@ function PatientMeta({ children }) {
    an archive control: a <button> inside a <button> is invalid HTML and the
    inner one is not independently reachable by keyboard. The container is now
    plain, and the record button and the action button are siblings. */
-export function PatientNameItem({ patient, isSelected, onClick, action }) {
+export function PatientNameItem({
+  patient,
+  isSelected,
+  onClick,
+  action,
+  // Sits outside the record button, so a checkbox here stays its own control.
+  leading,
+}) {
   const latest = patient.latestAppointment;
   const archive = patient.archive;
 
@@ -33,10 +40,11 @@ export function PatientNameItem({ patient, isSelected, onClick, action }) {
           : "bg-white text-ink hover:bg-canvas-soft"
       }`}
     >
+      {leading ? <div className="pl-5">{leading}</div> : null}
       <button
         type="button"
         onClick={onClick}
-        className="min-w-0 flex-1 px-5 py-4 text-left"
+        className={`min-w-0 flex-1 py-4 pr-5 text-left ${leading ? "pl-3" : "pl-5"}`}
       >
         {/* minmax(16rem,...) on the name track, not minmax(0,...): the second
             track is `auto`, which sizes to the badges' max-content -- all four

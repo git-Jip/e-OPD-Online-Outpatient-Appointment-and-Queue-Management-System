@@ -11,6 +11,7 @@
     "admin:create": "tsx scripts/create-admin.js",
     "auth:migrate-clerk": "tsx scripts/migrate-users-to-clerk.js",
     "test:auth": "tsx tests/run-integration-test.js tests/integration/auth-flow.test.js",
+    "test:clerk-signin-batch": "tsx tests/run-integration-test.js tests/integration/clerk-signin-batch-flow.test.js",
     "test:realtime": "tsx tests/integration/realtime-security.test.js",
     "test:sms-unit": "tsx tests/unit/sms-service.test.js",
     "test:queue-order": "tsx tests/unit/queue-order-service.test.js",
@@ -33,6 +34,7 @@
     "test:secretary-walk-in": "tsx tests/run-integration-test.js tests/integration/secretary-walk-in-flow.test.js",
     "test:record-claim": "tsx tests/run-integration-test.js tests/integration/patient-record-claim-flow.test.js",
     "test:account-pairing-code": "node tests/unit/patient-account-pairing-code.test.js",
+    "test:production-storage-env": "node tests/unit/production-storage-env.test.js",
     "test:account-pairing": "tsx tests/run-integration-test.js tests/integration/patient-account-pairing-flow.test.js",
     "test:account-pairing-api": "tsx tests/run-integration-test.js tests/integration/patient-account-pairing-api-flow.test.js",
     "test:account-connection": "tsx tests/run-integration-test.js tests/integration/patient-account-connection-flow.test.js",
@@ -64,6 +66,7 @@
     "morgan": "^1.11.0",
     "multer": "^2.2.0",
     "nodemailer": "^10.1.1",
+    "pdfkit": "^0.20.2",
     "pg": "^8.22.0",
     "socket.io": "^4.8.3",
     "zod": "^4.4.3"

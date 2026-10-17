@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { hash } from "bcryptjs";
 import { app } from "../../src/app.js";
 import {
@@ -11,6 +12,7 @@ import { toDatabaseDate } from "../../src/services/doctorService.js";
 import { autoCloseEndedQueueSessions } from "../../src/services/queueSessionClosureService.js";
 
 const stamp = Date.now().toString().slice(-8);
+const walkInFirstName = `Walkin${randomUUID().slice(0, 12)}`;
 const staffEmail = `staff-flow-${stamp}@eopd.test`;
 const doctorEmail = `staff-doctor-${stamp}@eopd.test`;
 const secretaryEmail = `staff-secretary-${stamp}@eopd.test`;
@@ -239,7 +241,7 @@ try {
     body: JSON.stringify({
       existingPatientId: "",
       newPatient: {
-        firstName: "Walkin",
+        firstName: walkInFirstName,
         middleName: "",
         lastName: "Patient",
         suffix: "",
@@ -270,15 +272,18 @@ try {
   assert.equal(walkInAppointment.priorityRequest.status, "PENDING");
 
   const patientSearch = await request(
-    "/staff/patients?search=Walkin",
+    `/staff/patients?search=${walkInFirstName}`,
     { headers: authHeaders },
   );
-  assert.equal(patientSearch.patients[0].id, walkInAppointment.patientId);
+  const searchedWalkIn = patientSearch.patients.find(
+    (patient) => patient.id === walkInAppointment.patientId,
+  );
+  assert.ok(searchedWalkIn);
   /* A counter-created record's address is a synthetic walkin.<uuid>@local.eopd
      placeholder that reaches no mailbox. Showing it to staff reads as an
      address the patient actually gave. */
-  assert.equal(patientSearch.patients[0].email, null);
-  assert.equal(patientSearch.patients[0].hasOnlineAccount, false);
+  assert.equal(searchedWalkIn.email, null);
+  assert.equal(searchedWalkIn.hasOnlineAccount, false);
 
   const patientDirectory = await request("/staff/patients", {
     headers: authHeaders,
@@ -466,7 +471,7 @@ try {
   );
 
   const completedPatientRecord = await request(
-    "/staff/patients?search=Walkin",
+    `/staff/patients?search=${walkInFirstName}`,
     { headers: authHeaders },
   );
   const completedVisit = completedPatientRecord.patients

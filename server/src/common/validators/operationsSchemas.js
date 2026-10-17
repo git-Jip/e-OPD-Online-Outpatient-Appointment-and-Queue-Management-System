@@ -116,7 +116,7 @@ export const createReportSchema = z
       "DOCTOR_SCHEDULES",
       "PATIENT_VISITS",
     ]),
-    format: z.literal("CSV").default("CSV"),
+    format: z.enum(["CSV", "PDF"]).default("CSV"),
     dateFrom: z.iso.date().optional().or(z.literal("")),
     dateTo: z.iso.date().optional().or(z.literal("")),
   })

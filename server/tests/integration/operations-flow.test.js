@@ -21,6 +21,9 @@ let appointmentId;
 let scheduleAppointmentId;
 let reportId;
 let reportPath;
+/* Reports generated beyond the first one. Every entry is cleaned up in the
+   finally block, or the suite leaves files behind in server/storage/exports. */
+const extraReports = [];
 let priceRuleId;
 
 async function request(path, options = {}) {
@@ -450,6 +453,75 @@ try {
   assert.match(csv, /Amount Due/u);
   assert.match(csv, /Operations Patient/u);
 
+  /* Generates a report and remembers it so the finally block can remove both
+     the row and the file it wrote. Returns the downloaded body as text. */
+  async function generateReportCsv(type) {
+    const response = await request("/staff/reports", {
+      method: "POST",
+      headers: staffHeaders,
+      body: JSON.stringify({ type, format: "CSV" }),
+    });
+    assert.equal(response.report.status, "READY");
+    const record = await prisma.report.findUniqueOrThrow({
+      where: { id: response.report.id },
+    });
+    extraReports.push({ id: record.id, path: record.storagePath });
+    const file = await fetch(
+      `${baseUrl}/staff/reports/${response.report.id}/download`,
+      { headers: staffHeaders },
+    );
+    const body = await file.text();
+    assert.equal(file.status, 200, body);
+    return body;
+  }
+
+  /* The header line is the contract these two assertions guard: completed
+     visits carry a diagnosis and no status, appointments are untouched. */
+  const visitsCsv = await generateReportCsv("PATIENT_VISITS");
+  const visitsHeader = visitsCsv.split("\r\n")[0];
+  assert.match(visitsHeader, /Diagnosis/u);
+  assert.doesNotMatch(visitsHeader, /Status/u);
+
+  const appointmentsCsv = await generateReportCsv("APPOINTMENTS");
+  const appointmentsHeader = appointmentsCsv.split("\r\n")[0];
+  assert.match(appointmentsHeader, /Status/u);
+  assert.doesNotMatch(appointmentsHeader, /Diagnosis/u);
+
+  const pdfReport = await request("/staff/reports", {
+    method: "POST",
+    headers: staffHeaders,
+    body: JSON.stringify({ type: "PATIENT_VISITS", format: "PDF" }),
+  });
+  assert.equal(pdfReport.report.status, "READY");
+  assert.equal(pdfReport.report.format, "PDF");
+  const pdfRecord = await prisma.report.findUniqueOrThrow({
+    where: { id: pdfReport.report.id },
+  });
+  extraReports.push({ id: pdfRecord.id, path: pdfRecord.storagePath });
+  assert.match(pdfRecord.fileName, /\.pdf$/u);
+  assert.equal((await fs.stat(pdfRecord.storagePath)).isFile(), true);
+
+  const pdfDownload = await fetch(
+    `${baseUrl}/staff/reports/${pdfReport.report.id}/download`,
+    { headers: staffHeaders },
+  );
+  assert.equal(pdfDownload.status, 200);
+  assert.match(pdfDownload.headers.get("content-type"), /application\/pdf/u);
+  const pdfBytes = Buffer.from(await pdfDownload.arrayBuffer());
+  assert.equal(pdfBytes.subarray(0, 5).toString("latin1"), "%PDF-");
+  /* Page text lives in compressed content streams as TJ arrays of hex strings,
+     so no assertion can read the printed footer back. The document properties
+     carry the same attribution as a plain string object, which proves the
+     staff member's name and position reached the document. That the FOOTER
+     renders is a visual check, recorded as manual in the implementation
+     report. */
+  const pdfText = pdfBytes.toString("latin1");
+  assert.match(pdfText, /\/Author/u);
+  assert.ok(
+    pdfText.includes("Operations Staff - Cashier"),
+    "the PDF should record the generating staff member and position as its author",
+  );
+
   console.log(
     "Notification inbox, payment report data, and CSV reports are correct.",
   );
@@ -457,6 +529,10 @@ try {
   if (server) await new Promise((resolve) => server.close(resolve));
   if (reportPath) await fs.rm(reportPath, { force: true });
   if (reportId) await prisma.report.deleteMany({ where: { id: reportId } });
+  for (const extra of extraReports) {
+    if (extra.path) await fs.rm(extra.path, { force: true });
+    await prisma.report.deleteMany({ where: { id: extra.id } });
+  }
   if (staffUserId) {
     await prisma.auditTrail.deleteMany({ where: { actorUserId: staffUserId } });
   }

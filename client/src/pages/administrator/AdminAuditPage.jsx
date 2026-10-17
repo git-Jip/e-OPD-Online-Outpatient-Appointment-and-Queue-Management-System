@@ -10,6 +10,12 @@ const initialFilters = {
 
 export function AdminAuditPage() {
   const [logs, setLogs] = useState([]);
+  /* The values the two dropdowns offer, taken from the records themselves, so
+     an action nobody has performed is never listed. */
+  const [filterOptions, setFilterOptions] = useState({
+    actions: [],
+    entityTypes: [],
+  });
   const [filters, setFilters] = useState(initialFilters);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -23,7 +29,9 @@ export function AdminAuditPage() {
       const cleanFilters = Object.fromEntries(
         Object.entries(activeFilters).filter(([, value]) => value),
       );
-      setLogs(await getAuditTrail({ ...cleanFilters, limit: 100 }));
+      const page = await getAuditTrail({ ...cleanFilters, limit: 100 });
+      setLogs(page.auditTrails);
+      setFilterOptions(page.filters);
     } catch (requestError) {
       setError(getApiError(requestError));
     } finally {
@@ -70,23 +78,41 @@ export function AdminAuditPage() {
 
       <form
         onSubmit={submitFilters}
-        className="mt-6 grid gap-3 rounded-2xl border border-hairline bg-white p-4 sm:grid-cols-[1fr_1fr_auto]"
+        className="mt-6 grid items-end gap-3 rounded-2xl border border-hairline bg-white p-4 sm:grid-cols-[1fr_1fr_auto]"
       >
-        <input
-          name="action"
-          placeholder="Filter action"
-          value={filters.action}
-          onChange={updateFilter}
-          className="rounded-xl border border-hairline px-3 py-2"
-        />
-        <input
-          name="entityType"
-          placeholder="Filter entity type"
-          value={filters.entityType}
-          onChange={updateFilter}
-          className="rounded-xl border border-hairline px-3 py-2"
-        />
-        <button className="rounded-full bg-accent-cta px-4 py-2 font-semibold text-white">
+        <label className="text-sm font-medium text-ink">
+          Action
+          <select
+            name="action"
+            value={filters.action}
+            onChange={updateFilter}
+            className="mt-1 w-full rounded-xl border border-hairline px-3 py-2"
+          >
+            <option value="">All actions</option>
+            {filterOptions.actions.map((action) => (
+              <option key={action} value={action}>
+                {action.replaceAll("_", " ")}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="text-sm font-medium text-ink">
+          Record type
+          <select
+            name="entityType"
+            value={filters.entityType}
+            onChange={updateFilter}
+            className="mt-1 w-full rounded-xl border border-hairline px-3 py-2"
+          >
+            <option value="">All record types</option>
+            {filterOptions.entityTypes.map((entityType) => (
+              <option key={entityType} value={entityType}>
+                {entityType.replaceAll("_", " ")}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button className="h-[2.625rem] rounded-full bg-accent-cta px-4 font-semibold text-white">
           Apply filters
         </button>
       </form>

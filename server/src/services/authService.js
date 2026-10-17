@@ -318,6 +318,7 @@ export async function syncClerkUser(clerkUser, options = {}) {
   const email = getVerifiedPrimaryEmail(clerkUser);
   const clerkIdentityId = getClerkIdentityId(clerkUser.id);
 
+  options.onStage?.("account-lookup");
   const [identityUser, matchingEmailUsers] = await Promise.all([
     prisma.user.findUnique({
       where: { firebaseUid: clerkIdentityId },
@@ -395,6 +396,7 @@ export async function syncClerkUser(clerkUser, options = {}) {
   }
 
   if (!user) {
+    options.onStage?.("account-create");
     const legalAcceptedAt = getLegalAcceptedAt(clerkUser);
     const patientRole = await prisma.role.findUnique({
       where: { code: "PATIENT" },
@@ -442,16 +444,17 @@ export async function syncClerkUser(clerkUser, options = {}) {
     throw new AppError("This account role is not active.", 403);
   }
 
+  options.onStage?.("account-transaction");
   try {
-    user = await prisma.$transaction(async (transaction) => {
-      await transaction.passwordResetToken.deleteMany({
+    const [, , updatedUser] = await prisma.$transaction([
+      prisma.passwordResetToken.deleteMany({
         where: { userId: user.id },
-      });
-      await transaction.userSession.deleteMany({
+      }),
+      prisma.userSession.deleteMany({
         where: { userId: user.id },
-      });
+      }),
 
-      return transaction.user.update({
+      prisma.user.update({
         where: { id: user.id },
         data: {
           email,
@@ -461,8 +464,9 @@ export async function syncClerkUser(clerkUser, options = {}) {
           lastLoginAt: new Date(),
         },
         include: userWithProfile,
-      });
-    });
+      }),
+    ]);
+    user = updatedUser;
   } catch (error) {
     if (error.code === "P2002") {
       throw new AppError(
@@ -473,6 +477,7 @@ export async function syncClerkUser(clerkUser, options = {}) {
     throw error;
   }
 
+  options.onStage?.("account-serialize");
   const serializedUser = serializeUser(user);
 
   return {
