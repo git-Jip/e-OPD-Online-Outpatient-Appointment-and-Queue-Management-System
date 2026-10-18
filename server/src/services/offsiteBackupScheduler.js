@@ -1,5 +1,6 @@
 import { env } from "../config/env.js";
 import { createOffsiteSnapshot } from "./offsiteBackupService.js";
+import { notifyAdministrators } from "./adminNotificationService.js";
 
 const checkIntervalMs = 60 * 60 * 1000;
 let activeRun;
@@ -17,12 +18,22 @@ async function checkForBackup() {
           snapshotId: result.snapshotId,
           medicalFileCount: result.medicalFileCount,
         });
+        void notifyAdministrators({
+          title: "Offsite backup completed",
+          message: "An encrypted offsite backup completed successfully.",
+          key: `offsite-completed:${result.snapshotId}`,
+        }).catch((error) => console.error("Unable to notify administrators of offsite backup.", error));
       }
       return result;
     })
     .catch((error) => {
       lastFailureCategory = error.code || error.name;
       console.error("Offsite backup failed.", { category: lastFailureCategory });
+      void notifyAdministrators({
+        title: "Offsite backup failed",
+        message: "The encrypted offsite backup failed. Check the backup service logs and storage configuration.",
+        key: `offsite-failed:${lastAttemptAt}`,
+      }).catch((notificationError) => console.error("Unable to notify administrators of offsite backup failure.", notificationError));
       return { failed: true };
     })
     .finally(() => {

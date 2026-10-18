@@ -1,6 +1,7 @@
 import {
   approveRecordClaimSchema,
   createPriorityRequestSchema,
+  escalateRecordClaimSchema,
   archivePatientSchema,
   patientSearchSchema,
   pendingClaimParamsSchema,
@@ -42,10 +43,20 @@ import {
 import { listDuplicateFlags } from "../services/patientMatchService.js";
 import { completeAccountPairing } from "../services/patientAccountConnectionService.js";
 import {
+  escalateRecordClaim,
   listRecordClaims,
   listPendingRecordClaimsForTarget,
   rejectRecordClaim,
 } from "../services/patientRecordClaimService.js";
+
+export async function escalateRecordClaimRequest(req, res) {
+  const { id, claimId } = pendingClaimParamsSchema.parse(req.params);
+  const { reason } = escalateRecordClaimSchema.parse(req.body);
+  const result = await escalateRecordClaim(requestAuditContext(req), claimId, reason, id);
+  res.status(result.alreadyEscalated ? 200 : 202).json({
+    message: result.alreadyEscalated ? "This request was already escalated." : "Request escalated to administrators.",
+  });
+}
 
 export async function getProfile(req, res) {
   const profile = await getStaffProfileForUser(req.auth.userId);

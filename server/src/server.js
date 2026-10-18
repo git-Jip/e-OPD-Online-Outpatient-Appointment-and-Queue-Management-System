@@ -6,6 +6,7 @@ import { ensureSystemRoles } from "./services/roleService.js";
 import { expirePastAppointments } from "./services/appointmentExpiryService.js";
 import { autoCloseEndedQueueSessions } from "./services/queueSessionClosureService.js";
 import { startOffsiteBackupScheduler } from "./services/offsiteBackupScheduler.js";
+import { startAdminNotificationScheduler } from "./services/adminNotificationScheduler.js";
 import { attachRealtime, publishDataChanged } from "./realtime.js";
 import {
   failStaleProcessingSms,
@@ -19,6 +20,7 @@ async function startServer() {
   await failStaleProcessingSms();
   const stopSmsDispatcher = startSmsDispatcher();
   const stopOffsiteBackupScheduler = startOffsiteBackupScheduler();
+  const stopAdminNotificationScheduler = startAdminNotificationScheduler();
 
   const appointmentExpiryTimer = setInterval(() => {
     expirePastAppointments()
@@ -53,6 +55,7 @@ async function startServer() {
     clearInterval(queueSessionClosureTimer);
     stopSmsDispatcher();
     stopOffsiteBackupScheduler();
+    stopAdminNotificationScheduler();
     io.close(async () => {
       await prisma.$disconnect();
       process.exit(0);

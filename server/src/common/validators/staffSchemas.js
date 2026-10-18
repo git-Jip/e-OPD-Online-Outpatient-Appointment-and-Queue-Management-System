@@ -20,6 +20,10 @@ export const patientSearchSchema = z.object({
 
 export { archivePatientSchema } from "./doctorModuleSchemas.js";
 
+export const escalateRecordClaimSchema = z.object({
+  reason: z.string().trim().min(3).max(500),
+});
+
 export const walkInRegistrationSchema = withWalkInRefinements(
   walkInVisitBaseSchema.extend({
     doctorId: z.string().uuid(),

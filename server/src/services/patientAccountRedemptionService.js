@@ -1,5 +1,6 @@
 import { clerkClient } from "@clerk/express";
 import { prisma } from "../config/prisma.js";
+import { publishDataChanged } from "../realtime.js";
 import { env } from "../config/env.js";
 import { AppError } from "../common/utils/AppError.js";
 import { lockUserForUpdate, runSerializableTransaction } from "../common/utils/transaction.js";
@@ -93,7 +94,7 @@ export async function bindAccountPairing(context, input, options = {}) {
     }, currentTime())) throw unavailableCode();
   }
 
-  return runSerializableTransaction(database, async (transaction) => {
+  const result = await runSerializableTransaction(database, async (transaction) => {
     await lockUserForUpdate(transaction, context.actorUserId);
     const claimant = await transaction.user.findUnique({
       where: { id: context.actorUserId },
@@ -214,6 +215,26 @@ export async function bindAccountPairing(context, input, options = {}) {
       });
       return { pairing: { id: pairing.id, status: "CONSUMED", expiresAt: pairing.expiresAt }, connection };
     }
+    const activeInitiator = await transaction.oPDStaff.findFirst({
+      where: {
+        userId: pairing.initiatedByUserId, isActive: true,
+        user: { status: "ACTIVE", deletedAt: null, role: { code: "OPD_STAFF", isActive: true } },
+      },
+      select: { userId: true },
+    });
+    if (activeInitiator) {
+      await transaction.notification.create({
+        data: {
+          userId: activeInitiator.userId, type: "GENERAL", channel: "IN_APP", status: "SENT",
+          title: "Patient record link awaiting verification",
+          message: "The patient entered the record link code. Check their physical ID to complete the connection.",
+          sentAt: bindingTime,
+          deduplicationKey: `staff:pairing-bound:${pairing.id}:${activeInitiator.userId}`,
+        },
+      });
+    }
     return { pairing: { id: pairing.id, status: "BOUND", expiresAt: pairing.expiresAt } };
   });
+  if (result.pairing.status === "BOUND") publishDataChanged();
+  return result;
 }

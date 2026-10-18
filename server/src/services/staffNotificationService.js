@@ -1,0 +1,168 @@
+import { prisma } from "../config/prisma.js";
+import { publishDataChanged } from "../realtime.js";
+
+const batchSize = 200;
+
+function displayName(person) {
+  return [person?.firstName, person?.lastName].filter(Boolean).join(" ") || "A patient";
+}
+
+async function forEachRecent(model, where, select, handle, timeField = "createdAt") {
+  let cursor;
+  do {
+    const rows = await model.findMany({
+      where,
+      select,
+      orderBy: [{ [timeField]: "asc" }, { id: "asc" }],
+      take: batchSize,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+    });
+    for (const row of rows) await handle(row);
+    cursor = rows.length === batchSize ? rows.at(-1).id : null;
+  } while (cursor);
+}
+
+async function notifyRecipients(database, recipients, { key, title, message, appointmentId, medicalRequestId }) {
+  if (!recipients.length) return 0;
+  const sentAt = new Date();
+  const result = await database.notification.createMany({
+    data: recipients.map((userId) => ({
+      userId,
+      appointmentId: appointmentId ?? null,
+      medicalRequestId: medicalRequestId ?? null,
+      type: "GENERAL", channel: "IN_APP", status: "SENT",
+      title, message, sentAt,
+      deduplicationKey: `staff:${key}:${userId}`,
+    })),
+    skipDuplicates: true,
+  });
+  if (result.count) publishDataChanged();
+  return result.count;
+}
+
+export async function checkStaffNotifications(
+  database = prisma,
+  now = new Date(),
+  since = new Date(now.getTime() - 5 * 60 * 1000),
+) {
+  const [secretaries, opdProfiles] = await Promise.all([
+    database.doctorSecretary.findMany({
+      where: {
+        isActive: true,
+        user: { status: "ACTIVE", deletedAt: null, role: { code: "DOCTOR_SECRETARY", isActive: true } },
+      },
+      select: { userId: true, assignedDoctorId: true },
+    }),
+    database.oPDStaff.findMany({
+      where: {
+        isActive: true,
+        user: { status: "ACTIVE", deletedAt: null, role: { code: "OPD_STAFF", isActive: true } },
+      },
+      select: { userId: true },
+    }),
+  ]);
+  const secretaryIdsFor = (doctorId) => secretaries
+    .filter((secretary) => secretary.assignedDoctorId === doctorId)
+    .map((secretary) => secretary.userId);
+  const opdIds = opdProfiles.map((staff) => staff.userId);
+  let created = 0;
+
+  await forEachRecent(database.appointment, {
+    status: "CANCELLED",
+    cancelledAt: { gte: since, lte: now },
+    cancelledBy: { role: { code: "PATIENT" } },
+  }, {
+    id: true, doctorId: true, patient: { select: { firstName: true, lastName: true } },
+    appointmentDate: true, createdAt: true,
+  }, async (appointment) => {
+    created += await notifyRecipients(database, secretaryIdsFor(appointment.doctorId), {
+      key: `patient-cancelled:${appointment.id}`,
+      title: "Patient cancelled an appointment",
+      message: `${displayName(appointment.patient)} cancelled an appointment scheduled for ${appointment.appointmentDate.toISOString().slice(0, 10)}. Review the appointment list.`,
+      appointmentId: appointment.id,
+    });
+  });
+
+  await forEachRecent(database.paymentRecord, {
+    status: "VERIFIED", amountPaid: { gt: 0 },
+    verifiedAt: { gte: since, lte: now },
+  }, {
+    id: true, createdAt: true,
+    appointment: { select: { id: true, doctorId: true, patient: { select: { firstName: true, lastName: true } } } },
+    medicalRequest: { select: { appointment: { select: { id: true, doctorId: true, patient: { select: { firstName: true, lastName: true } } } } } },
+  }, async (payment) => {
+    const appointment = payment.appointment ?? payment.medicalRequest?.appointment;
+    if (!appointment) return;
+    created += await notifyRecipients(database, secretaryIdsFor(appointment.doctorId), {
+      key: `payment-verified:${payment.id}`,
+      title: "Patient payment verified",
+      message: `Payment for ${displayName(appointment.patient)} was verified. Review the payment record.`,
+      appointmentId: appointment.id,
+    });
+  });
+
+  await forEachRecent(database.notification, {
+    type: "DOCTOR_CANCELLATION", channel: "IN_APP",
+    appointmentId: { not: null }, createdAt: { gte: since, lte: now },
+  }, {
+    id: true, createdAt: true,
+    appointment: { select: {
+      id: true, doctorId: true, appointmentDate: true,
+      doctor: { select: { firstName: true, lastName: true } },
+    } },
+  }, async (source) => {
+    if (!source.appointment) return;
+    const { appointment } = source;
+    const message = `Dr. ${displayName(appointment.doctor)} cancelled an appointment scheduled for ${appointment.appointmentDate.toISOString().slice(0, 10)}. Review the appointment list.`;
+    created += await notifyRecipients(database, secretaryIdsFor(appointment.doctorId), {
+      key: `doctor-cancelled:${source.id}`, title: "Doctor cancelled an appointment",
+      message, appointmentId: appointment.id,
+    });
+    created += await notifyRecipients(database, opdIds, {
+      key: `doctor-cancelled:${source.id}`, title: "Doctor cancelled an appointment",
+      message, appointmentId: appointment.id,
+    });
+  });
+
+  await forEachRecent(database.medicalRequest, {
+    createdAt: { gte: since, lte: now }, appointmentId: { not: null },
+  }, {
+    id: true, createdAt: true,
+    appointment: { select: { id: true, doctorId: true } },
+  }, async (request) => {
+    if (!request.appointment) return;
+    created += await notifyRecipients(database, secretaryIdsFor(request.appointment.doctorId), {
+      key: `medical-request:${request.id}`, title: "New medical request",
+      message: "A patient submitted a medical document request. Review it in Medical Requests.",
+      appointmentId: request.appointment.id, medicalRequestId: request.id,
+    });
+  });
+
+  await forEachRecent(database.priorityRequest, {
+    requestedAt: { gte: since, lte: now },
+  }, {
+    id: true,
+    appointment: { select: { id: true, doctorId: true } },
+    queue: { select: { queueSession: { select: { doctorId: true } } } },
+  }, async (request) => {
+    const doctorId = request.appointment?.doctorId ?? request.queue?.queueSession?.doctorId;
+    if (!doctorId) return;
+    created += await notifyRecipients(database, secretaryIdsFor(doctorId), {
+      key: `priority-request:${request.id}`, title: "New priority request",
+      message: "A priority request needs review. Open the priority queue to check its supporting information.",
+      appointmentId: request.appointment?.id,
+    });
+  }, "requestedAt");
+
+  await forEachRecent(database.auditTrail, {
+    action: "PATIENT_RECORD_CLAIM_SUBMITTED",
+    createdAt: { gte: since, lte: now },
+  }, { id: true, entityId: true, createdAt: true }, async (event) => {
+    created += await notifyRecipients(database, opdIds, {
+      key: `record-link:${event.id}`, title: "Patient record link request",
+      message: "A patient requested a link to an existing record. Verify identity in the record link queue.",
+    });
+  });
+
+  return created;
+}

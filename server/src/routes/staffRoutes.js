@@ -3,6 +3,7 @@ import {
   approveRecordClaimRequest,
   archivePatientRecord,
   createWalkIn,
+  escalateRecordClaimRequest,
   findPatients,
   getDuplicateFlags,
   getRecordClaims,
@@ -91,6 +92,11 @@ staffRouter.post(
   "/patients/:id/pending-record-claims/:claimId/refuse",
   authorizePermission("PATIENT_RECORD_CLAIM_REVIEW"),
   refusePendingRecordClaimRequest,
+);
+staffRouter.post(
+  "/patients/:id/pending-record-claims/:claimId/escalate",
+  authorizePermission("PATIENT_RECORD_CLAIM_REVIEW"),
+  escalateRecordClaimRequest,
 );
 staffRouter.get("/appointments", getAppointments);
 staffRouter.patch("/appointments/:id", processAppointment);
