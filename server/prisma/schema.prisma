@@ -1,6 +1,7 @@
 generator client {
   provider = "prisma-client"
   output   = "../src/generated/prisma"
+  previewFeatures = ["partialIndexes"]
 }
 
 datasource db {
@@ -602,7 +603,9 @@ model Appointment {
   notifications      Notification[]
   accountPairings     PatientAccountPairing[] @relation("PairingRegistrationAppointment")
 
-  @@unique([patientId, doctorId, appointmentDate, startTime])
+  // Keep cancellation history without reserving the released time forever.
+  // This predicate matches terminalAppointmentStatuses in appointmentIntervals.js.
+  @@unique([patientId, doctorId, appointmentDate, startTime], map: "Appointment_active_patient_doctor_date_time_key", where: raw("(status <> ALL (ARRAY['CANCELLED'::\"AppointmentStatus\", 'NO_SHOW'::\"AppointmentStatus\", 'REJECTED'::\"AppointmentStatus\", 'EXPIRED'::\"AppointmentStatus\"]))"))
   @@index([doctorId, appointmentDate, status])
   @@index([patientId, appointmentDate])
   @@index([reviewedById])

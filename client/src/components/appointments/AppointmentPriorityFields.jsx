@@ -14,11 +14,11 @@ export function AppointmentPriorityFields({ category, file, onCategoryChange, on
       {category ? (
         <>
           <label className="block text-sm font-medium text-ink">
-            Supporting ID or maternal record (optional)
-            <input key={category} type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" onChange={onFileChange} className="aesthetic-input mt-1.5" />
+            Supporting ID or maternal record (required)
+            <input key={category} type="file" required={!file} accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" onChange={onFileChange} className="aesthetic-input mt-1.5" />
           </label>
           <p className="break-words text-xs text-ink-soft">{file ? `${file.name} is ready to upload.` : "PDF, JPG, or PNG, up to 5 MB."}</p>
-          <p className="text-sm leading-6 text-ink-soft">This request applies only to this visit. Your doctor&apos;s secretary must approve it before priority applies. You may upload supporting evidence or present it at the clinic.</p>
+          <p className="text-sm leading-6 text-ink-soft">Upload your supporting ID or maternal record to request priority for this visit. Your doctor&apos;s secretary must approve it before priority applies.</p>
         </>
       ) : null}
     </fieldset>

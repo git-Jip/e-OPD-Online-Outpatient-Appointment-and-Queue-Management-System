@@ -15,7 +15,6 @@ export function SecretaryPriorityPage() {
   const [requests, setRequests] = useState([]);
   const [date, setDate] = useState(today);
   const [status, setStatus] = useState("PENDING");
-  const [notes, setNotes] = useState({});
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
@@ -46,7 +45,6 @@ export function SecretaryPriorityPage() {
     try {
       await verifySecretaryPriorityRequest(requestId, {
         status: decision,
-        verificationNote: notes[requestId] ?? "",
       });
       setMessage(`Priority request ${decision.toLowerCase()}.`);
       await loadRequests();
@@ -138,22 +136,7 @@ export function SecretaryPriorityPage() {
                 </p>
               ) : request.status === "PENDING" ? (
                 <div className="mt-4 border-t border-hairline pt-4">
-                  <label className="text-sm font-semibold text-ink">
-                    Verification note
-                    <textarea
-                      rows="2"
-                      value={notes[request.id] ?? ""}
-                      onChange={(event) =>
-                        setNotes((current) => ({
-                          ...current,
-                          [request.id]: event.target.value,
-                        }))
-                      }
-                      placeholder="Record the ID or evidence checked"
-                      className="aesthetic-input mt-2"
-                    />
-                  </label>
-                  <div className="mt-3 flex flex-wrap gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
                       onClick={() => review(request.id, "APPROVED")}
@@ -163,7 +146,6 @@ export function SecretaryPriorityPage() {
                     </button>
                     <button
                       type="button"
-                      disabled={(notes[request.id]?.trim().length ?? 0) < 3}
                       onClick={() => review(request.id, "REJECTED")}
                       className="rounded-lg border border-danger-300 px-4 py-2 text-sm font-semibold text-danger-600 disabled:opacity-50"
                     >
@@ -171,10 +153,6 @@ export function SecretaryPriorityPage() {
                     </button>
                   </div>
                 </div>
-              ) : request.verificationNote ? (
-                <p className="mt-3 border-t border-hairline pt-3 text-sm text-ink-soft">
-                  Note: {request.verificationNote}
-                </p>
               ) : null}
             </article>
           ))
