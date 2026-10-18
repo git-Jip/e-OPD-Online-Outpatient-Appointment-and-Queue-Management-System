@@ -16,9 +16,9 @@ export function StaffPaymentsPage() {
       filterPaymentsByDate={false}
       autoRefreshMs={10000}
       showHeaderControls={false}
-      headerEyebrow="OPD staff billing"
+      headerEyebrow="OPD staff · read-only"
       headerTitle="Payment records"
-      headerDescription="Monitor exceptional payments awaiting secretary review and view verified payment history."
+      headerDescription="View verified payment records and items awaiting secretary review. Secretaries collect and verify payments."
     />
   );
 }
