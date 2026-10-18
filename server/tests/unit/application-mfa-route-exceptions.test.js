@@ -26,6 +26,10 @@ test("named no-extra-prompt actions keep the role MFA gate but skip action step-
     [doctorModuleRouter, "post", "/medical-requests/:id/payment"],
     [doctorModuleRouter, "patch", "/payments/:id/verify"],
     [doctorModuleRouter, "post", "/payments/:id/qr"],
+    [doctorModuleRouter, "post", "/patients/:id/archive"],
+    [doctorModuleRouter, "post", "/patients/:id/restore"],
+    [staffRouter, "post", "/patients/:id/archive"],
+    [staffRouter, "post", "/patients/:id/restore"],
     [patientRouter, "post", "/payments/:id/paymongo-checkout"],
     [patientRouter, "patch", "/payments/:id/pay"],
     [patientRouter, "post", "/account-pairings/bind"],
@@ -45,7 +49,6 @@ test("other sensitive actions still require a fresh proof", () => {
     [patientRouter, "put", "/profile"],
     [patientRouter, "get", "/medical-requests/:id/document"],
     [staffRouter, "put", "/profile"],
-    [staffRouter, "post", "/patients/:id/archive"],
   ]) {
     assert.ok(handlers(router, method, path).includes(requireReverification),
       `${method.toUpperCase()} ${path} must retain action step-up`);

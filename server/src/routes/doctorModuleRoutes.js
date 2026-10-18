@@ -81,14 +81,12 @@ doctorModuleRouter.post(
   "/patients/:id/archive",
   authorizeRoles("DOCTOR_SECRETARY"),
   authorizePermission("ARCHIVE_PATIENT_DIRECTORY"),
-  requireReverification,
   archivePatientRecord,
 );
 doctorModuleRouter.post(
   "/patients/:id/restore",
   authorizeRoles("DOCTOR_SECRETARY"),
   authorizePermission("ARCHIVE_PATIENT_DIRECTORY"),
-  requireReverification,
   restorePatientRecord,
 );
 doctorModuleRouter.get(
