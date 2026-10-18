@@ -127,7 +127,7 @@ export function SecretaryPriorityPage() {
                 </span>
               </div>
 
-              {request.document ? <PriorityRequestSummary priority={request} canDownload /> : null}
+              {request.document ? <PriorityRequestSummary priority={request} canView /> : null}
               {request.status === "PENDING" && !request.canReview ? (
                 <p className="mt-3 border-t border-hairline pt-3 text-sm text-ink-soft">
                   {request.queue?.queueDate === today
