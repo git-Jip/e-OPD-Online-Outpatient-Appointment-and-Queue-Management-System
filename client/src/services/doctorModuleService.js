@@ -194,6 +194,14 @@ export async function updateManagedDoctorPriceRule(priceRuleId, priceRule) {
   return response.data.priceRule;
 }
 
+export async function removeManagedDoctorPriceRule(priceRuleId) {
+  await api.delete(`/doctor/managed-price-rules/${priceRuleId}`);
+}
+
+export async function removeManagedDoctorPriceTemplate(code) {
+  await api.delete(`/doctor/managed-price-rules/templates/${encodeURIComponent(code)}`);
+}
+
 export async function saveSecretaryPayment(appointmentId, payment) {
   const response = await api.post(
     `/doctor/appointments/${appointmentId}/payment`,

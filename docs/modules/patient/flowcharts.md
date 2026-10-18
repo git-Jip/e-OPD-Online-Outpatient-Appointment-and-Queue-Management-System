@@ -1,8 +1,27 @@
 # Patient module process flowcharts
 
-One process flowchart per module in [modules.md](./modules.md), drawn in the
-manuscript's format: an oval for start and end, a rectangle for a process step,
-and a diamond for a decision, with labelled branches that rejoin the main flow.
+### Figure 00: Patient Appointment and Clinic Visit Process
+
+![Patient appointment and clinic visit process flowchart.](./flowcharts/00-patient-visit.png)
+
+The overview follows a patient from account and profile readiness through doctor
+selection, booking, queue monitoring, consultation, and any posted bill. A
+by-schedule booking for today's clinic is confirmed and receives a queue number
+immediately. A by-appointment request requires secretary approval and clinic
+check-in before the queue number is issued. A declined request ends that booking
+attempt; the patient may select another slot. The chart uses a terminator for
+start and end, a diamond for decisions, a manual-input shape for entered
+details, parallelograms for information shown or submitted, a cylinder for the
+saved profile, rectangles for actions, and double-sided rectangles for detailed
+workflows. Medical requests, notifications, and account security can be used
+independently of this visit sequence and are shown in their module charts below.
+
+[Open the vector chart](./flowcharts/00-patient-visit.svg).
+
+The following module charts provide more detail for each area in
+[modules.md](./modules.md). They use the manuscript's core symbols: a terminator
+for start and end, a rectangle for a process step, and a diamond for a decision,
+with labelled branches that rejoin the main flow.
 
 Each chart shows the normal path through the module as the current system
 behaves. Exception handling, validation messages, and automatic page refreshes

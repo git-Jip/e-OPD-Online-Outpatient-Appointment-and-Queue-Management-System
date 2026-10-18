@@ -118,6 +118,7 @@ function serializePayment(payment) {
       ? {
           id: payment.medicalRequest.id,
           requestType: payment.medicalRequest.requestType,
+          serviceName: payment.lineItems?.find((item) => item.sortOrder === 0)?.label ?? null,
           status: payment.medicalRequest.status,
           preferredDate:
             payment.medicalRequest.preferredDate?.toISOString().slice(0, 10) ??
@@ -201,6 +202,7 @@ export async function listActiveServicePriceRules(options = {}) {
     where: {
       ...(doctorId ? { doctorId } : {}),
       isActive: true,
+      ...(doctorId ? { removedAt: null } : {}),
       NOT: options.excludeMedicalRequestRules
         ? { code: { startsWith: "REQUEST_" } }
         : undefined,
@@ -281,6 +283,7 @@ async function resolveBillingInput(input, doctorId, existing = null) {
       id: input.servicePriceRuleId,
       doctorId,
       isActive: true,
+      removedAt: null,
     },
   });
 

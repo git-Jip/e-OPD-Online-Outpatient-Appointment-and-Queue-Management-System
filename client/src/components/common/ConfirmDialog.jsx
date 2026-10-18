@@ -23,6 +23,7 @@ export function ConfirmDialog({
   cancelLabel = "Cancel",
   tone = "default",
   busy = false,
+  error = "",
 }) {
   const dialogRef = useRef(null);
   const cancelRef = useRef(null);
@@ -114,6 +115,12 @@ export function ConfirmDialog({
         {description ? (
           <p id="confirm-dialog-description" className="mt-2 text-sm leading-6 text-ink-soft">
             {description}
+          </p>
+        ) : null}
+
+        {error ? (
+          <p role="alert" className="mt-4 rounded-xl border border-danger-200 bg-danger-50 px-3 py-2 text-sm text-danger-800">
+            {error}
           </p>
         ) : null}
 

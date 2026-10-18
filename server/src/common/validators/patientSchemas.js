@@ -79,6 +79,7 @@ export const cancelAppointmentSchema = z.object({
 
 export const createMedicalRequestSchema = z.object({
   appointmentId: z.string().uuid(),
+  priceRuleId: z.string().uuid().optional(),
   requestType: z.enum([
     "MEDICAL_CERTIFICATE",
     "MEDICAL_ABSTRACT",

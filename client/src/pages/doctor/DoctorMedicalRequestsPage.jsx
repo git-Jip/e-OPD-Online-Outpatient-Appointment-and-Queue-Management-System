@@ -525,7 +525,7 @@ export function DoctorMedicalRequestsPage() {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="text-sm font-semibold text-accent-700">
-                        {label(request.requestType)}
+                        {request.priceRule?.name ?? label(request.requestType)}
                       </p>
                       <StatusBadge
                         kind="medicalRequest"

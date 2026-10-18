@@ -143,6 +143,7 @@ const servicePriceRuleFields = {
     .trim()
     .toUpperCase()
     .regex(/^[A-Z0-9_-]{2,50}$/, "Use 2-50 letters, numbers, hyphens, or underscores."),
+  category: z.enum(["APPOINTMENT", "MEDICAL_REQUEST"]).optional(),
   name: z.string().trim().min(2).max(150),
   description: optionalText(500),
   amount: z.coerce.number().positive().max(1_000_000),

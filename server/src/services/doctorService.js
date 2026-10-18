@@ -113,6 +113,7 @@ export async function listAvailableDoctors() {
           doctorId: { in: doctors.map((doctor) => doctor.id) },
           code: { in: ["OPD_CONSULTATION", "OPD_SCHEDULE_CONSULTATION"] },
           isActive: true,
+          removedAt: null,
         },
       })
     : [];

@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1800 2380" role="img" aria-labelledby="title desc">
+  <title id="title">Patient appointment and clinic visit process flowchart</title>
+  <desc id="desc">A verified patient profile leads to doctor selection. Today's by-schedule booking issues a queue number immediately. By-appointment booking needs secretary approval and clinic check-in before a queue number is issued. The patient monitors the queue, attends consultation, and reviews a posted bill if one exists.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="#273449"/></marker>
+    <style>
+      .title{font:700 40px Arial,sans-serif;fill:#14243c}.subtitle{font:20px Arial,sans-serif;fill:#50617a}
+      .node{fill:#fff;stroke:#273449;stroke-width:3}.start{fill:#e9f6ed}.decision{fill:#fff2df}.data{fill:#e9f2fc}.action{fill:#f7f9fc}.subprocess{fill:#e9f6ed}
+      .label{font:25px Arial,sans-serif;fill:#14243c;text-anchor:middle;dominant-baseline:middle}.small{font:21px Arial,sans-serif;fill:#14243c;text-anchor:middle;dominant-baseline:middle}
+      .edge{fill:none;stroke:#273449;stroke-width:3;marker-end:url(#arrow)}.branch{font:700 20px Arial,sans-serif;fill:#9b5000}.legend{font:19px Arial,sans-serif;fill:#50617a}
+    </style>
+  </defs>
+  <rect width="1800" height="2380" fill="#fff"/>
+  <text x="900" y="62" class="title" text-anchor="middle">Patient appointment and clinic visit</text>
+  <text x="900" y="99" class="subtitle" text-anchor="middle">e-OPD process overview · Patient actions and system outcomes</text>
+
+  <!-- Flowlines are drawn behind the symbols. -->
+  <g class="edge">
+    <path d="M900 220 V270"/>
+    <path d="M710 330 H450 V422"/>
+    <path d="M900 390 V893"/>
+    <path d="M450 522 V578"/>
+    <path d="M450 658 V718"/>
+    <path d="M450 804 V850 H900 V893"/>
+    <path d="M900 973 V1028"/>
+    <path d="M720 1085 H450 V1205"/>
+    <path d="M1080 1085 H1350 V1205"/>
+    <path d="M450 1285 V1518"/>
+    <path d="M1350 1285 V1360"/>
+    <path d="M1478 1415 H1513"/>
+    <path d="M1645 1460 V1518"/>
+    <path d="M1350 1470 V1518"/>
+    <path d="M450 1606 V1655 H900 V1702"/>
+    <path d="M1350 1606 V1655 H900 V1702"/>
+    <path d="M900 1782 V1830"/>
+    <path d="M900 1910 V1965"/>
+    <path d="M900 2085 V2135"/>
+    <path d="M900 2223 V2280"/>
+    <path d="M720 2025 H450 V2310 H790"/>
+  </g>
+
+  <!-- Terminator and account decision. -->
+  <rect class="node start" x="790" y="164" width="220" height="56" rx="28"/>
+  <text class="label" x="900" y="193">Start</text>
+  <polygon class="node decision" points="900,270 1090,330 900,390 710,330"/>
+  <text class="small" x="900" y="319">Verified account</text><text class="small" x="900" y="347">and profile ready?</text>
+  <text class="branch" x="677" y="315">No</text><text class="branch" x="924" y="427">Yes</text>
+
+  <!-- Manual input, predefined account workflow, and database state. -->
+  <polygon class="node data" points="300,442 600,422 600,522 300,522"/>
+  <text class="small" x="450" y="459">Enter patient details</text><text class="small" x="450" y="489">and account information</text>
+  <rect class="node subprocess" x="288" y="578" width="324" height="80" rx="5"/>
+  <path d="M307 580 V656 M593 580 V656" stroke="#273449" stroke-width="3"/>
+  <text class="small" x="450" y="610">Verify account; resolve</text><text class="small" x="450" y="637">record link if required</text>
+  <path class="node data" d="M300 736 C300 712 600 712 600 736 V783 C600 811 300 811 300 783 Z"/>
+  <ellipse class="node data" cx="450" cy="736" rx="150" ry="18"/>
+  <text class="small" x="450" y="766">Patient profile saved</text>
+
+  <!-- Doctor selection and booking method. -->
+  <polygon class="node data" points="716,893 1120,893 1084,973 680,973"/>
+  <text class="small" x="900" y="923">Open dashboard; view doctors</text><text class="small" x="900" y="952">and available clinic windows</text>
+  <polygon class="node decision" points="900,1028 1080,1085 900,1142 720,1085"/>
+  <text class="small" x="900" y="1073">Booking method</text><text class="small" x="900" y="1101">selected?</text>
+  <text class="branch" x="488" y="1070">Today's by-schedule clinic</text>
+  <text class="branch" x="1175" y="1070">By appointment</text>
+
+  <rect class="node action" x="293" y="1205" width="314" height="80" rx="6"/>
+  <text class="small" x="450" y="1237">Book today's clinic</text><text class="small" x="450" y="1267">(confirmed automatically)</text>
+  <polygon class="node data" points="1210,1225 1510,1205 1510,1285 1210,1285"/>
+  <text class="small" x="1350" y="1235">Choose date and time;</text><text class="small" x="1350" y="1264">submit request</text>
+  <polygon class="node decision" points="1350,1360 1478,1415 1350,1470 1222,1415"/>
+  <text class="small" x="1350" y="1404">Secretary</text><text class="small" x="1350" y="1432">approves?</text>
+  <text class="branch" x="1370" y="1498">Yes</text><text class="branch" x="1495" y="1394">No</text>
+  <polygon class="node data" points="1540,1375 1770,1375 1740,1460 1510,1460"/>
+  <text class="small" x="1640" y="1404">View rejection;</text><text class="small" x="1640" y="1432">choose another slot</text>
+  <rect class="node start" x="1550" y="1518" width="190" height="56" rx="28"/>
+  <text class="small" x="1645" y="1547">End or rebook</text>
+
+  <!-- Queue and consultation. -->
+  <rect class="node action" x="293" y="1518" width="314" height="88" rx="6"/>
+  <text class="small" x="450" y="1551">System issues the</text><text class="small" x="450" y="1580">queue number</text>
+  <rect class="node action" x="1193" y="1518" width="314" height="88" rx="6"/>
+  <text class="small" x="1350" y="1551">Check in at clinic;</text><text class="small" x="1350" y="1580">queue number issued</text>
+  <polygon class="node data" points="710,1702 1126,1702 1090,1782 674,1782"/>
+  <text class="small" x="900" y="1732">Monitor queue position</text><text class="small" x="900" y="1761">and priority status</text>
+  <rect class="node action" x="748" y="1830" width="304" height="80" rx="6"/>
+  <text class="small" x="900" y="1863">Attend consultation</text><text class="small" x="900" y="1891">when called</text>
+
+  <!-- Posted billing is optional and follows its own detailed module flow. -->
+  <polygon class="node decision" points="900,1965 1080,2025 900,2085 720,2025"/>
+  <text class="small" x="900" y="2014">Bill posted to</text><text class="small" x="900" y="2042">Patient account?</text>
+  <text class="branch" x="928" y="2119">Yes</text><text class="branch" x="673" y="2011">No</text>
+  <rect class="node subprocess" x="675" y="2135" width="450" height="88" rx="6"/>
+  <path d="M696 2138 V2220 M1104 2138 V2220" stroke="#273449" stroke-width="3"/>
+  <text class="small" x="900" y="2167">Review posted bill;</text><text class="small" x="900" y="2196">follow Payments Module</text>
+  <rect class="node start" x="790" y="2280" width="220" height="58" rx="29"/>
+  <text class="label" x="900" y="2310">End</text>
+</svg>
