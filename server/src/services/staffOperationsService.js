@@ -1238,14 +1238,30 @@ function serializeReport(report) {
   };
 }
 
-export async function listReports(userId) {
+export async function listReports(userId, query) {
   await getStaffForUser(userId);
   const reports = await prisma.report.findMany({
-    where: { generatedById: userId },
-    orderBy: { createdAt: "desc" },
-    take: 100,
+    where: {
+      generatedById: userId,
+      type: query.type,
+      format: query.format,
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    cursor: query.cursor ? { id: query.cursor } : undefined,
+    skip: query.cursor ? 1 : 0,
+    take: query.limit + 1,
   });
-  return reports.map(serializeReport);
+  const page = reports.slice(0, query.limit);
+  const summary = query.summary === "true"
+    ? { readyCount: await prisma.report.count({
+        where: { generatedById: userId, status: "READY" },
+      }) }
+    : null;
+  return {
+    reports: page.map(serializeReport),
+    nextCursor: reports.length > query.limit ? page.at(-1)?.id ?? null : null,
+    ...(summary ? { summary } : {}),
+  };
 }
 
 export async function createReport(userId, input) {

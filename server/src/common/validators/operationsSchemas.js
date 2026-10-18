@@ -129,6 +129,20 @@ export const createReportSchema = z
     },
   );
 
+export const reportQuerySchema = z.object({
+  type: z.enum([
+    "APPOINTMENTS",
+    "QUEUE",
+    "PAYMENTS",
+    "DOCTOR_SCHEDULES",
+    "PATIENT_VISITS",
+  ]).optional(),
+  format: z.enum(["CSV", "PDF"]).optional(),
+  cursor: z.uuid().optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(100),
+  summary: z.enum(["true"]).optional(),
+});
+
 export const operationIdSchema = z.object({
   id: z.uuid(),
 });

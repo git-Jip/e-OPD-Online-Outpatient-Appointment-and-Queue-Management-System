@@ -2,6 +2,7 @@ import { createReadStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import {
   createReportSchema,
+  reportQuerySchema,
   operationIdSchema,
   paymentQuerySchema,
   recordPaymentSchema,
@@ -43,8 +44,9 @@ export async function reviewPayment(req, res) {
 }
 
 export async function getReports(req, res) {
-  const reports = await listReports(req.auth.userId);
-  res.json({ reports });
+  const query = reportQuerySchema.parse(req.query);
+  const page = await listReports(req.auth.userId, query);
+  res.json(page);
 }
 
 export async function generateReport(req, res) {

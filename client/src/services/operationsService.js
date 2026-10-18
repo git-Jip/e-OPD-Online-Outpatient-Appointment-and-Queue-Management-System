@@ -22,6 +22,11 @@ export async function getReports() {
   return response.data.reports;
 }
 
+export async function getReportsPage(filters = {}) {
+  const response = await api.get("/staff/reports", { params: filters });
+  return response.data;
+}
+
 export async function generateReport(details) {
   const response = await api.post("/staff/reports", details);
   return response.data.report;

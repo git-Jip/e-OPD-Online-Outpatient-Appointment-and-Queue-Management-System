@@ -97,8 +97,8 @@ export async function createWalkIn(req, res) {
 
 export async function getAppointments(req, res) {
   const query = staffAppointmentQuerySchema.parse(req.query);
-  const appointments = await listStaffAppointments(query);
-  res.json({ appointments });
+  const page = await listStaffAppointments(query);
+  res.json(page);
 }
 
 export async function processAppointment(req, res) {
