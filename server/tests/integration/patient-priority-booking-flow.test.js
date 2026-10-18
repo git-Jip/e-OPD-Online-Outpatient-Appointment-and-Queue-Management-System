@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { mock } from "node:test";
 import jwt from "jsonwebtoken";
 import express from "express";
 import { patientRouter } from "../../src/routes/patientRoutes.js";
@@ -22,6 +23,8 @@ assert.match(new URL(env.DATABASE_URL).pathname, /(?:test|tests)$/);
 assert.ok(["127.0.0.1", "localhost"].includes(new URL(env.DATABASE_URL).hostname));
 const tag = crypto.randomUUID().slice(0, 8);
 const today = getBusinessDateText();
+// Same-day queue tests must run while the fictional clinic is open.
+mock.timers.enable({ apis: ["Date"], now: new Date(`${today}T04:00:00Z`) });
 const tomorrow = new Date(`${today}T00:00:00Z`);
 tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
 const date = tomorrow.toISOString().slice(0, 10);
@@ -151,12 +154,27 @@ try {
     assert.equal(regular.priority, null);
     assert.equal(await prisma.priorityRequest.count({ where: { appointmentId: regular.id } }), 0);
   });
-  await check("requesting priority without an uploaded ID remains optional and pending", async () => {
-    const response = await call("/patient/appointments", { user: thirdPatient, method: "POST", expected: 201, body: { doctorId: doctor.doctor.id, appointmentDate: today, bookingPath: "SCHEDULE", reasonForVisit: "Clinic consultation with priority", priorityCategory: "PREGNANT" } });
+  await check("priority without an ID is rejected before creating an appointment or claim", async () => {
+    for (const bookingPath of ["SCHEDULE", "APPOINTMENT"]) {
+      const response = await call("/patient/appointments", { user: thirdPatient, method: "POST", expected: 400, body: { ...details, bookingPath, appointmentDate: bookingPath === "SCHEDULE" ? today : date, priorityCategory: "PREGNANT" } });
+      assert.match((await response.json()).message, /Upload a supporting ID/);
+    }
+    assert.equal(await prisma.appointment.count({ where: { patientId: thirdPatient.patient.id } }), 0);
+    assert.equal(await prisma.priorityRequest.count({ where: { appointment: { patientId: thirdPatient.patient.id } } }), 0);
+  });
+  await check("priority with the required ID remains pending until secretary approval", async () => {
+    const response = await call("/patient/appointments", { user: thirdPatient, method: "POST", expected: 201, body: form({ doctorId: doctor.doctor.id, appointmentDate: today, bookingPath: "SCHEDULE", reasonForVisit: "Clinic consultation with priority", priorityCategory: "PREGNANT" }) });
     const submitted = (await response.json()).appointment;
     assert.equal(submitted.priority.category, "PREGNANT");
     assert.equal(submitted.priority.status, "PENDING");
-    assert.equal(submitted.priority.document, null);
+    assert.equal(submitted.priority.document.fileName, "priority-id.pdf");
+    const submittedClaim = await prisma.priorityRequest.findUniqueOrThrow({ where: { appointmentId: submitted.id } });
+    documents.push(submittedClaim.documentStoragePath);
+    await call(`/doctor/priority-requests/${submittedClaim.id}/verify`, { user: outsider, method: "PATCH", body: { status: "REJECTED" }, expected: 404 });
+    await call(`/doctor/priority-requests/${submittedClaim.id}/verify`, { user: secretary, method: "PATCH", body: { status: "REJECTED" } });
+    const rejected = await prisma.priorityRequest.findUniqueOrThrow({ where: { id: submittedClaim.id } });
+    assert.equal(rejected.status, "REJECTED");
+    assert.equal(rejected.verificationNote, null);
   });
   console.log(`${checks} priority booking integration checks passed.`);
 } finally {
@@ -164,4 +182,5 @@ try {
   if (server) await new Promise((resolve) => server.close(resolve));
   // Fixtures live only in the disposable test database; its cluster is removed by the caller.
   await prisma.$disconnect();
+  mock.timers.reset();
 }
