@@ -60,6 +60,9 @@ function connectionOptions() {
   if (sslMode) {
     processEnvironment.PGSSLMODE = sslMode;
   }
+  if (!processEnvironment.PGSSLROOTCERT && processEnvironment.NODE_EXTRA_CA_CERTS) {
+    processEnvironment.PGSSLROOTCERT = path.resolve(processEnvironment.NODE_EXTRA_CA_CERTS);
+  }
 
   return { args, processEnvironment };
 }

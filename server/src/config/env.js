@@ -40,6 +40,9 @@ const envSchema = z
     SMTP_FROM: z.string().min(1).optional(),
     BACKUP_DIRECTORY: z.string().min(1).default("storage/backups"),
     BACKUP_ENCRYPTION_KEY: z.string().min(32).optional(),
+    EOPD_OFFSITE_BACKUP_RELEASE: z.enum(["disabled", "enabled"]).default("disabled"),
+    B2_KEY_ID: optionalNonEmptyString,
+    B2_APPLICATION_KEY: optionalNonEmptyString,
     PG_DUMP_PATH: z.string().min(1).optional(),
     PG_RESTORE_PATH: z.string().min(1).optional(),
     EXPORT_DIRECTORY: z.string().min(1).default("storage/exports"),
@@ -98,6 +101,25 @@ const envSchema = z
         message:
           "A separate backup encryption key is required in production.",
       });
+    }
+
+    if (input.EOPD_OFFSITE_BACKUP_RELEASE === "enabled") {
+      for (const field of ["BACKUP_ENCRYPTION_KEY", "B2_KEY_ID", "B2_APPLICATION_KEY"]) {
+        if (!input[field]) {
+          context.addIssue({
+            code: "custom",
+            path: [field],
+            message: "Offsite backup requires its server-only encryption and B2 keys.",
+          });
+        }
+      }
+      if (input.STORAGE_DRIVER !== "supabase") {
+        context.addIssue({
+          code: "custom",
+          path: ["STORAGE_DRIVER"],
+          message: "Offsite backup requires private Supabase medical storage.",
+        });
+      }
     }
 
     if (input.NODE_ENV === "production") {
