@@ -39,7 +39,7 @@ async function createUser(code, index, profile) {
     roleId: role.id, email: `rebooking-${tag}-${index}@example.invalid`,
     termsAcceptedAt: new Date(), termsVersion: "test", ...profile,
   }, include: { patient: true, doctor: true } });
-  return { ...user, token: jwt.sign({ role: code, sessionVersion: getSessionVersion(null) }, env.JWT_SECRET, { subject: user.id, expiresIn: "1h" }) };
+  return { ...user, token: jwt.sign({ role: code, sessionVersion: getSessionVersion(null) }, env.JWT_SECRET, { subject: user.id, expiresIn: "24h" }) };
 }
 async function request(user, route, body, method = "POST") {
   return fetch(`${origin}/api/patient${route}`, { method,
@@ -61,7 +61,7 @@ try {
   await ensureSystemRoles();
   const doctor = await createUser("DOCTOR", 0, { doctor: { create: { firstName: "Rebooking", lastName: "Doctor", contactNumber: tag, licenseNumber: tag, specialization: "General" } } });
   const patients = [];
-  for (let index = 1; index <= 3; index++) {
+  for (let index = 1; index <= 4; index++) {
     patients.push(await createUser("PATIENT", index, { patient: { create: {
       firstName: "Fictional", lastName: `Patient${index}`, dateOfBirth: new Date("1990-01-01"),
       addressLine: "Fictional test address", contactNumber: `0999000000${index}`,
@@ -159,6 +159,18 @@ try {
       startTime: "11:00", endTime: "11:30", status: "COMPLETED", source: "ONLINE", bookedById: patients[2].id,
     } });
     await expectResponse(await request(patients[2], "/appointments", { ...timedDetails, startTime: "11:00" }), 409);
+  });
+  await check("same-day queue registration remains available at 23:45 before a 23:59 close", async () => {
+    mock.timers.setTime(new Date(`${today}T23:45:00+08:00`).getTime());
+    const late = (await expectResponse(await request(patients[3], "/appointments", clinicDetails), 201)).appointment;
+    assert.equal(late.startTime, "23:30");
+    assert.equal(late.endTime, "23:59");
+    assert.equal(late.queue.status, "WAITING");
+    await cancel(patients[3], late.id);
+  });
+  await check("queue registration stops at the configured 23:59 closing time", async () => {
+    mock.timers.setTime(new Date(`${today}T23:59:00+08:00`).getTime());
+    await expectResponse(await request(patients[3], "/appointments", clinicDetails), 409);
   });
   console.log(`${checks} appointment rebooking checks passed.`);
 } finally {
