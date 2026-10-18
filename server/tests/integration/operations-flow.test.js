@@ -21,6 +21,7 @@ let appointmentId;
 let scheduleAppointmentId;
 let reportId;
 let reportPath;
+let reportMedicalRequestId;
 /* Reports generated beyond the first one. Every entry is cleaned up in the
    finally block, or the suite leaves files behind in server/storage/exports. */
 const extraReports = [];
@@ -455,11 +456,11 @@ try {
 
   /* Generates a report and remembers it so the finally block can remove both
      the row and the file it wrote. Returns the downloaded body as text. */
-  async function generateReportCsv(type) {
+  async function generateReportCsv(type, filters = {}) {
     const response = await request("/staff/reports", {
       method: "POST",
       headers: staffHeaders,
-      body: JSON.stringify({ type, format: "CSV" }),
+      body: JSON.stringify({ type, format: "CSV", ...filters }),
     });
     assert.equal(response.report.status, "READY");
     const record = await prisma.report.findUniqueOrThrow({
@@ -474,6 +475,40 @@ try {
     assert.equal(file.status, 200, body);
     return body;
   }
+
+  const reportMedicalRequest = await prisma.medicalRequest.create({
+    data: {
+      patientId: patient.id,
+      requestType: "MEDICAL_CERTIFICATE",
+      purpose: "Report date filter fixture",
+    },
+  });
+  reportMedicalRequestId = reportMedicalRequest.id;
+  await prisma.paymentRecord.create({
+    data: {
+      medicalRequestId: reportMedicalRequestId,
+      subtotal: 123.45,
+      amountDue: 123.45,
+      amountPaid: 0,
+      method: "CASH",
+      status: "UNPAID",
+      createdAt: new Date(`${dateText}T12:00:00+08:00`),
+    },
+  });
+  const todayPaymentsCsv = await generateReportCsv("PAYMENTS", {
+    dateFrom: dateText,
+    dateTo: dateText,
+  });
+  assert.match(todayPaymentsCsv, /Record Date/u);
+  assert.match(todayPaymentsCsv, /123\.45/u);
+  const yesterday = getBusinessDateText(
+    new Date(new Date(`${dateText}T12:00:00+08:00`).getTime() - 24 * 60 * 60 * 1000),
+  );
+  const yesterdayPaymentsCsv = await generateReportCsv("PAYMENTS", {
+    dateFrom: yesterday,
+    dateTo: yesterday,
+  });
+  assert.doesNotMatch(yesterdayPaymentsCsv, /123\.45/u);
 
   /* The header line is the contract these two assertions guard: completed
      visits carry a diagnosis and no status, appointments are untouched. */
@@ -506,7 +541,7 @@ try {
   });
   assert.equal(firstReportPage.reports.length, 2);
   assert.ok(firstReportPage.nextCursor);
-  assert.equal(firstReportPage.summary.readyCount, 4);
+  assert.equal(firstReportPage.summary.readyCount, extraReports.length + 1);
   const secondReportPage = await request(
     `/staff/reports?limit=2&cursor=${firstReportPage.nextCursor}`,
     { headers: staffHeaders },
@@ -577,6 +612,10 @@ try {
   }
   if (priceRuleId) {
     await prisma.servicePriceRule.deleteMany({ where: { id: priceRuleId } });
+  }
+  if (reportMedicalRequestId) {
+    await prisma.paymentRecord.deleteMany({ where: { medicalRequestId: reportMedicalRequestId } });
+    await prisma.medicalRequest.deleteMany({ where: { id: reportMedicalRequestId } });
   }
   if (patientUserId) await prisma.user.deleteMany({ where: { id: patientUserId } });
   if (secretaryUserId) await prisma.user.deleteMany({ where: { id: secretaryUserId } });
