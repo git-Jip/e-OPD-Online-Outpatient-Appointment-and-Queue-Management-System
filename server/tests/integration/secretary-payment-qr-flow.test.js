@@ -772,6 +772,8 @@ try {
   assert.equal(firstHistory.expectedCurrency, "PHP");
   assert.equal(firstHistory.billRevision, 1);
   assert.equal(firstHistory.lifecycle, "ACTIVE");
+  assert.equal(new URL(checkoutRequests.at(-1).body.data.attributes.success_url)
+    .searchParams.get("history"), firstHistory.id);
   const secondCheckout = await request(
     `/patient/payments/${checkoutBill.id}/paymongo-checkout`,
     { method: "POST", headers: patientHeaders },
@@ -784,21 +786,171 @@ try {
   assert.equal((await prisma.paymentRecord.findUniqueOrThrow({
     where: { id: checkoutBill.id },
   })).billRevision, 2);
+  const cashSelection = {
+    amountPaid: 0,
+    method: "CASH",
+    paymentProvider: "",
+    externalReference: "",
+  };
+  await withForcedAuditFailure(prisma, "PAYMONGO_CHECKOUT_EXPIRED", async () => {
+    await assert.rejects(
+      request(`/patient/payments/${checkoutBill.id}/pay`, {
+        method: "PATCH",
+        headers: patientHeaders,
+        body: JSON.stringify(cashSelection),
+      }),
+      /500:/,
+    );
+  });
+  assert.equal(checkoutSessions.get(
+    secondCheckout.checkout.checkoutSessionId,
+  ).attributes.status, "expired");
+  assert.equal((await prisma.paymentCheckoutSession.findUniqueOrThrow({
+    where: { gatewaySessionId: secondCheckout.checkout.checkoutSessionId },
+  })).lifecycle, "ACTIVE");
+  assert.equal((await prisma.paymentRecord.findUniqueOrThrow({
+    where: { id: checkoutBill.id },
+  })).gatewayOperationKind, "EXPIRE_CHECKOUT");
+  const beforeCashAuditFailure = await prisma.paymentRecord.findUniqueOrThrow({
+    where: { id: checkoutBill.id },
+  });
+  const notificationsBeforeCashFailure = await prisma.notification.count({
+    where: { userId: patientUserId, title: "Pay onsite selected" },
+  });
+  await withForcedAuditFailure(prisma, "PATIENT_CASH_ONSITE_SELECTED", async () => {
+    await assert.rejects(
+      request(`/patient/payments/${checkoutBill.id}/pay`, {
+        method: "PATCH",
+        headers: patientHeaders,
+        body: JSON.stringify(cashSelection),
+      }),
+      /500:/,
+    );
+  });
+  const afterCashAuditFailure = await prisma.paymentRecord.findUniqueOrThrow({
+    where: { id: checkoutBill.id },
+  });
+  assert.equal(afterCashAuditFailure.method, beforeCashAuditFailure.method);
+  assert.equal(afterCashAuditFailure.billRevision, beforeCashAuditFailure.billRevision);
+  assert.equal(afterCashAuditFailure.paymongoCheckoutSessionId,
+    beforeCashAuditFailure.paymongoCheckoutSessionId);
+  assert.equal(afterCashAuditFailure.onsitePaymentRequestedAt, null);
+  assert.equal((await prisma.paymentCheckoutSession.findUniqueOrThrow({
+    where: { gatewaySessionId: secondCheckout.checkout.checkoutSessionId },
+  })).lifecycle, "EXPIRED");
+  assert.equal(await prisma.notification.count({
+    where: { userId: patientUserId, title: "Pay onsite selected" },
+  }), notificationsBeforeCashFailure);
+  assert.equal(await prisma.auditTrail.count({
+    where: { entityId: checkoutBill.id, action: "PATIENT_CASH_ONSITE_SELECTED" },
+  }), 0);
   const cashChoice = await request(`/patient/payments/${checkoutBill.id}/pay`, {
     method: "PATCH",
     headers: patientHeaders,
-    body: JSON.stringify({
-      amountPaid: 0,
-      method: "CASH",
-      paymentProvider: "",
-      externalReference: "",
-    }),
+    body: JSON.stringify(cashSelection),
   });
   assert.equal(cashChoice.payment.method, "CASH");
+  assert.equal(await prisma.auditTrail.count({
+    where: { entityId: checkoutBill.id, action: "PATIENT_CASH_ONSITE_SELECTED" },
+  }), 1);
   assert.equal(checkoutSessions.get(secondCheckout.checkout.checkoutSessionId).attributes.status, "expired");
   assert.equal((await prisma.paymentRecord.findUniqueOrThrow({
     where: { id: checkoutBill.id },
   })).billRevision, 3);
+
+  const createAuditAppointment = await createAppointment("13:45", "14:15");
+  const createAuditBill = await createPostedPayment(createAuditAppointment.id, 125);
+  const createsBeforeAuditFailure = checkoutCreates;
+  await withForcedAuditFailure(prisma, "PAYMONGO_CHECKOUT_CREATED", async () => {
+    await assert.rejects(
+      request(`/patient/payments/${createAuditBill.id}/paymongo-checkout`, {
+        method: "POST", headers: patientHeaders,
+      }),
+      /500:/,
+    );
+  });
+  const preparingHistory = await prisma.paymentCheckoutSession.findFirstOrThrow({
+    where: { paymentId: createAuditBill.id },
+  });
+  assert.equal(preparingHistory.lifecycle, "PREPARING");
+  assert.equal(preparingHistory.gatewaySessionId, null);
+  const blockedCreateBill = await prisma.paymentRecord.findUniqueOrThrow({
+    where: { id: createAuditBill.id },
+  });
+  assert.equal(blockedCreateBill.paymongoCheckoutSessionId, null);
+  assert.equal(blockedCreateBill.gatewayOperationKind, "CHECKOUT");
+  assert.equal(checkoutCreates, createsBeforeAuditFailure + 1);
+  const recoveredCreate = await request(
+    `/patient/payments/${createAuditBill.id}/paymongo-checkout`,
+    { method: "POST", headers: patientHeaders },
+  );
+  assert.equal(recoveredCreate.checkout.checkoutSessionId,
+    checkoutsByKey.get(preparingHistory.idempotencyKey).id);
+  assert.equal(checkoutCreates, createsBeforeAuditFailure + 1);
+  assert.equal((await prisma.paymentRecord.findUniqueOrThrow({
+    where: { id: createAuditBill.id },
+  })).gatewayOperationToken, null);
+
+  const receivedAppointment = await createAppointment("14:15", "14:45");
+  const receivedBill = await createPostedPayment(receivedAppointment.id, 140);
+  const receivedCheckout = await request(
+    `/patient/payments/${receivedBill.id}/paymongo-checkout`,
+    { method: "POST", headers: patientHeaders },
+  );
+  const receivedPayment = await request(
+    `/doctor/appointments/${receivedAppointment.id}/payment`,
+    {
+      method: "POST", headers: secretaryHeaders,
+      body: JSON.stringify({
+        servicePriceRuleId: "",
+        subtotal: 140, totalDiscount: 0, amountPaid: 140,
+        method: "CASH", paymentProvider: "", externalReference: "",
+        lineItems: [],
+      }),
+    },
+  );
+  assert.equal(receivedPayment.payment.status, "VERIFIED");
+  assert.equal(receivedPayment.payment.amountPaid, 140);
+  assert.equal(checkoutSessions.get(
+    receivedCheckout.checkout.checkoutSessionId,
+  ).attributes.status, "expired");
+  assert.equal((await prisma.paymentCheckoutSession.findUniqueOrThrow({
+    where: { gatewaySessionId: receivedCheckout.checkout.checkoutSessionId },
+  })).lifecycle, "EXPIRED");
+  assert.equal((await prisma.paymentRecord.findUniqueOrThrow({
+    where: { id: receivedBill.id },
+  })).paymongoCheckoutSessionId, null);
+
+  const processingReceiptAppointment = await createAppointment("14:45", "15:15");
+  const processingReceiptBill = await createPostedPayment(processingReceiptAppointment.id, 145);
+  const processingReceiptCheckout = await request(
+    `/patient/payments/${processingReceiptBill.id}/paymongo-checkout`,
+    { method: "POST", headers: patientHeaders },
+  );
+  checkoutSessions.get(processingReceiptCheckout.checkout.checkoutSessionId)
+    .attributes.payment_intent = {
+      id: `pi_receipt_processing_${stamp}`,
+      attributes: { status: "processing" },
+    };
+  await assert.rejects(
+    request(`/doctor/appointments/${processingReceiptAppointment.id}/payment`, {
+      method: "POST", headers: secretaryHeaders,
+      body: JSON.stringify({
+        servicePriceRuleId: "",
+        subtotal: 145, totalDiscount: 0, amountPaid: 145,
+        method: "CASH", paymentProvider: "", externalReference: "",
+        lineItems: [],
+      }),
+    }),
+    /409:/,
+  );
+  const blockedReceipt = await prisma.paymentRecord.findUniqueOrThrow({
+    where: { id: processingReceiptBill.id },
+  });
+  assert.equal(blockedReceipt.status, "UNPAID");
+  assert.equal(Number(blockedReceipt.amountPaid), 0);
+  assert.equal(blockedReceipt.paymongoCheckoutSessionId,
+    processingReceiptCheckout.checkout.checkoutSessionId);
   const editCheckout = await request(
     `/patient/payments/${checkoutBill.id}/paymongo-checkout`,
     { method: "POST", headers: patientHeaders },
@@ -837,7 +989,7 @@ try {
           type: "checkout_session",
           attributes: {
             status: "paid",
-            metadata: { payment_record_id: checkoutBill.id },
+            metadata: {},
             payments: [{
               id: `pay_late_${stamp}`,
               attributes: {
@@ -877,6 +1029,104 @@ try {
   const lateHistory = await prisma.paymentCheckoutSession.findUniqueOrThrow({
     where: { gatewaySessionId: editCheckout.checkout.checkoutSessionId },
   });
+  const lateStatus = await request(
+    `/patient/payments/${checkoutBill.id}/online-payment-sync`,
+    {
+      method: "POST",
+      headers: patientHeaders,
+      body: JSON.stringify({ checkoutHistoryId: lateHistory.id }),
+    },
+  );
+  assert.equal(lateStatus.payment.status, "UNPAID");
+  assert.equal(lateStatus.payment.reconciliationRequired, true);
+  await assert.rejects(
+    request(`/patient/payments/${checkoutBill.id}/online-payment-sync`, {
+      method: "POST",
+      headers: patientHeaders,
+      body: JSON.stringify({ checkoutHistoryId: legacyHistory.id }),
+    }),
+    /404: Checkout not found for this payment/,
+  );
+  const historicalAppointment = await createAppointment("23:00", "23:30");
+  const historicalBill = await createPostedPayment(historicalAppointment.id, 125);
+  const historicalCheckout = await request(
+    `/patient/payments/${historicalBill.id}/paymongo-checkout`,
+    { method: "POST", headers: patientHeaders },
+  );
+  const historicalHistory = await prisma.paymentCheckoutSession.findUniqueOrThrow({
+    where: { gatewaySessionId: historicalCheckout.checkout.checkoutSessionId },
+  });
+  const replacementCheckout = await request(
+    `/patient/payments/${historicalBill.id}/paymongo-checkout`,
+    { method: "POST", headers: patientHeaders },
+  );
+  const oldGatewaySession = checkoutSessions.get(
+    historicalCheckout.checkout.checkoutSessionId,
+  );
+  oldGatewaySession.attributes.status = "paid";
+  oldGatewaySession.attributes.payments = [{
+    id: `pay_historical_sync_${stamp}`,
+    attributes: {
+      amount: 12500,
+      currency: "PHP",
+      paid_at: Math.floor(Date.now() / 1000),
+      status: "paid",
+      source: { type: "card" },
+    },
+  }];
+  const historicalStatus = await request(
+    `/patient/payments/${historicalBill.id}/online-payment-sync`,
+    {
+      method: "POST", headers: patientHeaders,
+      body: JSON.stringify({ checkoutHistoryId: historicalHistory.id }),
+    },
+  );
+  assert.equal(historicalStatus.payment.status, "UNPAID");
+  assert.equal(historicalStatus.payment.reconciliationRequired, true);
+  assert.equal((await prisma.paymentCheckoutSession.findUniqueOrThrow({
+    where: { id: historicalHistory.id },
+  })).reconciliationReason, "SUPERSEDED_OR_CHANGED_BILL");
+  assert.equal((await prisma.paymentRecord.findUniqueOrThrow({
+    where: { id: historicalBill.id },
+  })).paymongoCheckoutSessionId, replacementCheckout.checkout.checkoutSessionId);
+  const replacementHistory = await prisma.paymentCheckoutSession.findUniqueOrThrow({
+    where: { gatewaySessionId: replacementCheckout.checkout.checkoutSessionId },
+  });
+  const replacementGatewaySession = checkoutSessions.get(
+    replacementCheckout.checkout.checkoutSessionId,
+  );
+  replacementGatewaySession.attributes.status = "paid";
+  replacementGatewaySession.attributes.payments = [{
+    id: `pay_replacement_${stamp}`,
+    attributes: {
+      amount: 12500,
+      currency: "PHP",
+      paid_at: Math.floor(Date.now() / 1000),
+      status: "paid",
+      source: { type: "card" },
+    },
+  }];
+  const replacementStatus = await request(
+    `/patient/payments/${historicalBill.id}/online-payment-sync`,
+    {
+      method: "POST", headers: patientHeaders,
+      body: JSON.stringify({ checkoutHistoryId: replacementHistory.id }),
+    },
+  );
+  assert.equal(replacementStatus.payment.status, "VERIFIED");
+  assert.equal(replacementStatus.payment.reconciliationRequired, false);
+  const oldCheckoutAfterVerification = await request(
+    `/patient/payments/${historicalBill.id}/online-payment-sync`,
+    {
+      method: "POST", headers: patientHeaders,
+      body: JSON.stringify({ checkoutHistoryId: historicalHistory.id }),
+    },
+  );
+  assert.equal(oldCheckoutAfterVerification.payment.status, "VERIFIED");
+  assert.equal(oldCheckoutAfterVerification.payment.reconciliationRequired, true);
+  assert.equal((await prisma.paymentCheckoutSession.findUniqueOrThrow({
+    where: { id: historicalHistory.id },
+  })).reconciliationStatus, "PENDING");
   const exceptions = await request("/doctor/payments/reconciliation", {
     headers: secretaryHeaders,
   });
@@ -1071,6 +1321,258 @@ try {
     },
   }), 1);
 
+  const exactHistory = await prisma.paymentCheckoutSession.findUniqueOrThrow({
+    where: { gatewaySessionId: exactCheckout.checkout.checkoutSessionId },
+  });
+  const conflictingPayload = structuredClone(exactPayload);
+  conflictingPayload.data.id = `evt_conflicting_session_${stamp}`;
+  conflictingPayload.data.attributes.data.id = `cs_conflicting_${stamp}`;
+  conflictingPayload.data.attributes.data.attributes.metadata = {
+    payment_record_id: exactBill.id,
+    checkout_history_id: exactHistory.id,
+  };
+  conflictingPayload.data.attributes.data.attributes.payments[0].id =
+    `pay_conflicting_${stamp}`;
+  assert.equal((await sendPayMongoWebhook(conflictingPayload)).processed, false);
+  const unchangedExactHistory = await prisma.paymentCheckoutSession.findUniqueOrThrow({
+    where: { id: exactHistory.id },
+  });
+  assert.equal(unchangedExactHistory.lifecycle, "PAID");
+  assert.equal(unchangedExactHistory.gatewayPaymentId, exactHistory.gatewayPaymentId);
+
+  const unidentifiedAppointment = await createAppointment("14:30", "15:00");
+  const unidentifiedBill = await createPostedPayment(unidentifiedAppointment.id, 130);
+  const unidentifiedCheckout = await request(
+    `/patient/payments/${unidentifiedBill.id}/paymongo-checkout`,
+    { method: "POST", headers: patientHeaders },
+  );
+  const unidentifiedPayload = structuredClone(exactPayload);
+  unidentifiedPayload.data.id = `evt_no_payment_id_${stamp}`;
+  unidentifiedPayload.data.attributes.data.id =
+    unidentifiedCheckout.checkout.checkoutSessionId;
+  unidentifiedPayload.data.attributes.data.attributes.metadata.payment_record_id =
+    unidentifiedBill.id;
+  delete unidentifiedPayload.data.attributes.data.attributes.payments[0].id;
+  assert.equal((await sendPayMongoWebhook(unidentifiedPayload)).reconciliationRequired, true);
+  assert.equal((await prisma.paymentRecord.findUniqueOrThrow({
+    where: { id: unidentifiedBill.id },
+  })).status, "UNPAID");
+  assert.equal((await prisma.paymentCheckoutSession.findUniqueOrThrow({
+    where: { gatewaySessionId: unidentifiedCheckout.checkout.checkoutSessionId },
+  })).reconciliationReason, "GATEWAY_PAYMENT_ID_MISSING");
+  const unidentifiedHistory = await prisma.paymentCheckoutSession.findUniqueOrThrow({
+    where: { gatewaySessionId: unidentifiedCheckout.checkout.checkoutSessionId },
+  });
+  await request(`/doctor/payments/reconciliation/${unidentifiedHistory.id}/review`, {
+    method: "PATCH", headers: secretaryHeaders,
+    body: JSON.stringify({ note: "Handled unidentified gateway payment outside e-OPD." }),
+  });
+  const identifiedAfterReview = structuredClone(unidentifiedPayload);
+  identifiedAfterReview.data.id = `evt_id_after_review_${stamp}`;
+  identifiedAfterReview.data.attributes.data.attributes.payments[0].id =
+    `pay_id_after_review_${stamp}`;
+  assert.equal((await sendPayMongoWebhook(identifiedAfterReview)).reconciliationRequired, true);
+  const identifiedAfterReviewHistory = await prisma.paymentCheckoutSession.findUniqueOrThrow({
+    where: { id: unidentifiedHistory.id },
+  });
+  assert.equal(identifiedAfterReviewHistory.reconciliationStatus, "PENDING");
+  assert.equal(identifiedAfterReviewHistory.reconciliationReason,
+    "NEW_PAYMENT_EVIDENCE_AFTER_REVIEW");
+  assert.equal(identifiedAfterReviewHistory.gatewayPaymentId,
+    `pay_id_after_review_${stamp}`);
+  assert.equal((await prisma.paymentRecord.findUniqueOrThrow({
+    where: { id: unidentifiedBill.id },
+  })).status, "UNPAID");
+
+  for (const scenario of [
+    { mode: "status", start: "23:30", end: "23:45" },
+    { mode: "webhook", start: "23:45", end: "23:59" },
+    { mode: "status-after-review", start: "22:45", end: "23:00" },
+  ]) {
+    const appointment = await createAppointment(scenario.start, scenario.end);
+    const bill = await createPostedPayment(appointment.id, 130);
+    const checkout = await request(`/patient/payments/${bill.id}/paymongo-checkout`, {
+      method: "POST", headers: patientHeaders,
+    });
+    const history = await prisma.paymentCheckoutSession.findUniqueOrThrow({
+      where: { gatewaySessionId: checkout.checkout.checkoutSessionId },
+    });
+    const gatewaySession = checkoutSessions.get(checkout.checkout.checkoutSessionId);
+    gatewaySession.attributes.status = "paid";
+    gatewaySession.attributes.payments = [{
+      attributes: {
+        amount: 13000,
+        currency: "PHP",
+        paid_at: Math.floor(Date.now() / 1000),
+        status: "paid",
+        source: { type: "card" },
+      },
+    }];
+    const syncPath = `/patient/payments/${bill.id}/online-payment-sync`;
+    const syncOptions = {
+      method: "POST", headers: patientHeaders,
+      body: JSON.stringify({ checkoutHistoryId: history.id }),
+    };
+    const incomplete = await request(syncPath, syncOptions);
+    assert.equal(incomplete.payment.status, "UNPAID");
+    assert.equal(incomplete.payment.reconciliationRequired, true);
+    assert.equal((await prisma.paymentCheckoutSession.findUniqueOrThrow({
+      where: { id: history.id },
+    })).reconciliationReason, "GATEWAY_PAYMENT_ID_MISSING");
+
+    if (scenario.mode === "status-after-review") {
+      await request(`/doctor/payments/reconciliation/${history.id}/review`, {
+        method: "PATCH", headers: secretaryHeaders,
+        body: JSON.stringify({ note: "Handled missing gateway payment ID outside e-OPD." }),
+      });
+      const reviewed = await request(syncPath, syncOptions);
+      assert.equal(reviewed.payment.status, "UNPAID");
+      assert.equal(reviewed.payment.checkoutReviewCompleted, true);
+      assert.equal(reviewed.payment.reconciliationRequired, false);
+    }
+
+    const gatewayPaymentId = `pay_recovered_${scenario.mode}_${stamp}`;
+    gatewaySession.attributes.payments[0].id = gatewayPaymentId;
+    if (scenario.mode !== "webhook") {
+      await request(syncPath, syncOptions);
+    } else {
+      const completePayload = structuredClone(exactPayload);
+      completePayload.data.id = `evt_recovered_${stamp}`;
+      completePayload.data.attributes.data.id = checkout.checkout.checkoutSessionId;
+      completePayload.data.attributes.data.attributes.metadata =
+        gatewaySession.attributes.metadata;
+      completePayload.data.attributes.data.attributes.payments =
+        gatewaySession.attributes.payments;
+      await sendPayMongoWebhook(completePayload);
+    }
+    assert.equal((await prisma.paymentRecord.findUniqueOrThrow({
+      where: { id: bill.id },
+    })).status, scenario.mode === "status-after-review" ? "UNPAID" : "VERIFIED");
+    const recoveredHistory = await prisma.paymentCheckoutSession.findUniqueOrThrow({
+      where: { id: history.id },
+    });
+    assert.equal(recoveredHistory.lifecycle,
+      scenario.mode === "status-after-review" ? "PAID_EXCEPTION" : "PAID");
+    assert.equal(recoveredHistory.gatewayPaymentId, gatewayPaymentId);
+    assert.equal(recoveredHistory.reconciliationStatus,
+      scenario.mode === "status-after-review" ? "PENDING" : null);
+    if (scenario.mode === "status-after-review") {
+      assert.equal(recoveredHistory.reconciliationReason,
+        "NEW_PAYMENT_EVIDENCE_AFTER_REVIEW");
+    }
+    assert.equal(await prisma.notification.count({
+      where: { appointmentId: appointment.id, title: "Online payment verified" },
+    }), scenario.mode === "status-after-review" ? 0 : 1);
+  }
+
+  for (const scenario of [
+    { name: "low", start: "21:00", end: "21:30", amount: 9000, currency: "PHP" },
+    { name: "currency", start: "21:30", end: "22:00", amount: 10000, currency: "USD" },
+  ]) {
+    const appointment = await createAppointment(scenario.start, scenario.end);
+    const bill = await createPostedPayment(appointment.id, 100);
+    const checkout = await request(`/patient/payments/${bill.id}/paymongo-checkout`, {
+      method: "POST", headers: patientHeaders,
+    });
+    const payload = structuredClone(exactPayload);
+    payload.data.id = `evt_${scenario.name}_${stamp}`;
+    payload.data.attributes.data.id = checkout.checkout.checkoutSessionId;
+    payload.data.attributes.data.attributes.metadata.payment_record_id = bill.id;
+    payload.data.attributes.data.attributes.payments[0].id =
+      `pay_${scenario.name}_${stamp}`;
+    payload.data.attributes.data.attributes.payments[0].attributes.amount = scenario.amount;
+    payload.data.attributes.data.attributes.payments[0].attributes.currency = scenario.currency;
+    assert.equal((await sendPayMongoWebhook(payload)).reconciliationRequired, true);
+    assert.equal((await prisma.paymentRecord.findUniqueOrThrow({
+      where: { id: bill.id },
+    })).status, "UNPAID");
+    assert.equal(Number((await prisma.paymentRecord.findUniqueOrThrow({
+      where: { id: bill.id },
+    })).amountPaid), 0);
+    const mismatchHistory = await prisma.paymentCheckoutSession.findUniqueOrThrow({
+      where: { gatewaySessionId: checkout.checkout.checkoutSessionId },
+    });
+    assert.equal(mismatchHistory.reconciliationReason, "AMOUNT_OR_CURRENCY_MISMATCH");
+    assert.equal(mismatchHistory.reconciliationStatus, "PENDING");
+    assert.equal(mismatchHistory.paidAmountCentavos, scenario.amount);
+    assert.equal(mismatchHistory.paidCurrency, scenario.currency);
+  }
+
+  const raceAppointment = await createAppointment("22:00", "22:30");
+  const raceBill = await createPostedPayment(raceAppointment.id, 130);
+  const raceCheckout = await request(`/patient/payments/${raceBill.id}/paymongo-checkout`, {
+    method: "POST", headers: patientHeaders,
+  });
+  const raceHistory = await prisma.paymentCheckoutSession.findUniqueOrThrow({
+    where: { gatewaySessionId: raceCheckout.checkout.checkoutSessionId },
+  });
+  const racePayload = structuredClone(exactPayload);
+  racePayload.data.id = `evt_race_${stamp}`;
+  racePayload.data.attributes.data.id = raceCheckout.checkout.checkoutSessionId;
+  racePayload.data.attributes.data.attributes.metadata.payment_record_id = raceBill.id;
+  racePayload.data.attributes.data.attributes.payments[0].id = `pay_race_${stamp}`;
+  const invalidSignature = await originalFetch(`${baseUrl}/webhooks/paymongo`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Paymongo-Signature": "t=1,te=invalid",
+    },
+    body: JSON.stringify(racePayload),
+  });
+  assert.equal(invalidSignature.status, 401);
+  assert.equal((await prisma.paymentRecord.findUniqueOrThrow({
+    where: { id: raceBill.id },
+  })).status, "UNPAID");
+  const raceSession = checkoutSessions.get(raceCheckout.checkout.checkoutSessionId);
+  raceSession.attributes.status = "paid";
+  raceSession.attributes.payments =
+    racePayload.data.attributes.data.attributes.payments;
+  const [raceWebhook, raceSync] = await Promise.all([
+    sendPayMongoWebhook(racePayload),
+    request(`/patient/payments/${raceBill.id}/online-payment-sync`, {
+      method: "POST", headers: patientHeaders,
+      body: JSON.stringify({ checkoutHistoryId: raceHistory.id }),
+    }),
+  ]);
+  assert.equal(raceWebhook.processed, true);
+  assert.equal(raceSync.payment.status, "VERIFIED");
+  assert.equal(await prisma.notification.count({
+    where: { appointmentId: raceAppointment.id, title: "Online payment verified" },
+  }), 1);
+  assert.equal(await prisma.auditTrail.count({
+    where: {
+      entityId: raceBill.id,
+      action: { in: ["PAYMONGO_WEBHOOK_PROCESSED", "PAYMONGO_CHECKOUT_SYNCED"] },
+    },
+  }), 1);
+
+  const auditAppointment = await createAppointment("22:30", "23:00");
+  const auditBill = await createPostedPayment(auditAppointment.id, 130);
+  const auditCheckout = await request(`/patient/payments/${auditBill.id}/paymongo-checkout`, {
+    method: "POST", headers: patientHeaders,
+  });
+  const auditPayload = structuredClone(exactPayload);
+  auditPayload.data.id = `evt_paid_audit_${stamp}`;
+  auditPayload.data.attributes.data.id = auditCheckout.checkout.checkoutSessionId;
+  auditPayload.data.attributes.data.attributes.metadata.payment_record_id = auditBill.id;
+  auditPayload.data.attributes.data.attributes.payments[0].id = `pay_paid_audit_${stamp}`;
+  await withForcedAuditFailure(prisma, "PAYMONGO_WEBHOOK_PROCESSED", async () => {
+    await assert.rejects(sendPayMongoWebhook(auditPayload), /500:/);
+  });
+  assert.equal((await prisma.paymentRecord.findUniqueOrThrow({
+    where: { id: auditBill.id },
+  })).status, "UNPAID");
+  assert.equal((await prisma.paymentCheckoutSession.findUniqueOrThrow({
+    where: { gatewaySessionId: auditCheckout.checkout.checkoutSessionId },
+  })).lifecycle, "ACTIVE");
+  assert.equal(await prisma.notification.count({
+    where: { appointmentId: auditAppointment.id, title: "Online payment verified" },
+  }), 0);
+  assert.equal((await sendPayMongoWebhook(auditPayload)).processed, true);
+  assert.equal(await prisma.notification.count({
+    where: { appointmentId: auditAppointment.id, title: "Online payment verified" },
+  }), 1);
+
   const mismatchAppointment = await createAppointment("15:00", "15:30");
   const mismatchBill = await createPostedPayment(mismatchAppointment.id, 100);
   const mismatchCheckout = await request(`/patient/payments/${mismatchBill.id}/paymongo-checkout`, {
@@ -1108,35 +1610,6 @@ try {
     }),
   });
   assert.equal(afterReviewCash.payment.method, "CASH");
-
-  for (const mismatch of [
-    { name: "lower", startTime: "09:30", endTime: "10:00", amount: 8000, currency: "PHP" },
-    { name: "currency", startTime: "10:30", endTime: "11:00", amount: 10000, currency: "USD" },
-  ]) {
-    const appointment = await createAppointment(mismatch.startTime, mismatch.endTime);
-    const bill = await createPostedPayment(appointment.id, 100);
-    const checkout = await request(`/patient/payments/${bill.id}/paymongo-checkout`, {
-      method: "POST", headers: patientHeaders,
-    });
-    const payload = structuredClone(exactPayload);
-    payload.data.id = `evt_${mismatch.name}_${stamp}`;
-    payload.data.attributes.data.id = checkout.checkout.checkoutSessionId;
-    payload.data.attributes.data.attributes.metadata.payment_record_id = bill.id;
-    payload.data.attributes.data.attributes.payments[0].id = `pay_${mismatch.name}_${stamp}`;
-    payload.data.attributes.data.attributes.payments[0].attributes.amount = mismatch.amount;
-    payload.data.attributes.data.attributes.payments[0].attributes.currency = mismatch.currency;
-    assert.equal((await sendPayMongoWebhook(payload)).reconciliationRequired, true);
-    const saved = await prisma.paymentRecord.findUniqueOrThrow({ where: { id: bill.id } });
-    assert.equal(saved.status, "UNPAID");
-    assert.equal(Number(saved.amountPaid), 0);
-    const history = await prisma.paymentCheckoutSession.findUniqueOrThrow({
-      where: { gatewaySessionId: checkout.checkout.checkoutSessionId },
-    });
-    assert.equal(history.reconciliationReason, "AMOUNT_OR_CURRENCY_MISMATCH");
-    assert.equal(history.reconciliationStatus, "PENDING");
-    assert.equal(history.paidAmountCentavos, mismatch.amount);
-    assert.equal(history.paidCurrency, mismatch.currency);
-  }
 
   const retryAppointment = await createAppointment("16:00", "16:30");
   const retryBill = await createPostedPayment(retryAppointment.id, 90);
@@ -1419,6 +1892,68 @@ try {
     where: { gatewaySessionId: paidDuringExpiryCheckout.checkout.checkoutSessionId },
   })).lifecycle, "PAID");
 
+  const expiredPaidAppointment = await createAppointment("01:00", "01:30");
+  const expiredPaidBill = await createPostedPayment(expiredPaidAppointment.id, 110);
+  const expiredPaidCheckout = await request(
+    `/patient/payments/${expiredPaidBill.id}/paymongo-checkout`,
+    { method: "POST", headers: patientHeaders },
+  );
+  const expiredPaidSession = checkoutSessions.get(
+    expiredPaidCheckout.checkout.checkoutSessionId,
+  );
+  expiredPaidSession.attributes.status = "expired";
+  expiredPaidSession.attributes.payments = [{
+    id: `pay_expired_with_paid_evidence_${stamp}`,
+    type: "payment",
+    attributes: {
+      status: "paid", amount: 11000, currency: "PHP",
+      paid_at: Math.floor(Date.now() / 1000),
+      source: { type: "gcash" },
+    },
+  }];
+  await assert.rejects(
+    request(`/patient/payments/${expiredPaidBill.id}/pay`, {
+      method: "PATCH", headers: patientHeaders,
+      body: JSON.stringify(cashSelection),
+    }),
+    /409:/,
+  );
+  assert.equal((await prisma.paymentRecord.findUniqueOrThrow({
+    where: { id: expiredPaidBill.id },
+  })).status, "VERIFIED");
+  assert.equal((await prisma.paymentCheckoutSession.findUniqueOrThrow({
+    where: { gatewaySessionId: expiredPaidCheckout.checkout.checkoutSessionId },
+  })).lifecycle, "PAID");
+
+  const expiredProcessingAppointment = await createAppointment("01:30", "02:00");
+  const expiredProcessingBill = await createPostedPayment(expiredProcessingAppointment.id, 112);
+  const expiredProcessingCheckout = await request(
+    `/patient/payments/${expiredProcessingBill.id}/paymongo-checkout`,
+    { method: "POST", headers: patientHeaders },
+  );
+  const expiredProcessingSession = checkoutSessions.get(
+    expiredProcessingCheckout.checkout.checkoutSessionId,
+  );
+  expiredProcessingSession.attributes.status = "expired";
+  expiredProcessingSession.attributes.payment_intent = {
+    id: `pi_processing_${stamp}`,
+    attributes: { status: "processing" },
+  };
+  await assert.rejects(
+    request(`/patient/payments/${expiredProcessingBill.id}/pay`, {
+      method: "PATCH", headers: patientHeaders,
+      body: JSON.stringify(cashSelection),
+    }),
+    /409:/,
+  );
+  const blockedProcessingBill = await prisma.paymentRecord.findUniqueOrThrow({
+    where: { id: expiredProcessingBill.id },
+  });
+  assert.equal(blockedProcessingBill.method, "ONLINE");
+  assert.equal(blockedProcessingBill.status, "UNPAID");
+  assert.equal(blockedProcessingBill.paymongoCheckoutSessionId,
+    expiredProcessingCheckout.checkout.checkoutSessionId);
+
   const uncertainAppointment = await createAppointment("19:00", "19:30");
   const uncertainBill = await createPostedPayment(uncertainAppointment.id, 115);
   loseCheckoutResponseOnce = true;
@@ -1451,6 +1986,7 @@ try {
     (item) => item.id === uncertainHistory.id,
   );
   assert.ok(Date.parse(uncertainException.createdAt));
+  assert.equal(Number.isFinite(Date.parse(uncertainException.requestedAt)), true);
   assert.equal(uncertainException.paidAt, null);
   await assert.rejects(
     request(`/doctor/payments/reconciliation/${uncertainHistory.id}/review`, {
@@ -1487,6 +2023,169 @@ try {
       amountPaid: 0, method: "CASH", paymentProvider: "", externalReference: "",
     }),
   });
+  const paidUncertainAppointment = await createAppointment("00:00", "00:30");
+  const paidUncertainBill = await createPostedPayment(paidUncertainAppointment.id, 117);
+  loseCheckoutResponseOnce = true;
+  await assert.rejects(
+    request(`/patient/payments/${paidUncertainBill.id}/paymongo-checkout`, {
+      method: "POST", headers: patientHeaders,
+    }),
+    /500:/,
+  );
+  const paidUncertainHistory = await prisma.paymentCheckoutSession.findFirstOrThrow({
+    where: { paymentId: paidUncertainBill.id },
+  });
+  await prisma.paymentCheckoutSession.update({
+    where: { id: paidUncertainHistory.id },
+    data: { createdAt: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+  });
+  await assert.rejects(
+    request(`/patient/payments/${paidUncertainBill.id}/paymongo-checkout`, {
+      method: "POST", headers: patientHeaders,
+    }),
+    /409: Checkout creation needs staff reconciliation/,
+  );
+  const paidUncertainSession = checkoutsByKey.get(paidUncertainHistory.idempotencyKey);
+  paidUncertainSession.attributes.status = "paid";
+  paidUncertainSession.attributes.payments = [{
+    id: `pay_uncertain_confirmed_${stamp}`,
+    attributes: {
+      status: "paid", amount: 11700, currency: "PHP",
+      paid_at: Math.floor(Date.now() / 1000),
+      source: { type: "card" },
+    },
+  }];
+  const paidUncertainReviewPath =
+    `/doctor/payments/reconciliation/${paidUncertainHistory.id}/review`;
+  await withForcedAuditFailure(prisma, "PAYMONGO_CHECKOUT_RECONCILIATION_REQUIRED", async () => {
+    await assert.rejects(
+      request(paidUncertainReviewPath, {
+        method: "PATCH", headers: secretaryHeaders,
+        body: JSON.stringify({
+          note: "Paid lookup must roll back without an audit entry.",
+          checkoutSessionId: paidUncertainSession.id,
+        }),
+      }),
+      /500:/,
+    );
+  });
+  const rolledBackPaidHistory = await prisma.paymentCheckoutSession.findUniqueOrThrow({
+    where: { id: paidUncertainHistory.id },
+  });
+  assert.equal(rolledBackPaidHistory.lifecycle, "PREPARING");
+  assert.equal(rolledBackPaidHistory.reconciliationStatus, "PENDING");
+  assert.equal(rolledBackPaidHistory.gatewayPaymentId, null);
+  assert.equal((await prisma.paymentRecord.findUniqueOrThrow({
+    where: { id: paidUncertainBill.id },
+  })).status, "UNPAID");
+  await assert.rejects(
+    request(paidUncertainReviewPath, {
+      method: "PATCH", headers: secretaryHeaders,
+      body: JSON.stringify({
+        note: "Lookup found payment; outside-app resolution still needed.",
+        checkoutSessionId: paidUncertainSession.id,
+      }),
+    }),
+    /409: This checkout is paid\. Handle it outside e-OPD/,
+  );
+  const confirmedPaidHistory = await prisma.paymentCheckoutSession.findUniqueOrThrow({
+    where: { id: paidUncertainHistory.id },
+  });
+  assert.equal(confirmedPaidHistory.lifecycle, "PAID_EXCEPTION");
+  assert.equal(confirmedPaidHistory.reconciliationStatus, "PENDING");
+  assert.equal(confirmedPaidHistory.gatewayPaymentId,
+    paidUncertainSession.attributes.payments[0].id);
+  assert.equal((await prisma.paymentRecord.findUniqueOrThrow({
+    where: { id: paidUncertainBill.id },
+  })).status, "UNPAID");
+  await request(paidUncertainReviewPath, {
+    method: "PATCH", headers: secretaryHeaders,
+    body: JSON.stringify({ note: "Confirmed funds and resolved outside e-OPD." }),
+  });
+  assert.equal((await prisma.paymentCheckoutSession.findUniqueOrThrow({
+    where: { id: paidUncertainHistory.id },
+  })).reconciliationStatus, "REVIEWED");
+  assert.equal((await prisma.paymentRecord.findUniqueOrThrow({
+    where: { id: paidUncertainBill.id },
+  })).gatewayOperationToken, null);
+  await request(`/patient/payments/${paidUncertainBill.id}/pay`, {
+    method: "PATCH", headers: patientHeaders,
+    body: JSON.stringify({
+      amountPaid: 0, method: "CASH", paymentProvider: "", externalReference: "",
+    }),
+  });
+  const paidWithoutDetailsAppointment = await createAppointment("00:30", "01:00");
+  const paidWithoutDetailsBill = await createPostedPayment(paidWithoutDetailsAppointment.id, 119);
+  loseCheckoutResponseOnce = true;
+  await assert.rejects(
+    request(`/patient/payments/${paidWithoutDetailsBill.id}/paymongo-checkout`, {
+      method: "POST", headers: patientHeaders,
+    }),
+    /500:/,
+  );
+  const paidWithoutDetailsHistory = await prisma.paymentCheckoutSession.findFirstOrThrow({
+    where: { paymentId: paidWithoutDetailsBill.id },
+  });
+  await prisma.paymentCheckoutSession.update({
+    where: { id: paidWithoutDetailsHistory.id },
+    data: { createdAt: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+  });
+  await assert.rejects(
+    request(`/patient/payments/${paidWithoutDetailsBill.id}/paymongo-checkout`, {
+      method: "POST", headers: patientHeaders,
+    }),
+    /409: Checkout creation needs staff reconciliation/,
+  );
+  const paidWithoutDetailsSession = checkoutsByKey.get(
+    paidWithoutDetailsHistory.idempotencyKey,
+  );
+  paidWithoutDetailsSession.attributes.status = "paid";
+  const paidWithoutDetailsReviewPath =
+    `/doctor/payments/reconciliation/${paidWithoutDetailsHistory.id}/review`;
+  await assert.rejects(
+    request(paidWithoutDetailsReviewPath, {
+      method: "PATCH", headers: secretaryHeaders,
+      body: JSON.stringify({
+        note: "Paid checkout found; payment details need outside-app review.",
+        checkoutSessionId: paidWithoutDetailsSession.id,
+      }),
+    }),
+    /409: This checkout is paid\. Handle it outside e-OPD/,
+  );
+  const confirmedWithoutDetails = await prisma.paymentCheckoutSession.findUniqueOrThrow({
+    where: { id: paidWithoutDetailsHistory.id },
+  });
+  assert.equal(confirmedWithoutDetails.lifecycle, "PAID_EXCEPTION");
+  assert.equal(confirmedWithoutDetails.reconciliationStatus, "PENDING");
+  assert.equal(confirmedWithoutDetails.gatewayPaymentId, null);
+  assert.equal((await prisma.paymentRecord.findUniqueOrThrow({
+    where: { id: paidWithoutDetailsBill.id },
+  })).status, "UNPAID");
+  await request(paidWithoutDetailsReviewPath, {
+    method: "PATCH", headers: secretaryHeaders,
+    body: JSON.stringify({ note: "Handled the reported payment outside e-OPD." }),
+  });
+  const laterCompletePayload = structuredClone(exactPayload);
+  laterCompletePayload.data.id = `evt_later_complete_${stamp}`;
+  laterCompletePayload.data.attributes.data.id = paidWithoutDetailsSession.id;
+  laterCompletePayload.data.attributes.data.attributes.metadata = {
+    payment_record_id: paidWithoutDetailsBill.id,
+    checkout_history_id: paidWithoutDetailsHistory.id,
+  };
+  laterCompletePayload.data.attributes.data.attributes.payments[0].id =
+    `pay_later_complete_${stamp}`;
+  laterCompletePayload.data.attributes.data.attributes.payments[0].attributes.amount = 12000;
+  assert.equal((await sendPayMongoWebhook(laterCompletePayload)).reconciliationRequired, true);
+  const laterCompleteHistory = await prisma.paymentCheckoutSession.findUniqueOrThrow({
+    where: { id: paidWithoutDetailsHistory.id },
+  });
+  assert.equal(laterCompleteHistory.reconciliationStatus, "PENDING");
+  assert.equal(laterCompleteHistory.reconciliationReason, "AMOUNT_OR_CURRENCY_MISMATCH");
+  assert.equal(laterCompleteHistory.gatewayPaymentId, `pay_later_complete_${stamp}`);
+  assert.equal(laterCompleteHistory.paidAmountCentavos, 12000);
+  assert.equal((await prisma.paymentRecord.findUniqueOrThrow({
+    where: { id: paidWithoutDetailsBill.id },
+  })).status, "UNPAID");
   const uncertainLatePayload = {
     data: {
       id: `evt_uncertain_${stamp}`,

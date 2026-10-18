@@ -372,6 +372,7 @@ export async function listSecretaryCheckoutExceptions(userId, { cursor } = {}) {
       paidCurrency: item.paidCurrency,
       paidAt: item.paidAt?.toISOString() ?? null,
       createdAt: item.createdAt.toISOString(),
+      requestedAt: item.createdAt.toISOString(),
       checkoutSessionId: item.gatewaySessionId,
       gatewayPaymentId: item.gatewayPaymentId,
       reason: item.reconciliationReason,

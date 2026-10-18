@@ -16,6 +16,7 @@ export function PaymentReturnPage() {
   const [searchParams] = useSearchParams();
   const checkoutStatus = searchParams.get("checkout");
   const paymentId = searchParams.get("payment");
+  const checkoutHistoryId = searchParams.get("history");
 
   // Opened by the app in a second tab: the first tab is still sitting there
   // with the bill on screen and will reconcile it, so this one just gets out
@@ -24,7 +25,7 @@ export function PaymentReturnPage() {
   const succeeded = checkoutStatus === "success";
 
   const paymentsPath = paymentId
-    ? `/patient/payments?payment=${encodeURIComponent(paymentId)}&checkout=${encodeURIComponent(checkoutStatus ?? "")}`
+    ? `/patient/payments?payment=${encodeURIComponent(paymentId)}&checkout=${encodeURIComponent(checkoutStatus ?? "")}${checkoutHistoryId ? `&history=${encodeURIComponent(checkoutHistoryId)}` : ""}`
     : "/patient/payments";
 
   return (
