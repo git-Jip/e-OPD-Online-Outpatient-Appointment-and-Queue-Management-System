@@ -38,6 +38,7 @@ function fixture({ post, get }) {
   const state = [];
   const refs = [];
   const posts = [];
+  let uploadVerifications = 0;
   let reads = 0;
   let hook = 0;
   let refHook = 0;
@@ -63,7 +64,10 @@ function fixture({ post, get }) {
     return post(...args);
   };
   const deps = {
-    useReverifiedAction: (value) => value,
+    useReverifiedAction: (value) => async (...args) => {
+      if (value === action) uploadVerifications++;
+      return value(...args);
+    },
     useState,
     useRef,
     useCallback: (value) => value,
@@ -95,6 +99,7 @@ function fixture({ post, get }) {
     get page() { return page; },
     state,
     posts,
+    get uploadVerifications() { return uploadVerifications; },
     get reads() { return reads; },
     rerender() {
       hook = 0;
@@ -107,6 +112,20 @@ function fixture({ post, get }) {
 function feedback(state) {
   return state.filter((value) => typeof value === "string").join(" | ");
 }
+
+test("document upload sends the selected file and dates without extra verification", async () => {
+  const scenario = fixture({
+    post: async () => ({ ...request, document: { fileName: file.name } }),
+    get: async () => ({ requests: [request] }),
+  });
+  await scenario.page.upload(request);
+  assert.equal(scenario.uploadVerifications, 0);
+  assert.equal(scenario.posts.length, 1);
+  assert.deepEqual(scenario.posts[0].slice(0, 3), [
+    request.id, file, { issueDate: "2026-10-12", validUntil: "" },
+  ]);
+  assert.match(feedback(scenario.state), /Document prepared/);
+});
 
 test("acknowledged upload plus failed refresh remains a success with refresh warning", async () => {
   const scenario = fixture({

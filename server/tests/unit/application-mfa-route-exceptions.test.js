@@ -21,6 +21,7 @@ function handlers(router, method, path) {
 
 test("named no-extra-prompt actions keep the role MFA gate but skip action step-up", () => {
   for (const [router, method, path] of [
+    [doctorModuleRouter, "post", "/medical-requests/:id/document"],
     [doctorModuleRouter, "patch", "/medical-requests/:id/release"],
     [doctorModuleRouter, "post", "/appointments/:id/payment"],
     [doctorModuleRouter, "post", "/medical-requests/:id/payment"],
@@ -45,12 +46,24 @@ test("named no-extra-prompt actions keep the role MFA gate but skip action step-
 test("other sensitive actions still require a fresh proof", () => {
   for (const [router, method, path] of [
     [doctorModuleRouter, "put", "/profile"],
-    [doctorModuleRouter, "post", "/medical-requests/:id/document"],
+    [doctorModuleRouter, "delete", "/medical-requests/:id/document"],
     [patientRouter, "put", "/profile"],
     [patientRouter, "get", "/medical-requests/:id/document"],
     [staffRouter, "put", "/profile"],
   ]) {
     assert.ok(handlers(router, method, path).includes(requireReverification),
       `${method.toUpperCase()} ${path} must retain action step-up`);
+  }
+});
+
+test("medical document upload still rejects non-doctor roles before file handling", () => {
+  const [authorizeDoctor] = handlers(doctorModuleRouter, "post", "/medical-requests/:id/document");
+  let allowed = false;
+  authorizeDoctor({ auth: { role: "DOCTOR" } }, {}, () => { allowed = true; });
+  assert.equal(allowed, true);
+  for (const role of ["DOCTOR_SECRETARY", "PATIENT", "OPD_STAFF", "ADMIN"]) {
+    assert.throws(() => authorizeDoctor({ auth: { role } }, {}, () => {
+      assert.fail("a non-doctor must not reach document upload");
+    }), (error) => error.statusCode === 403);
   }
 });
