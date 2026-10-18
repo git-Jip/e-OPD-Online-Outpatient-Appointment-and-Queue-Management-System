@@ -666,6 +666,10 @@ model PriorityRequest {
   category         PriorityCategory
   status           VerificationStatus @default(PENDING)
   requestedAt      DateTime           @default(now())
+  documentFileName String?            @db.VarChar(255)
+  documentMimeType String?            @db.VarChar(100)
+  documentFileSize Int?
+  documentStoragePath String?         @db.VarChar(500)
   verificationNote String?            @db.VarChar(500)
   verifiedById     String?            @db.Uuid
   verifiedAt       DateTime?

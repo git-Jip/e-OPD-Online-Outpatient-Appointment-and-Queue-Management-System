@@ -32,13 +32,6 @@ export const updatePatientProfileSchema = z.object({
   hospitalPatientNumber: optionalText(50),
   lastHospitalVisitDate: optionalPastDate,
   previousHospitalDoctor: optionalText(100),
-  priorityCategory: z.preprocess(
-    (value) => (value === "" ? null : value),
-    z
-      .enum(["SENIOR_CITIZEN", "PERSON_WITH_DISABILITY", "PREGNANT"])
-      .nullable()
-      .optional(),
-  ),
 });
 
 export const availabilityQuerySchema = z.object({
@@ -57,6 +50,10 @@ export const bookAppointmentSchema = z.object({
     .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
     .optional(),
   bookingPath: z.enum(["SCHEDULE", "APPOINTMENT"]).optional(),
+  priorityCategory: z.preprocess(
+    (value) => value === "" ? undefined : value,
+    z.enum(["SENIOR_CITIZEN", "PERSON_WITH_DISABILITY", "PREGNANT"]).optional(),
+  ),
   reasonForVisit: z
     .string()
     .trim()

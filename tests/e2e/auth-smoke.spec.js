@@ -207,15 +207,15 @@ test("new-patient draft omits hidden existing-patient visit details", async ({ p
   expect(draft.details.previousHospitalDoctor).toBe("");
 });
 
-test("senior priority is suggested until the Patient chooses a lane", async ({ page }) => {
+test("signup profile collects an address without appointment priority or separate locality fields", async ({ page }) => {
   await page.goto("/signup");
   if (!hasRealClerkPublishableKey()) return;
   await page.getByRole("button", { name: /New patient/ }).click();
   await page.getByLabel("Date of birth").fill("1950-01-01");
-  await expect(page.getByLabel("Priority lane")).toHaveValue("SENIOR_CITIZEN");
-  await page.getByLabel("Priority lane").selectOption("");
-  await page.getByLabel("Date of birth").fill("1949-01-01");
-  await expect(page.getByLabel("Priority lane")).toHaveValue("");
+  await expect(page.getByLabel("Address", { exact: true })).toBeVisible();
+  for (const label of ["Priority lane", "City / Municipality", "Province", "Postal code"]) {
+    await expect(page.getByLabel(label, { exact: true })).toHaveCount(0);
+  }
 });
 
 test("public signup with a trailing slash still requires the patient choice", async ({ page }) => {

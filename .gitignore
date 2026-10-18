@@ -20,6 +20,7 @@ server/src/generated/prisma/
 server/storage/backups/*
 server/storage/exports/*
 server/storage/medical-requests/*
+server/storage/priority-ids/*
 
 # Test and coverage output
 coverage/
