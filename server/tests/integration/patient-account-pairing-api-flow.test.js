@@ -105,6 +105,16 @@ try {
   await ensureSystemRoles();
   const staff = await createUser("pairStaff", "OPD_STAFF");
   const otherStaff = await createUser("pairOtherStaff", "OPD_STAFF");
+  for (const [user, label] of [[staff, "initiator"], [otherStaff, "other"]]) {
+    await prisma.oPDStaff.create({
+      data: {
+        userId: user.id, employeeNumber: `PAIR-${label}-${suffix.slice(0, 8)}`,
+        firstName: "Pairing", lastName: label,
+        contactNumber: `pair-${label}-${suffix.slice(0, 8)}`,
+        position: "OPD Staff",
+      },
+    });
+  }
   const shell = await createUser("pairShell", "PATIENT", { shell: true });
   const online = await createUser("pairOnline", "PATIENT", { online: true });
   const second = await createUser("pairSecond", "PATIENT", { online: true });
@@ -242,6 +252,12 @@ try {
     code: issued.body.code,
   }, { secretHex, fetchClerkUser: provider(online) });
   assert.equal(bound.pairing.status, "BOUND");
+  assert.equal(await prisma.notification.count({
+    where: { userId: staff.id, title: "Patient record link awaiting verification" },
+  }), 1);
+  assert.equal(await prisma.notification.count({
+    where: { userId: otherStaff.id, title: "Patient record link awaiting verification" },
+  }), 0);
   const attached = await prisma.patientAccountPairing.findUniqueOrThrow({ where: { id } });
   assert.equal(attached.legacyClaimId, claim.id);
   assert.equal(attached.legacyClaimUpdatedAt.getTime(), claim.updatedAt.getTime());

@@ -1060,10 +1060,12 @@ export async function listAuditTrailFilters() {
   const [actions, entityTypes] = await Promise.all([
     prisma.auditTrail.groupBy({
       by: ["action"],
+      where: { action: { not: "API_HEARTBEAT" } },
       orderBy: { action: "asc" },
     }),
     prisma.auditTrail.groupBy({
       by: ["entityType"],
+      where: { action: { not: "API_HEARTBEAT" } },
       orderBy: { entityType: "asc" },
     }),
   ]);
@@ -1081,7 +1083,7 @@ export async function listAuditTrails(query) {
         ? query.exact === "true"
           ? query.action
           : { contains: query.action, mode: "insensitive" }
-        : undefined,
+        : { not: "API_HEARTBEAT" },
       entityType: query.entityType
         ? query.exact === "true"
           ? query.entityType

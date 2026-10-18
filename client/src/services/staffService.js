@@ -124,3 +124,11 @@ export async function refusePatientPendingRecordClaim(patientId, claimId, review
   );
   return response.data.claim;
 }
+
+export async function escalatePatientPendingRecordClaim(patientId, claimId, reason) {
+  const response = await api.post(
+    `/staff/patients/${patientId}/pending-record-claims/${claimId}/escalate`,
+    { reason },
+  );
+  return response.data;
+}

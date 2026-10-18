@@ -4,6 +4,7 @@ import { getApiError } from "../../services/api.js";
 import {
   cancelStaffAccountPairing,
   completeStaffAccountPairing,
+  escalatePatientPendingRecordClaim,
   getPatientPendingRecordClaims,
   getStaffAccountPairing,
   issueStaffAccountPairing,
@@ -256,6 +257,21 @@ export function StaffAccountConnection({ patientId, patientName, onConnected }) 
     }
   }
 
+  async function escalateClaim(claim) {
+    const reason = (refusalNotes[claim.id] ?? "").trim();
+    if (busy || !permitted || permissionDeniedRef.current || reason.length < 3) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await escalatePatientPendingRecordClaim(patientId, claim.id, reason);
+      if (activeRef.current) setNotice(result.message);
+    } catch (requestError) {
+      if (activeRef.current) setError(getApiError(requestError));
+    } finally {
+      if (activeRef.current) setBusy(false);
+    }
+  }
+
   if (claimsLoading) return <p className="mt-4 text-sm text-ink-soft">Checking account connection permission and earlier requests...</p>;
   if (!permitted) return <p className="mt-4 text-sm text-ink-soft">Account connection is not available for your staff permissions. You can still register this visit.</p>;
   if (!claimsKnown) return <div className="mt-4 space-y-2 text-sm text-ink-soft"><p role="alert">{error || "Earlier requests could not be checked."} Account connection is unavailable until they load.</p><button type="button" onClick={loadClaims} className="quiet-action px-3 py-2">Retry request check</button></div>;
@@ -277,9 +293,10 @@ export function StaffAccountConnection({ patientId, patientName, onConnected }) 
               </label>
               <p className="mt-1 text-ink-soft">Submitted {dateTime(claim.submittedAt)} · {claim.claimant.submitted?.fullName ?? "Name unavailable"} · born {claim.claimant.submitted?.dateOfBirth ?? "unknown"} · {claim.claimant.submitted?.contactNumber ?? "No mobile supplied"}</p>
               <p className="mt-1 text-ink-soft">Counter record: {claim.record.name} · born {claim.record.dateOfBirth} · {claim.record.contactNumber}</p>
-              <label className="mt-2 block font-semibold text-ink" htmlFor={`refuse-${claim.id}`}>Reason to refuse this request</label>
+              <label className="mt-2 block font-semibold text-ink" htmlFor={`refuse-${claim.id}`}>Reason to refuse or escalate this request</label>
               <textarea id={`refuse-${claim.id}`} rows={2} maxLength={500} value={refusalNotes[claim.id] ?? ""} onChange={(event) => setRefusalNotes((current) => ({ ...current, [claim.id]: event.target.value }))} className="aesthetic-input mt-1" />
               <button type="button" disabled={busy || (refusalNotes[claim.id] ?? "").trim().length < 3} onClick={() => refuseClaim(claim)} className="mt-2 rounded-lg border border-danger-300 px-3 py-2 text-sm font-semibold text-danger-700 disabled:opacity-60">Refuse request with reason</button>
+              <button type="button" disabled={busy || (refusalNotes[claim.id] ?? "").trim().length < 3} onClick={() => escalateClaim(claim)} className="mt-2 ml-2 quiet-action px-3 py-2 text-sm font-semibold disabled:opacity-60">Escalate to administrator</button>
             </div>
           ))}
           <label className="flex items-center gap-2 text-sm text-ink">

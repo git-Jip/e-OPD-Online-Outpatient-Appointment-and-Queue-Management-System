@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { Pager } from "../../components/common/Pager.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
-import { getApiError } from "../../services/api.js";
+import { api, getApiError } from "../../services/api.js";
 import { FormDialog } from "../../components/common/FormDialog.jsx";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog.jsx";
 import { PatientRecordModal } from "../../components/patient/PatientRecordModal.jsx";
@@ -260,6 +260,16 @@ export function PatientDirectoryPage({
       } catch (requestError) {
         refused.push(target);
         failures.push(`${target.name}: ${describeArchiveFailure(requestError)}`);
+      }
+    }
+    if (targets.length > 1 && refused.length) {
+      try {
+        await api.post("/notifications/admin-events/bulk-archive-failure", {
+          selectedCount: targets.length,
+          failureCount: refused.length,
+        });
+      } catch {
+        failures.push("Administrators could not be notified of the bulk archive failure.");
       }
     }
     setWorkingPatientId("");

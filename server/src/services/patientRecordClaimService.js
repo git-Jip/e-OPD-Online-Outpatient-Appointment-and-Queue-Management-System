@@ -458,3 +458,27 @@ export async function rejectRecordClaim(context, claimId, note, targetPatientId 
 }
 
 export { maskCandidate };
+
+export async function escalateRecordClaim(context, claimId, reason, targetPatientId) {
+  const claim = await prisma.patientRecordClaim.findUnique({
+    where: { id: claimId },
+    select: { id: true, targetPatientId: true, status: true },
+  });
+  if (!claim || claim.targetPatientId !== targetPatientId) {
+    throw new AppError("Record link request not found.", 404);
+  }
+  if (claim.status !== "PENDING") {
+    throw new AppError("Only a pending record link request can be escalated.", 409);
+  }
+  const existing = await prisma.auditTrail.findFirst({
+    where: { action: "PATIENT_RECORD_CLAIM_ESCALATED", entityType: "PATIENT_RECORD_CLAIM", entityId: claim.id },
+    select: { id: true },
+  });
+  if (existing) return { alreadyEscalated: true };
+  await writeAuditTrail({
+    ...context, action: "PATIENT_RECORD_CLAIM_ESCALATED",
+    entityType: "PATIENT_RECORD_CLAIM", entityId: claim.id,
+    newValues: { targetPatientId, reason },
+  });
+  return { alreadyEscalated: false };
+}

@@ -2,6 +2,7 @@ import {
   clerkClient,
   getAuth,
 } from "@clerk/express";
+import { randomUUID } from "node:crypto";
 import { clerkEnv } from "../config/env.js";
 import { AppError } from "../common/utils/AppError.js";
 import {
@@ -24,6 +25,14 @@ import { getApplicationMfaStatus } from "../services/applicationMfaService.js";
 import { isApplicationMfaAuthorizationEnabled } from "../middleware/auth.js";
 import { requireActiveClerkSession } from "../security/clerkSessionStatus.js";
 import { markClerkSyncStage } from "../security/clerkSyncTrace.js";
+import { alertForAdminSignIn } from "../services/adminNotificationService.js";
+
+async function recordAdminSignIn(user, sessionId) {
+  if (user.role !== "ADMIN") return;
+  await alertForAdminSignIn({ userId: user.id, sessionId }).catch((error) => {
+    console.error("Unable to record administrator sign-in.", error);
+  });
+}
 
 export async function signUp(req, res) {
   const input = signUpSchema.parse(req.body);
@@ -38,6 +47,7 @@ export async function signUp(req, res) {
 export async function logIn(req, res) {
   const input = loginSchema.parse(req.body);
   const result = await login(input);
+  await recordAdminSignIn(result.user, randomUUID());
 
   res.json({
     message: "Login successful.",
@@ -106,6 +116,8 @@ export function createClerkSync({
         role: result.user.role,
         totpEnabled: clerkUser.totpEnabled,
       });
+
+    if (!mfa.accessBlocked) await recordAdminSignIn(result.user, clerkAuth.sessionId);
 
     markClerkSyncStage(req, "response");
     res.json({
