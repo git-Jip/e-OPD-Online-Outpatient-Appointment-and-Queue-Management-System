@@ -1,6 +1,7 @@
 import jwt from "jsonwebtoken";
 import { ZodError } from "zod";
 import { AppError } from "../common/utils/AppError.js";
+import { safeClerkSyncFailure } from "../security/clerkSyncTrace.js";
 
 const { JsonWebTokenError, TokenExpiredError } = jwt;
 
@@ -8,7 +9,7 @@ export function notFound(req, _res, next) {
   next(new AppError(`Route not found: ${req.method} ${req.originalUrl}`, 404));
 }
 
-export function errorHandler(error, _req, res, _next) {
+export function errorHandler(error, req, res, _next) {
   if (error instanceof ZodError) {
     return res.status(400).json({
       message: "Please check the submitted information.",
@@ -35,7 +36,9 @@ export function errorHandler(error, _req, res, _next) {
   const statusCode = error.statusCode ?? 500;
   const isOperationalError = error instanceof AppError;
 
-  if (statusCode >= 500 && !isOperationalError) {
+  if (statusCode >= 500 && req.clerkSyncTrace) {
+    console.error(JSON.stringify(safeClerkSyncFailure(req.clerkSyncTrace, error, statusCode)));
+  } else if (statusCode >= 500 && !isOperationalError) {
     console.error(error);
   }
 

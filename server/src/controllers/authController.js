@@ -23,6 +23,7 @@ import { getApplicationRoleMfaState, getRoleMfaState } from "../security/mfaPoli
 import { getApplicationMfaStatus } from "../services/applicationMfaService.js";
 import { isApplicationMfaAuthorizationEnabled } from "../middleware/auth.js";
 import { requireActiveClerkSession } from "../security/clerkSessionStatus.js";
+import { markClerkSyncStage } from "../security/clerkSyncTrace.js";
 
 export async function signUp(req, res) {
   const input = signUpSchema.parse(req.body);
@@ -54,6 +55,7 @@ export function createClerkSync({
   verifyClerkSession = requireActiveClerkSession,
 } = {}) {
   return async function syncClerkRequest(req, res) {
+    markClerkSyncStage(req, "session");
     if (!clerkConfigured) {
       throw new AppError("Clerk authentication is not configured.", 503);
     }
@@ -84,9 +86,15 @@ export function createClerkSync({
       });
     }
 
+    markClerkSyncStage(req, "clerk-user");
     const clerkUser = await getClerkUser(userId);
+    markClerkSyncStage(req, "input");
     const input = clerkSyncSchema.parse(req.body);
-    const result = await syncUser(clerkUser, { mode: input.mode });
+    const result = await syncUser(clerkUser, {
+      mode: input.mode,
+      onStage: (stage) => markClerkSyncStage(req, stage),
+    });
+    markClerkSyncStage(req, "mfa");
     const mfa = mfaMode === "application"
       ? getApplicationRoleMfaState(result.user.role,
         await getApplicationStatus({
@@ -99,6 +107,7 @@ export function createClerkSync({
         totpEnabled: clerkUser.totpEnabled,
       });
 
+    markClerkSyncStage(req, "response");
     res.json({
       message: "Clerk sign-in successful.",
       mfaMode,
