@@ -7,13 +7,6 @@ const previousDay = new Date();
 previousDay.setDate(previousDay.getDate() - 1);
 const latestPastDate = getLocalDateText(previousDay);
 const contactNumberPattern = /^\+?[0-9]{10,15}$/;
-const seniorCitizenAge = 60;
-
-function getAgeOn(dateOfBirth) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth ?? "")) return null;
-  const years = Number(today.slice(0, 4)) - Number(dateOfBirth.slice(0, 4));
-  return today.slice(5) < dateOfBirth.slice(5) ? years - 1 : years;
-}
 
 function emptyDetails() {
   return {
@@ -25,12 +18,8 @@ function emptyDetails() {
     gender: "",
     dateOfBirth: "",
     addressLine: "",
-    city: "",
-    province: "",
-    postalCode: "",
     lastHospitalVisitDate: "",
     previousHospitalDoctor: "",
-    priorityCategory: "",
   };
 }
 
@@ -50,9 +39,6 @@ function validateDetails(details, isExistingPatient) {
     lastName: 100,
     suffix: 20,
     addressLine: 255,
-    city: 100,
-    province: 100,
-    postalCode: 20,
     previousHospitalDoctor: 100,
   };
 
@@ -87,24 +73,11 @@ function validateDetails(details, isExistingPatient) {
 export function PreAccountPatientForm({ patientChoice, initialDetails, onChangeType, onContinue }) {
   const [details, setDetails] = useState(() => ({ ...emptyDetails(), ...initialDetails }));
   const [errors, setErrors] = useState({});
-  const [priorityTouched, setPriorityTouched] = useState(false);
   const isExistingPatient = patientChoice === "old";
 
   function updateField(event) {
     const { name, value } = event.target;
-    if (name === "priorityCategory") setPriorityTouched(true);
-    setDetails((current) => {
-      const next = { ...current, [name]: value };
-      if (name === "dateOfBirth" && !priorityTouched) {
-        const isSenior = (getAgeOn(value) ?? 0) >= seniorCitizenAge;
-        if (isSenior && !current.priorityCategory) {
-          next.priorityCategory = "SENIOR_CITIZEN";
-        } else if (!isSenior && current.priorityCategory === "SENIOR_CITIZEN") {
-          next.priorityCategory = "";
-        }
-      }
-      return next;
-    });
+    setDetails((current) => ({ ...current, [name]: value }));
     setErrors((current) => ({ ...current, [name]: undefined }));
   }
 
@@ -153,27 +126,12 @@ export function PreAccountPatientForm({ patientChoice, initialDetails, onChangeT
         </label>
         <FormField label="Date of birth" name="dateOfBirth" type="date" autoComplete="off" required max={latestPastDate} value={details.dateOfBirth} error={errors.dateOfBirth} onChange={updateField} />
         <FormField label="Address" name="addressLine" autoComplete="off" required maxLength={255} value={details.addressLine} error={errors.addressLine} onChange={updateField} className="sm:col-span-2" />
-        <FormField label="City / Municipality" name="city" autoComplete="off" maxLength={100} value={details.city} error={errors.city} onChange={updateField} />
-        <FormField label="Province" name="province" autoComplete="off" maxLength={100} value={details.province} error={errors.province} onChange={updateField} />
-        <FormField label="Postal code" name="postalCode" autoComplete="off" maxLength={20} value={details.postalCode} error={errors.postalCode} onChange={updateField} />
         {isExistingPatient ? (
           <>
             <FormField label="Last visit date" name="lastHospitalVisitDate" type="date" autoComplete="off" max={latestPastDate} value={details.lastHospitalVisitDate} error={errors.lastHospitalVisitDate} onChange={updateField} />
             <FormField label="Previous doctor" name="previousHospitalDoctor" autoComplete="off" maxLength={100} value={details.previousHospitalDoctor} error={errors.previousHospitalDoctor} onChange={updateField} />
           </>
         ) : null}
-        <label className="block text-sm font-semibold text-ink">
-          Priority lane
-          <select name="priorityCategory" value={details.priorityCategory} onChange={updateField} className="aesthetic-input mt-1.5">
-            <option value="">None</option>
-            <option value="SENIOR_CITIZEN">Senior citizen</option>
-            <option value="PERSON_WITH_DISABILITY">Person with disability</option>
-            <option value="PREGNANT">Pregnant</option>
-          </select>
-        </label>
-        <p className="text-xs leading-5 text-ink-soft sm:col-span-2">
-          The doctor&apos;s secretary verifies priority eligibility at the clinic.
-        </p>
         <button type="submit" className="primary-action w-full sm:col-span-2">Continue to account setup</button>
       </form>
     </section>

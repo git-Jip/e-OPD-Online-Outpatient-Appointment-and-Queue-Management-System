@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
+import { PriorityRequestSummary } from "../../components/appointments/PriorityRequestSummary.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
 import {
@@ -313,6 +314,7 @@ export function AppointmentListPage() {
                     <p className="mt-3 font-semibold text-ink">
                       {appointment.appointmentDate} | {appointmentTimeLabel(appointment)}
                     </p>
+                    <PriorityRequestSummary priority={appointment.priority} />
                     {appointment.reasonForVisit ? (
                       <p className="mt-2 text-sm text-ink-soft">
                         Checkup concern: {appointment.reasonForVisit}

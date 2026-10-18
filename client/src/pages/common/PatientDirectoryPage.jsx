@@ -394,7 +394,6 @@ export function PatientDirectoryPage({
         <PageHeader
           title={title}
           description={subtitle}
-          actions={headerAction}
           filters={
             <div className="flex w-full flex-col gap-3">
               {searchForm}
@@ -436,24 +435,26 @@ export function PatientDirectoryPage({
               <p className="text-sm font-semibold text-ink-soft">{recordCountText}</p>
               <p className="mt-1 text-xs text-ink-soft">{updatedText}</p>
             </div>
-            {headerAction}
           </div>
         </>
       )}
 
       <div className="mt-4 overflow-hidden rounded-xl border border-hairline bg-white">
         {canArchive && pagedPatients.length > 0 ? (
-          <label className="flex items-center gap-3 border-b border-hairline bg-canvas-soft/70 px-5 py-2.5 text-sm font-medium text-ink-soft">
-            <input
-              type="checkbox"
-              checked={pageIsAllSelected}
-              onChange={togglePageSelection}
-              className="h-4 w-4 accent-[var(--color-accent-cta)]"
-            />
-            {selectedIds.length > 0
-              ? `${selectedIds.length} selected`
-              : `Select patients to ${view === "ARCHIVED" ? "restore" : "archive"}`}
-          </label>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline bg-canvas-soft/70 px-5 py-3">
+            <label className="flex items-center gap-3 text-sm font-medium text-ink-soft">
+              <input
+                type="checkbox"
+                checked={pageIsAllSelected}
+                onChange={togglePageSelection}
+                className="h-4 w-4 accent-[var(--color-accent-cta)]"
+              />
+              {selectedIds.length > 0
+                ? `${selectedIds.length} selected`
+                : `Select patients to ${view === "ARCHIVED" ? "restore" : "archive"}`}
+            </label>
+            {headerAction}
+          </div>
         ) : null}
         {!loading && patients.length === 0 ? (
           <div className="p-8 text-center text-ink-soft">

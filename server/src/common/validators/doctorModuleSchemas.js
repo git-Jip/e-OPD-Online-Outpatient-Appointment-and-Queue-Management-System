@@ -231,16 +231,7 @@ export const secretaryPriorityReviewSchema = z
   .object({
     status: z.enum(["APPROVED", "REJECTED"]),
     verificationNote: optionalText(500),
-  })
-  .refine(
-    (input) =>
-      input.status !== "REJECTED" ||
-      (input.verificationNote?.trim().length ?? 0) >= 3,
-    {
-      path: ["verificationNote"],
-      message: "Add a note explaining why the request was rejected.",
-    },
-  );
+  });
 
 export const doctorModuleIdSchema = z.object({
   id: z.string().uuid(),

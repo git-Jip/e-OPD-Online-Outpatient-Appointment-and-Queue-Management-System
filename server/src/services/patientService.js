@@ -189,9 +189,6 @@ export async function updatePatientProfile(context, input) {
           previousHospitalDoctor: input.isExistingHospitalPatient
             ? input.previousHospitalDoctor || null
             : null,
-          ...(input.priorityCategory !== undefined && {
-            priorityCategory: input.priorityCategory,
-          }),
         };
 
         const patient = existingPatient

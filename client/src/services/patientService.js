@@ -34,8 +34,16 @@ export async function getAppointments() {
   return response.data.appointments;
 }
 
-export async function bookAppointment(details) {
-  const response = await api.post("/patient/appointments", details);
+export async function bookAppointment(details, priorityId) {
+  let body = details;
+  if (priorityId) {
+    body = new FormData();
+    for (const [key, value] of Object.entries(details)) body.append(key, value);
+    body.append("priorityId", priorityId);
+  }
+  const response = await api.post("/patient/appointments", body, priorityId ? {
+    headers: { "Content-Type": "multipart/form-data" }, timeout: 120000,
+  } : undefined);
   return response.data.appointment;
 }
 

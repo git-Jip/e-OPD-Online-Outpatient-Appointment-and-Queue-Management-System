@@ -350,9 +350,11 @@ function computeDayAvailability({
       !isFutureDate &&
       (!currentTime || currentTime >= window.patientBookingOpensAt);
 
-    while (start + window.slotDurationMinutes <= windowEnd) {
+    // Clinic-list registration stays open through the configured end time;
+    // only appointment requests require a complete future consultation slot.
+    while (start < windowEnd) {
       const startTime = minutesToTime(start);
-      const endTime = minutesToTime(start + window.slotDurationMinutes);
+      const endTime = minutesToTime(Math.min(start + window.slotDurationMinutes, windowEnd));
       const isUnavailable = unavailableExceptions.some((exception) =>
         overlaps(startTime, endTime, exception),
       );
@@ -362,7 +364,7 @@ function computeDayAvailability({
         !isUnavailable &&
         isBookingOpen &&
         booked < window.maxPatients &&
-        (!currentTime || startTime > currentTime)
+        (!currentTime || currentTime < endTime)
       ) {
         slots.push({
           scheduleId: window.scheduleId,

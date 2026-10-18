@@ -1,4 +1,5 @@
 import { prisma } from "../config/prisma.js";
+import { priorityDocumentMetadata, readPriorityDocument } from "./priorityDocumentStorageService.js";
 import { AppError } from "../common/utils/AppError.js";
 import {
   isSerializationConflict,
@@ -132,6 +133,12 @@ function serializeDoctorAppointment(appointment) {
     reasonForVisit: appointment.reasonForVisit,
     source: appointment.source,
     bookingPath: appointment.bookingPath,
+    priority: appointment.priorityRequest ? {
+      id: appointment.priorityRequest.id,
+      category: appointment.priorityRequest.category,
+      status: appointment.priorityRequest.status,
+      document: priorityDocumentMetadata(appointment.priorityRequest),
+    } : null,
     status: appointment.status,
     diagnosis: appointment.diagnosis,
     cancellationReason: appointment.cancellationReason,
@@ -882,6 +889,7 @@ export async function listDoctorAppointments(userId, query) {
     include: {
       patient: { include: { user: true } },
       queue: { include: { priorityRequest: true, queueSession: true } },
+      priorityRequest: true,
     },
     orderBy: isRequestView || isTodayView
       ? [{ createdAt: "desc" }, { id: "desc" }]
@@ -1577,6 +1585,7 @@ function serializeSecretaryPriority(request) {
   return {
     id: request.id,
     category: request.category,
+    document: priorityDocumentMetadata(request),
     status: request.status,
     canReview: isPriorityClaimReviewable(request),
     requestedAt: request.requestedAt.toISOString(),
@@ -1668,6 +1677,18 @@ export async function listSecretaryPriorityRequests(userId, query) {
     take: 200,
   });
   return requests.map(serializeSecretaryPriority);
+}
+
+export async function getSecretaryPriorityDocument(userId, requestId) {
+  const doctor = await getDoctorForUser(userId);
+  const request = await prisma.priorityRequest.findFirst({
+    where: { id: requestId, OR: [
+      { appointment: { doctorId: doctor.id } },
+      { queue: { queueSession: { doctorId: doctor.id } } },
+    ] },
+  });
+  if (!request?.documentStoragePath) throw new AppError("Priority ID not found.", 404);
+  return { fileName: request.documentFileName, mimeType: request.documentMimeType, body: await readPriorityDocument(request.documentStoragePath) };
 }
 
 export async function verifySecretaryPriorityRequest(

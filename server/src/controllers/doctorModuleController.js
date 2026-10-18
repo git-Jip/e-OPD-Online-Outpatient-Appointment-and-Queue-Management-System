@@ -33,6 +33,7 @@ import {
   createDoctorSchedule,
   deleteDoctorSchedule,
   getDoctorModuleProfile,
+  getSecretaryPriorityDocument,
   listDoctorAppointments,
   listDoctorPatients,
   listDoctorSchedules,
@@ -372,6 +373,15 @@ export async function getPriorityRequests(req, res) {
     query,
   );
   res.json({ requests });
+}
+
+export async function downloadPriorityDocument(req, res) {
+  const { id } = doctorModuleIdSchema.parse(req.params);
+  const document = await getSecretaryPriorityDocument(req.auth.userId, id);
+  res.set("Cache-Control", "private, no-store");
+  res.type(document.mimeType);
+  res.attachment(document.fileName);
+  res.send(document.body);
 }
 
 export async function verifyPriority(req, res) {

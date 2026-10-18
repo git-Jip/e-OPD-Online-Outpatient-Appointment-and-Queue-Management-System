@@ -3,6 +3,7 @@ import path from "node:path";
 import { prisma } from "../config/prisma.js";
 import { env } from "../config/env.js";
 import { AppError } from "../common/utils/AppError.js";
+import { getBusinessDateText } from "../common/utils/date.js";
 import { toDatabaseDate } from "./doctorService.js";
 import {
   cancelPayMongoPaymentQr,
@@ -1080,6 +1081,17 @@ function appointmentDateFilter(filters) {
   };
 }
 
+function paymentRecordDateFilter(filters) {
+  if (!filters.dateFrom && !filters.dateTo) return undefined;
+  const businessMidnight = (date) => new Date(`${date}T00:00:00+08:00`);
+  return {
+    ...(filters.dateFrom ? { gte: businessMidnight(filters.dateFrom) } : {}),
+    ...(filters.dateTo
+      ? { lt: new Date(businessMidnight(filters.dateTo).getTime() + 24 * 60 * 60 * 1000) }
+      : {}),
+  };
+}
+
 async function buildReport(type, filters) {
   const dateFilter = appointmentDateFilter(filters);
 
@@ -1169,13 +1181,13 @@ async function buildReport(type, filters) {
 
   if (type === "PAYMENTS") {
     const payments = await prisma.paymentRecord.findMany({
-      where: { appointment: { appointmentDate: dateFilter } },
+      where: { createdAt: paymentRecordDateFilter(filters) },
       include: paymentInclude,
       orderBy: { createdAt: "asc" },
     });
     return {
       headers: [
-        { key: "date", label: "Date" },
+        { key: "date", label: "Record Date" },
         { key: "patient", label: "Patient" },
         { key: "doctor", label: "Doctor" },
         { key: "due", label: "Amount Due", align: "right" },
@@ -1183,15 +1195,19 @@ async function buildReport(type, filters) {
         { key: "method", label: "Method" },
         { key: "status", label: "Status" },
       ],
-      rows: payments.map((payment) => ({
-        date: dateText(payment.appointment.appointmentDate),
-        patient: fullName(payment.appointment.patient),
-        doctor: fullName(payment.appointment.doctor),
-        due: Number(payment.amountDue).toFixed(2),
-        paid: Number(payment.amountPaid).toFixed(2),
-        method: payment.method,
-        status: payment.status,
-      })),
+      rows: payments.map((payment) => {
+        const patient = payment.appointment?.patient ?? payment.medicalRequest?.patient;
+        const doctor = payment.appointment?.doctor ?? payment.medicalRequest?.appointment?.doctor;
+        return {
+          date: getBusinessDateText(payment.createdAt),
+          patient: patient ? fullName(patient) : "Unknown patient",
+          doctor: doctor ? fullName(doctor) : "",
+          due: Number(payment.amountDue).toFixed(2),
+          paid: Number(payment.amountPaid).toFixed(2),
+          method: payment.method,
+          status: payment.status,
+        };
+      }),
     };
   }
 

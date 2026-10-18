@@ -51,11 +51,16 @@ Use the Supabase direct database connection URL for Prisma migrations. Avoid
 running migrations against a database that already has unmanaged tables unless
 the migration history is checked first.
 
-Recommended first commands after setting `DATABASE_URL`:
+Set `MIGRATION_DATABASE_URL` to the direct project URL with
+`?schema=public&sslmode=require`. Keep the application `DATABASE_URL` separate.
+The existing `db:migrate` command runs `prisma migrate dev` and is for local
+development only. For a reviewed Supabase migration, run:
 
 ```powershell
 npm.cmd run db:validate
-npm.cmd run db:migrate
+node scripts/deploy-schema.mjs --status --project-ref YOUR_PROJECT_REF
+# After reviewing migration history and backup, set SCHEMA_MIGRATION_CONFIRM to YOUR_PROJECT_REF:
+node scripts/deploy-schema.mjs --apply --project-ref YOUR_PROJECT_REF
 npm.cmd run db:generate
 ```
 

@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
+import { PriorityRequestSummary } from "../../components/appointments/PriorityRequestSummary.jsx";
 import { getApiError } from "../../services/api.js";
 import {
   assignSecretaryAppointmentQueue,
@@ -866,6 +867,7 @@ export function DoctorAppointmentsPage({
                 />
               </div>
 
+              {showSecretaryViews ? <PriorityRequestSummary priority={appointment.priority} canDownload /> : null}
               {appointment.rejectionReason ? (
                 <p className="mt-3 text-sm font-semibold text-danger-700">
                   Rejection: {appointment.rejectionReason}

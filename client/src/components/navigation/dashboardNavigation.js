@@ -19,6 +19,7 @@ export const roleNavigation = {
     { label: "Dashboard", tabLabel: "Home", to: "/doctor/dashboard", icon: "dashboard" },
     { label: "Schedules", tabLabel: "Schedule", to: "/doctor/schedules", icon: "calendar" },
     { label: "Appointments", tabLabel: "Visits", to: "/doctor/appointments", icon: "clipboard" },
+    { label: "Queue", to: "/doctor/queue", icon: "queue" },
     { label: "Patients", to: "/doctor/patients", icon: "users" },
     { label: "Medical requests", tabLabel: "Docs", to: "/doctor/medical-requests", icon: "document" },
   ],

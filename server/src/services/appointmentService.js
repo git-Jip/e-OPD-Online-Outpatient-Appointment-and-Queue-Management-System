@@ -18,6 +18,7 @@ import { expirePastAppointments } from "./appointmentExpiryService.js";
 import { getPatientForUser } from "./patientService.js";
 import { assignQueueEntry, cancelActiveQueueEntry } from "./queueService.js";
 import { triggerSmsDispatch } from "./smsService.js";
+import { priorityDocumentMetadata, removePriorityDocument, storePriorityDocument, validatePriorityDocument } from "./priorityDocumentStorageService.js";
 import {
   fullAppointmentSlot,
   terminalAppointmentStatuses,
@@ -75,6 +76,12 @@ function serializeAppointment(appointment) {
     status: appointment.status,
     source: appointment.source,
     bookingPath: appointment.bookingPath,
+    priority: appointment.priorityRequest ? {
+      id: appointment.priorityRequest.id,
+      category: appointment.priorityRequest.category,
+      status: appointment.priorityRequest.status,
+      document: priorityDocumentMetadata(appointment.priorityRequest),
+    } : null,
     cancellationReason: appointment.cancellationReason,
     rejectionReason: appointment.rejectionReason,
     createdAt: appointment.createdAt.toISOString(),
@@ -111,7 +118,7 @@ export async function listPatientAppointments(userId) {
   await expirePastAppointments({ patientId: patient.id });
   const appointments = await prisma.appointment.findMany({
     where: { patientId: patient.id },
-    include: { doctor: true, queue: true },
+    include: { doctor: true, queue: true, priorityRequest: true },
     orderBy: [
       { createdAt: "desc" },
       { appointmentDate: "desc" },
@@ -122,7 +129,10 @@ export async function listPatientAppointments(userId) {
   return appointments.map(serializeAppointment);
 }
 
-export async function bookPatientAppointment(userId, input) {
+export async function bookPatientAppointment(userId, input, file) {
+  if (file && !input.priorityCategory) throw new AppError("Choose a priority category before uploading an ID.", 400);
+  if (input.priorityCategory && !file) throw new AppError("Upload a supporting ID or maternal record to request priority.", 400);
+  validatePriorityDocument(file);
   const patient = await getPatientForUser(userId);
   const appointmentDate = toDatabaseDate(input.appointmentDate);
 
@@ -189,7 +199,10 @@ export async function bookPatientAppointment(userId, input) {
     throw new AppError("Select a future appointment time.", 400);
   }
 
+  let storedDocument;
+  let bookingCommitted = false;
   try {
+    if (file) storedDocument = await storePriorityDocument(file);
     let appointmentId;
 
     for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -358,6 +371,17 @@ export async function bookPatientAppointment(userId, input) {
               },
             });
 
+            if (input.priorityCategory) {
+              await transaction.priorityRequest.create({
+                data: {
+                  patientId: patient.id,
+                  appointmentId: createdAppointment.id,
+                  category: input.priorityCategory,
+                  ...storedDocument,
+                },
+              });
+            }
+
             if (joinsClinicQueueImmediately) {
               const queue = await assignQueueEntry(
                 transaction,
@@ -430,6 +454,7 @@ export async function bookPatientAppointment(userId, input) {
           },
           { isolationLevel: "Serializable" },
         );
+        bookingCommitted = true;
         break;
       } catch (transactionError) {
         if (isSerializationConflict(transactionError) && attempt < 2) {
@@ -442,7 +467,7 @@ export async function bookPatientAppointment(userId, input) {
     void triggerSmsDispatch();
     const appointment = await prisma.appointment.findUniqueOrThrow({
       where: { id: appointmentId },
-      include: { doctor: true, queue: true },
+      include: { doctor: true, queue: true, priorityRequest: true },
     });
     return serializeAppointment(appointment);
   } catch (error) {
@@ -460,6 +485,8 @@ export async function bookPatientAppointment(userId, input) {
     }
 
     throw error;
+  } finally {
+    if (storedDocument && !bookingCommitted) await removePriorityDocument(storedDocument.documentStoragePath);
   }
 }
 

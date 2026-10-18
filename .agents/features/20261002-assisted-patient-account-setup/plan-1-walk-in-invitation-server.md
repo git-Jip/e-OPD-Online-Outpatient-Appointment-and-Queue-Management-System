@@ -22,9 +22,11 @@ risk: high-risk
 
 `POST /staff/walk-ins` accepts an optional opt-in and email. When both are
 present and Clerk is configured, the server sends the patient a Clerk invitation
-after the visit is registered, and reports whether it went. The hospital record,
+after the visit is registered. The public response reports only that the request
+was made; actual delivery outcome stays in the restricted audit trail. The hospital record,
 the visit and the queue number are unaffected either way, and the patient's
-email address is never written to any local row.
+email address is retained only in the restricted invitation audit entry, never
+on a patient or account row.
 
 ## Sequencing
 
@@ -78,7 +80,8 @@ prevent, and it already made attribution impossible once this session.
 
 - Add to `walkInVisitBaseSchema` (`walkInSchemas.js:43`):
   - `invitePatient: z.boolean().optional().default(false)`
-  - `inviteEmail: z.string().trim().email().max(255).optional().or(z.literal(""))`
+  - `inviteEmail` is validated as an email of at most 255 characters only when
+    `invitePatient` is true; otherwise ignore and strip it.
 - Add a refinement in `withWalkInRefinements` (`:59`): if `invitePatient` is
   true, `inviteEmail` must be a non-empty valid address. Message in the style of
   the existing refinements.
@@ -114,11 +117,15 @@ prevent, and it already made attribution impossible once this session.
 - Write a `PATIENT_INVITATION_SENT` audit entry on success, carrying the actor
   and the appointment id. The email address belongs in the audit row only —
   never on the patient record.
-- Return `invitationSent` and, when an attempt failed, `invitationError` from
-  `registerWalkInVisit`, and let `staffController.createWalkIn` (`:82`) spread
-  them into the response as it already spreads `queueNumber`.
+- Return `invitationRequested: boolean` from `registerWalkInVisit`, and let
+  `staffController.createWalkIn` (`:82`) spread it into the response as it
+  already spreads `queueNumber`. Do not return actual success or failure:
+  Clerk rejects already registered or invited addresses, so such a flag would
+  reveal account existence.
 - **The response must not say whether the address already has an account.** That
-  would be an enumeration oracle; see design.md Privacy.
+  would be an enumeration oracle; see design.md Privacy. Audit success,
+  rejection, and configuration skip with the actor, appointment, and email in
+  the audit row only. An audit failure must not cancel care.
 
 ### Phase 4: Tests
 
@@ -126,11 +133,11 @@ Extend `server/tests/integration/staff-flow.test.js`, or add
 `walk-in-invitation-flow.test.js` and register it in `server/package.json` and
 the root `test` chain. Say which in the report.
 
-Under `NODE_ENV=test`, `clerkEnv.isConfigured` is false, so the opt-in path
-returns `invitationSent: false, reason: "not-configured"`. That is enough to
-prove the wiring, the validation and the non-interference, and it is the only
-thing a suite can prove here. **Whether Clerk actually delivers the email is a
-manual check**, and the report must say so.
+Under `NODE_ENV=test`, live Clerk calls are suppressed even if local Clerk keys
+exist. A controlled fake sender can exercise accepted and rejected outcomes;
+the HTTP response must remain identical while audit rows differ. **Whether
+Clerk actually delivers the email is a manual check**, and the report must say
+so.
 
 ## Tasks and traceability
 
@@ -141,7 +148,7 @@ manual check**, and the report must say so.
 | T1.3 | 1 | — | integration: `invitePatient: true` with no email is a 400 |
 | T1.4 | 1 | — | integration: the secretary route rejects the fields |
 | T1.5 | 2 | AC3 | code review: no password is set, read or returned anywhere |
-| T1.6 | 2, 3 | AC5 | integration: with Clerk unconfigured the visit and queue still succeed and `invitationSent` is false |
+| T1.6 | 2, 3 | AC5 | integration: with Clerk unconfigured the visit and queue still succeed; the public result does not disclose the skip |
 | T1.7 | 3 | AC2 | integration: the counter record's `User.email` is still the synthetic address after an opt-in |
 | T1.8 | 3 | AC6 | integration: no `PatientRecordClaim` row and no `firebaseUid` is created by inviting |
 | T1.9 | 3 | — | integration: a `PATIENT_INVITATION_SENT` audit row is written |
@@ -153,8 +160,8 @@ manual check**, and the report must say so.
 - Opt-out with an email present sends nothing → integration
 - Opt-in without an email is rejected before any side effect → integration
 - The secretary route refuses the fields → integration
-- With Clerk unconfigured, the visit, queue number and audit are unaffected →
-  integration
+- With Clerk unconfigured, the visit and queue number are unaffected and the
+  skip is audited → integration
 - The counter record keeps its synthetic email → integration
 - Inviting creates no claim and no identity link → integration
 
@@ -183,7 +190,8 @@ Everything in the spec's Out of scope list, plus:
   property of the form, not the endpoint.
 - Technical:
   - No change to `server/prisma/schema.prisma`; no migration.
-  - The patient's email appears in no local table. Grep the diff for it.
+  - The patient's email appears only in the restricted invitation audit row,
+    not in `User`, `Patient`, or another patient/account table. Grep the diff.
   - `authService.js:367-377` is unmodified.
   - A failed or skipped invitation cannot fail a walk-in.
   - No new permission; the route's existing guard stack is unchanged.

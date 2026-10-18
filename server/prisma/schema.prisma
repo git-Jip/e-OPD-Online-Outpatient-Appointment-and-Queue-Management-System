@@ -1,6 +1,7 @@
 generator client {
   provider = "prisma-client"
   output   = "../src/generated/prisma"
+  previewFeatures = ["partialIndexes"]
 }
 
 datasource db {
@@ -547,7 +548,9 @@ model Appointment {
   medicalRequests    MedicalRequest[]
   notifications      Notification[]
 
-  @@unique([patientId, doctorId, appointmentDate, startTime])
+  // Keep cancellation history without reserving the released time forever.
+  // This predicate matches terminalAppointmentStatuses in appointmentIntervals.js.
+  @@unique([patientId, doctorId, appointmentDate, startTime], map: "Appointment_active_patient_doctor_date_time_key", where: raw("(status <> ALL (ARRAY['CANCELLED'::\"AppointmentStatus\", 'NO_SHOW'::\"AppointmentStatus\", 'REJECTED'::\"AppointmentStatus\", 'EXPIRED'::\"AppointmentStatus\"]))"))
   @@index([doctorId, appointmentDate, status])
   @@index([patientId, appointmentDate])
   @@index([reviewedById])
@@ -611,6 +614,10 @@ model PriorityRequest {
   category         PriorityCategory
   status           VerificationStatus @default(PENDING)
   requestedAt      DateTime           @default(now())
+  documentFileName String?            @db.VarChar(255)
+  documentMimeType String?            @db.VarChar(100)
+  documentFileSize Int?
+  documentStoragePath String?         @db.VarChar(500)
   verificationNote String?            @db.VarChar(500)
   verifiedById     String?            @db.Uuid
   verifiedAt       DateTime?

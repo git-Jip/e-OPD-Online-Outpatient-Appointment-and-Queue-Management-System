@@ -72,9 +72,6 @@ function formatPaymentAmount(payment) {
 }
 
 export function DoctorMedicalRequestsPage() {
-  const uploadDocument = useReverifiedAction(
-    uploadDoctorMedicalRequestDocument,
-  );
   const removeDocumentWithVerification = useReverifiedAction(
     removeDoctorMedicalRequestDocument,
   );
@@ -224,7 +221,7 @@ export function DoctorMedicalRequestsPage() {
     setError("");
     setMessage("");
     try {
-      await uploadDocument(
+      await uploadDoctorMedicalRequestDocument(
         requestId,
         file,
         request.requestType === "MEDICAL_CERTIFICATE"
@@ -251,7 +248,7 @@ export function DoctorMedicalRequestsPage() {
       setError(
         requestError.code === "ECONNABORTED"
           ? "The upload took too long. The selected file is still available so you can try again."
-          : getSensitiveActionError(requestError),
+          : getApiError(requestError),
       );
     } finally {
       setUploadProgress(null);

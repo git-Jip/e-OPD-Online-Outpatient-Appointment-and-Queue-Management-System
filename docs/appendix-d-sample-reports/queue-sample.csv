@@ -1,0 +1,6 @@
+Date,Doctor,Queue Number,Patient,Status,Priority Category,Priority Verification
+2026-10-10,Elena Reyes,1,Ana Lim Bautista,COMPLETED,,
+2026-10-10,Elena Reyes,2,Jose Platon Mercado Jr.,COMPLETED,,
+2026-10-10,Elena Reyes,3,Maria Santos Dela Cruz,SERVING,SENIOR_CITIZEN,APPROVED
+2026-10-10,Elena Reyes,4,Rosa Tan Mendoza,WAITING,PREGNANT,PENDING
+2026-10-10,Noel Villanueva,1,Pedro Cruz Aguilar,WAITING,PERSON_WITH_DISABILITY,REJECTED

@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { AppointmentScheduler } from "../../components/appointments/AppointmentScheduler.jsx";
+import { AppointmentPriorityFields } from "../../components/appointments/AppointmentPriorityFields.jsx";
 import { DoctorFieldFilter } from "../../components/appointments/DoctorFieldFilter.jsx";
+import { FormDialog } from "../../components/common/FormDialog.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
 import {
@@ -140,7 +142,10 @@ export function BookAppointmentPage({ directoryMode = false }) {
   const [appointmentMonth, setAppointmentMonth] = useState("");
   const [appointmentDays, setAppointmentDays] = useState([]);
   const [scheduleConfirmed, setScheduleConfirmed] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [reasonForVisit, setReasonForVisit] = useState("");
+  const [priorityCategory, setPriorityCategory] = useState("");
+  const [priorityFile, setPriorityFile] = useState(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [checking, setChecking] = useState(false);
@@ -159,12 +164,15 @@ export function BookAppointmentPage({ directoryMode = false }) {
 
   useEffect(() => {
     setDoctorId(routeDoctorId);
+    setPriorityCategory("");
+    setPriorityFile(null);
     setIsScheduling(false);
     setBookingPath("");
     setAppointmentDate("");
     setSlots([]);
     setStartTime("");
     setScheduleConfirmed(false);
+    setDetailsOpen(false);
     setMessage("");
     setError("");
   }, [routeDoctorId]);
@@ -269,6 +277,9 @@ export function BookAppointmentPage({ directoryMode = false }) {
       ),
     [appointmentDaySlots],
   );
+  const selectedAppointmentTimeIsOpen =
+    appointmentDateOptions.has(appointmentDate) &&
+    appointmentDaySlots.some((slot) => slot.startTime === startTime && slot.available);
   const selectedDoctor = useMemo(
     () => doctors.find((doctor) => doctor.id === doctorId),
     [doctors, doctorId],
@@ -289,6 +300,9 @@ export function BookAppointmentPage({ directoryMode = false }) {
   );
 
   function resetBooking() {
+    setDetailsOpen(false);
+    setPriorityCategory("");
+    setPriorityFile(null);
     setIsScheduling(false);
     setBookingPath("");
     setAppointmentDate("");
@@ -316,6 +330,9 @@ export function BookAppointmentPage({ directoryMode = false }) {
     }
 
     setBookingPath(nextBookingPath);
+    setDetailsOpen(false);
+    setPriorityCategory("");
+    setPriorityFile(null);
     setIsScheduling(true);
     setAppointmentDate("");
     setStartTime("");
@@ -335,6 +352,16 @@ export function BookAppointmentPage({ directoryMode = false }) {
 
   async function handleSubmit(event) {
     event.preventDefault();
+    if (booking) return;
+    if (bookingPath === "APPOINTMENT" &&
+        (!scheduleConfirmed || !selectedAppointmentTimeIsOpen)) {
+      setError("That appointment time is no longer available. Choose another time.");
+      return;
+    }
+    if (priorityCategory && !priorityFile) {
+      setError("Upload a supporting ID or maternal record to request priority.");
+      return;
+    }
     setBooking(true);
     setError("");
 
@@ -345,7 +372,8 @@ export function BookAppointmentPage({ directoryMode = false }) {
         ...(bookingPath === "APPOINTMENT" ? { startTime } : {}),
         bookingPath,
         reasonForVisit,
-      });
+        ...(priorityCategory ? { priorityCategory } : {}),
+      }, priorityFile);
       navigate("/patient/appointments", {
         replace: true,
         state: {
@@ -379,10 +407,10 @@ export function BookAppointmentPage({ directoryMode = false }) {
         </div>
       ) : null}
 
-      {error ? <div className="status-error">{error}</div> : null}
+      {error && !detailsOpen ? <div className="status-error">{error}</div> : null}
       {message ? <div className="status-warning">{message}</div> : null}
 
-      <form onSubmit={handleSubmit} className="mt-6 space-y-6">
+      <div className="mt-6 space-y-6">
         {!routeDoctorId ? (
           <section className="section-card bg-white">
             <div className="mx-auto max-w-3xl text-center">
@@ -698,7 +726,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
                       {today}
                     </p>
                     <p className="mt-1 text-sm font-semibold text-ink-soft">
-                      No secretary approval is needed. Queue numbers follow booking order.
+                      Joining today&apos;s clinic list is automatic. Your secretary reviews priority requests separately.
                     </p>
                   </div>
                   <span
@@ -716,6 +744,14 @@ export function BookAppointmentPage({ directoryMode = false }) {
                         ? "Open"
                         : "Unavailable"}
                   </span>
+                  <button
+                    type="button"
+                    disabled={checking || slots.length === 0}
+                    onClick={() => setDetailsOpen(true)}
+                    className="primary-action sm:col-span-2"
+                  >
+                    Continue to visit details
+                  </button>
                 </div>
               ) : (
                 <AppointmentScheduler
@@ -742,49 +778,95 @@ export function BookAppointmentPage({ directoryMode = false }) {
                     setScheduleConfirmed(false);
                     setMessage("");
                   }}
-                  onConfirm={() => setScheduleConfirmed(true)}
+                  onConfirm={() => {
+                    if (selectedAppointmentTimeIsOpen) {
+                      setScheduleConfirmed(true);
+                      setDetailsOpen(true);
+                    }
+                  }}
                 />
               )}
             </section>
 
-            {appointmentDate &&
-            (bookingPath === "SCHEDULE" || scheduleConfirmed) ? (
-              <section className="section-card bg-white">
-                <label className="block">
-                  <span className="mb-1.5 block text-sm font-medium text-ink">What is the checkup for?</span>
-                  <textarea
-                    rows="4"
-                    required
-                    minLength="5"
-                    maxLength="500"
-                    value={reasonForVisit}
-                    onChange={(event) => setReasonForVisit(event.target.value)}
-                    className="aesthetic-input"
-                    placeholder="Example: fever, follow-up checkup, medicine refill, medical certificate, or general consultation."
-                  />
-                </label>
-
-                <button
-                  disabled={
-                    !doctorId ||
-                    !appointmentDate ||
-                    (bookingPath === "APPOINTMENT" && !startTime) ||
-                    (bookingPath === "SCHEDULE" && slots.length === 0) ||
-                    booking
-                  }
-                  className="primary-action mt-4 w-full"
-                >
-                  {booking
-                    ? "Submitting..."
-                    : bookingPath === "APPOINTMENT"
-                      ? "Submit appointment request"
-                      : "Join today's queue"}
-                </button>
-              </section>
-            ) : null}
           </>
         )}
-      </form>
+      </div>
+
+      <FormDialog
+        open={detailsOpen && isScheduling}
+        onClose={() => { if (!booking) setDetailsOpen(false); }}
+        title="Appointment details"
+        description={`${selectedDoctor ? getDoctorTitle(selectedDoctor.name) : "Doctor"} · ${appointmentDate}${bookingPath === "APPOINTMENT" && startTime ? ` at ${formatOpeningTime(startTime)}` : " · Today's clinic list"}`}
+        scrollBody
+        maxWidthClassName="max-w-2xl"
+        footer={
+          <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              disabled={booking}
+              onClick={() => setDetailsOpen(false)}
+              className="rounded-lg border border-hairline px-4 py-2.5 text-sm font-semibold text-ink hover:bg-canvas-soft disabled:opacity-50"
+            >
+              Back
+            </button>
+            <button
+              type="submit"
+              form="appointment-details-form"
+              disabled={
+                !doctorId ||
+                !appointmentDate ||
+                (bookingPath === "APPOINTMENT" && !selectedAppointmentTimeIsOpen) ||
+                (bookingPath === "SCHEDULE" && (checking || slots.length === 0)) ||
+                booking
+              }
+              className="primary-action"
+            >
+              {booking
+                ? "Submitting..."
+                : bookingPath === "APPOINTMENT"
+                  ? "Submit appointment request"
+                  : "Join today's queue"}
+            </button>
+          </div>
+        }
+      >
+        <form id="appointment-details-form" onSubmit={handleSubmit}>
+          {error ? <div role="alert" className="status-error mb-4">{error}</div> : null}
+          {bookingPath === "APPOINTMENT" && !selectedAppointmentTimeIsOpen ? (
+            <p role="alert" className="status-warning mb-4">That appointment time is no longer available. Go back to choose another time.</p>
+          ) : null}
+          <label className="block">
+            <span className="mb-1.5 block text-sm font-medium text-ink">What is the checkup for?</span>
+            <textarea
+              rows="4"
+              required
+              disabled={booking}
+              minLength="5"
+              maxLength="500"
+              value={reasonForVisit}
+              onChange={(event) => setReasonForVisit(event.target.value)}
+              className="aesthetic-input"
+              placeholder="Example: fever, follow-up checkup, medicine refill, medical certificate, or general consultation."
+            />
+          </label>
+
+          <AppointmentPriorityFields
+            category={priorityCategory}
+            file={priorityFile}
+            disabled={booking}
+            onCategoryChange={(category) => { setPriorityCategory(category); setPriorityFile(null); setError(""); }}
+            onFileChange={(event) => {
+              const file = event.target.files?.[0] ?? null;
+              setError("");
+              if (file && (!["application/pdf", "image/jpeg", "image/png"].includes(file.type) || file.size > 5 * 1024 * 1024)) {
+                event.target.value = "";
+                setPriorityFile(null);
+                setError("Choose a PDF, JPG, or PNG priority ID up to 5 MB.");
+              } else setPriorityFile(file);
+            }}
+          />
+        </form>
+      </FormDialog>
     </section>
   );
 }

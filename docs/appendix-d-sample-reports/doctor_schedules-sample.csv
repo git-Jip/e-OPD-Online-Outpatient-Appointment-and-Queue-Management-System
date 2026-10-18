@@ -1,0 +1,6 @@
+Doctor,Day,Start Time,End Time,Slot Minutes,Patients Per Slot,Active
+Elena Reyes,MONDAY,08:00,12:00,30,1,Yes
+Elena Reyes,WEDNESDAY,08:00,12:00,30,2,Yes
+Elena Reyes,FRIDAY,13:00,17:00,20,1,No
+Noel Villanueva,TUESDAY,09:00,15:00,30,1,Yes
+Noel Villanueva,THURSDAY,09:00,15:00,30,1,Yes

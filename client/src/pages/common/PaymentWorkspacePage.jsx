@@ -874,6 +874,7 @@ export function PaymentWorkspacePage({
   historyPaymentStatuses = defaultHistoryPaymentStatuses,
   reconciliationPanel = null,
 }) {
+  const isReadOnlyPaymentView = !canRecordPayments && !canVerifyPayments;
   const [date, setDate] = useState(today);
   const [appointments, setAppointments] = useState([]);
   const [payments, setPayments] = useState([]);
@@ -887,7 +888,9 @@ export function PaymentWorkspacePage({
   const [rejectingPaymentId, setRejectingPaymentId] = useState("");
   const [rejectionReason, setRejectionReason] = useState("");
   const [activePaymentType, setActivePaymentType] = useState("ALL");
-  const [paymentView, setPaymentView] = useState("WORKLIST");
+  const [paymentView, setPaymentView] = useState(
+    isReadOnlyPaymentView ? "HISTORY" : "WORKLIST",
+  );
   const [selectedPaymentId, setSelectedPaymentId] = useState("");
   const [chargeEditorOpen, setChargeEditorOpen] = useState(false);
   const [onsitePaymentOpen, setOnsitePaymentOpen] = useState(false);
@@ -1024,9 +1027,20 @@ export function PaymentWorkspacePage({
     [activePaymentType, payments, searchTerm],
   );
 
+  const countablePayments = useMemo(
+    () =>
+      isReadOnlyPaymentView
+        ? payments.filter(
+            (payment) =>
+              activePaymentType === "ALL" ||
+              paymentType(payment) === activePaymentType,
+          )
+        : matchingPayments,
+    [activePaymentType, isReadOnlyPaymentView, matchingPayments, payments],
+  );
   const viewCounts = useMemo(
     () =>
-      matchingPayments.reduce(
+      countablePayments.reduce(
         (counts, payment) => ({
           history:
             counts.history +
@@ -1037,7 +1051,7 @@ export function PaymentWorkspacePage({
         }),
         { history: 0, worklist: 0 },
       ),
-    [historyPaymentStatuses, matchingPayments, worklistPaymentStatuses],
+    [countablePayments, historyPaymentStatuses, worklistPaymentStatuses],
   );
 
   const filteredPayments = useMemo(
@@ -1440,6 +1454,22 @@ export function PaymentWorkspacePage({
     setSearchTerm(searchDraft);
   }
 
+  function selectPaymentView(nextView) {
+    if (nextView === paymentView) return;
+    setPaymentView(nextView);
+    if (isReadOnlyPaymentView) {
+      setSearchDraft("");
+      setSearchTerm("");
+    }
+    setRejectingPaymentId("");
+    setRejectionReason("");
+    setSelectedPaymentId("");
+    setChargeEditorOpen(false);
+    setOnsitePaymentOpen(false);
+    setBillBreakdownOpen(false);
+    setForm(emptyForm);
+  }
+
   function getSelectedChargeForm() {
     if (
       (selectedReviewPayment?.appointment?.id ||
@@ -1689,7 +1719,11 @@ export function PaymentWorkspacePage({
             <>
               <span>Updated {formatSyncTime(lastUpdated)}</span>
               <span aria-hidden="true">·</span>
-              <span>{summary.review} for review</span>
+              <span>
+                {isReadOnlyPaymentView
+                  ? `${viewCounts.worklist} awaiting secretary review`
+                  : `${summary.review} for review`}
+              </span>
               <span aria-hidden="true">·</span>
               <span>{paymentView === "HISTORY" ? "History" : "Worklist"} view</span>
               <span aria-hidden="true">·</span>
@@ -1745,7 +1779,11 @@ export function PaymentWorkspacePage({
         <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-hairline pt-3 text-xs font-medium text-ink-soft">
           <span>Updated {formatSyncTime(lastUpdated)}</span>
           <span className="h-1 w-1 rounded-full bg-hairline" />
-          <span>{summary.review} for review</span>
+          <span>
+            {isReadOnlyPaymentView
+              ? `${viewCounts.worklist} awaiting secretary review`
+              : `${summary.review} for review`}
+          </span>
           <span className="h-1 w-1 rounded-full bg-hairline" />
           <span>
             {paymentView === "HISTORY" ? "History" : "Worklist"} view
@@ -1772,14 +1810,22 @@ export function PaymentWorkspacePage({
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <p className="text-sm font-medium text-ink-soft">
-                  {paymentView === "HISTORY"
-                    ? "Transaction history"
-                    : "Payment worklist"}
+                  {isReadOnlyPaymentView
+                    ? paymentView === "HISTORY"
+                      ? "Payment records"
+                      : "Secretary review"
+                    : paymentView === "HISTORY"
+                      ? "Transaction history"
+                      : "Payment worklist"}
                 </p>
                 <h2 className="mt-1 text-xl font-medium tracking-tight text-ink">
-                  {paymentView === "HISTORY"
-                    ? "Verified transactions"
-                    : "Records and verification"}
+                  {isReadOnlyPaymentView
+                    ? paymentView === "HISTORY"
+                      ? "Verified payments"
+                      : "Awaiting secretary review"
+                    : paymentView === "HISTORY"
+                      ? "Verified transactions"
+                      : "Records and verification"}
                 </h2>
               </div>
 
@@ -1817,42 +1863,69 @@ export function PaymentWorkspacePage({
                       setSearchTerm(event.target.value);
                     }}
                     className="aesthetic-input h-10 w-52 rounded-lg py-2 text-sm"
-                    placeholder="Search patient name"
+                    placeholder={
+                      isReadOnlyPaymentView
+                        ? "Filter this list by patient name"
+                        : "Search patient name"
+                    }
+                    aria-label="Filter payments by patient name"
                   />
-                  <button
-                    type="submit"
-                    className="primary-action h-10 rounded-lg px-4 py-2 text-sm"
-                  >
-                    Search
-                  </button>
+                  {!isReadOnlyPaymentView ? (
+                    <button
+                      type="submit"
+                      className="primary-action h-10 rounded-lg px-4 py-2 text-sm"
+                    >
+                      Search
+                    </button>
+                  ) : null}
                 </form>
-                <button
-                  type="button"
-                  aria-pressed={paymentView === "HISTORY"}
-                  onClick={() => {
-                    const nextView =
-                      paymentView === "HISTORY" ? "WORKLIST" : "HISTORY";
-                    setPaymentView(nextView);
-                    setRejectingPaymentId("");
-                    setRejectionReason("");
-                    setSelectedPaymentId("");
-                    setChargeEditorOpen(false);
-                    setOnsitePaymentOpen(false);
-                    setBillBreakdownOpen(false);
-                    setForm(emptyForm);
-                  }}
-                  className={`h-10 rounded-lg border px-3 py-2 text-sm font-semibold ${
-                    paymentView === "HISTORY"
-                      ? "border-accent-cta bg-accent-cta text-white"
-                      : "border-hairline bg-white text-ink-soft hover:bg-canvas-soft"
-                  }`}
-                >
-                  History ({viewCounts.history})
-                </button>
+                {isReadOnlyPaymentView ? (
+                  <div
+                    role="group"
+                    aria-label="Payment record views"
+                    className="flex flex-wrap gap-2"
+                  >
+                    {[
+                      { value: "HISTORY", label: `Verified records (${viewCounts.history})` },
+                      { value: "WORKLIST", label: `Awaiting secretary review (${viewCounts.worklist})` },
+                    ].map((view) => (
+                      <button
+                        key={view.value}
+                        type="button"
+                        aria-pressed={paymentView === view.value}
+                        onClick={() => selectPaymentView(view.value)}
+                        className={`h-10 rounded-lg border px-3 py-2 text-sm font-semibold ${
+                          paymentView === view.value
+                            ? "border-accent-cta bg-accent-cta text-white"
+                            : "border-hairline bg-white text-ink-soft hover:bg-canvas-soft"
+                        }`}
+                      >
+                        {view.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    aria-pressed={paymentView === "HISTORY"}
+                    onClick={() =>
+                      selectPaymentView(
+                        paymentView === "HISTORY" ? "WORKLIST" : "HISTORY",
+                      )
+                    }
+                    className={`h-10 rounded-lg border px-3 py-2 text-sm font-semibold ${
+                      paymentView === "HISTORY"
+                        ? "border-accent-cta bg-accent-cta text-white"
+                        : "border-hairline bg-white text-ink-soft hover:bg-canvas-soft"
+                    }`}
+                  >
+                    History ({viewCounts.history})
+                  </button>
+                )}
               </div>
             </div>
 
-            {paymentView === "WORKLIST" ? (
+            {paymentView === "WORKLIST" && !isReadOnlyPaymentView ? (
               <SummaryRail summary={summary} />
             ) : null}
           </div>
@@ -1869,9 +1942,21 @@ export function PaymentWorkspacePage({
             </div>
           ) : filteredPayments.length === 0 ? (
             <div className="p-10 text-center">
-              <p className="text-sm text-ink">No payment records found.</p>
+              <p className="text-sm text-ink">
+                {isReadOnlyPaymentView &&
+                paymentView === "WORKLIST" &&
+                !searchTerm &&
+                activePaymentType === "ALL"
+                  ? "No payments awaiting secretary review."
+                  : "No payment records found."}
+              </p>
               <p className="mt-1 text-sm text-ink-soft">
-                {paymentView === "HISTORY"
+                {isReadOnlyPaymentView &&
+                (searchTerm || activePaymentType !== "ALL")
+                  ? "No records match these filters in this view."
+                  : isReadOnlyPaymentView && paymentView === "WORKLIST"
+                  ? "Secretaries handle payment review; OPD staff can monitor items here."
+                  : paymentView === "HISTORY"
                   ? "Verified payments will appear here after review."
                   : showHeaderControls
                   ? "Change the date or refresh the worklist."
