@@ -4,10 +4,7 @@ import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { Pager } from "../../components/common/Pager.jsx";
 import { getApiError } from "../../services/api.js";
 import { FormDialog } from "../../components/common/FormDialog.jsx";
-import {
-  getSensitiveActionError,
-  useReverifiedAction,
-} from "../../hooks/useReverifiedAction.js";
+import { ConfirmDialog } from "../../components/common/ConfirmDialog.jsx";
 import { PatientRecordModal } from "../../components/patient/PatientRecordModal.jsx";
 import { PatientNameItem } from "../../components/patient/PatientDirectoryRow.jsx";
 
@@ -33,15 +30,12 @@ export function PatientDirectoryPage({
   restorePatient,
 }) {
   const canArchive = Boolean(archivePatient && restorePatient);
-  // Hooks are unconditional; the no-op keeps that true for the doctor view.
-  /* Hooks must run unconditionally, so a role without these callbacks still
-     needs something to wrap. It throws rather than resolving: if it ever did
-     become reachable, resolving would announce a success that never happened. */
+  // An unavailable role action must never announce a success.
   const unavailable = async () => {
     throw new Error("This action is not available for your role.");
   };
-  const runArchive = useReverifiedAction(archivePatient ?? unavailable);
-  const runRestore = useReverifiedAction(restorePatient ?? unavailable);
+  const runArchive = archivePatient ?? unavailable;
+  const runRestore = restorePatient ?? unavailable;
   const [patients, setPatients] = useState([]);
   const [patientPage, setPatientPage] = useState(1);
   const [selectedPatient, setSelectedPatient] = useState(null);
@@ -58,6 +52,7 @@ export function PatientDirectoryPage({
   const [selectedIds, setSelectedIds] = useState([]);
   /* The patients the open dialog is about. Empty means the dialog is closed. */
   const [archiveTargets, setArchiveTargets] = useState([]);
+  const [restoreTargets, setRestoreTargets] = useState([]);
   /* Held here, not in the page-level `error`.
      `.status-error` is a z-50 toast pinned top-right; the dialog overlay is
      z-[85]. A refusal routed to the toast renders UNDER the scrim, away from
@@ -173,7 +168,7 @@ export function PatientDirectoryPage({
       return "This patient still has an unpaid bill. Settle or cancel it first.";
     }
 
-    return getSensitiveActionError(requestError);
+    return getApiError(requestError);
   }
 
   function changeView(nextView) {
@@ -244,7 +239,7 @@ export function PatientDirectoryPage({
   }
 
   async function restoreSelected() {
-    if (selectedPatients.length === 0) return;
+    if (restoreTargets.length === 0) return;
 
     setError("");
     setMessage("");
@@ -252,7 +247,7 @@ export function PatientDirectoryPage({
     const restored = [];
     const refusals = [];
 
-    for (const patient of selectedPatients) {
+    for (const patient of restoreTargets) {
       setWorkingPatientId(patient.id);
 
       try {
@@ -260,12 +255,13 @@ export function PatientDirectoryPage({
         restored.push(patient);
       } catch (requestError) {
         refusals.push(
-          `${patient.name}: ${getSensitiveActionError(requestError)}`,
+          `${patient.name}: ${getApiError(requestError)}`,
         );
       }
     }
 
     setWorkingPatientId("");
+    setRestoreTargets([]);
 
     if (restored.length > 0) {
       const restoredIds = restored.map((patient) => patient.id);
@@ -337,7 +333,7 @@ export function PatientDirectoryPage({
       disabled={selectedIds.length === 0 || isWorking || loading}
       onClick={() =>
         view === "ARCHIVED"
-          ? restoreSelected()
+          ? setRestoreTargets(selectedPatients)
           : openArchiveDialog(selectedPatients)
       }
       className="primary-action px-4 py-2 text-sm disabled:opacity-50"
@@ -510,8 +506,8 @@ export function PatientDirectoryPage({
         }}
         title={
           archiveTargets.length === 1
-            ? `Archive ${archiveTargets[0].name}`
-            : `Archive ${archiveTargets.length} patients`
+            ? `Are you sure you want to archive ${archiveTargets[0].name}?`
+            : `Are you sure you want to archive these ${archiveTargets.length} patients?`
         }
         description="They leave the patient directory. Their records, visits and bills are untouched, and you can restore them from the Archived view."
       >
@@ -546,6 +542,22 @@ export function PatientDirectoryPage({
           </div>
         </form>
       </FormDialog>
+
+      <ConfirmDialog
+        open={restoreTargets.length > 0}
+        onConfirm={restoreSelected}
+        onCancel={() => {
+          if (!isWorking) setRestoreTargets([]);
+        }}
+        title={
+          restoreTargets.length === 1
+            ? `Are you sure you want to restore ${restoreTargets[0].name}?`
+            : `Are you sure you want to restore these ${restoreTargets.length} patients?`
+        }
+        description="They will appear in the active patient directory again."
+        confirmLabel={restoreTargets.length === 1 ? "Restore patient" : `Restore ${restoreTargets.length} patients`}
+        busy={isWorking}
+      />
 
       <PatientRecordModal
         patient={selectedPatient}

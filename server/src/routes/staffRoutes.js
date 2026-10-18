@@ -41,13 +41,11 @@ staffRouter.get("/patients", findPatients);
 staffRouter.post(
   "/patients/:id/archive",
   authorizePermission("ARCHIVE_PATIENT_DIRECTORY"),
-  requireReverification,
   archivePatientRecord,
 );
 staffRouter.post(
   "/patients/:id/restore",
   authorizePermission("ARCHIVE_PATIENT_DIRECTORY"),
-  requireReverification,
   restorePatientRecord,
 );
 staffRouter.post("/walk-ins", createWalkIn);
