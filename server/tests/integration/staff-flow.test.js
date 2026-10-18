@@ -519,6 +519,37 @@ try {
     },
   });
 
+  const firstAppointmentPage = await request(
+    `/staff/appointments?date=${dateText}&doctorId=${doctorUser.doctor.id}&limit=1`,
+    { headers: authHeaders },
+  );
+  assert.equal(firstAppointmentPage.appointments.length, 1);
+  assert.ok(firstAppointmentPage.nextCursor);
+  const secondAppointmentPage = await request(
+    `/staff/appointments?date=${dateText}&doctorId=${doctorUser.doctor.id}&limit=1&cursor=${firstAppointmentPage.nextCursor}`,
+    { headers: authHeaders },
+  );
+  assert.equal(secondAppointmentPage.appointments.length, 1);
+  assert.notEqual(secondAppointmentPage.appointments[0].id, firstAppointmentPage.appointments[0].id);
+  const searchedAppointments = await request(
+    "/staff/appointments?source=ONLINE&specialization=General%20Medicine&patient=Walkin&limit=10",
+    { headers: authHeaders },
+  );
+  assert.ok(searchedAppointments.appointments.some((appointment) => appointment.id === onlineAppointment.id));
+  assert.ok(searchedAppointments.appointments.every((appointment) => appointment.source === "ONLINE"));
+  const dashboardAppointments = await request(
+    `/staff/appointments?date=${dateText}&limit=1&summary=true`,
+    { headers: authHeaders },
+  );
+  assert.equal(
+    dashboardAppointments.summary.total,
+    Object.values(dashboardAppointments.summary.counts).reduce((total, count) => total + count, 0),
+  );
+  assert.ok(dashboardAppointments.summary.total > dashboardAppointments.appointments.length);
+  assert.ok(dashboardAppointments.summary.worklist.length <= 8);
+  assert.ok(dashboardAppointments.summary.worklist.every((appointment) =>
+    ["PENDING", "CONFIRMED", "CHECKED_IN"].includes(appointment.status)));
+
   await assert.rejects(
     request(`/staff/appointments/${onlineAppointment.id}`, {
       method: "PATCH",
