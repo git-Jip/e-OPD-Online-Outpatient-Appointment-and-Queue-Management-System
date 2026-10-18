@@ -1,0 +1,4 @@
+Date,Time,Patient,Doctor,Source,Status
+2026-10-09,08:00-08:30,Maria Santos Dela Cruz,Elena Reyes,ONLINE,COMPLETED
+2026-10-09,08:30-09:00,Jose Platon Mercado Jr.,Elena Reyes,WALK_IN,COMPLETED
+2026-10-09,09:30-10:00,Luis Ramos Gatchalian,Noel Villanueva,ONLINE,COMPLETED

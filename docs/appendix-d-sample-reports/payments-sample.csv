@@ -1,0 +1,6 @@
+Date,Patient,Doctor,Amount Due,Amount Paid,Method,Status
+2026-10-09,Maria Santos Dela Cruz,Elena Reyes,560.00,560.00,CASH,VERIFIED
+2026-10-09,Jose Platon Mercado Jr.,Elena Reyes,500.00,500.00,E_WALLET,VERIFIED
+2026-10-09,Luis Ramos Gatchalian,Noel Villanueva,0.00,0.00,FULL_DISCOUNT,VERIFIED
+2026-10-10,Ana Lim Bautista,Elena Reyes,500.00,0.00,CASH,UNPAID
+2026-10-10,Pedro Cruz Aguilar,Noel Villanueva,750.00,500.00,ONLINE,PENDING_VERIFICATION
