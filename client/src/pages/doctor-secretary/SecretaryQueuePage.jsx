@@ -40,11 +40,6 @@ function priorityStateLabel(status) {
   return labels[status] ?? status;
 }
 
-const queueLaneLabels = {
-  APPOINTMENT: "By appointment",
-  SCHEDULE: "By schedule",
-};
-
 function formatStatus(status) {
   return status.replaceAll("_", " ");
 }
@@ -84,6 +79,7 @@ export function SecretaryQueuePage() {
       const readyForAutoAssignment = result.appointments.filter(
         (appointment) =>
           !appointment.queue &&
+          appointment.bookingPath === "SCHEDULE" &&
           legacyAutoAssignStatuses.includes(appointment.status),
       );
 
@@ -254,11 +250,11 @@ export function SecretaryQueuePage() {
   }, []);
   useRealtimeRefresh(loadQueue);
 
-  /* The server returns boardPosition, so the lane split and the every-third
-   * priority rule live in one place instead of being reimplemented here. */
+  /* The appointment lane is managed in Appointments. Keep the server's global
+   * position so the schedule line still follows the shared serving order. */
   const queuedAppointments = useMemo(
     () => appointments
-      .filter((appointment) => appointment.queue)
+      .filter((appointment) => appointment.queue?.lane === "SCHEDULE")
       .sort((left, right) => {
         // Finished entries carry no position and settle at the end.
         const leftPosition = left.queue.boardPosition ?? Number.MAX_SAFE_INTEGER;
@@ -272,7 +268,10 @@ export function SecretaryQueuePage() {
   );
   const queueReadyAppointments = useMemo(
     () => appointments
-      .filter((appointment) => !appointment.queue && queueReadyStatuses.includes(appointment.status))
+      .filter((appointment) =>
+        !appointment.queue &&
+        appointment.bookingPath === "SCHEDULE" &&
+        queueReadyStatuses.includes(appointment.status))
       .sort((left, right) => left.startTime.localeCompare(right.startTime)),
     [appointments],
   );
@@ -287,27 +286,16 @@ export function SecretaryQueuePage() {
       appointment.queue.priority?.status === "PENDING" &&
       ["WAITING", "CALLED"].includes(appointment.queue.status),
   ).length;
-  // The single next patient across both lanes, so one combined serving order
-  // stays readable even though the board is split in two.
-  const nextUpQueueId = queuedAppointments.find(
-    (appointment) => appointment.queue.status === "WAITING",
-  )?.queue.id;
-  const queueLanes = ["APPOINTMENT", "SCHEDULE"].map((key) => ({
-    key,
-    label: queueLaneLabels[key],
-    emptyLabel:
-      key === "APPOINTMENT"
-        ? "No booked appointments in the line."
-        : "No same-day schedule patients in the line.",
-    appointments: queuedAppointments.filter(
-      (appointment) => appointment.queue.lane === key,
-    ),
-  }));
+  const nextUpQueueId = appointments
+    .filter((appointment) => appointment.queue?.status === "WAITING")
+    .sort((left, right) =>
+      (left.queue.boardPosition ?? Number.MAX_SAFE_INTEGER) -
+      (right.queue.boardPosition ?? Number.MAX_SAFE_INTEGER),
+    )[0]?.queue.id;
   const hasQueueBoardRecords = queuedAppointments.length > 0 || queueReadyAppointments.length > 0;
-  const queueSession = queuedAppointments.find((appointment) => appointment.queue.session)?.queue.session;
+  const queueSession = appointments.find((appointment) => appointment.queue?.session)?.queue.session;
 
-  /* One board row. Lifted out of the JSX so the by-appointment and by-schedule
-   * lanes can each render it without duplicating the markup. */
+  /* One row in the same-day schedule line. */
   function renderQueueRow(appointment) {
     const queueId = appointment.queue.id;
     const queueStatus = appointment.queue.status;
@@ -458,7 +446,7 @@ export function SecretaryQueuePage() {
     <section>
       <PageHeader
         title="Queue"
-        description="Call patients and move the assigned doctor's line."
+        description="Call same-day schedule patients and walk-ins for the assigned doctor."
         actions={
           <Link to="/secretary/walk-ins" className="primary-action px-4 py-2.5 text-sm">
             Register walk-in
@@ -549,7 +537,7 @@ export function SecretaryQueuePage() {
         {loading ? (
           <div className="patient-empty-state m-5">Loading queue...</div>
         ) : !hasQueueBoardRecords ? (
-          <div className="patient-empty-state m-5">No queued or booked patients for this date.</div>
+          <div className="patient-empty-state m-5">No same-day schedule patients or walk-ins for this date.</div>
         ) : (
           <div className="divide-y divide-hairline">
             {queueReadyAppointments.map((appointment) => {
@@ -611,21 +599,19 @@ export function SecretaryQueuePage() {
               );
             })}
 
-            {queueLanes.map((lane) => (
-              <section key={lane.key}>
-                <div className="flex items-center justify-between gap-3 border-b border-hairline bg-canvas-soft px-5 py-2.5">
-                  <p className="text-sm font-medium text-ink-soft">{lane.label}</p>
-                  <span className="text-xs font-semibold text-ink-soft">
-                    {lane.appointments.length} {lane.appointments.length === 1 ? "patient" : "patients"}
-                  </span>
-                </div>
-                {lane.appointments.length === 0 ? (
-                  <p className="px-5 py-4 text-sm font-semibold text-ink-soft">{lane.emptyLabel}</p>
-                ) : (
-                  <div className="divide-y divide-hairline">{lane.appointments.map(renderQueueRow)}</div>
-                )}
-              </section>
-            ))}
+            <section>
+              <div className="flex items-center justify-between gap-3 border-b border-hairline bg-canvas-soft px-5 py-2.5">
+                <p className="text-sm font-medium text-ink-soft">By schedule</p>
+                <span className="text-xs font-semibold text-ink-soft">
+                  {queuedAppointments.length} {queuedAppointments.length === 1 ? "patient" : "patients"}
+                </span>
+              </div>
+              {queuedAppointments.length === 0 ? (
+                <p className="px-5 py-4 text-sm font-semibold text-ink-soft">No same-day schedule patients in the line.</p>
+              ) : (
+                <div className="divide-y divide-hairline">{queuedAppointments.map(renderQueueRow)}</div>
+              )}
+            </section>
           </div>
         )}
       </div>

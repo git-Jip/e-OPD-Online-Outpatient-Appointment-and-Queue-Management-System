@@ -38,6 +38,14 @@ const historyStatuses = [
   "NO_SHOW",
   "EXPIRED",
 ];
+const secretaryStatuses = ["PENDING", "COMPLETED", "CANCELLED", "NO_SHOW"];
+const secretaryHistoryStatuses = secretaryStatuses.filter((item) => item !== "PENDING");
+const secretaryStatusLabels = {
+  PENDING: "Pending",
+  COMPLETED: "Completed",
+  CANCELLED: "Cancelled",
+  NO_SHOW: "No show",
+};
 const activeTodayStatuses = new Set([
   "PENDING",
   "CONFIRMED",
@@ -90,6 +98,16 @@ export function DoctorAppointmentsPage({
   const [assigningAppointmentId, setAssigningAppointmentId] = useState("");
   const [queueActionKey, setQueueActionKey] = useState("");
   const [currentTime, setCurrentTime] = useState(() => new Date());
+  const visibleStatuses = showSecretaryViews
+    ? view === "HISTORY" ? secretaryHistoryStatuses : secretaryStatuses
+    : view === "HISTORY" ? historyStatuses : statuses;
+  const statusDefaultLabel = view === "REQUESTS"
+    ? "Pending requests"
+    : showSecretaryViews
+      ? "Current worklist"
+      : view === "HISTORY"
+        ? "All history statuses"
+        : "Active statuses";
 
   const loadAppointments = useCallback(async () => {
     setError("");
@@ -425,14 +443,16 @@ export function DoctorAppointmentsPage({
                   onChange={(event) => setStatus(event.target.value)}
                   className="aesthetic-input mt-1.5 py-2.5 disabled:bg-canvas-muted disabled:text-ink-soft"
                 >
-                  {view === "HISTORY" ? null : (
-                    <option value="">
-                      {view === "REQUESTS" ? "Pending requests" : "Active statuses"}
+                  {showSecretaryViews && view === "HISTORY" ? null : (
+                    <option value="" disabled={showSecretaryViews} hidden={showSecretaryViews}>
+                      {statusDefaultLabel}
                     </option>
                   )}
-                  {(view === "HISTORY" ? historyStatuses : statuses).map((item) => (
+                  {visibleStatuses.map((item) => (
                     <option key={item} value={item}>
-                      {item.replaceAll("_", " ")}
+                      {showSecretaryViews
+                        ? secretaryStatusLabels[item]
+                        : item.replaceAll("_", " ")}
                     </option>
                   ))}
                 </select>
@@ -601,20 +621,15 @@ export function DoctorAppointmentsPage({
             className="aesthetic-input mt-2 py-2.5 disabled:bg-canvas-muted disabled:text-ink-soft"
           >
             {showSecretaryViews && view === "HISTORY" ? null : (
-              <option value="">
-                {view === "REQUESTS"
-                  ? "Pending requests"
-                  : view === "HISTORY"
-                    ? "All history statuses"
-                    : "Active statuses"}
+              <option value="" disabled={showSecretaryViews} hidden={showSecretaryViews}>
+                {statusDefaultLabel}
               </option>
             )}
-            {(showSecretaryViews && view === "HISTORY"
-              ? historyStatuses
-              : statuses
-            ).map((item) => (
+            {visibleStatuses.map((item) => (
               <option key={item} value={item}>
-                {item.replaceAll("_", " ")}
+                {showSecretaryViews
+                  ? secretaryStatusLabels[item]
+                  : item.replaceAll("_", " ")}
               </option>
             ))}
           </select>
@@ -694,6 +709,9 @@ export function DoctorAppointmentsPage({
                       <p className="mt-1 truncate text-sm text-ink-soft">
                         {appointment.reasonForVisit}
                       </p>
+                    ) : null}
+                    {showSecretaryViews ? (
+                      <PriorityRequestSummary priority={appointment.priority} canView />
                     ) : null}
                     {isServing && !appointment.diagnosis?.trim() ? (
                       <p className="mt-1 text-xs font-semibold text-pending-700">
@@ -890,7 +908,7 @@ export function DoctorAppointmentsPage({
                 />
               </div>
 
-              {showSecretaryViews ? <PriorityRequestSummary priority={appointment.priority} canDownload /> : null}
+              {showSecretaryViews ? <PriorityRequestSummary priority={appointment.priority} canView /> : null}
               {appointment.rejectionReason ? (
                 <p className="mt-3 text-sm font-semibold text-danger-700">
                   Rejection: {appointment.rejectionReason}
