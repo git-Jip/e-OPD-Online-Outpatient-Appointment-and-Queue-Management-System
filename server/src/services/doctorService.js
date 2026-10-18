@@ -4,7 +4,7 @@ import {
   getBusinessDateText,
   getBusinessTimeText,
 } from "../common/utils/date.js";
-import { listOpenAppointmentTimes } from "./appointmentIntervals.js";
+import { listAppointmentSlots } from "./appointmentIntervals.js";
 
 const days = [
   "SUNDAY",
@@ -304,6 +304,7 @@ function computeDayAvailability({
     methods: [],
     appointmentWindows: [],
     appointmentTimes: [],
+    appointmentSlots: [],
     bookingOpensAt: null,
     bookingStatus: "NO_SLOTS",
     slots: [],
@@ -379,12 +380,17 @@ function computeDayAvailability({
     new Map(slots.map((slot) => [slot.startTime, slot])).values(),
   ).sort((left, right) => left.startTime.localeCompare(right.startTime));
 
-  const appointmentTimes = listOpenAppointmentTimes(
+  /* Every appointment slot of the day, open or not, so the patient scheduler
+   * can show a taken time as taken instead of hiding it. */
+  const appointmentSlots = listAppointmentSlots(
     appointmentWindows,
     unavailableExceptions,
     appointments,
     currentTime,
   );
+  const appointmentTimes = appointmentSlots
+    .filter((slot) => slot.available)
+    .map(({ startTime, endTime }) => ({ startTime, endTime }));
 
   return {
     hasClinicSchedule: scheduleWindows.length > 0,
@@ -401,6 +407,7 @@ function computeDayAvailability({
       slotDurationMinutes: window.slotDurationMinutes,
     })),
     appointmentTimes,
+    appointmentSlots,
     bookingOpensAt,
     bookingStatus: isFutureDate
       ? "FUTURE_DATE"
@@ -544,6 +551,7 @@ export async function getDoctorMonthlyAvailability(doctorId, monthString) {
       methods: availability.methods,
       appointmentWindows: availability.appointmentWindows,
       appointmentTimes: availability.appointmentTimes,
+      appointmentSlots: availability.appointmentSlots,
       bookingOpensAt: availability.bookingOpensAt,
       bookingStatus: availability.bookingStatus,
     });

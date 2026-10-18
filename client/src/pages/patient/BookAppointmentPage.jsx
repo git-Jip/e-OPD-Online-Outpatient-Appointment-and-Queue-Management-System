@@ -252,7 +252,11 @@ export function BookAppointmentPage({ directoryMode = false }) {
     () =>
       new Set(
         appointmentDays
-          .filter((day) => (day.methods ?? []).includes("APPOINTMENT"))
+          .filter(
+            (day) =>
+              (day.methods ?? []).includes("APPOINTMENT") ||
+              (day.appointmentSlots ?? []).length > 0,
+          )
           .map((day) => day.date),
       ),
     [appointmentDays],
@@ -260,11 +264,22 @@ export function BookAppointmentPage({ directoryMode = false }) {
 
   const appointmentTimeOptions = useMemo(() => {
     const day = appointmentDays.find((item) => item.date === appointmentDate);
-    return (day?.appointmentTimes ?? []).map((slot) => slot.startTime);
+    return (day?.appointmentSlots ?? day?.appointmentTimes ?? []).map(
+      (slot) => slot.startTime,
+    );
+  }, [appointmentDays, appointmentDate]);
+  const unavailableAppointmentTimes = useMemo(() => {
+    const day = appointmentDays.find((item) => item.date === appointmentDate);
+    return new Map(
+      (day?.appointmentSlots ?? [])
+        .filter((slot) => !slot.available)
+        .map((slot) => [slot.startTime, slot.reason]),
+    );
   }, [appointmentDays, appointmentDate]);
   const selectedAppointmentTimeIsOpen =
     appointmentDateOptions.has(appointmentDate) &&
-    appointmentTimeOptions.includes(startTime);
+    appointmentTimeOptions.includes(startTime) &&
+    !unavailableAppointmentTimes.has(startTime);
   const selectedDoctor = useMemo(
     () => doctors.find((doctor) => doctor.id === doctorId),
     [doctors, doctorId],
@@ -724,6 +739,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
                   time={selectedAppointmentTimeIsOpen ? startTime : ""}
                   minDate={today}
                   timeSlots={appointmentTimeOptions}
+                  unavailableTimes={unavailableAppointmentTimes}
                   selectableDates={appointmentDateOptions}
                   onMonthChange={setAppointmentMonth}
                   onDateChange={(nextDate) => {
