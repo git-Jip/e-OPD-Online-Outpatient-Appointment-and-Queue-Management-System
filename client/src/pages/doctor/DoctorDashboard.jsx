@@ -42,7 +42,7 @@ export function DoctorDashboard() {
         {
           title: "Monitor patient queue",
           href: "/doctor/queue",
-          description: "See who is being served, the next patient, and both queue lanes.",
+          description: "Monitor the clinic queue and see who is being served.",
         },
         {
           title: "Review patient records",
