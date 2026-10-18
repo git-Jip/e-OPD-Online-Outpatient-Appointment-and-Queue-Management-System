@@ -233,6 +233,16 @@ try {
       });
   medicalCertificatePriceRuleId = certificatePriceRule.id;
 
+  // These doctors are inserted directly by the test, bypassing the administrator
+  // account workflow that normally seeds their private copies.
+  await prisma.doctorServicePriceRule.createMany({
+    data: [
+      { code: "OPD_CONSULTATION", name: "OPD consultation", amount: 650 },
+      { code: "OPD_SCHEDULE_CONSULTATION", name: "By schedule consultation", amount: 450 },
+      { code: "REQUEST_MEDICAL_CERTIFICATE", name: "Medical certificate", amount: 125 },
+    ].map((rule) => ({ ...rule, doctorId: doctorUser.doctor.id, createdById: doctorUser.id, updatedById: doctorUser.id })),
+  });
+
   await prisma.doctorSchedule.createMany({
     data: [
       new Date(`${appointmentDate}T00:00:00.000Z`),
@@ -1400,6 +1410,7 @@ try {
     await prisma.doctorSchedule.deleteMany({
       where: { createdById: doctorUserId },
     });
+    await prisma.doctorServicePriceRule.deleteMany({ where: { doctor: { userId: doctorUserId } } });
     await prisma.user.deleteMany({ where: { id: doctorUserId } });
   }
 

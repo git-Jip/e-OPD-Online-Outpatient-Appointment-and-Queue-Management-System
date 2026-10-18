@@ -31,6 +31,7 @@ export const roleNavigation = {
     { label: "Patients", to: "/secretary/patients", icon: "users" },
     { label: "Medical requests", to: "/secretary/medical-requests", icon: "document" },
     { label: "Payments", to: "/secretary/payments", icon: "payment" },
+    { label: "Price rules", tabLabel: "Prices", to: "/secretary/price-rules", icon: "payment" },
     { label: "Walk-ins", to: "/secretary/walk-ins", icon: "userPlus" },
   ],
   OPD_STAFF: [
@@ -45,7 +46,6 @@ export const roleNavigation = {
     { label: "Dashboard", tabLabel: "Home", to: "/admin/dashboard", icon: "dashboard" },
     { label: "Users", to: "/admin/users", icon: "users" },
     { label: "Privileges", tabLabel: "Access", to: "/admin/privileges", icon: "shield" },
-    { label: "Price rules", tabLabel: "Prices", to: "/admin/price-rules", icon: "payment" },
     { label: "Audit trail", to: "/admin/audit-trail", icon: "clipboard" },
     { label: "Backups", to: "/admin/backups", icon: "archive" },
     { label: "Archives", to: "/admin/archives", icon: "folder" },

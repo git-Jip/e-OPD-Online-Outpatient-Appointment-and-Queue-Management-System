@@ -119,13 +119,14 @@ function serializeMedicalRequestPayment(payment) {
   };
 }
 
-async function getActiveMedicalRequestPriceRuleMap() {
+async function getActiveMedicalRequestPriceRuleMap(doctorId = null) {
   const codeEntries = Object.entries(medicalRequestPriceRuleCodes);
   const requestTypeByCode = Object.fromEntries(
     codeEntries.map(([requestType, code]) => [code, requestType]),
   );
-  const rules = await prisma.servicePriceRule.findMany({
+  const rules = await (doctorId ? prisma.doctorServicePriceRule : prisma.servicePriceRule).findMany({
     where: {
+      ...(doctorId ? { doctorId } : {}),
       isActive: true,
       code: { in: codeEntries.map(([, code]) => code) },
     },
@@ -141,10 +142,21 @@ async function getActiveMedicalRequestPriceRuleMap() {
 }
 
 function serializeMedicalRequest(request, priceRulesByRequestType = new Map()) {
-  const priceRule =
+  const currentPriceRule =
     priceRulesByRequestType instanceof Map
       ? priceRulesByRequestType.get(request.requestType)
       : null;
+  const billedRule = request.paymentRecord?.doctorServicePriceRule ?? request.paymentRecord?.servicePriceRule;
+  const billedItem = request.paymentRecord?.lineItems?.find((item) => item.sortOrder === 0);
+  const priceRule = billedRule
+    ? {
+        id: billedRule.id,
+        code: billedRule.code,
+        requestType: request.requestType,
+        name: billedItem?.label ?? billedRule.name,
+        amount: Number(billedItem?.amount ?? request.paymentRecord.subtotal),
+      }
+    : currentPriceRule;
   const document =
     request.documentFileName && request.documentStoragePath
       ? {
@@ -268,6 +280,8 @@ const medicalRequestInclude = {
   paymentRecord: {
     include: {
       servicePriceRule: true,
+      doctorServicePriceRule: true,
+      lineItems: { orderBy: { sortOrder: "asc" } },
     },
   },
 };
@@ -281,7 +295,7 @@ function medicalRequestNotification(status, request) {
   const messages = {
     IN_REVIEW: {
       title: "Medical request approved",
-      message: `Your ${requestLabel} request was approved by the doctor's secretary and was sent to the doctor for preparation.`,
+      message: `Your ${requestLabel} request was approved by the Secretary and was sent to the doctor for preparation.`,
     },
     READY_FOR_RELEASE: {
       title: "Medical request prepared",
@@ -307,7 +321,7 @@ async function getActiveSecretaryForUser(userId) {
   });
 
   if (!secretary?.isActive || !secretary.assignedDoctor) {
-    throw new AppError("Doctor secretary profile not found.", 404);
+    throw new AppError("Secretary profile not found.", 404);
   }
 
   return secretary;
@@ -333,17 +347,18 @@ function safeOriginalFileName(fileName) {
 
 export async function listPatientMedicalRequests(userId) {
   const patient = await getPatientForUser(userId);
-  const [requests, priceRulesByRequestType] = await Promise.all([
-    prisma.medicalRequest.findMany({
+  const requests = await prisma.medicalRequest.findMany({
       where: { patientId: patient.id },
       include: medicalRequestInclude,
       orderBy: { createdAt: "desc" },
-    }),
-    getActiveMedicalRequestPriceRuleMap(),
-  ]);
+    });
+  const doctorIds = [...new Set(requests.map((request) => request.appointment?.doctorId).filter(Boolean))];
+  const priceMaps = new Map(await Promise.all([
+    null, ...doctorIds,
+  ].map(async (doctorId) => [doctorId, await getActiveMedicalRequestPriceRuleMap(doctorId)])));
 
   return requests.map((request) =>
-    serializeMedicalRequest(request, priceRulesByRequestType),
+    serializeMedicalRequest(request, priceMaps.get(request.appointment?.doctorId ?? null)),
   );
 }
 
@@ -382,8 +397,18 @@ export async function markPatientMedicalRequestRead(userId, requestId) {
   return serializeMedicalRequest(updated);
 }
 
-export async function listMedicalRequestPriceRules() {
-  const priceRulesByRequestType = await getActiveMedicalRequestPriceRuleMap();
+export async function listMedicalRequestPriceRules(userId, appointmentId = null) {
+  let doctorId = null;
+  if (appointmentId) {
+    const patient = await getPatientForUser(userId);
+    const appointment = await prisma.appointment.findFirst({
+      where: { id: appointmentId, patientId: patient.id },
+      select: { doctorId: true },
+    });
+    if (!appointment) throw new AppError("Appointment not found for this patient.", 404);
+    doctorId = appointment.doctorId;
+  }
+  const priceRulesByRequestType = await getActiveMedicalRequestPriceRuleMap(doctorId);
   return Object.keys(medicalRequestPriceRuleCodes).map((requestType) => ({
     requestType,
     priceRule: priceRulesByRequestType.get(requestType) ?? null,
@@ -447,8 +472,7 @@ export async function listDoctorMedicalRequests(userId, query = {}) {
 export async function createPatientMedicalRequest(userId, input) {
   const patient = await getPatientForUser(userId);
   const appointmentId = input.appointmentId || null;
-  const priceRulesByRequestType = await getActiveMedicalRequestPriceRuleMap();
-  const priceRule = priceRulesByRequestType.get(input.requestType);
+  let doctorId = null;
 
   if (input.preferredDate && input.preferredDate < getBusinessDateText()) {
     throw new AppError("Preferred release date cannot be in the past.", 400);
@@ -460,12 +484,19 @@ export async function createPatientMedicalRequest(userId, input) {
         id: appointmentId,
         patientId: patient.id,
       },
-      select: { id: true },
+      select: { id: true, doctorId: true },
     });
 
     if (!appointment) {
       throw new AppError("Appointment not found for this patient.", 404);
     }
+    doctorId = appointment.doctorId;
+  }
+
+  const priceRulesByRequestType = await getActiveMedicalRequestPriceRuleMap(doctorId);
+  const priceRule = priceRulesByRequestType.get(input.requestType);
+  if (doctorId && !priceRule) {
+    throw new AppError("An active price is not configured for this doctor and request.", 409);
   }
 
   const request = await prisma.medicalRequest.create({
@@ -478,7 +509,8 @@ export async function createPatientMedicalRequest(userId, input) {
       preferredDate: input.preferredDate ? new Date(input.preferredDate) : null,
       paymentRecord: {
         create: {
-          servicePriceRuleId: priceRule?.id ?? null,
+          servicePriceRuleId: doctorId ? null : priceRule?.id ?? null,
+          doctorServicePriceRuleId: doctorId ? priceRule?.id ?? null : null,
           subtotal: priceRule?.amount ?? 0,
           totalDiscount: 0,
           amountDue: priceRule?.amount ?? 0,
@@ -606,7 +638,7 @@ export async function saveDoctorMedicalRequestDocument(
   if (existing.status === "PENDING") {
     await deleteMedicalRequestDocument(file.path);
     throw new AppError(
-      "The doctor's secretary must approve this request before document preparation.",
+      "The Secretary must approve this request before document preparation.",
       409,
     );
   }
@@ -630,14 +662,17 @@ export async function saveDoctorMedicalRequestDocument(
     throw error;
   }
 
-  const priceRulesByRequestType = await getActiveMedicalRequestPriceRuleMap();
-  const priceRule = priceRulesByRequestType.get(existing.requestType);
-  if (!priceRule) {
-    await deleteMedicalRequestDocument(file.path);
-    throw new AppError(
-      "An active price must be configured before this request can be prepared.",
-      409,
-    );
+  let priceRule = null;
+  if (!existing.paymentRecord) {
+    const priceRulesByRequestType = await getActiveMedicalRequestPriceRuleMap(doctor.id);
+    priceRule = priceRulesByRequestType.get(existing.requestType);
+    if (!priceRule) {
+      await deleteMedicalRequestDocument(file.path);
+      throw new AppError(
+        "An active price must be configured before this request can be prepared.",
+        409,
+      );
+    }
   }
 
   const now = new Date();
@@ -661,29 +696,29 @@ export async function saveDoctorMedicalRequestDocument(
         },
       });
 
-      await transaction.paymentRecord.upsert({
-        where: { medicalRequestId: existing.id },
-        create: {
-          medicalRequestId: existing.id,
-          servicePriceRuleId: priceRule.id,
-          subtotal: priceRule.amount,
-          totalDiscount: 0,
-          amountDue: priceRule.amount,
-          amountPaid: 0,
-          method: "CASH",
-          status: "UNPAID",
-          recordedById: null,
-          isPosted: false,
-          lineItems: {
-            create: {
-              label: priceRule.name,
-              amount: priceRule.amount,
-              sortOrder: 0,
+      if (!existing.paymentRecord) {
+        await transaction.paymentRecord.create({
+          data: {
+            medicalRequestId: existing.id,
+            doctorServicePriceRuleId: priceRule.id,
+            subtotal: priceRule.amount,
+            totalDiscount: 0,
+            amountDue: priceRule.amount,
+            amountPaid: 0,
+            method: "CASH",
+            status: "UNPAID",
+            recordedById: null,
+            isPosted: false,
+            lineItems: {
+              create: {
+                label: priceRule.name,
+                amount: priceRule.amount,
+                sortOrder: 0,
+              },
             },
           },
-        },
-        update: {},
-      });
+        });
+      }
 
       const request = await transaction.medicalRequest.findUniqueOrThrow({
         where: { id: existing.id },

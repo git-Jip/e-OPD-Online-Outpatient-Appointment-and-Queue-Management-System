@@ -56,11 +56,14 @@ import {
   restorePatient,
 } from "../services/patientArchiveService.js";
 import { requestAuditContext } from "../services/auditService.js";
+import { createServicePriceRuleSchema, updateServicePriceRuleSchema } from "../common/validators/adminSchemas.js";
+import { createDoctorPriceRule, listDoctorPriceRules, updateDoctorPriceRule } from "../services/doctorPriceRuleService.js";
 import {
   operationIdSchema,
   checkoutExceptionReviewSchema,
   checkoutExceptionQuerySchema,
   paymentQuerySchema,
+  secretaryPaymentHistoryQuerySchema,
   recordPaymentSchema,
   verifyPaymentSchema,
 } from "../common/validators/operationsSchemas.js";
@@ -76,6 +79,7 @@ import {
   generateSecretaryPaymentQr,
   listActiveServicePriceRules,
   listSecretaryPayments,
+  listSecretaryPaymentHistory,
   listSecretaryCheckoutExceptions,
   recordSecretaryMedicalRequestPayment,
   recordSecretaryPayment,
@@ -257,6 +261,11 @@ export async function getPayments(req, res) {
   res.json({ payments });
 }
 
+export async function getPaymentHistory(req, res) {
+  const query = secretaryPaymentHistoryQuerySchema.parse(req.query);
+  res.json(await listSecretaryPaymentHistory(req.auth.userId, query));
+}
+
 export async function getCheckoutExceptions(req, res) {
   const query = checkoutExceptionQuerySchema.parse(req.query);
   const page = await listSecretaryCheckoutExceptions(req.auth.userId, query);
@@ -272,9 +281,26 @@ export async function reviewCheckoutException(req, res) {
   res.json({ message: "Checkout exception marked reviewed.", ...result });
 }
 
-export async function getActivePriceRules(_req, res) {
-  const priceRules = await listActiveServicePriceRules();
+export async function getActivePriceRules(req, res) {
+  const priceRules = await listActiveServicePriceRules({ secretaryUserId: req.auth.userId });
   res.json({ priceRules });
+}
+
+export async function getManagedPriceRules(req, res) {
+  res.json(await listDoctorPriceRules(req.auth.userId));
+}
+
+export async function createManagedPriceRule(req, res) {
+  const input = createServicePriceRuleSchema.parse(req.body);
+  const priceRule = await createDoctorPriceRule(requestAuditContext(req), input);
+  res.status(201).json({ priceRule });
+}
+
+export async function updateManagedPriceRule(req, res) {
+  const { id } = doctorModuleIdSchema.parse(req.params);
+  const input = updateServicePriceRuleSchema.parse(req.body);
+  const priceRule = await updateDoctorPriceRule(requestAuditContext(req), id, input);
+  res.json({ priceRule });
 }
 
 export async function savePayment(req, res) {

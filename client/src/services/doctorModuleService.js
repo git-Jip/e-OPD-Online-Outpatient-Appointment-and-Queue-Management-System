@@ -154,6 +154,11 @@ export async function getSecretaryPayments(filters = {}) {
   return response.data.payments;
 }
 
+export async function getSecretaryPaymentHistory(filters = {}) {
+  const response = await api.get("/doctor/payments/history", { params: filters });
+  return response.data;
+}
+
 export async function getSecretaryCheckoutExceptions(cursor) {
   const response = await api.get("/doctor/payments/reconciliation", {
     params: cursor ? { cursor } : {},
@@ -172,6 +177,21 @@ export async function reviewSecretaryCheckoutException(checkoutId, note, checkou
 export async function getDoctorPriceRules() {
   const response = await api.get("/doctor/price-rules");
   return response.data.priceRules;
+}
+
+export async function getManagedDoctorPriceRules() {
+  const response = await api.get("/doctor/managed-price-rules");
+  return response.data;
+}
+
+export async function createManagedDoctorPriceRule(priceRule) {
+  const response = await api.post("/doctor/managed-price-rules", priceRule);
+  return response.data.priceRule;
+}
+
+export async function updateManagedDoctorPriceRule(priceRuleId, priceRule) {
+  const response = await api.put(`/doctor/managed-price-rules/${priceRuleId}`, priceRule);
+  return response.data.priceRule;
 }
 
 export async function saveSecretaryPayment(appointmentId, payment) {

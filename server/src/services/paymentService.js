@@ -959,13 +959,15 @@ async function applyPayMongoPayment(payment, event, auditAction) {
 }
 
 function serializePatientPayment(payment) {
+  const priceRule = payment.doctorServicePriceRule ?? payment.servicePriceRule;
+  const billedBaseItem = payment.lineItems?.find((item) => item.sortOrder === 0);
   return {
     id: payment.id,
-    servicePriceRule: payment.servicePriceRule
+    servicePriceRule: priceRule
       ? {
-          id: payment.servicePriceRule.id,
-          code: payment.servicePriceRule.code,
-          name: payment.servicePriceRule.name,
+          id: priceRule.id,
+          code: priceRule.code,
+          name: billedBaseItem?.label ?? priceRule.name,
         }
       : null,
     subtotal: Number(payment.subtotal),
@@ -1044,6 +1046,7 @@ const patientPaymentInclude = {
     },
   },
   servicePriceRule: true,
+  doctorServicePriceRule: true,
   lineItems: {
     orderBy: { sortOrder: "asc" },
   },

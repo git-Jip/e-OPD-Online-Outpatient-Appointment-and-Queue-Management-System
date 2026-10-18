@@ -35,6 +35,7 @@ let walkInUserId;
 let nonPatientProfileUserId;
 let queueSessionId;
 let consultationPriceRuleId;
+let doctorConsultationPriceRuleId;
 let consultationPriceRuleSnapshot;
 
 async function request(path, options = {}) {
@@ -142,6 +143,17 @@ try {
     include: { doctor: true },
   });
   doctorUserId = doctorUser.id;
+  const doctorConsultationPriceRule = await prisma.doctorServicePriceRule.create({
+    data: {
+      doctorId: doctorUser.doctor.id,
+      code: "OPD_CONSULTATION",
+      name: "OPD consultation",
+      amount: 650,
+      createdById: staffUserId,
+      updatedById: staffUserId,
+    },
+  });
+  doctorConsultationPriceRuleId = doctorConsultationPriceRule.id;
 
   const secretaryUser = await prisma.user.create({
     data: {
@@ -447,8 +459,8 @@ try {
   assert.equal(completedAppointment.paymentRecord.status, "UNPAID");
   assert.equal(Number(completedAppointment.paymentRecord.amountDue), 650);
   assert.equal(
-    completedAppointment.paymentRecord.servicePriceRuleId,
-    consultationPriceRuleId,
+    completedAppointment.paymentRecord.doctorServicePriceRuleId,
+    doctorConsultationPriceRuleId,
   );
   assert.equal(completedAppointment.paymentRecord.recordedById, null);
 
@@ -963,6 +975,9 @@ try {
         where: { id: consultationPriceRuleId },
       });
     }
+  }
+  if (doctorConsultationPriceRuleId) {
+    await prisma.doctorServicePriceRule.deleteMany({ where: { id: doctorConsultationPriceRuleId } });
   }
   if (walkInUserId) {
     await prisma.user.deleteMany({ where: { id: walkInUserId } });

@@ -9,6 +9,7 @@ import {
   getDoctorPriceRules,
   getSecretaryPaymentQrStatus,
   getSecretaryPayments,
+  getSecretaryPaymentHistory,
   saveSecretaryMedicalRequestPayment,
   saveSecretaryPayment,
   reviewSecretaryCheckoutException,
@@ -281,6 +282,7 @@ export function SecretaryPaymentsPage() {
     <PaymentWorkspacePage
       getAppointmentsForBilling={getBillableAppointments}
       getPaymentRecords={getSecretaryPayments}
+      getHistoryPage={getSecretaryPaymentHistory}
       generatePaymentQr={generateSecretaryPaymentQr}
       getPaymentQrStatus={getSecretaryPaymentQrStatus}
       getPriceRules={getDoctorPriceRules}
@@ -294,7 +296,7 @@ export function SecretaryPaymentsPage() {
       headerVariant="compact"
       filterPaymentsByDate={false}
       autoRefreshMs={10000}
-      headerEyebrow="Doctor secretary billing"
+      headerEyebrow="Secretary billing"
       headerTitle="Payments"
       headerDescription="Review bills, record received payments, and resolve exceptional online payments for the assigned doctor."
       reconciliationPanel={<CheckoutReconciliationPanel />}

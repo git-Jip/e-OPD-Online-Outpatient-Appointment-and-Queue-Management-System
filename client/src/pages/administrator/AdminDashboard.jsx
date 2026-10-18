@@ -18,11 +18,6 @@ export function AdminDashboard() {
           description: "Tune module access without changing the app code.",
         },
         {
-          label: "Pricing",
-          value: "Rules",
-          description: "Maintain the service rates used by billing workspaces.",
-        },
-        {
           label: "Traceability",
           value: "Audit",
           description: "Review system actions and role-sensitive changes.",
@@ -39,12 +34,6 @@ export function AdminDashboard() {
           title: "Access privileges",
           href: "/admin/privileges",
           description: "Configure module access for each system role.",
-        },
-        {
-          title: "Price rules",
-          href: "/admin/price-rules",
-          description:
-            "Create and update the standard OPD service rates used during billing.",
         },
         {
           title: "Audit trail",

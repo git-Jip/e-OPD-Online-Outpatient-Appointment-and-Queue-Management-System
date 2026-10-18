@@ -544,9 +544,6 @@ export function MedicalRequestsPage() {
     getAppointments()
       .then(setAppointments)
       .catch((requestError) => setError(getApiError(requestError)));
-    getMedicalRequestPriceRules()
-      .then(setPriceRules)
-      .catch((requestError) => setError(getApiError(requestError)));
   }, [loadRequests]);
 
   useEffect(() => {
@@ -554,6 +551,15 @@ export function MedicalRequestsPage() {
   }, [loadData]);
 
   useRealtimeRefresh(loadData);
+
+  useEffect(() => {
+    let current = true;
+    setPriceRules([]);
+    getMedicalRequestPriceRules(form.appointmentId || null)
+      .then((rules) => { if (current) setPriceRules(rules); })
+      .catch((requestError) => { if (current) setError(getApiError(requestError)); });
+    return () => { current = false; };
+  }, [form.appointmentId]);
 
   const selectedPriceRule = priceRules.find(
     (entry) => entry.requestType === form.requestType,

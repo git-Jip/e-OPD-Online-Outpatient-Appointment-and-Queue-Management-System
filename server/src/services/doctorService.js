@@ -84,40 +84,41 @@ function overlaps(startTime, endTime, exception) {
 
 export async function listAvailableDoctors() {
   const currentDate = toDatabaseDate(getBusinessDateText());
-  const [doctors, consultationPriceRules] = await Promise.all([
-    prisma.doctor.findMany({
-      where: {
-        isAcceptingAppointments: true,
-        user: { status: "ACTIVE" },
-      },
-      include: {
-        schedules: {
-          where: {
-            isActive: true,
-            OR: [
-              { effectiveUntil: null },
-              { effectiveUntil: { gte: currentDate } },
-            ],
-          },
-          select: {
-            dayOfWeek: true,
-            patientBookingOpensAt: true,
-            bookingMethod: true,
-          },
+  const doctors = await prisma.doctor.findMany({
+    where: {
+      isAcceptingAppointments: true,
+      user: { status: "ACTIVE" },
+    },
+    include: {
+      schedules: {
+        where: {
+          isActive: true,
+          OR: [
+            { effectiveUntil: null },
+            { effectiveUntil: { gte: currentDate } },
+          ],
+        },
+        select: {
+          dayOfWeek: true,
+          patientBookingOpensAt: true,
+          bookingMethod: true,
         },
       },
-      orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
-    }),
-    prisma.servicePriceRule.findMany({
-      where: {
-        code: { in: ["OPD_CONSULTATION", "OPD_SCHEDULE_CONSULTATION"] },
-        isActive: true,
-      },
-    }),
-  ]);
+    },
+    orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
+  });
+  const consultationPriceRules = doctors.length > 0
+    ? await prisma.doctorServicePriceRule.findMany({
+        where: {
+          doctorId: { in: doctors.map((doctor) => doctor.id) },
+          code: { in: ["OPD_CONSULTATION", "OPD_SCHEDULE_CONSULTATION"] },
+          isActive: true,
+        },
+      })
+    : [];
   const consultationPriceRuleByCode = new Map(
     consultationPriceRules.map((rule) => [
-      rule.code,
+      `${rule.doctorId}:${rule.code}`,
       serializeConsultationPriceRule(rule),
     ]),
   );
@@ -161,9 +162,9 @@ export async function listAvailableDoctors() {
       clinicDays: clinicSchedule.map((schedule) => schedule.dayOfWeek),
       clinicSchedule,
       consultationPriceRule:
-        consultationPriceRuleByCode.get("OPD_CONSULTATION") ?? null,
+        consultationPriceRuleByCode.get(`${doctor.id}:OPD_CONSULTATION`) ?? null,
       scheduleConsultationPriceRule:
-        consultationPriceRuleByCode.get("OPD_SCHEDULE_CONSULTATION") ?? null,
+        consultationPriceRuleByCode.get(`${doctor.id}:OPD_SCHEDULE_CONSULTATION`) ?? null,
     };
   });
 }

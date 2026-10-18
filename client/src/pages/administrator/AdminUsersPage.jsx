@@ -58,6 +58,10 @@ const initialRoleAssignmentForm = {
 const inputClassName =
   "mt-1 w-full rounded-xl border border-hairline px-3 py-2";
 
+function roleLabel(role) {
+  return role === "DOCTOR_SECRETARY" ? "Secretary" : role.replaceAll("_", " ");
+}
+
 function Field({ label, name, form, onChange, ...inputProps }) {
   return (
     <label className="text-sm font-medium text-ink">
@@ -278,7 +282,7 @@ export function AdminUsersPage() {
         current.map((user) => (user.id === updatedUser.id ? updatedUser : user)),
       );
       setMessage(
-        `${updatedUser.email} is now assigned to ${updatedUser.role.replaceAll("_", " ")}.`,
+        `${updatedUser.email} is now assigned to ${roleLabel(updatedUser.role)}.`,
       );
       await loadUsers(filters);
     } catch (requestError) {
@@ -422,7 +426,7 @@ export function AdminUsersPage() {
               Grant access
             </p>
               <h2 className="mt-2 text-xl font-semibold tracking-tight text-ink">
-              Assign Doctor, Doctor Secretary, or OPD Staff role
+              Assign Doctor, Secretary, or OPD Staff role
             </h2>
             <p className="mt-1 text-sm leading-6 text-ink-soft">
               Search an existing account by email, then grant a staff role and
@@ -469,7 +473,7 @@ export function AdminUsersPage() {
                     Current role
                   </p>
                   <p className="mt-1 font-semibold text-ink">
-                    {roleSearchResult.role.replaceAll("_", " ")}
+                    {roleLabel(roleSearchResult.role)}
                   </p>
                 </div>
                 <div>
@@ -489,7 +493,7 @@ export function AdminUsersPage() {
                       roleSearchResult.hasPatientProfile ? "Patient" : null,
                       roleSearchResult.hasDoctorProfile ? "Doctor" : null,
                       roleSearchResult.hasDoctorSecretaryProfile
-                        ? "Doctor Secretary"
+                        ? "Secretary"
                         : null,
                       roleSearchResult.hasOPDStaffProfile ? "OPD Staff" : null,
                       roleSearchResult.hasAdministratorProfile ? "Admin" : null,
@@ -511,7 +515,7 @@ export function AdminUsersPage() {
                   className={inputClassName}
                 >
                   <option value="DOCTOR">Doctor</option>
-                  <option value="DOCTOR_SECRETARY">Doctor Secretary</option>
+                  <option value="DOCTOR_SECRETARY">Secretary</option>
                   <option value="OPD_STAFF">OPD Staff</option>
                 </select>
               </label>
@@ -593,7 +597,7 @@ export function AdminUsersPage() {
                     name="position"
                     form={roleAssignmentForm}
                     onChange={updateRoleAssignmentForm}
-                    placeholder="Doctor Secretary"
+                    placeholder="Secretary"
                   />
                   <DoctorSelect
                     form={roleAssignmentForm}
@@ -656,7 +660,7 @@ export function AdminUsersPage() {
                 className={inputClassName}
               >
                 <option value="DOCTOR">Doctor</option>
-                <option value="DOCTOR_SECRETARY">Doctor Secretary</option>
+                <option value="DOCTOR_SECRETARY">Secretary</option>
                 <option value="OPD_STAFF">OPD Staff</option>
                 <option value="ADMIN">Administrator</option>
               </select>
@@ -752,7 +756,7 @@ export function AdminUsersPage() {
                   name="position"
                   form={form}
                   onChange={updateForm}
-                  placeholder="Doctor Secretary"
+                  placeholder="Secretary"
                 />
                 <DoctorSelect
                   form={form}
@@ -813,7 +817,7 @@ export function AdminUsersPage() {
           <option value="">All roles</option>
           <option value="PATIENT">Patient</option>
           <option value="DOCTOR">Doctor</option>
-          <option value="DOCTOR_SECRETARY">Doctor Secretary</option>
+          <option value="DOCTOR_SECRETARY">Secretary</option>
           <option value="OPD_STAFF">OPD Staff</option>
           <option value="ADMIN">Administrator</option>
         </select>
@@ -869,7 +873,7 @@ export function AdminUsersPage() {
                       <p className="text-ink-soft">{user.email}</p>
                     </td>
                     <td className="px-4 py-3">
-                      {user.role.replaceAll("_", " ")}
+                      {roleLabel(user.role)}
                     </td>
                     <td className="px-4 py-3 text-ink-soft">
                       {user.contactNumber ?? "Not provided"}

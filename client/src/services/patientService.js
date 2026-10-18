@@ -85,8 +85,10 @@ export async function getMedicalRequests() {
   return response.data.requests;
 }
 
-export async function getMedicalRequestPriceRules() {
-  const response = await api.get("/patient/medical-request-price-rules");
+export async function getMedicalRequestPriceRules(appointmentId = null) {
+  const response = await api.get("/patient/medical-request-price-rules", {
+    params: appointmentId ? { appointmentId } : {},
+  });
   return response.data.priceRules;
 }
 

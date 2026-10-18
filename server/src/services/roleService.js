@@ -1,7 +1,7 @@
 export const systemRoles = [
   { code: "PATIENT", name: "Patient" },
   { code: "DOCTOR", name: "Doctor" },
-  { code: "DOCTOR_SECRETARY", name: "Doctor Secretary" },
+  { code: "DOCTOR_SECRETARY", name: "Secretary" },
   { code: "OPD_STAFF", name: "OPD Staff" },
   { code: "ADMIN", name: "Administrator" },
 ];
@@ -52,7 +52,7 @@ export const permissionDefinitions = [
   {
     code: "MANAGE_PRICE_RULES",
     name: "Manage price rules",
-    description: "Create and update centralized OPD service price rules.",
+    description: "Create and update prices for an assigned doctor.",
   },
   {
     /* Separate from OPD_OPERATIONS_ACCESS on purpose. Approving a link hands a
@@ -83,13 +83,12 @@ export const requiredAdminPermissions = [
   "VIEW_AUDIT_TRAIL",
   "MANAGE_BACKUPS",
   "MANAGE_ARCHIVES",
-  "MANAGE_PRICE_RULES",
 ];
 
 export const defaultRolePermissions = {
   PATIENT: ["PATIENT_PORTAL_ACCESS"],
   DOCTOR: ["DOCTOR_MODULE_ACCESS"],
-  DOCTOR_SECRETARY: ["DOCTOR_MODULE_ACCESS", "ARCHIVE_PATIENT_DIRECTORY"],
+  DOCTOR_SECRETARY: ["DOCTOR_MODULE_ACCESS", "ARCHIVE_PATIENT_DIRECTORY", "MANAGE_PRICE_RULES"],
   OPD_STAFF: [
     "OPD_OPERATIONS_ACCESS",
     "PATIENT_RECORD_CLAIM_REVIEW",
@@ -155,4 +154,12 @@ export async function ensureSystemRoles() {
       });
     }
   }
+
+  const pricePermission = permissionByCode.get("MANAGE_PRICE_RULES");
+  await prisma.rolePermission.deleteMany({
+    where: {
+      permissionId: pricePermission.id,
+      roleId: { not: roleByCode.get("DOCTOR_SECRETARY").id },
+    },
+  });
 }

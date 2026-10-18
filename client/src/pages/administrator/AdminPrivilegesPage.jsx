@@ -262,11 +262,22 @@ export function AdminPrivilegesPage() {
                     const required =
                       role.code === "ADMIN" &&
                       matrix.requiredAdminPermissions.includes(permission.code);
+                    const secretaryOnly = permission.code === "MANAGE_PRICE_RULES";
 
                     return (
                       <td key={role.code} className="px-4 py-3 text-center">
                         {required ? (
                           <LockedCell permissionName={permission.name} />
+                        ) : secretaryOnly ? (
+                          <input
+                            type="checkbox"
+                            aria-label={`${permission.name} for ${role.name}; fixed to Secretary`}
+                            title="Price management is fixed to the Secretary's assigned doctor"
+                            checked={role.code === "DOCTOR_SECRETARY"}
+                            disabled
+                            readOnly
+                            className="h-[1.15rem] w-[1.15rem] accent-[var(--color-accent-cta)] opacity-60"
+                          />
                         ) : (
                           <input
                             type="checkbox"

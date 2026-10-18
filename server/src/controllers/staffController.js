@@ -139,7 +139,7 @@ export async function updateQueue(req, res) {
   const { id } = staffIdSchema.parse(req.params);
   const { status } = queueStatusSchema.parse(req.body);
   if (status === "CALLED") {
-    throw new AppError("Only the doctor's secretary can call a patient.", 403);
+    throw new AppError("Only the Secretary can call a patient.", 403);
   }
   const queue = await updateQueueEntryStatus(req.auth.userId, id, status);
   res.json({ message: "Queue status updated.", queue });

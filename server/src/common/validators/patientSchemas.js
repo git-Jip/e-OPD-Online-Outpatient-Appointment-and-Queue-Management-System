@@ -38,6 +38,10 @@ export const availabilityQuerySchema = z.object({
   date: z.string().date(),
 });
 
+export const medicalRequestPriceQuerySchema = z.object({
+  appointmentId: z.uuid().optional(),
+});
+
 export const monthlyAvailabilityQuerySchema = z.object({
   month: z.string().regex(/^\d{4}-\d{2}$/, "Month must use YYYY-MM format."),
 });

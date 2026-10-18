@@ -11,6 +11,7 @@ import { isApplicationMfaAuthorizationEnabled } from "../middleware/auth.js";
 import { writeAuditTrail } from "./auditService.js";
 import { resetApplicationMfaFactor } from "./applicationMfaService.js";
 import { restorePatient } from "./patientArchiveService.js";
+import { copySharedPricesToDoctor } from "./doctorPriceRuleService.js";
 import {
   requiredAdminPermissions,
 } from "./roleService.js";
@@ -95,7 +96,7 @@ function serializeManagedUser(user) {
       null,
     licenseNumber: user.doctor?.licenseNumber ?? null,
     position:
-      user.doctorSecretary?.position ??
+      (user.doctorSecretary?.position === "Doctor Secretary" ? "Secretary" : user.doctorSecretary?.position) ??
       user.opdStaff?.position ??
       user.administrator?.position ??
       user.doctor?.specialization ??
@@ -160,7 +161,7 @@ function profileCreateData(input) {
         create: {
           ...common,
           employeeNumber: input.employeeNumber,
-          position: input.position || "Doctor Secretary",
+          position: input.position || "Secretary",
           assignedDoctorId: input.assignedDoctorId,
         },
       },
@@ -182,19 +183,6 @@ function requireAssignmentField(input, field, message) {
   if (!input[field]) {
     throw new AppError(message, 400);
   }
-}
-
-function serializeServicePriceRule(rule) {
-  return {
-    id: rule.id,
-    code: rule.code,
-    name: rule.name,
-    description: rule.description ?? "",
-    amount: Number(rule.amount),
-    isActive: rule.isActive,
-    createdAt: rule.createdAt.toISOString(),
-    updatedAt: rule.updatedAt.toISOString(),
-  };
 }
 
 export async function listManagedUsers(query) {
@@ -520,15 +508,22 @@ export async function createManagedUser(
   let user;
 
   try {
-    const createdUser = await prisma.user.create({
-      data: {
-        email: input.email,
-        passwordHash,
-        roleId: role.id,
-        termsAcceptedAt: new Date(),
-        termsVersion: "1.0",
-        ...profileCreateData(input),
-      },
+    const createdUser = await prisma.$transaction(async (transaction) => {
+      const created = await transaction.user.create({
+        data: {
+          email: input.email,
+          passwordHash,
+          roleId: role.id,
+          termsAcceptedAt: new Date(),
+          termsVersion: "1.0",
+          ...profileCreateData(input),
+        },
+        include: { doctor: { select: { id: true } } },
+      });
+      if (created.doctor) {
+        await copySharedPricesToDoctor(transaction, created.doctor.id);
+      }
+      return created;
     });
     user = await prisma.user.findUniqueOrThrow({
       where: { id: createdUser.id },
@@ -758,7 +753,7 @@ export async function assignManagedUserRole(actor, userId, input) {
           "specialization",
           "A doctor specialization is required.",
         );
-        await transaction.doctor.create({
+        const doctor = await transaction.doctor.create({
           data: {
             userId,
             ...commonProfileData,
@@ -768,6 +763,7 @@ export async function assignManagedUserRole(actor, userId, input) {
             roomNumber: input.roomNumber || null,
           },
         });
+        await copySharedPricesToDoctor(transaction, doctor.id);
         profileCreated.doctor = true;
       }
 
@@ -831,7 +827,7 @@ export async function assignManagedUserRole(actor, userId, input) {
             userId,
             ...commonProfileData,
             employeeNumber: input.employeeNumber,
-            position: input.position || "Doctor Secretary",
+            position: input.position || "Secretary",
             assignedDoctorId: input.assignedDoctorId,
           },
         });
@@ -916,6 +912,10 @@ export async function updateRoleAccess(actor, roleCode, permissionCodes) {
   }
 
   const requested = new Set(permissionCodes);
+  if (roleCode !== "DOCTOR_SECRETARY" && requested.has("MANAGE_PRICE_RULES")) {
+    throw new AppError("Only Secretaries may manage assigned-doctor prices.", 400);
+  }
+  if (roleCode === "DOCTOR_SECRETARY") requested.add("MANAGE_PRICE_RULES");
   if (roleCode === "ADMIN") {
     for (const code of requiredAdminPermissions) {
       requested.add(code);
@@ -958,100 +958,6 @@ export async function updateRoleAccess(actor, roleCode, permissionCodes) {
   });
 
   return newCodes;
-}
-
-export async function listServicePriceRules() {
-  const rules = await prisma.servicePriceRule.findMany({
-    orderBy: [
-      { isActive: "desc" },
-      { name: "asc" },
-    ],
-    take: 300,
-  });
-
-  return rules.map(serializeServicePriceRule);
-}
-
-export async function createServicePriceRule(actor, input) {
-  let rule;
-
-  try {
-    rule = await prisma.servicePriceRule.create({
-      data: {
-        code: input.code,
-        name: input.name,
-        description: input.description || null,
-        amount: input.amount,
-        isActive: input.isActive,
-        createdById: actor.actorUserId,
-        updatedById: actor.actorUserId,
-      },
-    });
-  } catch (error) {
-    if (error.code === "P2002") {
-      throw new AppError("That service price code is already in use.", 409);
-    }
-    throw error;
-  }
-
-  const serialized = serializeServicePriceRule(rule);
-  await writeAuditTrail({
-    ...actor,
-    action: "SERVICE_PRICE_RULE_CREATED",
-    entityType: "SERVICE_PRICE_RULE",
-    entityId: rule.id,
-    newValues: serialized,
-  });
-
-  return serialized;
-}
-
-export async function updateServicePriceRule(actor, ruleId, input) {
-  const existing = await prisma.servicePriceRule.findUnique({
-    where: { id: ruleId },
-  });
-
-  if (!existing) {
-    throw new AppError("Service price rule not found.", 404);
-  }
-
-  const data = {
-    updatedById: actor.actorUserId,
-  };
-
-  for (const field of ["code", "name", "amount", "isActive"]) {
-    if (input[field] !== undefined) {
-      data[field] = input[field];
-    }
-  }
-
-  if (input.description !== undefined) {
-    data.description = input.description || null;
-  }
-  let updated;
-  try {
-    updated = await prisma.servicePriceRule.update({
-      where: { id: ruleId },
-      data,
-    });
-  } catch (error) {
-    if (error.code === "P2002") {
-      throw new AppError("That service price code is already in use.", 409);
-    }
-    throw error;
-  }
-
-  const serialized = serializeServicePriceRule(updated);
-  await writeAuditTrail({
-    ...actor,
-    action: "SERVICE_PRICE_RULE_UPDATED",
-    entityType: "SERVICE_PRICE_RULE",
-    entityId: ruleId,
-    oldValues: serializeServicePriceRule(existing),
-    newValues: serialized,
-  });
-
-  return serialized;
 }
 
 /* Group each indexed column in the database so filter options do not require

@@ -18,7 +18,6 @@ let patientUserId;
 let pagedPatientId;
 let patientRoleId;
 let adminRoleId;
-let priceRuleId;
 let originalPatientGrants = [];
 let originalAdminGrants = [];
 
@@ -157,42 +156,27 @@ try {
   );
   assert.equal(
     matrix.requiredAdminPermissions.includes("MANAGE_PRICE_RULES"),
-    true,
+    false,
   );
-
-  const createdPriceRule = await request("/admin/price-rules", {
-    method: "POST",
-    headers: adminHeaders,
-    body: JSON.stringify({
-      code: `CONSULT-${stamp}`,
-      name: "Standard consultation",
-      description: "Base OPD consultation fee",
-      amount: 500,
-      isActive: true,
+  await assert.rejects(
+    request("/admin/price-rules", { headers: adminHeaders }),
+    /404:/,
+  );
+  await assert.rejects(
+    request("/admin/price-rules", {
+      method: "POST",
+      headers: adminHeaders,
+      body: JSON.stringify({ code: `CONSULT-${stamp}`, name: "Consultation", amount: 500 }),
     }),
-  });
-  priceRuleId = createdPriceRule.priceRule.id;
-  assert.equal(createdPriceRule.priceRule.amount, 500);
-
-  const updatedPriceRule = await request(`/admin/price-rules/${priceRuleId}`, {
-    method: "PUT",
-    headers: adminHeaders,
-    body: JSON.stringify({
-      name: "Updated consultation",
-      amount: 550,
-      isActive: false,
+    /404:/,
+  );
+  await assert.rejects(
+    request("/admin/permissions/ADMIN", {
+      method: "PUT",
+      headers: adminHeaders,
+      body: JSON.stringify({ permissionCodes: [...originalAdminCodes, "MANAGE_PRICE_RULES"] }),
     }),
-  });
-  assert.equal(updatedPriceRule.priceRule.name, "Updated consultation");
-  assert.equal(updatedPriceRule.priceRule.amount, 550);
-  assert.equal(updatedPriceRule.priceRule.isActive, false);
-
-  const priceRules = await request("/admin/price-rules", {
-    headers: adminHeaders,
-  });
-  assert.equal(
-    priceRules.priceRules.some((rule) => rule.id === priceRuleId),
-    true,
+    /400:/,
   );
 
   await request("/admin/permissions/PATIENT", {
@@ -392,23 +376,11 @@ try {
     ),
     true,
   );
-  const priceAudit = await request(
-    "/admin/audit-trail?action=SERVICE_PRICE_RULE&entityType=SERVICE_PRICE_RULE",
-    { headers: adminHeaders },
-  );
-  assert.equal(priceAudit.auditTrails.length >= 2, true);
-  assert.equal(priceAudit.filters.actions.includes("ROLE_PERMISSIONS_UPDATED"), true);
-  assert.equal(priceAudit.filters.actions.includes("SERVICE_PRICE_RULE_CREATED"), true);
-  assert.equal(priceAudit.filters.entityTypes.includes("ROLE"), true);
-  assert.equal(priceAudit.filters.entityTypes.includes("SERVICE_PRICE_RULE"), true);
-  const exactPriceAudit = await request(
-    "/admin/audit-trail?action=SERVICE_PRICE_RULE&entityType=SERVICE_PRICE_RULE&exact=true",
-    { headers: adminHeaders },
-  );
-  assert.equal(exactPriceAudit.auditTrails.length, 0);
+  assert.equal(audit.filters.actions.includes("ROLE_PERMISSIONS_UPDATED"), true);
+  assert.equal(audit.filters.entityTypes.includes("ROLE"), true);
 
   console.log(
-    "Administrator privileges, price rules, audit trail, backups, and archive restoration are correct.",
+    "Administrator privileges, audit trail, backups, and archive restoration are correct.",
   );
 } finally {
   if (server) {
@@ -426,9 +398,6 @@ try {
     await prisma.archive.deleteMany({
       where: { entityId: { startsWith: `admin-utilities-page-${stamp}-` } },
     });
-    if (priceRuleId) {
-      await prisma.servicePriceRule.deleteMany({ where: { id: priceRuleId } });
-    }
     const backups = await prisma.backupRecord.findMany({
       where: { createdById: adminUserId },
       select: {

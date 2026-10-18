@@ -59,7 +59,7 @@ const FAQ_GROUPS = [
         question: "Will I get a text message?",
         /* proposed-project.md: Notification Module, SMS Notifications */
         answer:
-          "When you are third in the active queue, the doctor's secretary may send a near-turn text from the queue board. Reaching third place alone does not send one. The system also attempts a text when a doctor cancels your appointment. SMS needs a valid Philippine mobile number and an available service; delivery is not guaranteed. Other updates appear in the app.",
+          "When you are third in the active queue, the Secretary may send a near-turn text from the queue board. Reaching third place alone does not send one. The system also attempts a text when a doctor cancels your appointment. SMS needs a valid Philippine mobile number and an available service; delivery is not guaranteed. Other updates appear in the app.",
       },
       {
         question: "I qualify as a priority patient. How does that work?",
@@ -101,7 +101,7 @@ const FAQ_GROUPS = [
         question: "How do I request a medical certificate or other document?",
         /* proposed-project.md: Doctor Medical Request Management; Medical Requests; UI Requirements */
         answer:
-          "Submit the request from your account. The doctor's secretary reviews it; after approval, the doctor prepares the document. Once the bill is posted and payment is verified, the doctor releases it to your e-OPD mailbox.",
+          "Submit the request from your account. The Secretary reviews it; after approval, the doctor prepares the document. Once the bill is posted and payment is verified, the doctor releases it to your e-OPD mailbox.",
       },
       {
         question: "Can I use e-OPD in an emergency?",

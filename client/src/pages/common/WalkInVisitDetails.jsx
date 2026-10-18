@@ -62,7 +62,7 @@ export function WalkInVisitDetails({
       </div>
       {visit.priorityCategory ? (
         <p className="mt-4 rounded-xl bg-pending-50 p-3 text-sm text-pending-800">
-          Priority remains pending until the doctor's secretary verifies
+          Priority remains pending until the Secretary verifies
           the patient's supporting ID or condition.
         </p>
       ) : null}
