@@ -40,6 +40,11 @@ export function DoctorDashboard() {
           description: "Review patient bookings, queue status, and cancellations.",
         },
         {
+          title: "Monitor patient queue",
+          href: "/doctor/queue",
+          description: "See who is being served, the next patient, and both queue lanes.",
+        },
+        {
           title: "Review patient records",
           href: "/doctor/patients",
           description: "Open patients with completed consultations and diagnosis history.",
