@@ -115,6 +115,7 @@ export const updateRolePermissionsSchema = z.object({
 export const auditTrailQuerySchema = z.object({
   action: optionalText(100),
   entityType: optionalText(100),
+  exact: z.enum(["true"]).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(100),
 });
 

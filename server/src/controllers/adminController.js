@@ -23,6 +23,7 @@ import {
   createServicePriceRule,
   getAccessMatrix,
   listArchives,
+  listAuditTrailFilters,
   listAuditTrails,
   listManagedUsers,
   listServicePriceRules,
@@ -144,8 +145,11 @@ export async function updatePriceRule(req, res) {
 
 export async function getAuditTrail(req, res) {
   const query = auditTrailQuerySchema.parse(req.query);
-  const auditTrails = await listAuditTrails(query);
-  res.json({ auditTrails });
+  const [auditTrails, filters] = await Promise.all([
+    listAuditTrails(query),
+    listAuditTrailFilters(),
+  ]);
+  res.json({ auditTrails, filters });
 }
 
 export async function getBackups(_req, res) {

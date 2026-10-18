@@ -13,6 +13,7 @@ import {
   getMedicalRequests,
 } from "../../services/patientService.js";
 import { getLocalDateText } from "../../utils/date.js";
+import { money } from "../../utils/money.js";
 
 const today = getLocalDateText();
 
@@ -64,13 +65,6 @@ function requestStatusLabel(request) {
     VERIFIED: "Ready for release",
   };
   return labels[request.payment.status] ?? formatLabel(request.status);
-}
-
-function money(value) {
-  return new Intl.NumberFormat("en-PH", {
-    style: "currency",
-    currency: "PHP",
-  }).format(Number(value ?? 0));
 }
 
 function displayDate(value) {
