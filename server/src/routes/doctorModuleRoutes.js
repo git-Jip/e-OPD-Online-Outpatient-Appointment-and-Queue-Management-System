@@ -17,11 +17,15 @@ import {
   getAppointments,
   getMedicalRequests,
   getPayments,
+  getPaymentHistory,
   getCheckoutExceptions,
   getPaymentQrStatus,
   getPriorityRequests,
   downloadPriorityDocument,
   getActivePriceRules,
+  getManagedPriceRules,
+  createManagedPriceRule,
+  updateManagedPriceRule,
   getPatients,
   getProfile,
   getSchedules,
@@ -122,6 +126,11 @@ doctorModuleRouter.get(
   getPayments,
 );
 doctorModuleRouter.get(
+  "/payments/history",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  getPaymentHistory,
+);
+doctorModuleRouter.get(
   "/payments/reconciliation",
   authorizeRoles("DOCTOR_SECRETARY"),
   getCheckoutExceptions,
@@ -136,6 +145,9 @@ doctorModuleRouter.get(
   authorizeRoles("DOCTOR_SECRETARY"),
   getActivePriceRules,
 );
+doctorModuleRouter.get("/managed-price-rules", authorizeRoles("DOCTOR_SECRETARY"), authorizePermission("MANAGE_PRICE_RULES"), getManagedPriceRules);
+doctorModuleRouter.post("/managed-price-rules", authorizeRoles("DOCTOR_SECRETARY"), authorizePermission("MANAGE_PRICE_RULES"), requireReverification, createManagedPriceRule);
+doctorModuleRouter.put("/managed-price-rules/:id", authorizeRoles("DOCTOR_SECRETARY"), authorizePermission("MANAGE_PRICE_RULES"), requireReverification, updateManagedPriceRule);
 doctorModuleRouter.post(
   "/appointments/:id/payment",
   authorizeRoles("DOCTOR_SECRETARY"),

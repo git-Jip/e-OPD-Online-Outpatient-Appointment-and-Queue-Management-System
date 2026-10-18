@@ -213,8 +213,9 @@ try {
   const secretaryHeaders = {
     Authorization: `Bearer ${secretaryLogin.accessToken}`,
   };
-  const priceRule = await prisma.servicePriceRule.create({
+  const priceRule = await prisma.doctorServicePriceRule.create({
     data: {
+      doctorId: doctor.id,
       code: `OPS-CONSULT-${stamp}`,
       name: "Operations consultation",
       amount: 500,
@@ -333,7 +334,7 @@ try {
       completedAt: new Date(),
       paymentRecord: {
         create: {
-          servicePriceRuleId: priceRuleId,
+          doctorServicePriceRuleId: priceRuleId,
           subtotal: 500,
           totalDiscount: 0,
           amountDue: 500,
@@ -364,6 +365,38 @@ try {
   assert.equal(
     payments.payments.some((payment) => payment.id === recordedPayment.payment.id),
     true,
+  );
+  const historyPageOne = await request(
+    "/doctor/payments/history?page=1&pageSize=1",
+    { headers: secretaryHeaders },
+  );
+  const historyPageTwo = await request(
+    "/doctor/payments/history?page=2&pageSize=1",
+    { headers: secretaryHeaders },
+  );
+  assert.equal(historyPageOne.pageInfo.total, 2);
+  assert.equal(historyPageOne.pageInfo.pageCount, 2);
+  assert.equal(historyPageOne.payments.length, 1);
+  assert.equal(historyPageTwo.payments.length, 1);
+  assert.notEqual(historyPageOne.payments[0].id, historyPageTwo.payments[0].id);
+  const historyPayments = [...historyPageOne.payments, ...historyPageTwo.payments];
+  assert.equal(historyPayments.some((payment) => payment.id === recordedPayment.payment.id), true);
+  assert.equal(historyPayments.some((payment) => payment.appointment?.id === scheduleAppointmentId), true);
+  const scheduleHistory = await request(
+    "/doctor/payments/history?type=SCHEDULE&search=Operations%20Patient",
+    { headers: secretaryHeaders },
+  );
+  assert.equal(scheduleHistory.pageInfo.total, 1);
+  assert.equal(scheduleHistory.payments[0].appointment?.id, scheduleAppointmentId);
+  const missingHistory = await request(
+    "/doctor/payments/history?search=Missing%20Patient",
+    { headers: secretaryHeaders },
+  );
+  assert.equal(missingHistory.pageInfo.total, 0);
+  assert.deepEqual(missingHistory.payments, []);
+  await assert.rejects(
+    request("/doctor/payments/history", { headers: staffHeaders }),
+    /403:/,
   );
   const staffPayments = await request(
     "/staff/payments?status=VERIFIED",
@@ -611,7 +644,7 @@ try {
     });
   }
   if (priceRuleId) {
-    await prisma.servicePriceRule.deleteMany({ where: { id: priceRuleId } });
+    await prisma.doctorServicePriceRule.deleteMany({ where: { id: priceRuleId } });
   }
   if (reportMedicalRequestId) {
     await prisma.paymentRecord.deleteMany({ where: { medicalRequestId: reportMedicalRequestId } });

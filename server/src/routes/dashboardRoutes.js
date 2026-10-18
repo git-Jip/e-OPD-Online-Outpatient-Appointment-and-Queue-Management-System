@@ -26,7 +26,7 @@ dashboardRouter.get(
   "/secretary",
   authenticate,
   authorizeRoles("DOCTOR_SECRETARY"),
-  (_req, res) => res.json({ message: "Doctor secretary dashboard access granted." }),
+  (_req, res) => res.json({ message: "Secretary dashboard access granted." }),
 );
 
 dashboardRouter.get(

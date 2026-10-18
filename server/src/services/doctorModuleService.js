@@ -270,7 +270,7 @@ function serializeSecretaryProfile(secretary) {
     suffix: secretary.suffix ?? "",
     contactNumber: secretary.contactNumber,
     employeeNumber: secretary.employeeNumber,
-    position: secretary.position,
+    position: secretary.position === "Doctor Secretary" ? "Secretary" : secretary.position,
     isActive: secretary.isActive,
     assignedDoctor: {
       id: secretary.assignedDoctor.id,
@@ -1093,7 +1093,7 @@ export async function assignSecretaryAppointmentToQueue(userId, appointmentId) {
   });
 
   if (reviewer?.role.code !== "DOCTOR_SECRETARY") {
-    throw new AppError("Only the doctor's secretary can check in this patient.", 403);
+    throw new AppError("Only the Secretary can check in this patient.", 403);
   }
 
   const doctor = await getDoctorForUser(userId);
@@ -1186,7 +1186,7 @@ export async function autoAssignSecretaryQueueNumbers(userId, input) {
   });
 
   if (reviewer?.role.code !== "DOCTOR_SECRETARY") {
-    throw new AppError("Only the doctor's secretary can assign queue numbers.", 403);
+    throw new AppError("Only the Secretary can assign queue numbers.", 403);
   }
 
   if (input.date !== getBusinessDateText()) {
@@ -1374,7 +1374,7 @@ export async function updateSecretaryQueueEntryStatus(
     appointmentData.cancelledAt = new Date();
     appointmentData.cancelledById = userId;
     appointmentData.cancellationReason =
-      "Cancelled by the doctor's secretary from queue.";
+      "Cancelled by the Secretary from queue.";
   }
 
   try {
@@ -2053,7 +2053,7 @@ export async function registerSecretaryWalkIn(userId, input) {
   });
   requireSecretary(
     actor,
-    "Only the doctor's secretary can register walk-in visits.",
+    "Only the Secretary can register walk-in visits.",
   );
 
   if (!input.existingPatientId || input.newPatient) {
@@ -2087,7 +2087,7 @@ export async function searchWalkInPatients(userId, query) {
   });
   requireSecretary(
     actor,
-    "Only the doctor's secretary can search patients for walk-in registration.",
+    "Only the Secretary can search patients for walk-in registration.",
   );
 
   const doctor = await getDoctorForUser(userId);

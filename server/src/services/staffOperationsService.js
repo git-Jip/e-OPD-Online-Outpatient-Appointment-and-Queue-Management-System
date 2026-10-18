@@ -34,6 +34,8 @@ function dateText(date) {
 }
 
 function serializePayment(payment) {
+  const priceRule = payment.doctorServicePriceRule ?? payment.servicePriceRule;
+  const billedBaseItem = payment.lineItems?.find((item) => item.sortOrder === 0);
   const qrExpiresAt = payment.paymongoQrExpiresAt?.toISOString() ?? null;
   const qrGatewayStatus = String(payment.paymongoStatus ?? "").toLowerCase();
   const qrActive =
@@ -46,12 +48,12 @@ function serializePayment(payment) {
 
   return {
     id: payment.id,
-    servicePriceRule: payment.servicePriceRule
+    servicePriceRule: priceRule
       ? {
-          id: payment.servicePriceRule.id,
-          code: payment.servicePriceRule.code,
-          name: payment.servicePriceRule.name,
-          amount: Number(payment.servicePriceRule.amount),
+          id: priceRule.id,
+          code: priceRule.code,
+          name: billedBaseItem?.label ?? priceRule.name,
+          amount: Number(billedBaseItem?.amount ?? priceRule.amount),
         }
       : null,
     subtotal: Number(payment.subtotal),
@@ -150,6 +152,7 @@ const paymentInclude = {
     },
   },
   servicePriceRule: true,
+  doctorServicePriceRule: true,
   lineItems: {
     orderBy: { sortOrder: "asc" },
   },
@@ -174,7 +177,7 @@ async function getActiveSecretaryForUser(userId) {
   });
 
   if (!secretary?.isActive || !secretary.assignedDoctor) {
-    throw new AppError("Doctor secretary profile not found.", 404);
+    throw new AppError("Secretary profile not found.", 404);
   }
 
   return secretary;
@@ -191,21 +194,25 @@ function serializeServicePriceRule(rule) {
 }
 
 export async function listActiveServicePriceRules(options = {}) {
-  const rules = await prisma.servicePriceRule.findMany({
+  const doctorId = options.secretaryUserId
+    ? (await getActiveSecretaryForUser(options.secretaryUserId)).assignedDoctorId
+    : null;
+  const rules = await (doctorId ? prisma.doctorServicePriceRule : prisma.servicePriceRule).findMany({
     where: {
+      ...(doctorId ? { doctorId } : {}),
       isActive: true,
       NOT: options.excludeMedicalRequestRules
         ? { code: { startsWith: "REQUEST_" } }
         : undefined,
     },
     orderBy: { name: "asc" },
-    take: 200,
+    take: doctorId ? undefined : 200,
   });
 
   return rules.map(serializeServicePriceRule);
 }
 
-async function resolveBillingInput(input) {
+async function resolveBillingInput(input, doctorId, existing = null) {
   const additionalLineItems = input.lineItems.map((item, index) => ({
     label: item.label.trim(),
     amount: item.amount,
@@ -224,6 +231,7 @@ async function resolveBillingInput(input) {
 
     return {
       servicePriceRuleId: null,
+      doctorServicePriceRuleId: null,
       subtotal: input.subtotal,
       totalDiscount: input.totalDiscount,
       amountDue: input.subtotal - input.totalDiscount,
@@ -236,9 +244,42 @@ async function resolveBillingInput(input) {
     };
   }
 
-  const rule = await prisma.servicePriceRule.findFirst({
+  const savedRuleId = existing?.doctorServicePriceRuleId ?? existing?.servicePriceRuleId;
+  if (savedRuleId === input.servicePriceRuleId) {
+    if (existing.doctorServicePriceRuleId) {
+      const ownedRule = await prisma.doctorServicePriceRule.findFirst({
+        where: { id: savedRuleId, doctorId },
+        select: { id: true },
+      });
+      if (!ownedRule) throw new AppError("Select a price rule for your assigned doctor.", 400);
+    }
+    const savedBaseItem = existing.lineItems.find((item) => item.sortOrder === 0);
+    const savedAdditionalTotal = existing.lineItems
+      .filter((item) => item.sortOrder > 0)
+      .reduce((sum, item) => sum + Number(item.amount), 0);
+    const baseAmount = Number(savedBaseItem?.amount ?? existing.subtotal) -
+      (savedBaseItem ? 0 : savedAdditionalTotal);
+    const subtotal = baseAmount + additionalSubtotal;
+    if (input.totalDiscount > subtotal) {
+      throw new AppError("Discount cannot exceed the subtotal.", 400);
+    }
+    return {
+      servicePriceRuleId: existing.servicePriceRuleId,
+      doctorServicePriceRuleId: existing.doctorServicePriceRuleId,
+      subtotal,
+      totalDiscount: input.totalDiscount,
+      amountDue: subtotal - input.totalDiscount,
+      lineItems: [
+        { label: savedBaseItem?.label ?? "Saved service charge", amount: baseAmount, sortOrder: 0 },
+        ...additionalLineItems,
+      ],
+    };
+  }
+
+  const rule = await prisma.doctorServicePriceRule.findFirst({
     where: {
       id: input.servicePriceRuleId,
+      doctorId,
       isActive: true,
     },
   });
@@ -253,7 +294,8 @@ async function resolveBillingInput(input) {
   }
 
   return {
-    servicePriceRuleId: rule.id,
+    servicePriceRuleId: null,
+    doctorServicePriceRuleId: rule.id,
     subtotal,
     totalDiscount: input.totalDiscount,
     amountDue: subtotal - input.totalDiscount,
@@ -284,8 +326,7 @@ export async function listPayments(userId, query) {
   return payments.map(serializePayment);
 }
 
-export async function listSecretaryPayments(userId, query) {
-  const secretary = await getActiveSecretaryForUser(userId);
+function secretaryPaymentSourceFilter(doctorId, query) {
   const bookingPathFilter = {
     APPOINTMENT: "APPOINTMENT",
     SCHEDULE: "SCHEDULE",
@@ -293,7 +334,7 @@ export async function listSecretaryPayments(userId, query) {
   const appointmentDate = query.date ? toDatabaseDate(query.date) : undefined;
   const appointmentPaymentFilter = {
     appointment: {
-      doctorId: secretary.assignedDoctorId,
+      doctorId,
       appointmentDate,
       bookingPath: bookingPathFilter,
     },
@@ -301,12 +342,12 @@ export async function listSecretaryPayments(userId, query) {
   const medicalRequestPaymentFilter = {
     medicalRequest: {
       appointment: {
-        doctorId: secretary.assignedDoctorId,
+        doctorId,
         appointmentDate,
       },
     },
   };
-  const sourceFilter = {
+  return {
     APPOINTMENT: appointmentPaymentFilter,
     CONSULTATION: appointmentPaymentFilter,
     SCHEDULE: appointmentPaymentFilter,
@@ -314,6 +355,11 @@ export async function listSecretaryPayments(userId, query) {
   }[query.type] ?? {
     OR: [appointmentPaymentFilter, medicalRequestPaymentFilter],
   };
+}
+
+export async function listSecretaryPayments(userId, query) {
+  const secretary = await getActiveSecretaryForUser(userId);
+  const sourceFilter = secretaryPaymentSourceFilter(secretary.assignedDoctorId, query);
 
   const payments = await prisma.paymentRecord.findMany({
     where: {
@@ -325,6 +371,50 @@ export async function listSecretaryPayments(userId, query) {
     take: 300,
   });
   return payments.map(serializePayment);
+}
+
+export async function listSecretaryPaymentHistory(userId, query) {
+  const secretary = await getActiveSecretaryForUser(userId);
+  const tokens = query.search
+    .split(/\s+/)
+    .map((token) => token.replace(/[.,]/g, ""))
+    .filter(Boolean);
+  const patientName = tokens.length > 0 ? {
+    AND: tokens.map((token) => ({
+      OR: ["firstName", "middleName", "lastName", "suffix"].map((field) => ({
+        [field]: { contains: token, mode: "insensitive" },
+      })),
+    })),
+  } : null;
+  const where = {
+    AND: [
+      { status: "VERIFIED" },
+      secretaryPaymentSourceFilter(secretary.assignedDoctorId, query),
+      ...(patientName ? [{
+        OR: [
+          { appointment: { patient: patientName } },
+          { medicalRequest: { patient: patientName } },
+        ],
+      }] : []),
+    ],
+  };
+  const total = await prisma.paymentRecord.count({ where });
+  const payments = await prisma.paymentRecord.findMany({
+    where,
+    include: paymentInclude,
+    orderBy: [{ verifiedAt: "desc" }, { paidAt: "desc" }, { id: "desc" }],
+    skip: (query.page - 1) * query.pageSize,
+    take: query.pageSize,
+  });
+  return {
+    payments: payments.map(serializePayment),
+    pageInfo: {
+      page: query.page,
+      pageSize: query.pageSize,
+      total,
+      pageCount: Math.max(1, Math.ceil(total / query.pageSize)),
+    },
+  };
 }
 
 function secretaryCheckoutScope(doctorId) {
@@ -515,7 +605,7 @@ export async function recordPayment(userId, appointmentId, input) {
   void input;
   await getStaffForUser(userId);
   throw new AppError(
-    "Appointment charges must be recorded by the doctor's secretary.",
+    "Appointment charges must be recorded by the Secretary.",
     403,
   );
 }
@@ -544,6 +634,7 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
   }
   const existing = await prisma.paymentRecord.findUnique({
     where: { appointmentId },
+    include: { lineItems: true },
   });
   if (existing?.status === "VERIFIED") {
     throw new AppError("A verified payment cannot be edited.", 409);
@@ -555,7 +646,7 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
     );
   }
 
-  const billing = await resolveBillingInput(input);
+  const billing = await resolveBillingInput(input, secretary.assignedDoctorId, existing);
   const amountDue = billing.amountDue;
   const fullyDiscounted = billing.subtotal > 0 && amountDue === 0;
   if (fullyDiscounted && input.amountPaid > 0) {
@@ -623,6 +714,7 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
         where: { appointmentId },
         update: {
           servicePriceRuleId: billing.servicePriceRuleId,
+          doctorServicePriceRuleId: billing.doctorServicePriceRuleId,
           subtotal: billing.subtotal,
           totalDiscount: billing.totalDiscount,
           amountDue,
@@ -661,6 +753,7 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
         create: {
           appointmentId,
           servicePriceRuleId: billing.servicePriceRuleId,
+          doctorServicePriceRuleId: billing.doctorServicePriceRuleId,
           subtotal: billing.subtotal,
           totalDiscount: billing.totalDiscount,
           amountDue,
@@ -714,6 +807,7 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
       });
       await writeAudit(userId, fullyDiscounted ? "PAYMENT_FULL_DISCOUNT_SETTLED" : "PAYMENT_RECORDED", "PAYMENT", payment.id, {
         servicePriceRuleId: billing.servicePriceRuleId,
+        doctorServicePriceRuleId: billing.doctorServicePriceRuleId,
         amountDue,
         amountPaid: onsitePaymentSubmitted ? input.amountPaid : 0,
         lineItems: billing.lineItems,
@@ -770,6 +864,7 @@ export async function recordSecretaryMedicalRequestPayment(
 
   const existing = await prisma.paymentRecord.findUnique({
     where: { medicalRequestId },
+    include: { lineItems: true },
   });
   if (existing?.status === "VERIFIED") {
     throw new AppError("A verified payment cannot be edited.", 409);
@@ -781,7 +876,7 @@ export async function recordSecretaryMedicalRequestPayment(
     );
   }
 
-  const billing = await resolveBillingInput(input);
+  const billing = await resolveBillingInput(input, secretary.assignedDoctorId, existing);
   const amountDue = billing.amountDue;
   const fullyDiscounted = billing.subtotal > 0 && amountDue === 0;
   if (fullyDiscounted && input.amountPaid > 0) {
@@ -849,6 +944,7 @@ export async function recordSecretaryMedicalRequestPayment(
         where: { medicalRequestId },
         update: {
           servicePriceRuleId: billing.servicePriceRuleId,
+          doctorServicePriceRuleId: billing.doctorServicePriceRuleId,
           subtotal: billing.subtotal,
           totalDiscount: billing.totalDiscount,
           amountDue,
@@ -887,6 +983,7 @@ export async function recordSecretaryMedicalRequestPayment(
         create: {
           medicalRequestId,
           servicePriceRuleId: billing.servicePriceRuleId,
+          doctorServicePriceRuleId: billing.doctorServicePriceRuleId,
           subtotal: billing.subtotal,
           totalDiscount: billing.totalDiscount,
           amountDue,
@@ -944,6 +1041,7 @@ export async function recordSecretaryMedicalRequestPayment(
       await writeAudit(userId, fullyDiscounted ? "PAYMENT_FULL_DISCOUNT_SETTLED" : "PAYMENT_RECORDED", "PAYMENT", payment.id, {
         medicalRequestId,
         servicePriceRuleId: billing.servicePriceRuleId,
+        doctorServicePriceRuleId: billing.doctorServicePriceRuleId,
         amountDue,
         amountPaid: onsitePaymentSubmitted ? input.amountPaid : 0,
         lineItems: billing.lineItems,
@@ -1038,7 +1136,7 @@ export async function verifyPayment(userId, paymentId, input) {
   void paymentId;
   void input;
   await getStaffForUser(userId);
-  throw new AppError("Payment review is handled by the doctor's secretary.", 403);
+  throw new AppError("Payment review is handled by the Secretary.", 403);
 }
 
 export async function verifySecretaryPayment(userId, paymentId, input) {

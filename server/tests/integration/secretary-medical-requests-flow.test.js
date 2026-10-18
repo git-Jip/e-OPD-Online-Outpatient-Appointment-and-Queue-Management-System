@@ -239,8 +239,9 @@ try {
   });
   staffUserId = staffUser.id;
 
-  const priceRule = await prisma.servicePriceRule.create({
+  const priceRule = await prisma.doctorServicePriceRule.create({
     data: {
+      doctorId: doctorUser.doctor.id,
       code: `SEC-CONSULT-${stamp}`,
       name: "Secretary consultation",
       amount: 600,
@@ -266,6 +267,17 @@ try {
     createdMedicalRequestPriceRule = true;
   }
   medicalRequestPriceRuleId = medicalRequestPriceRule.id;
+  const doctorMedicalRequestPriceRule = await prisma.doctorServicePriceRule.create({
+    data: {
+      doctorId: doctorUser.doctor.id,
+      code: "REQUEST_MEDICAL_CERTIFICATE",
+      name: "Medical certificate",
+      amount: 200,
+      createdById: secretaryUserId,
+      updatedById: secretaryUserId,
+    },
+  });
+  medicalRequestPriceRuleId = doctorMedicalRequestPriceRule.id;
 
   const appointment = await prisma.appointment.create({
     data: {
@@ -569,7 +581,7 @@ try {
   );
   await assert.rejects(
     uploadMedicalDocument(visibleRequest.id, doctorHeaders),
-    /409: The doctor's secretary must approve this request before document preparation/,
+    /409: The Secretary must approve this request before document preparation/,
   );
 
   const inReview = await request(
@@ -916,11 +928,16 @@ try {
   }
 
   if (priceRuleId) {
-    await prisma.servicePriceRule.deleteMany({ where: { id: priceRuleId } });
+    await prisma.doctorServicePriceRule.deleteMany({ where: { id: priceRuleId } });
   }
   if (createdMedicalRequestPriceRule && medicalRequestPriceRuleId) {
     await prisma.servicePriceRule.deleteMany({
-      where: { id: medicalRequestPriceRuleId },
+      where: { code: "REQUEST_MEDICAL_CERTIFICATE" },
+    });
+  }
+  if (doctorUserId) {
+    await prisma.doctorServicePriceRule.deleteMany({
+      where: { doctor: { userId: doctorUserId } },
     });
   }
 

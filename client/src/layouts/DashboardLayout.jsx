@@ -56,6 +56,7 @@ function LogoutIcon() {
 }
 
 function formatRole(role) {
+  if (role === "DOCTOR_SECRETARY") return "Secretary";
   return role?.replaceAll("_", " ") ?? "User";
 }
 

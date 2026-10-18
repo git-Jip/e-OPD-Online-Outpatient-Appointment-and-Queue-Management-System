@@ -233,7 +233,7 @@ export function SecretaryDashboard() {
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-end">
           <div>
             <p className="text-sm font-semibold text-(--hero-eyebrow)">
-              Doctor secretary workspace
+              Secretary workspace
             </p>
             <h1 className="mt-2 max-w-3xl text-3xl font-semibold tracking-tight sm:text-4xl">
               Keep the doctor's OPD day organized.

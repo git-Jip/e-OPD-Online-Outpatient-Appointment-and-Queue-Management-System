@@ -12,6 +12,7 @@ export async function ensureConsultationCharge(
     where: { id: appointmentId },
     select: {
       id: true,
+      doctorId: true,
       bookingPath: true,
       status: true,
       paymentRecord: { select: { id: true } },
@@ -30,8 +31,9 @@ export async function ensureConsultationCharge(
   const priceRuleCode =
     consultationPriceRuleCodes[appointment.bookingPath] ??
     consultationPriceRuleCodes.APPOINTMENT;
-  const priceRule = await transaction.servicePriceRule.findFirst({
+  const priceRule = await transaction.doctorServicePriceRule.findFirst({
     where: {
+      doctorId: appointment.doctorId,
       code: priceRuleCode,
       isActive: true,
     },
@@ -44,7 +46,7 @@ export async function ensureConsultationCharge(
   const payment = await transaction.paymentRecord.create({
     data: {
       appointmentId: appointment.id,
-      servicePriceRuleId: priceRule.id,
+      doctorServicePriceRuleId: priceRule.id,
       subtotal: priceRule.amount,
       totalDiscount: 0,
       amountDue: priceRule.amount,

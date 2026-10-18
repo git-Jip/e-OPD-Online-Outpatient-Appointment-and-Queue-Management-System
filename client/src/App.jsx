@@ -9,7 +9,7 @@ import { AdminAuditPage } from "./pages/administrator/AdminAuditPage.jsx";
 import { AdminBackupPage } from "./pages/administrator/AdminBackupPage.jsx";
 import { AdminDashboard } from "./pages/administrator/AdminDashboard.jsx";
 import { AdminPrivilegesPage } from "./pages/administrator/AdminPrivilegesPage.jsx";
-import { AdminPriceRulesPage } from "./pages/administrator/AdminPriceRulesPage.jsx";
+import { SecretaryPriceRulesPage } from "./pages/doctor-secretary/SecretaryPriceRulesPage.jsx";
 import { AdminUsersPage } from "./pages/administrator/AdminUsersPage.jsx";
 import { LoginPage } from "./pages/auth/LoginPage.jsx";
 import { ApplicationMfaPage } from "./pages/auth/ApplicationMfaPage.jsx";
@@ -126,6 +126,7 @@ export function App() {
           <Route path="/secretary/patients" element={<SecretaryPatientsPage />} />
           <Route path="/secretary/medical-requests" element={<SecretaryMedicalRequestsPage />} />
           <Route path="/secretary/payments" element={<SecretaryPaymentsPage />} />
+          <Route path="/secretary/price-rules" element={<SecretaryPriceRulesPage />} />
           <Route path="/secretary/priorities" element={<SecretaryPriorityPage />} />
         <Route path="/secretary/walk-ins" element={<SecretaryWalkInPage />} />
         </Route>
@@ -147,7 +148,6 @@ export function App() {
           <Route path="/admin/dashboard" element={<AdminDashboard />} />
           <Route path="/admin/users" element={<AdminUsersPage />} />
           <Route path="/admin/privileges" element={<AdminPrivilegesPage />} />
-          <Route path="/admin/price-rules" element={<AdminPriceRulesPage />} />
           <Route path="/admin/audit-trail" element={<AdminAuditPage />} />
           <Route path="/admin/backups" element={<AdminBackupPage />} />
           <Route path="/admin/archives" element={<AdminArchivePage />} />

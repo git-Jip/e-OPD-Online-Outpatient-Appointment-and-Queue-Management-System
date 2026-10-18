@@ -3,6 +3,7 @@ import { app } from "./app.js";
 import { env } from "./config/env.js";
 import { prisma } from "./config/prisma.js";
 import { ensureSystemRoles } from "./services/roleService.js";
+import { backfillMissingDoctorPrices } from "./services/doctorPriceRuleService.js";
 import { expirePastAppointments } from "./services/appointmentExpiryService.js";
 import { autoCloseEndedQueueSessions } from "./services/queueSessionClosureService.js";
 import { startOffsiteBackupScheduler } from "./services/offsiteBackupScheduler.js";
@@ -15,6 +16,7 @@ import {
 
 async function startServer() {
   await ensureSystemRoles();
+  await backfillMissingDoctorPrices();
   await expirePastAppointments();
   await autoCloseEndedQueueSessions();
   await failStaleProcessingSms();

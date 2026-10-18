@@ -5,10 +5,10 @@ import {
   useReverifiedAction,
 } from "../../hooks/useReverifiedAction.js";
 import {
-  createServicePriceRule,
-  getServicePriceRules,
-  updateServicePriceRule,
-} from "../../services/adminService.js";
+  createManagedDoctorPriceRule,
+  getManagedDoctorPriceRules,
+  updateManagedDoctorPriceRule,
+} from "../../services/doctorModuleService.js";
 import { getApiError } from "../../services/api.js";
 import { money } from "../../utils/money.js";
 
@@ -72,14 +72,15 @@ function groupTemplates(templates) {
   }, {});
 }
 
-export function AdminPriceRulesPage() {
+export function SecretaryPriceRulesPage() {
   const createRuleWithVerification = useReverifiedAction(
-    createServicePriceRule,
+    createManagedDoctorPriceRule,
   );
   const updateRuleWithVerification = useReverifiedAction(
-    updateServicePriceRule,
+    updateManagedDoctorPriceRule,
   );
   const [priceRules, setPriceRules] = useState([]);
+  const [doctorName, setDoctorName] = useState("");
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState("");
   const [loading, setLoading] = useState(true);
@@ -90,7 +91,9 @@ export function AdminPriceRulesPage() {
   const loadPriceRules = useCallback(async () => {
     setError("");
     try {
-      setPriceRules(await getServicePriceRules());
+      const result = await getManagedDoctorPriceRules();
+      setPriceRules(result.priceRules);
+      setDoctorName(result.doctorName);
     } catch (requestError) {
       setError(getApiError(requestError));
     } finally {
@@ -187,8 +190,8 @@ export function AdminPriceRulesPage() {
           Price rules
         </h1>
         <p className="mt-2 max-w-3xl text-sm leading-6 text-(--hero-body) sm:text-base">
-          Maintain the standard OPD service prices that billing staff and doctor
-          secretaries can apply to appointment charges and medical request fees.
+          Manage consultation and medical request prices for {doctorName || "your assigned doctor"}.
+          These prices apply only to that doctor's future charges.
         </p>
       </div>
 

@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
+import { Pager } from "../../components/common/Pager.jsx";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import { isPaymentForReview } from "../../utils/payments.js";
 import { getLocalDateText } from "../../utils/date.js";
@@ -23,6 +24,7 @@ const emptyForm = {
 };
 
 const emptyListLoader = async () => [];
+const historyPageSize = 10;
 const defaultBillableStatuses = [];
 const defaultHistoryPaymentStatuses = ["VERIFIED"];
 const defaultWorklistPaymentStatuses = [
@@ -869,6 +871,7 @@ function comparePayments(left, right) {
 export function PaymentWorkspacePage({
   getAppointmentsForBilling = emptyListLoader,
   getPaymentRecords,
+  getHistoryPage = null,
   generatePaymentQr = null,
   getPaymentQrStatus = null,
   saveMedicalRequestPaymentRecord = emptyListLoader,
@@ -917,6 +920,11 @@ export function PaymentWorkspacePage({
   const [billBreakdownOpen, setBillBreakdownOpen] = useState(false);
   const [searchDraft, setSearchDraft] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
+  const historySearchTerm = getHistoryPage ? searchTerm : "";
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyTotal, setHistoryTotal] = useState(null);
+  const [historyPageCount, setHistoryPageCount] = useState(1);
+  const loadRequestId = useRef(0);
   const [qrDialog, setQrDialog] = useState(null);
   const [qrLoading, setQrLoading] = useState(false);
   const [qrSyncing, setQrSyncing] = useState(false);
@@ -924,24 +932,44 @@ export function PaymentWorkspacePage({
   const [qrNow, setQrNow] = useState(Date.now());
 
   const loadData = useCallback(async ({ silent = false } = {}) => {
+    const requestId = ++loadRequestId.current;
     setError("");
     if (!silent) {
       setLoading(true);
     }
 
     try {
-      const [appointmentsForDate, paymentsForDate, activePriceRules] =
+      const isPagedHistory = Boolean(getHistoryPage && paymentView === "HISTORY");
+      const historyFilters = {
+        page: isPagedHistory ? historyPage : 1,
+        pageSize: isPagedHistory ? historyPageSize : 1,
+        type: activePaymentType,
+        search: historySearchTerm,
+      };
+      const [appointmentsForDate, paymentsForDate, activePriceRules, historyResult] =
         await Promise.all([
           canRecordPayments
             ? getAppointmentsForBilling({ date })
             : emptyListLoader(),
-          getPaymentRecords({
-            ...(filterPaymentsByDate && date ? { date } : {}),
-            ...(activePaymentType === "ALL" ? {} : { type: activePaymentType }),
-          }),
+          isPagedHistory
+            ? emptyListLoader()
+            : getPaymentRecords({
+                ...(filterPaymentsByDate && date ? { date } : {}),
+                ...(activePaymentType === "ALL" ? {} : { type: activePaymentType }),
+              }),
           canRecordPayments ? getPriceRules() : emptyListLoader(),
+          getHistoryPage
+            ? isPagedHistory
+              ? getHistoryPage(historyFilters)
+              : getHistoryPage(historyFilters).catch(() => null)
+            : null,
         ]);
-      const paymentRecords = asList(paymentsForDate);
+      if (requestId !== loadRequestId.current) return;
+      if (isPagedHistory && historyPage > historyResult.pageInfo.pageCount) {
+        setHistoryPage(historyResult.pageInfo.pageCount);
+        return;
+      }
+      const paymentRecords = asList(isPagedHistory ? historyResult.payments : paymentsForDate);
       const billable = asList(appointmentsForDate).filter(
         (appointment) =>
           appointment.status !== "CANCELLED" &&
@@ -951,6 +979,8 @@ export function PaymentWorkspacePage({
 
       setAppointments(billable);
       setPayments(paymentRecords);
+      setHistoryTotal(historyResult?.pageInfo.total ?? null);
+      setHistoryPageCount(historyResult?.pageInfo.pageCount ?? 1);
       setPriceRules(asList(activePriceRules));
       setLastUpdated(new Date());
       const selectedPaymentStillVisible = paymentRecords.some(
@@ -983,9 +1013,9 @@ export function PaymentWorkspacePage({
         };
       });
     } catch (requestError) {
-      setError(getApiError(requestError));
+      if (requestId === loadRequestId.current) setError(getApiError(requestError));
     } finally {
-      if (!silent) {
+      if (requestId === loadRequestId.current) {
         setLoading(false);
       }
     }
@@ -997,11 +1027,14 @@ export function PaymentWorkspacePage({
     date,
     getAppointmentsForBilling,
     getPaymentRecords,
+    getHistoryPage,
     getPriceRules,
+    historyPage,
     historyPaymentStatuses,
     paymentView,
     recordMode,
     selectedPaymentId,
+    historySearchTerm,
     worklistPaymentStatuses,
   ]);
 
@@ -1037,13 +1070,14 @@ export function PaymentWorkspacePage({
         )
         .filter(
           (payment) =>
+            (getHistoryPage && paymentView === "HISTORY") ||
             !normalizedSearchTerm ||
             paymentPatientName(payment)
               .toLowerCase()
               .includes(normalizedSearchTerm),
         );
     },
-    [activePaymentType, payments, searchTerm],
+    [activePaymentType, getHistoryPage, paymentView, payments, searchTerm],
   );
 
   const countablePayments = useMemo(
@@ -1058,8 +1092,8 @@ export function PaymentWorkspacePage({
     [activePaymentType, isReadOnlyPaymentView, matchingPayments, payments],
   );
   const viewCounts = useMemo(
-    () =>
-      countablePayments.reduce(
+    () => {
+      const counts = countablePayments.reduce(
         (counts, payment) => ({
           history:
             counts.history +
@@ -1069,26 +1103,38 @@ export function PaymentWorkspacePage({
             (worklistPaymentStatuses.includes(payment.status) ? 1 : 0),
         }),
         { history: 0, worklist: 0 },
-      ),
-    [countablePayments, historyPaymentStatuses, worklistPaymentStatuses],
+      );
+      return {
+        ...counts,
+        history: getHistoryPage && historyTotal !== null ? historyTotal : counts.history,
+      };
+    },
+    [countablePayments, getHistoryPage, historyPaymentStatuses, historyTotal, worklistPaymentStatuses],
   );
 
   const filteredPayments = useMemo(
-    () =>
-      matchingPayments
+    () => {
+      const visible = matchingPayments
         .filter((payment) =>
           paymentView === "HISTORY"
             ? historyPaymentStatuses.includes(payment.status)
             : worklistPaymentStatuses.includes(payment.status),
-        )
-        .sort(comparePayments),
+        );
+      return getHistoryPage && paymentView === "HISTORY"
+        ? visible
+        : visible.sort(comparePayments);
+    },
     [
+      getHistoryPage,
       historyPaymentStatuses,
       matchingPayments,
       paymentView,
       worklistPaymentStatuses,
     ],
   );
+  const visibleRecordCount = getHistoryPage && paymentView === "HISTORY"
+    ? historyTotal ?? filteredPayments.length
+    : filteredPayments.length;
 
   const selectedReviewPayment = useMemo(
     () =>
@@ -1286,9 +1332,12 @@ export function PaymentWorkspacePage({
         : priceRules,
     [isChargeOnly, priceRules, selectedPaymentIsMedicalRequest],
   );
+  const savedBillPriceRule = selectedReviewPayment?.servicePriceRule ?? null;
   const selectedPriceRule = useMemo(
-    () => billingPriceRules.find((rule) => rule.id === form.servicePriceRuleId),
-    [billingPriceRules, form.servicePriceRuleId],
+    () => savedBillPriceRule?.id === form.servicePriceRuleId
+      ? savedBillPriceRule
+      : billingPriceRules.find((rule) => rule.id === form.servicePriceRuleId),
+    [billingPriceRules, form.servicePriceRuleId, savedBillPriceRule],
   );
 
   const additionalServicesTotal = useMemo(
@@ -1406,7 +1455,9 @@ export function PaymentWorkspacePage({
       }
 
       if (name === "servicePriceRuleId") {
-        const rule = billingPriceRules.find(
+        const rule = savedBillPriceRule?.id === value
+          ? savedBillPriceRule
+          : billingPriceRules.find(
           (priceRule) => priceRule.id === value,
         );
         return {
@@ -1450,18 +1501,29 @@ export function PaymentWorkspacePage({
 
   function searchPayments(event) {
     event.preventDefault();
+    setHistoryPage(1);
     setSearchTerm(searchDraft);
   }
 
   function selectPaymentView(nextView) {
     if (nextView === paymentView) return;
     setPaymentView(nextView);
+    setHistoryPage(1);
     if (isReadOnlyPaymentView) {
       setSearchDraft("");
       setSearchTerm("");
     }
     setRejectingPaymentId("");
     setRejectionReason("");
+    setSelectedPaymentId("");
+    setChargeEditorOpen(false);
+    setOnsitePaymentOpen(false);
+    setBillBreakdownOpen(false);
+    setForm(emptyForm);
+  }
+
+  function selectHistoryPage(nextPage) {
+    setHistoryPage(nextPage);
     setSelectedPaymentId("");
     setChargeEditorOpen(false);
     setOnsitePaymentOpen(false);
@@ -1726,7 +1788,7 @@ export function PaymentWorkspacePage({
               <span aria-hidden="true">·</span>
               <span>{paymentView === "HISTORY" ? "History" : "Worklist"} view</span>
               <span aria-hidden="true">·</span>
-              <span>{filteredPayments.length} records</span>
+              <span>{visibleRecordCount} records</span>
             </>
           }
         />
@@ -1788,7 +1850,7 @@ export function PaymentWorkspacePage({
             {paymentView === "HISTORY" ? "History" : "Worklist"} view
           </span>
           <span className="h-1 w-1 rounded-full bg-hairline" />
-          <span>{filteredPayments.length} records</span>
+          <span>{visibleRecordCount} records</span>
         </div>
       </div>
       )}
@@ -1838,6 +1900,7 @@ export function PaymentWorkspacePage({
                     value={activePaymentType}
                     onChange={(event) => {
                       setActivePaymentType(event.target.value);
+                      setHistoryPage(1);
                       setSelectedPaymentId("");
                       setChargeEditorOpen(false);
                       setOnsitePaymentOpen(false);
@@ -1857,9 +1920,11 @@ export function PaymentWorkspacePage({
                   <input
                     type="search"
                     value={searchDraft}
+                    maxLength={getHistoryPage ? 100 : undefined}
                     onChange={(event) => {
                       setSearchDraft(event.target.value);
                       setSearchTerm(event.target.value);
+                      setHistoryPage(1);
                     }}
                     className="aesthetic-input h-10 w-52 rounded-lg py-2 text-sm"
                     placeholder={
@@ -1981,6 +2046,18 @@ export function PaymentWorkspacePage({
               />
             ))
           )}
+          {getHistoryPage && paymentView === "HISTORY" && historyTotal > historyPageSize ? (
+            <Pager
+              page={historyPage}
+              pageCount={historyPageCount}
+              hasPrevious={historyPage > 1 && !loading}
+              hasNext={historyPage < historyPageCount && !loading}
+              onPrevious={() => selectHistoryPage(historyPage - 1)}
+              onNext={() => selectHistoryPage(historyPage + 1)}
+              itemName="payment history"
+              className="border-t border-hairline px-5 py-4"
+            />
+          ) : null}
         </section>
 
         {canRecordPayments && paymentView !== "HISTORY" ? (
@@ -2437,9 +2514,17 @@ export function PaymentWorkspacePage({
                           className="aesthetic-input mt-1 rounded-lg"
                         >
                           <option value="">Manual charge</option>
+                          {savedBillPriceRule &&
+                          !billingPriceRules.some((rule) => rule.id === savedBillPriceRule.id) ? (
+                            <option value={savedBillPriceRule.id}>
+                              Saved bill rate | {money(savedBillPriceRule.amount)}
+                            </option>
+                          ) : null}
                           {billingPriceRules.map((rule) => (
                             <option key={rule.id} value={rule.id}>
-                              {rule.name} | {money(rule.amount)}
+                              {rule.name} | {money(savedBillPriceRule?.id === rule.id
+                                ? savedBillPriceRule.amount
+                                : rule.amount)}
                             </option>
                           ))}
                         </select>

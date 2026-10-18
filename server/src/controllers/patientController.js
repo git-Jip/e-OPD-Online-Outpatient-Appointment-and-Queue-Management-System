@@ -4,6 +4,7 @@ import {
   cancelMedicalRequestSchema,
   createMedicalRequestSchema,
   idParamSchema,
+  medicalRequestPriceQuerySchema,
   recordClaimTargetParamSchema,
   updatePatientProfileSchema,
 } from "../common/validators/patientSchemas.js";
@@ -159,7 +160,8 @@ export async function getMedicalRequests(req, res) {
 }
 
 export async function getMedicalRequestPriceRules(req, res) {
-  const priceRules = await listMedicalRequestPriceRules();
+  const { appointmentId } = medicalRequestPriceQuerySchema.parse(req.query);
+  const priceRules = await listMedicalRequestPriceRules(req.auth.userId, appointmentId ?? null);
   res.json({ priceRules });
 }
 

@@ -88,6 +88,13 @@ export const paymentQuerySchema = z.object({
     .default("ALL"),
 });
 
+export const secretaryPaymentHistoryQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(10),
+  type: z.enum(["ALL", "APPOINTMENT", "SCHEDULE", "MEDICAL_REQUEST"]).default("ALL"),
+  search: z.string().trim().max(100).default(""),
+});
+
 export const checkoutExceptionQuerySchema = z.object({
   cursor: z.uuid().optional(),
 });

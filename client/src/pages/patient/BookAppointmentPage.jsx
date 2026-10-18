@@ -704,7 +704,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
                   </h2>
                   <p className="mt-2 text-sm leading-6 text-ink-soft">
                     {bookingPath === "APPOINTMENT"
-                      ? "Your preferred date and time will be reviewed by the doctor's secretary."
+                      ? "Your preferred date and time will be reviewed by the Secretary."
                       : "Same-day booking joins the doctor's queue immediately when the clinic list is open."}
                   </p>
                 </div>
