@@ -166,8 +166,8 @@ export async function getAppointments(req, res) {
 
 export async function getPatients(req, res) {
   const query = doctorPatientQuerySchema.parse(req.query);
-  const patients = await listDoctorPatients(req.auth.userId, query);
-  res.json({ patients });
+  const result = await listDoctorPatients(req.auth.userId, query);
+  res.json(query.pageSize ? result : { patients: result });
 }
 
 export async function archivePatientRecord(req, res) {

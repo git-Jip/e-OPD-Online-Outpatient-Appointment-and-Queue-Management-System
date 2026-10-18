@@ -58,7 +58,7 @@ export async function getDoctorPatients(filters = {}) {
   const response = await api.get("/doctor/patients", {
     params: filters,
   });
-  return response.data.patients;
+  return filters.pageSize ? response.data : response.data.patients;
 }
 
 export async function archiveDoctorPatient(patientId, reason) {

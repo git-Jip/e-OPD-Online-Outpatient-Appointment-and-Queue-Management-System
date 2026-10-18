@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useSearchParams } from "react-router-dom";
 import { PaymentMethodSelector } from "../../components/common/PaymentMethodSelector.jsx";
+import { Pager } from "../../components/common/Pager.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import { getApiError } from "../../services/api.js";
@@ -773,6 +774,11 @@ function SummaryItem({ label, value }) {
 export function PaymentPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [payments, setPayments] = useState([]);
+  const [paymentPage, setPaymentPage] = useState(1);
+  const [paymentPageCount, setPaymentPageCount] = useState(1);
+  const [paymentCounts, setPaymentCounts] = useState({ current: 0, history: 0 });
+  const [summary, setSummary] = useState({ balance: 0, pending: 0 });
+  const paymentRequestRef = useRef(0);
   const [paymentView, setPaymentView] = useState("CURRENT");
   const [selectedReceiptPayment, setSelectedReceiptPayment] = useState(null);
   const [breakdownPaymentId, setBreakdownPaymentId] = useState("");
@@ -792,15 +798,29 @@ export function PaymentPage() {
   const handledCheckoutReturnRef = useRef("");
 
   const loadPayments = useCallback(async () => {
+    const request = ++paymentRequestRef.current;
     setError("");
     try {
-      setPayments(await getPatientPayments());
+      const result = await getPatientPayments({
+        page: paymentPage,
+        pageSize: 10,
+        view: paymentView,
+        filter: activeFilter,
+      });
+      if (request !== paymentRequestRef.current) return;
+      setPayments(result.payments);
+      setPaymentPageCount(result.pageInfo.pageCount);
+      setPaymentCounts(result.counts);
+      setSummary(result.summary);
+      if (paymentPage > result.pageInfo.pageCount) {
+        setPaymentPage(result.pageInfo.pageCount);
+      }
     } catch (requestError) {
-      setError(getApiError(requestError));
+      if (request === paymentRequestRef.current) setError(getApiError(requestError));
     } finally {
-      setLoading(false);
+      if (request === paymentRequestRef.current) setLoading(false);
     }
-  }, []);
+  }, [paymentPage, paymentView, activeFilter]);
   const hasPendingSecretaryQr = useMemo(
     () => payments.some((payment) => hasActivePaymentQr(payment)),
     [payments],
@@ -848,6 +868,7 @@ export function PaymentPage() {
             ? "This bill is verified, but a checkout also needs staff review."
             : "Payment verified. It is now in Payment history.");
           setPaymentView("HISTORY");
+          setPaymentPage(1);
         } else if (synced.reconciliationRequired) {
           setAwaitingCheckoutId("");
           setAwaitingCheckoutHistoryId("");
@@ -928,6 +949,7 @@ export function PaymentPage() {
             ? "This bill is verified, but a checkout also needs staff review."
             : "Payment verified. It is now in Payment history.");
           setPaymentView("HISTORY");
+          setPaymentPage(1);
           setBreakdownPaymentId("");
         } else if (syncedPayment.reconciliationRequired) {
           setMessage("This checkout needs staff review. Your bill has not been changed.");
@@ -961,57 +983,7 @@ export function PaymentPage() {
     syncReturnedPayment();
   }, [loadPayments, searchParams, setSearchParams]);
 
-  const summary = useMemo(
-    () =>
-      payments.reduce(
-        (totals, payment) => {
-          const payable = ["UNPAID", "REJECTED"].includes(payment.status);
-          return {
-            balance: totals.balance + (payable ? payment.amountDue : 0),
-            pending:
-              totals.pending +
-              (payment.status === "PENDING_VERIFICATION" ? payment.amountDue : 0),
-          };
-        },
-        { balance: 0, pending: 0 },
-      ),
-    [payments],
-  );
-
-  const filteredPayments = useMemo(() => {
-    const activePayments = payments.filter(
-      (payment) => payment.status !== "VERIFIED",
-    );
-
-    if (activeFilter === "ALL") {
-      return activePayments;
-    }
-    if (activeFilter === "PAYABLE") {
-      return activePayments.filter((payment) =>
-        ["UNPAID", "REJECTED"].includes(payment.status),
-      );
-    }
-    return activePayments.filter((payment) => payment.status === activeFilter);
-  }, [payments, activeFilter]);
-
-  const verifiedPayments = useMemo(
-    () =>
-      payments
-        .filter((payment) => payment.status === "VERIFIED")
-        .sort((left, right) => {
-          const leftTime = new Date(
-            left.verifiedAt ?? left.paidAt ?? 0,
-          ).getTime();
-          const rightTime = new Date(
-            right.verifiedAt ?? right.paidAt ?? 0,
-          ).getTime();
-          return rightTime - leftTime;
-        }),
-    [payments],
-  );
-
-  const visiblePayments =
-    paymentView === "HISTORY" ? verifiedPayments : filteredPayments;
+  const visiblePayments = payments;
 
   const closeReceipt = useCallback(() => {
     setSelectedReceiptPayment(null);
@@ -1172,8 +1144,8 @@ export function PaymentPage() {
           const selected = paymentView === view.value;
           const count =
             view.value === "HISTORY"
-              ? verifiedPayments.length
-              : payments.filter((payment) => payment.status !== "VERIFIED").length;
+              ? paymentCounts.history
+              : paymentCounts.current;
 
           return (
             <button
@@ -1181,6 +1153,8 @@ export function PaymentPage() {
               type="button"
               onClick={() => {
                 setPaymentView(view.value);
+                setPaymentPage(1);
+                setLoading(true);
                 setBreakdownPaymentId("");
                 setSelectedReceiptPayment(null);
               }}
@@ -1218,6 +1192,8 @@ export function PaymentPage() {
                   type="button"
                   onClick={() => {
                     setActiveFilter(filter.value);
+                    setPaymentPage(1);
+                    setLoading(true);
                     setBreakdownPaymentId("");
                   }}
                   className={`rounded-xl border px-4 py-2 text-sm font-semibold transition ${
@@ -1257,11 +1233,11 @@ export function PaymentPage() {
                 </p>
               </div>
               <span className="rounded-full border border-hairline bg-white px-3 py-1 text-xs font-semibold text-ink-soft">
-                {verifiedPayments.length} records
+                {paymentCounts.history} records
               </span>
             </div>
             <div className="divide-y divide-hairline">
-              {verifiedPayments.map((payment) => (
+              {payments.map((payment) => (
                 <PaymentHistoryRow
                   key={payment.id}
                   payment={payment}
@@ -1271,7 +1247,7 @@ export function PaymentPage() {
             </div>
           </>
         ) : (
-          filteredPayments.map((payment) => {
+          payments.map((payment) => {
             const qrPaymentPending = hasActivePaymentQr(payment);
             const canPay =
               ["UNPAID", "REJECTED"].includes(payment.status) &&
@@ -1396,6 +1372,17 @@ export function PaymentPage() {
           })
         )}
       </div>
+
+      <Pager
+        className="mt-3"
+        itemName="payments"
+        page={paymentPage}
+        pageCount={paymentPageCount}
+        hasPrevious={paymentPage > 1}
+        hasNext={paymentPage < paymentPageCount}
+        onPrevious={() => { setLoading(true); setPaymentPage(paymentPage - 1); }}
+        onNext={() => { setLoading(true); setPaymentPage(paymentPage + 1); }}
+      />
 
       {selectedReceiptPayment
         ? createPortal(

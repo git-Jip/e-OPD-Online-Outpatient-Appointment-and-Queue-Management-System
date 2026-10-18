@@ -28,6 +28,7 @@ import { checkInAppointmentToQueue } from "./appointmentCheckInService.js";
 import { expirePastAppointments } from "./appointmentExpiryService.js";
 import { ensureConsultationCharge } from "./consultationBillingService.js";
 import { autoCloseEndedQueueSessions } from "./queueSessionClosureService.js";
+import { findPatientDirectoryPage } from "./patientDirectoryPage.js";
 import {
   enqueueDoctorCancellationSms,
   enqueueThirdInLineSms,
@@ -1841,7 +1842,12 @@ export async function listDoctorPatients(userId, query) {
   /* Nothing archived means the default list needs no condition at all, and
      the archived list is empty without a second query. */
   if (archivedView && archivedIds.length === 0) {
-    return [];
+    if (query.cursor) {
+      throw new AppError("Patient page cursor is invalid. Start at the first page.", 400);
+    }
+    return query.pageSize
+      ? { patients: [], pageInfo: { nextCursor: null } }
+      : [];
   }
 
   const archiveScope = archivedView
@@ -1856,7 +1862,7 @@ export async function listDoctorPatients(userId, query) {
     doctorId: doctor.id,
     ...(completedOnly ? { status: "COMPLETED" } : {}),
   };
-  const patients = await prisma.patient.findMany({
+  const patientQuery = {
     where: {
       appointments: { some: appointmentScope },
       ...archiveScope,
@@ -1878,7 +1884,16 @@ export async function listDoctorPatients(userId, query) {
     },
     orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
     take: search ? 50 : 200,
-  });
+  };
+  const page = query.pageSize
+    ? await findPatientDirectoryPage(prisma, {
+        where: patientQuery.where,
+        include: patientQuery.include,
+        pageSize: query.pageSize,
+        cursor: query.cursor,
+      })
+    : null;
+  const patients = page?.patients ?? await prisma.patient.findMany(patientQuery);
 
   const completedAppointments = patients.length
     ? await prisma.appointment.findMany({
@@ -1899,10 +1914,13 @@ export async function listDoctorPatients(userId, query) {
     completedByPatient.set(appointment.patientId, patientVisits);
   }
 
-  return patients.map((patient) => ({
+  const results = patients.map((patient) => ({
     ...serializeDoctorPatient(patient, completedByPatient.get(patient.id) ?? []),
     ...(archiveDetails ? { archive: archiveDetails.get(patient.id) ?? null } : {}),
   }));
+  return page
+    ? { patients: results, pageInfo: { nextCursor: page.nextCursor } }
+    : results;
 }
 
 export async function cancelDoctorAppointment(

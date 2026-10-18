@@ -8,6 +8,7 @@ import {
   updatePatientProfileSchema,
 } from "../common/validators/patientSchemas.js";
 import {
+  patientPaymentQuerySchema,
   submitPatientPaymentSchema,
   syncOnlinePaymentSchema,
 } from "../common/validators/paymentSchemas.js";
@@ -107,8 +108,9 @@ export async function getQueue(req, res) {
 }
 
 export async function getPayments(req, res) {
-  const payments = await listPatientPayments(req.auth.userId);
-  res.json({ payments });
+  const query = patientPaymentQuerySchema.parse(req.query);
+  const result = await listPatientPayments(req.auth.userId, query);
+  res.json(query.page ? result : { payments: result });
 }
 
 export async function payPayment(req, res) {

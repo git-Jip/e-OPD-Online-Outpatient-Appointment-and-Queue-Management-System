@@ -11,6 +11,11 @@ export const patientSearchSchema = z.object({
   search: z.string().trim().max(100).optional().or(z.literal("")),
   doctorId: z.string().uuid().optional().or(z.literal("")),
   view: z.enum(["ACTIVE", "ARCHIVED"]).optional(),
+  pageSize: z.coerce.number().int().min(1).max(50).optional(),
+  cursor: z.string().min(1).max(512).optional(),
+}).refine((query) => !query.cursor || query.pageSize, {
+  path: ["pageSize"],
+  message: "A page size is required with a cursor.",
 });
 
 export { archivePatientSchema } from "./doctorModuleSchemas.js";

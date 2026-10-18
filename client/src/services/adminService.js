@@ -2,7 +2,7 @@ import { api } from "./api.js";
 
 export async function getManagedUsers(filters = {}) {
   const response = await api.get("/admin/users", { params: filters });
-  return response.data.users;
+  return filters.page ? response.data : response.data.users;
 }
 
 export async function createManagedUser(user) {

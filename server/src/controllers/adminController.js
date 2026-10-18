@@ -43,8 +43,8 @@ import {
 
 export async function getUsers(req, res) {
   const query = adminUserQuerySchema.parse(req.query);
-  const users = await listManagedUsers(query);
-  res.json({ users });
+  const result = await listManagedUsers(query);
+  res.json(query.page ? result : { users: result });
 }
 
 export async function createUser(req, res) {

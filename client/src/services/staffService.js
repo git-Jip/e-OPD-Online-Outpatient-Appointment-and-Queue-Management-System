@@ -26,7 +26,7 @@ export async function getStaffPatients(filters = {}) {
   const response = await api.get("/staff/patients", {
     params: filters,
   });
-  return response.data.patients;
+  return filters.pageSize ? response.data : response.data.patients;
 }
 
 export async function archiveStaffPatient(patientId, reason) {
