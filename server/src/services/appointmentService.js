@@ -379,6 +379,8 @@ export async function bookPatientAppointment(userId, input) {
                 },
               });
             } else {
+              const requestedAt = new Date();
+
               await transaction.notification.create({
                 data: {
                   userId,
@@ -388,9 +390,40 @@ export async function bookPatientAppointment(userId, input) {
                   status: "SENT",
                   title: "Appointment request received",
                   message: `Your appointment request for ${input.appointmentDate} at ${bookingSlot.startTime} has been received and is waiting for approval.`,
-                  sentAt: new Date(),
+                  sentAt: requestedAt,
                 },
               });
+
+              /* A request sits as PENDING until a secretary acts on it, so the
+                 people who can act are told it arrived rather than having to
+                 notice it on the Requests tab. */
+              const secretaries = await transaction.doctorSecretary.findMany({
+                where: {
+                  assignedDoctorId: input.doctorId,
+                  isActive: true,
+                  user: { status: "ACTIVE" },
+                },
+                select: { userId: true },
+              });
+
+              if (secretaries.length > 0) {
+                const patientName = [patient.firstName, patient.lastName]
+                  .filter(Boolean)
+                  .join(" ");
+
+                await transaction.notification.createMany({
+                  data: secretaries.map((secretary) => ({
+                    userId: secretary.userId,
+                    appointmentId: createdAppointment.id,
+                    type: "GENERAL",
+                    channel: "IN_APP",
+                    status: "SENT",
+                    title: "New appointment request",
+                    message: `${patientName} requested ${input.appointmentDate} at ${bookingSlot.startTime}. Review it on the Appointments page.`,
+                    sentAt: requestedAt,
+                  })),
+                });
+              }
             }
 
             return createdAppointment.id;
