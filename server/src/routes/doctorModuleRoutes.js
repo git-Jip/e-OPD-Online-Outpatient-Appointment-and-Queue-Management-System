@@ -101,7 +101,6 @@ doctorModuleRouter.patch(
 doctorModuleRouter.post(
   "/medical-requests/:id/document",
   authorizeRoles("DOCTOR"),
-  requireReverification,
   uploadDocument.single("document"),
   uploadMedicalRequestDocument,
 );

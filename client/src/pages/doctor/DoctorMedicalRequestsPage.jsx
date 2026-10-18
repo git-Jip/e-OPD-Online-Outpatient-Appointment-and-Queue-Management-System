@@ -71,9 +71,6 @@ function formatPaymentAmount(payment) {
 }
 
 export function DoctorMedicalRequestsPage() {
-  const uploadDocument = useReverifiedAction(
-    uploadDoctorMedicalRequestDocument,
-  );
   const removeDocumentWithVerification = useReverifiedAction(
     removeDoctorMedicalRequestDocument,
   );
@@ -305,7 +302,7 @@ export function DoctorMedicalRequestsPage() {
     setMessage("");
     setRefreshWarning("");
     try {
-      await uploadDocument(
+      await uploadDoctorMedicalRequestDocument(
         requestId,
         file,
         request.requestType === "MEDICAL_CERTIFICATE"
@@ -353,7 +350,7 @@ export function DoctorMedicalRequestsPage() {
         showDetails(requestId);
         await inspectUncertainUpload(attempt);
       } else {
-        setError(getSensitiveActionError(requestError));
+        setError(getApiError(requestError));
       }
     } finally {
       uploadsInFlightRef.current.delete(requestId);
