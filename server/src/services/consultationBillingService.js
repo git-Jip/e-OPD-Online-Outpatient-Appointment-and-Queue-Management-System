@@ -36,6 +36,7 @@ export async function ensureConsultationCharge(
       doctorId: appointment.doctorId,
       code: priceRuleCode,
       isActive: true,
+      removedAt: null,
     },
   });
 

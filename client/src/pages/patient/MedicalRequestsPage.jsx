@@ -19,20 +19,13 @@ const today = getLocalDateText();
 
 const initialForm = {
   appointmentId: "",
-  requestType: "MEDICAL_CERTIFICATE",
+  priceRuleId: "",
+  requestType: "",
   otherRequestDetails: "",
   purpose: "",
   details: "",
   preferredDate: "",
 };
-
-const requestTypes = [
-  { value: "MEDICAL_CERTIFICATE", label: "Medical certificate" },
-  { value: "MEDICAL_ABSTRACT", label: "Medical abstract" },
-  { value: "PRESCRIPTION_COPY", label: "Prescription copy" },
-  { value: "LABORATORY_REQUEST", label: "Laboratory request" },
-  { value: "OTHER", label: "Other request" },
-];
 
 const cancellableStatuses = ["PENDING", "IN_REVIEW"];
 const statusFilters = [
@@ -47,6 +40,10 @@ function formatLabel(value) {
     .replaceAll("_", " ")
     .toLowerCase()
     .replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function requestName(request) {
+  return request.priceRule?.name ?? formatLabel(request.requestType);
 }
 
 function requestStatusLabel(request) {
@@ -115,7 +112,7 @@ function MedicalRequestRow({ request, onOpen }) {
       type="button"
       onClick={onOpen}
       aria-haspopup="dialog"
-      aria-label={`View ${formatLabel(request.requestType)} request details`}
+      aria-label={`View ${requestName(request)} request details`}
       className="group grid w-full gap-3 px-4 py-4 text-left transition hover:bg-brand-50/60 focus-visible:bg-brand-50/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500 sm:px-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(9rem,0.5fr)_minmax(10rem,0.6fr)_auto] lg:items-center lg:gap-5"
     >
       <div className="flex min-w-0 items-center gap-3">
@@ -138,7 +135,7 @@ function MedicalRequestRow({ request, onOpen }) {
         <div className="min-w-0">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <h3 className="truncate font-semibold text-ink">
-              {formatLabel(request.requestType)}
+              {requestName(request)}
             </h3>
             <StatusBadge
               className="shrink-0"
@@ -281,7 +278,7 @@ function MedicalRequestDetailsModal({
                 id="medical-request-details-title"
                 className="mt-1 text-xl font-semibold tracking-tight text-ink"
               >
-                {formatLabel(request.requestType)}
+                {requestName(request)}
               </h2>
               <p className="mt-1 text-sm font-medium text-ink-soft">
                 Submitted {displayDate(request.createdAt)}
@@ -525,6 +522,8 @@ export function MedicalRequestsPage() {
   const [requests, setRequests] = useState([]);
   const [appointments, setAppointments] = useState([]);
   const [priceRules, setPriceRules] = useState([]);
+  const [priceRulesLoading, setPriceRulesLoading] = useState(false);
+  const [priceRuleRefreshKey, setPriceRuleRefreshKey] = useState(0);
   const [activeStatus, setActiveStatus] = useState("ALL");
   const [selectedRequestId, setSelectedRequestId] = useState("");
   const [cancelId, setCancelId] = useState("");
@@ -550,29 +549,57 @@ export function MedicalRequestsPage() {
     loadData();
   }, [loadData]);
 
-  useRealtimeRefresh(loadData);
+  useRealtimeRefresh(() => {
+    loadData();
+    setPriceRuleRefreshKey((current) => current + 1);
+  });
 
   useEffect(() => {
     let current = true;
     setPriceRules([]);
-    getMedicalRequestPriceRules(form.appointmentId || null)
-      .then((rules) => { if (current) setPriceRules(rules); })
-      .catch((requestError) => { if (current) setError(getApiError(requestError)); });
-    return () => { current = false; };
-  }, [form.appointmentId]);
+    setPriceRulesLoading(Boolean(form.appointmentId));
+    if (!form.appointmentId) return () => { current = false; };
 
-  const selectedPriceRule = priceRules.find(
-    (entry) => entry.requestType === form.requestType,
-  )?.priceRule;
-  const selectedRequestType = requestTypes.find(
-    (type) => type.value === form.requestType,
+    const appointmentId = form.appointmentId;
+    getMedicalRequestPriceRules(appointmentId)
+      .then((rules) => {
+        if (!current) return;
+        setPriceRules(rules);
+        const available = rules.filter((entry) => entry.priceRule);
+        setForm((previous) => {
+          if (previous.appointmentId !== appointmentId) return previous;
+          const selected = available.find((entry) => entry.priceRule.id === previous.priceRuleId) ?? available[0];
+          if (previous.priceRuleId === (selected?.priceRule.id ?? "") &&
+              previous.requestType === (selected?.requestType ?? "")) return previous;
+          return {
+            ...previous,
+            priceRuleId: selected?.priceRule.id ?? "",
+            requestType: selected?.requestType ?? "",
+            otherRequestDetails: selected?.priceRule.code === "REQUEST_OTHER" ? previous.otherRequestDetails : "",
+          };
+        });
+        setPriceRulesLoading(false);
+      })
+      .catch((requestError) => {
+        if (!current) return;
+        setError(getApiError(requestError));
+        setPriceRulesLoading(false);
+      });
+    return () => { current = false; };
+  }, [form.appointmentId, priceRuleRefreshKey]);
+
+  const availableRequestTypes = priceRules.filter((entry) => entry.priceRule);
+  const selectedRequestType = availableRequestTypes.find(
+    (entry) => entry.priceRule.id === form.priceRuleId,
   );
+  const selectedPriceRule = selectedRequestType?.priceRule;
+  const needsOtherDetails = selectedPriceRule?.code === "REQUEST_OTHER";
   const selectedAppointment = appointments.find(
     (appointment) => appointment.id === form.appointmentId,
   );
   const selectedPriceText = selectedPriceRule
     ? money(selectedPriceRule.amount)
-    : "To be set by the clinic";
+    : "Unavailable";
   const trackableRequests = useMemo(
     () =>
       requests.filter(
@@ -629,7 +656,14 @@ export function MedicalRequestsPage() {
     setForm((current) => {
       const nextForm = { ...current, [name]: value };
 
-      if (name === "requestType" && value !== "OTHER") {
+      if (name === "priceRuleId") {
+        const selected = priceRules.find((entry) => entry.priceRule?.id === value);
+        nextForm.requestType = selected?.requestType ?? "";
+        if (selected?.priceRule?.code !== "REQUEST_OTHER") nextForm.otherRequestDetails = "";
+      }
+      if (name === "appointmentId") {
+        nextForm.priceRuleId = "";
+        nextForm.requestType = "";
         nextForm.otherRequestDetails = "";
       }
 
@@ -649,7 +683,12 @@ export function MedicalRequestsPage() {
       const { otherRequestDetails, ...requestPayload } = form;
       const trimmedOtherDetails = otherRequestDetails.trim();
 
-      if (form.requestType === "OTHER" && trimmedOtherDetails.length < 2) {
+      if (priceRulesLoading || !selectedPriceRule) {
+        setError("Select an available request type for this appointment.");
+        return;
+      }
+
+      if (needsOtherDetails && trimmedOtherDetails.length < 2) {
         setError("Please specify the other medical request.");
         return;
       }
@@ -662,7 +701,7 @@ export function MedicalRequestsPage() {
       await createMedicalRequest({
         ...requestPayload,
         details:
-          form.requestType === "OTHER"
+          needsOtherDetails
             ? [
                 `Please specify: ${trimmedOtherDetails}`,
                 requestPayload.details.trim(),
@@ -710,8 +749,7 @@ export function MedicalRequestsPage() {
           Medical requests
         </h1>
         <p className="mt-2 max-w-3xl text-sm leading-6 text-ink-soft sm:text-base">
-          Request certificates, abstracts, prescription copies, and other OPD
-          documents for secretary review.
+          Request available OPD documents for secretary review.
         </p>
       </div>
 
@@ -742,15 +780,25 @@ export function MedicalRequestsPage() {
             <label className="block text-[0.9375rem] font-semibold text-ink">
               Request type
               <select
-                name="requestType"
-                value={form.requestType}
+                name="priceRuleId"
+                value={form.priceRuleId}
                 onChange={updateField}
+                disabled={!form.appointmentId || priceRulesLoading || availableRequestTypes.length === 0}
                 className="aesthetic-input mt-1.5 border-hairline focus:border-brand-deep-500 focus:ring-brand-deep-100"
                 required
               >
-                {requestTypes.map((type) => (
-                  <option key={type.value} value={type.value}>
-                    {type.label}
+                <option value="">
+                  {!form.appointmentId
+                    ? "Select an appointment first"
+                    : priceRulesLoading
+                      ? "Loading request types..."
+                      : availableRequestTypes.length === 0
+                        ? "No request types available"
+                        : "Select request type"}
+                </option>
+                {availableRequestTypes.map((entry) => (
+                  <option key={entry.priceRule.id} value={entry.priceRule.id}>
+                    {entry.priceRule.name}
                   </option>
                 ))}
               </select>
@@ -775,7 +823,7 @@ export function MedicalRequestsPage() {
             </label>
           </div>
 
-          {form.requestType === "OTHER" ? (
+          {needsOtherDetails ? (
             <FormField
               label="Please specify"
               name="otherRequestDetails"
@@ -817,7 +865,7 @@ export function MedicalRequestsPage() {
             <textarea
               name="details"
               rows="4"
-              maxLength={form.requestType === "OTHER" ? "760" : "1000"}
+              maxLength={needsOtherDetails ? "760" : "1000"}
               value={form.details}
               onChange={updateField}
               placeholder="Add supporting details for the doctor and secretary, if needed."
@@ -831,7 +879,7 @@ export function MedicalRequestsPage() {
             </p>
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || priceRulesLoading || !selectedPriceRule}
               className="primary-action w-full sm:w-auto"
             >
               {submitting ? "Submitting..." : "Submit request"}
@@ -847,7 +895,7 @@ export function MedicalRequestsPage() {
             <div className="bg-white p-4">
               <p className="text-[0.9375rem] font-semibold text-ink-soft">Document</p>
               <p className="mt-1 text-lg font-semibold text-ink">
-                {selectedRequestType?.label ?? "Medical document"}
+                {selectedPriceRule?.name ?? "Medical document"}
               </p>
             </div>
             <div className="bg-white p-4">

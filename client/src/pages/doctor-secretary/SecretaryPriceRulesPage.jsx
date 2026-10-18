@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ConfirmDialog } from "../../components/common/ConfirmDialog.jsx";
+import { FormDialog } from "../../components/common/FormDialog.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
-import {
-  getSensitiveActionError,
-  useReverifiedAction,
-} from "../../hooks/useReverifiedAction.js";
 import {
   createManagedDoctorPriceRule,
   getManagedDoctorPriceRules,
+  removeManagedDoctorPriceRule,
+  removeManagedDoctorPriceTemplate,
   updateManagedDoctorPriceRule,
 } from "../../services/doctorModuleService.js";
 import { getApiError } from "../../services/api.js";
@@ -14,6 +14,7 @@ import { money } from "../../utils/money.js";
 
 const emptyForm = {
   code: "",
+  category: "",
   name: "",
   description: "",
   amount: "",
@@ -72,27 +73,46 @@ function groupTemplates(templates) {
   }, {});
 }
 
+function categoryForCode(code) {
+  if (code.startsWith("REQUEST_") || code.startsWith("MEDICAL_REQUEST")) return "MEDICAL_REQUEST";
+  if (code.startsWith("OPD_")) return "APPOINTMENT";
+  return "";
+}
+
+function codeForNewRate(category, name) {
+  const prefix = category === "MEDICAL_REQUEST" ? "REQUEST_" : "OPD_";
+  const normalizedName = name
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  if (!normalizedName) return "";
+  return `${prefix}${normalizedName}`.slice(0, 50).replace(/_+$/g, "");
+}
+
 export function SecretaryPriceRulesPage() {
-  const createRuleWithVerification = useReverifiedAction(
-    createManagedDoctorPriceRule,
-  );
-  const updateRuleWithVerification = useReverifiedAction(
-    updateManagedDoctorPriceRule,
-  );
   const [priceRules, setPriceRules] = useState([]);
+  const [removedRules, setRemovedRules] = useState([]);
   const [doctorName, setDoctorName] = useState("");
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [removingId, setRemovingId] = useState("");
+  const [pendingRemoval, setPendingRemoval] = useState(null);
+  const [selectedCode, setSelectedCode] = useState("");
+  const [removalError, setRemovalError] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const formRef = useRef(null);
 
   const loadPriceRules = useCallback(async () => {
     setError("");
     try {
       const result = await getManagedDoctorPriceRules();
       setPriceRules(result.priceRules);
+      setRemovedRules(result.removedRules ?? []);
       setDoctorName(result.doctorName);
     } catch (requestError) {
       setError(getApiError(requestError));
@@ -121,6 +141,7 @@ export function SecretaryPriceRulesPage() {
     setError("");
     setForm({
       code: rule.code,
+      category: rule.category ?? categoryForCode(rule.code),
       name: rule.name,
       description: rule.description,
       amount: String(rule.amount),
@@ -142,6 +163,7 @@ export function SecretaryPriceRulesPage() {
     setForm({
       ...emptyForm,
       code: template.code,
+      category: template.category ?? categoryForCode(template.code),
       name: template.name,
       description: template.description,
     });
@@ -154,31 +176,92 @@ export function SecretaryPriceRulesPage() {
 
   async function submitRule(event) {
     event.preventDefault();
+    const { category, ...formFields } = form;
+    const matchingExistingCode = [...serviceTemplates, ...removedRules].find(
+      (rule) => rule.name.toLowerCase() === form.name.trim().toLowerCase()
+        && (rule.category ?? categoryForCode(rule.code)) === category,
+    )?.code;
+    const code = editingId
+      ? form.code
+      : matchingExistingCode ?? codeForNewRate(category, form.name.trim());
+
+    if (!category || code.length < 2) {
+      setError("Choose a rate type and enter a service name with letters or numbers.");
+      return;
+    }
+
     setSaving(true);
     setMessage("");
     setError("");
 
     const payload = {
-      ...form,
+      ...formFields,
+      code,
+      category,
       amount: Number(form.amount),
     };
 
     try {
       if (editingId) {
-        await updateRuleWithVerification(editingId, payload);
+        await updateManagedDoctorPriceRule(editingId, payload);
         setMessage("Price rule updated.");
       } else {
-        await createRuleWithVerification(payload);
+        await createManagedDoctorPriceRule(payload);
         setMessage("Price rule created.");
       }
       resetForm();
       await loadPriceRules();
     } catch (requestError) {
-      setError(getSensitiveActionError(requestError));
+      setError(getApiError(requestError));
     } finally {
       setSaving(false);
     }
   }
+
+  function askToRemove(rule, template = null) {
+    setPendingRemoval({ rule, item: rule ?? template });
+    setRemovalError("");
+    setMessage("");
+  }
+
+  async function confirmRemoval() {
+    if (!pendingRemoval || removingId) return;
+    const { rule, item } = pendingRemoval;
+
+    setRemovingId(rule?.id ?? item.code);
+    setRemovalError("");
+    try {
+      if (rule) await removeManagedDoctorPriceRule(rule.id);
+      else await removeManagedDoctorPriceTemplate(item.code);
+      if (editingId === rule?.id || form.code === item.code) resetForm();
+      await loadPriceRules();
+      setPendingRemoval(null);
+    } catch (requestError) {
+      setRemovalError(getApiError(requestError));
+    } finally {
+      setRemovingId("");
+    }
+  }
+
+  const visibleTemplates = [
+    ...serviceTemplates.filter(
+      (template) => !removedRules.some((rule) => rule.code === template.code),
+    ),
+    ...priceRules
+      .filter((rule) => !serviceTemplates.some((template) => template.code === rule.code))
+      .map((rule) => ({
+        ...rule,
+        group: (rule.category ?? categoryForCode(rule.code)) === "MEDICAL_REQUEST"
+          ? "Medical requests"
+          : (rule.category ?? categoryForCode(rule.code)) === "APPOINTMENT"
+            ? "Appointments"
+            : "Other rates",
+      })),
+  ];
+  const selectedItem = visibleTemplates.find((template) => template.code === selectedCode);
+  const selectedRule = priceRules.find((rule) => rule.code === selectedCode);
+  const editingRule = priceRules.find((rule) => rule.id === editingId);
+  const editingCategoryLocked = Boolean(editingRule?.category ?? categoryForCode(editingRule?.code ?? ""));
 
   return (
     <section className="space-y-5">
@@ -212,7 +295,11 @@ export function SecretaryPriceRulesPage() {
             </div>
 
             <div className="grid gap-px bg-canvas-muted md:grid-cols-2">
-              {Object.entries(groupTemplates(serviceTemplates)).map(
+              {loading ? (
+                <div className="bg-white p-5 text-sm font-semibold text-ink-soft">
+                  Loading price rules...
+                </div>
+              ) : Object.entries(groupTemplates(visibleTemplates)).map(
                 ([group, templates]) => (
                   <div key={group} className="bg-white p-5">
                     <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">
@@ -225,30 +312,26 @@ export function SecretaryPriceRulesPage() {
                         );
 
                         return (
-                          <article
+                          <button
                             key={template.code}
-                            className="rounded-xl border border-hairline bg-canvas-soft p-3"
+                            type="button"
+                            onClick={() => setSelectedCode(template.code)}
+                            aria-haspopup="dialog"
+                            aria-label={`View ${template.name} price details`}
+                            className="w-full rounded-xl border border-hairline bg-canvas-soft p-3 text-left transition hover:border-brand-300 hover:bg-brand-50/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
                           >
                             <div className="flex items-start justify-between gap-3">
                               <div className="min-w-0">
-                                <p className="font-semibold text-ink">
-                                  {template.name}
-                                </p>
+                                <p className="font-semibold text-ink">{template.name}</p>
                                 <p className="mt-1 text-xs leading-5 text-ink-soft">
                                   {rule
                                     ? `${money(rule.amount)} | ${rule.isActive ? "Active" : "Inactive"}`
                                     : "No price set"}
                                 </p>
                               </div>
-                              <button
-                                type="button"
-                                onClick={() => applyTemplate(template)}
-                                className="quiet-action shrink-0 px-3 py-2 text-xs"
-                              >
-                                {rule ? "Edit" : "Set price"}
-                              </button>
+                              <span aria-hidden="true" className="text-lg text-ink-soft">›</span>
                             </div>
-                          </article>
+                          </button>
                         );
                       })}
                     </div>
@@ -257,94 +340,33 @@ export function SecretaryPriceRulesPage() {
               )}
             </div>
           </section>
-
-          <section className="surface-card overflow-hidden">
-            <div className="border-b border-hairline px-5 py-4">
-              <h2 className="text-xl font-semibold tracking-tight text-ink">
-                Active and inactive rates
-              </h2>
-            </div>
-
-            {loading ? (
-              <div className="p-6 text-sm font-semibold text-ink-soft">
-                Loading price rules...
-              </div>
-            ) : priceRules.length === 0 ? (
-              <div className="m-5 rounded-xl border border-dashed border-hairline bg-canvas-soft p-8 text-center text-sm font-semibold text-ink-soft">
-                No price rules yet.
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="min-w-[760px] text-left text-sm">
-                  <thead className="bg-brand-50/70 text-xs uppercase tracking-wide text-ink-soft">
-                    <tr>
-                      <th className="px-4 py-3">Service</th>
-                      <th className="px-4 py-3 text-right">Amount</th>
-                      <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3 text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {priceRules.map((rule) => (
-                      <tr
-                        key={rule.id}
-                        className="border-t border-hairline transition hover:bg-canvas-soft"
-                      >
-                        <td className="px-4 py-3">
-                          <p className="font-semibold text-ink">{rule.name}</p>
-                          <p className="mt-1 text-xs text-ink-soft">
-                            {rule.code}
-                            {rule.description ? ` | ${rule.description}` : ""}
-                          </p>
-                        </td>
-                        <td className="px-4 py-3 text-right font-semibold tabular-nums text-ink">
-                          {money(rule.amount)}
-                        </td>
-                        <td className="px-4 py-3">
-                          <span
-                            className={`inline-flex rounded-full border px-3 py-1 text-xs font-semibold uppercase ${
-                              rule.isActive
-                                ? "border-success-200 bg-success-50 text-success-800"
-                                : "border-hairline bg-canvas-soft text-ink-soft"
-                            }`}
-                          >
-                            {rule.isActive ? "Active" : "Inactive"}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => editRule(rule)}
-                            className="quiet-action px-3 py-2 text-xs"
-                          >
-                            Edit
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
         </div>
 
-        <form onSubmit={submitRule} className="surface-card p-5 xl:sticky xl:top-24">
+        <form ref={formRef} onSubmit={submitRule} className="surface-card p-5 xl:sticky xl:top-24">
           <h2 className="text-xl font-semibold tracking-tight text-ink">
-            {editingId ? "Edit price rule" : "New price rule"}
+            {editingId ? "Edit price rule" : "Add rate"}
           </h2>
 
           <div className="mt-5 grid gap-4">
             <label className="text-sm font-semibold text-ink">
               Code
-              <input
+              <select
                 required
-                name="code"
-                value={form.code}
+                name="category"
+                value={form.category}
                 onChange={updateForm}
-                className="aesthetic-input mt-1 uppercase"
-                placeholder="CONSULTATION"
-              />
+                disabled={editingCategoryLocked}
+                className="aesthetic-input mt-1 disabled:opacity-60"
+              >
+                <option value="">Select a type</option>
+                <option value="APPOINTMENT">Appointment</option>
+                <option value="MEDICAL_REQUEST">Medical request</option>
+              </select>
+              <span className="mt-1 block text-xs font-normal text-ink-soft">
+                {editingCategoryLocked
+                  ? "The type of an existing rate cannot be changed."
+                  : "A unique service code is created from the service name."}
+              </span>
             </label>
 
             <label className="text-sm font-semibold text-ink">
@@ -395,8 +417,8 @@ export function SecretaryPriceRulesPage() {
             </label>
 
             <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-1">
-              <button disabled={saving} className="primary-action py-3 text-sm">
-                {saving ? "Saving..." : editingId ? "Save changes" : "Create rule"}
+              <button disabled={saving || Boolean(removingId)} className="primary-action py-3 text-sm">
+                {saving ? "Saving..." : editingId ? "Save changes" : "Add rate"}
               </button>
               {editingId ? (
                 <button
@@ -411,6 +433,78 @@ export function SecretaryPriceRulesPage() {
           </div>
         </form>
       </div>
+      <FormDialog
+        open={Boolean(selectedItem)}
+        onClose={() => setSelectedCode("")}
+        title={selectedItem?.name ?? "Price details"}
+        description={selectedItem?.description || "Price for this service and assigned doctor."}
+        footer={
+          <div className="flex flex-wrap justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                applyTemplate(selectedItem);
+                setSelectedCode("");
+                window.requestAnimationFrame(() => {
+                  formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  formRef.current?.querySelector('input[name="amount"]')?.focus({ preventScroll: true });
+                });
+              }}
+              disabled={Boolean(removingId)}
+              className="primary-action px-4 py-2.5 text-sm disabled:opacity-50"
+            >
+              {selectedRule ? "Edit rate" : "Set price"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                askToRemove(selectedRule, selectedItem);
+                setSelectedCode("");
+              }}
+              disabled={Boolean(removingId) || saving}
+              className="quiet-action px-4 py-2.5 text-sm text-danger-700 disabled:opacity-50"
+            >
+              Remove service
+            </button>
+          </div>
+        }
+      >
+        <dl className="grid gap-4 text-sm sm:grid-cols-2">
+          <div>
+            <dt className="font-semibold text-ink-soft">Code</dt>
+            <dd className="mt-1 break-all font-medium text-ink">{selectedItem?.code}</dd>
+          </div>
+          <div>
+            <dt className="font-semibold text-ink-soft">Price</dt>
+            <dd className="mt-1 font-medium text-ink">
+              {selectedRule ? money(selectedRule.amount) : "No price set"}
+            </dd>
+          </div>
+          <div>
+            <dt className="font-semibold text-ink-soft">Billing status</dt>
+            <dd className="mt-1 font-medium text-ink">
+              {selectedRule ? (selectedRule.isActive ? "Active" : "Inactive") : "Not priced"}
+            </dd>
+          </div>
+        </dl>
+      </FormDialog>
+      <ConfirmDialog
+        open={Boolean(pendingRemoval)}
+        title={`Remove ${pendingRemoval?.item.name ?? "service"}?`}
+        description={pendingRemoval?.item.code.startsWith("REQUEST_")
+          ? "Patients will no longer see this medical request choice for this doctor. Existing bills keep their saved amounts."
+          : "This service will no longer be used for new bills. Existing bills keep their saved amounts."}
+        confirmLabel="Remove service"
+        tone="danger"
+        busy={Boolean(removingId)}
+        error={removalError}
+        onConfirm={confirmRemoval}
+        onCancel={() => {
+          if (removingId) return;
+          setPendingRemoval(null);
+          setRemovalError("");
+        }}
+      />
     </section>
   );
 }

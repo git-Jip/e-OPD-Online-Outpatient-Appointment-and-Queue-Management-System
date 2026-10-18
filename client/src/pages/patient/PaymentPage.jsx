@@ -165,7 +165,7 @@ function formatDateTime(value) {
 
 function paymentTitle(payment) {
   if (payment.medicalRequest) {
-    return formatStatus(payment.medicalRequest.requestType);
+    return payment.medicalRequest.serviceName ?? formatStatus(payment.medicalRequest.requestType);
   }
 
   return payment.appointment?.doctor?.name ?? "OPD consultation";
@@ -1284,7 +1284,7 @@ export function PaymentPage() {
                     </div>
                     <h2 className="mt-3 font-semibold text-ink">
                       {isMedicalRequest
-                        ? formatStatus(payment.medicalRequest.requestType)
+                        ? payment.medicalRequest.serviceName ?? formatStatus(payment.medicalRequest.requestType)
                         : doctor?.name ?? "OPD payment"}
                     </h2>
                     <p className="mt-1 text-sm text-ink-soft">

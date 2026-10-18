@@ -172,7 +172,7 @@ function paymentPatientName(payment) {
 
 function paymentContext(payment) {
   if (payment.medicalRequest) {
-    const requestType = formatStatus(payment.medicalRequest.requestType);
+    const requestType = payment.medicalRequest.serviceName ?? formatStatus(payment.medicalRequest.requestType);
     const doctor = payment.medicalRequest.doctor?.name ?? "Assigned doctor";
     return `${requestType} | ${doctor}`;
   }
@@ -217,7 +217,7 @@ function paymentVisitLabel(payment) {
   }
 
   if (payment.medicalRequest) {
-    const requestType = formatStatus(payment.medicalRequest.requestType);
+    const requestType = payment.medicalRequest.serviceName ?? formatStatus(payment.medicalRequest.requestType);
     const preferredDate = payment.medicalRequest.preferredDate
       ? `Preferred ${payment.medicalRequest.preferredDate}`
       : "No preferred date";

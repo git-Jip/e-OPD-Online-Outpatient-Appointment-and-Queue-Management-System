@@ -1014,6 +1014,7 @@ function serializePatientPayment(payment) {
       ? {
           id: payment.medicalRequest.id,
           requestType: payment.medicalRequest.requestType,
+          serviceName: payment.lineItems?.find((item) => item.sortOrder === 0)?.label ?? null,
           status: payment.medicalRequest.status,
           preferredDate:
             payment.medicalRequest.preferredDate?.toISOString().slice(0, 10) ??

@@ -111,7 +111,7 @@ export function SecretaryMedicalRequestsPage() {
           <article key={request.id} className="patient-card bg-white">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
-                <p className="text-sm font-semibold text-accent-700">{formatLabel(request.requestType)}</p>
+                <p className="text-sm font-semibold text-accent-700">{request.priceRule?.name ?? formatLabel(request.requestType)}</p>
                 <h2 className="mt-1 text-lg font-medium text-ink">{request.patient?.name ?? "Patient"}</h2>
                 <p className="mt-1 text-sm text-ink-soft">
                   {request.patient?.contactNumber}{request.patient?.email ? ` | ${request.patient.email}` : ""}

@@ -57,7 +57,7 @@ import {
 } from "../services/patientArchiveService.js";
 import { requestAuditContext } from "../services/auditService.js";
 import { createServicePriceRuleSchema, updateServicePriceRuleSchema } from "../common/validators/adminSchemas.js";
-import { createDoctorPriceRule, listDoctorPriceRules, updateDoctorPriceRule } from "../services/doctorPriceRuleService.js";
+import { createDoctorPriceRule, listDoctorPriceRules, removeDoctorPriceRule, removeDoctorPriceTemplate, updateDoctorPriceRule } from "../services/doctorPriceRuleService.js";
 import {
   operationIdSchema,
   checkoutExceptionReviewSchema,
@@ -301,6 +301,18 @@ export async function updateManagedPriceRule(req, res) {
   const input = updateServicePriceRuleSchema.parse(req.body);
   const priceRule = await updateDoctorPriceRule(requestAuditContext(req), id, input);
   res.json({ priceRule });
+}
+
+export async function removeManagedPriceRule(req, res) {
+  const { id } = doctorModuleIdSchema.parse(req.params);
+  await removeDoctorPriceRule(requestAuditContext(req), id);
+  res.json({ message: "Price rule removed." });
+}
+
+export async function removeManagedPriceTemplate(req, res) {
+  const code = createServicePriceRuleSchema.shape.code.parse(req.params.code);
+  await removeDoctorPriceTemplate(requestAuditContext(req), code);
+  res.json({ message: "Price setup item removed." });
 }
 
 export async function savePayment(req, res) {

@@ -175,6 +175,33 @@ try {
   assert.equal(custom.status, 201);
   assert.equal((await request("/doctor/managed-price-rules", { headers: secretaryBHeaders }))
     .body.priceRules.some((rule) => rule.id === custom.body.priceRule.id), false);
+  assert.equal((await request(`/doctor/managed-price-rules/${custom.body.priceRule.id}`, {
+    method: "DELETE", headers: adminHeaders,
+  })).status, 403);
+  assert.equal((await request(`/doctor/managed-price-rules/${custom.body.priceRule.id}`, {
+    method: "DELETE", headers: secretaryBHeaders,
+  })).status, 404);
+  assert.equal((await request(`/doctor/managed-price-rules/${custom.body.priceRule.id}`, {
+    method: "DELETE", headers: secretaryAHeaders,
+  })).status, 200);
+  assert.equal((await request(`/doctor/managed-price-rules/${custom.body.priceRule.id}`, {
+    method: "PUT", headers: secretaryAHeaders,
+    body: JSON.stringify({ amount: 120 }),
+  })).status, 404);
+  assert.equal((await request(`/doctor/managed-price-rules/${custom.body.priceRule.id}`, {
+    method: "DELETE", headers: secretaryAHeaders,
+  })).status, 404);
+  assert.equal((await request("/doctor/managed-price-rules", { headers: secretaryAHeaders }))
+    .body.priceRules.some((rule) => rule.id === custom.body.priceRule.id), false);
+  assert.equal((await request("/doctor/price-rules", { headers: secretaryAHeaders }))
+    .body.priceRules.some((rule) => rule.id === custom.body.priceRule.id), false);
+  const addedAgain = await request("/doctor/managed-price-rules", {
+    method: "POST", headers: secretaryAHeaders,
+    body: JSON.stringify({ code: `CUSTOM_${stamp}`, name: "Custom service again", amount: 95, isActive: true }),
+  });
+  assert.equal(addedAgain.status, 201);
+  assert.equal(addedAgain.body.priceRule.id, custom.body.priceRule.id);
+  assert.equal(addedAgain.body.priceRule.amount, 95);
   const consultationA = managedA.body.priceRules.find((rule) => rule.code === "OPD_CONSULTATION");
   const consultationB = managedB.body.priceRules.find((rule) => rule.code === "OPD_CONSULTATION");
   const certificateA = managedA.body.priceRules.find((rule) => rule.code === "REQUEST_MEDICAL_CERTIFICATE");
@@ -267,6 +294,118 @@ try {
   const priceFor = (response) => response.body.priceRules.find((entry) => entry.requestType === "MEDICAL_CERTIFICATE").priceRule.amount;
   assert.equal(priceFor(doctorless), fallbackCertificateAmount);
   assert.equal(priceFor(linked), 180);
+  assert.equal(linked.body.priceRules.some((entry) => entry.requestType === "PRESCRIPTION_COPY"), false);
+  const customDocument = await request("/doctor/managed-price-rules", {
+    method: "POST", headers: secretaryAHeaders,
+    body: JSON.stringify({
+      code: `REQUEST_REFERRAL_${stamp}`, category: "MEDICAL_REQUEST",
+      name: "Referral letter", amount: 145, isActive: true,
+    }),
+  });
+  assert.equal(customDocument.status, 201);
+  const customRuleId = customDocument.body.priceRule.id;
+  assert.equal((await request(`/doctor/managed-price-rules/${customRuleId}`, {
+    method: "PUT", headers: secretaryAHeaders,
+    body: JSON.stringify({ code: "OPD_CONSULTATION" }),
+  })).status, 400);
+  const customInPatientList = await request(`/patient/medical-request-price-rules?appointmentId=${appointment.id}`, {
+    headers: patientHeaders,
+  });
+  assert.equal(customInPatientList.body.priceRules.some((entry) =>
+    entry.requestType === "OTHER" && entry.priceRule.id === customRuleId && entry.priceRule.name === "Referral letter"), true);
+  const customRequest = await request("/patient/medical-requests", {
+    method: "POST", headers: patientHeaders,
+    body: JSON.stringify({
+      appointmentId: appointment.id, priceRuleId: customRuleId,
+      requestType: "OTHER", purpose: "Referral for specialist review",
+    }),
+  });
+  assert.equal(customRequest.status, 201);
+  assert.equal(customRequest.body.request.priceRule.name, "Referral letter");
+  assert.equal(customRequest.body.request.priceRule.amount, 145);
+  const customBill = await prisma.paymentRecord.findUniqueOrThrow({
+    where: { medicalRequestId: customRequest.body.request.id },
+    include: { lineItems: true },
+  });
+  assert.equal(customBill.doctorServicePriceRuleId, customRuleId);
+  assert.equal(Number(customBill.amountDue), 145);
+  assert.equal(customBill.lineItems[0].label, "Referral letter");
+  const otherDoctorDocument = await request("/doctor/managed-price-rules", {
+    method: "POST", headers: secretaryBHeaders,
+    body: JSON.stringify({
+      code: `REQUEST_REFERRAL_${stamp}`, category: "MEDICAL_REQUEST",
+      name: "Other doctor's referral", amount: 230, isActive: true,
+    }),
+  });
+  assert.equal(otherDoctorDocument.status, 201);
+  assert.equal((await request("/patient/medical-requests", {
+    method: "POST", headers: patientHeaders,
+    body: JSON.stringify({
+      appointmentId: appointment.id, priceRuleId: otherDoctorDocument.body.priceRule.id,
+      requestType: "OTHER", purpose: "Wrong doctor's service",
+    }),
+  })).status, 409);
+  assert.equal((await request("/patient/medical-requests", {
+    method: "POST", headers: patientHeaders,
+    body: JSON.stringify({
+      appointmentId: appointment.id, priceRuleId: customRuleId,
+      requestType: "MEDICAL_CERTIFICATE", purpose: "Incorrect service selection",
+    }),
+  })).status, 409);
+  assert.equal((await request(`/doctor/managed-price-rules/${customRuleId}`, {
+    method: "DELETE", headers: secretaryAHeaders,
+  })).status, 200);
+  assert.equal((await request(`/patient/medical-request-price-rules?appointmentId=${appointment.id}`, {
+    headers: patientHeaders,
+  })).body.priceRules.some((entry) => entry.priceRule.id === customRuleId), false);
+  assert.equal((await request("/patient/medical-requests", {
+    method: "POST", headers: patientHeaders,
+    body: JSON.stringify({
+      appointmentId: appointment.id, priceRuleId: customRuleId,
+      requestType: "OTHER", purpose: "Removed service selection",
+    }),
+  })).status, 409);
+  assert.equal(Number((await prisma.paymentRecord.findUniqueOrThrow({
+    where: { id: customBill.id },
+  })).amountDue), 145);
+  assert.equal((await request("/doctor/managed-price-rules/templates/REQUEST_PRESCRIPTION_COPY", {
+    method: "DELETE", headers: adminHeaders,
+  })).status, 403);
+  assert.equal((await request("/doctor/managed-price-rules/templates/REQUEST_PRESCRIPTION_COPY", {
+    method: "DELETE", headers: secretaryAHeaders,
+  })).status, 200);
+  const removedWithoutPrice = await request("/doctor/managed-price-rules", { headers: secretaryAHeaders });
+  const prescriptionPlaceholder = removedWithoutPrice.body.removedRules.find((rule) => rule.code === "REQUEST_PRESCRIPTION_COPY");
+  assert.equal(prescriptionPlaceholder.amount, 0);
+  assert.equal(removedWithoutPrice.body.priceRules.some((rule) => rule.code === "REQUEST_PRESCRIPTION_COPY"), false);
+  await backfillMissingDoctorPrices();
+  assert.equal((await request("/doctor/managed-price-rules", { headers: secretaryAHeaders }))
+    .body.removedRules.some((rule) => rule.code === "REQUEST_PRESCRIPTION_COPY"), true);
+  const prescription = await request("/doctor/managed-price-rules", {
+    method: "POST", headers: secretaryAHeaders,
+    body: JSON.stringify({ code: "REQUEST_PRESCRIPTION_COPY", name: "Prescription copy", amount: 80, isActive: true }),
+  });
+  assert.equal(prescription.status, 201);
+  assert.equal(prescription.body.priceRule.id, prescriptionPlaceholder.id);
+  assert.equal((await request(`/patient/medical-request-price-rules?appointmentId=${appointment.id}`, { headers: patientHeaders }))
+    .body.priceRules.some((entry) => entry.requestType === "PRESCRIPTION_COPY"), true);
+  assert.equal((await request(`/doctor/managed-price-rules/${prescription.body.priceRule.id}`, {
+    method: "DELETE", headers: secretaryAHeaders,
+  })).status, 200);
+  assert.equal((await request(`/patient/medical-request-price-rules?appointmentId=${appointment.id}`, { headers: patientHeaders }))
+    .body.priceRules.some((entry) => entry.requestType === "PRESCRIPTION_COPY"), false);
+  assert.equal((await request("/patient/medical-requests", {
+    method: "POST", headers: patientHeaders,
+    body: JSON.stringify({ appointmentId: appointment.id, requestType: "PRESCRIPTION_COPY", purpose: "Local prescription test" }),
+  })).status, 409);
+  const prescriptionAddedAgain = await request("/doctor/managed-price-rules", {
+    method: "POST", headers: secretaryAHeaders,
+    body: JSON.stringify({ code: "REQUEST_PRESCRIPTION_COPY", name: "Prescription copy", amount: 95, isActive: true }),
+  });
+  assert.equal(prescriptionAddedAgain.status, 201);
+  assert.equal(prescriptionAddedAgain.body.priceRule.id, prescription.body.priceRule.id);
+  assert.equal((await request(`/patient/medical-request-price-rules?appointmentId=${appointment.id}`, { headers: patientHeaders }))
+    .body.priceRules.some((entry) => entry.requestType === "PRESCRIPTION_COPY" && entry.priceRule.amount === 95), true);
   const linkedRequest = await createPatientMedicalRequest(patient.id, {
     appointmentId: appointment.id, requestType: "MEDICAL_CERTIFICATE", purpose: "Local test",
   });
@@ -304,9 +443,62 @@ try {
   })).status, 201);
   assert.equal(Number((await prisma.paymentRecord.findUniqueOrThrow({ where: { id: linkedBill.id } })).amountDue), 180);
   assert.equal((await request("/doctor/price-rules", { headers: secretaryAHeaders })).body.priceRules.some((rule) => rule.id === consultationB.id), false);
+  assert.equal((await request(`/doctor/managed-price-rules/${certificateA.id}`, {
+    method: "DELETE", headers: secretaryAHeaders,
+  })).status, 200);
+  assert.equal((await request("/doctor/managed-price-rules", { headers: secretaryAHeaders }))
+    .body.priceRules.some((rule) => rule.id === certificateA.id), false);
+  const savedAfterRemoval = await prisma.paymentRecord.findUniqueOrThrow({
+    where: { id: linkedBill.id }, include: { lineItems: true },
+  });
+  assert.equal(Number(savedAfterRemoval.amountDue), 180);
+  assert.equal(savedAfterRemoval.doctorServicePriceRuleId, certificateA.id);
+  assert.equal(Number(savedAfterRemoval.lineItems.find((item) => item.sortOrder === 0).amount), 180);
+  const certificateAddedAgain = await request("/doctor/managed-price-rules", {
+    method: "POST", headers: secretaryAHeaders,
+    body: JSON.stringify({ code: "REQUEST_MEDICAL_CERTIFICATE", name: "Medical certificate", amount: 230, isActive: true }),
+  });
+  assert.equal(certificateAddedAgain.status, 201);
+  assert.equal(certificateAddedAgain.body.priceRule.id, certificateA.id);
+  assert.equal(priceFor(await request(`/patient/medical-request-price-rules?appointmentId=${appointment.id}`, { headers: patientHeaders })), 230);
+  assert.equal(Number((await prisma.paymentRecord.findUniqueOrThrow({ where: { id: linkedBill.id } })).amountDue), 180);
   const audit = await prisma.auditTrail.findMany({ where: { actorUserId: { in: secretaries.map((secretary) => secretary.id) }, action: "DOCTOR_PRICE_RULE_UPDATED" } });
   assert.equal(audit.length >= 5, true);
   assert.equal(await prisma.auditTrail.count({ where: { actorUserId: secretaries[0].id, action: "DOCTOR_PRICE_RULE_CREATED", entityId: custom.body.priceRule.id } }), 1);
+  assert.equal(await prisma.auditTrail.count({ where: { actorUserId: secretaries[0].id, action: "DOCTOR_PRICE_RULE_REMOVED", entityId: custom.body.priceRule.id } }), 1);
+  assert.equal((await request(`/doctor/managed-price-rules/${consultationA.id}`, {
+    method: "DELETE", headers: secretaryAHeaders,
+  })).status, 200);
+  await backfillMissingDoctorPrices();
+  assert.equal((await request("/doctor/managed-price-rules", { headers: secretaryAHeaders }))
+    .body.priceRules.some((rule) => rule.id === consultationA.id), false);
+  assert.equal((await request("/doctors", { headers: patientHeaders }))
+    .body.doctors.find((doctor) => doctor.id === doctors[0].id).consultationPriceRule, null);
+  const afterRemovalAppointment = await prisma.appointment.create({
+    data: {
+      patientId: patient.patient.id, doctorId: doctors[0].id,
+      appointmentDate: new Date("2026-10-19T00:00:00.000Z"),
+      startTime: "11:00", endTime: "11:30", bookingPath: "APPOINTMENT",
+      source: "ONLINE", status: "COMPLETED", bookedById: patient.id,
+      completedAt: new Date(),
+    },
+  });
+  assert.equal(await prisma.$transaction((transaction) =>
+    ensureConsultationCharge(transaction, patient.id, afterRemovalAppointment.id)), null);
+  assert.equal(await prisma.paymentRecord.count({ where: { appointmentId: afterRemovalAppointment.id } }), 0);
+  const consultationAddedAgain = await request("/doctor/managed-price-rules", {
+    method: "POST", headers: secretaryAHeaders,
+    body: JSON.stringify({ code: "OPD_CONSULTATION", name: "OPD consultation", amount: 730, isActive: true }),
+  });
+  assert.equal(consultationAddedAgain.status, 201);
+  assert.equal(consultationAddedAgain.body.priceRule.id, consultationA.id);
+  await prisma.$transaction((transaction) =>
+    ensureConsultationCharge(transaction, patient.id, afterRemovalAppointment.id));
+  const newBill = await prisma.paymentRecord.findUniqueOrThrow({
+    where: { appointmentId: afterRemovalAppointment.id },
+  });
+  assert.equal(Number(newBill.amountDue), 730);
+  assert.equal(Number((await prisma.paymentRecord.findUniqueOrThrow({ where: { id: billed.id } })).amountDue), 650);
   await prisma.doctorSecretary.update({
     where: { userId: secretaries[0].id }, data: { assignedDoctorId: doctors[1].id },
   });
