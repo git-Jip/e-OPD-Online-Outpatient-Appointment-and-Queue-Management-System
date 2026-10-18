@@ -192,10 +192,10 @@ export function PersonnelProfilePage({
 
       <div>
         <div className={headerClassName}>
-          <h1 className="text-3xl font-semibold tracking-tight text-white">
+          <h1 className="text-3xl font-semibold tracking-tight">
             {roleLabel} profile
           </h1>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-neutral-300 sm:text-base">
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-(--hero-body) sm:text-base">
             Keep the information used by patients and hospital personnel accurate.
           </p>
         </div>
