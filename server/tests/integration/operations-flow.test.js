@@ -501,6 +501,25 @@ try {
   assert.match(pdfRecord.fileName, /\.pdf$/u);
   assert.equal((await fs.stat(pdfRecord.storagePath)).isFile(), true);
 
+  const firstReportPage = await request("/staff/reports?limit=2&summary=true", {
+    headers: staffHeaders,
+  });
+  assert.equal(firstReportPage.reports.length, 2);
+  assert.ok(firstReportPage.nextCursor);
+  assert.equal(firstReportPage.summary.readyCount, 4);
+  const secondReportPage = await request(
+    `/staff/reports?limit=2&cursor=${firstReportPage.nextCursor}`,
+    { headers: staffHeaders },
+  );
+  assert.equal(secondReportPage.reports.length, 2);
+  assert.ok(secondReportPage.reports.every((report) =>
+    firstReportPage.reports.every((first) => first.id !== report.id)));
+  const filteredReports = await request(
+    "/staff/reports?type=PATIENT_VISITS&format=PDF&limit=10",
+    { headers: staffHeaders },
+  );
+  assert.deepEqual(filteredReports.reports.map((report) => report.id), [pdfReport.report.id]);
+
   const pdfDownload = await fetch(
     `${baseUrl}/staff/reports/${pdfReport.report.id}/download`,
     { headers: staffHeaders },

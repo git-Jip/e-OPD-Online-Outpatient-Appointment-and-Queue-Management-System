@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import { getApiError } from "../../services/api.js";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
-import { getReports } from "../../services/operationsService.js";
+import { getReportsPage } from "../../services/operationsService.js";
 import { getStaffAppointments } from "../../services/staffService.js";
 import { getLocalDateText } from "../../utils/date.js";
 
@@ -40,7 +40,7 @@ function Metric({ label, value, detail, tone = "brand" }) {
 export function StaffDashboard() {
   const [dashboardDate, setDashboardDate] = useState(today);
   const [appointments, setAppointments] = useState([]);
-  const [reports, setReports] = useState([]);
+  const [readyReportCount, setReadyReportCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [lastUpdated, setLastUpdated] = useState(null);
   const [error, setError] = useState("");
@@ -53,7 +53,7 @@ export function StaffDashboard() {
     async function loadDashboard() {
       const results = await Promise.allSettled([
         getStaffAppointments({ date: dashboardDate }),
-        getReports(),
+        getReportsPage({ limit: 1, summary: "true" }),
       ]);
       if (!active) return;
 
@@ -61,7 +61,7 @@ export function StaffDashboard() {
         setAppointments(results[0].value);
       }
       if (results[1].status === "fulfilled") {
-        setReports(results[1].value);
+        setReadyReportCount(results[1].value.summary.readyCount);
       }
 
       const errors = results
@@ -95,7 +95,6 @@ export function StaffDashboard() {
     .slice()
     .sort((left, right) => left.startTime.localeCompare(right.startTime))
     .slice(0, 8);
-  const readyReports = reports.filter((report) => report.status === "READY");
 
   return (
     <section className="space-y-6">
@@ -155,7 +154,7 @@ export function StaffDashboard() {
         />
         <Metric
           label="Reports"
-          value={readyReports.length}
+          value={readyReportCount}
           detail="Generated files ready to download"
           tone="brandDeep"
         />
