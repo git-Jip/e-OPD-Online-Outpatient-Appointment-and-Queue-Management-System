@@ -21,6 +21,8 @@ function handlers(router, method, path) {
 
 test("named no-extra-prompt actions keep the role MFA gate but skip action step-up", () => {
   for (const [router, method, path] of [
+    [patientRouter, "post", "/appointments"],
+    [doctorModuleRouter, "get", "/priority-requests/:id/document"],
     [doctorModuleRouter, "post", "/medical-requests/:id/document"],
     [doctorModuleRouter, "patch", "/medical-requests/:id/release"],
     [doctorModuleRouter, "post", "/appointments/:id/payment"],

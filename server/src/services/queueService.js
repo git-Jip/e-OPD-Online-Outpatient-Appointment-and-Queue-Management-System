@@ -98,16 +98,17 @@ export async function assignQueueEntry(
     where: { id: appointment.patientId },
   });
 
-  // An explicit walk-in claim wins; otherwise the patient's declared category
-  // becomes a pending claim for the secretary to verify at this visit.
-  const claimedCategory = priorityCategory || patient.priorityCategory;
-  if (claimedCategory) {
+  // Keep the claim submitted for this appointment, including its supporting ID.
+  const appointmentClaim = await transaction.priorityRequest.findUnique({ where: { appointmentId: appointment.id } });
+  if (appointmentClaim) {
+    await transaction.priorityRequest.update({ where: { id: appointmentClaim.id }, data: { queueEntryId: queue.id } });
+  } else if (priorityCategory) {
     await transaction.priorityRequest.create({
       data: {
         patientId: appointment.patientId,
         appointmentId: appointment.id,
         queueEntryId: queue.id,
-        category: claimedCategory,
+        category: priorityCategory,
       },
     });
   }

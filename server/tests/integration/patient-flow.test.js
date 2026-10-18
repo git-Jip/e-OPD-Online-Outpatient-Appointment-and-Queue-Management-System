@@ -396,19 +396,16 @@ try {
     }),
   });
   assert.equal(updatedProfile.profile.city, "Balayan Municipality");
-  assert.equal(updatedProfile.profile.priorityCategory, "SENIOR_CITIZEN");
-  await assert.rejects(
-    () =>
-      request("/patient/profile", {
-        method: "PUT",
-        headers: authHeaders,
-        body: JSON.stringify({
-          ...updatedProfile.profile,
-          priorityCategory: "VIP",
-        }),
-      }),
-    /400: Please check the submitted information\./,
-  );
+  assert.equal(updatedProfile.profile.priorityCategory, "");
+  const ignoredProfilePriority = await request("/patient/profile", {
+    method: "PUT",
+    headers: authHeaders,
+    body: JSON.stringify({
+      ...updatedProfile.profile,
+      priorityCategory: "VIP",
+    }),
+  });
+  assert.equal(ignoredProfilePriority.profile.priorityCategory, "");
 
   const doctors = await request("/doctors", { headers: authHeaders });
   assert.equal(doctors.doctors.length >= 1, true);

@@ -82,7 +82,7 @@ export async function getAppointments(req, res) {
 
 export async function bookAppointment(req, res) {
   const input = bookAppointmentSchema.parse(req.body);
-  const appointment = await bookPatientAppointment(req.auth.userId, input);
+  const appointment = await bookPatientAppointment(req.auth.userId, input, req.file);
   res.status(201).json({
     message: appointment.queue
       ? `Clinic joined successfully. Queue number ${appointment.queue.queueNumber} was assigned.`

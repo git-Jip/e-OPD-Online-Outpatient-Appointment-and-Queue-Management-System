@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
+import { PriorityRequestSummary } from "../../components/appointments/PriorityRequestSummary.jsx";
 import { getApiError } from "../../services/api.js";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import {
@@ -128,6 +129,7 @@ export function SecretaryPriorityPage() {
                 </span>
               </div>
 
+              {request.document ? <PriorityRequestSummary priority={request} canDownload /> : null}
               {request.status === "PENDING" && !request.canReview ? (
                 <p className="mt-3 border-t border-hairline pt-3 text-sm text-ink-soft">
                   {request.queue?.queueDate === today

@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { uploadPriorityId } from "../middleware/priorityUpload.js";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import {
   bookAppointment,
@@ -88,7 +89,7 @@ patientRouter.delete(
 );
 patientRouter.use(requireCompletePatientProfile);
 patientRouter.get("/appointments", getAppointments);
-patientRouter.post("/appointments", bookAppointment);
+patientRouter.post("/appointments", uploadPriorityId, bookAppointment);
 patientRouter.patch("/appointments/:id/cancel", cancelAppointment);
 patientRouter.get("/queue", getQueue);
 patientRouter.get("/payments", getPayments);

@@ -20,6 +20,7 @@ import {
   getCheckoutExceptions,
   getPaymentQrStatus,
   getPriorityRequests,
+  downloadPriorityDocument,
   getActivePriceRules,
   getPatients,
   getProfile,
@@ -184,6 +185,11 @@ doctorModuleRouter.get(
   "/priority-requests",
   authorizeRoles("DOCTOR_SECRETARY"),
   getPriorityRequests,
+);
+doctorModuleRouter.get(
+  "/priority-requests/:id/document",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  downloadPriorityDocument,
 );
 doctorModuleRouter.post(
   "/priority-requests",

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { AppointmentScheduler } from "../../components/appointments/AppointmentScheduler.jsx";
+import { AppointmentPriorityFields } from "../../components/appointments/AppointmentPriorityFields.jsx";
 import { DoctorFieldFilter } from "../../components/appointments/DoctorFieldFilter.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
@@ -147,6 +148,8 @@ export function BookAppointmentPage({ directoryMode = false }) {
   const [appointmentDays, setAppointmentDays] = useState([]);
   const [scheduleConfirmed, setScheduleConfirmed] = useState(false);
   const [reasonForVisit, setReasonForVisit] = useState("");
+  const [priorityCategory, setPriorityCategory] = useState("");
+  const [priorityFile, setPriorityFile] = useState(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [checking, setChecking] = useState(false);
@@ -165,6 +168,8 @@ export function BookAppointmentPage({ directoryMode = false }) {
 
   useEffect(() => {
     setDoctorId(routeDoctorId);
+    setPriorityCategory("");
+    setPriorityFile(null);
     setIsScheduling(false);
     setBookingPath("");
     setAppointmentDate("");
@@ -300,6 +305,8 @@ export function BookAppointmentPage({ directoryMode = false }) {
   );
 
   function resetBooking() {
+    setPriorityCategory("");
+    setPriorityFile(null);
     setIsScheduling(false);
     setBookingPath("");
     setAppointmentDate("");
@@ -327,6 +334,8 @@ export function BookAppointmentPage({ directoryMode = false }) {
     }
 
     setBookingPath(nextBookingPath);
+    setPriorityCategory("");
+    setPriorityFile(null);
     setIsScheduling(true);
     setAppointmentDate("");
     setStartTime("");
@@ -361,7 +370,8 @@ export function BookAppointmentPage({ directoryMode = false }) {
         ...(bookingPath === "APPOINTMENT" ? { startTime } : {}),
         bookingPath,
         reasonForVisit,
-      });
+        ...(priorityCategory ? { priorityCategory } : {}),
+      }, priorityFile);
       navigate("/patient/appointments", {
         replace: true,
         state: {
@@ -714,7 +724,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
                       {today}
                     </p>
                     <p className="mt-1 text-sm font-semibold text-ink-soft">
-                      No secretary approval is needed. Queue numbers follow booking order.
+                      Joining today&apos;s clinic list is automatic. Your secretary reviews priority requests separately.
                     </p>
                   </div>
                   <span
@@ -782,6 +792,22 @@ export function BookAppointmentPage({ directoryMode = false }) {
                     placeholder="Example: fever, follow-up checkup, medicine refill, medical certificate, or general consultation."
                   />
                 </label>
+
+                <AppointmentPriorityFields
+                  category={priorityCategory}
+                  file={priorityFile}
+                  disabled={booking}
+                  onCategoryChange={(category) => { setPriorityCategory(category); setPriorityFile(null); setError(""); }}
+                  onFileChange={(event) => {
+                    const file = event.target.files?.[0] ?? null;
+                    setError("");
+                    if (file && (!["application/pdf", "image/jpeg", "image/png"].includes(file.type) || file.size > 5 * 1024 * 1024)) {
+                      event.target.value = "";
+                      setPriorityFile(null);
+                      setError("Choose a PDF, JPG, or PNG priority ID up to 5 MB.");
+                    } else setPriorityFile(file);
+                  }}
+                />
 
                 <button
                   disabled={
