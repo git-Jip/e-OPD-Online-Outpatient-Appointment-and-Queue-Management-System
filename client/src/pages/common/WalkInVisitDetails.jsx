@@ -6,6 +6,7 @@ export function WalkInVisitDetails({
   appointmentTimes,
   checkingAppointmentTimes,
   appointmentTimesError,
+  appointmentTimeHint,
   selectAppointmentTime,
   fixedDoctorName,
   today,
@@ -77,7 +78,7 @@ export function WalkInVisitDetails({
             <span className="mt-1 block text-xs font-normal text-ink-soft">
               {checkingAppointmentTimes
                 ? "Checking available times..."
-                : appointmentTimesError || (appointmentTimes.length === 0 ? "No appointment times are available for this date. Choose another date." : "")}
+                : appointmentTimesError || appointmentTimeHint}
             </span>
           </label>
         ) : (

@@ -77,6 +77,7 @@ export function WalkInRegistrationPage({
   const [appointmentTimes, setAppointmentTimes] = useState([]);
   const [checkingAppointmentTimes, setCheckingAppointmentTimes] = useState(false);
   const [appointmentTimesError, setAppointmentTimesError] = useState("");
+  const [appointmentTimeHint, setAppointmentTimeHint] = useState("");
   const submittedSearch = useRef("");
   const comboRef = useRef(null);
   const lastAnnouncedRef = useRef("");
@@ -115,6 +116,7 @@ export function WalkInRegistrationPage({
       setAppointmentTimes([]);
       setCheckingAppointmentTimes(false);
       setAppointmentTimesError("");
+      setAppointmentTimeHint("");
       return undefined;
     }
 
@@ -122,9 +124,20 @@ export function WalkInRegistrationPage({
     setAppointmentTimes([]);
     setCheckingAppointmentTimes(true);
     setAppointmentTimesError("");
+    setAppointmentTimeHint("");
     getDoctorAvailability(visitDoctorId, visit.appointmentDate)
       .then((availability) => {
-        if (active) setAppointmentTimes(availability.appointmentTimes ?? []);
+        if (!active) return;
+        const times = availability.appointmentTimes ?? [];
+        setAppointmentTimes(times);
+        if (times.length > 0) return;
+        if (availability.hasClinicSchedule && !availability.appointmentWindows?.length) {
+          setAppointmentTimeHint("This doctor's hours on this date are set to By schedule only. The doctor can change the consultation type to Both in Schedules to allow appointment requests.");
+        } else if (availability.appointmentWindows?.length) {
+          setAppointmentTimeHint("No appointment times remain on this date. Choose another date.");
+        } else {
+          setAppointmentTimeHint("No appointment hours are set for this doctor on this date. Choose another date, or ask the doctor to use Both in Schedules.");
+        }
       })
       .catch((requestError) => {
         if (active) setAppointmentTimesError(getApiError(requestError));
@@ -510,6 +523,7 @@ export function WalkInRegistrationPage({
           appointmentTimes={appointmentTimes}
           checkingAppointmentTimes={checkingAppointmentTimes}
           appointmentTimesError={appointmentTimesError}
+          appointmentTimeHint={appointmentTimeHint}
           selectAppointmentTime={selectAppointmentTime}
           fixedDoctorName={fixedDoctorName}
           today={today}
