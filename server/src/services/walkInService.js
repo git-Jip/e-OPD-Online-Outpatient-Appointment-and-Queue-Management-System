@@ -3,9 +3,11 @@ import { prisma } from "../config/prisma.js";
 import { env } from "../config/env.js";
 import { AppError } from "../common/utils/AppError.js";
 import { restorePatient } from "./patientArchiveService.js";
-import { getBusinessDateText } from "../common/utils/date.js";
-import { toDatabaseDate } from "./doctorService.js";
+import { getBusinessDateText, getBusinessTimeText } from "../common/utils/date.js";
+import { getDoctorAppointmentWindows, toDatabaseDate } from "./doctorService.js";
 import { assignQueueEntry } from "./queueService.js";
+import { fullAppointmentSlot, terminalAppointmentStatuses } from "./appointmentIntervals.js";
+import { isSerializationConflict, runSerializableTransaction } from "../common/utils/transaction.js";
 import { triggerSmsDispatch } from "./smsService.js";
 import {
   normalizeContactNumber,
@@ -221,6 +223,7 @@ export async function registerWalkInVisit({
     throw new AppError("Walk-in visits must use today's date.", 400);
   }
 
+  const bookingPath = input.bookingPath ?? "SCHEDULE";
   const appointmentDate = toDatabaseDate(input.appointmentDate);
 
   /* Also the only guard against a deactivated assigned doctor: the secretary
@@ -233,7 +236,50 @@ export async function registerWalkInVisit({
     throw new AppError("Selected doctor is unavailable.", 404);
   }
 
-  const result = await prisma.$transaction(async (transaction) => {
+  const register = async (transaction) => {
+    if (bookingPath === "APPOINTMENT") {
+      if (input.startTime <= getBusinessTimeText()) {
+        throw new AppError("Choose a future appointment time.", 400);
+      }
+      const windows = await getDoctorAppointmentWindows(
+        doctor.id,
+        input.appointmentDate,
+        transaction,
+      );
+      const selectedSlot = windows
+        .map((window) => fullAppointmentSlot(window, input.startTime))
+        .find((slot) => slot?.endTime === input.endTime);
+      if (!selectedSlot) {
+        throw new AppError(
+          "Choose a complete time slot in the doctor's appointment hours.",
+          409,
+        );
+      }
+      const unavailable = await transaction.scheduleException.count({
+        where: {
+          doctorId: doctor.id,
+          exceptionDate: appointmentDate,
+          type: "UNAVAILABLE",
+          OR: [
+            { startTime: null, endTime: null },
+            { startTime: { lt: input.endTime }, endTime: { gt: input.startTime } },
+          ],
+        },
+      });
+      const occupied = await transaction.appointment.count({
+        where: {
+          doctorId: doctor.id,
+          appointmentDate,
+          startTime: { lt: input.endTime },
+          endTime: { gt: input.startTime },
+          status: { notIn: terminalAppointmentStatuses },
+        },
+      });
+      if (unavailable || occupied) {
+        throw new AppError("The selected appointment slot is no longer available.", 409);
+      }
+    }
+
     const patient = input.existingPatientId
       ? await transaction.patient.findUnique({
           where: { id: input.existingPatientId },
@@ -264,9 +310,10 @@ export async function registerWalkInVisit({
           endTime: input.endTime,
           reasonForVisit: input.reasonForVisit || null,
           source: "WALK_IN",
-          status: "CHECKED_IN",
+          bookingPath,
+          status: bookingPath === "APPOINTMENT" ? "PENDING" : "CHECKED_IN",
           bookedById: actorUserId,
-          checkedInAt: new Date(),
+          checkedInAt: bookingPath === "SCHEDULE" ? new Date() : null,
         },
       });
     } catch (error) {
@@ -279,23 +326,82 @@ export async function registerWalkInVisit({
       throw error;
     }
 
-    const queue = await assignQueueEntry(
-      transaction,
-      actorUserId,
-      appointment,
-      input.priorityCategory || null,
-    );
+    const queue = bookingPath === "SCHEDULE"
+      ? await assignQueueEntry(
+          transaction,
+          actorUserId,
+          appointment,
+          input.priorityCategory || null,
+        )
+      : null;
+    if (bookingPath === "APPOINTMENT") {
+      if (input.priorityCategory) {
+        await transaction.priorityRequest.create({
+          data: {
+            patientId: patient.id,
+            appointmentId: appointment.id,
+            category: input.priorityCategory,
+          },
+        });
+      }
+      const requestedAt = new Date();
+      await transaction.notification.create({
+        data: {
+          userId: patient.userId,
+          appointmentId: appointment.id,
+          type: "APPOINTMENT_CONFIRMATION",
+          channel: "IN_APP",
+          status: "SENT",
+          title: "Appointment request received",
+          message: `Your appointment request for ${input.appointmentDate} at ${input.startTime} is waiting for approval.`,
+          sentAt: requestedAt,
+        },
+      });
+      const secretaries = await transaction.doctorSecretary.findMany({
+        where: {
+          assignedDoctorId: doctor.id,
+          isActive: true,
+          user: { status: "ACTIVE" },
+        },
+        select: { userId: true },
+      });
+      if (secretaries.length > 0) {
+        await transaction.notification.createMany({
+          data: secretaries.map((secretary) => ({
+            userId: secretary.userId,
+            appointmentId: appointment.id,
+            type: "GENERAL",
+            channel: "IN_APP",
+            status: "SENT",
+            title: "New appointment request",
+            message: `${patient.firstName} ${patient.lastName} requested ${input.appointmentDate} at ${input.startTime}. Review it on the Appointments page.`,
+            sentAt: requestedAt,
+          })),
+        });
+      }
+    }
     return {
       appointmentId: appointment.id,
       registrationCreatedAt: appointment.createdAt,
       patientId: patient.id,
-      queueNumber: queue.queueNumber,
+      queueNumber: queue?.queueNumber ?? null,
       patientSource: input.existingPatientId ? "EXISTING" : "NEW",
       invitationEligible: input.existingPatientId
         ? isInvitationEligibleUser(patient.user)
         : true,
     };
-  });
+  };
+  let result;
+  try {
+    result = bookingPath === "APPOINTMENT"
+      ? await runSerializableTransaction(prisma, register)
+      : await prisma.$transaction(register);
+  } catch (error) {
+    if (isSerializationConflict(error)) {
+      throw new AppError("The appointment list changed. Please try again.", 409);
+    }
+    throw error;
+  }
   void triggerSmsDispatch();
 
   try {
@@ -309,19 +415,21 @@ export async function registerWalkInVisit({
         newValues: {
           appointmentId: result.appointmentId,
           queueNumber: result.queueNumber,
+          bookingPath,
           patientSource: result.patientSource,
           doctorId: doctor.id,
         },
       },
     });
   } catch {
-    // A committed visit must still return its queue number if auditing fails.
+    // A committed visit or request must still return if auditing fails.
     console.warn("Walk-in registration audit could not be recorded.");
   }
 
   const response = {
     appointmentId: result.appointmentId,
     queueNumber: result.queueNumber,
+    bookingPath,
   };
 
   // The secretary schema has no invitation fields, so its response is unchanged.
@@ -343,7 +451,7 @@ export async function registerWalkInVisit({
         createdAt: result.registrationCreatedAt,
       }, env.PATIENT_ACCOUNT_PAIRING_SECRET);
     } catch {
-      // Registration and queue issuance already committed; fail this optional
+      // Registration already committed; fail this optional
       // handoff closed without inviting another registration attempt.
       staffResponse.registrationHandoffUnavailable = true;
     }
