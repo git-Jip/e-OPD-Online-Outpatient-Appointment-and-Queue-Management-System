@@ -42,7 +42,6 @@ export const createManagedUserSchema = z
     position: optionalText(100),
     licenseNumber: optionalText(100),
     specialization: optionalText(150),
-    department: optionalText(150),
     roomNumber: optionalText(50),
     assignedDoctorId: optionalUuid,
   })
@@ -103,7 +102,6 @@ export const assignUserRoleSchema = z
     position: optionalText(100),
     licenseNumber: optionalText(100),
     specialization: optionalText(150),
-    department: optionalText(150),
     roomNumber: optionalText(50),
     assignedDoctorId: optionalUuid,
   });

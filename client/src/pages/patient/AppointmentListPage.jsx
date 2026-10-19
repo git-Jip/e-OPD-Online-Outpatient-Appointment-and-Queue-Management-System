@@ -277,7 +277,7 @@ export function AppointmentListPage() {
             </p>
             <p className="mt-2 text-sm text-ink-soft">
               {activeTab === "ACTIVE"
-                ? "Book an appointment when you are ready for your next OPD visit."
+                ? "Request an appointment when you are ready for your next OPD visit."
                 : "Completed, cancelled, rejected, expired, and no-show records will appear here."}
             </p>
           </div>

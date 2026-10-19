@@ -321,8 +321,8 @@ export function DoctorSchedulePage({
       <div className="mt-6 rounded-xl border border-brand-100 bg-white p-5">
         <h2 className="text-lg font-semibold text-ink-soft">Weekly schedule</h2>
         <p className="mt-1 text-sm leading-6 text-ink-soft">
-          Each day holds its own booking windows. A day with no window is closed
-          to online booking.
+          Each day holds its own registration windows. A day with no window is closed
+          to online registration.
         </p>
 
         <div className="mt-5 grid gap-3">
@@ -353,7 +353,7 @@ export function DoctorSchedulePage({
 
               {day.windows.length === 0 ? (
                 <p className="px-4 py-4 text-sm font-semibold text-ink-soft">
-                  No booking window on this day.
+                  No registration window on this day.
                 </p>
               ) : (
                 <div className="grid gap-3 p-4">
@@ -375,7 +375,7 @@ export function DoctorSchedulePage({
                             )?.label ?? schedule.bookingMethod}
                           </p>
                           <p className="mt-1 text-xs font-semibold text-pending-700">
-                            Patient booking opens at{" "}
+                            Registration opens at{" "}
                             {schedule.patientBookingOpensAt || "06:00"}
                           </p>
                           <p className="mt-1 text-xs text-ink-soft">
@@ -499,8 +499,8 @@ export function DoctorSchedulePage({
         }
         description={
           editingId
-            ? "Changes apply to future bookings. Existing appointments are kept."
-            : "Patients can book this doctor only inside a window you add here."
+            ? "Changes apply to future registrations. Existing appointments are kept."
+            : "Patients can register for this doctor only inside a window you add here."
         }
       >
         <form onSubmit={saveSchedule}>
@@ -543,7 +543,7 @@ export function DoctorSchedulePage({
               />
             </label>
             <label className="text-sm font-medium text-ink">
-              Patient booking opens
+              Registration opens
               <input
                 required
                 type="time"
@@ -554,7 +554,7 @@ export function DoctorSchedulePage({
               />
             </label>
             <label className="text-sm font-medium text-ink">
-              Booking method
+              Consultation type
               <select
                 name="bookingMethod"
                 value={scheduleForm.bookingMethod}
@@ -605,7 +605,7 @@ export function DoctorSchedulePage({
                 checked={scheduleForm.isActive}
                 onChange={updateScheduleField}
               />
-              Active for online booking
+              Active for online registration
             </label>
           </div>
           <div className="mt-5 flex gap-2">
@@ -635,7 +635,7 @@ export function DoctorSchedulePage({
         title="Delete this weekly schedule?"
         description={
           schedulePendingDelete
-            ? `Existing appointments are preserved. Patients will no longer be able to book new ${formatDay(
+            ? `Existing appointments are preserved. Patients will no longer be able to register for new ${formatDay(
                 schedulePendingDelete.dayOfWeek,
               )} ${schedulePendingDelete.startTime}–${schedulePendingDelete.endTime} slots.`
             : ""

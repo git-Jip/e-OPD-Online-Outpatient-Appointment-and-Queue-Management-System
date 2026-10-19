@@ -18,25 +18,25 @@ import { LegalShell } from "./legal/LegalPages.jsx";
 
 const FAQ_GROUPS = [
   {
-    heading: "Booking",
+    heading: "Registration",
     questions: [
       {
-        question: "Do I need an account to book an appointment?",
+        question: "Do I need an account to request an appointment?",
         /* proposed-project.md: Sign Up Module, OPD Staff Module */
         answer:
-          "To book online through e-OPD, you need your own account with a verified email address. OPD staff can still register a walk-in visit at the counter if you do not use the online portal.",
+          "To register for a visit online through e-OPD, you need your own account with a verified email address. OPD staff can still register a walk-in visit at the counter if you do not use the online portal.",
       },
       {
         question: "Is my appointment confirmed as soon as I send it?",
         /* proposed-project.md: Appointments, Queue Management */
         answer:
-          "A request for a reserved appointment time needs secretary approval. A same-day by-schedule booking can be confirmed and added to the doctor's queue immediately. You can follow its status in your account.",
+          "A request for a reserved appointment time needs secretary approval. A same-day by-schedule registration can be confirmed and added to the doctor's queue immediately. You can follow its status in your account.",
       },
       {
         question: "Can I choose my doctor?",
         /* proposed-project.md: Patient Module; Appointments */
         answer:
-          "You can browse available OPD doctors and review a doctor before choosing one of that doctor's booking options.",
+          "You can browse available OPD doctors and review a doctor before choosing one of that doctor's consultation types.",
       },
       {
         question: "Can I cancel an appointment?",
@@ -118,7 +118,7 @@ export function FaqPage() {
     <LegalShell
       eyebrow="Help"
       title="Frequently asked questions"
-      summary="How booking, queues, payments and document requests work in e-OPD. For anything about the hospital itself, please contact the hospital directly."
+      summary="How registration, queues, payments and document requests work in e-OPD. For anything about the hospital itself, please contact the hospital directly."
       meta={null}
     >
       {FAQ_GROUPS.map((group) => (

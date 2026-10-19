@@ -32,7 +32,7 @@ const serviceTemplates = [
     group: "Appointments",
     code: "OPD_SCHEDULE_CONSULTATION",
     name: "By schedule consultation",
-    description: "Standard consultation fee for clinic schedule bookings.",
+    description: "Standard consultation fee for by-schedule consultations.",
   },
   {
     group: "Medical requests",

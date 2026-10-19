@@ -249,7 +249,7 @@ function PatientProfileContent() {
         </h1>
         <p className="mt-3 text-sm font-semibold leading-6 text-ink-soft">
           {profile?.needsCompletion
-            ? "Complete your patient profile before booking appointments."
+            ? "Complete your patient profile before registering for a consultation."
             : "Keep your contact and address information current."}
         </p>
       </div>

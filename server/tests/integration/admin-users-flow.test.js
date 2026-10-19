@@ -111,7 +111,6 @@ try {
       position: "",
       licenseNumber: `LICENSE-${stamp}`,
       specialization: "General Medicine",
-      department: "Outpatient Department",
       roomNumber: "OPD-10",
     }),
   });
@@ -303,7 +302,6 @@ try {
       position: "",
       licenseNumber: `PROMOTED-MD-${stamp}`,
       specialization: "Family Medicine",
-      department: "Outpatient Department",
       roomNumber: "OPD-20",
     }),
   });

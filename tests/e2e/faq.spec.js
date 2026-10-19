@@ -5,7 +5,7 @@ import { expect, test } from "@playwright/test";
    Every test loads a public route only, so like landing-layout.spec.js this
    needs no Clerk publishable key. */
 
-const GROUPS = ["Booking", "Your visit", "Payments and documents"];
+const GROUPS = ["Registration", "Your visit", "Payments and documents"];
 
 /* AC5. The page must describe how the SYSTEM works and must never state a fact
    about the hospital itself, because none of those facts exist in this

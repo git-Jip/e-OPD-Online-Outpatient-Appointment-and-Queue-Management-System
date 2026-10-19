@@ -25,7 +25,7 @@ const clinicDayOrder = [
   "SUNDAY",
 ];
 
-/* Booking method resolution.
+/* Consultation type resolution.
  *
  * A weekly window's own bookingMethod is the only word on what a doctor accepts
  * that day. There is deliberately no doctor-wide mode beside it: a second gate
@@ -152,7 +152,6 @@ export async function listAvailableDoctors() {
         .filter(Boolean)
         .join(" "),
       specialization: doctor.specialization,
-      department: doctor.department,
       roomNumber: doctor.roomNumber,
       // What this doctor offers is the union of their active windows.
       methods: ["SCHEDULE", "APPOINTMENT"].filter((method) =>

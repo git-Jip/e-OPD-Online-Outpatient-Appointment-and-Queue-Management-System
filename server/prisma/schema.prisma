@@ -445,7 +445,6 @@ model Doctor {
   contactNumber                   String              @unique @db.VarChar(30)
   licenseNumber                   String              @unique @db.VarChar(100)
   specialization                  String              @db.VarChar(150)
-  department                      String              @default("Outpatient Department") @db.VarChar(150)
   roomNumber                      String?             @db.VarChar(50)
   secretaryName                   String?             @db.VarChar(150)
   secretaryContactNumber          String?             @db.VarChar(30)

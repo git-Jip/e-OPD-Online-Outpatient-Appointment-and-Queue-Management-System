@@ -37,7 +37,6 @@ try {
     password: "",
     licenseNumber: "",
     specialization: "",
-    department: "",
     roomNumber: "",
   });
 

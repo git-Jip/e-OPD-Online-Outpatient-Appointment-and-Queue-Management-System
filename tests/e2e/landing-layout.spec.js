@@ -31,7 +31,7 @@ test("both doors are above the fold at 1280x720", async ({ page }) => {
   const hero = page.locator("main.landing-page > section").first();
 
   await expect(
-    hero.getByRole("link", { name: "Book appointment" }),
+    hero.getByRole("link", { name: "Register a visit" }),
   ).toBeInViewport();
   await expect(hero.getByRole("link", { name: "Sign in" })).toBeInViewport();
 });
@@ -43,7 +43,7 @@ test("both doors are controls of the same size", async ({ page }) => {
   await page.goto("/");
 
   const hero = page.locator("main.landing-page > section").first();
-  const book = hero.getByRole("link", { name: "Book appointment" });
+  const book = hero.getByRole("link", { name: "Register a visit" });
   const signIn = hero.getByRole("link", { name: "Sign in" });
 
   const [bookBox, signInBox] = await Promise.all([
@@ -241,7 +241,7 @@ test("at 390px the doors share one row and the photo runs edge to edge", async (
   const hero = page.locator("main.landing-page > section").first();
 
   const [book, signIn] = await Promise.all([
-    hero.getByRole("link", { name: "Book appointment" }).boundingBox(),
+    hero.getByRole("link", { name: "Register a visit" }).boundingBox(),
     hero.getByRole("link", { name: "Sign in" }).boundingBox(),
   ]);
 
