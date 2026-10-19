@@ -497,10 +497,6 @@ export function WalkInRegistrationPage({
           minimumSearchLength={MINIMUM_SEARCH_LENGTH}
           visit={visit}
           updateVisit={updateVisit}
-          appointmentTimes={appointmentTimes}
-          checkingAppointmentTimes={checkingAppointmentTimes}
-          appointmentTimesError={appointmentTimesError}
-          selectAppointmentTime={selectAppointmentTime}
           offerPatientInvitation={offerPatientInvitation}
           allowPatientConnection={allowPatientConnection}
         />
@@ -510,6 +506,10 @@ export function WalkInRegistrationPage({
           doctors={doctors}
           visit={visit}
           updateVisit={updateVisit}
+          appointmentTimes={appointmentTimes}
+          checkingAppointmentTimes={checkingAppointmentTimes}
+          appointmentTimesError={appointmentTimesError}
+          selectAppointmentTime={selectAppointmentTime}
           fixedDoctorName={fixedDoctorName}
           today={today}
           saving={saving}
