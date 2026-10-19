@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { hash } from "bcryptjs";
 import { app } from "../../src/app.js";
-import { getBusinessDateText } from "../../src/common/utils/date.js";
+import { getBusinessDateText, getBusinessTimeText } from "../../src/common/utils/date.js";
 import { prisma } from "../../src/config/prisma.js";
 import { ensureSystemRoles } from "../../src/services/roleService.js";
 
@@ -16,6 +16,7 @@ const staffEmail = `secretary-walkin-staff-${stamp}@eopd.test`;
 
 const today = getBusinessDateText();
 const tomorrow = getBusinessDateText(new Date(Date.now() + 24 * 60 * 60 * 1000));
+const yesterday = getBusinessDateText(new Date(Date.now() - 24 * 60 * 60 * 1000));
 
 let server;
 let baseUrl;
@@ -315,7 +316,148 @@ async function main() {
   assert.equal(existingWalkIn.queueNumber, 3);
   assert.equal(await prisma.user.count(), usersBefore);
 
-  // 5. Walk-ins are same-day only.
+  // Future appointments are available to both counter roles, but remain
+  // pending and outside the queue until the visit day and check-in.
+  const dayNames = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
+  await prisma.doctorSchedule.createMany({
+    data: [doctorId, otherDoctorId].map((scheduledDoctorId) => ({
+      doctorId: scheduledDoctorId,
+      dayOfWeek: dayNames[new Date(`${tomorrow}T00:00:00.000Z`).getUTCDay()],
+      startTime: "11:00",
+      endTime: "11:10",
+      bookingMethod: "APPOINTMENT",
+      slotDurationMinutes: 10,
+      effectiveFrom: new Date(`${tomorrow}T00:00:00.000Z`),
+      createdById: doctorUser.id,
+    })),
+  });
+  for (const [headers, scheduledDoctorId] of [
+    [secretaryHeaders, doctorId],
+    [staffHeaders, otherDoctorId],
+  ]) {
+    const availability = await request(`/doctors/${scheduledDoctorId}/availability?date=${tomorrow}`, {
+      headers,
+    });
+    assert.ok(availability.appointmentTimes.some((slot) =>
+      slot.startTime === "11:00" && slot.endTime === "11:10"));
+  }
+  for (const [path, headers, extra] of [
+    ["/doctor/walk-ins", secretaryHeaders, { existingPatientId: patientUser.patient.id }],
+    ["/staff/walk-ins", staffHeaders, {
+      doctorId: otherDoctorId,
+      existingPatientId: outsidePatientUser.patient.id,
+    }],
+  ]) {
+    const result = await request(path, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        ...extra,
+        bookingPath: "APPOINTMENT",
+        appointmentDate: tomorrow,
+        startTime: "11:00",
+        endTime: "11:10",
+      }),
+    });
+    assert.equal(result.queueNumber, null);
+    const appointment = await prisma.appointment.findUniqueOrThrow({
+      where: { id: result.appointmentId },
+      include: { queue: true },
+    });
+    assert.equal(appointment.status, "PENDING");
+    assert.equal(appointment.queue, null);
+    assert.equal(appointment.checkedInAt, null);
+  }
+
+  // Both counter forms can submit a future, complete appointment slot for
+  // review. Only approval and physical check-in issue a queue number.
+  const [hour, minute] = getBusinessTimeText().split(":").map(Number);
+  const slotStartMinutes = Math.ceil(Math.max(hour * 60 + minute + 1, 11 * 60) / 10) * 10;
+  if (slotStartMinutes + 10 < 24 * 60) {
+    const timeText = (minutes) =>
+      `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+    const startTime = timeText(slotStartMinutes);
+    const endTime = timeText(slotStartMinutes + 10);
+    const dayNames = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
+    await prisma.doctorSchedule.createMany({
+      data: [doctorId, otherDoctorId].map((scheduledDoctorId) => ({
+        doctorId: scheduledDoctorId,
+        dayOfWeek: dayNames[new Date(`${today}T00:00:00.000Z`).getUTCDay()],
+        startTime,
+        endTime,
+        bookingMethod: "APPOINTMENT",
+        slotDurationMinutes: 10,
+        effectiveFrom: new Date(`${today}T00:00:00.000Z`),
+        createdById: doctorUser.id,
+      })),
+    });
+
+    const secretaryRequest = await request("/doctor/walk-ins", {
+      method: "POST",
+      headers: secretaryHeaders,
+      body: JSON.stringify({
+        existingPatientId: patientUser.patient.id,
+        bookingPath: "APPOINTMENT",
+        appointmentDate: today,
+        startTime,
+        endTime,
+      }),
+    });
+    assert.equal(secretaryRequest.bookingPath, "APPOINTMENT");
+    assert.equal(secretaryRequest.queueNumber, null);
+    const pending = await prisma.appointment.findUniqueOrThrow({
+      where: { id: secretaryRequest.appointmentId },
+      include: { queue: true },
+    });
+    assert.equal(pending.status, "PENDING");
+    assert.equal(pending.queue, null);
+    assert.equal(pending.checkedInAt, null);
+    const requests = await request("/doctor/appointments?view=REQUESTS", {
+      headers: secretaryHeaders,
+    });
+    assert.ok(requests.appointments.some((item) => item.id === pending.id));
+
+    const staffRequest = await request("/staff/walk-ins", {
+      method: "POST",
+      headers: staffHeaders,
+      body: JSON.stringify({
+        doctorId: otherDoctorId,
+        existingPatientId: outsidePatientUser.patient.id,
+        bookingPath: "APPOINTMENT",
+        appointmentDate: today,
+        startTime,
+        endTime,
+      }),
+    });
+    assert.equal(staffRequest.bookingPath, "APPOINTMENT");
+    assert.equal(staffRequest.queueNumber, null);
+    assert.equal((await prisma.appointment.findUniqueOrThrow({
+      where: { id: staffRequest.appointmentId },
+    })).status, "PENDING");
+
+    await request(`/doctor/appointments/${pending.id}/review`, {
+      method: "PATCH",
+      headers: secretaryHeaders,
+      body: JSON.stringify({ status: "CONFIRMED" }),
+    });
+    const checkedIn = await request(`/doctor/appointments/${pending.id}/queue`, {
+      method: "POST",
+      headers: secretaryHeaders,
+    });
+    assert.ok(checkedIn.appointment.queue.queueNumber > 0);
+    const todayList = await request("/doctor/appointments?view=TODAY", {
+      headers: secretaryHeaders,
+    });
+    assert.equal(
+      todayList.appointments.find((item) => item.id === pending.id)?.queue?.lane,
+      "APPOINTMENT",
+    );
+    assert.equal((await prisma.appointment.findUniqueOrThrow({
+      where: { id: pending.id },
+    })).status, "IN_QUEUE");
+  }
+
+  // 5. Schedule walk-ins are same-day only; appointments cannot be in the past.
   await assert.rejects(
     request("/doctor/walk-ins", {
       method: "POST",
@@ -328,6 +470,21 @@ async function main() {
       }),
     }),
     /400:.*today/,
+  );
+  await assert.rejects(
+    request("/staff/walk-ins", {
+      method: "POST",
+      headers: staffHeaders,
+      body: JSON.stringify({
+        doctorId: otherDoctorId,
+        existingPatientId: outsidePatientUser.patient.id,
+        bookingPath: "APPOINTMENT",
+        appointmentDate: yesterday,
+        startTime: "11:00",
+        endTime: "11:10",
+      }),
+    }),
+    /400:.*past/,
   );
 
   // 6. A paused session rejects new entries. The secretary is the one who
@@ -517,6 +674,9 @@ main()
       where: { doctorId: { in: doctorIds } },
     });
     await prisma.appointment.deleteMany({
+      where: { doctorId: { in: doctorIds } },
+    });
+    await prisma.doctorSchedule.deleteMany({
       where: { doctorId: { in: doctorIds } },
     });
     await prisma.user.deleteMany({ where: { id: { in: userIds } } });

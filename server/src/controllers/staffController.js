@@ -101,7 +101,9 @@ export async function createWalkIn(req, res) {
     resolveClientOrigin(req),
   );
   res.status(201).json({
-    message: `Walk-in registered with queue number ${result.queueNumber}.`,
+    message: result.bookingPath === "APPOINTMENT"
+      ? "Appointment request submitted for review."
+      : `Walk-in registered with queue number ${result.queueNumber}.`,
     ...result,
   });
 }

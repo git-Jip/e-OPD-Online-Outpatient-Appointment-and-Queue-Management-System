@@ -44,6 +44,7 @@ export const walkInVisitBaseSchema = z.object({
   existingPatientId: z.string().uuid().optional().or(z.literal("")),
   newPatient: newWalkInPatientSchema.optional(),
   appointmentDate: z.string().date(),
+  bookingPath: z.enum(["SCHEDULE", "APPOINTMENT"]).default("SCHEDULE"),
   startTime: timeSchema,
   endTime: timeSchema,
   reasonForVisit: optionalText(500),

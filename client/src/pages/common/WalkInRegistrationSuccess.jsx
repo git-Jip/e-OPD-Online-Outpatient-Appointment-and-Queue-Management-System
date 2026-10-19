@@ -8,6 +8,7 @@ export function WalkInRegistrationSuccess({
   doctorSelectable,
   fixedDoctorName,
   queueLinkTo,
+  pendingLinkTo,
   allowPatientConnection,
   onDismiss,
   onHandoffClosed,
@@ -17,9 +18,10 @@ export function WalkInRegistrationSuccess({
   const leavingRef = useRef(false);
   const [leaving, setLeaving] = useState(false);
   const [unconfirmedLeave, setUnconfirmedLeave] = useState(null);
+  const pendingAppointment = registration.bookingPath === "APPOINTMENT";
 
   function finishLeaving(destination) {
-    if (destination === "queue") navigate(queueLinkTo);
+    if (destination === "queue") navigate(pendingAppointment ? pendingLinkTo : queueLinkTo);
     else onDismiss();
   }
 
@@ -39,10 +41,16 @@ export function WalkInRegistrationSuccess({
 
   return (
     <div aria-live="polite" className="mt-5 rounded-xl border border-success-200 bg-success-50 p-5">
-      <p className="text-sm font-semibold text-success-700">Queue number issued</p>
-      <p className="mt-1 text-4xl font-semibold tracking-tight text-success-900">
-        {registration.queueNumber}
+      <p className="text-sm font-semibold text-success-700">
+        {pendingAppointment ? "Appointment request submitted" : "Queue number issued"}
       </p>
+      {pendingAppointment ? (
+        <p className="mt-2 text-sm text-success-900">Waiting for Secretary approval. A queue number will be issued after check-in.</p>
+      ) : (
+        <p className="mt-1 text-4xl font-semibold tracking-tight text-success-900">
+          {registration.queueNumber}
+        </p>
+      )}
       <p className="mt-2 text-sm font-semibold leading-6 text-success-900">
         {registration.patientName}
         {doctorSelectable ? null : ` · ${fixedDoctorName}`}
@@ -64,8 +72,8 @@ export function WalkInRegistrationSuccess({
           ) : (
             <p className="mt-3 text-sm text-ink-soft">
               {registration.handoffClosed
-                ? "Account handoff ended. The visit and queue remain available."
-                : "A new-record code handoff is unavailable. The visit and queue remain; later account connection requires the older-record ID and account check."}
+                ? "Account handoff ended. The visit remains available."
+                : "A new-record code handoff is unavailable. The visit remains; later account connection requires the older-record ID and account check."}
             </p>
           )}
         </div>
@@ -87,7 +95,7 @@ export function WalkInRegistrationSuccess({
         </div>
       ) : null}
       <div className="mt-4 flex flex-wrap gap-2">
-        {queueLinkTo ? <button type="button" onClick={() => leave("queue")} disabled={leaving} className="primary-action px-4 py-2.5 text-sm disabled:opacity-60">Open the queue</button> : null}
+        {(pendingAppointment ? pendingLinkTo : queueLinkTo) ? <button type="button" onClick={() => leave("queue")} disabled={leaving} className="primary-action px-4 py-2.5 text-sm disabled:opacity-60">{pendingAppointment ? "Open appointments" : "Open the queue"}</button> : null}
         <button type="button" onClick={() => leave("dismiss")} disabled={leaving} className="quiet-action px-4 py-2.5 text-sm disabled:opacity-60">Register another walk-in</button>
       </div>
     </div>
