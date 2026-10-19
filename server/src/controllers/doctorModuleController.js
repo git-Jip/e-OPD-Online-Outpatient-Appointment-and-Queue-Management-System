@@ -501,7 +501,9 @@ export async function createSecretaryWalkIn(req, res) {
   const input = secretaryWalkInRegistrationSchema.parse(req.body);
   const result = await registerSecretaryWalkIn(req.auth.userId, input);
   res.status(201).json({
-    message: "Walk-in registered with queue number " + result.queueNumber + ".",
+    message: result.bookingPath === "APPOINTMENT"
+      ? "Appointment request submitted for review."
+      : "Walk-in registered with queue number " + result.queueNumber + ".",
     ...result,
   });
 }

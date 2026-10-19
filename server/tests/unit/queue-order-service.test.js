@@ -42,9 +42,13 @@ assert.equal(
   queueLaneOf({ source: "ONLINE", bookingPath: "APPOINTMENT" }),
   QUEUE_LANES.APPOINTMENT,
 );
-// A counter walk-in carries the APPOINTMENT schema default but is first-come.
+// The selected path also controls the lane for counter registrations.
 assert.equal(
   queueLaneOf({ source: "WALK_IN", bookingPath: "APPOINTMENT" }),
+  QUEUE_LANES.APPOINTMENT,
+);
+assert.equal(
+  queueLaneOf({ source: "WALK_IN", bookingPath: "SCHEDULE" }),
   QUEUE_LANES.SCHEDULE,
 );
 // Queue.appointmentId is nullable.
@@ -222,7 +226,7 @@ assert.deepEqual(
   orderQueueBoard([
     entry(1, booked("09:00")),
     entry(2),
-    entry(3, { source: "WALK_IN", lane: QUEUE_LANES.APPOINTMENT }),
+    entry(3, { source: "WALK_IN", lane: QUEUE_LANES.SCHEDULE }),
   ]).map((item) => [item.queueNumber, item.lane]),
   [
     [2, QUEUE_LANES.SCHEDULE],

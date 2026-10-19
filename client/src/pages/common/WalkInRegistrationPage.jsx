@@ -3,6 +3,7 @@ import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { usePatientSearch } from "../../hooks/usePatientSearch.js";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
+import { getDoctorAvailability } from "../../services/patientService.js";
 import { getLocalDateText } from "../../utils/date.js";
 import { WalkInPatientInformation } from "./WalkInPatientInformation.jsx";
 import { WalkInRegistrationSuccess } from "./WalkInRegistrationSuccess.jsx";
@@ -29,6 +30,7 @@ const emptyPatient = {
 };
 const emptyVisit = {
   doctorId: "",
+  bookingPath: "SCHEDULE",
   appointmentDate: today,
   startTime: "08:00",
   endTime: "08:30",
@@ -44,10 +46,11 @@ export function WalkInRegistrationPage({
   loadDoctors: loadDoctorList = null,
   doctorSelectable = true,
   fixedDoctorName = "",
+  fixedDoctorId = "",
   headerVariant = "hero",
   headerEyebrow = "OPD staff",
   headerTitle = "Walk-in registration",
-  headerDescription = "Register a walk-in visit and issue a queue number immediately.",
+  headerDescription = "Register a walk-in for today's queue or submit an appointment request.",
   queueLinkTo = null,
   searchPlaceholder = "Name, contact number, or email",
   liveSearch = false,
@@ -71,6 +74,9 @@ export function WalkInRegistrationPage({
   const [activeIndex, setActiveIndex] = useState(-1);
   const [announcement, setAnnouncement] = useState("");
   const [duplicateCandidates, setDuplicateCandidates] = useState([]);
+  const [appointmentTimes, setAppointmentTimes] = useState([]);
+  const [checkingAppointmentTimes, setCheckingAppointmentTimes] = useState(false);
+  const [appointmentTimesError, setAppointmentTimesError] = useState("");
   const submittedSearch = useRef("");
   const comboRef = useRef(null);
   const lastAnnouncedRef = useRef("");
@@ -102,6 +108,32 @@ export function WalkInRegistrationPage({
      writer racing the debounced keystroke effect -- and a patient's identity
      does not change mid-lookup, so it bought nothing. */
   useRealtimeRefresh(loadDoctors);
+
+  const visitDoctorId = doctorSelectable ? visit.doctorId : fixedDoctorId;
+  useEffect(() => {
+    if (visit.bookingPath !== "APPOINTMENT" || !visitDoctorId) {
+      setAppointmentTimes([]);
+      setCheckingAppointmentTimes(false);
+      setAppointmentTimesError("");
+      return undefined;
+    }
+
+    let active = true;
+    setAppointmentTimes([]);
+    setCheckingAppointmentTimes(true);
+    setAppointmentTimesError("");
+    getDoctorAvailability(visitDoctorId, visit.appointmentDate)
+      .then((availability) => {
+        if (active) setAppointmentTimes(availability.appointmentTimes ?? []);
+      })
+      .catch((requestError) => {
+        if (active) setAppointmentTimesError(getApiError(requestError));
+      })
+      .finally(() => {
+        if (active) setCheckingAppointmentTimes(false);
+      });
+    return () => { active = false; };
+  }, [visit.bookingPath, visit.appointmentDate, visitDoctorId]);
 
   const live = usePatientSearch(patientSearch, {
     search: searchPatients,
@@ -217,7 +249,30 @@ export function WalkInRegistrationPage({
 
   function updateVisit(event) {
     const { name, value } = event.target;
-    setVisit((current) => ({ ...current, [name]: value }));
+    setVisit((current) => {
+      if (name === "bookingPath") {
+        return {
+          ...current,
+          bookingPath: value,
+          startTime: value === "APPOINTMENT" ? "" : "08:00",
+          endTime: value === "APPOINTMENT" ? "" : "08:30",
+        };
+      }
+      if (current.bookingPath === "APPOINTMENT" &&
+          (name === "doctorId" || name === "appointmentDate")) {
+        return { ...current, [name]: value, startTime: "", endTime: "" };
+      }
+      return { ...current, [name]: value };
+    });
+  }
+
+  function selectAppointmentTime(event) {
+    const slot = appointmentTimes.find((item) => item.startTime === event.target.value);
+    setVisit((current) => ({
+      ...current,
+      startTime: slot?.startTime ?? "",
+      endTime: slot?.endTime ?? "",
+    }));
   }
 
   async function submitWalkIn(event, { confirmedNewPerson = false } = {}) {
@@ -244,6 +299,7 @@ export function WalkInRegistrationPage({
         } : {}),
       });
       setLastRegistered({
+        bookingPath: result.bookingPath,
         queueNumber: result.queueNumber,
         patientName: patientLabel,
         patientId: result.patientId,
@@ -333,6 +389,7 @@ export function WalkInRegistrationPage({
           doctorSelectable={doctorSelectable}
           fixedDoctorName={fixedDoctorName}
           queueLinkTo={queueLinkTo}
+          pendingLinkTo={doctorSelectable ? "/staff/appointments" : "/secretary/appointments"}
           allowPatientConnection={allowPatientConnection}
           onDismiss={() => setLastRegistered(null)}
           onHandoffClosed={() => setLastRegistered((current) => current
@@ -440,6 +497,10 @@ export function WalkInRegistrationPage({
           minimumSearchLength={MINIMUM_SEARCH_LENGTH}
           visit={visit}
           updateVisit={updateVisit}
+          appointmentTimes={appointmentTimes}
+          checkingAppointmentTimes={checkingAppointmentTimes}
+          appointmentTimesError={appointmentTimesError}
+          selectAppointmentTime={selectAppointmentTime}
           offerPatientInvitation={offerPatientInvitation}
           allowPatientConnection={allowPatientConnection}
         />

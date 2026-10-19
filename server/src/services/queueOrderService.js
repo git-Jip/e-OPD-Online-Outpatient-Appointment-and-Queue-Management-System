@@ -24,15 +24,10 @@ const WAITING = "WAITING";
 // so regular patients keep moving even when several claims are approved.
 const PRIORITY_SLOT_INTERVAL = 3;
 
-/* A counter walk-in is first-come by definition, whatever bookingPath says.
- * walkInService never sets bookingPath, so walk-ins carry the schema default of
- * APPOINTMENT. That column also picks the consultation price rule, so it is not
- * safe to rewrite -- the lane is derived here instead. */
+/* The booking path determines both the queue lane and consultation price.
+ * Existing walk-ins are marked SCHEDULE by the walk-in routing migration. */
 export function queueLaneOf(appointment) {
   if (!appointment) {
-    return QUEUE_LANES.SCHEDULE;
-  }
-  if (appointment.source === "WALK_IN") {
     return QUEUE_LANES.SCHEDULE;
   }
   return appointment.bookingPath === "SCHEDULE"
