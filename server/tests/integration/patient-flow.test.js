@@ -563,7 +563,7 @@ try {
           reasonForVisit: "Follow-up outpatient consultation",
         }),
       }),
-    /409: Patient booking opens on the clinic day only\./,
+    /409: Registration opens on the clinic day only\./,
   );
 
   /* Opening the by-appointment path is entirely a matter of adding a window

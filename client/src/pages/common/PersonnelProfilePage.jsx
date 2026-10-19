@@ -44,7 +44,6 @@ function buildPayload(profile) {
     return {
       ...sharedFields,
       specialization: profile.specialization ?? "",
-      department: profile.department ?? "",
       roomNumber: profile.roomNumber ?? "",
       secretaryName: profile.secretaryName ?? "",
       secretaryContactNumber: profile.secretaryContactNumber ?? "",
@@ -257,13 +256,6 @@ export function PersonnelProfilePage({
                   onChange={updateField}
                 />
                 <FormField
-                  label="Department"
-                  name="department"
-                  required
-                  value={profile.department ?? ""}
-                  onChange={updateField}
-                />
-                <FormField
                   label="Room number"
                   name="roomNumber"
                   value={profile.roomNumber ?? ""}
@@ -294,7 +286,7 @@ export function PersonnelProfilePage({
                       Accepting appointments
                     </span>
                     <span className="block text-xs font-semibold text-ink-soft">
-                      Patients can see this doctor in the booking list.
+                      Patients can see this doctor in the doctor directory.
                     </span>
                   </span>
                 </label>

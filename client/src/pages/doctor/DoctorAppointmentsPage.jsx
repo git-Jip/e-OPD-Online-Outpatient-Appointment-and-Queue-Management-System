@@ -208,7 +208,7 @@ export function DoctorAppointmentsPage({
     const rejectionNote = [
       rejectionReason.trim(),
       suggestionParts.length
-        ? `Suggested next booking ${suggestionParts.join(", ")}.`
+        ? `Suggested next appointment ${suggestionParts.join(", ")}.`
         : "",
     ]
       .filter(Boolean)
@@ -1021,7 +1021,7 @@ export function DoctorAppointmentsPage({
                         Patient note preview:{" "}
                         {[
                           rejectionReason.trim(),
-                          `Suggested next booking ${[
+                          `Suggested next appointment ${[
                             suggestedDate ? `date: ${suggestedDate}` : "",
                             suggestedTime ? `time: ${suggestedTime}` : "",
                           ]

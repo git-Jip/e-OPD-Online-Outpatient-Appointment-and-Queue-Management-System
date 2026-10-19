@@ -28,7 +28,6 @@ const initialForm = {
   position: "",
   licenseNumber: "",
   specialization: "",
-  department: "Outpatient Department",
   roomNumber: "",
   assignedDoctorId: "",
 };
@@ -50,7 +49,6 @@ const initialRoleAssignmentForm = {
   position: "",
   licenseNumber: "",
   specialization: "",
-  department: "Outpatient Department",
   roomNumber: "",
   assignedDoctorId: "",
 };
@@ -571,12 +569,6 @@ export function AdminUsersPage() {
                     required={!roleSearchResult.hasDoctorProfile}
                   />
                   <Field
-                    label="Department"
-                    name="department"
-                    form={roleAssignmentForm}
-                    onChange={updateRoleAssignmentForm}
-                  />
-                  <Field
                     label="Room number"
                     name="roomNumber"
                     form={roleAssignmentForm}
@@ -728,12 +720,6 @@ export function AdminUsersPage() {
                   form={form}
                   onChange={updateForm}
                   required
-                />
-                <Field
-                  label="Department"
-                  name="department"
-                  form={form}
-                  onChange={updateForm}
                 />
                 <Field
                   label="Room number"

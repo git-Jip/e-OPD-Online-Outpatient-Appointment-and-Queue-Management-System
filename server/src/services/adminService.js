@@ -136,7 +136,6 @@ function profileCreateData(input) {
           ...common,
           licenseNumber: input.licenseNumber,
           specialization: input.specialization,
-          department: input.department || "Outpatient Department",
           roomNumber: input.roomNumber || null,
         },
       },
@@ -759,7 +758,6 @@ export async function assignManagedUserRole(actor, userId, input) {
             ...commonProfileData,
             licenseNumber: input.licenseNumber,
             specialization: input.specialization,
-            department: input.department || "Outpatient Department",
             roomNumber: input.roomNumber || null,
           },
         });

@@ -253,7 +253,6 @@ export const doctorProfileSchema = z.object({
     .trim()
     .regex(/^\+?[0-9]{10,15}$/, "Enter a valid contact number."),
   specialization: z.string().trim().min(2).max(150),
-  department: z.string().trim().min(2).max(150),
   roomNumber: optionalText(50),
   secretaryName: optionalText(150),
   secretaryContactNumber: optionalText(30),

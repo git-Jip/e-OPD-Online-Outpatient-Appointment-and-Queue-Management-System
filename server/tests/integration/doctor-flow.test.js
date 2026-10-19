@@ -117,6 +117,7 @@ try {
   const profile = await request("/doctor/profile", { headers: authHeaders });
   assert.equal(profile.profile.role, "DOCTOR");
   assert.equal(profile.profile.email, doctorEmail);
+  assert.equal(Object.hasOwn(profile.profile, "department"), false);
 
   const updatedProfile = await request("/doctor/profile", {
     method: "PUT",
@@ -129,7 +130,6 @@ try {
       email: profile.profile.email,
       contactNumber: profile.profile.contactNumber,
       specialization: profile.profile.specialization,
-      department: profile.profile.department,
       roomNumber: "OPD-4",
       secretaryName: "Front Desk Secretary",
       secretaryContactNumber: "",
@@ -138,6 +138,7 @@ try {
     }),
   });
   assert.equal(updatedProfile.profile.roomNumber, "OPD-4");
+  assert.equal(Object.hasOwn(updatedProfile.profile, "department"), false);
   assert.equal(updatedProfile.profile.secretaryName, "Front Desk Secretary");
 
   /* Booking capability is configured per weekly window now, so there is no

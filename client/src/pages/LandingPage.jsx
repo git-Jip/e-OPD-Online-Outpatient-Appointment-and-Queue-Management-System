@@ -9,7 +9,7 @@ import { PublicNavbar } from "../components/navigation/PublicNavbar.jsx";
 /* Layout contract for this page, so a later edit does not drift back:
  *
  *   purpose     a portal entrance, not a brochure. Its two account doors are
- *               Book appointment and Sign in; the separate FAQ and legal pages
+ *               Request an appointment and Sign in; the separate FAQ and legal pages
  *               provide information without becoming more hero actions.
  *               Four sections, not seven.
  *   background  white and #f5f5f7 only, alternating. Neither green nor orange
@@ -66,8 +66,8 @@ import { PublicNavbar } from "../components/navigation/PublicNavbar.jsx";
    services content to be present -- so every one of the nine survives inside
    one of these three, and none appears twice:
 
-     Book your visit    <- patient registration, online booking,
-                           book appointment, doctor availability
+     Register for your visit    <- patient registration, online booking,
+                           request an appointment, doctor availability
      Follow your queue  <- queue tracking, queue status tracking, prioritization
      Pay and collect    <- payment status, medical requests
 
@@ -76,7 +76,7 @@ import { PublicNavbar } from "../components/navigation/PublicNavbar.jsx";
    actually do here. Every `icon` already exists in LineIcon. */
 const capabilities = [
   {
-    title: "Book your visit",
+    title: "Register for your visit",
     icon: "calendar",
     description:
       "Create a patient account, see which OPD doctors are available, and request an appointment without queueing at the counter.",
@@ -181,7 +181,7 @@ export function LandingPage() {
             </h1>
 
             <p className="mt-6 max-w-xl text-lg leading-relaxed text-ink-soft sm:text-xl">
-              The official outpatient portal for booking appointments, following
+              The official outpatient portal for requesting appointments, following
               queue updates, and managing OPD requests.
             </p>
 
@@ -204,7 +204,7 @@ export function LandingPage() {
               ) : (
                 <>
                   <Link to="/signup" className="landing-cta text-center">
-                    Book appointment
+                    Register a visit
                   </Link>
                   <Link to="/login" className="landing-secondary text-center">
                     Sign in
@@ -251,7 +251,7 @@ export function LandingPage() {
             <p className={eyebrow}>What you can do here</p>
             <h2 className={heading}>Patient services in one place.</h2>
             <p className={lede}>
-              e-OPD brings registration, booking, queue updates, payment status,
+              e-OPD brings registration, appointment requests, queue updates, payment status,
               and medical requests into one patient portal.
             </p>
           </div>
@@ -284,7 +284,7 @@ export function LandingPage() {
         <div className={shell}>
           <div className={headingBlock}>
             <p className={eyebrow}>How it works</p>
-            <h2 className={heading}>What happens after you book</h2>
+            <h2 className={heading}>What happens after you register</h2>
             <p className={lede}>
               The process is designed so patients know the next step after every
               appointment request.

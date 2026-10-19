@@ -15,7 +15,7 @@ export function DoctorDashboard() {
         {
           label: "Patient flow",
           value: "Appointments",
-          description: "Review bookings, queue status, and cancellation activity.",
+          description: "Review registrations, queue status, and cancellation activity.",
         },
         {
           label: "Patient records",
@@ -37,7 +37,7 @@ export function DoctorDashboard() {
         {
           title: "Monitor appointments",
           href: "/doctor/appointments",
-          description: "Review patient bookings, queue status, and cancellations.",
+          description: "Review patient registrations, queue status, and cancellations.",
         },
         {
           title: "Monitor patient queue",

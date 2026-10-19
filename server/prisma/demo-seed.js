@@ -645,7 +645,6 @@ try {
         contactNumber: doctor.contactNumber,
         licenseNumber: doctor.licenseNumber,
         specialization: doctor.specialization,
-        department: "Outpatient Department",
         roomNumber: doctor.roomNumber,
         isAcceptingAppointments: true,
         bookingMode: doctor.bookingMode,

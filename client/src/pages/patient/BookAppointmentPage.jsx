@@ -17,7 +17,7 @@ import { getLocalDateText } from "../../utils/date.js";
 const today = getLocalDateText();
 
 function getDoctorField(doctor) {
-  return doctor.specialization || doctor.department || "General OPD";
+  return doctor.specialization || "General OPD";
 }
 
 function getInitials(name) {
@@ -61,14 +61,14 @@ function getDoctorDescription(doctor) {
     return `Available for ${field} OPD consultations.`;
   }
 
-  return `No ${field} booking days are published right now.`;
+  return `No ${field} clinic days are published right now.`;
 }
 
 function getBookingModeLabel(doctor) {
   const schedule = offersMethod(doctor, "SCHEDULE");
   const appointment = offersMethod(doctor, "APPOINTMENT");
 
-  if (schedule && appointment) return "Schedule + appointment";
+  if (schedule && appointment) return "By schedule + By appointment";
   if (appointment) return "By appointment";
   if (schedule) return "By schedule";
   return "Not accepting";
@@ -206,7 +206,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
         if (availableSlots.length === 0) {
           setMessage(
             result.bookingStatus === "NOT_OPEN"
-              ? `Patient booking opens at ${result.bookingOpensAt}.`
+              ? `Registration opens at ${result.bookingOpensAt}.`
               : "Today's clinic list is already full or unavailable.",
           );
         }
@@ -331,7 +331,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
     const supportsSelectedPath = offersMethod(selectedDoctor, nextBookingPath);
 
     if (!supportsSelectedPath) {
-      setError("This booking method is not available for the selected doctor.");
+      setError("This consultation type is not available for the selected doctor.");
       return;
     }
 
@@ -403,12 +403,12 @@ export function BookAppointmentPage({ directoryMode = false }) {
             {directoryMode ? "Patient doctor directory" : "Patient scheduling"}
           </p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink">
-            {directoryMode ? "Find a doctor" : "Book an appointment"}
+            {directoryMode ? "Find a doctor" : "Request an appointment"}
           </h1>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-ink-soft sm:text-base">
             {directoryMode
-              ? "Browse available doctors, specialties, clinic days, and booking options before choosing a visit."
-              : "Choose a doctor, review the clinic details, then select a booking method."}
+              ? "Browse available doctors, specialties, clinic days, and consultation types before choosing a visit."
+              : "Choose a doctor, review the clinic details, then select a consultation type."}
           </p>
         </div>
       ) : null}
@@ -471,9 +471,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
                           {getDoctorDescription(doctor)}
                         </span>
                         <span className="mt-2 block text-xs font-semibold text-ink-soft">
-                          {[doctor.department, doctor.roomNumber ? `Room ${doctor.roomNumber}` : ""]
-                            .filter(Boolean)
-                            .join(" - ") || "OPD clinic"}
+                          {doctor.roomNumber ? `Room ${doctor.roomNumber}` : "OPD clinic"}
                         </span>
                         <span
                           className={`mt-3 inline-flex rounded-full px-3 py-1 text-xs font-semibold uppercase ${bookingModeTone(doctor)}`}
@@ -507,7 +505,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
             <section className="section-card">
               <h1 className="text-2xl font-semibold text-ink">Doctor unavailable</h1>
               <p className="mt-2 text-sm text-ink-soft">
-                This doctor is not currently accepting patient bookings.
+                This doctor is not currently accepting patient registrations.
               </p>
               <button
                 type="button"
@@ -559,19 +557,13 @@ export function BookAppointmentPage({ directoryMode = false }) {
                   </p>
                   <dl className="mt-7 grid gap-x-8 gap-y-5 border-t border-hairline pt-6 sm:grid-cols-3">
                     <div>
-                      <dt className="text-xs font-semibold uppercase text-ink-soft">Department</dt>
-                      <dd className="mt-1 font-semibold text-ink">
-                        {selectedDoctor.department || "Outpatient Department"}
-                      </dd>
-                    </div>
-                    <div>
                       <dt className="text-xs font-semibold uppercase text-ink-soft">Clinic room</dt>
                       <dd className="mt-1 font-semibold text-ink">
                         {selectedDoctor.roomNumber ? `Room ${selectedDoctor.roomNumber}` : "To be assigned"}
                       </dd>
                     </div>
                     <div>
-                      <dt className="text-xs font-semibold uppercase text-ink-soft">Booking type</dt>
+                      <dt className="text-xs font-semibold uppercase text-ink-soft">Consultation type</dt>
                       <dd className="mt-1 font-semibold text-ink">
                         {getBookingModeLabel(selectedDoctor)}
                       </dd>
@@ -588,10 +580,10 @@ export function BookAppointmentPage({ directoryMode = false }) {
                         Clinic schedule
                       </p>
                       <h2 className="mt-2 text-xl font-semibold text-ink">
-                        Clinic days and patient booking times
+                        Clinic days and registration times
                       </h2>
                       <p className="mt-2 text-sm leading-6 text-ink-soft">
-                        Schedule bookings open on the clinic day and follow first-come, first-served queue order.
+                        Registration opens on the clinic day. Patients are queued in registration order, subject to priority rules.
                       </p>
                       <div className="mt-5 divide-y divide-hairline border-y border-hairline">
                         {selectedDoctor.clinicSchedule?.length ? (
@@ -604,7 +596,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
                                 {clinicDayLabel(schedule.dayOfWeek)}
                               </span>
                               <span className="text-sm font-semibold text-ink-soft">
-                                Patient booking opens {formatOpeningTime(schedule.bookingOpensAt)}
+                                Registration opens at {formatOpeningTime(schedule.bookingOpensAt)}
                               </span>
                             </div>
                           ))
@@ -699,13 +691,13 @@ export function BookAppointmentPage({ directoryMode = false }) {
                   <h2 className="text-2xl font-semibold tracking-tight text-ink">
                     {bookingPath === "APPOINTMENT"
                       ? "Request an appointment"
-                      : "Book by schedule"}{" "}
+                      : "Register by schedule"}{" "}
                     with {selectedDoctor ? getDoctorTitle(selectedDoctor.name) : "doctor"}
                   </h2>
                   <p className="mt-2 text-sm leading-6 text-ink-soft">
                     {bookingPath === "APPOINTMENT"
                       ? "Your preferred date and time will be reviewed by the Secretary."
-                      : "Same-day booking joins the doctor's queue immediately when the clinic list is open."}
+                      : "Same-day registration joins the doctor's queue immediately when the clinic list is open."}
                   </p>
                 </div>
                 {selectedDoctor ? (
@@ -714,9 +706,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
                       {getDoctorField(selectedDoctor)}
                     </span>
                     <span className="mt-1 block text-brand-800">
-                      {[selectedDoctor.department, selectedDoctor.roomNumber ? `Room ${selectedDoctor.roomNumber}` : ""]
-                        .filter(Boolean)
-                        .join(" - ") || "OPD clinic"}
+                      {selectedDoctor.roomNumber ? `Room ${selectedDoctor.roomNumber}` : "OPD clinic"}
                     </span>
                   </div>
                 ) : null}

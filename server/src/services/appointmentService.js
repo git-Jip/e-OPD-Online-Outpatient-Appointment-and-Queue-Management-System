@@ -40,7 +40,7 @@ function resolveBookingPath(requestedPath, methods) {
     if (!methods.includes(requestedPath)) {
       throw new AppError(
         requestedPath === "SCHEDULE"
-          ? "This doctor does not accept clinic-list bookings on this date."
+          ? "This doctor does not accept clinic-list registrations on this date."
           : "The doctor does not accept appointment requests on this date.",
         409,
       );
@@ -50,7 +50,7 @@ function resolveBookingPath(requestedPath, methods) {
 
   if (methods.length === 0) {
     throw new AppError(
-      "This doctor is not accepting bookings on this date.",
+      "This doctor is not accepting registrations on this date.",
       409,
     );
   }
@@ -162,7 +162,7 @@ export async function bookPatientAppointment(userId, input, file) {
     input.appointmentDate !== getBusinessDateText()
   ) {
     throw new AppError(
-      "Patient booking opens on the clinic day only.",
+      "Registration opens on the clinic day only.",
       409,
     );
   }
@@ -176,7 +176,7 @@ export async function bookPatientAppointment(userId, input, file) {
             if (!availableSlot) {
               throw new AppError(
                 availability.bookingStatus === "NOT_OPEN"
-                  ? `Patient booking opens at ${availability.bookingOpensAt}.`
+                  ? `Registration opens at ${availability.bookingOpensAt}.`
                   : "Today's clinic list is already full or unavailable.",
                 409,
               );
@@ -216,7 +216,7 @@ export async function bookPatientAppointment(userId, input, file) {
               bookingPath === "SCHEDULE" &&
               input.appointmentDate !== getBusinessDateText()
             ) {
-              throw new AppError("Patient booking opens on the clinic day only.", 409);
+              throw new AppError("Registration opens on the clinic day only.", 409);
             }
             let bookingSlot = slot;
             if (bookingPath === "APPOINTMENT") {
@@ -479,7 +479,7 @@ export async function bookPatientAppointment(userId, input, file) {
     }
     if (isSerializationConflict(error)) {
       throw new AppError(
-        "The appointment list changed while booking. Please try again.",
+        "The appointment list changed while registering. Please try again.",
         409,
       );
     }
