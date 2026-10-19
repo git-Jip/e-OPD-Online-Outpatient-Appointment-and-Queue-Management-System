@@ -254,6 +254,7 @@ export function WalkInRegistrationPage({
         return {
           ...current,
           bookingPath: value,
+          appointmentDate: value === "SCHEDULE" ? today : current.appointmentDate,
           startTime: value === "APPOINTMENT" ? "" : "08:00",
           endTime: value === "APPOINTMENT" ? "" : "08:30",
         };
