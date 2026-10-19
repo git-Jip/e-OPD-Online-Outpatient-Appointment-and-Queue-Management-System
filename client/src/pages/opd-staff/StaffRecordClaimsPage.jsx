@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
-import {
-  getSensitiveActionError,
-  useReverifiedAction,
-} from "../../hooks/useReverifiedAction.js";
 import { getApiError } from "../../services/api.js";
 import {
   approveRecordClaim,
@@ -68,8 +64,6 @@ function IdentityColumn({ heading, caption, rows }) {
 }
 
 export function StaffRecordClaimsPage() {
-  const approve = useReverifiedAction(approveRecordClaim);
-  const reject = useReverifiedAction(rejectRecordClaim);
   const [view, setView] = useState("claims");
   const [status, setStatus] = useState("PENDING");
   const [claims, setClaims] = useState([]);
@@ -114,19 +108,19 @@ export function StaffRecordClaimsPage() {
 
     try {
       if (decision === "APPROVED") {
-        await approve(claim.id, { reviewNote: note });
+        await approveRecordClaim(claim.id, { reviewNote: note });
         setMessage(
           `${claim.record.name} is now linked to ${claim.claimant.email}.`,
         );
       } else {
-        await reject(claim.id, { reviewNote: note });
+        await rejectRecordClaim(claim.id, { reviewNote: note });
         setMessage("Request rejected. The patient has been notified.");
       }
 
       setNotes((current) => ({ ...current, [claim.id]: "" }));
       await loadClaims();
     } catch (requestError) {
-      setError(getSensitiveActionError(requestError));
+      setError(getApiError(requestError));
     } finally {
       setBusyId("");
     }

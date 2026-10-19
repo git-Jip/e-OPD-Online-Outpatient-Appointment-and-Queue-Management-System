@@ -58,8 +58,8 @@ staffRouter.get("/reports/:id/download", downloadReport);
 
 /* Record link review sits behind its own permission. Approving one hands a
    patient's entire visit history to a login, so an administrator can withdraw
-   it without taking away the rest of OPD operations. Approve and reject carry
-   reverification, which for OPD staff means a fresh second factor. */
+   it without taking away the rest of OPD operations. Personnel sign-in still
+   applies, and the page still instructs staff to check a government ID. */
 staffRouter.get(
   "/record-claims",
   authorizePermission("PATIENT_RECORD_CLAIM_REVIEW"),
@@ -68,13 +68,11 @@ staffRouter.get(
 staffRouter.post(
   "/record-claims/:id/approve",
   authorizePermission("PATIENT_RECORD_CLAIM_REVIEW"),
-  requireReverification,
   approveRecordClaimRequest,
 );
 staffRouter.post(
   "/record-claims/:id/reject",
   authorizePermission("PATIENT_RECORD_CLAIM_REVIEW"),
-  requireReverification,
   rejectRecordClaimRequest,
 );
 staffRouter.get(
