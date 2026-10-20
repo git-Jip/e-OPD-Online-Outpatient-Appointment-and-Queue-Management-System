@@ -18,6 +18,7 @@ RUN npm ci --include=dev
 
 COPY server/ ./
 COPY shared/ /shared/
+COPY client/src/offline/grant.js /client/src/offline/grant.js
 RUN DATABASE_URL=postgresql://build:build@127.0.0.1:5432/eopd npm run prisma:generate \
     && mkdir -p storage/backups storage/exports \
     && chown -R node:node storage
