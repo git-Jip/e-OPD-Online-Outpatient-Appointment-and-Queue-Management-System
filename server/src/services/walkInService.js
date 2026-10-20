@@ -38,7 +38,7 @@ import {
    restriction. `findClaimCandidates` is not reused directly because it only
    ever returns unclaimed shells, and the record a clerk is about to duplicate
    is just as likely to belong to a patient who already signed up. */
-async function findWalkInDuplicateCandidates(transaction, input) {
+export async function findWalkInDuplicateCandidates(transaction, input) {
   const normalized = normalizeContactNumber(input.contactNumber);
   const clauses = [
     ...(normalized ? [{ contactNumberNormalized: normalized }] : []),

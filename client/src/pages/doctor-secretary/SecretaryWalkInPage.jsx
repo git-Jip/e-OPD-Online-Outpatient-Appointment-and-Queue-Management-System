@@ -1,4 +1,8 @@
 import { useEffect, useState } from "react";
+import { useOutletContext } from "react-router-dom";
+import { PageHeader } from "../../components/common/PageHeader.jsx";
+import { SecretaryQueueWorkspace } from "../../offline/SecretaryQueueWorkspace.jsx";
+import { useOpenDashboardOfflineContext } from "../../offline/openDashboardOfflineContext.js";
 import { WalkInRegistrationPage } from "../common/WalkInRegistrationPage.jsx";
 import {
   getDoctorModuleProfile,
@@ -6,7 +10,7 @@ import {
   searchSecretaryWalkInPatients,
 } from "../../services/doctorModuleService.js";
 
-export function SecretaryWalkInPage() {
+function SecretaryWalkInOnlinePage() {
   const [assignedDoctor, setAssignedDoctor] = useState(null);
 
   // The doctor is forced server-side; the profile also lets the form show
@@ -40,4 +44,21 @@ export function SecretaryWalkInPage() {
       allowNewPatient={false}
     />
   );
+}
+
+export function SecretaryWalkInPage() {
+  const { offlineNow, offline, restoredOffline } = useOpenDashboardOfflineContext();
+  const { onCaptureSaved, syncStatus } = useOutletContext() ?? {};
+  const showPreparedOffline = Boolean(offlineNow && offline.session && offline.snapshot);
+  return <>
+    {showPreparedOffline && <section>
+      <PageHeader title="Existing patient walk-in"
+        description="Add a prepared existing patient to today's local queue for your assigned doctor." />
+      <div className="mt-5"><SecretaryQueueWorkspace mode="walk-ins" session={offline.session}
+        snapshot={offline.snapshot} syncRefreshKey={syncStatus} onCaptureSaved={onCaptureSaved} /></div>
+    </section>}
+    {!restoredOffline && <div inert={offlineNow}>
+      <SecretaryWalkInOnlinePage />
+    </div>}
+  </>;
 }

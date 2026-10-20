@@ -4,9 +4,14 @@ export const sessionExpiredEvent = "eopd:session-expired";
 export const personnelMfaRequiredEvent = "eopd:personnel-mfa-required";
 const expiredSessionMessage = "Your session is invalid or expired.";
 let accessTokenProvider = null;
+let clinicConnectionUnavailable = false;
 
 export function setApiAccessTokenProvider(provider) {
   accessTokenProvider = typeof provider === "function" ? provider : null;
+}
+
+export function setClinicConnectionUnavailable(unavailable) {
+  clinicConnectionUnavailable = Boolean(unavailable);
 }
 
 export const api = axios.create({
@@ -18,6 +23,15 @@ export const api = axios.create({
 });
 
 api.interceptors.request.use(async (config) => {
+  const method = String(config.method ?? "get").toLowerCase();
+  const requestPath = String(config.url ?? "");
+  if (clinicConnectionUnavailable && !["get", "head", "options"].includes(method)
+    && !requestPath.startsWith("/offline/")) {
+    const error = new Error("Clinic connection unavailable. This action needs the clinic connection.");
+    error.code = "CLINIC_OFFLINE";
+    return Promise.reject(error);
+  }
+
   const token = await accessTokenProvider?.();
 
   if (token && !config.headers.Authorization) {
@@ -80,7 +94,7 @@ export function isExpiredSessionError(error) {
 }
 
 export function getApiError(error) {
-  if (error.code === "MFA_MODE_MISMATCH") {
+  if (["MFA_MODE_MISMATCH", "CLINIC_OFFLINE"].includes(error.code)) {
     return error.message;
   }
   const response = error.response?.data;

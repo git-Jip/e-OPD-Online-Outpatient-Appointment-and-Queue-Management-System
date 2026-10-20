@@ -19,6 +19,7 @@ import {
   getApplicationMfaStepUpStatus,
 } from "../services/applicationMfaService.js";
 import { requireActiveClerkSession } from "../security/clerkSessionStatus.js";
+import { markCurrentClerkFactor, markRecentClerkFactor } from "../security/offlineMfaAssurance.js";
 
 const clerkIdentityPrefix = "clerk:";
 
@@ -185,6 +186,10 @@ export function createAuthenticate({
       userId: user.id,
       role: user.role.code,
     });
+    if (!useApplicationMfa && requiresPersonnelMfa(user.role.code)) {
+      // enforceSessionMfa has just verified this Clerk session's second factor.
+      markCurrentClerkFactor(req.auth, clerkAuth.sessionId);
+    }
 
     next();
   };
@@ -261,12 +266,13 @@ export function getRoleReverificationPreset(role) {
   return role === "PATIENT" ? "strict" : "strict_mfa";
 }
 
-export function enforceRoleReverification(auth, role, res, next) {
+export function enforceRoleReverification(auth, role, res, next, onVerified = () => {}) {
   const reverification = getRoleReverificationPreset(role);
   if (!auth.has({ reverification })) {
     return res.status(403).json(reverificationError(reverification));
   }
 
+  onVerified();
   next();
 }
 
@@ -292,7 +298,9 @@ export function createRequireReverification({
     }
 
     if (!applicationMfaEnabled()) {
-      return enforceRoleReverification(clerkAuth, req.auth.role, res, next);
+      return enforceRoleReverification(clerkAuth, req.auth.role, res, next, () => {
+        if (requiresPersonnelMfa(req.auth.role)) markRecentClerkFactor(req.auth, clerkAuth.sessionId);
+      });
     }
 
     const status = await getApplicationMfaStepUpStatus({

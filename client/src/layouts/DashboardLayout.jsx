@@ -3,6 +3,8 @@ import { createPortal } from "react-dom";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { HospitalLogo } from "../components/common/HospitalLogo.jsx";
 import { useAuth } from "../contexts/AuthContext.jsx";
+import { OfflineDashboardNotice, OfflineDashboardSync } from "../offline/OfflineDashboardContent.jsx";
+import { useOpenDashboardOfflineContext } from "../offline/openDashboardOfflineContext.js";
 import { useRealtimeRefresh } from "../hooks/useRealtimeRefresh.js";
 import {
   getSensitiveActionError,
@@ -966,10 +968,24 @@ function ProfileMenu({ initials, logout, profilePath, role, userName }) {
 export function DashboardLayout() {
   const { user, logout } = useAuth();
   const location = useLocation();
+  const { apiReachability, offlineNow, offline } = useOpenDashboardOfflineContext();
+  const [syncStatus, setSyncStatus] = useState(null);
+  const [captureRevision, setCaptureRevision] = useState(0);
+  const onCaptureSaved = useCallback(() => setCaptureRevision((current) => current + 1), []);
+  const personnelOfflineRole = ["DOCTOR", "DOCTOR_SECRETARY", "OPD_STAFF"].includes(user?.role);
   const navigation = roleNavigation[user?.role] ?? [];
   const initials = getInitials(user?.displayName);
   const pageTitle = getPageTitle(location.pathname, navigation);
   const profilePath = getProfilePath(user?.role);
+  const preparedOfflineModuleRoutes = {
+    OPD_STAFF: ["/staff/walk-ins"],
+    DOCTOR_SECRETARY: ["/secretary/walk-ins", "/secretary/queue", "/secretary/payments"],
+    DOCTOR: ["/doctor/appointments"],
+  };
+  const showPreparedOfflineModule = offlineNow && offline.session && offline.snapshot
+    && preparedOfflineModuleRoutes[user?.role]?.includes(location.pathname);
+  const offlinePageReadOnly = offlineNow && !showPreparedOfflineModule;
+  const hideExpiredPage = offlineNow && offline.status === "expired";
 
   return (
     <div className="min-h-screen bg-canvas-muted text-ink">
@@ -979,7 +995,7 @@ export function DashboardLayout() {
             {/* The full logo and approved short e-OPD label fit the sidebar.
                 Keep an explicit home-link name for screen readers. */}
             <Link
-              to="/"
+              to={offlineNow ? navigation[0]?.to ?? "/" : "/"}
               aria-label="e-OPD home"
               className="flex items-center gap-3"
             >
@@ -1006,7 +1022,9 @@ export function DashboardLayout() {
               </p>
 
               <div className="flex shrink-0 items-center justify-end gap-2 sm:gap-3">
-                <NotificationDropdown />
+                <div inert={offlineNow ? "" : undefined}>
+                  <NotificationDropdown />
+                </div>
                 {user?.role === "PATIENT" ? <PatientMailboxDropdown /> : null}
 
                 <ProfileMenu
@@ -1022,7 +1040,33 @@ export function DashboardLayout() {
 
           <main className="workspace-main dashboard-main-offset relative flex-1 px-4 py-6 sm:px-6 lg:px-8">
             <div className="mx-auto max-w-7xl">
-              <Outlet />
+              {personnelOfflineRole && !offlineNow && offline.status !== "ready" && <section id="offline-status" aria-live="polite"
+                className={offline.status === "selection-required" ? "status-warning offline-preparation-action"
+                  : "mb-5 rounded-xl border border-pending-200 bg-pending-50 p-3 text-sm text-pending-800"}>
+                <span className="font-semibold">{offline.status === "preparing" ? "Preparing offline clinic work…" :
+                    offline.status === "selection-required" ? "Automatic offline preparation needs a smaller patient list." : "Offline clinic work is unavailable."}</span>
+                <span className="ml-2">{!user?.mfa?.sessionVerified
+                  ? "Verify your authenticator online before using offline work."
+                  : offline.status === "selection-required" ? "The active patient list exceeds this device's limit." : offline.detail || "Checking this device and clinic access…"}</span>
+                {offline.status === "selection-required" && <Link to="/offline/prepare" className="ml-3 font-semibold underline">Choose a limited set</Link>}
+                {["unavailable", "queue-held"].includes(offline.status) && <button type="button" onClick={offline.retry} className="ml-3 font-semibold underline">Try again</button>}
+                {offline.status === "expired" && <button type="button" onClick={offline.retry} className="ml-3 font-semibold underline">Check saved work</button>}
+                {["recoverable", "expired"].includes(offline.status) && <Link to="/offline/review" className="ml-3 font-semibold underline">Review server-received work</Link>}
+              </section>}
+              {offline.session && <OfflineDashboardSync session={offline.session} reachability={apiReachability}
+                onStatus={setSyncStatus} captureRevision={captureRevision}
+                storageBestEffort={offline.persistenceVerified === false} />}
+              {offlineNow && <OfflineDashboardNotice
+                key={`${hideExpiredPage}-${Boolean(offline.session && offline.snapshot)}-${syncStatus?.status === "attention"}`}
+                role={user?.role}
+                pathname={location.pathname} session={offline.session} snapshot={offline.snapshot}
+                syncStatus={syncStatus} pageReadOnly={offlinePageReadOnly}
+                pageHidden={hideExpiredPage} />}
+              <div inert={offlinePageReadOnly ? "" : undefined}
+                aria-hidden={hideExpiredPage ? "true" : undefined}
+                className={hideExpiredPage ? "hidden" : undefined}>
+                <Outlet context={{ onCaptureSaved, syncStatus }} />
+              </div>
             </div>
           </main>
 

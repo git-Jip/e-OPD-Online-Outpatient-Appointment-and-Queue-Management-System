@@ -1,5 +1,7 @@
 import "dotenv/config";
 import { z } from "zod";
+import { offlineClinicReleaseSchema } from "./offlineClinic.js";
+import { readOfflineKeys } from "./offlineKeys.js";
 
 function isRealPublishableKey(value) {
   return /^pk_(test|live)_[A-Za-z0-9_-]{10,}$/.test(value ?? "");
@@ -41,6 +43,9 @@ const envSchema = z
     BACKUP_DIRECTORY: z.string().min(1).default("storage/backups"),
     BACKUP_ENCRYPTION_KEY: z.string().min(32).optional(),
     EOPD_OFFSITE_BACKUP_RELEASE: z.enum(["disabled", "enabled"]).default("disabled"),
+    EOPD_OFFLINE_CLINIC_RELEASE: offlineClinicReleaseSchema,
+    OFFLINE_GRANT_KEYS: optionalNonEmptyString,
+    OFFLINE_RECOVERY_KEYS: optionalNonEmptyString,
     B2_KEY_ID: optionalNonEmptyString,
     B2_APPLICATION_KEY: optionalNonEmptyString,
     PG_DUMP_PATH: z.string().min(1).optional(),
@@ -197,6 +202,8 @@ const envSchema = z
   });
 
 export const env = envSchema.parse(process.env);
+// Parse purpose-specific keys at startup without leaking malformed key inputs.
+export const offlineKeys = readOfflineKeys(env);
 
 export const clerkEnv = {
   isConfigured:

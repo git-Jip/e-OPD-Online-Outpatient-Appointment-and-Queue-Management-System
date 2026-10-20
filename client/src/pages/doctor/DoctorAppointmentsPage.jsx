@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
@@ -18,6 +18,8 @@ import {
   getHospitalDateText,
 } from "../../utils/appointmentCheckInWindow.js";
 import { Pager } from "../../components/common/Pager.jsx";
+import { DoctorDiagnosisWorkspace } from "../../offline/DoctorDiagnosisWorkspace.jsx";
+import { OpenDashboardOfflineContext } from "../../offline/openDashboardOfflineContext.js";
 
 const statuses = [
   "PENDING",
@@ -68,7 +70,7 @@ function isNowServing(appointment) {
 /* Completed visits are read in bulk, so the history is paged. */
 const historyPerPage = 10;
 
-export function DoctorAppointmentsPage({
+function OnlineDoctorAppointmentsPage({
   headerEyebrow = "Doctor workspace",
   headerTitle = "Appointment monitoring",
   headerDescription = "Review your patient list, queue status, and appointment state.",
@@ -76,6 +78,7 @@ export function DoctorAppointmentsPage({
   headerVariant = "hero",
   defaultDate = today,
   showSecretaryViews = false,
+  active = true,
 } = {}) {
   const [appointments, setAppointments] = useState([]);
   const [historyPage, setHistoryPage] = useState(1);
@@ -110,6 +113,7 @@ export function DoctorAppointmentsPage({
         : "Active statuses";
 
   const loadAppointments = useCallback(async () => {
+    if (!active) return;
     setError("");
     try {
       const isSecretaryHistory = showSecretaryViews && view === "HISTORY";
@@ -149,7 +153,7 @@ export function DoctorAppointmentsPage({
     } catch (requestError) {
       setError(getApiError(requestError));
     }
-  }, [date, showSecretaryViews, status, view]);
+  }, [active, date, showSecretaryViews, status, view]);
 
   useEffect(() => {
     setHistoryPage(1);
@@ -1251,4 +1255,20 @@ export function DoctorAppointmentsPage({
       </div>
     </section>
   );
+}
+
+export function DoctorAppointmentsPage(props = {}) {
+  const dashboard = useContext(OpenDashboardOfflineContext);
+  const { session, snapshot } = dashboard?.offline ?? {};
+  const preparedOffline = Boolean(dashboard?.offlineNow && !props.showSecretaryViews
+    && session?.role === "DOCTOR" && snapshot?.manifest?.identity?.role === "DOCTOR");
+
+  return <>
+    {preparedOffline && <section className="mb-5" aria-label="Offline diagnosis drafts">
+      <DoctorDiagnosisWorkspace session={session} snapshot={snapshot} />
+    </section>}
+    {!dashboard?.restoredOffline && <div inert={Boolean(dashboard?.offlineNow)}>
+      <OnlineDoctorAppointmentsPage {...props} active={!dashboard?.offlineNow} />
+    </div>}
+  </>;
 }

@@ -360,10 +360,29 @@ input::-ms-clear {
     margin-top: 0 !important;
   }
 
+  .status-info {
+    @apply fixed right-4 top-24 z-50 max-w-sm rounded-xl border border-info-200 bg-info-50 p-3 text-sm font-bold text-info-800 shadow-lg sm:right-6;
+    animation: toast-dismiss 5s ease forwards;
+    margin-top: 0 !important;
+  }
+
   .status-warning {
     @apply fixed right-4 top-24 z-50 max-w-sm rounded-xl border border-pending-200 bg-pending-50 p-3 text-sm font-bold text-pending-800 shadow-lg shadow-pending-900/10 sm:right-6;
     animation: toast-dismiss 5s ease forwards;
     margin-top: 0 !important;
+  }
+
+  .offline-status-toast:hover,
+  .offline-status-toast:focus-within {
+    animation-play-state: paused;
+  }
+
+  .offline-sync-toast-attention {
+    animation-duration: 12s;
+  }
+
+  .offline-preparation-action {
+    animation: none;
   }
 
   /* The landing page runs on pure neutral greys while the rest of the app keeps

@@ -69,13 +69,19 @@ const iconPaths = {
  * sidebar (z-30) painting over the open dialog, and the backdrop dimming
  * only the panel. Mounting the layer on <body> puts it back in the page's
  * own stacking order, where z-50 means what it says. */
-function ModalLayer({ children }) {
+function ModalLayer({ children, active = true }) {
   return createPortal(
-    <div className="fixed inset-0 z-50 grid place-items-center bg-hero/35 p-4">
+    <div hidden={!active} inert={active ? undefined : ""}
+      className={`fixed inset-0 z-50 place-items-center bg-hero/35 p-4 ${active ? "grid" : "hidden"}`}>
       {children}
     </div>,
     document.body,
   );
+}
+
+function PortalVisibility({ active, children }) {
+  return <div hidden={!active} inert={active ? undefined : ""}
+    className={active ? undefined : "hidden"}>{children}</div>;
 }
 
 function LineIcon({ name, className = "h-5 w-5" }) {
@@ -869,6 +875,7 @@ function comparePayments(left, right) {
 }
 
 export function PaymentWorkspacePage({
+  active = true,
   getAppointmentsForBilling = emptyListLoader,
   getPaymentRecords,
   getHistoryPage = null,
@@ -931,7 +938,12 @@ export function PaymentWorkspacePage({
   const [qrError, setQrError] = useState("");
   const [qrNow, setQrNow] = useState(Date.now());
 
+  useEffect(() => {
+    if (!active) loadRequestId.current += 1;
+  }, [active]);
+
   const loadData = useCallback(async ({ silent = false } = {}) => {
+    if (!active) return;
     const requestId = ++loadRequestId.current;
     setError("");
     if (!silent) {
@@ -1020,6 +1032,7 @@ export function PaymentWorkspacePage({
       }
     }
   }, [
+    active,
     filterPaymentsByDate,
     billableStatuses,
     activePaymentType,
@@ -1152,7 +1165,7 @@ export function PaymentWorkspacePage({
   const selectedReceiptPaymentId = selectedReceiptPayment?.id ?? "";
 
   useEffect(() => {
-    if (!selectedReceiptPaymentId) return undefined;
+    if (!active || !selectedReceiptPaymentId) return undefined;
 
     const previousBodyOverflow = document.body.style.overflow;
 
@@ -1169,10 +1182,10 @@ export function PaymentWorkspacePage({
       document.body.style.overflow = previousBodyOverflow;
       document.removeEventListener("keydown", closeOnEscape);
     };
-  }, [selectedReceiptPaymentId]);
+  }, [active, selectedReceiptPaymentId]);
 
   useEffect(() => {
-    if (!qrDialog?.payment?.id) return undefined;
+    if (!active || !qrDialog?.payment?.id) return undefined;
 
     const previousBodyOverflow = document.body.style.overflow;
     function closeOnEscape(event) {
@@ -1185,19 +1198,19 @@ export function PaymentWorkspacePage({
       document.body.style.overflow = previousBodyOverflow;
       document.removeEventListener("keydown", closeOnEscape);
     };
-  }, [qrDialog?.payment?.id]);
+  }, [active, qrDialog?.payment?.id]);
 
   useEffect(() => {
-    if (!qrDialog?.payment?.id) return undefined;
+    if (!active || !qrDialog?.payment?.id) return undefined;
 
     setQrNow(Date.now());
     const intervalId = window.setInterval(() => setQrNow(Date.now()), 1000);
     return () => window.clearInterval(intervalId);
-  }, [qrDialog?.payment?.id]);
+  }, [active, qrDialog?.payment?.id]);
 
   useEffect(() => {
     const paymentId = qrDialog?.payment?.id;
-    if (!paymentId || !qrDialog?.qr?.active || !getPaymentQrStatus) {
+    if (!active || !paymentId || !qrDialog?.qr?.active || !getPaymentQrStatus) {
       return undefined;
     }
 
@@ -1230,7 +1243,7 @@ export function PaymentWorkspacePage({
       stopped = true;
       window.clearInterval(intervalId);
     };
-  }, [getPaymentQrStatus, qrDialog?.payment?.id, qrDialog?.qr?.active]);
+  }, [active, getPaymentQrStatus, qrDialog?.payment?.id, qrDialog?.qr?.active]);
 
   const summary = useMemo(
     () =>
@@ -2462,7 +2475,7 @@ export function PaymentWorkspacePage({
 
           </div>
           {showChargeEditor ? (
-            <ModalLayer>
+            <ModalLayer active={active}>
               <form
                 aria-modal="true"
                 role="dialog"
@@ -2681,7 +2694,7 @@ export function PaymentWorkspacePage({
           ) : null}
 
           {showOnsitePaymentForm ? (
-            <ModalLayer>
+            <ModalLayer active={active}>
               <form
                 aria-modal="true"
                 role="dialog"
@@ -2802,26 +2815,30 @@ export function PaymentWorkspacePage({
       </section>
       {selectedReceiptPayment
         ? createPortal(
-            <PaymentReceiptModal
-              payment={selectedReceiptPayment}
-              onClose={closeReceiptModal}
-            />,
+            <PortalVisibility active={active}>
+              <PaymentReceiptModal
+                payment={selectedReceiptPayment}
+                onClose={closeReceiptModal}
+              />
+            </PortalVisibility>,
             document.body,
           )
         : null}
       {qrDialog
         ? createPortal(
-            <PaymentQrModal
-              payment={qrDialog.payment}
-              qr={qrDialog.qr}
-              loading={qrLoading}
-              syncing={qrSyncing}
-              now={qrNow}
-              error={qrError}
-              onClose={closePaymentQr}
-              onRefresh={checkPaymentQrStatus}
-              onRegenerate={() => openPaymentQr(qrDialog.payment)}
-            />,
+            <PortalVisibility active={active}>
+              <PaymentQrModal
+                payment={qrDialog.payment}
+                qr={qrDialog.qr}
+                loading={qrLoading}
+                syncing={qrSyncing}
+                now={qrNow}
+                error={qrError}
+                onClose={closePaymentQr}
+                onRefresh={checkPaymentQrStatus}
+                onRegenerate={() => openPaymentQr(qrDialog.payment)}
+              />
+            </PortalVisibility>,
             document.body,
           )
         : null}
