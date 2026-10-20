@@ -1,13 +1,13 @@
 services:
   - type: web
     name: e-opd-production-api
-    runtime: node
+    runtime: docker
     region: singapore
     plan: 0.5c-512mb
     rootDir: server
     autoDeployTrigger: 'off'
-    buildCommand: npm install --include=dev && npm run prisma:generate
-    startCommand: node scripts/assert-production.js && npm start
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
     healthCheckPath: /api/health
     maintenanceMode:
       enabled: true
@@ -61,7 +61,11 @@ services:
       - key: BACKUP_ENCRYPTION_KEY
         generateValue: true
       - key: EOPD_OFFSITE_BACKUP_RELEASE
-        value: disabled
+        value: enabled
+      - key: B2_KEY_ID
+        sync: false
+      - key: B2_APPLICATION_KEY
+        sync: false
   - type: web
     name: e-opd-production-web
     runtime: static
