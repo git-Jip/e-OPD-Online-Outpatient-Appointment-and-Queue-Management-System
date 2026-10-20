@@ -6,6 +6,7 @@ export function WalkInVisitDetails({
   appointmentTimes,
   checkingAppointmentTimes,
   appointmentTimesError,
+  appointmentTimeHint,
   selectAppointmentTime,
   fixedDoctorName,
   today,
@@ -52,7 +53,7 @@ export function WalkInVisitDetails({
         </label>
         <label className="text-sm font-medium text-ink">
           Visit date
-          <input required type="date" min={today} max={today} name="appointmentDate" value={visit.appointmentDate} onChange={updateVisit} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
+          <input required type="date" min={today} max={visit.bookingPath === "SCHEDULE" ? today : undefined} name="appointmentDate" value={visit.appointmentDate} onChange={updateVisit} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
         </label>
         <label className="text-sm font-medium text-ink">
           Priority claim
@@ -77,7 +78,7 @@ export function WalkInVisitDetails({
             <span className="mt-1 block text-xs font-normal text-ink-soft">
               {checkingAppointmentTimes
                 ? "Checking available times..."
-                : appointmentTimesError || (appointmentTimes.length === 0 ? "No appointment times are available today for this doctor." : "")}
+                : appointmentTimesError || appointmentTimeHint}
             </span>
           </label>
         ) : (

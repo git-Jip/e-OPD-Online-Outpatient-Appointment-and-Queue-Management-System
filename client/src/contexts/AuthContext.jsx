@@ -15,7 +15,9 @@ import {
 } from "react";
 import { clerkPaths, isClerkConfigured } from "../config/clerk.js";
 import { isApplicationMfaClientEnabled } from "../config/applicationMfa.js";
+import { isAuthConnectionFailure, watchAuthConnectionRecovery } from "./authConnectionRetry.js";
 import { revokeApplicationMfaSession } from "../services/applicationMfaService.js";
+import { lockOfflineVaults } from "../offline/vaultLock.js";
 import { clearPatientSignupChoice } from "../utils/patientSignupChoice.js";
 import {
   clearPatientSignupDraft,
@@ -25,6 +27,7 @@ import {
 } from "../utils/patientSignupDraft.js";
 import { getCurrentUser, syncClerkSession } from "../services/authService.js";
 import {
+  api,
   getApiError,
   personnelMfaRequiredEvent,
   sessionExpiredEvent,
@@ -111,6 +114,8 @@ function ClerkAuthProvider({ children }) {
   const [retryCount, setRetryCount] = useState(0);
   const refreshEpochRef = useRef(0);
 
+  useEffect(() => { lockOfflineVaults(); }, [clerkUserId, sessionId]);
+
   useEffect(() => {
     localStorage.removeItem(retiredTokenKey);
     setApiAccessTokenProvider(() => getToken());
@@ -162,6 +167,7 @@ function ClerkAuthProvider({ children }) {
 
   useEffect(() => {
     let active = true;
+    let stopConnectionRetry = null;
 
     if (!isClerkLoaded) {
       setLoading(true);
@@ -210,6 +216,17 @@ function ClerkAuthProvider({ children }) {
         if (active) {
           setUser(null);
           setAuthError(getApiError(error));
+          if (isAuthConnectionFailure(error)) {
+            const baseUrl = String(api.defaults.baseURL ?? "").replace(/\/$/, "");
+            stopConnectionRetry = watchAuthConnectionRecovery({
+              healthUrl: `${baseUrl}/health`,
+              onRecovered: () => {
+                if (!active) return;
+                clearSessionSync();
+                setRetryCount((current) => current + 1);
+              },
+            });
+          }
         }
       })
       .finally(() => {
@@ -220,6 +237,7 @@ function ClerkAuthProvider({ children }) {
 
     return () => {
       active = false;
+      stopConnectionRetry?.();
     };
   }, [
     isClerkLoaded,
@@ -232,6 +250,7 @@ function ClerkAuthProvider({ children }) {
 
   useEffect(() => {
     const clearExpiredSession = () => {
+      lockOfflineVaults();
       refreshEpochRef.current += 1;
       clearPatientSignupDraft();
       clearPatientSignupChoice();
@@ -349,6 +368,7 @@ function ClerkAuthProvider({ children }) {
   }, []);
 
   const logout = useCallback(async (redirectUrl = clerkPaths.signIn) => {
+    lockOfflineVaults();
     clearPatientSignupChoice();
     clearPatientSignupDraft();
     if (isApplicationMfaClientEnabled && clerk.session?.id) {

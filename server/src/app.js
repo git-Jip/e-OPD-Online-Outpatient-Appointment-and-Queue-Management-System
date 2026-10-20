@@ -12,11 +12,13 @@ import { dashboardRouter } from "./routes/dashboardRoutes.js";
 import { doctorRouter } from "./routes/doctorRoutes.js";
 import { doctorModuleRouter } from "./routes/doctorModuleRoutes.js";
 import { notificationRouter } from "./routes/notificationRoutes.js";
+import { createOfflineRouter } from "./routes/offlineRoutes.js";
 import { patientRouter } from "./routes/patientRoutes.js";
 import { payMongoWebhookRouter } from "./routes/payMongoWebhookRoutes.js";
 import { staffRouter } from "./routes/staffRoutes.js";
 import { errorHandler, notFound } from "./middleware/errorHandler.js";
 import { beginClerkSyncTrace } from "./security/clerkSyncTrace.js";
+import { authenticate } from "./middleware/auth.js";
 
 export const app = express();
 
@@ -56,6 +58,10 @@ app.use((req, res, next) => {
   next();
 });
 
+app.get("/api/health", (_req, res) => {
+  res.json({ status: "ok", service: "e-OPD API" });
+});
+
 if (clerkEnv.isConfigured) {
   app.use(
     clerkMiddleware({
@@ -65,16 +71,13 @@ if (clerkEnv.isConfigured) {
   );
 }
 
-app.get("/api/health", (_req, res) => {
-  res.json({ status: "ok", service: "e-OPD API" });
-});
-
 app.use("/api/webhooks", payMongoWebhookRouter);
 app.use(express.json({ limit: "1mb" }));
 
 app.use("/api/auth", authRouter);
 app.use("/api/dashboard", dashboardRouter);
 app.use("/api/notifications", notificationRouter);
+app.use("/api/offline", createOfflineRouter({ authenticate }));
 app.use("/api/doctors", doctorRouter);
 app.use("/api/doctor", doctorModuleRouter);
 app.use("/api/patient", patientRouter);

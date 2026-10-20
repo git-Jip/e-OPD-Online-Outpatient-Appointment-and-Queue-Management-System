@@ -1,5 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useContext, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
+import { OpenDashboardOfflineContext } from "../../offline/openDashboardOfflineContext.js";
 
 /* Confirmation for destructive or irreversible actions.
  *
@@ -28,9 +29,10 @@ export function ConfirmDialog({
   const dialogRef = useRef(null);
   const cancelRef = useRef(null);
   const previouslyFocusedRef = useRef(null);
+  const offlineNow = Boolean(useContext(OpenDashboardOfflineContext)?.offlineNow);
 
   useEffect(() => {
-    if (!open) {
+    if (!open || offlineNow) {
       return undefined;
     }
 
@@ -47,7 +49,7 @@ export function ConfirmDialog({
       body.style.overflow = previousOverflow;
       previouslyFocusedRef.current?.focus?.();
     };
-  }, [open]);
+  }, [open, offlineNow]);
 
   if (!open) {
     return null;
@@ -91,13 +93,15 @@ export function ConfirmDialog({
 
   return createPortal(
     <div
+      hidden={offlineNow}
+      inert={offlineNow}
       role="presentation"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !busy) {
           onCancel();
         }
       }}
-      className="fixed inset-0 z-[85] flex items-center justify-center overflow-hidden bg-hero/55 p-4-[2px]"
+      className={`${offlineNow ? "hidden" : "flex"} fixed inset-0 z-[85] items-center justify-center overflow-hidden bg-hero/55 p-4-[2px]`}
     >
       <div
         ref={dialogRef}

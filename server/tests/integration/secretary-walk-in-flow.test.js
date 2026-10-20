@@ -16,6 +16,7 @@ const staffEmail = `secretary-walkin-staff-${stamp}@eopd.test`;
 
 const today = getBusinessDateText();
 const tomorrow = getBusinessDateText(new Date(Date.now() + 24 * 60 * 60 * 1000));
+const yesterday = getBusinessDateText(new Date(Date.now() - 24 * 60 * 60 * 1000));
 
 let server;
 let baseUrl;
@@ -315,6 +316,59 @@ async function main() {
   assert.equal(existingWalkIn.queueNumber, 3);
   assert.equal(await prisma.user.count(), usersBefore);
 
+  // Future appointments are available to both counter roles, but remain
+  // pending and outside the queue until the visit day and check-in.
+  const dayNames = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
+  await prisma.doctorSchedule.createMany({
+    data: [doctorId, otherDoctorId].map((scheduledDoctorId) => ({
+      doctorId: scheduledDoctorId,
+      dayOfWeek: dayNames[new Date(`${tomorrow}T00:00:00.000Z`).getUTCDay()],
+      startTime: "11:00",
+      endTime: "11:10",
+      bookingMethod: "APPOINTMENT",
+      slotDurationMinutes: 10,
+      effectiveFrom: new Date(`${tomorrow}T00:00:00.000Z`),
+      createdById: doctorUser.id,
+    })),
+  });
+  for (const [headers, scheduledDoctorId] of [
+    [secretaryHeaders, doctorId],
+    [staffHeaders, otherDoctorId],
+  ]) {
+    const availability = await request(`/doctors/${scheduledDoctorId}/availability?date=${tomorrow}`, {
+      headers,
+    });
+    assert.ok(availability.appointmentTimes.some((slot) =>
+      slot.startTime === "11:00" && slot.endTime === "11:10"));
+  }
+  for (const [path, headers, extra] of [
+    ["/doctor/walk-ins", secretaryHeaders, { existingPatientId: patientUser.patient.id }],
+    ["/staff/walk-ins", staffHeaders, {
+      doctorId: otherDoctorId,
+      existingPatientId: outsidePatientUser.patient.id,
+    }],
+  ]) {
+    const result = await request(path, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        ...extra,
+        bookingPath: "APPOINTMENT",
+        appointmentDate: tomorrow,
+        startTime: "11:00",
+        endTime: "11:10",
+      }),
+    });
+    assert.equal(result.queueNumber, null);
+    const appointment = await prisma.appointment.findUniqueOrThrow({
+      where: { id: result.appointmentId },
+      include: { queue: true },
+    });
+    assert.equal(appointment.status, "PENDING");
+    assert.equal(appointment.queue, null);
+    assert.equal(appointment.checkedInAt, null);
+  }
+
   // Both counter forms can submit a future, complete appointment slot for
   // review. Only approval and physical check-in issue a queue number.
   const [hour, minute] = getBusinessTimeText().split(":").map(Number);
@@ -403,7 +457,7 @@ async function main() {
     })).status, "IN_QUEUE");
   }
 
-  // 5. Walk-ins are same-day only.
+  // 5. Schedule walk-ins are same-day only; appointments cannot be in the past.
   await assert.rejects(
     request("/doctor/walk-ins", {
       method: "POST",
@@ -416,6 +470,21 @@ async function main() {
       }),
     }),
     /400:.*today/,
+  );
+  await assert.rejects(
+    request("/staff/walk-ins", {
+      method: "POST",
+      headers: staffHeaders,
+      body: JSON.stringify({
+        doctorId: otherDoctorId,
+        existingPatientId: outsidePatientUser.patient.id,
+        bookingPath: "APPOINTMENT",
+        appointmentDate: yesterday,
+        startTime: "11:00",
+        endTime: "11:10",
+      }),
+    }),
+    /400:.*past/,
   );
 
   // 6. A paused session rejects new entries. The secretary is the one who

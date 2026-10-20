@@ -8,7 +8,7 @@ import { authenticate, authorizeRoles } from "../middleware/auth.js";
 
 export const doctorRouter = Router();
 
-doctorRouter.use(authenticate, authorizeRoles("PATIENT"));
-doctorRouter.get("/", getDoctors);
-doctorRouter.get("/:id/monthly-availability", getMonthlyAvailability);
-doctorRouter.get("/:id/availability", getAvailability);
+doctorRouter.use(authenticate);
+doctorRouter.get("/", authorizeRoles("PATIENT"), getDoctors);
+doctorRouter.get("/:id/monthly-availability", authorizeRoles("PATIENT"), getMonthlyAvailability);
+doctorRouter.get("/:id/availability", authorizeRoles("PATIENT", "DOCTOR_SECRETARY", "OPD_STAFF"), getAvailability);

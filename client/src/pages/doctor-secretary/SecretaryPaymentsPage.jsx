@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useOutletContext } from "react-router-dom";
 import { FormDialog } from "../../components/common/FormDialog.jsx";
+import { PageHeader } from "../../components/common/PageHeader.jsx";
+import { SecretaryQueueWorkspace } from "../../offline/SecretaryQueueWorkspace.jsx";
+import { useOpenDashboardOfflineContext } from "../../offline/openDashboardOfflineContext.js";
 import { PaymentWorkspacePage } from "../common/PaymentWorkspacePage.jsx";
 import { getApiError } from "../../services/api.js";
 import {
@@ -38,7 +42,7 @@ function gatewayAmount(centavos, currency) {
     : `${currency || "PHP"} ${(centavos / 100).toFixed(2)}`;
 }
 
-function CheckoutReconciliationPanel() {
+function CheckoutReconciliationPanel({ active }) {
   const [items, setItems] = useState([]);
   const [cursor, setCursor] = useState(null);
   const [cursorHistory, setCursorHistory] = useState([]);
@@ -52,7 +56,12 @@ function CheckoutReconciliationPanel() {
   const [message, setMessage] = useState("");
   const [open, setOpen] = useState(false);
 
+  useEffect(() => {
+    if (!active) latestRequest.current += 1;
+  }, [active]);
+
   const load = useCallback(async () => {
+    if (!active) return;
     const requestId = ++latestRequest.current;
     setLoading(true);
     try {
@@ -66,15 +75,16 @@ function CheckoutReconciliationPanel() {
     } finally {
       if (requestId === latestRequest.current) setLoading(false);
     }
-  }, [cursor]);
+  }, [active, cursor]);
 
   useEffect(() => {
+    if (!active) return undefined;
     load();
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") load();
     }, 10000);
     return () => window.clearInterval(timer);
-  }, [load]);
+  }, [active, load]);
 
   async function markReviewed(item) {
     const note = notes[item.id]?.trim() ?? "";
@@ -159,7 +169,7 @@ function CheckoutReconciliationPanel() {
         </div>
       ) : null}
       <FormDialog
-        open={open}
+        open={active && open}
         onClose={() => setOpen(false)}
         maxWidthClassName="max-w-5xl"
         scrollBody
@@ -269,7 +279,7 @@ function CheckoutReconciliationPanel() {
   );
 }
 
-export function SecretaryPaymentsPage() {
+function SecretaryPaymentsOnlinePage({ active }) {
   const getBillableAppointments = useCallback(
     async (filters) => {
       const result = await getDoctorAppointments(filters);
@@ -280,6 +290,7 @@ export function SecretaryPaymentsPage() {
 
   return (
     <PaymentWorkspacePage
+      active={active}
       getAppointmentsForBilling={getBillableAppointments}
       getPaymentRecords={getSecretaryPayments}
       getHistoryPage={getSecretaryPaymentHistory}
@@ -295,11 +306,27 @@ export function SecretaryPaymentsPage() {
       showHeaderControls={false}
       headerVariant="compact"
       filterPaymentsByDate={false}
-      autoRefreshMs={10000}
+      autoRefreshMs={active ? 10000 : 0}
       headerEyebrow="Secretary billing"
       headerTitle="Payments"
       headerDescription="Review bills, record received payments, and resolve exceptional online payments for the assigned doctor."
-      reconciliationPanel={<CheckoutReconciliationPanel />}
+      reconciliationPanel={<CheckoutReconciliationPanel active={active} />}
     />
   );
+}
+
+export function SecretaryPaymentsPage() {
+  const { offlineNow, offline, restoredOffline } = useOpenDashboardOfflineContext();
+  const { onCaptureSaved, syncStatus } = useOutletContext() ?? {};
+  const showPreparedOffline = Boolean(offlineNow && offline.session && offline.snapshot);
+  return <>
+    {showPreparedOffline && <section>
+      <PageHeader title="Payments" description="Review provisional bills and onsite cash saved on this device for the assigned doctor." />
+      <div className="mt-5"><SecretaryQueueWorkspace mode="payments" session={offline.session}
+        snapshot={offline.snapshot} syncRefreshKey={syncStatus} onCaptureSaved={onCaptureSaved} /></div>
+    </section>}
+    {!restoredOffline && <div inert={offlineNow}>
+      <SecretaryPaymentsOnlinePage active={!offlineNow} />
+    </div>}
+  </>;
 }

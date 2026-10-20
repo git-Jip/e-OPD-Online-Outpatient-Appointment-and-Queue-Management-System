@@ -219,6 +219,20 @@ enum SyncStatus {
   CONFLICT
 }
 
+enum OfflineQueueClaimReleaseReason {
+  EXPIRED
+  RETURNED_ONLINE
+  ABANDONED
+}
+
+enum OfflineActionState {
+  RECEIVED
+  WAITING_DEPENDENCY
+  NEEDS_REVIEW
+  APPLIED
+  RESOLVED
+}
+
 model Role {
   id          String           @id @default(uuid()) @db.Uuid
   code        RoleCode         @unique
@@ -282,6 +296,10 @@ model User {
   mfaRecoveryCodes          UserMfaRecoveryCode[]
   mfaSessions               UserMfaSession[]
   mfaAttempt                UserMfaAttempt?
+  offlineDevices            OfflineDevice[]
+  offlineAuthorityChallenges OfflineAuthorityChallenge[]
+  offlineReceiptsResolved   OfflineActionReceipt[] @relation("OfflineReceiptResolver")
+  offlineHistoryDiagnosisNotes OfflineHistoryDiagnosisNote[]
   passwordResetTokens       PasswordResetToken[]
   permissionsGranted        RolePermission[]     @relation("PermissionGrantedBy")
   schedulesCreated          DoctorSchedule[]     @relation("ScheduleCreatedBy")
@@ -428,6 +446,7 @@ model Patient {
   medicalRequests           MedicalRequest[]
   recordClaims              PatientRecordClaim[] @relation("PatientRecordClaimTarget")
   accountPairings           PatientAccountPairing[]
+  offlineReceipts           OfflineActionReceipt[] @relation("OfflineReceiptPatient")
 
   @@index([lastName, firstName, dateOfBirth])
   @@index([contactNumber])
@@ -461,6 +480,7 @@ model Doctor {
   medicalRequestsReleased         MedicalRequest[]    @relation("MedicalRequestReleasedByDoctor")
   medicalRequestDocumentsUploaded MedicalRequest[]    @relation("MedicalRequestDocumentUploadedByDoctor")
   servicePriceRules               DoctorServicePriceRule[]
+  offlineGrants                   OfflineAccessGrant[]
 
   @@index([lastName, firstName])
   @@index([specialization, isAcceptingAppointments])
@@ -604,6 +624,7 @@ model Appointment {
   medicalRequests    MedicalRequest[]
   notifications      Notification[]
   accountPairings     PatientAccountPairing[] @relation("PairingRegistrationAppointment")
+  offlineReceipts    OfflineActionReceipt[] @relation("OfflineReceiptAppointment")
 
   // Keep cancellation history without reserving the released time forever.
   // This predicate matches terminalAppointmentStatuses in appointmentIntervals.js.
@@ -630,9 +651,297 @@ model QueueSession {
   openedBy               User               @relation("QueueSessionOpenedBy", fields: [openedById], references: [id], onDelete: Restrict)
   closedBy               User?              @relation("QueueSessionClosedBy", fields: [closedById], references: [id], onDelete: SetNull)
   queues                 Queue[]
+  offlineGrants          OfflineAccessGrant[]
+  offlineClaims          OfflineQueueClaim[]
 
   @@unique([doctorId, queueDate])
+  @@unique([id, doctorId, queueDate], map: "QueueSession_offline_identity_key")
   @@index([queueDate, status])
+}
+
+// Authority provenance is separate from Clerk and MFA sessions. Identity fields
+// are immutable; lifecycle changes retain the original grant and key envelope.
+// Offline timestamps store UTC, like the existing application timestamps. Use
+// explicit UTC defaults so PostgreSQL session timezone cannot shift evidence.
+model OfflineDevice {
+  id               String   @id @default(uuid()) @db.Uuid
+  installationId   String   @unique @db.Uuid
+  ownerUserId      String   @db.Uuid
+  publicKeyId      String   @db.VarChar(100)
+  publicKeyVersion Int      @default(1)
+  publicKey        Json
+  createdAt        DateTime @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(3)
+  revokedAt        DateTime? @db.Timestamp(3)
+  revocationReason String?  @db.VarChar(500)
+  owner            User     @relation(fields: [ownerUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  recoveryEnvelopes OfflineVaultRecoveryEnvelope[]
+  grants           OfflineAccessGrant[]
+
+  @@unique([id, ownerUserId])
+  @@index([ownerUserId, revokedAt])
+}
+
+model OfflineVaultRecoveryEnvelope {
+  id                   String   @id @default(uuid()) @db.Uuid
+  deviceId             String   @db.Uuid
+  ownerUserId          String   @db.Uuid
+  vaultId              String   @db.Uuid
+  envelopeVersion      Int      @default(1)
+  recoveryKeyId        String   @db.VarChar(100)
+  encryptedKeyEnvelope String   @db.Text
+  createdAt            DateTime @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(3)
+  device               OfflineDevice @relation(fields: [deviceId, ownerUserId], references: [id, ownerUserId], onDelete: Restrict, onUpdate: Restrict)
+  grants               OfflineAccessGrant[]
+
+  @@unique([deviceId, vaultId, envelopeVersion])
+  @@unique([id, deviceId, ownerUserId, vaultId], map: "OfflineRecovery_identity_key")
+  @@index([ownerUserId, deviceId])
+}
+
+model OfflineAccessGrant {
+  id                 String   @id @default(uuid()) @db.Uuid
+  preparationId      String   @unique @db.Uuid
+  deviceId           String   @db.Uuid
+  ownerUserId        String   @db.Uuid
+  vaultId            String   @db.Uuid
+  recoveryEnvelopeId String   @db.Uuid
+  roleCode           RoleCode
+  doctorId           String?  @db.Uuid
+  queueSessionId     String?  @db.Uuid
+  clinicDate         DateTime @db.Date
+  allowedActionKinds String[]
+  scope              Json
+  manifestHash       String   @db.Char(64)
+  formatVersion      Int      @default(1)
+  signingKeyId       String   @db.VarChar(100)
+  issuedAt           DateTime @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(3)
+  expiresAt          DateTime @db.Timestamp(3)
+  activatedAt        DateTime? @db.Timestamp(3)
+  revokedAt          DateTime? @db.Timestamp(3)
+  revocationReason   String?  @db.VarChar(500)
+  device             OfflineDevice @relation(fields: [deviceId, ownerUserId], references: [id, ownerUserId], onDelete: Restrict, onUpdate: Restrict)
+  recoveryEnvelope   OfflineVaultRecoveryEnvelope @relation(fields: [recoveryEnvelopeId, deviceId, ownerUserId, vaultId], references: [id, deviceId, ownerUserId, vaultId], onDelete: Restrict, onUpdate: Restrict)
+  doctor             Doctor? @relation(fields: [doctorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  queueSession       QueueSession? @relation(fields: [queueSessionId, doctorId, clinicDate], references: [id, doctorId, queueDate], onDelete: Restrict, onUpdate: Restrict)
+  claims             OfflineQueueClaim[]
+  receipts           OfflineActionReceipt[]
+  activation         OfflineGrantActivation?
+
+  @@unique([id, deviceId, ownerUserId], map: "OfflineGrant_receipt_identity_key")
+  @@unique([id, deviceId, ownerUserId, queueSessionId, doctorId, clinicDate], map: "OfflineGrant_claim_identity_key")
+  @@index([ownerUserId, expiresAt])
+  @@index([deviceId, issuedAt])
+}
+
+model OfflineQueueClaim {
+  id                String   @id @default(uuid()) @db.Uuid
+  grantId           String   @unique @db.Uuid
+  deviceId          String   @db.Uuid
+  ownerUserId       String   @db.Uuid
+  queueSessionId    String   @db.Uuid
+  doctorId          String   @db.Uuid
+  clinicDate        DateTime @db.Date
+  acquiredAt        DateTime @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(3)
+  expiresAt         DateTime @db.Timestamp(3)
+  reconciledAt      DateTime? @db.Timestamp(3)
+  releasedAt        DateTime? @db.Timestamp(3)
+  releaseReason     OfflineQueueClaimReleaseReason?
+  supersedesClaimId String?  @unique @db.Uuid
+  grant             OfflineAccessGrant @relation(fields: [grantId, deviceId, ownerUserId, queueSessionId, doctorId, clinicDate], references: [id, deviceId, ownerUserId, queueSessionId, doctorId, clinicDate], onDelete: Restrict, onUpdate: Restrict)
+  queueSession      QueueSession @relation(fields: [queueSessionId, doctorId, clinicDate], references: [id, doctorId, queueDate], onDelete: Restrict, onUpdate: Restrict)
+  supersedes        OfflineQueueClaim? @relation("OfflineClaimReplacement", fields: [supersedesClaimId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  replacement       OfflineQueueClaim? @relation("OfflineClaimReplacement")
+  histories         OfflineConsultationHistory[]
+  activation        OfflineGrantActivation?
+
+  @@unique([queueSessionId], map: "OfflineQueueClaim_one_unreleased_key", where: raw("(\"releasedAt\" IS NULL)"))
+  @@index([deviceId, acquiredAt])
+  @@index([ownerUserId, acquiredAt])
+}
+
+// Short-lived proof challenges contain public binding data only. They never
+// replace a live Clerk session. Consumed proofs and activation bytes are kept
+// so response loss cannot create another identity or queue owner.
+model OfflineAuthorityChallenge {
+  id             String    @id @default(uuid()) @db.Uuid
+  ownerUserId    String    @db.Uuid
+  clerkSessionId String    @db.VarChar(128)
+  purpose        String    @db.VarChar(20)
+  nonce          String    @db.VarChar(43)
+  binding        Json
+  createdAt      DateTime  @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(3)
+  expiresAt      DateTime  @db.Timestamp(3)
+  consumedAt     DateTime? @db.Timestamp(3)
+  owner          User      @relation(fields: [ownerUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([ownerUserId, expiresAt])
+}
+
+model OfflineGrantActivation {
+  grantId     String   @id @db.Uuid
+  claimId     String?  @unique @db.Uuid
+  signedGrant Json
+  persistenceVerified Boolean
+  createdAt   DateTime @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(3)
+  grant       OfflineAccessGrant @relation(fields: [grantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  claim       OfflineQueueClaim? @relation(fields: [claimId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+}
+
+model OfflineActionReceipt {
+  id                     String   @id @default(uuid()) @db.Uuid
+  actionId               String   @db.Uuid
+  deviceId               String   @db.Uuid
+  ownerUserId            String   @db.Uuid
+  grantId                String   @db.Uuid
+  kind                   String   @db.VarChar(40)
+  formatVersion          Int      @default(1)
+  payloadHash            String   @db.Char(64)
+  capturedAt             DateTime @db.Timestamp(3)
+  receivedAt             DateTime @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(3)
+  state                  OfflineActionState @default(RECEIVED)
+  reasonCode             String?  @db.VarChar(80)
+  appliedAt              DateTime? @db.Timestamp(3)
+  resolvedAt             DateTime? @db.Timestamp(3)
+  resolutionCode         String?  @db.VarChar(80)
+  resolvedByUserId       String?  @db.Uuid
+  resolvedByReceiptId    String?  @db.Uuid
+  canonicalPatientId     String?  @db.Uuid
+  canonicalAppointmentId String?  @db.Uuid
+  canonicalQueueEntryId  String?  @db.Uuid
+  canonicalPaymentId     String?  @db.Uuid
+  updatedAt              DateTime @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @updatedAt @db.Timestamp(3)
+  grant                  OfflineAccessGrant @relation(fields: [grantId, deviceId, ownerUserId], references: [id, deviceId, ownerUserId], onDelete: Restrict, onUpdate: Restrict)
+  resolver               User? @relation("OfflineReceiptResolver", fields: [resolvedByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  resolvedByReceipt      OfflineActionReceipt? @relation("OfflineReceiptSupersession", fields: [resolvedByReceiptId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  supersededReceipts     OfflineActionReceipt[] @relation("OfflineReceiptSupersession")
+  canonicalPatient       Patient? @relation("OfflineReceiptPatient", fields: [canonicalPatientId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  canonicalAppointment   Appointment? @relation("OfflineReceiptAppointment", fields: [canonicalAppointmentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  canonicalQueueEntry    Queue? @relation("OfflineReceiptQueue", fields: [canonicalQueueEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  canonicalPayment       PaymentRecord? @relation("OfflineReceiptPayment", fields: [canonicalPaymentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  registrationDraft     OfflinePatientRegistrationDraft?
+  consultationHistory   OfflineConsultationHistory?
+  diagnosisDraft        OfflineDiagnosisDraft?
+  billDraft             OfflineBillDraft?
+  cashCapture           OfflineCashCapture?
+  applicationRoots      OfflineApplicationWork[] @relation("OfflineApplicationRoot")
+  applicationTargets    OfflineApplicationWork[] @relation("OfflineApplicationTarget")
+
+  @@unique([deviceId, actionId])
+  @@index([ownerUserId, state, receivedAt])
+  @@index([grantId])
+}
+
+// Durable bounded reevaluation cursors, scoped to one triggering receipt and
+// its exact dependencies. These contain no clinical or payment payloads.
+model OfflineApplicationWork {
+  rootReceiptId    String   @db.Uuid
+  receiptId        String   @db.Uuid
+  wakeVersion      Int      @default(1)
+  processedVersion Int      @default(0)
+  lastAttemptAt    DateTime? @db.Timestamp(3)
+  relatedQueuedAt  DateTime? @db.Timestamp(3)
+  createdAt        DateTime @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(3)
+  updatedAt        DateTime @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @updatedAt @db.Timestamp(3)
+  root             OfflineActionReceipt @relation("OfflineApplicationRoot", fields: [rootReceiptId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  receipt          OfflineActionReceipt @relation("OfflineApplicationTarget", fields: [receiptId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([rootReceiptId, receiptId])
+  @@index([rootReceiptId, processedVersion, wakeVersion])
+}
+
+model OfflinePatientRegistrationDraft {
+  receiptId String @id @db.Uuid
+  patient   Json
+  receipt   OfflineActionReceipt @relation(fields: [receiptId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+}
+
+// Asserted entity UUIDs may be absent or changed on delayed delivery. Preserve
+// them as evidence; only canonical links on the applied receipt are foreign keys.
+model OfflineConsultationHistory {
+  receiptId                String   @id @db.Uuid
+  localConsultationId      String   @db.Uuid
+  revision                 Int
+  baseRevision             Int
+  baseHistoryHash          String?  @db.Char(64)
+  claimId                  String   @db.Uuid
+  doctorId                 String   @db.Uuid
+  clinicDate               DateTime @db.Date
+  patientId                String   @db.Uuid
+  appointmentId            String?  @db.Uuid
+  queueEntryId             String?  @db.Uuid
+  baseAppointmentUpdatedAt DateTime? @db.Timestamp(3)
+  baseQueueUpdatedAt       DateTime? @db.Timestamp(3)
+  provisionalLabel         String?  @db.VarChar(50)
+  events                   Json
+  receipt                  OfflineActionReceipt @relation(fields: [receiptId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  claim                    OfflineQueueClaim @relation(fields: [claimId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  diagnosisNotes           OfflineHistoryDiagnosisNote[]
+
+  // Competing revisions must both survive for review.
+  @@index([localConsultationId, revision])
+  @@index([appointmentId])
+  @@index([claimId])
+}
+
+// Online doctor-authored evidence for a secretary-only visit identified by its
+// received history. Each submission is immutable, including conflicting notes.
+model OfflineHistoryDiagnosisNote {
+  id                     String   @id @default(uuid()) @db.Uuid
+  submissionId           String   @db.Uuid
+  historyReceiptId       String   @db.Uuid
+  doctorId               String   @db.Uuid
+  patientId              String   @db.Uuid
+  authorUserId           String   @db.Uuid
+  baseHistoryPayloadHash String   @db.Char(64)
+  diagnosis              String   @db.VarChar(1000)
+  consultedAt            DateTime @db.Timestamp(3)
+  authoredAt             DateTime @default(dbgenerated("(now() AT TIME ZONE 'UTC'::text)")) @db.Timestamp(3)
+  history                OfflineConsultationHistory @relation(fields: [historyReceiptId], references: [receiptId], onDelete: Restrict, onUpdate: Restrict)
+  author                 User @relation(fields: [authorUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([historyReceiptId, submissionId])
+  @@index([doctorId, historyReceiptId])
+}
+
+model OfflineDiagnosisDraft {
+  receiptId                String   @id @db.Uuid
+  doctorId                 String   @db.Uuid
+  appointmentId            String   @db.Uuid
+  baseAppointmentUpdatedAt DateTime @db.Timestamp(3)
+  baseDiagnosisHash        String   @db.Char(64)
+  diagnosis                String   @db.VarChar(1000)
+  receipt                  OfflineActionReceipt @relation(fields: [receiptId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([doctorId, appointmentId])
+}
+
+model OfflineBillDraft {
+  receiptId       String @id @db.Uuid
+  doctorId        String @db.Uuid
+  historyActionId String? @db.Uuid
+  appointmentId   String? @db.Uuid
+  snapshot        Json
+  receipt         OfflineActionReceipt @relation(fields: [receiptId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([historyActionId])
+  @@index([appointmentId])
+}
+
+model OfflineCashCapture {
+  receiptId               String   @id @db.Uuid
+  doctorId                String   @db.Uuid
+  billActionId            String?  @db.Uuid
+  existingPaymentId       String?  @db.Uuid
+  billRevision            Int?
+  snapshot                Json
+  amountCollectedCentavos Int
+  method                  PaymentMethod @default(CASH)
+  collectedAt             DateTime @db.Timestamp(3)
+  paperReceiptReference   String   @db.VarChar(150)
+  receipt                 OfflineActionReceipt @relation(fields: [receiptId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([billActionId])
+  @@index([existingPaymentId])
 }
 
 model Queue {
@@ -656,6 +965,7 @@ model Queue {
   createdBy        User             @relation("QueueEntryCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   priorityRequest  PriorityRequest?
   notifications    Notification[]
+  offlineReceipts  OfflineActionReceipt[] @relation("OfflineReceiptQueue")
 
   @@unique([queueSessionId, queueNumber])
   @@index([queueSessionId, status, checkedInAt])
@@ -881,6 +1191,7 @@ model PaymentRecord {
   lineItems                 PaymentLineItem[]
   discounts                 PaymentDiscount[]
   checkoutSessions          PaymentCheckoutSession[]
+  offlineReceipts           OfflineActionReceipt[] @relation("OfflineReceiptPayment")
 
   @@index([status, createdAt])
   @@index([servicePriceRuleId])

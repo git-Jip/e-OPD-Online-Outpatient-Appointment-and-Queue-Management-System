@@ -38,7 +38,7 @@ import {
    restriction. `findClaimCandidates` is not reused directly because it only
    ever returns unclaimed shells, and the record a clerk is about to duplicate
    is just as likely to belong to a patient who already signed up. */
-async function findWalkInDuplicateCandidates(transaction, input) {
+export async function findWalkInDuplicateCandidates(transaction, input) {
   const normalized = normalizeContactNumber(input.contactNumber);
   const clauses = [
     ...(normalized ? [{ contactNumberNormalized: normalized }] : []),
@@ -219,11 +219,14 @@ export async function registerWalkInVisit({
   input,
   clientOrigin,
 }) {
-  if (input.appointmentDate !== getBusinessDateText()) {
+  const bookingPath = input.bookingPath ?? "SCHEDULE";
+  const today = getBusinessDateText();
+  if (bookingPath === "SCHEDULE" && input.appointmentDate !== today) {
     throw new AppError("Walk-in visits must use today's date.", 400);
   }
-
-  const bookingPath = input.bookingPath ?? "SCHEDULE";
+  if (bookingPath === "APPOINTMENT" && input.appointmentDate < today) {
+    throw new AppError("Appointments cannot be booked in the past.", 400);
+  }
   const appointmentDate = toDatabaseDate(input.appointmentDate);
 
   /* Also the only guard against a deactivated assigned doctor: the secretary
@@ -238,7 +241,7 @@ export async function registerWalkInVisit({
 
   const register = async (transaction) => {
     if (bookingPath === "APPOINTMENT") {
-      if (input.startTime <= getBusinessTimeText()) {
+      if (input.appointmentDate === today && input.startTime <= getBusinessTimeText()) {
         throw new AppError("Choose a future appointment time.", 400);
       }
       const windows = await getDoctorAppointmentWindows(

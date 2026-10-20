@@ -200,7 +200,7 @@ function toDoctorSummary(doctor) {
  * Pure, so getDoctorAvailability can call it for a single date and the monthly
  * view can call it 30 times without re-querying. Returns null when the whole
  * day is blocked by a full-day unavailability. */
-function buildDayWindows(schedules, exceptions, date) {
+export function buildDayWindows(schedules, exceptions, date) {
   const dayName = days[date.getUTCDay()];
   const unavailableExceptions = exceptions.filter(
     (exception) => exception.type === "UNAVAILABLE",

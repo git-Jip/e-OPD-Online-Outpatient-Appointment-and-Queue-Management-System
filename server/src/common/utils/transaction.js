@@ -22,6 +22,7 @@ export async function runSerializableTransaction(
     retryCodes = ["P2034"],
     maxRetries = DEFAULT_MAX_RETRIES,
     retryDelayMs = 0,
+    transactionOptions = {},
   } = {},
 ) {
   const retryableCodes = new Set(retryCodes);
@@ -29,6 +30,7 @@ export async function runSerializableTransaction(
   for (let attempt = 0; ; attempt += 1) {
     try {
       return await database.$transaction(operation, {
+        ...transactionOptions,
         isolationLevel: "Serializable",
       });
     } catch (error) {

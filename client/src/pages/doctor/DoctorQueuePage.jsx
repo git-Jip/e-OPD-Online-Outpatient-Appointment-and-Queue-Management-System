@@ -9,6 +9,7 @@ import { getHospitalDateText } from "../../utils/appointmentCheckInWindow.js";
 import { formatLongDate } from "../../utils/date.js";
 import { summarizeSecretaryQueue } from "../../utils/secretaryQueueSummary.js";
 import { formatStatusLabel } from "../../utils/statusTone.js";
+import { DoctorPostSyncNotes } from "./DoctorPostSyncNotes.jsx";
 
 const priorityLabels = { PENDING: "Pending", APPROVED: "Priority", REJECTED: "Not approved" };
 
@@ -204,6 +205,7 @@ export function DoctorQueuePage() {
           </>
         )}
       </div>
+      <DoctorPostSyncNotes />
     </section>
   );
 }
