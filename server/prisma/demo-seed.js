@@ -124,7 +124,7 @@ const doctors = [
     lastName: "Reyes",
     contactNumber: "09270010002",
     licenseNumber: "DEMO-MD-002",
-    specialization: "Pedia",
+    specialization: "PEDIATRICIAN",
     roomNumber: "OPD-2",
     bookingMode: "BOTH",
     schedules: [
