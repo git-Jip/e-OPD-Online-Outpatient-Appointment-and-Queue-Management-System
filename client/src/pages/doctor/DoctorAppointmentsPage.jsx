@@ -141,13 +141,16 @@ function OnlineDoctorAppointmentsPage({
             ? { status }
             : {}),
       });
+      const scoped = showSecretaryViews
+        ? result.appointments
+        : result.appointments.filter((appointment) => appointment.bookingPath === "APPOINTMENT");
       const listed = isSecretaryTodayWorklist
-        ? result.appointments.filter(
+        ? scoped.filter(
             (appointment) =>
               activeTodayStatuses.has(appointment.status) ||
               appointment.queue?.status === "SKIPPED",
           )
-        : result.appointments;
+        : scoped;
       setAppointments(listed);
       setSummary({ ...result.summary, total: listed.length });
     } catch (requestError) {

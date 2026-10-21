@@ -133,7 +133,7 @@ The Queue Board submodule separates the by-appointment and by-schedule lanes int
 
 ### 1.4.5 Queue Call and Notification Actions
 
-The Queue Call and Notification Actions submodule allows the secretary to mark waiting or skipped queue entries as called and to send in-app queue notifications when the patient is near their turn or should proceed for service. For a waiting patient currently in Line 3, the assigned doctor secretary may use the queue-board action to request one PhilSMS alert. The server rechecks the Queue Board's status and verified-priority order when the action is submitted. Reaching Line 3 alone does not send a text.
+The Queue Call and Notification Actions submodule allows the secretary to mark waiting or skipped queue entries as called and to send in-app queue notifications when the patient should proceed for service. The server automatically requests one PhilSMS alert for the waiting patient currently in Line 3 of today's open combined queue. It checks the shared queue-board order after clinic changes and every five seconds, including verified-priority interleaving. The board identifies the alert as automatic; no manual third-in-line action is required. Repeated checks and later position changes do not send another alert for the same queue entry.
 
 ### 1.4.6 Automatic Session Closure
 

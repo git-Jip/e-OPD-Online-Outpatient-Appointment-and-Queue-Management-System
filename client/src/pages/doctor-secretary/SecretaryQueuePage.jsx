@@ -335,9 +335,7 @@ function SecretaryQueueOnlinePage({ active }) {
 
         <div className="flex flex-wrap items-center gap-2 md:max-w-md md:justify-end">
           {isThirdInLine ? (
-            <button type="button" onClick={() => notifyPatient(queueId, "NEAR")} disabled={notifyingQueueId === `${queueId}:NEAR`} className="rounded-lg border border-pending-200 bg-pending-50 px-3 py-2 text-sm font-semibold text-pending-800 disabled:opacity-50">
-              {notifyingQueueId === `${queueId}:NEAR` ? "Sending..." : "Send third-in-line alert"}
-            </button>
+            <span className="text-xs font-semibold text-ink-soft">Third-in-line SMS is automatic</span>
           ) : null}
           {canNotify ? (
             <button type="button" onClick={() => notifyPatient(queueId, "TURN")} disabled={notifyingQueueId === `${queueId}:TURN`} className="quiet-action px-3 py-2 text-sm disabled:opacity-50">

@@ -735,6 +735,7 @@ export async function cancelDoctorAppointmentsByDate(userId, input) {
             doctorId: doctor.id,
             appointmentDate,
             scheduleId: input.scheduleId,
+            bookingPath: input.bookingPath,
             status: { in: cancellableStatuses },
           },
           include: {
@@ -1052,18 +1053,25 @@ export async function recordDoctorAppointmentDiagnosis(
   }
 
   const updated = await prisma.$transaction(async (transaction) => {
-    const savedAppointment = await transaction.appointment.update({
-      where: { id: appointment.id },
+    const transition = await transaction.appointment.updateMany({
+      where: {
+        id: appointment.id,
+        doctorId: doctor.id,
+        status: "IN_CONSULTATION",
+        queue: { is: { status: "SERVING" } },
+      },
       data: { diagnosis: input.diagnosis },
+    });
+    if (transition.count !== 1) {
+      throw new AppError("Diagnosis can only be recorded for the patient currently being served.", 409);
+    }
+    const savedAppointment = await transaction.appointment.findUniqueOrThrow({
+      where: { id: appointment.id },
       include: {
         patient: { include: { user: true } },
         queue: true,
       },
     });
-
-    if (savedAppointment.status === "COMPLETED") {
-      await ensureConsultationCharge(transaction, userId, savedAppointment.id);
-    }
 
     await transaction.auditTrail.create({
       data: {
