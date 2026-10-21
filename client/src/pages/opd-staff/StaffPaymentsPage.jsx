@@ -1,5 +1,5 @@
 import { PaymentWorkspacePage } from "../common/PaymentWorkspacePage.jsx";
-import { getStaffPayments } from "../../services/staffService.js";
+import { getStaffDoctors, getStaffPayments } from "../../services/staffService.js";
 
 /* Module scope for the same reason as SecretaryPaymentsPage: an inline array
    literal changes identity every render and restarts loadData. */
@@ -10,6 +10,7 @@ export function StaffPaymentsPage() {
     <PaymentWorkspacePage
       headerClassName="staff-hero-card"
       getPaymentRecords={getStaffPayments}
+      getDoctors={getStaffDoctors}
       canVerifyPayments={false}
       worklistPaymentStatuses={worklistPaymentStatuses}
       canRecordPayments={false}

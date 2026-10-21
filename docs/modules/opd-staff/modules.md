@@ -161,7 +161,7 @@ This figure illustrates the Payments Module, which consists of Payment Worklist 
 
 ### 1.5.1 Payment Worklist
 
-The Payment Worklist submodule lists payments pending secretary review by payment type and patient-name search text, using compact rows that show patient context, amount due, and verification state. The staff view is read-only and has no row action column.
+The Payment Worklist submodule lists payments pending secretary review by payment type and a doctor dropdown, using compact rows that show patient context, amount due, and verification state. Selecting All doctors clears the doctor filter. The selected doctor also applies to verified records, stays selected when switching views, and updates both record counts. The staff view is read-only and has no row action column.
 
 ### 1.5.2 Payment History
 

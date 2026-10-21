@@ -72,6 +72,7 @@ export const recordPaymentSchema = z
   });
 
 export const paymentQuerySchema = z.object({
+  doctorId: z.uuid().optional(),
   status: z
     .enum([
       "UNPAID",
