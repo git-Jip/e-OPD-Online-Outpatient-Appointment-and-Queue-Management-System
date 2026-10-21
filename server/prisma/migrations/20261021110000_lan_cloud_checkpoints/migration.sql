@@ -59,4 +59,3 @@ CREATE TRIGGER "LanCheckpoint_immutable" BEFORE UPDATE OR DELETE ON "LanCloudChe
  FOR EACH ROW EXECUTE FUNCTION "LanCheckpoint_immutable"();
 
 COMMIT;
-

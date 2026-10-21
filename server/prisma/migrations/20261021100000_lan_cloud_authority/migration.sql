@@ -126,4 +126,3 @@ CREATE TRIGGER "LanPreparation_validate_identity" BEFORE INSERT OR UPDATE OR DEL
   FOR EACH ROW EXECUTE FUNCTION "LanPreparation_validate_identity"();
 
 COMMIT;
-
