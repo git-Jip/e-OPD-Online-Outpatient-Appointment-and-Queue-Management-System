@@ -1,0 +1,141 @@
+// Runs the real payment page against isolated, fictional HTTP fixtures.
+// Run from the repository root: node tests/browser/patient-payment-history.test.mjs
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import path from "node:path";
+import process from "node:process";
+import { fileURLToPath, pathToFileURL, URL } from "node:url";
+import { chromium, expect } from "@playwright/test";
+
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const { createServer } = await import(pathToFileURL(path.join(root, "client/node_modules/vite/dist/node/index.js")));
+const { default: react } = await import(pathToFileURL(path.join(root, "client/node_modules/@vitejs/plugin-react/dist/index.js")));
+const entry = `
+  import React from 'react';
+  import {createRoot} from 'react-dom/client';
+  import {BrowserRouter} from 'react-router-dom';
+  import {PaymentPage} from '/src/pages/patient/PaymentPage.jsx';
+  import {api} from '/src/services/api.js';
+  api.defaults.baseURL=location.origin+'/api';
+  createRoot(document.getElementById('root')).render(<BrowserRouter><main className="p-4"><PaymentPage/></main></BrowserRouter>);
+`;
+const server = await createServer({
+  configFile: false, root: path.join(root, "client"), logLevel: "error",
+  plugins: [{
+    name: "isolated-payment-history", enforce: "pre",
+    resolveId(id) { if (id === "/payment-fixture.jsx") return "/__payment-fixture.jsx"; },
+    load(id) {
+      if (id === "/__payment-fixture.jsx") return entry;
+      if (id.replaceAll("\\", "/").endsWith("/hooks/useRealtimeRefresh.js")) return "export function useRealtimeRefresh(){}";
+    },
+    configureServer(instance) {
+      instance.middlewares.use(async (req, res, next) => {
+        if (!req.url.startsWith("/patient/payments")) return next();
+        res.setHeader("Content-Type", "text/html");
+        res.end(await instance.transformIndexHtml(req.url, '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module" src="/payment-fixture.jsx"></script></body></html>'));
+      });
+    },
+  }, react()],
+  resolve: { dedupe: ["react", "react-dom"] },
+  server: { host: "127.0.0.1", port: 0, fs: { allow: [root, await fs.realpath(path.join(root, "client/node_modules"))] } },
+  optimizeDeps: { entries: [], include: ["react", "react-dom/client", "react-router-dom", "axios"] },
+});
+await server.listen();
+const browser = await chromium.launch({ headless: true, channel: "chrome" });
+try {
+  const context = await browser.newContext({ viewport: { width: 1360, height: 1000 }, timezoneId: "Asia/Manila" });
+  const page = await context.newPage();
+  const errors = [];
+  const queries = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const doctor = { name: "Fictional Doctor", specialization: "General Medicine" };
+  const history = Array.from({ length: 25 }, (_, index) => ({
+    id: `history-${index}`, method: index < 12 ? "E_WALLET" : "CASH", status: "VERIFIED",
+    subtotal: 200, amountDue: 200, amountPaid: 200, totalDiscount: 0, lineItems: [],
+    paidAt: index < 12 ? "2026-10-01T10:00:00+08:00" : "2026-09-25T10:00:00+08:00",
+    ...(index < 12 ? { medicalRequest: { requestType: "MEDICAL_CERTIFICATE", serviceName: "Medical certificate", doctor } }
+      : { appointment: { bookingPath: "APPOINTMENT", doctor, appointmentDate: "2026-09-25" } }),
+  }));
+  const current = { ...history[24], id: "current", status: "UNPAID", amountPaid: 0 };
+  await context.route("**/api/patient/payments?**", async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    queries.push(Object.fromEntries(params));
+    let rows = params.get("view") === "HISTORY" ? history : [current];
+    if (params.get("view") === "HISTORY") {
+      const type = params.get("type");
+      const method = params.get("method");
+      rows = rows.filter((row) => (!method || method === "ALL" || row.method === method)
+        && (!type || type === "ALL" || (type === "MEDICAL_REQUEST" ? row.medicalRequest : row.appointment?.bookingPath === type))
+        && (!params.get("dateFrom") || row.paidAt.slice(0, 10) >= params.get("dateFrom"))
+        && (!params.get("dateTo") || row.paidAt.slice(0, 10) <= params.get("dateTo")));
+    }
+    const pageNumber = Number(params.get("page"));
+    await route.fulfill({ json: {
+      payments: rows.slice((pageNumber - 1) * 10, pageNumber * 10),
+      pageInfo: { page: pageNumber, pageCount: Math.max(1, Math.ceil(rows.length / 10)), total: rows.length },
+      counts: { current: 1, history: 25 }, summary: { balance: 200, pending: 0 },
+    } });
+  });
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/patient/payments`);
+  const assets = await fs.readdir(path.join(root, "client/dist/assets"));
+  await page.addStyleTag({ content: await fs.readFile(path.join(root, "client/dist/assets", assets.find((name) => name.startsWith("index-") && name.endsWith(".css"))), "utf8") });
+  await expect(page.getByRole("button", { name: "Current (1)", exact: true })).toBeVisible();
+  await expect(page.getByRole("form", { name: "Payment history filters" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Payment history (25)", exact: true }).click();
+  const filters = page.getByRole("form", { name: "Payment history filters" });
+  const status = filters.getByRole("status");
+  await expect(status).toHaveText("25 of 25 records");
+  await page.getByRole("button", { name: "Next page of payments" }).click();
+  await expect(page.getByText("Page 2 of 3", { exact: true })).toBeVisible();
+  await filters.getByLabel("Transaction type").selectOption("MEDICAL_REQUEST");
+  await filters.getByLabel("Payment method").selectOption("E_WALLET");
+  await filters.getByLabel("Date from").fill("2026-10-01");
+  await filters.getByLabel("Date to").fill("2026-10-01");
+  await filters.getByRole("button", { name: "Apply filters" }).click();
+  await expect(status).toHaveText("12 of 25 records");
+  await expect(page.getByText("Page 1 of 2", { exact: true })).toBeVisible();
+  assert.equal(queries.at(-1).page, "1");
+  assert.equal(queries.at(-1).dateFrom, "2026-10-01");
+  await page.getByRole("button", { name: "Next page of payments" }).click();
+  await expect(page.getByText("Page 2 of 2", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "View receipt for Medical certificate" })).toHaveCount(2);
+  await page.getByRole("button", { name: "View receipt for Medical certificate" }).first().click();
+  await expect(page.getByRole("dialog", { name: "Payment receipt" })).toBeVisible();
+  await page.getByRole("button", { name: "Close payment receipt", exact: true }).click();
+  await page.getByRole("button", { name: "Current (1)", exact: true }).click();
+  await expect(page.getByText("Page 1 of 1", { exact: true })).toBeVisible();
+  assert.equal(queries.at(-1).method, undefined);
+  assert.equal(queries.at(-1).type, undefined);
+  await page.getByRole("button", { name: "Payment history (25)", exact: true }).click();
+  await expect(status).toHaveText("12 of 25 records");
+  await filters.getByLabel("Payment method").selectOption("FULL_DISCOUNT");
+  await filters.getByRole("button", { name: "Apply filters" }).click();
+  await expect(status).toHaveText("0 of 25 records");
+  await expect(page.getByText("No payments match these filters. Clear filters to view all payment history.")).toBeVisible();
+  await filters.getByRole("button", { name: "Clear filters" }).click();
+  await expect(status).toHaveText("25 of 25 records");
+  await expect(filters.getByLabel("Date from")).toHaveValue("");
+  await expect(filters.getByLabel("Payment method")).toHaveValue("ALL");
+  await filters.getByLabel("Date from").fill("2026-10-02");
+  await filters.getByLabel("Date to").fill("2026-10-01");
+  const beforeInvalid = queries.length;
+  await filters.getByRole("button", { name: "Apply filters" }).click();
+  assert.equal(await filters.evaluate((form) => form.checkValidity()), false);
+  assert.equal(queries.length, beforeInvalid);
+  await filters.getByRole("button", { name: "Clear filters" }).click();
+  await expect(status).toHaveText("25 of 25 records");
+  const screenshotDirectory = process.env.EOPD_TEST_SCREENSHOT_DIR;
+  if (screenshotDirectory) {
+    await fs.mkdir(screenshotDirectory, { recursive: true });
+    await page.screenshot({ path: path.join(screenshotDirectory, "payment-history-desktop.png"), fullPage: true });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(filters.getByRole("button", { name: "Apply filters" })).toBeVisible();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  if (screenshotDirectory) await page.screenshot({ path: path.join(screenshotDirectory, "payment-history-mobile.png"), fullPage: true });
+  assert.deepEqual(errors, []);
+  process.stdout.write("Payment history browser checks passed: combined filters, pagination reset, receipts, tab isolation, empty results, clear, date validation, desktop and mobile.\n");
+} finally {
+  await browser.close();
+  await server.close();
+}

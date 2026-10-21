@@ -29,6 +29,13 @@ const paymentViews = [
   { label: "Payment history", value: "HISTORY" },
 ];
 
+const emptyHistoryFilters = {
+  type: "ALL",
+  method: "ALL",
+  dateFrom: "",
+  dateTo: "",
+};
+
 const patientPaymentMethods = [
   {
     id: "ONLINE_CHECKOUT",
@@ -776,6 +783,7 @@ export function PaymentPage() {
   const [payments, setPayments] = useState([]);
   const [paymentPage, setPaymentPage] = useState(1);
   const [paymentPageCount, setPaymentPageCount] = useState(1);
+  const [paymentTotal, setPaymentTotal] = useState(0);
   const [paymentCounts, setPaymentCounts] = useState({ current: 0, history: 0 });
   const [summary, setSummary] = useState({ balance: 0, pending: 0 });
   const paymentRequestRef = useRef(0);
@@ -783,6 +791,8 @@ export function PaymentPage() {
   const [selectedReceiptPayment, setSelectedReceiptPayment] = useState(null);
   const [breakdownPaymentId, setBreakdownPaymentId] = useState("");
   const [activeFilter, setActiveFilter] = useState("ALL");
+  const [historyFilterForm, setHistoryFilterForm] = useState(emptyHistoryFilters);
+  const [historyFilters, setHistoryFilters] = useState(emptyHistoryFilters);
   const [form, setForm] = useState(emptyPaymentForm);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -806,10 +816,12 @@ export function PaymentPage() {
         pageSize: 10,
         view: paymentView,
         filter: activeFilter,
+        ...(paymentView === "HISTORY" ? historyFilters : {}),
       });
       if (request !== paymentRequestRef.current) return;
       setPayments(result.payments);
       setPaymentPageCount(result.pageInfo.pageCount);
+      setPaymentTotal(result.pageInfo.total);
       setPaymentCounts(result.counts);
       setSummary(result.summary);
       if (paymentPage > result.pageInfo.pageCount) {
@@ -820,7 +832,7 @@ export function PaymentPage() {
     } finally {
       if (request === paymentRequestRef.current) setLoading(false);
     }
-  }, [paymentPage, paymentView, activeFilter]);
+  }, [paymentPage, paymentView, activeFilter, historyFilters]);
   const hasPendingSecretaryQr = useMemo(
     () => payments.some((payment) => hasActivePaymentQr(payment)),
     [payments],
@@ -1113,6 +1125,31 @@ export function PaymentPage() {
   const messageNeedsAttention =
     Boolean(awaitingCheckoutId || syncingPaymentId) ||
     message === "Online payment was cancelled.";
+  const hasHistoryFilters = Object.entries(emptyHistoryFilters).some(
+    ([key, value]) => historyFilters[key] !== value,
+  );
+  const hasHistoryFilterDraft = Object.entries(emptyHistoryFilters).some(
+    ([key, value]) => historyFilterForm[key] !== value,
+  );
+
+  function changeHistoryFilter(event) {
+    const { name, value } = event.target;
+    setHistoryFilterForm((current) => ({ ...current, [name]: value }));
+  }
+
+  function applyHistoryFilters(event) {
+    event.preventDefault();
+    setHistoryFilters({ ...historyFilterForm });
+    setPaymentPage(1);
+    setLoading(true);
+  }
+
+  function clearHistoryFilters() {
+    setHistoryFilterForm(emptyHistoryFilters);
+    setHistoryFilters({ ...emptyHistoryFilters });
+    setPaymentPage(1);
+    setLoading(true);
+  }
 
   return (
     <section className="mx-auto max-w-6xl">
@@ -1210,6 +1247,54 @@ export function PaymentPage() {
         </>
       ) : null}
 
+      {paymentView === "HISTORY" ? (
+        <form onSubmit={applyHistoryFilters} className="mt-5 rounded-xl border border-brand-100 bg-white p-4 sm:p-5" aria-label="Payment history filters">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-ink">Filter payment history</h2>
+            <p role="status" className="text-xs font-medium text-ink-soft">
+              {loading ? "Loading results..." : `${paymentTotal} of ${paymentCounts.history} records`}
+            </p>
+          </div>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <label className="text-sm font-medium text-ink">
+              Transaction type
+              <select name="type" value={historyFilterForm.type} onChange={changeHistoryFilter} className="mt-1 w-full rounded-xl border border-hairline bg-white px-3 py-2">
+                <option value="ALL">All types</option>
+                <option value="APPOINTMENT">Appointment</option>
+                <option value="SCHEDULE">Clinic queue</option>
+                <option value="MEDICAL_REQUEST">Medical request</option>
+              </select>
+            </label>
+            <label className="text-sm font-medium text-ink">
+              Payment method
+              <select name="method" value={historyFilterForm.method} onChange={changeHistoryFilter} className="mt-1 w-full rounded-xl border border-hairline bg-white px-3 py-2">
+                <option value="ALL">All methods</option>
+                <option value="CASH">Cash</option>
+                <option value="CARD">Card</option>
+                <option value="E_WALLET">E-wallet</option>
+                <option value="ONLINE">Online banking</option>
+                <option value="FULL_DISCOUNT">Full discount</option>
+              </select>
+            </label>
+            <label className="text-sm font-medium text-ink">
+              Date from
+              <input type="date" name="dateFrom" value={historyFilterForm.dateFrom} max={historyFilterForm.dateTo || undefined} onChange={changeHistoryFilter} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
+            </label>
+            <label className="text-sm font-medium text-ink">
+              Date to
+              <input type="date" name="dateTo" value={historyFilterForm.dateTo} min={historyFilterForm.dateFrom || undefined} onChange={changeHistoryFilter} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
+            </label>
+          </div>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-ink-soft">Dates use Philippine time, including both selected days.</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={clearHistoryFilters} disabled={!hasHistoryFilters && !hasHistoryFilterDraft} className="quiet-action disabled:cursor-not-allowed disabled:opacity-40">Clear filters</button>
+              <button type="submit" className="primary-action">Apply filters</button>
+            </div>
+          </div>
+        </form>
+      ) : null}
+
       <div className="mt-5 overflow-hidden rounded-xl border border-brand-100 bg-white">
         {loading ? (
           <div className="p-6 text-sm font-semibold text-ink-soft">
@@ -1218,7 +1303,9 @@ export function PaymentPage() {
         ) : visiblePayments.length === 0 ? (
           <div className="patient-empty-state m-5">
             {paymentView === "HISTORY"
-              ? "No verified payment records yet."
+              ? hasHistoryFilters
+                ? "No payments match these filters. Clear filters to view all payment history."
+                : "No verified payment records yet."
               : "No active payment records match this view."}
           </div>
         ) : paymentView === "HISTORY" ? (
@@ -1233,7 +1320,7 @@ export function PaymentPage() {
                 </p>
               </div>
               <span className="rounded-full border border-hairline bg-white px-3 py-1 text-xs font-semibold text-ink-soft">
-                {paymentCounts.history} records
+                {paymentTotal} records
               </span>
             </div>
             <div className="divide-y divide-hairline">
