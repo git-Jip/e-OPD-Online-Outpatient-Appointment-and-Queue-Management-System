@@ -1084,27 +1084,27 @@ export function AccountSecurityPage() {
           Account security
         </h1>
         <p className="mt-2 max-w-3xl text-sm leading-6 text-ink-soft">
-          {isApplicationMfaClientEnabled
+          {isPatient
+            ? "Manage your password, connected accounts, and active devices here."
+            : isApplicationMfaClientEnabled
             ? "Manage your password and authenticator security here."
-            : isPatient
-            ? "Manage your username, password, and active devices here. Authenticator verification is optional for patients and can be enabled for stronger account protection."
             : "Manage your username, password, backup codes, and active devices here. Authenticator verification is required for personnel accounts."}
         </p>
       </div>
 
       <EmailVerifiedPasswordChange />
 
-      {isApplicationMfaClientEnabled ? (
+      {isPatient || isApplicationMfaClientEnabled ? (
         <>
-          <div className="rounded-xl border border-hairline bg-white p-5">
-            <h3 className="text-lg font-semibold text-ink">Authenticator app</h3>
-            <p className="mt-1 text-sm text-ink-soft">
-              {isPatient ? "Optional for patients." : "Required for personnel."}
-            </p>
-            <Link className="primary-action mt-3 inline-flex" to="/account/mfa-enrollment">
-              Open authenticator security
-            </Link>
-          </div>
+          {!isPatient ? (
+            <div className="rounded-xl border border-hairline bg-white p-5">
+              <h3 className="text-lg font-semibold text-ink">Authenticator app</h3>
+              <p className="mt-1 text-sm text-ink-soft">Required for personnel.</p>
+              <Link className="primary-action mt-3 inline-flex" to="/account/mfa-enrollment">
+                Open authenticator security
+              </Link>
+            </div>
+          ) : null}
           <ConnectedAccounts />
           <ActiveDevices />
         </>
