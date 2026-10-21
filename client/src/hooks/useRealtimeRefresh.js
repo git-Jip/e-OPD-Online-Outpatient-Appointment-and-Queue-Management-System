@@ -69,6 +69,11 @@ export function useRealtimeRefresh(callback) {
       return undefined;
     }
 
+    if (document.querySelector('meta[name="eopd-runtime"]')?.content === "lan") {
+      const timer = window.setInterval(() => callbackRef.current(), 5000);
+      return () => window.clearInterval(timer);
+    }
+
     const listener = () => callbackRef.current();
     listeners.add(listener);
     connect(user.id, getToken);

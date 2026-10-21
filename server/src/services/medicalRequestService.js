@@ -1,3 +1,4 @@
+import { protectClinicService } from "../clinic-outage/writerContext.js";
 import path from "node:path";
 import { AppError } from "../common/utils/AppError.js";
 import { getBusinessDateText } from "../common/utils/date.js";
@@ -485,7 +486,7 @@ export async function listDoctorMedicalRequests(userId, query = {}) {
   };
 }
 
-export async function createPatientMedicalRequest(userId, input) {
+async function createPatientMedicalRequestClinicImplementation(userId, input) {
   const patient = await getPatientForUser(userId);
   const appointmentId = input.appointmentId || null;
   let doctorId = null;
@@ -572,7 +573,7 @@ export async function createPatientMedicalRequest(userId, input) {
   return serializeMedicalRequest(request, priceRulesByRequestType);
 }
 
-export async function reviewSecretaryMedicalRequest(
+async function reviewSecretaryMedicalRequestClinicImplementation(
   userId,
   requestId,
   input,
@@ -644,7 +645,7 @@ export async function reviewSecretaryMedicalRequest(
   return serializeMedicalRequest(updated);
 }
 
-export async function saveDoctorMedicalRequestDocument(
+async function saveDoctorMedicalRequestDocumentClinicImplementation(
   userId,
   requestId,
   file,
@@ -786,7 +787,7 @@ export async function saveDoctorMedicalRequestDocument(
   }
 }
 
-export async function removeDoctorMedicalRequestDocument(userId, requestId) {
+async function removeDoctorMedicalRequestDocumentClinicImplementation(userId, requestId) {
   const doctor = await getActiveDoctorForUser(userId);
   const existing = await prisma.medicalRequest.findFirst({
     where: {
@@ -891,7 +892,7 @@ export async function removeDoctorMedicalRequestDocument(userId, requestId) {
   return serializeMedicalRequest(updated);
 }
 
-export async function releaseDoctorMedicalRequest(userId, requestId) {
+async function releaseDoctorMedicalRequestClinicImplementation(userId, requestId) {
   const doctor = await getActiveDoctorForUser(userId);
   const existing = await prisma.medicalRequest.findFirst({
     where: {
@@ -983,7 +984,7 @@ export async function getPatientMedicalRequestDocument(userId, requestId) {
   };
 }
 
-export async function cancelPatientMedicalRequest(userId, requestId, reason) {
+async function cancelPatientMedicalRequestClinicImplementation(userId, requestId, reason) {
   const patient = await getPatientForUser(userId);
   const request = await prisma.medicalRequest.findFirst({
     where: {
@@ -1066,3 +1067,15 @@ export async function cancelPatientMedicalRequest(userId, requestId, reason) {
 
   return serializeMedicalRequest(updated);
 }
+
+export const createPatientMedicalRequest = protectClinicService(createPatientMedicalRequestClinicImplementation, "medicalCreate:1");
+
+export const reviewSecretaryMedicalRequest = protectClinicService(reviewSecretaryMedicalRequestClinicImplementation, "medical:1");
+
+export const saveDoctorMedicalRequestDocument = protectClinicService(saveDoctorMedicalRequestDocumentClinicImplementation, "medical:1");
+
+export const removeDoctorMedicalRequestDocument = protectClinicService(removeDoctorMedicalRequestDocumentClinicImplementation, "medical:1");
+
+export const releaseDoctorMedicalRequest = protectClinicService(releaseDoctorMedicalRequestClinicImplementation, "medical:1");
+
+export const cancelPatientMedicalRequest = protectClinicService(cancelPatientMedicalRequestClinicImplementation, "medical:1");

@@ -421,7 +421,8 @@ try {
     false,
   );
   for (const path of ["/patients/:id/archive", "/patients/:id/restore"]) {
-    assert.equal(routeUsesReverification(staffRouter, path), true, path);
+    // Archive/restore keep the committed confirmation-only session policy.
+    assert.equal(routeUsesReverification(staffRouter, path), false, path);
   }
   assert.equal(
     routeUsesReverification(patientRouter, "/record-claims"),

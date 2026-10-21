@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
 function hasRealClerkPublishableKey() {
+  if (process.env.EOPD_TEST_CLERK_CONFIGURED === "false") return false;
   if (process.env.EOPD_TEST_CLERK_CONFIGURED === "true") return true;
   try {
     const clientEnv = readFileSync("client/.env", "utf8");
@@ -365,6 +366,15 @@ test("personnel invitation continuation bypasses the public patient choice", asy
 
 test("authentication pages open public legal documents", async ({ page }) => {
   await page.goto("/login");
+  if (!hasRealClerkPublishableKey()) {
+    await expect(page.getByText("Sign-in is not configured")).toBeVisible();
+    await page.goto("/privacy");
+    await expect(page.getByRole("heading", { name: "Privacy Notice", level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Your data privacy rights/ })).toBeVisible();
+    await page.goto("/terms");
+    await expect(page.getByRole("heading", { name: "Terms and Conditions", level: 1 })).toBeVisible();
+    return;
+  }
   await expect(page.getByRole("link", { name: "Terms and Conditions" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Privacy Notice" })).toBeVisible();
 

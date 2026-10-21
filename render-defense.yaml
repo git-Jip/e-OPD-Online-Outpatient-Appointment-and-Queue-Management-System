@@ -20,6 +20,22 @@ services:
         value: '1'
       - key: EOPD_APPLICATION_MFA_RELEASE
         value: disabled
+      - key: CLINIC_OUTAGE_PREPARATION
+        value: disabled
+      - key: CLINIC_OUTAGE_CONTROLLER
+        value: disabled
+      - key: CLINIC_OUTAGE_WRITERS
+        value: disabled
+      - key: CLINIC_OUTAGE_QUEUE
+        value: disabled
+      - key: LAN_RUNTIME
+        value: disabled
+      - key: LAN_ACCESS
+        value: disabled
+      - key: LAN_AUTHORITY_CONTROLLER
+        value: disabled
+      - key: LAN_QUEUE
+        value: disabled
       - key: STORAGE_DRIVER
         value: supabase
       - key: NODE_EXTRA_CA_CERTS

@@ -17,7 +17,6 @@ import { clerkPaths, isClerkConfigured } from "../config/clerk.js";
 import { isApplicationMfaClientEnabled } from "../config/applicationMfa.js";
 import { isAuthConnectionFailure, watchAuthConnectionRecovery } from "./authConnectionRetry.js";
 import { revokeApplicationMfaSession } from "../services/applicationMfaService.js";
-import { lockOfflineVaults } from "../offline/vaultLock.js";
 import { clearPatientSignupChoice } from "../utils/patientSignupChoice.js";
 import {
   clearPatientSignupDraft,
@@ -113,8 +112,6 @@ function ClerkAuthProvider({ children }) {
   const [authError, setAuthError] = useState("");
   const [retryCount, setRetryCount] = useState(0);
   const refreshEpochRef = useRef(0);
-
-  useEffect(() => { lockOfflineVaults(); }, [clerkUserId, sessionId]);
 
   useEffect(() => {
     localStorage.removeItem(retiredTokenKey);
@@ -250,7 +247,6 @@ function ClerkAuthProvider({ children }) {
 
   useEffect(() => {
     const clearExpiredSession = () => {
-      lockOfflineVaults();
       refreshEpochRef.current += 1;
       clearPatientSignupDraft();
       clearPatientSignupChoice();
@@ -368,7 +364,10 @@ function ClerkAuthProvider({ children }) {
   }, []);
 
   const logout = useCallback(async (redirectUrl = clerkPaths.signIn) => {
-    lockOfflineVaults();
+    if (document.querySelector('meta[name="eopd-runtime"]')?.content === "lan") {
+      const { bindPreparedAccount } = await import("../lan/device.js");
+      await bindPreparedAccount(null);
+    }
     clearPatientSignupChoice();
     clearPatientSignupDraft();
     if (isApplicationMfaClientEnabled && clerk.session?.id) {

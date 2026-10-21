@@ -1,3 +1,4 @@
+import { protectClinicService } from "../clinic-outage/writerContext.js";
 import { prisma } from "../config/prisma.js";
 import { AppError } from "../common/utils/AppError.js";
 import {
@@ -129,7 +130,7 @@ export async function listPatientAppointments(userId) {
   return appointments.map(serializeAppointment);
 }
 
-export async function bookPatientAppointment(userId, input, file) {
+async function bookPatientAppointmentClinicImplementation(userId, input, file) {
   if (file && !input.priorityCategory) throw new AppError("Choose a priority category before uploading an ID.", 400);
   if (input.priorityCategory && !file) throw new AppError("Upload a supporting ID or maternal record to request priority.", 400);
   validatePriorityDocument(file);
@@ -490,7 +491,7 @@ export async function bookPatientAppointment(userId, input, file) {
   }
 }
 
-export async function cancelPatientAppointment(userId, appointmentId, reason) {
+async function cancelPatientAppointmentClinicImplementation(userId, appointmentId, reason) {
   const patient = await getPatientForUser(userId);
   await expirePastAppointments({ patientId: patient.id, appointmentId });
   const cancelledAt = new Date();
@@ -583,3 +584,7 @@ export async function cancelPatientAppointment(userId, appointmentId, reason) {
   void triggerSmsDispatch();
   return serializeAppointment(updatedAppointment);
 }
+
+export const bookPatientAppointment = protectClinicService(bookPatientAppointmentClinicImplementation, "booking:1|user:0");
+
+export const cancelPatientAppointment = protectClinicService(cancelPatientAppointmentClinicImplementation, "appointment:1");

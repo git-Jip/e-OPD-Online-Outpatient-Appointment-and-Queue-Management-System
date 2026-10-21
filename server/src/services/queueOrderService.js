@@ -1,2 +1,2 @@
-// Keep the online queue and installed offline board on one unchanged policy.
+// Shared queue policy for every online board, people-ahead count and SMS alert.
 export { QUEUE_LANES, queueLaneOf, orderQueueBoard } from "../../../shared/queueOrder.js";

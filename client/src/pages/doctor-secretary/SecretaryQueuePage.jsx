@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useOutletContext } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import { getApiError } from "../../services/api.js";
-import { SecretaryQueueWorkspace } from "../../offline/SecretaryQueueWorkspace.jsx";
-import { useOpenDashboardOfflineContext } from "../../offline/openDashboardOfflineContext.js";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import {
   assignSecretaryAppointmentQueue,
@@ -55,7 +53,7 @@ function QueueMetric({ label, value }) {
   );
 }
 
-function SecretaryQueueOnlinePage({ active }) {
+export function SecretaryQueuePage() {
   const [appointments, setAppointments] = useState([]);
   const [date, setDate] = useState(today);
   const [lastUpdatedAt, setLastUpdatedAt] = useState(null);
@@ -75,7 +73,6 @@ function SecretaryQueueOnlinePage({ active }) {
   const autoAssigningRef = useRef(false);
 
   const loadQueue = useCallback(async () => {
-    if (!active) return;
     setError("");
     try {
       const result = await getDoctorAppointments({ date });
@@ -119,7 +116,7 @@ function SecretaryQueueOnlinePage({ active }) {
     } finally {
       setLoading(false);
     }
-  }, [active, date]);
+  }, [date]);
 
   async function callPatient(queueId) {
     setError("");
@@ -243,11 +240,10 @@ function SecretaryQueueOnlinePage({ active }) {
   }
 
   useEffect(() => {
-    if (!active) return undefined;
     loadQueue();
     const timer = window.setInterval(loadQueue, 10000);
     return () => window.clearInterval(timer);
-  }, [active, loadQueue]);
+  }, [loadQueue]);
   useEffect(() => {
     const timer = window.setInterval(() => setCurrentTime(new Date()), 30000);
     return () => window.clearInterval(timer);
@@ -619,25 +615,4 @@ function SecretaryQueueOnlinePage({ active }) {
       </div>
     </section>
   );
-}
-
-export function SecretaryQueuePage() {
-  const { offlineNow, offline, restoredOffline } = useOpenDashboardOfflineContext();
-  const { onCaptureSaved, syncStatus } = useOutletContext() ?? {};
-  const showPreparedOffline = Boolean(offlineNow && offline.session && offline.snapshot);
-  return <>
-    {showPreparedOffline && <section>
-      <PageHeader title="Queue" description="Call same-day schedule patients and walk-ins for the assigned doctor."
-        actions={<Link to="/secretary/walk-ins" className="primary-action px-4 py-2.5 text-sm">Register walk-in</Link>}
-        filters={<label className="block min-w-56 text-sm font-semibold text-ink">Queue date
-          <input type="date" value={offline.snapshot.manifest.identity.clinicDate} disabled
-            className="aesthetic-input mt-1.5 py-2.5" />
-        </label>} />
-      <div className="mt-5"><SecretaryQueueWorkspace mode="queue" session={offline.session}
-        snapshot={offline.snapshot} syncRefreshKey={syncStatus} onCaptureSaved={onCaptureSaved} /></div>
-    </section>}
-    {!restoredOffline && <div inert={offlineNow}>
-      <SecretaryQueueOnlinePage active={!offlineNow} />
-    </div>}
-  </>;
 }

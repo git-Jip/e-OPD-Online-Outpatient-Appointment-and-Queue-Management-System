@@ -6,6 +6,14 @@ import { assertDefensePreviewEnvironment } from "../../scripts/assert-defense-pr
 const staging = "cvztirltawmexeaymcht";
 const base = {
   EOPD_DEFENSE_PREVIEW: "1",
+  CLINIC_OUTAGE_PREPARATION: "disabled",
+  CLINIC_OUTAGE_CONTROLLER: "disabled",
+  CLINIC_OUTAGE_WRITERS: "disabled",
+  CLINIC_OUTAGE_QUEUE: "disabled",
+  LAN_RUNTIME: "disabled",
+  LAN_ACCESS: "disabled",
+  LAN_AUTHORITY_CONTROLLER: "disabled",
+  LAN_QUEUE: "disabled",
   NODE_ENV: "production",
   STORAGE_DRIVER: "supabase",
   DATABASE_URL: `postgresql://postgres.${staging}:fictional@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres?sslmode=verify-full`,
@@ -32,6 +40,7 @@ for (const [name, value] of [
   ["EOPD_DEFENSE_PREVIEW", ""],
   ["EOPD_RELEASE_TARGET", "production"],
   ["EOPD_APPLICATION_MFA_RELEASE", "enabled"],
+  ...["CLINIC_OUTAGE_PREPARATION", "CLINIC_OUTAGE_CONTROLLER", "CLINIC_OUTAGE_WRITERS", "CLINIC_OUTAGE_QUEUE", "LAN_RUNTIME", "LAN_ACCESS", "LAN_AUTHORITY_CONTROLLER", "LAN_QUEUE"].flatMap(key => [[key, undefined], [key, "enabled"], [key, "foundation"]]),
   ["EOPD_APPLICATION_MFA_LOCAL_PROBE", "enabled"],
   ["EOPD_APPLICATION_MFA_PROBE_TOKEN", "fictional-token"],
   ["NODE_ENV", "development"],

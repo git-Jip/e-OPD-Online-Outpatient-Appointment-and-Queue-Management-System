@@ -271,6 +271,7 @@ try {
     data: {
       doctorId: doctorUser.doctor.id,
       code: "REQUEST_MEDICAL_CERTIFICATE",
+      category: "MEDICAL_REQUEST",
       name: "Medical certificate",
       amount: 200,
       createdById: secretaryUserId,
@@ -626,6 +627,9 @@ try {
   assert.equal(ready.request.document.uploadedByDoctor.name, "Assigned Doctor");
   assert.equal(ready.request.payment.status, "UNPAID");
   assert.equal(ready.request.payment.isPosted, false);
+  const preparedDraft = await prisma.paymentRecord.findUniqueOrThrow({ where: { id: ready.request.payment.id } });
+  assert.equal(preparedDraft.doctorServicePriceRuleId, medicalRequestPriceRuleId);
+  assert.equal(Number(preparedDraft.amountDue), 200);
 
   await assert.rejects(
     request(`/doctor/medical-requests/${visibleRequest.id}/release`, {

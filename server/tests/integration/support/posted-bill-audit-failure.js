@@ -1,10 +1,17 @@
 import assert from "node:assert/strict";
 
-export async function withForcedAuditFailure(prisma, action, callback) {
-  const originalTransaction = prisma.$transaction;
+export async function withForcedAuditFailure(_prisma, action, callback) {
+  // Some suites install their isolated gateway settings before importing the
+  // application; do not initialize its environment merely by importing a helper.
+  const { rawPrisma } = await import("../../../src/config/prisma.js");
+  // Intercept the underlying transaction, while application calls continue
+  // through the guarded facade. Patching the facade would overwrite this same
+  // target with its own wrapper and recurse instead of exercising rollback.
+  const originalTransaction = rawPrisma.$transaction;
   let auditAttempted = false;
-  prisma.$transaction = function (transactionCallback, options) {
-    return originalTransaction.call(prisma, async (transaction) => {
+  rawPrisma.$transaction = function (transactionCallback, options) {
+    if (typeof transactionCallback !== "function") return originalTransaction.call(rawPrisma, transactionCallback, options);
+    return originalTransaction.call(rawPrisma, async (transaction) => {
       const originalCreate = transaction.auditTrail.create;
       transaction.auditTrail.create = (args) => {
         if (args.data.action === action) {
@@ -19,7 +26,7 @@ export async function withForcedAuditFailure(prisma, action, callback) {
   try {
     await callback();
   } finally {
-    prisma.$transaction = originalTransaction;
+    rawPrisma.$transaction = originalTransaction;
   }
   assert.equal(auditAttempted, true);
 }

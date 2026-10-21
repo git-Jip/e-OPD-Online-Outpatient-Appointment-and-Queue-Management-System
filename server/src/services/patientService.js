@@ -1,3 +1,4 @@
+import { protectClinicService } from "../clinic-outage/writerContext.js";
 import { prisma } from "../config/prisma.js";
 import { AppError } from "../common/utils/AppError.js";
 import { patientContactFields } from "../common/utils/phone.js";
@@ -142,7 +143,7 @@ export function serializePatientProfile(patient) {
   };
 }
 
-export async function updatePatientProfile(context, input) {
+async function updatePatientProfileClinicImplementation(context, input) {
   const userId = context.actorUserId;
 
   try {
@@ -278,3 +279,5 @@ export async function updatePatientProfile(context, input) {
     throw error;
   }
 }
+
+export const updatePatientProfile = protectClinicService(updatePatientProfileClinicImplementation, "contextUser:0");

@@ -297,6 +297,9 @@ model User {
   mfaSessions               UserMfaSession[]
   mfaAttempt                UserMfaAttempt?
   offlineDevices            OfflineDevice[]
+  lanPreparations           LanPreparation[]
+  lanReviews                LanReviewOutcome[]
+  lanProviderReviews        LanProviderResolution[]
   offlineAuthorityChallenges OfflineAuthorityChallenge[]
   offlineReceiptsResolved   OfflineActionReceipt[] @relation("OfflineReceiptResolver")
   offlineHistoryDiagnosisNotes OfflineHistoryDiagnosisNote[]
@@ -481,6 +484,7 @@ model Doctor {
   medicalRequestDocumentsUploaded MedicalRequest[]    @relation("MedicalRequestDocumentUploadedByDoctor")
   servicePriceRules               DoctorServicePriceRule[]
   offlineGrants                   OfflineAccessGrant[]
+  lanScopes                       LanClinicScope[]
 
   @@index([lastName, firstName])
   @@index([specialization, isAcceptingAppointments])
@@ -1192,6 +1196,7 @@ model PaymentRecord {
   discounts                 PaymentDiscount[]
   checkoutSessions          PaymentCheckoutSession[]
   offlineReceipts           OfflineActionReceipt[] @relation("OfflineReceiptPayment")
+  lanCashSettlement         LanCashSettlement?
 
   @@index([status, createdAt])
   @@index([servicePriceRuleId])
@@ -1202,7 +1207,7 @@ model PaymentRecord {
 }
 
 model PaymentCheckoutSession {
-  id                     String        @id @default(uuid()) @db.Uuid
+  id                     String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   paymentId              String        @db.Uuid
   expectedAmountCentavos Int?
   expectedCurrency       String?       @db.VarChar(3)
@@ -1223,9 +1228,10 @@ model PaymentCheckoutSession {
   reviewedById           String?       @db.Uuid
   reviewedAt             DateTime?
   createdAt              DateTime      @default(now())
-  updatedAt              DateTime      @updatedAt
+  updatedAt              DateTime      @default(now()) @updatedAt
   payment                PaymentRecord @relation(fields: [paymentId], references: [id], onDelete: Cascade)
   reviewedBy             User?         @relation("CheckoutExceptionReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+  lanProviderResolutions LanProviderResolution[]
 
   @@index([paymentId, lifecycle])
   @@index([reconciliationStatus, createdAt])
@@ -1446,4 +1452,335 @@ model SyncOperation {
 
   @@index([deviceId, status, clientCreatedAt])
   @@index([entityType, entityId])
+}
+
+// Shared LAN cloud foundations (separate from retired Offline* evidence).
+enum LanScopeState {
+  UNPREPARED
+  CLOUD
+  LOCAL
+  RECONCILING
+  HANDOVER
+  PAUSED
+}
+
+model LanServer {
+  id             String    @id @default(uuid()) @db.Uuid
+  installationId String    @unique @db.Uuid
+  publicKeyId    String    @unique @db.VarChar(100)
+  publicKey      Json
+  enrolledAt     DateTime  @default(now()) @db.Timestamptz(3)
+  revokedAt      DateTime? @db.Timestamptz(3)
+  localOrigin    String? @db.VarChar(255)
+  scopes         LanClinicScope[]
+}
+
+model LanClinicScope {
+  id             String        @id @default(uuid()) @db.Uuid
+  doctorId       String        @db.Uuid
+  clinicDate     DateTime      @db.Date
+  serverId       String        @db.Uuid
+  epoch          BigInt        @default(1)
+  checkpoint     BigInt        @default(0)
+  state          LanScopeState @default(UNPREPARED)
+  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
+  server         LanServer     @relation(fields: [serverId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  doctor         Doctor        @relation(fields: [doctorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  preparations   LanPreparation[]
+  checkpoints    LanCloudCheckpoint[]
+  fence          LanScopeFence?
+  writeIntents   LanWriteIntent[]
+  epochSeals     LanEpochSeal[]
+  handovers      LanHandover[]
+
+  @@unique([doctorId, clinicDate])
+  @@unique([id, serverId])
+}
+
+model LanPreparation {
+  id              String   @id @default(uuid()) @db.Uuid
+  scopeId         String   @db.Uuid
+  serverId        String   @db.Uuid
+  epoch           BigInt
+  userId          String   @db.Uuid
+  deviceId        String   @db.Uuid
+  roleCode        RoleCode
+  manifestHash    String   @db.Char(64)
+  protocolVersion Int      @default(1)
+  snapshotVersion Int      @default(1)
+  checkpoint      BigInt
+  preparedAt      DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt       DateTime @db.Timestamptz(3)
+  revokedAt       DateTime? @db.Timestamptz(3)
+  scope           LanClinicScope @relation(fields: [scopeId, serverId], references: [id, serverId], onDelete: Restrict, onUpdate: Restrict)
+  user            User     @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  receipts        LanOperationReceipt[]
+  access          LanPreparationAccess?
+  snapshots       LanPreparedSnapshot[]
+
+  @@unique([id, scopeId, serverId])
+  @@unique([id, scopeId, serverId, epoch])
+  @@index([scopeId, epoch, expiresAt])
+}
+
+model LanCloudCheckpoint {
+  id               String   @id @default(uuid()) @db.Uuid
+  scopeId          String   @db.Uuid
+  serverId         String   @db.Uuid
+  epoch            BigInt
+  intentId         String   @db.Uuid
+  previousSequence BigInt
+  sequence         BigInt
+  committed        Boolean
+  payloadHash      String   @db.Char(64)
+  changes          Json     @default("[]")
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+  scope            LanClinicScope @relation(fields: [scopeId, serverId], references: [id, serverId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([scopeId, epoch, intentId])
+  @@unique([scopeId, epoch, sequence], map: "LanCheckpoint_committed_sequence_key", where: raw("(\"committed\" = true)"))
+  @@index([scopeId, epoch, sequence])
+}
+
+enum LanApplicationState {
+  RECEIVED
+  WAITING
+  REVIEW
+  APPLIED
+  RESOLVED
+}
+
+/// Evidence within the original capture window survives later revocation;
+/// changed authorization is held in application REVIEW, never treated as Applied.
+model LanOperationReceipt {
+  id                String @id @default(uuid()) @db.Uuid
+  serverId          String @db.Uuid
+  scopeId           String @db.Uuid
+  epoch             BigInt
+  operationId       String @db.Uuid
+  preparationId     String @db.Uuid
+  sequence          BigInt
+  protocolVersion   Int @default(1)
+  kind              String? @db.VarChar(40)
+  payloadHash       String @db.Char(64)
+  encryptedEnvelope Bytes
+  keyId             String @db.VarChar(100)
+  capturedAt        DateTime @db.Timestamptz(3)
+  receivedAt        DateTime @default(now()) @db.Timestamptz(3)
+  preparation       LanPreparation @relation(fields: [preparationId, scopeId, serverId, epoch], references: [id, scopeId, serverId, epoch], onDelete: Restrict, onUpdate: Restrict)
+  work              LanApplicationWork?
+  reviews           LanReviewOutcome[]
+  mappings          LanApplicationMapping[]
+  reconciliationWrites LanReconciliationWrite[]
+  cashSettlement LanCashSettlement?
+  @@unique([serverId, operationId])
+  @@unique([scopeId, epoch, sequence])
+}
+
+model LanEpochSeal {
+  scopeId         String @db.Uuid
+  serverId        String @db.Uuid
+  epoch           BigInt
+  checkpoint      BigInt
+  journalSequence BigInt
+  sealHash        String @db.Char(64)
+  signedEvidence  Json
+  recordedAt      DateTime @default(now()) @db.Timestamptz(3)
+  scope           LanClinicScope @relation(fields: [scopeId, serverId], references: [id, serverId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([scopeId, epoch])
+}
+
+model LanHandover {
+  id String @id @default(uuid()) @db.Uuid
+  scopeId String @db.Uuid
+  serverId String @db.Uuid
+  epoch BigInt
+  newEpoch BigInt
+  checkpoint BigInt
+  finalSequence BigInt
+  sealHash String @db.Char(64)
+  outcomeHash String @db.Char(64)
+  record Json
+  acceptedProof Json?
+  acceptedXid String? @db.VarChar(30)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  acceptedAt DateTime? @db.Timestamptz(3)
+  scope LanClinicScope @relation(fields: [scopeId, serverId], references: [id, serverId], onDelete: Restrict, onUpdate: Restrict)
+  @@unique([scopeId, epoch])
+}
+
+model LanApplicationWork {
+  receiptId         String @id @db.Uuid
+  state             LanApplicationState @default(RECEIVED)
+  attempts          Int @default(0)
+  nextAttemptAt     DateTime? @db.Timestamptz(3)
+  lastErrorCode     String? @db.VarChar(80)
+  updatedAt         DateTime @default(now()) @db.Timestamptz(3)
+  receipt           LanOperationReceipt @relation(fields: [receiptId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@index([state, nextAttemptAt])
+}
+
+model LanReviewOutcome {
+  id                String @id @default(uuid()) @db.Uuid
+  receiptId         String @db.Uuid
+  actorUserId       String @db.Uuid
+  decisionCode      String @db.VarChar(80)
+  evidenceHash      String @db.Char(64)
+  createdAt         DateTime @default(now()) @db.Timestamptz(3)
+  receipt           LanOperationReceipt @relation(fields: [receiptId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actor             User @relation(fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "LanReview_actor_fkey")
+  @@index([receiptId, createdAt])
+}
+
+model LanApplicationMapping {
+  receiptId         String @db.Uuid
+  entityType        String @db.VarChar(40)
+  canonicalId       String @db.Uuid
+  receipt           LanOperationReceipt @relation(fields: [receiptId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@id([receiptId, entityType])
+}
+
+// Exact, transaction-owned row changes admitted only during sealed recovery.
+// Hashes retain provenance without copying patient or diagnosis contents.
+model LanReconciliationWrite {
+  receiptId String @db.Uuid
+  tableName String @db.VarChar(40)
+  entityId String @db.Uuid
+  beforeHash String? @db.Char(64)
+  afterHash String? @db.Char(64)
+  parentId String? @db.Uuid
+  ownerXid String @default(dbgenerated("(pg_current_xact_id())::text")) @db.VarChar(30)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  receipt LanOperationReceipt @relation(fields: [receiptId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@id([receiptId, tableName, entityId])
+  @@index([tableName, entityId, createdAt])
+}
+
+model LanCashSettlement {
+  id String @id @db.Uuid
+  receiptId String @unique @db.Uuid
+  paymentId String @unique @db.Uuid
+  hospitalId String @db.VarChar(80)
+  receiptSeries String @db.VarChar(50)
+  receiptNumber String @db.VarChar(30)
+  receiptSeriesKey String @db.VarChar(50)
+  receiptNumberKey String @db.VarChar(30)
+  amountCents BigInt
+  collectorUserId String @db.Uuid
+  deviceId String @db.Uuid
+  collectedAt DateTime @db.Timestamptz(3)
+  receipt LanOperationReceipt @relation(fields: [receiptId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  payment PaymentRecord @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@unique([hospitalId, receiptSeriesKey, receiptNumberKey])
+}
+
+model LanPreparationAccess {
+  preparationId   String @id @db.Uuid
+  handoffHash     String @unique @db.Char(64)
+  challengeHash   String @unique @db.Char(64)
+  capability      Json
+  devicePublicKey Json
+  clerkSessionId  String @db.VarChar(255)
+  expiresAt       DateTime @db.Timestamptz(3)
+  consumedAt      DateTime? @db.Timestamptz(3)
+  preparation     LanPreparation @relation(fields: [preparationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+}
+
+model LanPreparedSnapshot {
+  preparationId   String @db.Uuid
+  checkpoint      BigInt
+  manifest        Json
+  encryptedPayload Bytes
+  keyId           String @db.VarChar(100)
+  preparation     LanPreparation @relation(fields: [preparationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([preparationId, checkpoint])
+}
+
+enum LanIntentState {
+  RESERVED
+  ACKNOWLEDGED
+  COMMITTED
+  ABORTED
+}
+
+model LanScopeFence {
+  scopeId         String @id @db.Uuid
+  serverId        String @db.Uuid
+  epoch           BigInt
+  controlSequence BigInt @default(0)
+  protectedAt     DateTime @default(now()) @db.Timestamptz(3)
+  coverageHash    String? @db.Char(64)
+  desiredState    String @default("CLOUD") @db.VarChar(30)
+  scope           LanClinicScope @relation(fields: [scopeId, serverId], references: [id, serverId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([scopeId, serverId])
+}
+
+model LanWriteIntent {
+  id              String @id @db.Uuid
+  scopeId         String @db.Uuid
+  serverId        String @db.Uuid
+  epoch           BigInt
+  controlSequence BigInt
+  checkpoint      BigInt
+  payloadHash     String @db.Char(64)
+  state           LanIntentState @default(RESERVED)
+  blockedAck      Json?
+  ownerXid        String? @db.VarChar(30)
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+  terminalAt      DateTime? @db.Timestamptz(3)
+  hasDomainWrites Boolean @default(false)
+  scope           LanClinicScope @relation(fields: [scopeId, serverId], references: [id, serverId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([scopeId, epoch, controlSequence])
+  @@unique([scopeId], map: "LanIntent_one_active_scope", where: raw("(state = ANY (ARRAY['RESERVED'::\"LanIntentState\", 'ACKNOWLEDGED'::\"LanIntentState\"]))"))
+}
+
+model LanFenceDeployment {
+  id         Int @id
+  generation BigInt @default(0)
+  maintenance Boolean @default(false)
+  maintenanceToken String? @db.Uuid
+}
+
+model LanGatewayEvidence {
+  id               String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sourceKind       String @db.VarChar(30)
+  sourceId         String @db.Char(64)
+  contentHash      String @db.Char(64)
+  paymentId        String? @db.Uuid
+  scopeIds         Json
+  encryptedPayload Bytes
+  keyId            String @db.VarChar(100)
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+  application      LanGatewayApplication?
+  resolution       LanProviderResolution?
+
+  @@unique([sourceKind, sourceId, contentHash])
+  @@index([sourceKind, sourceId])
+}
+
+model LanGatewayApplication {
+  evidenceId String @id @db.Uuid
+  state      String @default("RECEIVED") @db.VarChar(20)
+  updatedAt  DateTime @default(now()) @db.Timestamptz(3)
+  evidence   LanGatewayEvidence @relation(fields: [evidenceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+}
+
+model LanProviderResolution {
+  id String @id @db.Uuid
+  evidenceId String @unique @db.Uuid
+  actorUserId String @db.Uuid
+  checkoutId String @db.Uuid
+  evidenceHash String @db.Char(64)
+  reason String @db.VarChar(500)
+  beforeHash String? @db.Char(64)
+  afterHash String? @db.Char(64)
+  ownerXid String? @db.VarChar(30)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  evidence LanGatewayEvidence @relation(fields: [evidenceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actor User @relation(fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  checkout PaymentCheckoutSession @relation(fields: [checkoutId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 }

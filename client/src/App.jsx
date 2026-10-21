@@ -57,8 +57,6 @@ import { QueuePage } from "./pages/patient/QueuePage.jsx";
 import { FaqPage } from "./pages/FaqPage.jsx";
 import { PrivacyPage, TermsPage } from "./pages/legal/LegalPages.jsx";
 import { ProtectedRoute, RoleRedirect } from "./routes/ProtectedRoute.jsx";
-import { OfflinePreparationPage } from "./offline/OfflinePreparationPage.jsx";
-import { OfflineReviewWorkspace } from "./offline/OfflineReviewWorkspace.jsx";
 
 export function App() {
   return (
@@ -70,10 +68,6 @@ export function App() {
       {/* Public on purpose: the gateway returns here by top-level navigation,
           before any session is restored. See PaymentReturnPage. */}
       <Route path="/payment-return" element={<PaymentReturnPage />} />
-      <Route element={<ProtectedRoute allowedRoles={["OPD_STAFF", "DOCTOR_SECRETARY", "DOCTOR"]} />}>
-        <Route element={<DashboardLayout />}><Route path="/offline/prepare" element={<OfflinePreparationPage />} /></Route>
-        <Route element={<DashboardLayout />}><Route path="/offline/review" element={<section className="space-y-5"><h1 className="text-2xl font-semibold">Offline work review</h1><OfflineReviewWorkspace /></section>} /></Route>
-      </Route>
       <Route element={<AuthLayout />}>
         <Route path="/login/*" element={<LoginPage />} />
         <Route path="/signup/patient" element={<Navigate to="/signup" replace />} />

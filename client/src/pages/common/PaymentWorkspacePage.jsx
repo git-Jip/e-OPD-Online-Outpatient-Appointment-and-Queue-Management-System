@@ -1,3 +1,4 @@
+import { AdditionalServiceRows } from "../../components/common/AdditionalServiceRows.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
@@ -69,19 +70,13 @@ const iconPaths = {
  * sidebar (z-30) painting over the open dialog, and the backdrop dimming
  * only the panel. Mounting the layer on <body> puts it back in the page's
  * own stacking order, where z-50 means what it says. */
-function ModalLayer({ children, active = true }) {
+function ModalLayer({ children }) {
   return createPortal(
-    <div hidden={!active} inert={active ? undefined : ""}
-      className={`fixed inset-0 z-50 place-items-center bg-hero/35 p-4 ${active ? "grid" : "hidden"}`}>
+    <div className="fixed inset-0 z-50 grid place-items-center bg-hero/35 p-4">
       {children}
     </div>,
     document.body,
   );
-}
-
-function PortalVisibility({ active, children }) {
-  return <div hidden={!active} inert={active ? undefined : ""}
-    className={active ? undefined : "hidden"}>{children}</div>;
 }
 
 function LineIcon({ name, className = "h-5 w-5" }) {
@@ -875,7 +870,6 @@ function comparePayments(left, right) {
 }
 
 export function PaymentWorkspacePage({
-  active = true,
   getAppointmentsForBilling = emptyListLoader,
   getPaymentRecords,
   getHistoryPage = null,
@@ -938,12 +932,7 @@ export function PaymentWorkspacePage({
   const [qrError, setQrError] = useState("");
   const [qrNow, setQrNow] = useState(Date.now());
 
-  useEffect(() => {
-    if (!active) loadRequestId.current += 1;
-  }, [active]);
-
   const loadData = useCallback(async ({ silent = false } = {}) => {
-    if (!active) return;
     const requestId = ++loadRequestId.current;
     setError("");
     if (!silent) {
@@ -1032,7 +1021,6 @@ export function PaymentWorkspacePage({
       }
     }
   }, [
-    active,
     filterPaymentsByDate,
     billableStatuses,
     activePaymentType,
@@ -1165,7 +1153,7 @@ export function PaymentWorkspacePage({
   const selectedReceiptPaymentId = selectedReceiptPayment?.id ?? "";
 
   useEffect(() => {
-    if (!active || !selectedReceiptPaymentId) return undefined;
+    if (!selectedReceiptPaymentId) return undefined;
 
     const previousBodyOverflow = document.body.style.overflow;
 
@@ -1182,10 +1170,10 @@ export function PaymentWorkspacePage({
       document.body.style.overflow = previousBodyOverflow;
       document.removeEventListener("keydown", closeOnEscape);
     };
-  }, [active, selectedReceiptPaymentId]);
+  }, [selectedReceiptPaymentId]);
 
   useEffect(() => {
-    if (!active || !qrDialog?.payment?.id) return undefined;
+    if (!qrDialog?.payment?.id) return undefined;
 
     const previousBodyOverflow = document.body.style.overflow;
     function closeOnEscape(event) {
@@ -1198,19 +1186,19 @@ export function PaymentWorkspacePage({
       document.body.style.overflow = previousBodyOverflow;
       document.removeEventListener("keydown", closeOnEscape);
     };
-  }, [active, qrDialog?.payment?.id]);
+  }, [qrDialog?.payment?.id]);
 
   useEffect(() => {
-    if (!active || !qrDialog?.payment?.id) return undefined;
+    if (!qrDialog?.payment?.id) return undefined;
 
     setQrNow(Date.now());
     const intervalId = window.setInterval(() => setQrNow(Date.now()), 1000);
     return () => window.clearInterval(intervalId);
-  }, [active, qrDialog?.payment?.id]);
+  }, [qrDialog?.payment?.id]);
 
   useEffect(() => {
     const paymentId = qrDialog?.payment?.id;
-    if (!active || !paymentId || !qrDialog?.qr?.active || !getPaymentQrStatus) {
+    if (!paymentId || !qrDialog?.qr?.active || !getPaymentQrStatus) {
       return undefined;
     }
 
@@ -1243,7 +1231,7 @@ export function PaymentWorkspacePage({
       stopped = true;
       window.clearInterval(intervalId);
     };
-  }, [active, getPaymentQrStatus, qrDialog?.payment?.id, qrDialog?.qr?.active]);
+  }, [getPaymentQrStatus, qrDialog?.payment?.id, qrDialog?.qr?.active]);
 
   const summary = useMemo(
     () =>
@@ -2475,7 +2463,7 @@ export function PaymentWorkspacePage({
 
           </div>
           {showChargeEditor ? (
-            <ModalLayer active={active}>
+            <ModalLayer>
               <form
                 aria-modal="true"
                 role="dialog"
@@ -2596,49 +2584,7 @@ export function PaymentWorkspacePage({
 
                     {form.additionalServices.length > 0 ? (
                       <div className="mt-3 space-y-3">
-                        {form.additionalServices.map((service, index) => (
-                          <div
-                            key={index}
-                            className="grid grid-cols-[minmax(0,1fr)_7rem_auto] gap-2"
-                          >
-                            <input
-                              value={service.label}
-                              onChange={(event) =>
-                                updateAdditionalService(
-                                  index,
-                                  "label",
-                                  event.target.value,
-                                )
-                              }
-                              className="aesthetic-input rounded-lg"
-                              placeholder="Service name"
-                            />
-                            <input
-                              min="0"
-                              step="0.01"
-                              type="number"
-                              value={service.amount}
-                              onChange={(event) =>
-                                updateAdditionalService(
-                                  index,
-                                  "amount",
-                                  event.target.value,
-                                )
-                              }
-                              className="aesthetic-input rounded-lg"
-                              placeholder="Amount"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => removeAdditionalService(index)}
-                              className="grid h-11 w-11 place-items-center rounded-lg border border-danger-200 bg-white text-danger-700 hover:bg-danger-50"
-                              aria-label="Remove additional service"
-                              title="Remove additional service"
-                            >
-                              <LineIcon name="trash" className="h-4 w-4" />
-                            </button>
-                          </div>
-                        ))}
+                        <AdditionalServiceRows services={form.additionalServices} onChange={updateAdditionalService} onRemove={removeAdditionalService} removeIcon={<LineIcon name="trash" className="h-4 w-4" />} />
                       </div>
                     ) : (
                       <p className="mt-3 rounded-lg border border-hairline bg-white px-3 py-2 text-sm text-ink-soft">
@@ -2694,7 +2640,7 @@ export function PaymentWorkspacePage({
           ) : null}
 
           {showOnsitePaymentForm ? (
-            <ModalLayer active={active}>
+            <ModalLayer>
               <form
                 aria-modal="true"
                 role="dialog"
@@ -2815,30 +2761,26 @@ export function PaymentWorkspacePage({
       </section>
       {selectedReceiptPayment
         ? createPortal(
-            <PortalVisibility active={active}>
-              <PaymentReceiptModal
-                payment={selectedReceiptPayment}
-                onClose={closeReceiptModal}
-              />
-            </PortalVisibility>,
+            <PaymentReceiptModal
+              payment={selectedReceiptPayment}
+              onClose={closeReceiptModal}
+            />,
             document.body,
           )
         : null}
       {qrDialog
         ? createPortal(
-            <PortalVisibility active={active}>
-              <PaymentQrModal
-                payment={qrDialog.payment}
-                qr={qrDialog.qr}
-                loading={qrLoading}
-                syncing={qrSyncing}
-                now={qrNow}
-                error={qrError}
-                onClose={closePaymentQr}
-                onRefresh={checkPaymentQrStatus}
-                onRegenerate={() => openPaymentQr(qrDialog.payment)}
-              />
-            </PortalVisibility>,
+            <PaymentQrModal
+              payment={qrDialog.payment}
+              qr={qrDialog.qr}
+              loading={qrLoading}
+              syncing={qrSyncing}
+              now={qrNow}
+              error={qrError}
+              onClose={closePaymentQr}
+              onRefresh={checkPaymentQrStatus}
+              onRegenerate={() => openPaymentQr(qrDialog.payment)}
+            />,
             document.body,
           )
         : null}

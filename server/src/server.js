@@ -15,6 +15,10 @@ import {
 } from "./services/smsService.js";
 
 async function startServer() {
+  if (process.env.EOPD_DEFENSE_PREVIEW === "1") {
+    const { checkDefenseDatabase } = await import("../scripts/check-defense-database.js");
+    console.log(JSON.stringify(await checkDefenseDatabase(process.env)));
+  }
   await ensureSystemRoles();
   await backfillMissingDoctorPrices();
   await expirePastAppointments();

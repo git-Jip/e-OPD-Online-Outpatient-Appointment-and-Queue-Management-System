@@ -372,19 +372,6 @@ input::-ms-clear {
     margin-top: 0 !important;
   }
 
-  .offline-status-toast:hover,
-  .offline-status-toast:focus-within {
-    animation-play-state: paused;
-  }
-
-  .offline-sync-toast-attention {
-    animation-duration: 12s;
-  }
-
-  .offline-preparation-action {
-    animation: none;
-  }
-
   /* The landing page runs on pure neutral greys while the rest of the app keeps
      its green-tinted ones. Scoped to the subtree rather than changed at
      `@theme`, because `--color-ink` and `--color-canvas` are read by every

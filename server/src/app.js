@@ -12,13 +12,13 @@ import { dashboardRouter } from "./routes/dashboardRoutes.js";
 import { doctorRouter } from "./routes/doctorRoutes.js";
 import { doctorModuleRouter } from "./routes/doctorModuleRoutes.js";
 import { notificationRouter } from "./routes/notificationRoutes.js";
-import { createOfflineRouter } from "./routes/offlineRoutes.js";
+import { retiredOfflineRouter } from "./routes/retiredOfflineRoutes.js";
 import { patientRouter } from "./routes/patientRoutes.js";
 import { payMongoWebhookRouter } from "./routes/payMongoWebhookRoutes.js";
 import { staffRouter } from "./routes/staffRoutes.js";
 import { errorHandler, notFound } from "./middleware/errorHandler.js";
 import { beginClerkSyncTrace } from "./security/clerkSyncTrace.js";
-import { authenticate } from "./middleware/auth.js";
+import { clinicPreparationRouter, clinicSyncRouter } from "./clinic-outage/runtime.js";
 
 export const app = express();
 
@@ -62,6 +62,12 @@ app.get("/api/health", (_req, res) => {
   res.json({ status: "ok", service: "e-OPD API" });
 });
 
+// Older installed clients must never prepare or replay operational offline work.
+// Retire these endpoints before identity middleware and request-body parsing.
+app.use("/api/offline", retiredOfflineRouter);
+// Purpose-authenticated appliance evidence has no general personnel session.
+app.use("/api/lan-sync/v1", clinicSyncRouter);
+
 if (clerkEnv.isConfigured) {
   app.use(
     clerkMiddleware({
@@ -77,12 +83,12 @@ app.use(express.json({ limit: "1mb" }));
 app.use("/api/auth", authRouter);
 app.use("/api/dashboard", dashboardRouter);
 app.use("/api/notifications", notificationRouter);
-app.use("/api/offline", createOfflineRouter({ authenticate }));
 app.use("/api/doctors", doctorRouter);
 app.use("/api/doctor", doctorModuleRouter);
 app.use("/api/patient", patientRouter);
 app.use("/api/staff", staffRouter);
 app.use("/api/admin", adminRouter);
+app.use("/api/clinic-outage/v1", clinicPreparationRouter);
 
 app.use(notFound);
 app.use(errorHandler);

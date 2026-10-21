@@ -1,3 +1,4 @@
+import { protectClinicService } from "../clinic-outage/writerContext.js";
 import { clerkClient } from "@clerk/express";
 import { prisma } from "../config/prisma.js";
 import { AppError } from "../common/utils/AppError.js";
@@ -19,7 +20,7 @@ export function validPairingSession(session, pairing, now) {
 }
 
 /** A physical-ID attestation and live patient session precede one local ownership transaction. */
-export async function completeAccountPairing(context, pairingId, input, options = {}) {
+async function completeAccountPairingClinicImplementation(context, pairingId, input, options = {}) {
   const {
     database = prisma,
     fetchSession = (id) => clerkClient.sessions.getSession(id),
@@ -150,3 +151,5 @@ export async function completeAccountPairing(context, pairingId, input, options 
     });
   });
 }
+
+export const completeAccountPairing = protectClinicService(completeAccountPairingClinicImplementation, "pairing:1|contextUser:0");

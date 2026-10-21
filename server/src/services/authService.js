@@ -1,3 +1,4 @@
+import { protectClinicService } from "../clinic-outage/writerContext.js";
 import { compare, hash } from "bcryptjs";
 import crypto from "node:crypto";
 import jwt from "jsonwebtoken";
@@ -314,7 +315,7 @@ export async function login(input) {
   };
 }
 
-export async function syncClerkUser(clerkUser, options = {}) {
+async function syncClerkUserClinicImplementation(clerkUser, options = {}) {
   const email = getVerifiedPrimaryEmail(clerkUser);
   const clerkIdentityId = getClerkIdentityId(clerkUser.id);
 
@@ -576,3 +577,5 @@ export async function getCurrentUser(userId) {
 export function verifyAccessToken(token) {
   return jwt.verify(token, env.JWT_SECRET);
 }
+
+export const syncClerkUser = protectClinicService(syncClerkUserClinicImplementation, "clerk:0");

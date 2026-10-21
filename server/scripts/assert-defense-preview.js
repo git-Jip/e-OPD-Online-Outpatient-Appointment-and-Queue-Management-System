@@ -26,6 +26,9 @@ export function assertDefensePreviewEnvironment(config = process.env) {
   requireSetting(config.EOPD_DEFENSE_PREVIEW === "1", "EOPD_DEFENSE_PREVIEW");
   requireSetting(config.EOPD_RELEASE_TARGET !== "production", "EOPD_RELEASE_TARGET");
   requireSetting(config.EOPD_APPLICATION_MFA_RELEASE !== "enabled", "EOPD_APPLICATION_MFA_RELEASE");
+  for (const key of ["CLINIC_OUTAGE_PREPARATION", "CLINIC_OUTAGE_CONTROLLER", "CLINIC_OUTAGE_WRITERS", "CLINIC_OUTAGE_QUEUE", "LAN_RUNTIME", "LAN_ACCESS", "LAN_AUTHORITY_CONTROLLER", "LAN_QUEUE"]) {
+    requireSetting(config[key] === "disabled", key);
+  }
   requireSetting(config.EOPD_APPLICATION_MFA_LOCAL_PROBE !== "enabled", "EOPD_APPLICATION_MFA_LOCAL_PROBE");
   requireSetting(!config.EOPD_APPLICATION_MFA_PROBE_TOKEN, "EOPD_APPLICATION_MFA_PROBE_TOKEN");
   requireSetting(config.NODE_ENV === "production", "NODE_ENV");

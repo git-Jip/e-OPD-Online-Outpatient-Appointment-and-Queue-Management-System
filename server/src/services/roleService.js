@@ -105,6 +105,11 @@ export const defaultRolePermissions = {
 
 export async function ensureSystemRoles() {
   const { prisma } = await import("../config/prisma.js");
+  const [schema] = await prisma.$queryRaw`SELECT to_regclass('public."LanScopeFence"') IS NOT NULL AS installed`;
+  if (schema.installed && await prisma.lanScopeFence.count()) {
+    console.warn(JSON.stringify({ event: "CLINIC_JOB_SKIPPED", job: "role-catalog-seed", reason: "CLINIC_SCOPE_PAUSED" }));
+    return;
+  }
   for (const role of systemRoles) {
     await prisma.role.upsert({
       where: { code: role.code },

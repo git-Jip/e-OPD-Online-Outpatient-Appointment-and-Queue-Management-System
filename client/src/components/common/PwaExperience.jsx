@@ -4,14 +4,10 @@ import { api } from "../../services/api.js";
 import { BrandMark } from "./BrandMark.jsx";
 import { HospitalLogo } from "./HospitalLogo.jsx";
 import { useRegisterSW } from "virtual:pwa-register/react";
-import { prepareOfflineAppUpdate } from "../../offline/offlineUpdate.js";
 
 const DASHBOARD_ROUTE_PATTERN =
   /^\/(?:patient|doctor|secretary|staff|admin|notifications)(?:\/|$)|^\/account\/security(?:\/|$)/;
-
-
-
-function OfflineScreen() {
+function OfflineScreen({ onRetry }) {
   const [isChecking, setIsChecking] = useState(false);
   const [retryMessage, setRetryMessage] = useState("");
 
@@ -20,16 +16,7 @@ function OfflineScreen() {
     setRetryMessage("");
 
     try {
-      const response = await fetch(`${api.defaults.baseURL.replace(/\/$/, "")}/health`, {
-        cache: "no-store",
-        signal: AbortSignal.timeout(5000),
-      });
-
-      if (!response.ok) {
-        throw new Error("The e-OPD service is not reachable.");
-      }
-
-      window.location.reload();
+      if (!await onRetry()) throw new Error("The e-OPD service is not reachable.");
     } catch {
       setRetryMessage(
         "The connection is still unavailable. Reconnect to the internet and try again.",
@@ -48,12 +35,13 @@ function OfflineScreen() {
           Connection required
         </p>
         <h1 className="mt-2 text-3xl font-semibold text-ink">
-          You&apos;re offline
+          Connection unavailable
         </h1>
         <p className="mt-4 text-sm leading-6 text-ink-soft sm:text-base">
           e-OPD needs an internet connection for live appointments, queues,
-          payments, documents, and account access. No changes are saved while
-          this screen is shown.
+          payments, documents, and account access. Reconnect to continue.
+          If you submitted an action before losing the connection, check its
+          result after reconnecting before submitting it again.
         </p>
         <button
           className="primary-action mt-7 w-full rounded-xl px-5 py-3"
@@ -63,7 +51,6 @@ function OfflineScreen() {
         >
           {isChecking ? "Checking connection…" : "Try again"}
         </button>
-        <p className="mt-4 text-sm text-ink-soft">Offline clinic work needs a dashboard that was already open and prepared before the outage.</p>
         {retryMessage ? (
           <p
             aria-live="polite"
@@ -78,25 +65,53 @@ function OfflineScreen() {
 }
 
 export function ConnectivityGate({ children }) {
-  const [isOnline, setIsOnline] = useState(() => navigator.onLine);
-  const [openedOnline, setOpenedOnline] = useState(() => navigator.onLine);
+  const [reachable, setReachable] = useState(null);
+
+  async function checkConnection() {
+    try {
+      const response = await fetch(`${api.defaults.baseURL.replace(/\/$/, "")}/health`, {
+        cache: "no-store", signal: AbortSignal.timeout(5000),
+      });
+      const body = response.ok && response.headers.get("content-type")?.includes("application/json")
+        ? await response.json() : null;
+      return body?.status === "ok" && body?.service === "e-OPD API";
+    } catch { return false; }
+  }
 
   useEffect(() => {
-    const handleOnline = () => { setIsOnline(true); setOpenedOnline(true); };
-    const handleOffline = () => setIsOnline(false);
+    let active = true;
+    let checking = false;
+    let generation = 0;
+    const check = async () => {
+      if (checking) return;
+      checking = true;
+      const requestGeneration = generation;
+      const result = await checkConnection();
+      if (active && generation === requestGeneration) setReachable(result);
+      checking = false;
+    };
+    const handleOffline = () => { generation += 1; setReachable(false); };
+    const handleOnline = () => { generation += 1; void check(); };
 
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
+    const timer = window.setInterval(check, 15000);
+    void check();
 
     return () => {
+      active = false;
+      window.clearInterval(timer);
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
     };
   }, []);
 
-  // An already-open signed-in tree owns its in-memory offline session. Unmounting
-  // it here would discard that session exactly when the connection drops.
-  return openedOnline || isOnline ? children : <OfflineScreen />;
+  if (reachable === null) return <main className="grid min-h-[100svh] place-items-center">Checking connection…</main>;
+  return reachable ? children : <OfflineScreen onRetry={async () => {
+    const result = await checkConnection();
+    setReachable(result);
+    return result;
+  }} />;
 }
 
 export function PwaUpdatePrompt() {
@@ -170,7 +185,7 @@ export function PwaUpdatePrompt() {
           <p className="mt-1 text-sm leading-5 text-ink-soft">
             {needRefresh
               ? "Update when it is safe to reload this page. Save any open form first."
-              : "Keep the signed-in dashboard open for prepared offline clinic work. Reopening after an outage needs internet."}
+              : "The app shell is ready. Appointments, queues, payments, and account access still require a connection."}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             {needRefresh ? (
@@ -180,7 +195,7 @@ export function PwaUpdatePrompt() {
                 onClick={async () => {
                   setUpdating(true); setUpdateError("");
                   if (!navigator.onLine) {
-                    setUpdateError("Reconnect before updating. Reloading now would close this offline session.");
+                    setUpdateError("Reconnect to the e-OPD service before updating.");
                     setUpdating(false);
                     return;
                   }
@@ -193,14 +208,13 @@ export function PwaUpdatePrompt() {
                     if (health?.status !== "ok" || health?.service !== "e-OPD API") {
                       throw new Error("Reconnect to the e-OPD service before updating this open session.");
                     }
-                    await prepareOfflineAppUpdate();
                     await updateServiceWorker(true);
                   }
                   catch (e) { setUpdateError(e.message); setUpdating(false); }
                 }}
                 type="button"
               >
-                {updating ? "Sealing saved work…" : "Update now"}
+                {updating ? "Updating…" : "Update now"}
               </button>
             ) : null}
             <button
