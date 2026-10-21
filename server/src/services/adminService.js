@@ -88,6 +88,10 @@ function serializeManagedUser(user) {
     role: user.role.code,
     status: user.status,
     name: fullName(profile) ?? user.email,
+    firstName: profile?.firstName ?? "",
+    middleName: profile?.middleName ?? "",
+    lastName: profile?.lastName ?? "",
+    suffix: profile?.suffix ?? "",
     contactNumber: profile?.contactNumber ?? null,
     employeeNumber:
       user.doctorSecretary?.employeeNumber ??
@@ -95,6 +99,8 @@ function serializeManagedUser(user) {
       user.administrator?.employeeNumber ??
       null,
     licenseNumber: user.doctor?.licenseNumber ?? null,
+    specialization: user.doctor?.specialization ?? null,
+    roomNumber: user.doctor?.roomNumber ?? null,
     position:
       (user.doctorSecretary?.position === "Doctor Secretary" ? "Secretary" : user.doctorSecretary?.position) ??
       user.opdStaff?.position ??
@@ -765,6 +771,13 @@ export async function assignManagedUserRole(actor, userId, input) {
         profileCreated.doctor = true;
       }
 
+      if (input.role === "DOCTOR" && existing.doctor && input.specialization) {
+        await transaction.doctor.update({
+          where: { id: existing.doctor.id },
+          data: { specialization: input.specialization },
+        });
+      }
+
       if (input.role === "OPD_STAFF" && !existing.opdStaff) {
         requireAssignmentField(input, "firstName", "A first name is required.");
         requireAssignmentField(input, "lastName", "A last name is required.");
@@ -853,9 +866,13 @@ export async function assignManagedUserRole(actor, userId, input) {
     action: "USER_ROLE_ASSIGNED",
     entityType: "USER",
     entityId: userId,
-    oldValues: { role: oldRole },
+    oldValues: {
+      role: oldRole,
+      specialization: existing.doctor?.specialization ?? null,
+    },
     newValues: {
       role: input.role,
+      specialization: serialized.specialization,
       doctorProfileCreated: profileCreated.doctor,
       doctorSecretaryProfileCreated: profileCreated.doctorSecretary,
       opdStaffProfileCreated: profileCreated.opdStaff,

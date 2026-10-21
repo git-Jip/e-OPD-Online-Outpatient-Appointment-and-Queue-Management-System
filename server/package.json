@@ -8,6 +8,7 @@
     "start": "tsx src/server.js",
     "seed": "tsx prisma/seed.js",
     "seed:demo": "tsx prisma/demo-seed.js",
+    "seed:doctor-roster": "tsx prisma/seed-doctor-roster.js",
     "admin:create": "tsx scripts/create-admin.js",
     "backup:rehearse": "node scripts/rehearse-offsite-backup.js",
     "auth:migrate-clerk": "tsx scripts/migrate-users-to-clerk.js",

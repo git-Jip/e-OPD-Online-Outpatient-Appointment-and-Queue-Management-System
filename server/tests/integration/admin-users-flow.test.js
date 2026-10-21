@@ -17,6 +17,7 @@ let adminUserId;
 let managedUserId;
 let secretaryUserId;
 let assignedUserId;
+let scopedAppointmentId;
 
 async function request(path, options = {}) {
   const response = await fetch(`${baseUrl}${path}`, {
@@ -163,6 +164,7 @@ try {
       bookedById: assignedUserId,
     },
   });
+  scopedAppointmentId = secretaryScopedAppointment.id;
 
   const secretaryPatients = await request("/doctor/patients", {
     headers: { Authorization: `Bearer ${secretaryLogin.accessToken}` },
@@ -242,6 +244,45 @@ try {
     ),
     true,
   );
+
+  const specialtyUpdate = await request(`/admin/users/${managedUserId}/role`, {
+    method: "PATCH",
+    headers: adminHeaders,
+    body: JSON.stringify({ role: "DOCTOR", specialization: "ENT" }),
+  });
+  assert.equal(specialtyUpdate.user.position, "ENT");
+  assert.equal(specialtyUpdate.user.doctorProfileId, created.user.doctorProfileId);
+  const updatedDoctorProfile = await request("/doctor/profile", {
+    headers: { Authorization: `Bearer ${managedDoctorLogin.accessToken}` },
+  });
+  assert.equal(updatedDoctorProfile.profile.specialization, "ENT");
+  assert.equal(updatedDoctorProfile.profile.licenseNumber, `LICENSE-${stamp}`);
+  assert.equal(updatedDoctorProfile.profile.roomNumber, "OPD-10");
+  const refreshedSecretaryProfile = await request("/doctor/profile", {
+    headers: { Authorization: `Bearer ${secretaryLogin.accessToken}` },
+  });
+  assert.equal(refreshedSecretaryProfile.profile.assignedDoctor.specialization, "ENT");
+  const patientLogin = await request("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email: patientToDoctorEmail, password }),
+  });
+  const patientHeaders = { Authorization: `Bearer ${patientLogin.accessToken}` };
+  const refreshedAppointments = await request("/patient/appointments", {
+    headers: patientHeaders,
+  });
+  assert.equal(refreshedAppointments.appointments.find(
+    (appointment) => appointment.id === scopedAppointmentId,
+  ).doctor.specialization, "ENT");
+  const directory = await request("/doctors", { headers: patientHeaders });
+  assert.equal(directory.doctors.find(
+    (doctor) => doctor.id === created.user.doctorProfileId,
+  ).specialization, "ENT");
+  const unchangedAssignment = await request(`/admin/users/${managedUserId}/role`, {
+    method: "PATCH",
+    headers: adminHeaders,
+    body: JSON.stringify({ role: "DOCTOR" }),
+  });
+  assert.equal(unchangedAssignment.user.specialization, "ENT");
 
   await prisma.appointment.delete({
     where: { id: secretaryScopedAppointment.id },
@@ -424,6 +465,11 @@ try {
       entry.newValues.role === "DOCTOR",
   );
   assert.equal(Boolean(roleAssignmentAudit), true);
+  assert.equal(auditActions.some((entry) =>
+    entry.entityId === managedUserId &&
+    entry.oldValues?.specialization === "General Medicine" &&
+    entry.newValues?.specialization === "ENT",
+  ), true);
 
   console.log(
     "Administrator user creation, doctor secretary access, role assignment, filtering, RBAC, status control, and auditing are correct.",
@@ -431,6 +477,10 @@ try {
 } finally {
   if (server) {
     await new Promise((resolve) => server.close(resolve));
+  }
+
+  if (scopedAppointmentId) {
+    await prisma.appointment.deleteMany({ where: { id: scopedAppointmentId } });
   }
 
   if (adminUserId || managedUserId) {
