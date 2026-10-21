@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { normalizeDoctorSpecialization } from "../utils/doctorSpecialization.js";
 import {
   walkInVisitBaseSchema,
   withWalkInRefinements,
@@ -252,7 +253,7 @@ export const doctorProfileSchema = z.object({
     .string()
     .trim()
     .regex(/^\+?[0-9]{10,15}$/, "Enter a valid contact number."),
-  specialization: z.string().trim().min(2).max(150),
+  specialization: z.string().trim().min(2).max(150).transform(normalizeDoctorSpecialization),
   roomNumber: optionalText(50),
   secretaryName: optionalText(150),
   secretaryContactNumber: optionalText(30),

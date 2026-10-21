@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { normalizeDoctorSpecialization } from "../utils/doctorSpecialization.js";
 
 const passwordSchema = z
   .string()
@@ -41,7 +42,7 @@ export const createManagedUserSchema = z
     employeeNumber: optionalText(50),
     position: optionalText(100),
     licenseNumber: optionalText(100),
-    specialization: optionalText(150),
+    specialization: optionalText(150).transform(normalizeDoctorSpecialization),
     roomNumber: optionalText(50),
     assignedDoctorId: optionalUuid,
   })
@@ -101,7 +102,7 @@ export const assignUserRoleSchema = z
     employeeNumber: optionalText(50),
     position: optionalText(100),
     licenseNumber: optionalText(100),
-    specialization: optionalText(150),
+    specialization: optionalText(150).transform(normalizeDoctorSpecialization),
     roomNumber: optionalText(50),
     assignedDoctorId: optionalUuid,
   });
