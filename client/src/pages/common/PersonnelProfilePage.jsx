@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FormField } from "../../components/common/FormField.jsx";
+import { DoctorSpecializationSelect } from "../../components/common/DoctorSpecializationSelect.jsx";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
@@ -248,9 +249,7 @@ export function PersonnelProfilePage({
 
             {profile.role === "DOCTOR" ? (
               <>
-                <FormField
-                  label="Specialization"
-                  name="specialization"
+                <DoctorSpecializationSelect
                   required
                   value={profile.specialization ?? ""}
                   onChange={updateField}

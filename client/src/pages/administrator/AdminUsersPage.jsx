@@ -15,6 +15,7 @@ import {
 } from "../../services/adminService.js";
 import { getApiError } from "../../services/api.js";
 import { Pager } from "../../components/common/Pager.jsx";
+import { DoctorSpecializationSelect } from "../../components/common/DoctorSpecializationSelect.jsx";
 
 const initialForm = {
   role: "DOCTOR",
@@ -116,6 +117,7 @@ export function AdminUsersPage() {
   const [pageCount, setPageCount] = useState(1);
   const pageRef = useRef(1);
   const usersRequestRef = useRef(0);
+  const filterTimerRef = useRef(null);
   const [filters, setFilters] = useState(initialFilters);
   const [form, setForm] = useState(initialForm);
   const [showForm, setShowForm] = useState(false);
@@ -173,7 +175,7 @@ export function AdminUsersPage() {
           .map((doctor) => ({
             id: doctor.doctorProfileId,
             name: doctor.name,
-            specialization: doctor.position,
+            specialization: doctor.specialization,
           })),
       );
     } catch (requestError) {
@@ -184,6 +186,10 @@ export function AdminUsersPage() {
   useEffect(() => {
     loadUsers(initialFilters);
     loadDoctorOptions();
+    return () => {
+      window.clearTimeout(filterTimerRef.current);
+      usersRequestRef.current += 1;
+    };
   }, [loadDoctorOptions, loadUsers]);
 
   useRealtimeRefresh(() => {
@@ -198,7 +204,18 @@ export function AdminUsersPage() {
 
   function updateFilter(event) {
     const { name, value } = event.target;
-    setFilters((current) => ({ ...current, [name]: value }));
+    const nextFilters = { ...filters, [name]: value };
+    setFilters(nextFilters);
+    window.clearTimeout(filterTimerRef.current);
+    usersRequestRef.current += 1;
+    appliedFilters.current = nextFilters;
+    pageRef.current = 1;
+    if (name === "search") {
+      setLoading(true);
+      filterTimerRef.current = window.setTimeout(() => loadUsers(nextFilters, 1), 300);
+    } else {
+      loadUsers(nextFilters, 1);
+    }
   }
 
   function updateRoleAssignmentForm(event) {
@@ -210,9 +227,14 @@ export function AdminUsersPage() {
     const nameParts = user.name === user.email ? [] : user.name.split(" ");
     return {
       ...initialRoleAssignmentForm,
-      firstName: nameParts[0] ?? "",
-      lastName: nameParts.slice(1).join(" ") || "",
+      firstName: user.firstName ?? nameParts[0] ?? "",
+      middleName: user.middleName ?? "",
+      lastName: user.lastName ?? nameParts.slice(1).join(" "),
+      suffix: user.suffix ?? "",
       contactNumber: user.contactNumber ?? "",
+      licenseNumber: user.licenseNumber ?? "",
+      specialization: user.specialization ?? "",
+      roomNumber: user.roomNumber ?? "",
       assignedDoctorId: user.assignedDoctor?.id ?? "",
     };
   }
@@ -282,7 +304,8 @@ export function AdminUsersPage() {
       setMessage(
         `${updatedUser.email} is now assigned to ${roleLabel(updatedUser.role)}.`,
       );
-      await loadUsers(filters);
+      await loadUsers(appliedFilters.current);
+      await loadDoctorOptions();
     } catch (requestError) {
       setError(getSensitiveActionError(requestError));
     } finally {
@@ -315,6 +338,7 @@ export function AdminUsersPage() {
 
   async function submitFilters(event) {
     event.preventDefault();
+    window.clearTimeout(filterTimerRef.current);
     await loadUsers(filters, 1);
   }
 
@@ -561,11 +585,10 @@ export function AdminUsersPage() {
                     onChange={updateRoleAssignmentForm}
                     required={!roleSearchResult.hasDoctorProfile}
                   />
-                  <Field
-                    label="Specialization"
-                    name="specialization"
-                    form={roleAssignmentForm}
+                  <DoctorSpecializationSelect
+                    value={roleAssignmentForm.specialization}
                     onChange={updateRoleAssignmentForm}
+                    className={inputClassName}
                     required={!roleSearchResult.hasDoctorProfile}
                   />
                   <Field
@@ -714,11 +737,10 @@ export function AdminUsersPage() {
                   onChange={updateForm}
                   required
                 />
-                <Field
-                  label="Specialization"
-                  name="specialization"
-                  form={form}
+                <DoctorSpecializationSelect
+                  value={form.specialization}
                   onChange={updateForm}
+                  className={inputClassName}
                   required
                 />
                 <Field
@@ -789,6 +811,7 @@ export function AdminUsersPage() {
       >
         <input
           name="search"
+          aria-label="Filter users by name or email"
           placeholder="Search name or email"
           value={filters.search}
           onChange={updateFilter}
@@ -796,6 +819,7 @@ export function AdminUsersPage() {
         />
         <select
           name="role"
+          aria-label="Filter users by role"
           value={filters.role}
           onChange={updateFilter}
           className="rounded-xl border border-hairline px-3 py-2"
@@ -809,6 +833,7 @@ export function AdminUsersPage() {
         </select>
         <select
           name="status"
+          aria-label="Filter users by status"
           value={filters.status}
           onChange={updateFilter}
           className="rounded-xl border border-hairline px-3 py-2"
