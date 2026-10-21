@@ -878,6 +878,7 @@ export function PaymentWorkspacePage({
   active = true,
   getAppointmentsForBilling = emptyListLoader,
   getPaymentRecords,
+  getDoctors = null,
   getHistoryPage = null,
   generatePaymentQr = null,
   getPaymentQrStatus = null,
@@ -908,6 +909,9 @@ export function PaymentWorkspacePage({
   const [date, setDate] = useState(today);
   const [appointments, setAppointments] = useState([]);
   const [payments, setPayments] = useState([]);
+  const [doctors, setDoctors] = useState([]);
+  const [selectedDoctor, setSelectedDoctor] = useState(null);
+  const doctorId = selectedDoctor?.id ?? "";
   const [priceRules, setPriceRules] = useState([]);
   const [form, setForm] = useState(emptyForm);
   const [message, setMessage] = useState("");
@@ -958,7 +962,7 @@ export function PaymentWorkspacePage({
         type: activePaymentType,
         search: historySearchTerm,
       };
-      const [appointmentsForDate, paymentsForDate, activePriceRules, historyResult] =
+      const [appointmentsForDate, paymentsForDate, activePriceRules, historyResult, availableDoctors] =
         await Promise.all([
           canRecordPayments
             ? getAppointmentsForBilling({ date })
@@ -968,6 +972,7 @@ export function PaymentWorkspacePage({
             : getPaymentRecords({
                 ...(filterPaymentsByDate && date ? { date } : {}),
                 ...(activePaymentType === "ALL" ? {} : { type: activePaymentType }),
+                ...(getDoctors && doctorId ? { doctorId } : {}),
               }),
           canRecordPayments ? getPriceRules() : emptyListLoader(),
           getHistoryPage
@@ -975,6 +980,7 @@ export function PaymentWorkspacePage({
               ? getHistoryPage(historyFilters)
               : getHistoryPage(historyFilters).catch(() => null)
             : null,
+          getDoctors ? getDoctors() : emptyListLoader(),
         ]);
       if (requestId !== loadRequestId.current) return;
       if (isPagedHistory && historyPage > historyResult.pageInfo.pageCount) {
@@ -991,6 +997,7 @@ export function PaymentWorkspacePage({
 
       setAppointments(billable);
       setPayments(paymentRecords);
+      setDoctors(asList(availableDoctors));
       setHistoryTotal(historyResult?.pageInfo.total ?? null);
       setHistoryPageCount(historyResult?.pageInfo.pageCount ?? 1);
       setPriceRules(asList(activePriceRules));
@@ -1038,6 +1045,8 @@ export function PaymentWorkspacePage({
     activePaymentType,
     canRecordPayments,
     date,
+    doctorId,
+    getDoctors,
     getAppointmentsForBilling,
     getPaymentRecords,
     getHistoryPage,
@@ -1070,6 +1079,22 @@ export function PaymentWorkspacePage({
 
     return () => window.clearInterval(intervalId);
   }, [autoRefreshMs, loadData]);
+
+  const doctorOptions = useMemo(() => {
+    const options = new Map();
+    for (const doctor of [
+      ...doctors,
+      ...payments.map((payment) =>
+        payment.appointment?.doctor ?? payment.medicalRequest?.doctor,
+      ),
+      selectedDoctor,
+    ]) {
+      if (doctor?.id) options.set(doctor.id, doctor);
+    }
+    return [...options.values()].sort((left, right) =>
+      left.name.localeCompare(right.name),
+    );
+  }, [doctors, payments, selectedDoctor]);
 
   const matchingPayments = useMemo(
     () => {
@@ -1930,23 +1955,45 @@ export function PaymentWorkspacePage({
                       </option>
                     ))}
                   </select>
-                  <input
-                    type="search"
-                    value={searchDraft}
-                    maxLength={getHistoryPage ? 100 : undefined}
-                    onChange={(event) => {
-                      setSearchDraft(event.target.value);
-                      setSearchTerm(event.target.value);
-                      setHistoryPage(1);
-                    }}
-                    className="aesthetic-input h-10 w-52 rounded-lg py-2 text-sm"
-                    placeholder={
-                      isReadOnlyPaymentView
-                        ? "Filter this list by patient name"
-                        : "Search patient name"
-                    }
-                    aria-label="Filter payments by patient name"
-                  />
+                  {getDoctors ? (
+                    <select
+                      aria-label="Filter payments by doctor"
+                      value={doctorId}
+                      onChange={(event) => {
+                        setSelectedDoctor(
+                          doctorOptions.find((doctor) => doctor.id === event.target.value) ?? null,
+                        );
+                        setHistoryPage(1);
+                        setSelectedPaymentId("");
+                      }}
+                      className="aesthetic-input h-10 w-52 rounded-lg py-2 text-sm"
+                    >
+                      <option value="">All doctors</option>
+                      {doctorOptions.map((doctor) => (
+                        <option key={doctor.id} value={doctor.id}>
+                          {doctor.name}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type="search"
+                      value={searchDraft}
+                      maxLength={getHistoryPage ? 100 : undefined}
+                      onChange={(event) => {
+                        setSearchDraft(event.target.value);
+                        setSearchTerm(event.target.value);
+                        setHistoryPage(1);
+                      }}
+                      className="aesthetic-input h-10 w-52 rounded-lg py-2 text-sm"
+                      placeholder={
+                        isReadOnlyPaymentView
+                          ? "Filter this list by patient name"
+                          : "Search patient name"
+                      }
+                      aria-label="Filter payments by patient name"
+                    />
+                  )}
                   {!isReadOnlyPaymentView ? (
                     <button
                       type="submit"
@@ -2023,13 +2070,14 @@ export function PaymentWorkspacePage({
                 {isReadOnlyPaymentView &&
                 paymentView === "WORKLIST" &&
                 !searchTerm &&
+                !doctorId &&
                 activePaymentType === "ALL"
                   ? "No payments awaiting secretary review."
                   : "No payment records found."}
               </p>
               <p className="mt-1 text-sm text-ink-soft">
                 {isReadOnlyPaymentView &&
-                (searchTerm || activePaymentType !== "ALL")
+                (searchTerm || doctorId || activePaymentType !== "ALL")
                   ? "No records match these filters in this view."
                   : isReadOnlyPaymentView && paymentView === "WORKLIST"
                   ? "Secretaries handle payment review; OPD staff can monitor items here."

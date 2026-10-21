@@ -321,6 +321,12 @@ export async function listPayments(userId, query) {
     where: {
       status: query.status,
       ...sourceFilter,
+      ...(query.doctorId ? {
+        OR: [
+          { appointment: { doctorId: query.doctorId } },
+          { medicalRequest: { appointment: { doctorId: query.doctorId } } },
+        ],
+      } : {}),
     },
     include: paymentInclude,
     orderBy: { createdAt: "desc" },
