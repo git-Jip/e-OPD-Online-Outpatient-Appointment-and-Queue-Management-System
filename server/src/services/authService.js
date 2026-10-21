@@ -377,6 +377,26 @@ export async function syncClerkUser(clerkUser, options = {}) {
     );
   }
 
+  // The production record import leaves historical online accounts without a
+  // Clerk identity or verified-email proof. A new Clerk signup with the same
+  // email must not inherit that patient's history or a personnel role. Fresh
+  // administrator invitations carry server-controlled role metadata; those
+  // remain eligible for their normal first sign-in.
+  if (
+    emailUser &&
+    !identityUser &&
+    !emailUser.firebaseUid &&
+    !emailUser.passwordHash &&
+    !emailUser.emailVerifiedAt &&
+    (emailUser.role.code === "PATIENT" ||
+      clerkUser.publicMetadata?.eopdRole !== emailUser.role.code)
+  ) {
+    throw new AppError(
+      "This historical account needs a verified account transfer before it can sign in. Contact the hospital administrator.",
+      403,
+    );
+  }
+
   let user = identityUser ?? emailUser;
   const isAlreadyLinked = Boolean(identityUser);
   let createdDuringSync = false;
