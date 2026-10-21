@@ -1,6 +1,7 @@
 import { prisma } from "../config/prisma.js";
 import { philSmsEnv } from "../config/env.js";
 import { orderQueueBoard } from "./queueOrderService.js";
+import { getBusinessDateText } from "../common/utils/date.js";
 
 const activeQueueStatuses = ["WAITING", "CALLED", "SERVING"];
 const dispatchIntervalMs = 5_000;
@@ -179,6 +180,31 @@ export async function enqueueThirdInLineSms(transaction, queueSessionId) {
   return result.count;
 }
 
+async function enqueueCurrentThirdInLine(queueSessionId) {
+  return prisma.$transaction((transaction) => enqueueThirdInLineSms(transaction, queueSessionId));
+}
+
+export async function enqueueAutomaticThirdInLineSms({
+  client = prisma,
+  now = new Date(),
+  enqueue = enqueueCurrentThirdInLine,
+} = {}) {
+  const sessions = await client.queueSession.findMany({
+    where: { status: "OPEN", queueDate: new Date(`${getBusinessDateText(now)}T00:00:00.000Z`) },
+    select: { id: true },
+  });
+  let enqueued = 0;
+  for (const session of sessions) {
+    try {
+      enqueued += await enqueue(session.id);
+    } catch (error) {
+      // One paused or unavailable clinic must not block another clinic's outbox.
+      console.error("Unable to prepare a third-in-line SMS notification.", error);
+    }
+  }
+  return enqueued;
+}
+
 export async function enqueueDoctorCancellationSms(
   transaction,
   { appointment, appointmentWhen, cancellationReason },
@@ -345,7 +371,13 @@ export async function dispatchPendingSms({
 export function triggerSmsDispatch() {
   if (!philSmsEnv.isConfigured) return Promise.resolve();
   if (!activeDispatch) {
-    activeDispatch = dispatchPendingSms()
+    // Queue mutations already trigger this worker after commit. The five-second
+    // scan also catches priority changes, restarts, and queues without an open UI.
+    activeDispatch = enqueueAutomaticThirdInLineSms()
+      .catch((error) => {
+        console.error("Unable to check automatic queue SMS notifications.", error);
+      })
+      .then(() => dispatchPendingSms())
       .then((result) => {
         if (result.failed > 0) {
           console.error(

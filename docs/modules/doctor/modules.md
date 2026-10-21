@@ -70,7 +70,7 @@ The Clinic Day Cancellation submodule allows the doctor to select a weekly sched
 
 ## 1.3 Appointments Module
 
-The Appointments Module allows the doctor to review today's appointment records by default, including automatically queued same-day clinic bookings, filter appointment history or another date when needed, record visit diagnoses, and cancel eligible appointments.
+The Appointments Module allows the doctor to review today's by-appointment records by default, filter appointment history or another date when needed, record visit diagnoses, and cancel eligible appointments. By-schedule visits appear in Queue.
 
 ### Figure 3: Hierarchical Diagram of Appointments Module
 
@@ -87,7 +87,7 @@ This figure illustrates the Appointments Module, which consists of Appointment W
 
 ### 1.3.1 Appointment Worklist
 
-The Appointment Worklist submodule opens on the current business date automatically and displays active operational appointments with patient contact information, appointment date and time, source, checkup concern submitted by the patient, status, diagnosis when recorded, and queue details when a queue entry exists. By default, the worklist includes pending, confirmed, checked-in, queued, and in-consultation appointments. Completed consultations leave the default worklist and are reviewed in Patient Records, while the related draft bill is handled in Payments.
+The Appointment Worklist submodule opens on the current business date automatically and displays active operational by-appointment visits with patient contact information, appointment date and time, source, checkup concern submitted by the patient, status, diagnosis when recorded, and queue details when a queue entry exists. By default, the worklist includes pending, confirmed, checked-in, queued, and in-consultation appointments. The Today, Other date, status-filtered and History views exclude by-schedule visits. Completed consultations leave the default worklist and are reviewed in Patient Records, while the related draft bill is handled in Payments.
 
 ### 1.3.2 Status and Date Filters
 
@@ -95,11 +95,13 @@ The Status and Date Filters submodule supports returning to today's active appoi
 
 ### 1.3.3 Diagnosis Entry
 
-The Diagnosis Entry submodule allows the doctor to save or update the diagnosis only while the linked queue entry is `SERVING` and the patient is shown as Now serving. This rule applies to approved by-appointment visits and automatically queued same-day clinic bookings. Diagnosis entry is unavailable before the patient's turn and after the consultation is completed; completed diagnoses remain read-only in Patient Records.
+The Diagnosis Entry submodule allows the doctor to save or update the diagnosis for a by-appointment visit only while the linked queue entry is `SERVING` and the patient is shown as Now serving. By-schedule visits provide the same action in the patient's Queue row, together with the saved diagnosis. Diagnosis entry is unavailable before the patient's turn and after the consultation is completed; completed diagnoses remain read-only in Patient Records.
 
 ### 1.3.4 Appointment Cancellation
 
 The Appointment Cancellation submodule allows the doctor to cancel eligible pending, confirmed, checked-in, or queued appointments with an optional note for the patient. Cancellation updates the appointment, clears any active queue entry, and notifies the patient.
+
+The Queue board provides a separate upper-right Cancel remaining queue action for the selected clinic date. Confirmation cancels the doctor's remaining by-schedule visits, preserves the current consultation, completed visits and by-appointment bookings, and queues one in-app notice and one PhilSMS cancellation event per cancelled visit. Past clinic dates cannot be cancelled.
 
 ## 1.4 Patient Records Module
 

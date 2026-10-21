@@ -14,6 +14,7 @@ import { assignQueueEntry } from "../../src/services/queueService.js";
 import { ensureSystemRoles } from "../../src/services/roleService.js";
 import {
   dispatchPendingSms,
+  enqueueAutomaticThirdInLineSms,
 } from "../../src/services/smsService.js";
 
 const stamp = Date.now().toString().slice(-8);
@@ -117,12 +118,13 @@ try {
   });
   queueSessionId = queues[0].queueSessionId;
 
+  await enqueueAutomaticThirdInLineSms();
   assert.equal(
     await prisma.notification.count({
       where: { deduplicationKey: `sms:queue-near:${queues[2].id}` },
     }),
-    0,
-    "Joining third place must not create an SMS automatically.",
+    1,
+    "The automatic worker must create one SMS for the patient in third place.",
   );
   const inbox = await listUserNotifications(patients[2].id, false);
   assert.equal(
@@ -134,13 +136,6 @@ try {
     notifySecretaryQueueEntry(doctorUserId, queues[0].id, "NEAR"),
     /Only the waiting patient currently third in line/,
   );
-  const nearNotice = await notifySecretaryQueueEntry(
-    doctorUserId,
-    queues[2].id,
-    "NEAR",
-  );
-  assert.equal(nearNotice.noticeType, "NEAR");
-  assert.equal(nearNotice.smsStatus, "PENDING");
   const nearSms = await prisma.notification.findUniqueOrThrow({
     where: { deduplicationKey: `sms:queue-near:${queues[2].id}` },
   });
@@ -211,12 +206,13 @@ try {
     assignQueueEntry(transaction, doctorUserId, fourthAppointment, null),
   );
   await updateSecretaryQueueEntryStatus(doctorUserId, queues[0].id, "SKIPPED");
+  await enqueueAutomaticThirdInLineSms();
   assert.equal(
     await prisma.notification.count({
       where: { deduplicationKey: `sms:queue-near:${fourthQueue.id}` },
     }),
-    0,
-    "Moving into third place must not create an SMS automatically.",
+    1,
+    "Moving into third place must create one SMS automatically.",
   );
   await assert.rejects(
     notifySecretaryQueueEntry(doctorUserId, queues[2].id, "NEAR"),
@@ -309,7 +305,7 @@ try {
   );
 
   console.log(
-    "Manual third-in-line and automatic doctor-cancellation SMS notifications retain one event each.",
+    "Automatic third-in-line and doctor-cancellation SMS notifications retain one event each.",
   );
 } finally {
   if (createdUserIds.length > 0) {
