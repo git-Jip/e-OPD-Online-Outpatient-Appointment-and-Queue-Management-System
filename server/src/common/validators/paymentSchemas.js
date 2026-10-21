@@ -12,6 +12,13 @@ export const patientPaymentQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(50).optional(),
   view: z.enum(["CURRENT", "HISTORY"]).optional(),
   filter: z.enum(["ALL", "PAYABLE", "PENDING_VERIFICATION", "REJECTED"]).optional(),
+  type: z.enum(["ALL", "APPOINTMENT", "SCHEDULE", "MEDICAL_REQUEST"]).optional(),
+  method: z.enum(["ALL", "CASH", "CARD", "E_WALLET", "ONLINE", "FULL_DISCOUNT"]).optional(),
+  dateFrom: z.iso.date().optional().or(z.literal("")),
+  dateTo: z.iso.date().optional().or(z.literal("")),
+}).refine((input) => !input.dateFrom || !input.dateTo || input.dateFrom <= input.dateTo, {
+  message: "Date to must be on or after date from.",
+  path: ["dateTo"],
 });
 
 export const submitPatientPaymentSchema = z

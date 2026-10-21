@@ -1571,7 +1571,29 @@ export async function listPatientPayments(userId, query = {}) {
   const pageSize = query.pageSize ?? 10;
   const currentWhere = { AND: [scope, { status: { not: "VERIFIED" } }] };
   const historyWhere = { AND: [scope, { status: "VERIFIED" }] };
-  const filterWhere = query.view === "HISTORY" ? historyWhere : {
+  const historyFilters = [];
+  if (query.method && query.method !== "ALL") {
+    historyFilters.push({ method: query.method });
+  }
+  if (query.type === "MEDICAL_REQUEST") {
+    historyFilters.push({ medicalRequest: { isNot: null } });
+  } else if (query.type === "APPOINTMENT" || query.type === "SCHEDULE") {
+    historyFilters.push({ appointment: { bookingPath: query.type } });
+  }
+  if (query.dateFrom || query.dateTo) {
+    const dateRange = {
+      ...(query.dateFrom ? { gte: new Date(`${query.dateFrom}T00:00:00+08:00`) } : {}),
+      ...(query.dateTo ? {
+        lt: new Date(new Date(`${query.dateTo}T00:00:00+08:00`).getTime() + 86_400_000),
+      } : {}),
+    };
+    historyFilters.push({ OR: [
+      { paidAt: dateRange },
+      { paidAt: null, verifiedAt: dateRange },
+    ] });
+  }
+  const filterWhere = query.view === "HISTORY"
+    ? { AND: [historyWhere, ...historyFilters] } : {
     AND: [currentWhere, query.filter === "PAYABLE"
       ? { status: { in: ["UNPAID", "REJECTED"] } }
       : query.filter && query.filter !== "ALL"
