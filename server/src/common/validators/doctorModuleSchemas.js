@@ -121,6 +121,7 @@ export const unavailablePeriodSchema = z
 export const cancelAppointmentsByDateSchema = z.object({
   appointmentDate: z.string().date(),
   scheduleId: z.string().uuid().optional(),
+  bookingPath: z.enum(["SCHEDULE", "APPOINTMENT"]).optional(),
   reason: optionalReason,
 });
 
