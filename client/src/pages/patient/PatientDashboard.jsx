@@ -100,10 +100,6 @@ function formatClock(time) {
 }
 
 function appointmentTimeLabel(appointment) {
-  if (appointment.bookingPath === "SCHEDULE") {
-    return "Same-day clinic queue";
-  }
-
   const start = formatClock(appointment.startTime);
   const end = formatClock(appointment.endTime);
   return start && end ? `${start} – ${end}` : start || "Time to be confirmed";
@@ -462,9 +458,9 @@ function UpcomingAppointmentSummary({ appointment, error, loading }) {
           <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-white text-brand-deep-700 ring-1 ring-brand-deep-100">
             <DashboardIcon name="calendar" className="h-7 w-7" />
           </span>
-          <p className="mt-4 font-semibold text-ink">No upcoming visit</p>
+          <p className="mt-4 font-semibold text-ink">No upcoming appointment</p>
           <p className="mt-2 text-sm leading-6 text-ink-soft">
-            Browse doctors to join today’s clinic or request a future appointment.
+            Browse doctors to request an appointment.
           </p>
         </div>
       )}
@@ -576,8 +572,10 @@ export function PatientDashboard() {
   const nextAppointment = useMemo(
     () =>
       appointments
-        .filter((appointment) =>
-          activeAppointmentStatuses.includes(appointment.status),
+        .filter(
+          (appointment) =>
+            appointment.bookingPath === "APPOINTMENT" &&
+            activeAppointmentStatuses.includes(appointment.status),
         )
         .sort((left, right) => {
           const leftTime = new Date(
