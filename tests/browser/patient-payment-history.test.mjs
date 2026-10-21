@@ -47,6 +47,8 @@ try {
   const page = await context.newPage();
   const errors = [];
   const queries = [];
+  let holdCashResponse = false;
+  let releaseCashResponse;
   page.on("pageerror", (error) => errors.push(error.message));
   const doctor = { name: "Fictional Doctor", specialization: "General Medicine" };
   const history = Array.from({ length: 25 }, (_, index) => ({
@@ -60,6 +62,10 @@ try {
   await context.route("**/api/patient/payments?**", async (route) => {
     const params = new URL(route.request().url()).searchParams;
     queries.push(Object.fromEntries(params));
+    if (holdCashResponse && params.get("method") === "CASH") {
+      holdCashResponse = false;
+      await new Promise((resolve) => { releaseCashResponse = resolve; });
+    }
     let rows = params.get("view") === "HISTORY" ? history : [current];
     if (params.get("view") === "HISTORY") {
       const type = params.get("type");
@@ -80,18 +86,23 @@ try {
   const assets = await fs.readdir(path.join(root, "client/dist/assets"));
   await page.addStyleTag({ content: await fs.readFile(path.join(root, "client/dist/assets", assets.find((name) => name.startsWith("index-") && name.endsWith(".css"))), "utf8") });
   await expect(page.getByRole("button", { name: "Current (1)", exact: true })).toBeVisible();
-  await expect(page.getByRole("form", { name: "Payment history filters" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Payment history filters" })).toHaveCount(0);
   await page.getByRole("button", { name: "Payment history (25)", exact: true }).click();
-  const filters = page.getByRole("form", { name: "Payment history filters" });
+  const filters = page.getByRole("region", { name: "Payment history filters" });
   const status = filters.getByRole("status");
   await expect(status).toHaveText("25 of 25 records");
+  await expect(filters.getByRole("button")).toHaveCount(0);
   await page.getByRole("button", { name: "Next page of payments" }).click();
   await expect(page.getByText("Page 2 of 3", { exact: true })).toBeVisible();
   await filters.getByLabel("Transaction type").selectOption("MEDICAL_REQUEST");
+  await expect(status).toHaveText("12 of 25 records");
+  await expect(page.getByText("Page 1 of 2", { exact: true })).toBeVisible();
   await filters.getByLabel("Payment method").selectOption("E_WALLET");
+  await expect.poll(() => queries.at(-1)?.method).toBe("E_WALLET");
   await filters.getByLabel("Date from").fill("2026-10-01");
+  await expect.poll(() => queries.at(-1)?.dateFrom).toBe("2026-10-01");
   await filters.getByLabel("Date to").fill("2026-10-01");
-  await filters.getByRole("button", { name: "Apply filters" }).click();
+  await expect.poll(() => queries.at(-1)?.dateTo).toBe("2026-10-01");
   await expect(status).toHaveText("12 of 25 records");
   await expect(page.getByText("Page 1 of 2", { exact: true })).toBeVisible();
   assert.equal(queries.at(-1).page, "1");
@@ -109,20 +120,43 @@ try {
   await page.getByRole("button", { name: "Payment history (25)", exact: true }).click();
   await expect(status).toHaveText("12 of 25 records");
   await filters.getByLabel("Payment method").selectOption("FULL_DISCOUNT");
-  await filters.getByRole("button", { name: "Apply filters" }).click();
   await expect(status).toHaveText("0 of 25 records");
-  await expect(page.getByText("No payments match these filters. Clear filters to view all payment history.")).toBeVisible();
-  await filters.getByRole("button", { name: "Clear filters" }).click();
+  await expect(page.getByText("No payments match these filters. Try another date, type, or payment method.")).toBeVisible();
+  await filters.getByLabel("Transaction type").selectOption("ALL");
+  await filters.getByLabel("Payment method").selectOption("ALL");
+  await filters.getByLabel("Date from").fill("");
+  await filters.getByLabel("Date to").fill("");
+  await expect.poll(() => queries.at(-1)?.dateTo).toBe("");
   await expect(status).toHaveText("25 of 25 records");
   await expect(filters.getByLabel("Date from")).toHaveValue("");
   await expect(filters.getByLabel("Payment method")).toHaveValue("ALL");
   await filters.getByLabel("Date from").fill("2026-10-02");
-  await filters.getByLabel("Date to").fill("2026-10-01");
+  await expect(status).toHaveText("0 of 25 records");
   const beforeInvalid = queries.length;
-  await filters.getByRole("button", { name: "Apply filters" }).click();
-  assert.equal(await filters.evaluate((form) => form.checkValidity()), false);
+  await filters.getByLabel("Date to").fill("2026-10-01");
+  await expect(filters.getByRole("alert")).toHaveText("Date to must be on or after date from.");
+  await expect(filters.getByLabel("Date to")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByRole("button", { name: "Next page of payments" })).toHaveCount(0);
   assert.equal(queries.length, beforeInvalid);
-  await filters.getByRole("button", { name: "Clear filters" }).click();
+  await filters.getByLabel("Date to").fill("2026-10-02");
+  await expect(filters.getByRole("alert")).toHaveCount(0);
+  await expect.poll(() => queries.at(-1)?.dateTo).toBe("2026-10-02");
+  await filters.getByLabel("Date from").fill("");
+  await filters.getByLabel("Date to").fill("");
+  await expect.poll(() => queries.at(-1)?.dateTo).toBe("");
+  await expect(status).toHaveText("25 of 25 records");
+
+  holdCashResponse = true;
+  await filters.getByLabel("Payment method").selectOption("CASH");
+  await expect.poll(() => typeof releaseCashResponse).toBe("function");
+  await filters.getByLabel("Payment method").selectOption("E_WALLET");
+  await expect(status).toHaveText("12 of 25 records");
+  const staleResponse = page.waitForResponse((response) => new URL(response.url()).searchParams.get("method") === "CASH");
+  releaseCashResponse();
+  await (await staleResponse).finished();
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(status).toHaveText("12 of 25 records");
+  await filters.getByLabel("Payment method").selectOption("ALL");
   await expect(status).toHaveText("25 of 25 records");
   const screenshotDirectory = process.env.EOPD_TEST_SCREENSHOT_DIR;
   if (screenshotDirectory) {
@@ -130,11 +164,14 @@ try {
     await page.screenshot({ path: path.join(screenshotDirectory, "payment-history-desktop.png"), fullPage: true });
   }
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(filters.getByRole("button", { name: "Apply filters" })).toBeVisible();
+  await expect(filters.getByLabel("Date to")).toBeVisible();
+  await expect(filters.getByRole("button")).toHaveCount(0);
+  await filters.getByLabel("Payment method").selectOption("CASH");
+  await expect(status).toHaveText("13 of 25 records");
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   if (screenshotDirectory) await page.screenshot({ path: path.join(screenshotDirectory, "payment-history-mobile.png"), fullPage: true });
   assert.deepEqual(errors, []);
-  process.stdout.write("Payment history browser checks passed: combined filters, pagination reset, receipts, tab isolation, empty results, clear, date validation, desktop and mobile.\n");
+  process.stdout.write("Payment history browser checks passed: automatic filters, pagination reset, receipts, tab isolation, empty results, date validation, stale response protection, desktop and mobile.\n");
 } finally {
   await browser.close();
   await server.close();
