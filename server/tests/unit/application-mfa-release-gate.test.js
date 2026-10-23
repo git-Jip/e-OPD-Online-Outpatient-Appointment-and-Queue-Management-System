@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import test from "node:test";
 import express from "express";
 
@@ -101,56 +99,7 @@ test("production routes require the release flag and reject local probe settings
   }), false);
 });
 
-test("a production release rejects an invalid Clerk session at the identity boundary", () => {
-  const serverDir = fileURLToPath(new URL("../../", import.meta.url));
-  const probe = `
-    import express from "express";
-    import { authRouter } from "./src/routes/authRoutes.js";
-    import { errorHandler } from "./src/middleware/errorHandler.js";
-    const app = express();
-    app.use((req, _res, next) => {
-      req.auth = Object.assign(() => ({ isAuthenticated: false }), {
-        [Symbol.for("@clerk/express.auth")]: true,
-      });
-      next();
-    });
-    app.use("/api/auth", authRouter);
-    app.use(errorHandler);
-    const server = await new Promise((resolve) => {
-      const listening = app.listen(0, "127.0.0.1", () => resolve(listening));
-    });
-    try {
-      const response = await fetch("http://127.0.0.1:" + server.address().port + "/api/auth/mfa/status", {
-        headers: { authorization: "Bearer deliberately-invalid" },
-      });
-      const body = await response.json();
-      if (response.status !== 401 || body.message !== "Your Clerk session is invalid or expired.") {
-        throw new Error("Expected Clerk identity denial, got " + response.status + ": " + body.message);
-      }
-    } finally {
-      await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
-    }
-  `;
-  const command = spawnSync(process.execPath, ["--input-type=module", "--eval", probe], {
-    cwd: serverDir,
-    env: {
-      ...process.env,
-      NODE_ENV: "production",
-      DATABASE_URL: "postgresql://fictional:fictional@127.0.0.1:5432/fictional",
-      JWT_SECRET: "fictional-jwt-secret-with-32-characters",
-      BACKUP_ENCRYPTION_KEY: "fictional-backup-key-with-32-characters",
-      CLERK_PUBLISHABLE_KEY: "pk_live_abcdefghijk",
-      CLERK_SECRET_KEY: "sk_live_abcdefghijk",
-      EOPD_APPLICATION_MFA_RELEASE: "enabled",
-      EOPD_APPLICATION_MFA_LOCAL_PROBE: "",
-      EOPD_APPLICATION_MFA_PROBE_TOKEN: "",
-    },
-    encoding: "utf8",
-  });
-  assert.equal(command.status, 0, command.stderr);
-});
-
-test("local probe reaches Clerk identity middleware without executing an MFA action", async () => {
+test("local probe reaches identity middleware without executing an MFA action", async () => {
   const previous = {
     flag: process.env.EOPD_APPLICATION_MFA_LOCAL_PROBE,
     token: process.env.EOPD_APPLICATION_MFA_PROBE_TOKEN,

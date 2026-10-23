@@ -372,7 +372,9 @@ async function main() {
   // Both counter forms can submit a future, complete appointment slot for
   // review. Only approval and physical check-in issue a queue number.
   const [hour, minute] = getBusinessTimeText().split(":").map(Number);
-  const slotStartMinutes = Math.ceil(Math.max(hour * 60 + minute + 1, 11 * 60) / 10) * 10;
+  // Keep this physical check-in fixture inside the existing 30-minute early
+  // window at every run time; a fixed 11:00 floor is too early in the morning.
+  const slotStartMinutes = Math.ceil((hour * 60 + minute + 1) / 10) * 10;
   if (slotStartMinutes + 10 < 24 * 60) {
     const timeText = (minutes) =>
       `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;

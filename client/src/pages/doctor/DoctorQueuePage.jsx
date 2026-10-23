@@ -16,8 +16,6 @@ import { formatLongDate } from "../../utils/date.js";
 import { summarizeSecretaryQueue } from "../../utils/secretaryQueueSummary.js";
 import { formatStatusLabel } from "../../utils/statusTone.js";
 
-import { DoctorPostSyncNotes } from "./DoctorPostSyncNotes.jsx";
-
 const priorityLabels = { PENDING: "Pending", APPROVED: "Priority", REJECTED: "Not approved" };
 const cancellableStatuses = new Set(["PENDING", "CONFIRMED", "CHECKED_IN", "IN_QUEUE"]);
 
@@ -315,7 +313,6 @@ export function DoctorQueuePage() {
         onConfirm={cancelRemainingQueue}
         onCancel={() => { if (!cancellingRef.current) setCancelDate(""); }}
       />
-      <DoctorPostSyncNotes />
     </section>
   );
 }

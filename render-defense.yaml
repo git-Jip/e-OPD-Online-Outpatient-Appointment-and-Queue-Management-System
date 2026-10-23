@@ -34,9 +34,11 @@ services:
         sync: false
       - key: CLIENT_URL
         value: https://e-opd-bbhmc.onrender.com
-      - key: CLERK_PUBLISHABLE_KEY
+      - key: SUPABASE_AUTH_URL
         sync: false
-      - key: CLERK_SECRET_KEY
+      - key: SUPABASE_AUTH_PUBLISHABLE_KEY
+        sync: false
+      - key: SUPABASE_AUTH_SECRET_KEY
         sync: false
       - key: PAYMONGO_PUBLIC_KEY
         sync: false
@@ -72,5 +74,7 @@ services:
         value: disabled
       - key: VITE_API_URL
         value: https://e-opd-bbhmc-defense-api.onrender.com/api
-      - key: VITE_CLERK_PUBLISHABLE_KEY
+      - key: VITE_SUPABASE_URL
+        sync: false
+      - key: VITE_SUPABASE_PUBLISHABLE_KEY
         sync: false

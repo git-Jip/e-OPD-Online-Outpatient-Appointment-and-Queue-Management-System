@@ -1,28 +1,25 @@
-import { clerkClient } from "@clerk/express";
 import { Server } from "socket.io";
 import { isAllowedOrigin } from "./config/allowedOrigin.js";
-import { clerkEnv, env } from "./config/env.js";
+import { supabaseAuthEnv } from "./config/env.js";
 import { prisma } from "./config/prisma.js";
+import { enforceSessionMfa } from "./middleware/auth.js";
 import {
-  enforceSessionMfa,
-  isApplicationMfaAuthorizationEnabled,
-} from "./middleware/auth.js";
-import { requireActiveClerkSession } from "./security/clerkSessionStatus.js";
+  getIdentitySession,
+  rememberAuthSession,
+  supabaseIdentityId,
+  verifySupabaseAccessToken,
+} from "./security/supabaseIdentity.js";
 
 let io = null;
 
 export function publishDataChanged() {
   if (!io) return;
-  if (!isApplicationMfaAuthorizationEnabled()) {
-    io.emit("data:changed");
-    return;
-  }
   void emitApplicationMfaDataChanged(io.sockets.sockets.values());
 }
 
 export async function emitApplicationMfaDataChanged(sockets, {
   database = prisma,
-  fetchSession = (id) => clerkClient.sessions.getSession(id),
+  fetchSession = (id) => getIdentitySession(id),
   now = () => new Date(),
 } = {}) {
   await Promise.all(Array.from(sockets, async (socket) => {
@@ -44,17 +41,16 @@ export async function emitApplicationMfaDataChanged(sockets, {
         fetchSession(clerkSessionId),
       ]);
       if (!user || user.status !== "ACTIVE" || !user.role.isActive ||
-          user.role.code !== role || user.firebaseUid !== `clerk:${clerkUserId}` ||
+          user.role.code !== role || user.firebaseUid !== supabaseIdentityId(clerkUserId) ||
           session?.id !== clerkSessionId || session.userId !== clerkUserId ||
           session.status !== "active" || !Number.isFinite(session.expireAt) ||
           session.expireAt * 1000 <= now().getTime()) {
         throw new Error("Socket session is no longer active.");
       }
       await enforceSessionMfa({
-        clerkAuth: { sessionId: clerkSessionId },
+        authSession: { sessionId: clerkSessionId },
         user: { id: userId, role: { code: role } },
         database,
-        applicationMfaEnabled: true,
       });
       if (socket.connected) socket.emit("data:changed");
     } catch {
@@ -70,26 +66,13 @@ export async function authenticateSocket(socket) {
   if (!origin || !isAllowedOrigin(origin)) {
     throw new Error("This origin is not allowed.");
   }
-  if (!clerkEnv.isConfigured || typeof token !== "string" || !token) {
+  if (!supabaseAuthEnv.isConfigured || typeof token !== "string" || !token) {
     throw new Error("Authentication is required.");
   }
-
-  const request = new Request(`${origin}/socket.io/`, {
-    headers: { authorization: `Bearer ${token}`, origin },
-  });
-  const requestState = await clerkClient.authenticateRequest(request, {
-    acceptsToken: "session_token",
-    authorizedParties: [origin],
-    publishableKey: env.CLERK_PUBLISHABLE_KEY,
-    secretKey: env.CLERK_SECRET_KEY,
-  });
-  const auth = requestState.toAuth();
-  if (!auth.isAuthenticated || !auth.userId) {
-    throw new Error("Your Clerk session is invalid or expired.");
-  }
+  const auth = await verifySupabaseAccessToken(token);
 
   const user = await prisma.user.findUnique({
-    where: { firebaseUid: `clerk:${auth.userId}` },
+    where: { firebaseUid: supabaseIdentityId(auth.user.id) },
     select: {
       id: true,
       status: true,
@@ -99,17 +82,12 @@ export async function authenticateSocket(socket) {
   if (!user || user.status !== "ACTIVE" || !user.role.isActive) {
     throw new Error("Your account is unavailable or has not been linked to e-OPD.");
   }
-  if (isApplicationMfaAuthorizationEnabled()) {
-    await requireActiveClerkSession({
-      clerkUserId: auth.userId,
-      clerkSessionId: auth.sessionId,
-    });
-  }
-  await enforceSessionMfa({ clerkAuth: auth, user });
+  await rememberAuthSession(auth, user.id);
+  await enforceSessionMfa({ authSession: auth, user });
 
   socket.data.userId = user.id;
   socket.data.role = user.role.code;
-  socket.data.clerkUserId = auth.userId;
+  socket.data.clerkUserId = auth.user.id;
   socket.data.clerkSessionId = auth.sessionId;
 }
 

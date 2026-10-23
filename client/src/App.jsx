@@ -13,15 +13,12 @@ import { SecretaryPriceRulesPage } from "./pages/doctor-secretary/SecretaryPrice
 import { AdminUsersPage } from "./pages/administrator/AdminUsersPage.jsx";
 import { LoginPage } from "./pages/auth/LoginPage.jsx";
 import { ApplicationMfaPage } from "./pages/auth/ApplicationMfaPage.jsx";
-import { isApplicationMfaClientEnabled } from "./config/applicationMfa.js";
 import { SignUpPage } from "./pages/auth/SignUpPage.jsx";
 import {
   AccountSecurityPage,
   AuthCompletePage,
-  PersonnelMfaEnrollmentPage,
-  ResetPasswordTaskPage,
-  SetupMfaTaskPage,
-} from "./pages/auth/ClerkSecurityPages.jsx";
+  ResetPasswordPage,
+} from "./pages/auth/SupabaseSecurityPages.jsx";
 import { SecretaryAppointmentsPage } from "./pages/doctor-secretary/SecretaryAppointmentsPage.jsx";
 import { SecretaryDashboard } from "./pages/doctor-secretary/SecretaryDashboard.jsx";
 import { SecretaryMedicalRequestsPage } from "./pages/doctor-secretary/SecretaryMedicalRequestsPage.jsx";
@@ -57,8 +54,6 @@ import { QueuePage } from "./pages/patient/QueuePage.jsx";
 import { FaqPage } from "./pages/FaqPage.jsx";
 import { PrivacyPage, TermsPage } from "./pages/legal/LegalPages.jsx";
 import { ProtectedRoute, RoleRedirect } from "./routes/ProtectedRoute.jsx";
-import { OfflinePreparationPage } from "./offline/OfflinePreparationPage.jsx";
-import { OfflineReviewWorkspace } from "./offline/OfflineReviewWorkspace.jsx";
 
 export function App() {
   return (
@@ -70,27 +65,17 @@ export function App() {
       {/* Public on purpose: the gateway returns here by top-level navigation,
           before any session is restored. See PaymentReturnPage. */}
       <Route path="/payment-return" element={<PaymentReturnPage />} />
-      <Route element={<ProtectedRoute allowedRoles={["OPD_STAFF", "DOCTOR_SECRETARY", "DOCTOR"]} />}>
-        <Route element={<DashboardLayout />}><Route path="/offline/prepare" element={<OfflinePreparationPage />} /></Route>
-        <Route element={<DashboardLayout />}><Route path="/offline/review" element={<section className="space-y-5"><h1 className="text-2xl font-semibold">Offline work review</h1><OfflineReviewWorkspace /></section>} /></Route>
-      </Route>
       <Route element={<AuthLayout />}>
         <Route path="/login/*" element={<LoginPage />} />
         <Route path="/signup/patient" element={<Navigate to="/signup" replace />} />
         <Route path="/signup/*" element={<SignUpPage />} />
         <Route path="/auth/complete" element={<AuthCompletePage />} />
-        <Route
-          path="/account/mfa-enrollment"
-          element={isApplicationMfaClientEnabled
-            ? <ApplicationMfaPage /> : <PersonnelMfaEnrollmentPage />}
-        />
-        <Route path="/tasks/setup-mfa" element={isApplicationMfaClientEnabled
-          ? <Navigate to="/account/mfa-enrollment" replace />
-          : <SetupMfaTaskPage />} />
-        <Route path="/tasks/reset-password" element={<ResetPasswordTaskPage />} />
+        <Route path="/account/mfa-enrollment" element={<ApplicationMfaPage />} />
+        <Route path="/tasks/setup-mfa" element={<Navigate to="/account/mfa-enrollment" replace />} />
+        <Route path="/tasks/reset-password" element={<Navigate to="/reset-password" replace />} />
         <Route path="/sso-callback" element={<Navigate to="/auth/complete" replace />} />
         <Route path="/forgot-password" element={<Navigate to="/login" replace />} />
-        <Route path="/reset-password" element={<Navigate to="/login" replace />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
       </Route>
 
       <Route element={<ProtectedRoute allowedRoles={["PATIENT"]} />}>

@@ -146,8 +146,8 @@ try {
   const doctorConsultationPriceRule = await prisma.doctorServicePriceRule.create({
     data: {
       doctorId: doctorUser.doctor.id,
-      code: "OPD_CONSULTATION",
-      name: "OPD consultation",
+      code: "OPD_SCHEDULE_CONSULTATION",
+      name: "By schedule consultation",
       amount: 650,
       createdById: staffUserId,
       updatedById: staffUserId,
@@ -456,6 +456,8 @@ try {
     include: { paymentRecord: true },
   });
   assert.equal(completedAppointment.status, "COMPLETED");
+  assert.equal(completedAppointment.bookingPath, "SCHEDULE");
+  assert.ok(completedAppointment.paymentRecord, "completion creates the draft using the matching doctor schedule rate");
   assert.equal(completedAppointment.paymentRecord.status, "UNPAID");
   assert.equal(Number(completedAppointment.paymentRecord.amountDue), 650);
   assert.equal(

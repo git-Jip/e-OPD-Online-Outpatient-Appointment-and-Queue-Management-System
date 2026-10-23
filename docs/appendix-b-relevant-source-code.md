@@ -1,6 +1,6 @@
 # Appendix B. Relevant Source Code
 
-The excerpts below are reproduced verbatim from the e-OPD codebase. Each one is identified by its file and line range so it can be checked against the repository. The appendix is organized the way the system is built: the database and access-control foundations first, then the maintenance module, the major clinical processes, queue management, and report generation. Supporting code that only serializes rows for the interface, and the React client, are omitted; what remains is the code that carries a business rule.
+This appendix is a historical source snapshot and has not yet been regenerated after the Supabase Auth transition. Its Clerk excerpts and line ranges do not describe the current runtime implementation. Regenerate this appendix from the final source before submitting it as a current code reference.
 
 ## Contents
 

@@ -29,6 +29,13 @@ const paymentViews = [
   { label: "Payment history", value: "HISTORY" },
 ];
 
+const emptyHistoryFilters = {
+  type: "ALL",
+  method: "ALL",
+  dateFrom: "",
+  dateTo: "",
+};
+
 const patientPaymentMethods = [
   {
     id: "ONLINE_CHECKOUT",
@@ -776,6 +783,7 @@ export function PaymentPage() {
   const [payments, setPayments] = useState([]);
   const [paymentPage, setPaymentPage] = useState(1);
   const [paymentPageCount, setPaymentPageCount] = useState(1);
+  const [paymentTotal, setPaymentTotal] = useState(0);
   const [paymentCounts, setPaymentCounts] = useState({ current: 0, history: 0 });
   const [summary, setSummary] = useState({ balance: 0, pending: 0 });
   const paymentRequestRef = useRef(0);
@@ -783,6 +791,7 @@ export function PaymentPage() {
   const [selectedReceiptPayment, setSelectedReceiptPayment] = useState(null);
   const [breakdownPaymentId, setBreakdownPaymentId] = useState("");
   const [activeFilter, setActiveFilter] = useState("ALL");
+  const [historyFilters, setHistoryFilters] = useState(emptyHistoryFilters);
   const [form, setForm] = useState(emptyPaymentForm);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -796,20 +805,30 @@ export function PaymentPage() {
   const [awaitingCheckoutId, setAwaitingCheckoutId] = useState("");
   const [awaitingCheckoutHistoryId, setAwaitingCheckoutHistoryId] = useState("");
   const handledCheckoutReturnRef = useRef("");
+  const invalidHistoryDateRange = paymentView === "HISTORY" && Boolean(
+    historyFilters.dateFrom && historyFilters.dateTo &&
+    historyFilters.dateFrom > historyFilters.dateTo,
+  );
 
   const loadPayments = useCallback(async () => {
     const request = ++paymentRequestRef.current;
     setError("");
+    if (invalidHistoryDateRange) {
+      setLoading(false);
+      return;
+    }
     try {
       const result = await getPatientPayments({
         page: paymentPage,
         pageSize: 10,
         view: paymentView,
         filter: activeFilter,
+        ...(paymentView === "HISTORY" ? historyFilters : {}),
       });
       if (request !== paymentRequestRef.current) return;
       setPayments(result.payments);
       setPaymentPageCount(result.pageInfo.pageCount);
+      setPaymentTotal(result.pageInfo.total);
       setPaymentCounts(result.counts);
       setSummary(result.summary);
       if (paymentPage > result.pageInfo.pageCount) {
@@ -820,7 +839,7 @@ export function PaymentPage() {
     } finally {
       if (request === paymentRequestRef.current) setLoading(false);
     }
-  }, [paymentPage, paymentView, activeFilter]);
+  }, [paymentPage, paymentView, activeFilter, historyFilters, invalidHistoryDateRange]);
   const hasPendingSecretaryQr = useMemo(
     () => payments.some((payment) => hasActivePaymentQr(payment)),
     [payments],
@@ -1113,6 +1132,16 @@ export function PaymentPage() {
   const messageNeedsAttention =
     Boolean(awaitingCheckoutId || syncingPaymentId) ||
     message === "Online payment was cancelled.";
+  const hasHistoryFilters = Object.entries(emptyHistoryFilters).some(
+    ([key, value]) => historyFilters[key] !== value,
+  );
+
+  function changeHistoryFilter(event) {
+    const { name, value } = event.target;
+    setHistoryFilters((current) => ({ ...current, [name]: value }));
+    setPaymentPage(1);
+    setLoading(true);
+  }
 
   return (
     <section className="mx-auto max-w-6xl">
@@ -1210,7 +1239,70 @@ export function PaymentPage() {
         </>
       ) : null}
 
-      <div className="mt-5 overflow-hidden rounded-xl border border-brand-100 bg-white">
+      {paymentView === "HISTORY" ? (
+        <section className="mt-5 rounded-xl border border-brand-100 bg-white p-4 sm:p-5" aria-label="Payment history filters">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-ink">Filter payment history</h2>
+            <p role="status" className="text-xs font-medium text-ink-soft">
+              {invalidHistoryDateRange ? "Check date range" : loading ? "Loading results..." : `${paymentTotal} of ${paymentCounts.history} records`}
+            </p>
+          </div>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <label className="text-sm font-medium text-ink">
+              Transaction type
+              <select name="type" value={historyFilters.type} onChange={changeHistoryFilter} className="mt-1 w-full rounded-xl border border-hairline bg-white px-3 py-2">
+                <option value="ALL">All types</option>
+                <option value="APPOINTMENT">Appointment</option>
+                <option value="SCHEDULE">Clinic queue</option>
+                <option value="MEDICAL_REQUEST">Medical request</option>
+              </select>
+            </label>
+            <label className="text-sm font-medium text-ink">
+              Payment method
+              <select name="method" value={historyFilters.method} onChange={changeHistoryFilter} className="mt-1 w-full rounded-xl border border-hairline bg-white px-3 py-2">
+                <option value="ALL">All methods</option>
+                <option value="CASH">Cash</option>
+                <option value="CARD">Card</option>
+                <option value="E_WALLET">E-wallet</option>
+                <option value="ONLINE">Online banking</option>
+                <option value="FULL_DISCOUNT">Full discount</option>
+              </select>
+            </label>
+            <label className="text-sm font-medium text-ink">
+              Date from
+              <input
+                type="date"
+                name="dateFrom"
+                value={historyFilters.dateFrom}
+                max={historyFilters.dateTo || undefined}
+                onChange={changeHistoryFilter}
+                aria-invalid={invalidHistoryDateRange || undefined}
+                aria-describedby={invalidHistoryDateRange ? "payment-history-date-error" : undefined}
+                className="mt-1 w-full rounded-xl border border-hairline px-3 py-2"
+              />
+            </label>
+            <label className="text-sm font-medium text-ink">
+              Date to
+              <input
+                type="date"
+                name="dateTo"
+                value={historyFilters.dateTo}
+                min={historyFilters.dateFrom || undefined}
+                onChange={changeHistoryFilter}
+                aria-invalid={invalidHistoryDateRange || undefined}
+                aria-describedby={invalidHistoryDateRange ? "payment-history-date-error" : undefined}
+                className="mt-1 w-full rounded-xl border border-hairline px-3 py-2"
+              />
+            </label>
+          </div>
+          <p className="mt-3 text-xs text-ink-soft">Dates use Philippine time, including both selected days.</p>
+          {invalidHistoryDateRange ? (
+            <p id="payment-history-date-error" role="alert" className="mt-2 text-sm text-danger-700">Date to must be on or after date from.</p>
+          ) : null}
+        </section>
+      ) : null}
+
+      <div hidden={invalidHistoryDateRange} className="mt-5 overflow-hidden rounded-xl border border-brand-100 bg-white">
         {loading ? (
           <div className="p-6 text-sm font-semibold text-ink-soft">
             Loading payments...
@@ -1218,7 +1310,9 @@ export function PaymentPage() {
         ) : visiblePayments.length === 0 ? (
           <div className="patient-empty-state m-5">
             {paymentView === "HISTORY"
-              ? "No verified payment records yet."
+              ? hasHistoryFilters
+                ? "No payments match these filters. Try another date, type, or payment method."
+                : "No verified payment records yet."
               : "No active payment records match this view."}
           </div>
         ) : paymentView === "HISTORY" ? (
@@ -1233,7 +1327,7 @@ export function PaymentPage() {
                 </p>
               </div>
               <span className="rounded-full border border-hairline bg-white px-3 py-1 text-xs font-semibold text-ink-soft">
-                {paymentCounts.history} records
+                {paymentTotal} records
               </span>
             </div>
             <div className="divide-y divide-hairline">
@@ -1373,7 +1467,8 @@ export function PaymentPage() {
         )}
       </div>
 
-      <Pager
+      {!invalidHistoryDateRange ? (
+        <Pager
         className="mt-3"
         itemName="payments"
         page={paymentPage}
@@ -1382,7 +1477,8 @@ export function PaymentPage() {
         hasNext={paymentPage < paymentPageCount}
         onPrevious={() => { setLoading(true); setPaymentPage(paymentPage - 1); }}
         onNext={() => { setLoading(true); setPaymentPage(paymentPage + 1); }}
-      />
+        />
+      ) : null}
 
       {selectedReceiptPayment
         ? createPortal(

@@ -1,4 +1,4 @@
-import { clerkClient } from "@clerk/express";
+import { identityClient } from "../security/supabaseIdentity.js";
 import { prisma } from "../config/prisma.js";
 import { publishDataChanged } from "../realtime.js";
 import { env } from "../config/env.js";
@@ -11,6 +11,7 @@ import { writeAuditTrail } from "./auditService.js";
 import { CLAIMABLE_SHELL_USER } from "./patientMatchService.js";
 import { validPairingSession } from "./patientAccountConnectionService.js";
 import { transferCounterPatient } from "./patientAccountTransferService.js";
+import { protectClinicService } from "../clinic-outage/writerContext.js";
 
 function unavailableCode() {
   return new AppError("This pairing code is unavailable. Ask OPD staff for a new code.", 404);
@@ -54,8 +55,8 @@ export async function bindAccountPairing(context, input, options = {}) {
   const {
     database = prisma,
     currentTime = () => new Date(),
-    fetchClerkUser = (id) => clerkClient.users.getUser(id),
-    fetchSession = (id) => clerkClient.sessions.getSession(id),
+    fetchClerkUser = (id) => identityClient.users.getUser(id),
+    fetchSession = (id) => identityClient.sessions.getSession(id),
     audit = writeAuditTrail,
     secretHex = env.PATIENT_ACCOUNT_PAIRING_SECRET,
   } = options;
@@ -80,7 +81,7 @@ export async function bindAccountPairing(context, input, options = {}) {
 
   // A new-record code needs live session proof before any ownership write.
   const candidate = await database.patientAccountPairing.findUnique({
-    where: { codeHash }, select: { registrationAppointmentId: true },
+    where: { codeHash }, select: { id: true, registrationAppointmentId: true },
   });
   let session = null;
   if (candidate?.registrationAppointmentId) {
@@ -94,7 +95,7 @@ export async function bindAccountPairing(context, input, options = {}) {
     }, currentTime())) throw unavailableCode();
   }
 
-  const result = await runSerializableTransaction(database, async (transaction) => {
+  const bind = protectClinicService(async () => runSerializableTransaction(database, async (transaction) => {
     await lockUserForUpdate(transaction, context.actorUserId);
     const claimant = await transaction.user.findUnique({
       where: { id: context.actorUserId },
@@ -103,7 +104,7 @@ export async function bindAccountPairing(context, input, options = {}) {
     if (!claimant || claimant.role.code !== "PATIENT" || !claimant.role.isActive ||
         claimant.status !== "ACTIVE" || claimant.deletedAt ||
         claimant.accountOrigin !== "SELF_SIGNUP" || claimant.patient ||
-        claimant.firebaseUid !== `clerk:${context.clerkUserId}` ||
+        claimant.firebaseUid !== `supabase:${context.clerkUserId}` ||
         !claimant.emailVerifiedAt || !claimant.termsAcceptedAt ||
         claimant.email.toLowerCase() !== verifiedEmail) {
       throw new AppError("This account is not ready to receive a counter record.", 409);
@@ -234,7 +235,8 @@ export async function bindAccountPairing(context, input, options = {}) {
       });
     }
     return { pairing: { id: pairing.id, status: "BOUND", expiresAt: pairing.expiresAt } };
-  });
+  }), "pairing:0|contextUser:1");
+  const result = await bind(candidate?.id, context);
   if (result.pairing.status === "BOUND") publishDataChanged();
   return result;
 }

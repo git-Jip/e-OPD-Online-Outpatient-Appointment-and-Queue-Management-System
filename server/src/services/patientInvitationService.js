@@ -1,5 +1,5 @@
-import { clerkClient } from "@clerk/express";
-import { clerkEnv, env } from "../config/env.js";
+import { identityClient } from "../security/supabaseIdentity.js";
+import { supabaseAuthEnv, env } from "../config/env.js";
 import { writeAuditTrail } from "./auditService.js";
 import { CLAIMABLE_SHELL_USER } from "./patientMatchService.js";
 
@@ -17,8 +17,8 @@ export function isInvitationEligibleUser(user) {
 export async function sendPatientInvitation({
   email,
   clientOrigin,
-  configured = env.NODE_ENV !== "test" && clerkEnv.isConfigured,
-  createInvitation = (input) => clerkClient.invitations.createInvitation(input),
+  configured = env.NODE_ENV !== "test" && supabaseAuthEnv.isAdminConfigured,
+  createInvitation = (input) => identityClient.invitations.createInvitation(input),
 }) {
   if (!configured) {
     return { sent: false, reason: "not-configured" };
@@ -28,12 +28,11 @@ export async function sendPatientInvitation({
     await createInvitation({
       emailAddress: email,
       notify: true,
-      expiresInDays: 7,
-      redirectUrl: new URL("/signup", clientOrigin).toString(),
+      redirectUrl: new URL("/auth/complete?mode=invitation", clientOrigin).toString(),
     });
     return { sent: true };
   } catch {
-    // Clerk errors may identify an existing account or echo the address.
+    // Provider errors may identify an existing account or echo the address.
     return { sent: false, reason: "unavailable" };
   }
 }

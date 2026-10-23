@@ -161,7 +161,7 @@ export const NewRegistrationAccountHandoff = forwardRef(function NewRegistration
       {pairing && statusKnown ? (
         <div className="space-y-2 text-sm">
           <p role="status" className="font-semibold text-ink">{status === "ISSUED" ? "Waiting for patient" : status === "CONSUMED" ? "Account connected" : status === "BOUND" ? "Account presented; ask OPD staff for help" : `Code ${status.toLowerCase()}`}</p>
-          {status === "ISSUED" && code ? <p className="text-center text-2xl font-bold tracking-widest text-ink print:hidden" aria-label="One-time counter code">{code.match(/.{1,4}/g)?.join("-")}</p> : null}
+          {status === "ISSUED" && code ? <p className="text-center text-2xl font-bold tracking-widest text-ink print:hidden" aria-label="One-time counter code">{code}</p> : null}
           {status === "ISSUED" ? <p className="text-ink-soft">Ask the patient to enter this code before {time(pairing.expiresAt)}. Do not email, print or save it.</p> : null}
           {status === "CONSUMED" ? <p className="text-ink-soft">The server confirmed the record transfer. The patient can refresh their account to see this visit.</p> : null}
           {status === "EXPIRED" || status === "CANCELLED" ? <p className="text-ink-soft">The visit and queue are unchanged. Reissue only while this registration handoff is still open.</p> : null}

@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
 function hasRealClerkPublishableKey() {
+  if (process.env.EOPD_TEST_CLERK_CONFIGURED === "false") return false;
   if (process.env.EOPD_TEST_CLERK_CONFIGURED === "true") return true;
   try {
     const clientEnv = readFileSync("client/.env", "utf8");
@@ -78,16 +79,11 @@ test("Clerk owns both sign-in and patient registration", async ({ page }) => {
     await expect(page.getByRole("button", { name: "Hide password" })).toBeVisible();
     await page.getByRole("button", { name: "Hide password" }).click();
     await expect(passwordInput).toHaveAttribute("type", "password");
+    await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Sign in with email verification code" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Forgot password?" }).click();
     await expect(
-      page.getByRole("button", {
-        name: "Sign in with email verification code",
-      }),
-    ).toBeVisible();
-    await page
-      .getByRole("button", { name: "Sign in with email verification code" })
-      .click();
-    await expect(
-      page.getByText("Enter your username or email before requesting a code."),
+      page.getByText("Enter your username or email first, then choose Forgot password."),
     ).toBeVisible();
   }
   if (hasRealClerkPublishableKey()) {
@@ -365,6 +361,15 @@ test("personnel invitation continuation bypasses the public patient choice", asy
 
 test("authentication pages open public legal documents", async ({ page }) => {
   await page.goto("/login");
+  if (!hasRealClerkPublishableKey()) {
+    await expect(page.getByText("Sign-in is not configured")).toBeVisible();
+    await page.goto("/privacy");
+    await expect(page.getByRole("heading", { name: "Privacy Notice", level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Your data privacy rights/ })).toBeVisible();
+    await page.goto("/terms");
+    await expect(page.getByRole("heading", { name: "Terms and Conditions", level: 1 })).toBeVisible();
+    return;
+  }
   await expect(page.getByRole("link", { name: "Terms and Conditions" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Privacy Notice" })).toBeVisible();
 

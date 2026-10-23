@@ -2,6 +2,7 @@ import { prisma } from "../config/prisma.js";
 import { philSmsEnv } from "../config/env.js";
 import { orderQueueBoard } from "./queueOrderService.js";
 import { getBusinessDateText } from "../common/utils/date.js";
+import { clinicWriterContext, protectClinicService } from "../clinic-outage/writerContext.js";
 
 const activeQueueStatuses = ["WAITING", "CALLED", "SERVING"];
 const dispatchIntervalMs = 5_000;
@@ -180,9 +181,12 @@ export async function enqueueThirdInLineSms(transaction, queueSessionId) {
   return result.count;
 }
 
-async function enqueueCurrentThirdInLine(queueSessionId) {
-  return prisma.$transaction((transaction) => enqueueThirdInLineSms(transaction, queueSessionId));
-}
+const enqueueCurrentThirdInLine = protectClinicService(
+  async function enqueueCurrentThirdInLine(queueSessionId) {
+    return prisma.$transaction((transaction) => enqueueThirdInLineSms(transaction, queueSessionId));
+  },
+  "session:0",
+);
 
 export async function enqueueAutomaticThirdInLineSms({
   client = prisma,
@@ -373,7 +377,7 @@ export function triggerSmsDispatch() {
   if (!activeDispatch) {
     // Queue mutations already trigger this worker after commit. The five-second
     // scan also catches priority changes, restarts, and queues without an open UI.
-    activeDispatch = enqueueAutomaticThirdInLineSms()
+    activeDispatch = clinicWriterContext.exit(() => enqueueAutomaticThirdInLineSms()
       .catch((error) => {
         console.error("Unable to check automatic queue SMS notifications.", error);
       })
@@ -391,7 +395,7 @@ export function triggerSmsDispatch() {
       })
       .finally(() => {
         activeDispatch = null;
-      });
+      }));
   }
   return activeDispatch;
 }

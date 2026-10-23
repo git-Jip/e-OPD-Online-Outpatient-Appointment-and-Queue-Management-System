@@ -1,99 +1,32 @@
-import { SignUp } from "@clerk/react";
 import { useEffect, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
-import {
-  clerkAuthModeStorageKey,
-  clerkPaths,
-  isClerkConfigured,
-} from "../../config/clerk.js";
-import { useAuth } from "../../contexts/AuthContext.jsx";
+import { Link, useNavigate } from "react-router-dom";
+import { GoogleAuthButton } from "../../components/common/GoogleAuthButton.jsx";
 import { PreAccountPatientForm } from "../../components/patient/PreAccountPatientForm.jsx";
+import { supabase } from "../../config/supabase.js";
+import { rememberAuthMode, useAuth } from "../../contexts/AuthContext.jsx";
 import { getSignupCompletionPath } from "../../utils/auth.js";
 import {
-  clearPatientSignupDraft,
-  getPatientSignupDraft,
-  savePatientSignupDraft,
+  clearPatientSignupDraft, getPatientSignupDraft, savePatientSignupDraft,
 } from "../../utils/patientSignupDraft.js";
-import {
-  clearPatientSignupChoice,
-  setPatientSignupChoice,
-} from "../../utils/patientSignupChoice.js";
-
-function LoadingAuthState() {
-  return (
-    <div
-      aria-label="Preparing secure registration"
-      className="space-y-4 py-8"
-      role="status"
-    >
-      <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-brand-100 border-t-brand-700" />
-      <p className="text-center text-sm font-medium text-ink-soft">
-        Preparing secure registration...
-      </p>
-    </div>
-  );
-}
-
-function ConfigurationRequired() {
-  return (
-    <div className="rounded-xl border border-pending-200 bg-pending-50 p-5">
-      <p className="font-semibold text-pending-950">Registration is not configured</p>
-      <p className="mt-2 text-sm leading-6 text-pending-800">
-        The administrator must add the Clerk publishable key before new patient
-        accounts can be created. Registration remains disabled so an account
-        cannot bypass the required security checks.
-      </p>
-    </div>
-  );
-}
-
-function SyncFailure({ message, onRetry, onSignOut }) {
-  return (
-    <div className="rounded-xl border border-danger-200 bg-danger-50 p-5">
-      <p className="font-semibold text-danger-950">
-        Your secure account was created, but e-OPD could not finish setup
-      </p>
-      <p className="mt-2 text-sm leading-6 text-danger-800">{message}</p>
-      <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-        <button type="button" onClick={onRetry} className="primary-action flex-1">
-          Finish setup
-        </button>
-        <button type="button" onClick={onSignOut} className="quiet-action flex-1">
-          Sign out
-        </button>
-      </div>
-    </div>
-  );
-}
+import { clearPatientSignupChoice, setPatientSignupChoice } from "../../utils/patientSignupChoice.js";
 
 export function SignUpPage() {
   const navigate = useNavigate();
-  const location = useLocation();
-  const isPublicSignup = location.pathname.replace(/\/+$/, "") === clerkPaths.signUp;
-  const isInvitationContinuation = location.pathname.replace(/\/+$/, "") === `${clerkPaths.signUp}/continue`;
+  const { user, loading, authError, supabaseSignedIn, authenticationConfigured,
+    completeSupabaseSession } = useAuth();
   const [patientChoice, setPatientChoice] = useState("");
-  const [accountStep, setAccountStep] = useState(() => {
-    const draft = getPatientSignupDraft();
-    return Boolean(draft && !draft.boundUserId);
-  });
+  const [accountStep, setAccountStep] = useState(() => Boolean(getPatientSignupDraft()));
   const [formDetails, setFormDetails] = useState(null);
-  const {
-    authError,
-    clerkSignedIn,
-    loading,
-    logout,
-    retryAuthSync,
-    user,
-  } = useAuth();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
 
   useEffect(() => {
-    sessionStorage.setItem(clerkAuthModeStorageKey, "sign-up");
-  }, []);
-
-  useEffect(() => {
-    if (!loading && user) {
-      navigate(getSignupCompletionPath(user), { replace: true });
-    }
+    if (!loading && user) navigate(getSignupCompletionPath(user), { replace: true });
   }, [loading, navigate, user]);
 
   function choosePatientType(choice) {
@@ -102,7 +35,6 @@ export function SignUpPage() {
     setPatientChoice(choice);
     setAccountStep(false);
   }
-
   function changePatientType(details) {
     setFormDetails(details);
     clearPatientSignupChoice();
@@ -110,13 +42,11 @@ export function SignUpPage() {
     setPatientChoice("");
     setAccountStep(false);
   }
-
   function continueToAccount(details) {
     savePatientSignupDraft(patientChoice, details);
     setFormDetails(details);
     setAccountStep(true);
   }
-
   function editPatientInformation() {
     const draft = getPatientSignupDraft();
     if (draft) {
@@ -124,83 +54,121 @@ export function SignUpPage() {
       setFormDetails(draft.details);
     }
     setAccountStep(false);
-    if (!isPublicSignup) navigate(clerkPaths.signUp);
   }
 
-  if (loading || user) {
-    return <LoadingAuthState />;
+  async function createAccount(event) {
+    event.preventDefault();
+    if (!supabase || busy) return;
+    if (password.length < 8) { setError("Password must have at least 8 characters."); return; }
+    if (password !== confirmPassword) { setError("Passwords do not match."); return; }
+    if (!termsAccepted) { setError("Accept the terms and privacy notice to continue."); return; }
+    setBusy(true); setError(""); setNotice("");
+    rememberAuthMode("sign-up", true);
+    const redirectTo = new URL("/auth/complete", window.location.origin);
+    redirectTo.searchParams.set("mode", "sign-up");
+    try {
+      const { data, error: signUpError } = supabaseSignedIn
+        ? await supabase.auth.updateUser({ password })
+        : await supabase.auth.signUp({
+            email: email.trim(), password,
+            options: { emailRedirectTo: redirectTo.toString() },
+          });
+      if (signUpError) throw signUpError;
+      if (supabaseSignedIn || data.session) {
+        const result = await completeSupabaseSession("sign-up");
+        navigate(getSignupCompletionPath(result.user), { replace: true });
+      } else {
+        setNotice("Check your email to verify the account, then return here to finish setup.");
+      }
+    } catch (requestError) {
+      setError(requestError.response?.data?.message ?? requestError.message ??
+        "The account could not be created.");
+    } finally {
+      setBusy(false);
+    }
   }
 
-  if (clerkSignedIn && authError) {
-    return (
-      <SyncFailure
-        message={authError}
-        onRetry={retryAuthSync}
-        onSignOut={logout}
-      />
-    );
+  if (!authenticationConfigured) {
+    return <div role="alert" className="rounded-xl border border-pending-200 bg-pending-50 p-5">
+      Registration is unavailable until Supabase Auth is configured.
+    </div>;
   }
-
-  if (!isClerkConfigured) {
-    return <ConfigurationRequired />;
-  }
-
-  if (isPublicSignup && !patientChoice && !accountStep) {
-    return (
-      <section className="w-full" aria-labelledby="patient-type-heading">
-        <p className="text-sm font-semibold text-accent-700">Patient registration</p>
-        <h2 id="patient-type-heading" className="mt-3 text-2xl font-semibold tracking-tight text-ink">
-          Have you visited this hospital before?
-        </h2>
-        <p className="mt-2 text-sm leading-6 text-ink-soft">
-          Choose one to continue creating your e-OPD account.
-        </p>
-        <div className="mt-6 grid gap-3 sm:grid-cols-2">
-          <button type="button" onClick={() => choosePatientType("new")} className="rounded-2xl border border-hairline bg-white p-5 text-left transition hover:border-accent-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-600">
-            <span className="block font-semibold text-ink">New patient</span>
-            <span className="mt-2 block text-sm leading-6 text-ink-soft">I have not visited this hospital before.</span>
-          </button>
-          <button type="button" onClick={() => choosePatientType("old")} className="rounded-2xl border border-hairline bg-white p-5 text-left transition hover:border-accent-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-600">
-            <span className="block font-semibold text-ink">Existing hospital patient</span>
-            <span className="mt-2 block text-sm leading-6 text-ink-soft">I have visited this hospital before.</span>
-          </button>
-        </div>
-      </section>
-    );
-  }
-
-  if (isPublicSignup && !accountStep) {
-    return (
-      <PreAccountPatientForm
-        patientChoice={patientChoice}
-        initialDetails={formDetails}
-        onChangeType={changePatientType}
-        onContinue={continueToAccount}
-      />
-    );
-  }
-
-  return (
-    <div className="w-full">
-      {!isInvitationContinuation && accountStep && getPatientSignupDraft() ? (
-        <div className="mb-5 flex items-center justify-between gap-3 rounded-xl border border-hairline bg-canvas-muted px-4 py-3 text-sm">
-          <span className="font-semibold text-ink">
-            {(patientChoice || getPatientSignupDraft()?.choice) === "new" ? "New patient" : "Existing hospital patient"}
-          </span>
-          <button type="button" onClick={editPatientInformation} className="font-semibold text-accent-700 underline underline-offset-2">
-            Edit patient information
-          </button>
-        </div>
-      ) : null}
-      <div className="mx-auto flex w-full max-w-md justify-center">
-        <SignUp
-          routing="path"
-          path={clerkPaths.signUp}
-          signInUrl={clerkPaths.signIn}
-          forceRedirectUrl={clerkPaths.signUpComplete}
-          fallbackRedirectUrl={clerkPaths.signUpComplete}
-        />
+  if (loading || user) return <p role="status" className="py-8 text-center">Preparing secure registration...</p>;
+  if (!patientChoice && !accountStep) {
+    return <section className="w-full" aria-labelledby="patient-type-heading">
+      <p className="text-sm font-semibold text-accent-700">Patient registration</p>
+      <h2 id="patient-type-heading" className="mt-3 text-2xl font-semibold tracking-tight text-ink">
+        Have you visited this hospital before?
+      </h2>
+      <p className="mt-2 text-sm leading-6 text-ink-soft">Choose one to continue creating your e-OPD account.</p>
+      <div className="mt-6 grid gap-3 sm:grid-cols-2">
+        <button type="button" onClick={() => choosePatientType("new")}
+          className="rounded-2xl border border-hairline bg-white p-5 text-left">
+          <span className="block font-semibold text-ink">New patient</span>
+          <span className="mt-2 block text-sm text-ink-soft">I have not visited this hospital before.</span>
+        </button>
+        <button type="button" onClick={() => choosePatientType("old")}
+          className="rounded-2xl border border-hairline bg-white p-5 text-left">
+          <span className="block font-semibold text-ink">Existing hospital patient</span>
+          <span className="mt-2 block text-sm text-ink-soft">I have visited this hospital before.</span>
+        </button>
       </div>
+    </section>;
+  }
+  if (!accountStep) {
+    return <PreAccountPatientForm patientChoice={patientChoice} initialDetails={formDetails}
+      onChangeType={changePatientType} onContinue={continueToAccount} />;
+  }
+  return <div className="w-full space-y-5">
+    <div className="flex items-center justify-between rounded-xl border border-hairline bg-canvas-muted px-4 py-3 text-sm">
+      <span className="font-semibold text-ink">
+        {(patientChoice || getPatientSignupDraft()?.choice) === "new" ? "New patient" : "Existing hospital patient"}
+      </span>
+      <button type="button" onClick={editPatientInformation}
+        className="font-semibold text-accent-700 underline">Edit patient information</button>
     </div>
-  );
+    <div className="text-center">
+      <h2 className="text-2xl font-semibold text-ink">Create your account</h2>
+      <p className="mt-1 text-sm text-ink-soft">{supabaseSignedIn
+        ? "Finish setting up your invited account." : "Verify your email before your patient profile is saved."}</p>
+    </div>
+    {supabaseSignedIn && authError ? <p role="status" className="rounded-xl bg-brand-50 p-3 text-sm text-brand-900">
+      Your email is verified. Complete this form to finish registration.
+    </p> : null}
+    {error ? <p role="alert" className="rounded-xl bg-danger-50 p-3 text-sm text-danger-800">{error}</p> : null}
+    {notice ? <p role="status" className="rounded-xl bg-brand-50 p-3 text-sm text-brand-900">{notice}</p> : null}
+    <form onSubmit={createAccount} className="space-y-4">
+      {!supabaseSignedIn ? <>
+        <label className="block text-sm font-medium" htmlFor="signup-email">Email address</label>
+        <input id="signup-email" className="aesthetic-input" type="email" autoComplete="email"
+          value={email} onChange={(event) => setEmail(event.target.value)} required disabled={busy} />
+      </> : null}
+      <label className="block text-sm font-medium" htmlFor="signup-password">Password</label>
+      <input id="signup-password" className="aesthetic-input" type="password" minLength={8}
+        autoComplete="new-password" value={password}
+        onChange={(event) => setPassword(event.target.value)} required disabled={busy} />
+      <label className="block text-sm font-medium" htmlFor="signup-confirm-password">Confirm password</label>
+      <input id="signup-confirm-password" className="aesthetic-input" type="password" minLength={8}
+        autoComplete="new-password" value={confirmPassword}
+        onChange={(event) => setConfirmPassword(event.target.value)} required disabled={busy} />
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" checked={termsAccepted}
+          onChange={(event) => setTermsAccepted(event.target.checked)} required />
+        <span>I accept the <Link to="/terms" className="font-semibold text-accent-700">Terms and Conditions</Link>
+          {" "}and <Link to="/privacy" className="font-semibold text-accent-700">Privacy Notice</Link>.</span>
+      </label>
+      <button type="submit" disabled={busy} className="primary-action w-full">
+        {busy ? "Creating account..." : supabaseSignedIn ? "Finish account setup" : "Create account with email"}
+      </button>
+    </form>
+    <div className="flex items-center gap-3" aria-hidden="true">
+      <span className="h-px flex-1 bg-hairline" /><span className="text-xs text-ink-soft">Or</span>
+      <span className="h-px flex-1 bg-hairline" />
+    </div>
+    {!supabaseSignedIn ? <GoogleAuthButton mode="sign-up" termsAccepted={termsAccepted}
+      disabled={!termsAccepted} onError={setError} /> : null}
+    <p className="text-center text-sm text-ink-soft">Already have an account?{" "}
+      <Link to="/login" className="font-semibold text-accent-700">Sign in</Link>
+    </p>
+  </div>;
 }

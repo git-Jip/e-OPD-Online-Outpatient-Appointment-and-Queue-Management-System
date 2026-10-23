@@ -17,6 +17,7 @@ server/.env.*
 # Generated output
 client/dist/
 server/src/generated/prisma/
+server/src/generated/lan-prisma/
 server/storage/backups/*
 server/storage/exports/*
 server/storage/medical-requests/*

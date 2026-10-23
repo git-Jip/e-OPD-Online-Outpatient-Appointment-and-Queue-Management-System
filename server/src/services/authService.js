@@ -1,3 +1,4 @@
+import { protectClinicService } from "../clinic-outage/writerContext.js";
 import { compare, hash } from "bcryptjs";
 import crypto from "node:crypto";
 import jwt from "jsonwebtoken";
@@ -12,6 +13,7 @@ import {
   normalizeContactNumber,
   patientContactFields,
 } from "../common/utils/phone.js";
+import { supabaseIdentityId } from "../security/supabaseIdentity.js";
 
 const roleDashboardPaths = {
   PATIENT: "/patient/dashboard",
@@ -20,8 +22,6 @@ const roleDashboardPaths = {
   OPD_STAFF: "/staff/dashboard",
   ADMIN: "/admin/dashboard",
 };
-
-const clerkIdentityPrefix = "clerk:";
 
 /**
  * Creates a non-reversible version marker for password-backed sessions.
@@ -49,40 +49,25 @@ function createAccessToken(user) {
   );
 }
 
-function getClerkIdentityId(clerkUserId) {
-  return `${clerkIdentityPrefix}${clerkUserId}`;
+export function getVerifiedPrimaryEmail(identityUser) {
+  if (!identityUser.email) {
+    throw new AppError("Your account does not have an email address.", 400);
+  }
+  if (!identityUser.email_confirmed_at) {
+    throw new AppError("Verify your email address before accessing e-OPD.", 403);
+  }
+  return identityUser.email.trim().toLowerCase();
 }
 
-export function getVerifiedPrimaryEmail(clerkUser) {
-  const primaryEmailAddress =
-    clerkUser.primaryEmailAddress ??
-    clerkUser.emailAddresses?.find(
-      (emailAddress) => emailAddress.id === clerkUser.primaryEmailAddressId,
-    );
-
-  if (!primaryEmailAddress?.emailAddress) {
-    throw new AppError("Your Clerk account does not have an email address.", 400);
-  }
-
-  if (primaryEmailAddress.verification?.status !== "verified") {
-    throw new AppError(
-      "Verify your primary email address before accessing e-OPD.",
-      403,
-    );
-  }
-
-  return primaryEmailAddress.emailAddress.trim().toLowerCase();
-}
-
-export function getLegalAcceptedAt(clerkUser) {
-  if (!clerkUser.legalAcceptedAt) {
+export function getLegalAcceptedAt(identityUser) {
+  if (!identityUser.legalAcceptedAt) {
     throw new AppError(
       "Accept the e-OPD Terms and Conditions and Privacy Notice before creating an account.",
       403,
     );
   }
 
-  const acceptedAt = new Date(clerkUser.legalAcceptedAt);
+  const acceptedAt = new Date(identityUser.legalAcceptedAt);
   if (Number.isNaN(acceptedAt.getTime())) {
     throw new AppError(
       "Your legal-consent record could not be verified. Please restart registration.",
@@ -314,181 +299,6 @@ export async function login(input) {
   };
 }
 
-export async function syncClerkUser(clerkUser, options = {}) {
-  const email = getVerifiedPrimaryEmail(clerkUser);
-  const clerkIdentityId = getClerkIdentityId(clerkUser.id);
-
-  options.onStage?.("account-lookup");
-  const [identityUser, matchingEmailUsers] = await Promise.all([
-    prisma.user.findUnique({
-      where: { firebaseUid: clerkIdentityId },
-      include: userWithProfile,
-    }),
-    prisma.user.findMany({
-      where: { email: { equals: email, mode: "insensitive" } },
-      include: userWithProfile,
-      take: 2,
-    }),
-  ]);
-
-  if (matchingEmailUsers.length > 1) {
-    throw new AppError(
-      "Multiple local accounts use this email address. Contact an administrator before signing in.",
-      409,
-    );
-  }
-
-  const emailUser = matchingEmailUsers[0] ?? null;
-  if (identityUser && emailUser && identityUser.id !== emailUser.id) {
-    throw new AppError(
-      "This Clerk account and email address are linked to different e-OPD accounts.",
-      409,
-    );
-  }
-
-  if (
-    emailUser?.firebaseUid &&
-    emailUser.firebaseUid !== clerkIdentityId
-  ) {
-    throw new AppError(
-      "This email address is already linked to another Clerk account.",
-      409,
-    );
-  }
-
-  /* A counter-created shell holds somebody's visit history and no identity, so
-     binding a Clerk account to it here would hand that history over on the
-     strength of an email address alone. It cannot fire today, because a shell's
-     email is a synthetic placeholder nobody can register -- but the sign-up
-     flow falls back to sign-in on "already has an account", and sign-in links
-     whatever it finds. Anyone who later records a real email at the counter
-     would turn that fallback into silent account takeover, with no audit entry
-     and no review. Claiming a record goes through the counter, not through
-     here. */
-  if (
-    emailUser &&
-    !identityUser &&
-    emailUser.accountOrigin === "STAFF_REGISTERED" &&
-    !emailUser.firebaseUid
-  ) {
-    throw new AppError(
-      "This email address belongs to a hospital record created at the OPD counter. Visit the OPD counter with a valid ID to link it to an online account.",
-      409,
-    );
-  }
-
-  let user = identityUser ?? emailUser;
-  const isAlreadyLinked = Boolean(identityUser);
-  let createdDuringSync = false;
-
-  if (!isAlreadyLinked && emailUser && options.mode === "sign-up") {
-    throw new AppError(
-      "This email already has an account. Please sign in instead.",
-      409,
-    );
-  }
-
-  if (!user && options.mode !== "sign-up") {
-    throw new AppError(
-      "No e-OPD account is linked to this sign-in. Create a patient account first or contact the hospital administrator.",
-      403,
-    );
-  }
-
-  if (!user) {
-    options.onStage?.("account-create");
-    const legalAcceptedAt = getLegalAcceptedAt(clerkUser);
-    const patientRole = await prisma.role.findUnique({
-      where: { code: "PATIENT" },
-    });
-
-    if (!patientRole?.isActive) {
-      throw new AppError("Patient registration is currently unavailable.", 403);
-    }
-
-    let createdUser;
-    try {
-      createdUser = await prisma.user.create({
-        data: {
-          email,
-          firebaseUid: clerkIdentityId,
-          roleId: patientRole.id,
-          emailVerifiedAt: new Date(),
-          termsAcceptedAt: legalAcceptedAt,
-          termsVersion: "1.0",
-          lastLoginAt: new Date(),
-        },
-      });
-    } catch (error) {
-      if (error.code === "P2002") {
-        throw new AppError(
-          "This email or Clerk account was linked while the request was being processed. Please sign in again.",
-          409,
-        );
-      }
-      throw error;
-    }
-
-    user = await prisma.user.findUniqueOrThrow({
-      where: { id: createdUser.id },
-      include: userWithProfile,
-    });
-    createdDuringSync = true;
-  }
-
-  if (user.status !== "ACTIVE") {
-    throw new AppError(inactiveAccountMessage, 403);
-  }
-
-  if (!user.role.isActive) {
-    throw new AppError("This account role is not active.", 403);
-  }
-
-  options.onStage?.("account-transaction");
-  try {
-    user = await prisma.$transaction(async (transaction) => {
-      await transaction.passwordResetToken.deleteMany({
-        where: { userId: user.id },
-      });
-      await transaction.userSession.deleteMany({
-        where: { userId: user.id },
-      });
-
-      return transaction.user.update({
-        where: { id: user.id },
-        data: {
-          email,
-          firebaseUid: clerkIdentityId,
-          passwordHash: null,
-          emailVerifiedAt: user.emailVerifiedAt ?? new Date(),
-          lastLoginAt: new Date(),
-        },
-        include: userWithProfile,
-      });
-    });
-  } catch (error) {
-    if (error.code === "P2002") {
-      throw new AppError(
-        "This email address or Clerk account is already linked to another e-OPD account.",
-        409,
-      );
-    }
-    throw error;
-  }
-
-  options.onStage?.("account-serialize");
-  const serializedUser = serializeUser(user);
-
-  return {
-    ...(isLegacyPasswordAuthEnabled()
-      ? { accessToken: createAccessToken(user) }
-      : {}),
-    user: serializedUser,
-    redirectPath: getPatientSetupPath(serializedUser),
-    createdDuringSync,
-  };
-}
-
 export async function requestPasswordReset(email) {
   const user = await prisma.user.findUnique({ where: { email } });
 
@@ -576,3 +386,78 @@ export async function getCurrentUser(userId) {
 export function verifyAccessToken(token) {
   return jwt.verify(token, env.JWT_SECRET);
 }
+
+async function syncSupabaseUserClinicImplementation(identity, options = {}) {
+  const authUser = identity.user;
+  const email = getVerifiedPrimaryEmail(authUser);
+  const authIdentityId = supabaseIdentityId(authUser.id);
+  const [linkedUser, emailUsers] = await Promise.all([
+    prisma.user.findUnique({ where: { firebaseUid: authIdentityId }, include: userWithProfile }),
+    prisma.user.findMany({
+      where: { email: { equals: email, mode: "insensitive" } },
+      include: userWithProfile,
+      take: 2,
+    }),
+  ]);
+  if (emailUsers.length > 1) {
+    throw new AppError("Multiple local accounts use this email. Contact an administrator.", 409);
+  }
+  const emailUser = emailUsers[0] ?? null;
+  if (linkedUser && emailUser && linkedUser.id !== emailUser.id) {
+    throw new AppError("This sign-in and email belong to different e-OPD accounts.", 409);
+  }
+  if (emailUser?.firebaseUid && emailUser.firebaseUid !== authIdentityId) {
+    throw new AppError("This email is already linked to another account.", 409);
+  }
+  if (emailUser && !linkedUser) {
+    // An email match alone must never claim a staff or counter patient record.
+    throw new AppError("This email needs an administrator or OPD staff account connection.", 409);
+  }
+
+  let user = linkedUser;
+  let createdDuringSync = false;
+  if (!user && options.mode !== "sign-up") {
+    throw new AppError("Create a patient account first or contact the hospital administrator.", 403);
+  }
+  if (!user) {
+    if (options.termsAccepted !== true) {
+      throw new AppError("Accept the Terms and Conditions and Privacy Notice before creating an account.", 403);
+    }
+    const patientRole = await prisma.role.findUnique({ where: { code: "PATIENT" } });
+    if (!patientRole?.isActive) {
+      throw new AppError("Patient registration is currently unavailable.", 403);
+    }
+    try {
+      user = await prisma.user.create({
+        data: {
+          email,
+          firebaseUid: authIdentityId,
+          roleId: patientRole.id,
+          emailVerifiedAt: new Date(),
+          termsAcceptedAt: new Date(),
+          termsVersion: "1.0",
+          lastLoginAt: new Date(),
+        },
+        include: userWithProfile,
+      });
+      createdDuringSync = true;
+    } catch (error) {
+      if (error.code === "P2002") {
+        throw new AppError("This account was linked while registration was being processed. Sign in again.", 409);
+      }
+      throw error;
+    }
+  }
+  if (user.status !== "ACTIVE" || !user.role.isActive) {
+    throw new AppError(inactiveAccountMessage, 403);
+  }
+  await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
+  const serializedUser = serializeUser(user);
+  return {
+    user: serializedUser,
+    redirectPath: getPatientSetupPath(serializedUser),
+    createdDuringSync,
+  };
+}
+
+export const syncSupabaseUser = protectClinicService(syncSupabaseUserClinicImplementation, "user:0");

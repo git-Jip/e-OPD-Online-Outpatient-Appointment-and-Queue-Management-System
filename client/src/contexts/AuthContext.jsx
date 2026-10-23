@@ -1,414 +1,153 @@
 import {
-  useAuth as useClerkAuth,
-  useClerk,
-  useSession,
-  useSignUp,
-} from "@clerk/react";
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
+  createContext, useCallback, useContext, useEffect, useMemo, useRef, useState,
 } from "react";
-import { clerkPaths, isClerkConfigured } from "../config/clerk.js";
-import { isApplicationMfaClientEnabled } from "../config/applicationMfa.js";
-import { isAuthConnectionFailure, watchAuthConnectionRecovery } from "./authConnectionRetry.js";
+import { isSupabaseConfigured, supabase } from "../config/supabase.js";
+import { getCurrentUser, syncSupabaseSession } from "../services/authService.js";
 import { revokeApplicationMfaSession } from "../services/applicationMfaService.js";
-import { lockOfflineVaults } from "../offline/vaultLock.js";
-import { clearPatientSignupChoice } from "../utils/patientSignupChoice.js";
 import {
-  clearPatientSignupDraft,
-  getPatientSignupDraft,
-  isCurrentClerkSignup,
-  reconcilePatientSignupDraft,
-} from "../utils/patientSignupDraft.js";
-import { getCurrentUser, syncClerkSession } from "../services/authService.js";
-import {
-  api,
-  getApiError,
-  personnelMfaRequiredEvent,
-  sessionExpiredEvent,
+  api, getApiError, personnelMfaRequiredEvent, sessionExpiredEvent,
   setApiAccessTokenProvider,
 } from "../services/api.js";
+import { clearPatientSignupChoice } from "../utils/patientSignupChoice.js";
+import {
+  clearPatientSignupDraft, getPatientSignupDraft,
+  reconcilePatientSignupDraft,
+} from "../utils/patientSignupDraft.js";
 
 const AuthContext = createContext(null);
+const authModeKey = "eopd_supabase_auth_mode";
+const termsAcceptedKey = "eopd_signup_terms_accepted";
 const retiredTokenKey = "eopd_access_token";
-let sessionSyncCache = null;
 
-function getRequestedAuthMode() {
-  const queryMode = new URLSearchParams(window.location.search).get("mode");
-
-  if (queryMode === "sign-up" || queryMode === "sign-in") {
-    return queryMode;
-  }
-
-  return window.location.pathname.startsWith("/signup")
-    ? "sign-up"
-    : "sign-in";
+export function rememberAuthMode(mode, termsAccepted = false) {
+  sessionStorage.setItem(authModeKey, mode);
+  if (termsAccepted) sessionStorage.setItem(termsAcceptedKey, "true");
+  else sessionStorage.removeItem(termsAcceptedKey);
 }
 
-function getSessionSync(key, createRequest) {
-  if (sessionSyncCache?.key === key) {
-    return sessionSyncCache.promise;
-  }
-
-  const promise = createRequest();
-  sessionSyncCache = { key, promise };
-  return promise;
-}
-
-function clearSessionSync() {
-  sessionSyncCache = null;
-}
-
-function UnconfiguredAuthProvider({ children }) {
-  useEffect(() => {
-    localStorage.removeItem(retiredTokenKey);
-    setApiAccessTokenProvider(null);
-  }, []);
-
-  const value = useMemo(
-    () => ({
-      user: null,
-      loading: false,
-      authError: "",
-      authenticationConfigured: false,
-      clerkSignedIn: false,
-      async completeClerkSession() {
-        throw new Error("Clerk authentication is not configured.");
-      },
-      async refreshUser() {
-        return null;
-      },
-      async retryAuthSync() {
-        return null;
-      },
-      async logout() {},
-    }),
-    [],
-  );
-
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
-}
-
-function ClerkAuthProvider({ children }) {
-  const clerk = useClerk();
-  const { signUp } = useSignUp();
-  const clerkSignUpStatus = signUp?.status;
-  const clerkSignUpUserId = signUp?.createdUserId;
-  const clerkSignUpSessionId = signUp?.createdSessionId;
-  const {
-    getToken,
-    isLoaded: isClerkLoaded,
-    isSignedIn,
-    sessionId,
-    userId: clerkUserId,
-  } = useClerkAuth();
-  const { session } = useSession();
-  const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [authError, setAuthError] = useState("");
-  const [retryCount, setRetryCount] = useState(0);
-  const refreshEpochRef = useRef(0);
-
-  useEffect(() => { lockOfflineVaults(); }, [clerkUserId, sessionId]);
-
-  useEffect(() => {
-    localStorage.removeItem(retiredTokenKey);
-    setApiAccessTokenProvider(() => getToken());
-
-    return () => setApiAccessTokenProvider(null);
-  }, [getToken]);
-
-  const synchronizeSession = useCallback(
-    async (mode = getRequestedAuthMode(), suppliedToken) => {
-      const clerkToken = suppliedToken ?? (await getToken());
-
-      if (!clerkToken) {
-        throw new Error("Your secure session is not ready. Please try again.");
-      }
-
-      try {
-        const result = await syncClerkSession(clerkToken, mode);
-        if (mode === "sign-up") {
-          reconcilePatientSignupDraft(
-            result.user,
-            result.createdDuringSync,
-            isCurrentClerkSignup({
-              status: clerkSignUpStatus,
-              createdUserId: clerkSignUpUserId,
-              createdSessionId: clerkSignUpSessionId,
-            }, clerkUserId, sessionId),
-          );
-        }
-        return result;
-      } catch (error) {
-        const isExistingAccount =
-          mode === "sign-up" &&
-          error.response?.status === 409 &&
-          /already has an account|already exists|sign in instead/i.test(
-            error.response?.data?.message ?? "",
-          );
-
-        if (isExistingAccount) {
-          clearPatientSignupDraft();
-          clearPatientSignupChoice();
-          return syncClerkSession(clerkToken, "sign-in");
-        }
-
-        throw error;
-      }
-    },
-    [clerkSignUpSessionId, clerkSignUpStatus, clerkSignUpUserId, clerkUserId, getToken, sessionId],
-  );
-
-  useEffect(() => {
-    let active = true;
-    let stopConnectionRetry = null;
-
-    if (!isClerkLoaded) {
-      setLoading(true);
-      return () => {
-        active = false;
-      };
-    }
-
-    if (!isSignedIn || !sessionId) {
-      refreshEpochRef.current += 1;
-      if (getPatientSignupDraft()?.boundUserId || getPatientSignupDraft()?.recoveryUserId) {
-        clearPatientSignupDraft();
-        clearPatientSignupChoice();
-      }
-      clearSessionSync();
-      setUser(null);
-      setAuthError("");
-      setLoading(false);
-      return () => {
-        active = false;
-      };
-    }
-
-    if (session?.currentTask) {
-      refreshEpochRef.current += 1;
-      setUser(null);
-      setAuthError("");
-      setLoading(false);
-      return () => {
-        active = false;
-      };
-    }
-
-    const mode = getRequestedAuthMode();
-    const syncKey = `${sessionId}:${mode}:${retryCount}`;
-    setLoading(true);
-    setAuthError("");
-
-    getSessionSync(syncKey, () => synchronizeSession(mode))
-      .then((result) => {
-        if (active) {
-          setUser(result.user);
-        }
-      })
-      .catch((error) => {
-        if (active) {
-          setUser(null);
-          setAuthError(getApiError(error));
-          if (isAuthConnectionFailure(error)) {
-            const baseUrl = String(api.defaults.baseURL ?? "").replace(/\/$/, "");
-            stopConnectionRetry = watchAuthConnectionRecovery({
-              healthUrl: `${baseUrl}/health`,
-              onRecovered: () => {
-                if (!active) return;
-                clearSessionSync();
-                setRetryCount((current) => current + 1);
-              },
-            });
-          }
-        }
-      })
-      .finally(() => {
-        if (active) {
-          setLoading(false);
-        }
-      });
-
-    return () => {
-      active = false;
-      stopConnectionRetry?.();
-    };
-  }, [
-    isClerkLoaded,
-    isSignedIn,
-    retryCount,
-    session?.currentTask,
-    sessionId,
-    synchronizeSession,
-  ]);
-
-  useEffect(() => {
-    const clearExpiredSession = () => {
-      lockOfflineVaults();
-      refreshEpochRef.current += 1;
-      clearPatientSignupDraft();
-      clearPatientSignupChoice();
-      clearSessionSync();
-      setUser(null);
-      setAuthError("Your secure session expired. Please sign in again.");
-      void clerk.signOut({ redirectUrl: clerkPaths.signIn });
-    };
-
-    window.addEventListener(sessionExpiredEvent, clearExpiredSession);
-    return () =>
-      window.removeEventListener(sessionExpiredEvent, clearExpiredSession);
-  }, [clerk]);
-
-  useEffect(() => {
-    let active = true;
-    let redirecting = false;
-
-    const redirectToPersonnelMfa = async () => {
-      if (redirecting) {
-        return;
-      }
-      redirecting = true;
-      refreshEpochRef.current += 1;
-      clearSessionSync();
-      setLoading(true);
-      setAuthError("");
-
-      try {
-        const result = await synchronizeSession("sign-in");
-        if (active) {
-          setUser(result.user);
-        }
-      } catch (error) {
-        if (active) {
-          setAuthError(getApiError(error));
-        }
-      } finally {
-        if (active) {
-          setLoading(false);
-          if (
-            window.location.pathname !== clerkPaths.personnelMfaEnrollment
-          ) {
-            window.location.assign(clerkPaths.personnelMfaEnrollment);
-          }
-        }
-      }
-    };
-
-    window.addEventListener(
-      personnelMfaRequiredEvent,
-      redirectToPersonnelMfa,
-    );
-    return () => {
-      active = false;
-      window.removeEventListener(
-        personnelMfaRequiredEvent,
-        redirectToPersonnelMfa,
-      );
-    };
-  }, [synchronizeSession]);
-
-  const completeClerkSession = useCallback(
-    async (clerkToken, mode = getRequestedAuthMode()) => {
-      refreshEpochRef.current += 1;
-      setLoading(true);
-      setAuthError("");
-
-      try {
-        const result = await synchronizeSession(mode, clerkToken);
-        setUser(result.user);
-        return result;
-      } catch (error) {
-        setUser(null);
-        setAuthError(getApiError(error));
-        throw error;
-      } finally {
-        setLoading(false);
-      }
-    },
-    [synchronizeSession],
-  );
-
-  const refreshUser = useCallback(async () => {
-    const expectedSessionId = clerk.session?.id ?? sessionId;
-    const epoch = refreshEpochRef.current;
-    if (!expectedSessionId) {
-      throw new Error("Your secure session is not ready. Please try again.");
-    }
-    const result = await getCurrentUser();
-    if (refreshEpochRef.current !== epoch || clerk.session?.id !== expectedSessionId) {
-      throw new Error("Your sign-in changed while checking account status.");
-    }
-    setUser((currentUser) => {
-      if (refreshEpochRef.current !== epoch || clerk.session?.id !== expectedSessionId) {
-        return currentUser;
-      }
-      return {
-        ...result.user,
-        ...(result.user.mfa || !currentUser?.mfa
-          ? {}
-          : { mfa: currentUser.mfa }),
-      };
-    });
-    if (refreshEpochRef.current !== epoch || clerk.session?.id !== expectedSessionId) {
-      throw new Error("Your sign-in changed while checking account status.");
-    }
-    return result.user;
-  }, [clerk, sessionId]);
-
-  const retryAuthSync = useCallback(async () => {
-    refreshEpochRef.current += 1;
-    clearSessionSync();
-    setRetryCount((current) => current + 1);
-  }, []);
-
-  const logout = useCallback(async (redirectUrl = clerkPaths.signIn) => {
-    lockOfflineVaults();
-    clearPatientSignupChoice();
-    clearPatientSignupDraft();
-    if (isApplicationMfaClientEnabled && clerk.session?.id) {
-      await revokeApplicationMfaSession();
-    }
-    refreshEpochRef.current += 1;
-    clearSessionSync();
-    setUser(null);
-    setAuthError("");
-    await clerk.signOut({ redirectUrl });
-  }, [clerk]);
-
-  const value = useMemo(
-    () => ({
-      user,
-      loading,
-      authError,
-      authenticationConfigured: true,
-      clerkSignedIn: Boolean(isSignedIn),
-      completeClerkSession,
-      refreshUser,
-      retryAuthSync,
-      logout,
-    }),
-    [
-      authError,
-      completeClerkSession,
-      isSignedIn,
-      loading,
-      logout,
-      refreshUser,
-      retryAuthSync,
-      user,
-    ],
-  );
-
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+function requestedMode() {
+  return sessionStorage.getItem(authModeKey) ??
+    (window.location.pathname.startsWith("/signup") ? "sign-up" : "sign-in");
 }
 
 export function AuthProvider({ children }) {
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(isSupabaseConfigured);
+  const [authError, setAuthError] = useState("");
+  const [signedIn, setSignedIn] = useState(false);
+  const epoch = useRef(0);
+  const sessionSync = useRef(null);
+
+  useEffect(() => {
+    localStorage.removeItem(retiredTokenKey);
+    if (!supabase) {
+      setApiAccessTokenProvider(null);
+      return undefined;
+    }
+    setApiAccessTokenProvider(async () => {
+      const { data } = await supabase.auth.getSession();
+      return data.session?.access_token ?? null;
+    });
+    return () => setApiAccessTokenProvider(null);
+  }, []);
+
+  const synchronize = useCallback(async (mode = requestedMode()) => {
+    if (!supabase) throw new Error("Supabase authentication is not configured.");
+    const { data } = await supabase.auth.getSession();
+    if (!data.session) throw new Error("Your secure session is not ready. Please sign in again.");
+    const key = `${data.session.access_token}:${mode}`;
+    if (sessionSync.current?.key === key) return sessionSync.current.promise;
+    const promise = syncSupabaseSession(data.session.access_token, {
+      mode, termsAccepted: sessionStorage.getItem(termsAcceptedKey) === "true",
+    });
+    sessionSync.current = { key, promise };
+    try {
+      const result = await promise;
+      if (mode === "sign-up") {
+        reconcilePatientSignupDraft(result.user, result.createdDuringSync);
+      }
+      sessionStorage.removeItem(authModeKey);
+      sessionStorage.removeItem(termsAcceptedKey);
+      return result;
+    } catch (error) {
+      sessionSync.current = null;
+      throw error;
+    }
+  }, []);
+
+  const completeSupabaseSession = useCallback(async (mode = requestedMode()) => {
+    const currentEpoch = ++epoch.current;
+    setLoading(true);
+    setAuthError("");
+    try {
+      const result = await synchronize(mode);
+      if (epoch.current === currentEpoch) {
+        setUser(result.user);
+        setSignedIn(true);
+      }
+      return result;
+    } catch (error) {
+      if (epoch.current === currentEpoch) {
+        setUser(null);
+        setAuthError(getApiError(error));
+      }
+      throw error;
+    } finally {
+      if (epoch.current === currentEpoch) setLoading(false);
+    }
+  }, [synchronize]);
+
+  useEffect(() => {
+    if (!supabase) { setLoading(false); return undefined; }
+    let active = true;
+    supabase.auth.getSession().then(({ data }) => {
+      if (!active) return;
+      setSignedIn(Boolean(data.session));
+      if (data.session) {
+        void completeSupabaseSession().catch(() => {});
+      } else {
+        setLoading(false);
+      }
+    }).catch(() => { if (active) setLoading(false); });
+    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!active) return;
+      if (event === "SIGNED_OUT") {
+        epoch.current += 1;
+        sessionSync.current = null;
+        setUser(null);
+        setSignedIn(false);
+        setLoading(false);
+      } else if (event === "SIGNED_IN" && session) {
+        setSignedIn(true);
+        window.setTimeout(() => {
+          if (active) void completeSupabaseSession().catch(() => {});
+        }, 0);
+      }
+    });
+    return () => { active = false; listener.subscription.unsubscribe(); };
+  }, [completeSupabaseSession]);
+
+  useEffect(() => {
+    const onExpired = () => {
+      setAuthError("Your secure session expired. Please sign in again.");
+      clearPatientSignupDraft();
+      clearPatientSignupChoice();
+      void supabase?.auth.signOut({ scope: "local" });
+    };
+    const onMfaRequired = () => {
+      sessionSync.current = null;
+      void completeSupabaseSession("sign-in").catch(() => {}).finally(() => {
+        window.location.assign("/account/mfa-enrollment");
+      });
+    };
+    window.addEventListener(sessionExpiredEvent, onExpired);
+    window.addEventListener(personnelMfaRequiredEvent, onMfaRequired);
+    return () => {
+      window.removeEventListener(sessionExpiredEvent, onExpired);
+      window.removeEventListener(personnelMfaRequiredEvent, onMfaRequired);
+    };
+  }, [completeSupabaseSession]);
+
   useEffect(() => {
     const recheckDraft = () => getPatientSignupDraft();
     recheckDraft();
@@ -420,19 +159,54 @@ export function AuthProvider({ children }) {
     };
   }, []);
 
-  if (!isClerkConfigured) {
-    return <UnconfiguredAuthProvider>{children}</UnconfiguredAuthProvider>;
-  }
+  const refreshUser = useCallback(async () => {
+    const currentEpoch = epoch.current;
+    const result = await getCurrentUser();
+    if (epoch.current !== currentEpoch) throw new Error("Your sign-in changed.");
+    setUser((current) => ({
+      ...result.user,
+      ...(result.user.mfa || !current?.mfa ? {} : { mfa: current.mfa }),
+    }));
+    return result.user;
+  }, []);
 
-  return <ClerkAuthProvider>{children}</ClerkAuthProvider>;
+  const retryAuthSync = useCallback(async () => {
+    sessionSync.current = null;
+    return completeSupabaseSession();
+  }, [completeSupabaseSession]);
+
+  const logout = useCallback(async (redirectUrl = "/login") => {
+    if (document.querySelector('meta[name="eopd-runtime"]')?.content === "lan") {
+      const { bindPreparedAccount } = await import("../lan/device.js");
+      await bindPreparedAccount(null);
+    }
+    clearPatientSignupChoice();
+    clearPatientSignupDraft();
+    if (signedIn) {
+      try { await revokeApplicationMfaSession(); } catch { /* May not be enrolled. */ }
+      try { await api.post("/auth/session/revoke"); } catch { /* Provider sign-out still follows. */ }
+    }
+    epoch.current += 1;
+    sessionSync.current = null;
+    setUser(null);
+    setSignedIn(false);
+    await supabase?.auth.signOut({ scope: "local" });
+    window.location.assign(redirectUrl);
+  }, [signedIn]);
+
+  const value = useMemo(() => ({
+    user, loading, authError,
+    authenticationConfigured: isSupabaseConfigured,
+    supabaseSignedIn: signedIn,
+    completeSupabaseSession, refreshUser, retryAuthSync, logout,
+  }), [user, loading, authError, signedIn, completeSupabaseSession,
+    refreshUser, retryAuthSync, logout]);
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {
   const context = useContext(AuthContext);
-
-  if (!context) {
-    throw new Error("useAuth must be used inside AuthProvider.");
-  }
-
+  if (!context) throw new Error("useAuth must be used inside AuthProvider.");
   return context;
 }

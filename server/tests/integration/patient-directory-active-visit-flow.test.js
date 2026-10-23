@@ -358,7 +358,7 @@ async function main() {
   assert.deepEqual(checkoutPayload.data.attributes.line_items, [{
     amount: 25000,
     currency: "PHP",
-    name: "OPD consultation",
+    name: "OPD by-schedule consultation",
     quantity: 1,
   }]);
   await assertRestoredOnce(checkoutFixture.patientId);

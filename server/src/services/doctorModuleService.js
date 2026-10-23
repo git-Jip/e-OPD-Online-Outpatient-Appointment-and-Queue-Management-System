@@ -1,3 +1,4 @@
+import { protectClinicService } from "../clinic-outage/writerContext.js";
 import { prisma } from "../config/prisma.js";
 import { priorityDocumentMetadata, readPriorityDocument } from "./priorityDocumentStorageService.js";
 import { AppError } from "../common/utils/AppError.js";
@@ -335,7 +336,7 @@ export async function getDoctorModuleProfile(userId) {
   throw new AppError("Profile not found for this account.", 404);
 }
 
-export async function updateDoctorModuleProfile(userId, input) {
+async function updateDoctorModuleProfileClinicImplementation(userId, input) {
   const user = await prisma.user.findUnique({
     where: { id: userId },
     include: { role: true, doctor: true, doctorSecretary: true },
@@ -465,7 +466,7 @@ export async function listDoctorSchedules(userId) {
   return schedules.map(serializeSchedule);
 }
 
-export async function createDoctorSchedule(userId, rawInput) {
+async function createDoctorScheduleClinicImplementation(userId, rawInput) {
   const doctor = await getDoctorForUser(userId);
   const input = normalizeScheduleInput(rawInput);
   await ensureNoScheduleConflict(doctor.id, input);
@@ -487,7 +488,7 @@ export async function createDoctorSchedule(userId, rawInput) {
   }
 }
 
-export async function updateDoctorSchedule(userId, scheduleId, rawInput) {
+async function updateDoctorScheduleClinicImplementation(userId, scheduleId, rawInput) {
   const doctor = await getDoctorForUser(userId);
   const existing = await prisma.doctorSchedule.findFirst({
     where: { id: scheduleId, doctorId: doctor.id },
@@ -506,7 +507,7 @@ export async function updateDoctorSchedule(userId, scheduleId, rawInput) {
   return serializeSchedule(schedule);
 }
 
-export async function deleteDoctorSchedule(userId, scheduleId) {
+async function deleteDoctorScheduleClinicImplementation(userId, scheduleId) {
   const doctor = await getDoctorForUser(userId);
   const schedule = await prisma.doctorSchedule.findFirst({
     where: { id: scheduleId, doctorId: doctor.id },
@@ -531,7 +532,7 @@ export async function listDoctorUnavailability(userId) {
   return exceptions.map(serializeException);
 }
 
-export async function addDoctorUnavailability(userId, input) {
+async function addDoctorUnavailabilityClinicImplementation(userId, input) {
   const doctor = await getDoctorForUser(userId);
   if (input.exceptionDate < getBusinessDateText()) {
     throw new AppError("Unavailable periods cannot be added in the past.", 400);
@@ -688,7 +689,7 @@ export async function addDoctorUnavailability(userId, input) {
   return result;
 }
 
-export async function cancelDoctorAppointmentsByDate(userId, input) {
+async function cancelDoctorAppointmentsByDateClinicImplementation(userId, input) {
   const doctor = await getDoctorForUser(userId);
   if (input.appointmentDate < getBusinessDateText()) {
     throw new AppError("Appointments cannot be cancelled for a past date.", 400);
@@ -816,7 +817,7 @@ export async function cancelDoctorAppointmentsByDate(userId, input) {
   return { cancelledAppointments };
 }
 
-export async function removeDoctorUnavailability(userId, exceptionId) {
+async function removeDoctorUnavailabilityClinicImplementation(userId, exceptionId) {
   const doctor = await getDoctorForUser(userId);
   const exception = await prisma.scheduleException.findFirst({
     where: {
@@ -923,7 +924,7 @@ export async function listDoctorAppointments(userId, query) {
   };
 }
 
-export async function reviewDoctorAppointment(userId, appointmentId, input) {
+async function reviewDoctorAppointmentClinicImplementation(userId, appointmentId, input) {
   const doctor = await getDoctorForUser(userId);
   await expirePastAppointments({ doctorId: doctor.id, appointmentId });
   const reviewedAt = new Date();
@@ -1024,7 +1025,7 @@ export async function reviewDoctorAppointment(userId, appointmentId, input) {
   return serializeDoctorAppointment(updated);
 }
 
-export async function recordDoctorAppointmentDiagnosis(
+async function recordDoctorAppointmentDiagnosisClinicImplementation(
   userId,
   appointmentId,
   input,
@@ -1092,7 +1093,7 @@ export async function recordDoctorAppointmentDiagnosis(
   return serializeDoctorAppointment(updated);
 }
 
-export async function assignSecretaryAppointmentToQueue(userId, appointmentId) {
+async function assignSecretaryAppointmentToQueueClinicImplementation(userId, appointmentId) {
   const reviewer = await prisma.user.findUnique({
     where: { id: userId },
     select: { role: { select: { code: true } } },
@@ -1185,7 +1186,7 @@ export async function assignSecretaryAppointmentToQueue(userId, appointmentId) {
   return serializeDoctorAppointment(updated);
 }
 
-export async function autoAssignSecretaryQueueNumbers(userId, input) {
+async function autoAssignSecretaryQueueNumbersClinicImplementation(userId, input) {
   const reviewer = await prisma.user.findUnique({
     where: { id: userId },
     select: { role: { select: { code: true } } },
@@ -1307,7 +1308,7 @@ export async function autoAssignSecretaryQueueNumbers(userId, input) {
   };
 }
 
-export async function updateSecretaryQueueEntryStatus(
+async function updateSecretaryQueueEntryStatusClinicImplementation(
   userId,
   queueId,
   status,
@@ -1502,7 +1503,7 @@ export async function updateSecretaryQueueEntryStatus(
   };
 }
 
-export async function updateSecretaryQueueSessionStatus(
+async function updateSecretaryQueueSessionStatusClinicImplementation(
   userId,
   sessionId,
   status,
@@ -1593,7 +1594,7 @@ function serializeSecretaryPriority(request) {
   };
 }
 
-export async function createSecretaryPriorityRequest(userId, input) {
+async function createSecretaryPriorityRequestClinicImplementation(userId, input) {
   const doctor = await getDoctorForUser(userId);
   const queue = await prisma.queue.findFirst({
     where: {
@@ -1673,7 +1674,7 @@ export async function getSecretaryPriorityDocument(userId, requestId) {
   return { fileName: request.documentFileName, mimeType: request.documentMimeType, body: await readPriorityDocument(request.documentStoragePath) };
 }
 
-export async function verifySecretaryPriorityRequest(
+async function verifySecretaryPriorityRequestClinicImplementation(
   userId,
   requestId,
   input,
@@ -1754,7 +1755,7 @@ export async function verifySecretaryPriorityRequest(
   };
 }
 
-export async function notifySecretaryQueueEntry(userId, queueId, noticeType) {
+async function notifySecretaryQueueEntryClinicImplementation(userId, queueId, noticeType) {
   const doctor = await getDoctorForUser(userId);
   const queue = await prisma.queue.findFirst({
     where: {
@@ -1950,7 +1951,7 @@ export async function listDoctorPatients(userId, query) {
     : results;
 }
 
-export async function cancelDoctorAppointment(
+async function cancelDoctorAppointmentClinicImplementation(
   userId,
   appointmentId,
   reason,
@@ -2052,7 +2053,7 @@ function requireSecretary(actor, message) {
    second lookup a minute and a half later still earns its own row. */
 const WALK_IN_SEARCH_AUDIT_WINDOW_MS = 60_000;
 
-export async function registerSecretaryWalkIn(userId, input) {
+async function registerSecretaryWalkInClinicImplementation(userId, input) {
   const actor = await prisma.user.findUnique({
     where: { id: userId },
     select: { role: { select: { code: true } } },
@@ -2170,3 +2171,38 @@ export async function searchWalkInPatients(userId, query) {
     seenByYourDoctor: patient.appointments.length > 0,
   }));
 }
+
+export const updateDoctorModuleProfile = protectClinicService(updateDoctorModuleProfileClinicImplementation, "user:0");
+
+export const createDoctorSchedule = protectClinicService(createDoctorScheduleClinicImplementation, "actorSchedule:0:1");
+
+export const updateDoctorSchedule = protectClinicService(updateDoctorScheduleClinicImplementation, "schedule:1:2");
+
+export const deleteDoctorSchedule = protectClinicService(deleteDoctorScheduleClinicImplementation, "schedule:1:2");
+
+export const addDoctorUnavailability = protectClinicService(addDoctorUnavailabilityClinicImplementation, "actorDay:0:1:exceptionDate");
+
+export const removeDoctorUnavailability = protectClinicService(removeDoctorUnavailabilityClinicImplementation, "absence:1");
+
+export const cancelDoctorAppointmentsByDate = protectClinicService(cancelDoctorAppointmentsByDateClinicImplementation, "actorDay:0:1:appointmentDate");
+
+export const reviewDoctorAppointment = protectClinicService(reviewDoctorAppointmentClinicImplementation, "appointment:1");
+
+export const recordDoctorAppointmentDiagnosis = protectClinicService(recordDoctorAppointmentDiagnosisClinicImplementation, "appointment:1");
+
+export const assignSecretaryAppointmentToQueue = protectClinicService(assignSecretaryAppointmentToQueueClinicImplementation, "appointment:1");
+
+export const autoAssignSecretaryQueueNumbers = protectClinicService(autoAssignSecretaryQueueNumbersClinicImplementation, "actorDay:0:1:date");
+
+export const updateSecretaryQueueEntryStatus = protectClinicService(updateSecretaryQueueEntryStatusClinicImplementation, "queue:1");
+
+export const updateSecretaryQueueSessionStatus = protectClinicService(updateSecretaryQueueSessionStatusClinicImplementation, "session:1");
+
+export const createSecretaryPriorityRequest = protectClinicService(createSecretaryPriorityRequestClinicImplementation, "priorityCreate:1");
+
+export const verifySecretaryPriorityRequest = protectClinicService(verifySecretaryPriorityRequestClinicImplementation, "priority:1");
+
+export const cancelDoctorAppointment = protectClinicService(cancelDoctorAppointmentClinicImplementation, "appointment:1");
+
+export const registerSecretaryWalkIn = protectClinicService(registerSecretaryWalkInClinicImplementation, "actorDay:0:1:appointmentDate");
+export const notifySecretaryQueueEntry = protectClinicService(notifySecretaryQueueEntryClinicImplementation, "queue:1");

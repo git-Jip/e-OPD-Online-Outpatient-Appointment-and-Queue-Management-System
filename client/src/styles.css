@@ -312,16 +312,6 @@ textarea {
   }
 }
 
-/* Edge and IE draw their own reveal and clear controls inside a password field
-   once it has a value, so every PasswordField showed TWO eyes in Edge: the
-   native one and the component's own button at
-   components/common/PasswordField.jsx:78. The native control is unstyleable,
-   does not follow the component's aria-pressed state, and only appears while
-   the field is non-empty -- which is why the confirm field looked different
-   from the one being typed into.
-
-   Unlayered on purpose: these are vendor pseudo-elements and must not be
-   outranked by a utility. */
 input::-ms-reveal,
 input::-ms-clear {
   display: none;
@@ -370,19 +360,6 @@ input::-ms-clear {
     @apply fixed right-4 top-24 z-50 max-w-sm rounded-xl border border-pending-200 bg-pending-50 p-3 text-sm font-bold text-pending-800 shadow-lg shadow-pending-900/10 sm:right-6;
     animation: toast-dismiss 5s ease forwards;
     margin-top: 0 !important;
-  }
-
-  .offline-status-toast:hover,
-  .offline-status-toast:focus-within {
-    animation-play-state: paused;
-  }
-
-  .offline-sync-toast-attention {
-    animation-duration: 12s;
-  }
-
-  .offline-preparation-action {
-    animation: none;
   }
 
   /* The landing page runs on pure neutral greys while the rest of the app keeps
@@ -680,8 +657,8 @@ input::-ms-clear {
   /* At desktop size the auth screen is a fixed app screen: the page itself
      never scrolls. The two columns are exactly the viewport minus the header.
      Only the FORM column scrolls inside itself, because its height is the one
-     we do not control -- Clerk adds fields for two-factor, errors and
-     verification codes -- and a locked page that hides the submit button is
+     we do not control as validation and recovery details appear, and a locked
+     page that hides the submit button is
      worse than a scrollbar. The visual column absorbs the slack in its photo
      instead (see `flex-1 min-h-0` on the plate).
      Below lg the columns stack and the page scrolls normally; a phone cannot

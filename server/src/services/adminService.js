@@ -1,8 +1,9 @@
+import { protectClinicService } from "../clinic-outage/writerContext.js";
 import { hash } from "bcryptjs";
-import { clerkClient } from "@clerk/express";
+import { identityClient as clerkClient } from "../security/supabaseIdentity.js";
 import { AppError } from "../common/utils/AppError.js";
 import {
-  clerkEnv,
+  supabaseAuthEnv as clerkEnv,
   env,
   isLegacyPasswordAuthEnabled,
 } from "../config/env.js";
@@ -25,7 +26,7 @@ const userInclude = {
   administrator: true,
 };
 
-const clerkIdentityPrefix = "clerk:";
+const clerkIdentityPrefix = "supabase:";
 
 export function getLinkedClerkUserId(firebaseUid) {
   if (
@@ -286,7 +287,7 @@ export async function resolveRecoveryVerifier(database, actorUserId, userId, ver
   return { verifierUserId: verifier.id, verifierRole: verifier.role.code };
 }
 
-export async function recoverApplicationManagedUserMfa(actor, userId, clerkUserId, reason, verifierEmail, {
+async function recoverApplicationManagedUserMfaClinicImplementation(actor, userId, clerkUserId, reason, verifierEmail, {
   clerk = clerkClient,
   database = prisma,
   audit = writeAuditTrail,
@@ -373,12 +374,12 @@ export async function recoverApplicationManagedUserMfa(actor, userId, clerkUserI
   return { userId, revokedSessionCount };
 }
 
-export async function recoverManagedUserMfa(actor, userId, reason, verifierEmail, {
+async function recoverManagedUserMfaClinicImplementation(actor, userId, reason, verifierEmail, {
   clerk = clerkClient,
   database = prisma,
   audit = writeAuditTrail,
   resetFactor = resetApplicationMfaFactor,
-  clerkConfigured = clerkEnv.isConfigured,
+  clerkConfigured = clerkEnv.isAdminConfigured,
   applicationMfaEnabled = isApplicationMfaAuthorizationEnabled,
 } = {}) {
   if (actor.actorUserId === userId) {
@@ -390,7 +391,7 @@ export async function recoverManagedUserMfa(actor, userId, reason, verifierEmail
   }
 
   if (!clerkConfigured) {
-    throw new AppError("Clerk authentication is not configured.", 503);
+    throw new AppError("Supabase authentication is not configured.", 503);
   }
 
   const user = await database.user.findUnique({
@@ -409,7 +410,7 @@ export async function recoverManagedUserMfa(actor, userId, reason, verifierEmail
 
   const clerkUserId = getLinkedClerkUserId(user.firebaseUid);
   if (!clerkUserId) {
-    throw new AppError("The target account is not linked to Clerk.", 409);
+    throw new AppError("The target account is not linked to Supabase.", 409);
   }
 
   if (applicationMfaEnabled()) {
@@ -461,7 +462,7 @@ export async function recoverManagedUserMfa(actor, userId, reason, verifierEmail
 
   if (failedSessionCount > 0) {
     throw new AppError(
-      "MFA was reset, but one or more active sessions could not be revoked. Review the audit trail and revoke them in Clerk.",
+      "MFA was reset, but one or more active sessions could not be revoked. Review the audit trail and revoke them in Supabase.",
       502,
     );
   }
@@ -480,9 +481,9 @@ export async function createManagedUser(
     throw new AppError("A temporary password is required in test mode.", 400);
   }
 
-  if (!useLegacyPassword && !clerkEnv.isConfigured) {
+  if (!useLegacyPassword && !clerkEnv.isAdminConfigured) {
     throw new AppError(
-      "Clerk must be configured before personnel accounts can be created.",
+      "Supabase Auth must be configured before personnel accounts can be created.",
       503,
     );
   }
@@ -566,7 +567,7 @@ export async function createManagedUser(
         );
         if (!verifiedEmail) {
           throw new AppError(
-            "This email already exists in Clerk but is not verified. Ask the user to verify it before creating the personnel account.",
+            "This email already exists in Supabase but is not verified. Ask the user to verify it before creating the personnel account.",
             409,
           );
         }
@@ -580,20 +581,24 @@ export async function createManagedUser(
           include: userInclude,
         });
       } else {
-        await clerkClient.invitations.createInvitation({
+        const invitedUser = await clerkClient.invitations.createInvitation({
           emailAddress: input.email,
           notify: true,
-          expiresInDays: 7,
           /* Built from the request, not CLIENT_URL: this link is emailed and
              has to still work days later. CLIENT_URL is a snapshot the tunnel
              script rewrites, so an invitation sent while it held a tunnel
              hostname pointed at a host that stopped resolving the moment that
              tunnel went down. */
           redirectUrl: new URL(
-            "/signup",
+            "/auth/complete?mode=sign-in",
             clientOrigin || env.CLIENT_URL,
           ).toString(),
           publicMetadata: { eopdRole: input.role },
+        });
+        user = await prisma.user.update({
+          where: { id: user.id },
+          data: { firebaseUid: `${clerkIdentityPrefix}${invitedUser.id}` },
+          include: userInclude,
         });
         invitationSent = true;
       }
@@ -605,7 +610,7 @@ export async function createManagedUser(
       }
 
       throw new AppError(
-        "Clerk could not create or link this personnel account. No local account was kept.",
+        "Supabase could not create or link this personnel account. No local account was kept.",
         502,
       );
     }
@@ -626,7 +631,7 @@ export async function createManagedUser(
   return serialized;
 }
 
-export async function updateManagedUserStatus(actor, userId, status) {
+async function updateManagedUserStatusClinicImplementation(actor, userId, status) {
   if (actor.actorUserId === userId) {
     throw new AppError("You cannot change your own account status.", 409);
   }
@@ -693,7 +698,7 @@ export async function updateManagedUserStatus(actor, userId, status) {
   return serializeManagedUser(updated);
 }
 
-export async function assignManagedUserRole(actor, userId, input) {
+async function assignManagedUserRoleClinicImplementation(actor, userId, input) {
   if (actor.actorUserId === userId) {
     throw new AppError("You cannot change your own role.", 409);
   }
@@ -913,7 +918,7 @@ export async function getAccessMatrix() {
   };
 }
 
-export async function updateRoleAccess(actor, roleCode, permissionCodes) {
+async function updateRoleAccessClinicImplementation(actor, roleCode, permissionCodes) {
   const role = await prisma.role.findUnique({
     where: { code: roleCode },
     include: {
@@ -1037,7 +1042,7 @@ export async function listAuditTrails(query) {
   }));
 }
 
-export async function archiveUser(actor, userId, reason) {
+async function archiveUserClinicImplementation(actor, userId, reason) {
   if (actor.actorUserId === userId) {
     throw new AppError("You cannot archive your own account.", 409);
   }
@@ -1160,7 +1165,7 @@ export async function listArchives({ cursor, limit = 50 } = {}) {
   };
 }
 
-export async function restoreArchive(actor, archiveId) {
+async function restoreArchiveClinicImplementation(actor, archiveId) {
   const archive = await prisma.archive.findUnique({
     where: { id: archiveId },
   });
@@ -1218,3 +1223,17 @@ export async function restoreArchive(actor, archiveId) {
 
   return { status: originalStatus };
 }
+
+export const updateManagedUserStatus = protectClinicService(updateManagedUserStatusClinicImplementation, "user:1");
+
+export const assignManagedUserRole = protectClinicService(assignManagedUserRoleClinicImplementation, "user:1");
+
+export const updateRoleAccess = protectClinicService(updateRoleAccessClinicImplementation, "role:1");
+
+export const archiveUser = protectClinicService(archiveUserClinicImplementation, "user:1");
+
+export const restoreArchive = protectClinicService(restoreArchiveClinicImplementation, "archive:1");
+
+export const recoverManagedUserMfa = protectClinicService(recoverManagedUserMfaClinicImplementation, "user:1");
+
+export const recoverApplicationManagedUserMfa = protectClinicService(recoverApplicationManagedUserMfaClinicImplementation, "user:1");

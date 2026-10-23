@@ -69,10 +69,14 @@ export function assertDefensePreviewEnvironment(config = process.env) {
     "CLIENT_URL",
   );
 
-  requireSetting(/^pk_test_[A-Za-z0-9_-]{10,}$/.test(config.CLERK_PUBLISHABLE_KEY ?? ""),
-    "CLERK_PUBLISHABLE_KEY");
-  requireSetting(/^sk_test_[A-Za-z0-9_-]{10,}$/.test(config.CLERK_SECRET_KEY ?? ""),
-    "CLERK_SECRET_KEY");
+  const auth = parseUrl(config.SUPABASE_AUTH_URL, "SUPABASE_AUTH_URL");
+  requireSetting(auth.protocol === "https:" && auth.hostname.endsWith(".supabase.co") &&
+    auth.pathname === "/" && !auth.port && !auth.username && !auth.password &&
+    !auth.search && !auth.hash, "SUPABASE_AUTH_URL");
+  requireSetting(/^sb_publishable_[A-Za-z0-9_-]{10,}$/.test(config.SUPABASE_AUTH_PUBLISHABLE_KEY ?? ""),
+    "SUPABASE_AUTH_PUBLISHABLE_KEY");
+  requireSetting(/^sb_secret_[A-Za-z0-9_-]{10,}$/.test(config.SUPABASE_AUTH_SECRET_KEY ?? ""),
+    "SUPABASE_AUTH_SECRET_KEY");
   requireSetting(/^pk_test_[A-Za-z0-9_-]{10,}$/.test(config.PAYMONGO_PUBLIC_KEY ?? ""),
     "PAYMONGO_PUBLIC_KEY");
   requireSetting(/^sk_test_[A-Za-z0-9_-]{10,}$/.test(config.PAYMONGO_SECRET_KEY ?? ""),

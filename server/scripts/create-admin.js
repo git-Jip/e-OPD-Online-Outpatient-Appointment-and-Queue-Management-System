@@ -1,9 +1,9 @@
-import { clerkClient } from "@clerk/express";
+import { identityClient } from "../src/security/supabaseIdentity.js";
 import { createInterface } from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import { ZodError } from "zod";
 import { createManagedUserSchema } from "../src/common/validators/adminSchemas.js";
-import { clerkEnv, env } from "../src/config/env.js";
+import { supabaseAuthEnv, env } from "../src/config/env.js";
 import { prisma } from "../src/config/prisma.js";
 import { ensureSystemRoles } from "../src/services/roleService.js";
 
@@ -14,9 +14,9 @@ async function ask(label) {
 }
 
 try {
-  if (!clerkEnv.isConfigured) {
+  if (!supabaseAuthEnv.isAdminConfigured) {
     throw new Error(
-      "Configure Clerk before creating the first administrator account.",
+      "Configure Supabase Auth before creating the first administrator account.",
     );
   }
 
@@ -67,11 +67,11 @@ try {
 
   let invitationSent = false;
   try {
-    const clerkUsers = await clerkClient.users.getUserList({
+    const authUsers = await identityClient.users.getUserList({
       emailAddress: [details.email],
       limit: 2,
     });
-    const existing = clerkUsers.data.find((candidate) =>
+    const existing = authUsers.data.find((candidate) =>
       candidate.emailAddresses.some(
         (address) =>
           address.emailAddress.trim().toLowerCase() === details.email,
@@ -86,24 +86,27 @@ try {
       );
       if (!verified) {
         throw new Error(
-          "This email exists in Clerk but is not verified. Verify it first.",
+          "This email exists in Supabase but is not verified. Verify it first.",
         );
       }
 
       user = await prisma.user.update({
         where: { id: user.id },
         data: {
-          firebaseUid: `clerk:${existing.id}`,
+          firebaseUid: `supabase:${existing.id}`,
           emailVerifiedAt: new Date(),
         },
       });
     } else {
-      await clerkClient.invitations.createInvitation({
+      const invited = await identityClient.invitations.createInvitation({
         emailAddress: details.email,
         notify: true,
-        expiresInDays: 7,
-        redirectUrl: new URL("/signup", env.CLIENT_URL).toString(),
+        redirectUrl: new URL("/auth/complete?mode=sign-in", env.CLIENT_URL).toString(),
         publicMetadata: { eopdRole: "ADMIN" },
+      });
+      user = await prisma.user.update({
+        where: { id: user.id },
+        data: { firebaseUid: `supabase:${invited.id}` },
       });
       invitationSent = true;
     }
@@ -129,8 +132,8 @@ try {
 
   console.log(
     invitationSent
-      ? "Administrator account created and Clerk invitation sent."
-      : "Administrator account created and linked to the existing Clerk user.",
+      ? "Administrator account created and Supabase invitation sent."
+      : "Administrator account created and linked to the existing Supabase user.",
   );
 } catch (error) {
   if (error instanceof ZodError) {
@@ -140,7 +143,7 @@ try {
     process.exitCode = 1;
   } else if (error.code === "P2002") {
     console.error(
-      "That email, employee number, contact number, or Clerk identity is already in use.",
+      "That email, employee number, contact number, or Supabase identity is already in use.",
     );
     process.exitCode = 1;
   } else {

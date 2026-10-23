@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import { hash } from "bcryptjs";
+import jwt from "jsonwebtoken";
 import { app } from "../../src/app.js";
 import {
   getBusinessDateText,
   getBusinessTimeText,
 } from "../../src/common/utils/date.js";
 import { prisma } from "../../src/config/prisma.js";
-import { syncClerkUser } from "../../src/services/authService.js";
+import { env } from "../../src/config/env.js";
+import { getSessionVersion } from "../../src/services/authService.js";
 import { ensureSystemRoles } from "../../src/services/roleService.js";
+import { removePriorityDocument } from "../../src/services/priorityDocumentStorageService.js";
 
 const stamp = Date.now().toString().slice(-8);
 const patientEmail = `patient-flow-${stamp}@eopd.test`;
@@ -85,7 +88,7 @@ async function request(path, options = {}) {
   const response = await fetch(`${baseUrl}${path}`, {
     ...options,
     headers: {
-      "Content-Type": "application/json",
+      ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
       ...options.headers,
     },
   });
@@ -239,7 +242,7 @@ try {
     data: [
       { code: "OPD_CONSULTATION", name: "OPD consultation", amount: 650 },
       { code: "OPD_SCHEDULE_CONSULTATION", name: "By schedule consultation", amount: 450 },
-      { code: "REQUEST_MEDICAL_CERTIFICATE", name: "Medical certificate", amount: 125 },
+      { code: "REQUEST_MEDICAL_CERTIFICATE", category: "MEDICAL_REQUEST", name: "Medical certificate", amount: 125 },
     ].map((rule) => ({ ...rule, doctorId: doctorUser.doctor.id, createdById: doctorUser.id, updatedById: doctorUser.id })),
   });
 
@@ -331,24 +334,20 @@ try {
     },
   });
 
-  const incompleteGooglePatient = await syncClerkUser(
-    {
-      id: `patient-flow-google-${stamp}`,
-      legalAcceptedAt: Date.now(),
-      primaryEmailAddress: {
-        emailAddress: `patient-flow-google-${stamp}@eopd.test`,
-        verification: { status: "verified" },
-      },
-      emailAddresses: [],
-    },
-    { mode: "sign-up" },
-  );
-  incompleteGooglePatientUserId = incompleteGooglePatient.user.id;
-  assert.equal(incompleteGooglePatient.redirectPath, "/patient/profile");
-  assert.equal(incompleteGooglePatient.user.profileComplete, false);
+  const patientRole = await prisma.role.findUniqueOrThrow({ where: { code: "PATIENT" } });
+  const incompletePatient = await prisma.user.create({ data: {
+    email: `patient-flow-incomplete-${stamp}@eopd.test`,
+    roleId: patientRole.id,
+    termsAcceptedAt: new Date(), termsVersion: "1.0",
+  } });
+  incompleteGooglePatientUserId = incompletePatient.id;
+  assert.equal(await prisma.patient.findUnique({ where: { userId: incompletePatient.id } }), null);
+  const incompletePatientToken = jwt.sign({
+    role: "PATIENT", sessionVersion: getSessionVersion(null),
+  }, env.JWT_SECRET, { subject: incompletePatient.id, expiresIn: "1h" });
 
   const incompleteGoogleHeaders = {
-    Authorization: `Bearer ${incompleteGooglePatient.accessToken}`,
+    Authorization: `Bearer ${incompletePatientToken}`,
   };
   const incompleteProfile = await request("/patient/profile", {
     headers: incompleteGoogleHeaders,
@@ -367,7 +366,7 @@ try {
       middleName: "",
       lastName: "Patient",
       suffix: "",
-      contactNumber: `0920${stamp}`,
+      contactNumber: `092${stamp}`,
       addressLine: "Existing Patient Address",
       city: "Balayan",
       province: "Batangas",
@@ -477,15 +476,16 @@ try {
     /400: Please check the submitted information\./,
   );
 
+  const priorityBooking = new FormData();
+  for (const [name, value] of Object.entries({
+    doctorId: doctorUser.doctor.id, appointmentDate, bookingPath: "SCHEDULE",
+    reasonForVisit: "General outpatient consultation", priorityCategory: "SENIOR_CITIZEN",
+  })) priorityBooking.append(name, value);
+  priorityBooking.append("priorityId", new Blob(["%PDF-1.4\nFictional priority ID for an isolated integration test."], { type: "application/pdf" }), "synthetic-priority-id.pdf");
   const booking = await request("/patient/appointments", {
     method: "POST",
     headers: authHeaders,
-    body: JSON.stringify({
-      doctorId: doctorUser.doctor.id,
-      appointmentDate,
-      bookingPath: "SCHEDULE",
-      reasonForVisit: "General outpatient consultation",
-    }),
+    body: priorityBooking,
   });
   assert.equal(booking.appointment.status, "IN_QUEUE");
   assert.equal(booking.appointment.bookingPath, "SCHEDULE");
@@ -496,6 +496,7 @@ try {
   assert.equal(declaredPriorityClaim.category, "SENIOR_CITIZEN");
   assert.equal(declaredPriorityClaim.status, "PENDING");
   assert.ok(declaredPriorityClaim.queueEntryId);
+  assert.equal(declaredPriorityClaim.documentFileName, "synthetic-priority-id.pdf");
 
   const secondPatientSignup = await request("/auth/signup", {
     method: "POST",
@@ -1273,7 +1274,7 @@ try {
   });
   await assert.rejects(
     request("/patient/profile", { headers: newAuthHeaders }),
-    /401: Your account is unavailable/,
+    /401: Your session is invalid or expired/,
   );
 
   console.log(
@@ -1282,6 +1283,13 @@ try {
 } finally {
   if (server) {
     await new Promise((resolve) => server.close(resolve));
+  }
+
+  if (doctorUserId) {
+    const priorityDocuments = await prisma.priorityRequest.findMany({
+      where: { appointment: { doctor: { userId: doctorUserId } } }, select: { documentStoragePath: true },
+    });
+    for (const document of priorityDocuments) await removePriorityDocument(document.documentStoragePath);
   }
 
   const fixtureQueueSessions = doctorUserId

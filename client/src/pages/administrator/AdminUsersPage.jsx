@@ -323,8 +323,8 @@ export function AdminUsersPage() {
       const createdUser = await createUserWithVerification(form);
       setMessage(
         createdUser.invitationSent
-          ? "Personnel account created. Clerk sent a secure account invitation to the user."
-          : "Personnel account created and linked to the user's existing Clerk account.",
+          ? "Personnel account created. Supabase sent a secure account invitation to the user."
+          : "Personnel account created and linked to the user's existing Supabase account.",
       );
       setForm(initialForm);
       setShowForm(false);
@@ -403,8 +403,8 @@ export function AdminUsersPage() {
       await recoverMfaWithVerification(user.id, reason.trim(), verifierEmail.trim());
       setMessage(
         user.role === "PATIENT"
-          ? "MFA methods were reset and all active Clerk sessions were revoked. Authenticator MFA is optional for patients, so the patient may sign in and enroll again from Account Security."
-          : "MFA methods were reset and all active Clerk sessions were revoked. Personnel access remains blocked until the user enrolls an authenticator again and signs in with it.",
+          ? "MFA methods were reset and active app sessions were revoked. Authenticator MFA is optional for patients, so the patient may sign in and enroll again from Account Security."
+          : "MFA methods were reset and active app sessions were revoked. Personnel access remains blocked until the user enrolls an authenticator again and signs in with it.",
       );
     } catch (requestError) {
       setError(getSensitiveActionError(requestError));
@@ -723,7 +723,7 @@ export function AdminUsersPage() {
               required
             />
             <div className="rounded-xl border border-brand-200 bg-brand-50 p-3 text-sm leading-6 text-brand-900 sm:col-span-2">
-              Clerk sends the personnel member a secure invitation. They create
+              Supabase sends the personnel member a secure invitation. They create
               their own password and enroll in the required multi-factor
               authentication during account setup.
             </div>
@@ -937,7 +937,7 @@ export function AdminUsersPage() {
                             title={
                               user.clerkLinked
                                 ? "Reset MFA after verifying the user's identity"
-                                : "The user must accept the Clerk invitation first"
+                                : "The user must accept the Supabase invitation first"
                             }
                           >
                             Reset MFA

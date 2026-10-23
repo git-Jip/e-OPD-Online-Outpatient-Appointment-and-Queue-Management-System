@@ -6,7 +6,8 @@ const today = getLocalDateText();
 const previousDay = new Date();
 previousDay.setDate(previousDay.getDate() - 1);
 const latestPastDate = getLocalDateText(previousDay);
-const contactNumberPattern = /^\+?[0-9]{10,15}$/;
+const contactNumberPattern = /^[0-9]{11}$/;
+const containsNumber = /\p{N}/u;
 
 function emptyDetails() {
   return {
@@ -50,12 +51,19 @@ function validateDetails(details, isExistingPatient) {
 
   if (details.firstName.trim().length < 2) {
     errors.firstName = "First name must contain at least 2 characters.";
+  } else if (containsNumber.test(details.firstName)) {
+    errors.firstName = "First name cannot contain numbers.";
+  }
+  if (containsNumber.test(details.middleName)) {
+    errors.middleName = "Middle name cannot contain numbers.";
   }
   if (details.lastName.trim().length < 2) {
     errors.lastName = "Last name must contain at least 2 characters.";
+  } else if (containsNumber.test(details.lastName)) {
+    errors.lastName = "Last name cannot contain numbers.";
   }
   if (!contactNumberPattern.test(details.contactNumber.trim())) {
-    errors.contactNumber = "Enter a valid 10 to 15 digit contact number.";
+    errors.contactNumber = "Enter an 11-digit contact number.";
   }
   if (!isPastDate(details.dateOfBirth)) {
     errors.dateOfBirth = "Enter a birth date before today.";
@@ -119,7 +127,7 @@ export function PreAccountPatientForm({ patientChoice, initialDetails, onChangeT
         <FormField label="Middle name" name="middleName" autoComplete="off" maxLength={100} value={details.middleName} error={errors.middleName} onChange={updateField} />
         <FormField label="Last name" name="lastName" autoComplete="off" required maxLength={100} value={details.lastName} error={errors.lastName} onChange={updateField} />
         <FormField label="Suffix" name="suffix" autoComplete="off" maxLength={20} value={details.suffix} error={errors.suffix} onChange={updateField} />
-        <FormField label="Contact number" name="contactNumber" type="tel" inputMode="tel" autoComplete="off" required value={details.contactNumber} error={errors.contactNumber} onChange={updateField} />
+        <FormField label="Contact number" name="contactNumber" type="tel" inputMode="numeric" autoComplete="off" required maxLength={11} value={details.contactNumber} error={errors.contactNumber} onChange={updateField} />
         <label className="block text-sm font-semibold text-ink">
           Gender
           <select name="gender" value={details.gender} onChange={updateField} className="aesthetic-input mt-1.5">

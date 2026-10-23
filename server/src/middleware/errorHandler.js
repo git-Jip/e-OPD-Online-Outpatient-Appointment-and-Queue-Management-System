@@ -1,7 +1,6 @@
 import jwt from "jsonwebtoken";
 import { ZodError } from "zod";
 import { AppError } from "../common/utils/AppError.js";
-import { safeClerkSyncFailure } from "../security/clerkSyncTrace.js";
 
 const { JsonWebTokenError, TokenExpiredError } = jwt;
 
@@ -10,6 +9,9 @@ export function notFound(req, _res, next) {
 }
 
 export function errorHandler(error, req, res, _next) {
+  if (error.code === "CLINIC_SCOPE_PAUSED" || String(error.message).includes("CLINIC_SCOPE_PAUSED")) {
+    return res.status(409).json({ code: "CLINIC_SCOPE_PAUSED", message: "This clinic action is paused while ownership or synchronization is being checked." });
+  }
   if (error instanceof ZodError) {
     return res.status(400).json({
       message: "Please check the submitted information.",
@@ -36,9 +38,7 @@ export function errorHandler(error, req, res, _next) {
   const statusCode = error.statusCode ?? 500;
   const isOperationalError = error instanceof AppError;
 
-  if (statusCode >= 500 && req.clerkSyncTrace) {
-    console.error(JSON.stringify(safeClerkSyncFailure(req.clerkSyncTrace, error, statusCode)));
-  } else if (statusCode >= 500 && !isOperationalError) {
+  if (statusCode >= 500 && !isOperationalError) {
     console.error(error);
   }
 
