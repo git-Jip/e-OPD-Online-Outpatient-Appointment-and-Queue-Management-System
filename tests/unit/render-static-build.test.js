@@ -16,7 +16,8 @@ function run(release, overrides = {}) {
       EOPD_STATIC_RELEASE: release,
       VITE_APPLICATION_MFA_RELEASE: "enabled",
       VITE_API_URL: "https://e-opd-production-api.onrender.com/api",
-      VITE_CLERK_PUBLISHABLE_KEY: "pk_live_0123456789abcdef",
+      VITE_SUPABASE_URL: "https://hfrwxakipwfvicwwqnit.supabase.co",
+      VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_0123456789abcdef",
       ...overrides,
     },
     encoding: "utf8",
@@ -40,7 +41,8 @@ test("Render publishes a closed page until production build guards pass", async 
 
   for (const [variables, error] of [
     [{ VITE_APPLICATION_MFA_RELEASE: "" }, /VITE_APPLICATION_MFA_RELEASE must be enabled/],
-    [{ VITE_CLERK_PUBLISHABLE_KEY: "pk_test_0123456789abcdef" }, /Clerk live environment/],
+    [{ VITE_SUPABASE_URL: "https://wrong.supabase.co" }, /approved HTTPS Supabase Auth project URL/],
+    [{ VITE_SUPABASE_PUBLISHABLE_KEY: "invalid" }, /Supabase publishable key/],
     [{ VITE_API_URL: "https://other.example/api" }, /approved HTTPS API URL/],
   ]) {
     const refused = run("enabled", variables);

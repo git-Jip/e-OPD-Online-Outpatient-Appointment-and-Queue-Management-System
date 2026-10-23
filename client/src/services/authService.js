@@ -1,20 +1,11 @@
 import { api } from "./api.js";
-import { isApplicationMfaClientEnabled } from "../config/applicationMfa.js";
-import { assertMatchingMfaMode } from "../utils/mfaMode.js";
 
-export async function syncClerkSession(clerkToken, mode = "sign-in") {
-  const mfaMode = isApplicationMfaClientEnabled ? "application" : "clerk";
-  const response = await api.post(
-    "/auth/clerk/sync",
-    { mode },
-    {
-      headers: {
-        Authorization: `Bearer ${clerkToken}`,
-        "X-EOPD-MFA-Mode": mfaMode,
-      },
-    },
-  );
-  assertMatchingMfaMode(response.data.mfaMode, mfaMode);
+export async function syncSupabaseSession(accessToken, {
+  mode = "sign-in", termsAccepted = false,
+} = {}) {
+  const response = await api.post("/auth/supabase/sync",
+    { mode, termsAccepted },
+    { headers: { Authorization: `Bearer ${accessToken}` } });
   return response.data;
 }
 

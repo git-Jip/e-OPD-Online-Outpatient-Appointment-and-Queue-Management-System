@@ -1,3 +1,4 @@
+import { protectClinicService } from "../clinic-outage/writerContext.js";
 import { prisma } from "../config/prisma.js";
 import { AppError } from "../common/utils/AppError.js";
 import { patientContactFields } from "../common/utils/phone.js";
@@ -142,7 +143,7 @@ export function serializePatientProfile(patient) {
   };
 }
 
-export async function updatePatientProfile(context, input) {
+async function updatePatientProfileClinicImplementation(context, input) {
   const userId = context.actorUserId;
 
   try {
@@ -191,6 +192,9 @@ export async function updatePatientProfile(context, input) {
            patient editing their number to a family member's passes through:
            sharing a mobile number is normal. */
         if (!existingPatient) {
+          if (!/^[0-9]{11}$/.test(input.contactNumber)) {
+            throw new AppError("Enter an 11-digit contact number.", 400);
+          }
           await guardAgainstExistingRecord(transaction, userId, input);
         }
 
@@ -278,3 +282,5 @@ export async function updatePatientProfile(context, input) {
     throw error;
   }
 }
+
+export const updatePatientProfile = protectClinicService(updatePatientProfileClinicImplementation, "contextUser:0");

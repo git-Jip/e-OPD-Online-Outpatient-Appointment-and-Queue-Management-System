@@ -9,9 +9,11 @@ Hospital and Medical Center.
 - Server: Node.js, Express.js, Prisma ORM
 - Database: PostgreSQL
 
+See [Technology stack](docs/tech-stack.md) for integrations, security, storage, hosting, and development tools.
+
 ## Start development
 
-Make sure PostgreSQL is running, Clerk is configured in `client/.env` and
+Make sure PostgreSQL is running, Supabase Auth is configured in `client/.env` and
 `server/.env`, and `server/.env` contains the correct `DATABASE_URL`. Then run
 from this root folder:
 
@@ -64,5 +66,5 @@ npm.cmd run db:studio
 Project documentation is available in:
 
 - `docs/PROJECT_STRUCTURE.md`
-- `docs/CLERK_SECURITY_SETUP.md`
+- `docs/SUPABASE_AUTH_SETUP.md`
 - `docs/SUPABASE_READINESS.md`

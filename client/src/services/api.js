@@ -4,18 +4,13 @@ export const sessionExpiredEvent = "eopd:session-expired";
 export const personnelMfaRequiredEvent = "eopd:personnel-mfa-required";
 const expiredSessionMessage = "Your session is invalid or expired.";
 let accessTokenProvider = null;
-let clinicConnectionUnavailable = false;
 
 export function setApiAccessTokenProvider(provider) {
   accessTokenProvider = typeof provider === "function" ? provider : null;
 }
 
-export function setClinicConnectionUnavailable(unavailable) {
-  clinicConnectionUnavailable = Boolean(unavailable);
-}
-
 export const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL ?? "http://localhost:4000/api",
+  baseURL: document.querySelector('meta[name="eopd-runtime"]')?.content === "lan" ? "/api/cloud" : import.meta.env.VITE_API_URL ?? "http://localhost:4000/api",
   timeout: 15000,
   headers: {
     "Content-Type": "application/json",
@@ -23,15 +18,6 @@ export const api = axios.create({
 });
 
 api.interceptors.request.use(async (config) => {
-  const method = String(config.method ?? "get").toLowerCase();
-  const requestPath = String(config.url ?? "");
-  if (clinicConnectionUnavailable && !["get", "head", "options"].includes(method)
-    && !requestPath.startsWith("/offline/")) {
-    const error = new Error("Clinic connection unavailable. This action needs the clinic connection.");
-    error.code = "CLINIC_OFFLINE";
-    return Promise.reject(error);
-  }
-
   const token = await accessTokenProvider?.();
 
   if (token && !config.headers.Authorization) {
@@ -48,7 +34,7 @@ api.interceptors.response.use(
     const publicAuthPaths = [
       "/auth/signup",
       "/auth/login",
-      "/auth/clerk/sync",
+      "/auth/supabase/sync",
       "/auth/forgot-password",
       "/auth/reset-password",
     ];
@@ -66,8 +52,7 @@ api.interceptors.response.use(
       error.response?.status === 401 &&
       [
         expiredSessionMessage,
-        "Clerk authentication is required.",
-        "Your Clerk session is invalid or expired.",
+        "Authentication is required.",
       ].includes(error.response?.data?.message);
 
     if (isExpiredSession && isAuthenticatedRequest && !isPublicAuthRequest) {
@@ -94,7 +79,7 @@ export function isExpiredSessionError(error) {
 }
 
 export function getApiError(error) {
-  if (["MFA_MODE_MISMATCH", "CLINIC_OFFLINE"].includes(error.code)) {
+  if (error.code === "MFA_MODE_MISMATCH") {
     return error.message;
   }
   const response = error.response?.data;

@@ -318,7 +318,7 @@ export function StaffAccountConnection({ patientId, patientName, onConnected }) 
       {pairing ? (
         <div className="space-y-3 rounded-lg border border-hairline bg-white p-3 text-sm">
           <p className="font-semibold text-ink">Code status: {status === "ISSUED" ? "Waiting for patient" : status === "BOUND" ? "Account presented" : status === "CONSUMED" ? "Connected" : status}</p>
-          {code && status === "ISSUED" ? <p className="text-center text-2xl font-bold tracking-widest text-ink print:hidden" aria-label="One-time counter code">{code.match(/.{1,4}/g)?.join("-")}</p> : null}
+          {code && status === "ISSUED" ? <p className="text-center text-2xl font-bold tracking-widest text-ink print:hidden" aria-label="One-time counter code">{code}</p> : null}
           {status === "ISSUED" ? <p className="text-ink-soft">Ask the patient to enter this code on their signed-in device. It expires {dateTime(pairing.expiresAt)}. Do not print or save it.</p> : null}
           {status === "BOUND" && preview?.target && preview?.receivingAccount ? (
             <div className="space-y-2">

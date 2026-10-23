@@ -132,7 +132,7 @@ The Request Tracking List submodule displays pending, in-review, ready-for-relea
 
 ### 1.4.4 Document Download and Cancellation
 
-The Document Download and Cancellation submodule lets the patient cancel pending or in-review medical requests when cancellation is still allowed. After cancellation, the request is removed from patient tracking. Released documents are downloaded from the patient mailbox. Medical certificates retain their issue date and optional valid-until date; expired certificates remain available for reference and download.
+The Document Download and Cancellation submodule lets the patient cancel pending or in-review medical requests when cancellation is still allowed. After cancellation, the request is removed from patient tracking. Released documents are downloaded from the patient mailbox using the signed-in session without an additional verification prompt. Downloads remain limited to the patient's own released requests. Medical certificates retain their issue date and optional valid-until date; expired certificates remain available for reference and download.
 
 ## 1.5 Payments Module
 
@@ -260,7 +260,7 @@ The Read Status Management submodule allows the patient to mark individual notif
 
 ## 1.9 Account Security Module
 
-The Account Security Module lets the patient manage a Clerk username, sign-in methods, optional authenticator-app MFA, backup codes, passwords, connected accounts, and active sessions. The patient may sign in with a configured username or verified email and password, use an email code, or continue with Google without enrolling an authenticator. Updating personal profile information and downloading a released medical document require recent Clerk reverification using an available verification factor. Choosing cash onsite, changing that choice, and starting hosted checkout use the signed-in session without an extra reverification prompt; existing payment checks still apply.
+The Account Security Module lets the patient request a verified-email password-reset link, manage optional e-OPD authenticator MFA and one-time recovery codes, and revoke active app sessions. Patients sign in with verified email/password or Google. Protected profile changes require recent first-factor proof or, when enrolled, recent authenticator proof. Downloading their own released medical documents and normal payment actions use the signed-in session without an extra prompt while ownership, release, and payment checks continue to apply.
 
 ### Figure 9: Hierarchical Diagram of Account Security Module
 
@@ -270,26 +270,26 @@ flowchart TB
     M --> A["MFA and Recovery Codes<br/>1.9.1"]
     M --> B["Sign-in Methods and Sessions<br/>1.9.2"]
     M --> C["Sensitive-Action Reverification<br/>1.9.3"]
-    M --> D["Email-Verified Password Change<br/>1.9.4"]
+    M --> D["Verified-Email Password Reset<br/>1.9.4"]
 ```
 
-This figure illustrates the Account Security Module, which consists of MFA and Recovery Codes, Sign-in Methods and Sessions, Sensitive-Action Reverification, and Email-Verified Password Change submodules.
+This figure illustrates the Account Security Module, which consists of MFA and Recovery Codes, Sign-in Methods and Sessions, Sensitive-Action Reverification, and Verified-Email Password Reset submodules.
 
 ### 1.9.1 MFA and Recovery Codes
 
-The MFA and Recovery Codes submodule allows the patient to enroll an authenticator app and manage one-time backup codes through Clerk. Enrollment is optional for the Patient role.
+The MFA and Recovery Codes submodule allows the patient to enroll an e-OPD authenticator app and manage one-time e-OPD recovery codes. Enrollment is optional for the Patient role.
 
 ### 1.9.2 Sign-in Methods and Sessions
 
-The Sign-in Methods and Sessions submodule supports password and connected-account management plus active-session review or revocation.
+The Sign-in Methods and Sessions submodule supports password reset requests and review or revocation of locally tracked sessions.
 
 ### 1.9.3 Sensitive-Action Reverification
 
-The Sensitive-Action Reverification submodule prompts the patient for fresh Clerk verification through an available factor before protected profile updates and medical-document downloads and retries the original action only after successful verification. Payment actions do not request this additional challenge.
+The Sensitive-Action Reverification submodule requires recent Supabase first-factor proof for protected profile updates when the patient has not enrolled an authenticator, or recent e-OPD authenticator proof when enrolled. Downloads of the patient's own released medical documents and payment actions do not request this additional challenge.
 
-### 1.9.4 Email-Verified Password Change
+### 1.9.4 Verified-Email Password Reset
 
-The Email-Verified Password Change submodule sends a six-digit Clerk code to the patient's verified primary email before accepting the current and replacement passwords. A successful change revokes the patient's other sessions.
+The Verified-Email Password Reset submodule sends a Supabase recovery link to the verified email. After the user sets a replacement password, e-OPD revokes locally tracked sessions and Supabase signs out its sessions.
 
 ## 1.10 Hospital Record Link Module
 

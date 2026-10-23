@@ -54,7 +54,7 @@ export async function createUser(req, res) {
   );
   res.status(201).json({
     message: user.invitationSent
-      ? "User account created and secure Clerk invitation sent."
+      ? "User account created and secure Supabase invitation sent."
       : "User account created successfully.",
     user,
   });

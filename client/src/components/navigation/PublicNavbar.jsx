@@ -211,7 +211,7 @@ export function PublicNavbar({ variant = "solid", sections = PUBLIC_NAV_SECTIONS
                   showSections ? "hidden lg:inline-flex" : "hidden sm:inline-flex"
                 }`}
               >
-                Get Started
+                Sign Up
               </Link>
             </>
           )}

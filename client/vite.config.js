@@ -12,7 +12,7 @@ export default defineConfig(({ mode }) => {
   }
   if (releaseTarget === "production" || process.env.EOPD_DEFENSE_PREVIEW === "1" || process.env.VERCEL === "1") {
     const production = releaseTarget === "production";
-    const { VITE_API_URL, VITE_CLERK_PUBLISHABLE_KEY, VITE_APPLICATION_MFA_RELEASE } = loadEnv(mode, cwd(), "VITE_");
+    const { VITE_API_URL, VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY, VITE_APPLICATION_MFA_RELEASE } = loadEnv(mode, cwd(), "VITE_");
     const previewDeployment = process.env.EOPD_DEFENSE_PREVIEW === "1" ||
       (process.env.VERCEL === "1" && process.env.VERCEL_ENV !== "production") ||
       (process.env.VERCEL_ENV && process.env.VERCEL_ENV !== "production");
@@ -43,11 +43,18 @@ export default defineConfig(({ mode }) => {
     ) {
       throw new Error("VITE_API_URL must be the approved HTTPS API URL ending in /api without credentials or query parameters.");
     }
-    const keyPattern = production
-      ? /^pk_live_[A-Za-z0-9_-]{10,}$/
-      : /^pk_test_[A-Za-z0-9_-]{10,}$/;
-    if (!keyPattern.test(VITE_CLERK_PUBLISHABLE_KEY ?? "")) {
-      throw new Error(`VITE_CLERK_PUBLISHABLE_KEY must use the Clerk ${production ? "live" : "test"} environment.`);
+    let authUrl;
+    try { authUrl = new URL(VITE_SUPABASE_URL); } catch {
+      throw new Error("VITE_SUPABASE_URL must be the HTTPS Supabase Auth project URL.");
+    }
+    if (authUrl.protocol !== "https:" || authUrl.pathname !== "/" || authUrl.port ||
+        authUrl.username || authUrl.password || authUrl.search || authUrl.hash ||
+        (production && authUrl.hostname !== "hfrwxakipwfvicwwqnit.supabase.co") ||
+        !authUrl.hostname.endsWith(".supabase.co")) {
+      throw new Error("VITE_SUPABASE_URL must be the approved HTTPS Supabase Auth project URL.");
+    }
+    if (!/^sb_publishable_[A-Za-z0-9_-]{10,}$/.test(VITE_SUPABASE_PUBLISHABLE_KEY ?? "")) {
+      throw new Error("VITE_SUPABASE_PUBLISHABLE_KEY must be a Supabase publishable key.");
     }
   }
   const allowedHosts = EOPD_TUNNEL_HOST ? [EOPD_TUNNEL_HOST] : [];

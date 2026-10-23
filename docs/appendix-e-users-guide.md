@@ -20,7 +20,7 @@ Figure E-1 shows the landing page of the system. The page introduces the Online 
 
 After signing in, the system automatically opens the workspace that matches the role of the user: the patient portal, the doctor workspace, the doctor secretary workspace, the OPD staff workspace or the administrator workspace. Each workspace shows only the pages that the role is allowed to use. A doctor secretary sees only the records of the doctor they are assigned to, while OPD staff and administrators work across the whole Outpatient Department.
 
-Sign-in is handled by Clerk, the identity provider of the system. Patients may sign in with a username or email address and password, with a verification code sent to their email address, or with a Google account. Authenticator-application verification is optional for patients but required for every doctor, doctor secretary, OPD staff member and administrator, who cannot open any workspace until it is set up. Passkeys and sign-in by text message are not used.
+Sign-in is handled by Supabase Auth. Patients may sign in with a verified email address and password or continue with Google. Email-verification-code sign-in is not offered. Authenticator-application verification is optional for patients but required for every doctor, doctor secretary, OPD staff member and administrator, who cannot open a protected workspace until it is set up. Passkeys and sign-in by text message are not used.
 
 ### Installing e-OPD on a Device
 
@@ -60,7 +60,7 @@ Figure E-2 shows the registration page of the system. To create an account, the 
 
 > _[Insert screenshot: the sign-in page at /login.]_
 
-Figure E-3 shows the sign-in page. The patient enters their username or email address and password and selects Continue. Sign in with email verification code signs the patient in with a six-digit code sent to their email address instead of a password, and the Google button signs them in with their Google account. If the patient has forgotten their password, they select the forgot-password option, enter their email address, enter the code sent to them, and set a new password of at least eight characters containing an uppercase letter, a lowercase letter and a number.
+Figure E-3 shows the sign-in page. The patient enters their username or email address and password and selects Continue. The Google button signs the patient in with their Google account. If the patient has forgotten their password, they select the forgot-password option, enter their email address, enter the code sent to them, and set a new password of at least eight characters containing an uppercase letter, a lowercase letter and a number.
 
 **Figure E-4: Two-step Verification**
 
@@ -499,7 +499,7 @@ Figure E-53 shows the user management page. The list shows every account with it
 
 > _[Insert screenshot: the Add personnel form on /admin/users.]_
 
-Figure E-54 shows the form that creates a personnel account. The administrator chooses the role of Doctor, Doctor Secretary, OPD Staff or Administrator and enters the name, email address, contact number and employee number, together with the fields the role needs: a licence number, specialization, department and room number for a doctor, the assigned doctor for a secretary, and the position for OPD staff. Selecting Create account creates the local record and sends a Clerk invitation to the email address, valid for seven days. If the identity provider refuses the address, no local account is kept.
+Figure E-54 shows the form that creates a personnel account. The administrator chooses the role of Doctor, Doctor Secretary, OPD Staff or Administrator and enters the name, email address, contact number and employee number, together with the fields the role needs: a licence number, specialization, department and room number for a doctor, the assigned doctor for a secretary, and the position for OPD staff. Selecting Create account creates the local record and sends a Supabase invitation to the email address. The link lifetime follows the Supabase email OTP expiration setting. If the identity provider refuses the address, no local account is kept.
 
 **Figure E-55: Assigning a Role and Changing Status**
 

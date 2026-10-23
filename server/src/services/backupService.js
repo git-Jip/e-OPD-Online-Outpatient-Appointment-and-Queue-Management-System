@@ -362,6 +362,11 @@ export async function getBackupDownload(backupId) {
 }
 
 export async function restoreBackup(actor, backupId) {
+  const { guardedRestore } = await import("../clinic-outage/restoreGuard.js");
+  return guardedRestore(env.DATABASE_URL, () => performRestoreBackup(actor, backupId));
+}
+
+async function performRestoreBackup(actor, backupId) {
   beginMaintenanceOperation();
 
   let temporaryDumpPath;

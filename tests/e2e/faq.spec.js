@@ -50,6 +50,7 @@ test("each question expands and collapses by keyboard", async ({ page }) => {
   await page.goto("/faq");
 
   const rows = page.locator(".legal-document details");
+  await expect(rows.first()).toBeVisible();
   const count = await rows.count();
   expect(count).toBeGreaterThanOrEqual(12);
 
@@ -143,6 +144,8 @@ test("the header FAQ link navigates without reloading the page", async ({
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto("/");
 
+  await expect(page.locator("header.public-navbar").getByRole("link", { name: "FAQ" })).toBeVisible();
+
   await page.evaluate(() => {
     globalThis.__eopdNavigationMarker = "set-before-navigation";
   });
@@ -166,6 +169,7 @@ test("the header FAQ link navigates without reloading the page", async ({
 
   await page.setViewportSize({ width: 320, height: 844 });
   await page.goto("/terms");
+  await expect(page.locator("header.public-navbar").getByRole("button", { name: "Open menu" })).toBeVisible();
   await page.evaluate(() => {
     globalThis.__eopdNavigationMarker = "set-before-mobile-navigation";
   });

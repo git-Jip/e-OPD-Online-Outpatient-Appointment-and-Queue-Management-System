@@ -1,4 +1,3 @@
-import { getAuth } from "@clerk/express";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import { AppError } from "../common/utils/AppError.js";
 import {
@@ -54,18 +53,16 @@ export async function issueStaffPairing(req, res) {
 
 export async function bindPatientPairing(req, res) {
   const input = bindAccountPairingSchema.parse(req.body);
-  if (!req.auth.clerkUserId) {
-    throw new AppError("Sign in with Clerk to connect your account.", 401);
+  if (!req.auth.authUserId) {
+    throw new AppError("Sign in to connect your account.", 401);
   }
-  const clerkAuth = getAuth(req, { acceptsToken: "session_token" });
-  if (!clerkAuth.isAuthenticated ||
-      clerkAuth.userId !== req.auth.clerkUserId || !clerkAuth.sessionId) {
+  if (!req.auth.authSessionId) {
     throw new AppError("Sign in again to connect your account.", 401);
   }
   const result = await bindAccountPairing({
     ...requestAuditContext(req),
-    clerkUserId: clerkAuth.userId,
-    clerkSessionId: clerkAuth.sessionId,
+    clerkUserId: req.auth.authUserId,
+    clerkSessionId: req.auth.authSessionId,
   }, input);
   res.json(result);
 }

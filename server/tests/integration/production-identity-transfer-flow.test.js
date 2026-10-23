@@ -1,16 +1,17 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { prisma } from "../../src/config/prisma.js";
-import { syncClerkUser } from "../../src/services/authService.js";
+import { syncSupabaseUser } from "../../src/services/authService.js";
 import { ensureSystemRoles } from "../../src/services/roleService.js";
 
 const domain = "identity-transfer-test.local";
-const verifiedIdentity = (id, email, publicMetadata) => ({
-  id,
-  primaryEmailAddress: {
-    emailAddress: email,
-    verification: { status: "verified" },
+const verifiedIdentity = (id, email, appMetadata) => ({
+  user: {
+    id,
+    email,
+    email_confirmed_at: new Date().toISOString(),
+    ...(appMetadata ? { app_metadata: appMetadata } : {}),
   },
-  ...(publicMetadata ? { publicMetadata } : {}),
 });
 
 try {
@@ -35,8 +36,14 @@ try {
     },
   });
   await assert.rejects(
-    syncClerkUser(verifiedIdentity("historical-patient", historicalPatient.email)),
-    /needs a verified account transfer/,
+    syncSupabaseUser(verifiedIdentity(randomUUID(), historicalPatient.email)),
+    /needs an administrator or OPD staff account connection/,
+  );
+  await assert.rejects(
+    syncSupabaseUser(verifiedIdentity(randomUUID(), historicalPatient.email), {
+      mode: "sign-up", termsAccepted: true,
+    }),
+    /needs an administrator or OPD staff account connection/,
   );
   assert.equal(
     (await prisma.user.findUniqueOrThrow({ where: { id: historicalPatient.id } })).firebaseUid,
@@ -61,22 +68,29 @@ try {
       },
     },
   });
-  const adminIdentity = verifiedIdentity("pending-admin", pendingAdmin.email);
-  await assert.rejects(syncClerkUser(adminIdentity), /needs a verified account transfer/);
-  await assert.rejects(
-    syncClerkUser({ ...adminIdentity, publicMetadata: { eopdRole: "DOCTOR" } }),
-    /needs a verified account transfer/,
+  const authId = randomUUID();
+  for (const metadata of [undefined, { eopdRole: "DOCTOR" }, { eopdRole: "ADMIN" }]) {
+    await assert.rejects(
+      syncSupabaseUser(verifiedIdentity(authId, pendingAdmin.email, metadata)),
+      /needs an administrator or OPD staff account connection/,
+    );
+  }
+  assert.equal(
+    (await prisma.user.findUniqueOrThrow({ where: { id: pendingAdmin.id } })).firebaseUid,
+    null,
   );
-  const invitedAdmin = await syncClerkUser({
-    ...adminIdentity,
-    publicMetadata: { eopdRole: "ADMIN" },
+  // Personnel provisioning must link the exact verified identity before sign-in.
+  await prisma.user.update({
+    where: { id: pendingAdmin.id },
+    data: { firebaseUid: `supabase:${authId}`, emailVerifiedAt: new Date() },
   });
+  const invitedAdmin = await syncSupabaseUser(verifiedIdentity(authId, pendingAdmin.email));
   assert.equal(invitedAdmin.user.role, "ADMIN");
   assert.equal(
     (await prisma.user.findUniqueOrThrow({ where: { id: pendingAdmin.id } })).firebaseUid,
-    `clerk:${adminIdentity.id}`,
+    `supabase:${authId}`,
   );
-  console.log("Historical email matches cannot grant access; invited personnel can link.");
+  console.log("Historical email matches cannot grant access; exactly linked personnel can sign in.");
 } finally {
   await prisma.user.deleteMany({ where: { email: { endsWith: `@${domain}` } } });
   await prisma.$disconnect();

@@ -6,13 +6,12 @@
  * 1,048,576 buckets, each returning roughly 2,000 hashes, so the prefix is not
  * reversible and carries no identifier.
  *
- * THIS IS A WARNING, NOT A GATE. Clerk enforces the breach check server-side
- * (disable_hibp is false in clerk.config.patch.json), so this exists only to
- * tell the patient BEFORE they fill in both fields and submit. Every failure
+ * THIS IS A WARNING, NOT A GATE. This optional lookup tells the patient about
+ * a known breach before submitting a password. Every failure
  * path returns null, and callers must keep the submit button enabled even when
  * the result is "breached". Turning this into a hard block would let a flaky
  * network silently lock someone out and would create a second enforcement
- * point that can disagree with Clerk.
+ * point that can disagree with Supabase Auth.
  */
 const RANGE_ENDPOINT = "https://api.pwnedpasswords.com/range";
 

@@ -1,3 +1,4 @@
+import { protectClinicService } from "../clinic-outage/writerContext.js";
 import { prisma } from "../config/prisma.js";
 import { AppError } from "../common/utils/AppError.js";
 import {
@@ -17,8 +18,8 @@ const SENSITIVE_ACTION_STEP_UP_MS = 10 * 60 * 1000;
 
 function requireSessionId(clerkSessionId) {
   if (typeof clerkSessionId !== "string" ||
-      !/^sess_[A-Za-z0-9_-]{10,}$/.test(clerkSessionId)) {
-    throw new AppError("An active Clerk session is required.", 401);
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clerkSessionId)) {
+    throw new AppError("An active session is required.", 401);
   }
 }
 
@@ -98,7 +99,7 @@ export async function getApplicationMfaStatus({ userId, clerkSessionId }, databa
   };
 }
 
-export async function revokeCurrentApplicationMfaSession({
+async function revokeCurrentApplicationMfaSessionClinicImplementation({
   userId, clerkSessionId, auditContext, now = new Date(),
 }, database = prisma) {
   requireSessionId(clerkSessionId);
@@ -140,7 +141,7 @@ export async function getApplicationMfaStepUpStatus({
   };
 }
 
-export async function beginApplicationMfaEnrollment({ userId, email, auditContext }, database = prisma) {
+async function beginApplicationMfaEnrollmentClinicImplementation({ userId, email, auditContext }, database = prisma) {
   const audit = auditData(userId, "MFA_ENROLL_SUCCEEDED", auditContext);
   const key = readMfaKey();
   const secret = generateTotpSecret();
@@ -175,7 +176,7 @@ export async function beginApplicationMfaEnrollment({ userId, email, auditContex
   return { secret, uri: totpEnrollmentUri(secret, email) };
 }
 
-export async function confirmApplicationMfaEnrollment({
+async function confirmApplicationMfaEnrollmentClinicImplementation({
   userId, clerkSessionId, code, auditContext, now = new Date(),
 }, database = prisma) {
   const audit = auditData(userId, "MFA_ENROLL_CONFIRMED", auditContext);
@@ -279,7 +280,7 @@ export async function verifyApplicationMfaRecoveryCode({
   });
 }
 
-export async function resetApplicationMfaFactor({
+async function resetApplicationMfaFactorClinicImplementation({
   userId, actor, reason, verifierUserId, revokedSessionCount, now = new Date(),
 }, database = prisma) {
   if (!actor?.actorUserId || actor.actorUserId === userId ||
@@ -322,3 +323,11 @@ export async function resetApplicationMfaFactor({
     });
   });
 }
+
+export const revokeCurrentApplicationMfaSession = protectClinicService(revokeCurrentApplicationMfaSessionClinicImplementation, "mfa:0");
+
+export const beginApplicationMfaEnrollment = protectClinicService(beginApplicationMfaEnrollmentClinicImplementation, "mfa:0");
+
+export const confirmApplicationMfaEnrollment = protectClinicService(confirmApplicationMfaEnrollmentClinicImplementation, "mfa:0");
+
+export const resetApplicationMfaFactor = protectClinicService(resetApplicationMfaFactorClinicImplementation, "mfa:0");

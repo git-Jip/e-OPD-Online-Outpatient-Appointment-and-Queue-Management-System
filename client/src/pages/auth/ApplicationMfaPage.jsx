@@ -14,7 +14,7 @@ import { getUserHomePath } from "../../utils/auth.js";
 
 export function ApplicationMfaPage() {
   const navigate = useNavigate();
-  const { clerkSignedIn, completeClerkSession, loading, logout } = useAuth();
+  const { supabaseSignedIn, completeSupabaseSession, loading, logout } = useAuth();
   const [status, setStatus] = useState(null);
   const [setup, setSetup] = useState(null);
   const [recoveryCodes, setRecoveryCodes] = useState(null);
@@ -26,7 +26,7 @@ export function ApplicationMfaPage() {
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
-    if (loading || !clerkSignedIn) return undefined;
+    if (loading || !supabaseSignedIn) return undefined;
     let active = true;
     getApplicationMfaStatus()
       .then((result) => {
@@ -39,9 +39,9 @@ export function ApplicationMfaPage() {
         if (active) setError(getApiError(requestError));
       });
     return () => { active = false; };
-  }, [clerkSignedIn, loading, reload]);
+  }, [supabaseSignedIn, loading, reload]);
 
-  if (!loading && !clerkSignedIn) {
+  if (!loading && !supabaseSignedIn) {
     return <Navigate to="/login" replace />;
   }
 
@@ -61,7 +61,7 @@ export function ApplicationMfaPage() {
 
   async function finish() {
     await run(async () => {
-      const result = await completeClerkSession(undefined, "sign-in");
+      const result = await completeSupabaseSession("sign-in");
       if (result.user.mfa?.accessBlocked) {
         throw new Error("Authenticator verification is still required for this session.");
       }
@@ -173,7 +173,7 @@ export function ApplicationMfaPage() {
           </button> : null}
         </section>
       )}
-      <button type="button" className="quiet-action" disabled={busy || loading || !clerkSignedIn}
+      <button type="button" className="quiet-action" disabled={busy || loading || !supabaseSignedIn}
         onClick={() => { void run(logout); }}>Sign out</button>
     </div>
   );

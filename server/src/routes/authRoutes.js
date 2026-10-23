@@ -2,15 +2,15 @@ import { Router } from "express";
 import { timingSafeEqual } from "node:crypto";
 import rateLimit from "express-rate-limit";
 import {
-  clerkSync,
+  supabaseSync,
   currentUser,
   forgotPassword,
   logIn,
   signUp,
   updatePassword,
 } from "../controllers/authController.js";
-import { isLegacyPasswordAuthEnabled } from "../config/env.js";
-import { authenticate, authenticateMfaIdentity } from "../middleware/auth.js";
+import { isLegacyPasswordAuthEnabled, supabaseAuthEnv } from "../config/env.js";
+import { authenticate, authenticateMfaIdentity, requireReverification } from "../middleware/auth.js";
 import {
   mfaConfirm,
   mfaEnroll,
@@ -21,6 +21,7 @@ import {
   mfaVerify,
 } from "../controllers/applicationMfaController.js";
 import { AppError } from "../common/utils/AppError.js";
+import { prisma } from "../config/prisma.js";
 import { limitApplicationMfaAttempts } from "../security/applicationMfaAttemptBudget.js";
 
 const authLimiter = rateLimit({
@@ -39,8 +40,43 @@ if (isLegacyPasswordAuthEnabled()) {
   authRouter.post("/forgot-password", forgotPassword);
   authRouter.post("/reset-password", updatePassword);
 }
-authRouter.post("/clerk/sync", clerkSync);
+authRouter.post("/supabase/sync", supabaseSync);
 authRouter.get("/me", authenticate, currentUser);
+authRouter.post("/session/revoke", authenticateMfaIdentity, async (req, res) => {
+  await prisma.userAuthSession.updateMany({
+    where: { id: req.auth.authSessionId, userId: req.auth.userId, revokedAt: null },
+    data: { revokedAt: new Date() },
+  });
+  res.json({ revoked: true });
+});
+authRouter.post("/sessions/revoke-all", authenticateMfaIdentity, async (req, res) => {
+  const result = await prisma.userAuthSession.updateMany({
+    where: { userId: req.auth.userId, revokedAt: null },
+    data: { revokedAt: new Date() },
+  });
+  res.json({ revoked: result.count });
+});
+authRouter.get("/sessions", authenticate, async (req, res) => {
+  const sessions = await prisma.userAuthSession.findMany({
+    where: { userId: req.auth.userId, revokedAt: null, expiresAt: { gt: new Date() } },
+    orderBy: { lastSeenAt: "desc" },
+    select: { id: true, lastSeenAt: true, createdAt: true },
+  });
+  res.json({ sessions: sessions.map((session) => ({
+    ...session, current: session.id === req.auth.authSessionId,
+  })) });
+});
+authRouter.post("/sessions/:id/revoke", authenticate, requireReverification, async (req, res) => {
+  if (!/^[0-9a-f-]{36}$/i.test(req.params.id) || req.params.id === req.auth.authSessionId) {
+    throw new AppError("Choose another active session to revoke.", 400);
+  }
+  const result = await prisma.userAuthSession.updateMany({
+    where: { id: req.params.id, userId: req.auth.userId, revokedAt: null },
+    data: { revokedAt: new Date() },
+  });
+  if (!result.count) throw new AppError("Session not found.", 404);
+  res.json({ revoked: true });
+});
 // Keep the local proof isolated from the production release switch.
 function isLoopback(address) {
   return address === "127.0.0.1" || address === "::1" ||
@@ -63,6 +99,7 @@ export function isLocalApplicationMfaProbeEnabled(req, config = process.env) {
 }
 
 export function isApplicationMfaRouteAvailable(req, config = process.env) {
+  if (config.NODE_ENV !== "test" && supabaseAuthEnv.isConfigured) return true;
   if (config.NODE_ENV === "production") {
     return config.EOPD_APPLICATION_MFA_RELEASE === "enabled" &&
       config.EOPD_APPLICATION_MFA_LOCAL_PROBE !== "enabled" &&

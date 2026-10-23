@@ -51,6 +51,11 @@ export const clerkSyncSchema = z.object({
   mode: z.enum(["sign-in", "sign-up"]).optional().default("sign-in"),
 });
 
+export const supabaseSyncSchema = z.object({
+  mode: z.enum(["sign-in", "sign-up"]).optional().default("sign-in"),
+  termsAccepted: z.boolean().optional().default(false),
+});
+
 export const forgotPasswordSchema = z.object({
   email: z.string().trim().toLowerCase().email(),
 });

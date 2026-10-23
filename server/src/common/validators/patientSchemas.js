@@ -3,6 +3,10 @@ import { z } from "zod";
 const optionalText = (maximum) =>
   z.string().trim().max(maximum).optional().or(z.literal(""));
 
+const patientName = (minimum) => z.string().trim().min(minimum).max(100)
+  .regex(/^\P{N}*$/u, "Names cannot contain numbers.");
+const optionalPatientName = patientName(0).optional().or(z.literal(""));
+
 const optionalPastDate = z.preprocess(
   (value) => (value === "" || value === null ? undefined : value),
   z.coerce.date().refine((date) => date < new Date(), {
@@ -12,9 +16,9 @@ const optionalPastDate = z.preprocess(
 
 export const updatePatientProfileSchema = z.object({
   needsCompletion: z.literal(true).optional(),
-  firstName: z.string().trim().min(2).max(100),
-  middleName: optionalText(100),
-  lastName: z.string().trim().min(2).max(100),
+  firstName: patientName(2),
+  middleName: optionalPatientName,
+  lastName: patientName(2),
   suffix: optionalText(20),
   contactNumber: z
     .string()

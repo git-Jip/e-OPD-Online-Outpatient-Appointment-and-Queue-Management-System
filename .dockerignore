@@ -4,10 +4,6 @@
 !server/**
 !shared
 !shared/**
-!client
-!client/src
-!client/src/offline
-!client/src/offline/grant.js
 server/node_modules
 server/**/node_modules
 server/.env*

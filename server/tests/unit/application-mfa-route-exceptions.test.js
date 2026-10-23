@@ -22,6 +22,7 @@ function handlers(router, method, path) {
 test("named no-extra-prompt actions keep the role MFA gate but skip action step-up", () => {
   for (const [router, method, path] of [
     [patientRouter, "post", "/appointments"],
+    [patientRouter, "get", "/medical-requests/:id/document"],
     [doctorModuleRouter, "get", "/priority-requests/:id/document"],
     [doctorModuleRouter, "post", "/medical-requests/:id/document"],
     [doctorModuleRouter, "patch", "/medical-requests/:id/release"],
@@ -50,7 +51,6 @@ test("other sensitive actions still require a fresh proof", () => {
     [doctorModuleRouter, "put", "/profile"],
     [doctorModuleRouter, "delete", "/medical-requests/:id/document"],
     [patientRouter, "put", "/profile"],
-    [patientRouter, "get", "/medical-requests/:id/document"],
     [staffRouter, "put", "/profile"],
   ]) {
     assert.ok(handlers(router, method, path).includes(requireReverification),

@@ -1,4 +1,5 @@
-import { clerkClient } from "@clerk/express";
+import { protectClinicService } from "../clinic-outage/writerContext.js";
+import { identityClient } from "../security/supabaseIdentity.js";
 import { prisma } from "../config/prisma.js";
 import { AppError } from "../common/utils/AppError.js";
 import { lockUserForUpdate, runSerializableTransaction } from "../common/utils/transaction.js";
@@ -19,11 +20,11 @@ export function validPairingSession(session, pairing, now) {
 }
 
 /** A physical-ID attestation and live patient session precede one local ownership transaction. */
-export async function completeAccountPairing(context, pairingId, input, options = {}) {
+async function completeAccountPairingClinicImplementation(context, pairingId, input, options = {}) {
   const {
     database = prisma,
-    fetchSession = (id) => clerkClient.sessions.getSession(id),
-    fetchClerkUser = (id) => clerkClient.users.getUser(id),
+    fetchSession = (id) => identityClient.sessions.getSession(id),
+    fetchClerkUser = (id) => identityClient.users.getUser(id),
     audit = writeAuditTrail,
     currentTime = () => new Date(),
   } = options;
@@ -100,7 +101,7 @@ export async function completeAccountPairing(context, pairingId, input, options 
     if (!claimant || claimant.status !== "ACTIVE" || claimant.deletedAt ||
         claimant.role.code !== "PATIENT" || !claimant.role.isActive ||
         claimant.accountOrigin !== "SELF_SIGNUP" || claimant.patient ||
-        claimant.firebaseUid !== `clerk:${pairing.clerkUserId}` ||
+        claimant.firebaseUid !== `supabase:${pairing.clerkUserId}` ||
         !claimant.emailVerifiedAt || !claimant.termsAcceptedAt ||
         claimant.email.toLowerCase() !== verifiedEmail) {
       throw unavailable();
@@ -150,3 +151,5 @@ export async function completeAccountPairing(context, pairingId, input, options 
     });
   });
 }
+
+export const completeAccountPairing = protectClinicService(completeAccountPairingClinicImplementation, "pairing:1|contextUser:0");

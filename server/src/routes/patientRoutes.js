@@ -110,7 +110,6 @@ patientRouter.get("/medical-requests", getMedicalRequests);
 patientRouter.post("/medical-requests", createMedicalRequest);
 patientRouter.get(
   "/medical-requests/:id/document",
-  requireReverification,
   downloadMedicalRequestDocument,
 );
 patientRouter.patch("/medical-requests/:id/read", markMedicalRequestRead);

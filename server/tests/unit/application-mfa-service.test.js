@@ -9,6 +9,10 @@ process.env.JWT_SECRET ??= "test-only-jwt-secret-with-32-characters";
 process.env.MFA_ENCRYPTION_KEY = "b7".repeat(32);
 
 const mfaService = await import("../../src/services/applicationMfaService.js");
+const { configureClinicWriter } = await import("../../src/clinic-outage/writerContext.js");
+// This suite injects an in-memory MFA repository with no LAN schema. The
+// ownership integration suite exercises the real protected database boundary.
+configureClinicWriter({ database: { $queryRaw: async () => [{ installed: false }] } });
 const { getApplicationMfaStatus } = mfaService;
 const withAudit = (options) => ({
   ...options,

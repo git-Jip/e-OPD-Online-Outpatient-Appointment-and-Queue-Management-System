@@ -65,8 +65,6 @@ export function getActiveNavigationItem(pathname, navigation) {
 export function getPageTitle(pathname, navigation) {
   const activeItem = getActiveNavigationItem(pathname, navigation);
 
-  if (pathname === "/offline/review") return "Offline work review";
-
   if (pathname === "/notifications") {
     return "Notifications";
   }

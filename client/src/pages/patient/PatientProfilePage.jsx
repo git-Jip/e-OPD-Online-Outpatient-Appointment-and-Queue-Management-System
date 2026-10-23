@@ -128,6 +128,16 @@ function PatientProfileContent() {
     setError("");
     setMessage("");
 
+    if ([nextProfile.firstName, nextProfile.middleName, nextProfile.lastName]
+      .some((name) => /\p{N}/u.test(name ?? ""))) {
+      setError("First, middle, and last names cannot contain numbers.");
+      return;
+    }
+    if (nextProfile.needsCompletion && !/^[0-9]{11}$/.test(nextProfile.contactNumber ?? "")) {
+      setError("Enter an 11-digit contact number.");
+      return;
+    }
+
     if (nextProfile.needsCompletion && showCounterConnection) {
       setError("Finish or cancel the counter connection before creating a new profile.");
       return;

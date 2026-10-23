@@ -19,50 +19,20 @@ const PREPARATION = [
 
 const ADDRESS = "Balayan-Batangas Rd, Balayan, Batangas";
 
-/* AC2. 1280x720 is Chromium's default and is set explicitly so the assertion
+/* 1280x720 is Chromium's default and is set explicitly so the assertion
    does not silently start measuring a different viewport if playwright.config
    ever gains one. */
-test("both doors are above the fold at 1280x720", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 720 });
-  await page.goto("/");
-
-  /* Scoped to the hero, which also keeps `Sign in` from matching the navbar's
-     `Sign In` -- getByRole name matching is case-insensitive without `exact`. */
-  const hero = page.locator("main.landing-page > section").first();
-
-  await expect(
-    hero.getByRole("link", { name: "Register a visit" }),
-  ).toBeInViewport();
-  await expect(hero.getByRole("link", { name: "Sign in" })).toBeInViewport();
-});
-
-/* AC3: equal weight is equal geometry, not equal fill. Both doors are links in
-   the same row, neither a bare text link. */
-test("both doors are controls of the same size", async ({ page }) => {
+test("account entry stays in the header without hero buttons at 1280x720", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto("/");
 
   const hero = page.locator("main.landing-page > section").first();
-  const book = hero.getByRole("link", { name: "Register a visit" });
-  const signIn = hero.getByRole("link", { name: "Sign in" });
+  const header = page.locator("header.public-navbar");
 
-  const [bookBox, signInBox] = await Promise.all([
-    book.boundingBox(),
-    signIn.boundingBox(),
-  ]);
-
-  expect(bookBox).not.toBeNull();
-  expect(signInBox).not.toBeNull();
-  expect(Math.abs(bookBox.height - signInBox.height)).toBeLessThanOrEqual(1);
-
-  const weights = await Promise.all(
-    [book, signIn].map((link) =>
-      link.evaluate(
-        (node) => globalThis.getComputedStyle(node).fontWeight,
-      ),
-    ),
-  );
-  expect(weights[0]).toBe(weights[1]);
+  await expect(hero.getByRole("link")).toHaveCount(0);
+  await expect(hero.getByRole("button")).toHaveCount(0);
+  await expect(header.getByRole("link", { name: "Sign In", exact: true })).toBeInViewport();
+  await expect(header.getByRole("link", { name: "Sign Up", exact: true })).toBeInViewport();
 });
 
 /* AC1. */
@@ -228,11 +198,8 @@ test("before you visit keeps the preparation items and the address", async ({
   }
 });
 
-/* Plan 5: the mobile layout is designed, not inherited. Two assertions, because
-   these are the two things that made the 390px view read as a shrunken desktop
-   page: the doors stacked as full-width slabs, and the photograph floating in
-   gutters. */
-test("at 390px the doors share one row and the photo runs edge to edge", async ({
+/* Mobile keeps account access in the header and the photograph edge to edge. */
+test("at 390px the hero has no buttons and the photo runs edge to edge", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -240,12 +207,11 @@ test("at 390px the doors share one row and the photo runs edge to edge", async (
 
   const hero = page.locator("main.landing-page > section").first();
 
-  const [book, signIn] = await Promise.all([
-    hero.getByRole("link", { name: "Register a visit" }).boundingBox(),
-    hero.getByRole("link", { name: "Sign in" }).boundingBox(),
-  ]);
-
-  expect(Math.abs(book.y - signIn.y), "doors should sit on one row").toBeLessThanOrEqual(1);
+  await expect(hero.getByRole("link")).toHaveCount(0);
+  await expect(hero.getByRole("button")).toHaveCount(0);
+  await expect(
+    page.locator("header.public-navbar").getByRole("link", { name: "Sign In", exact: true }),
+  ).toBeInViewport();
 
   const photo = await hero.locator("img").boundingBox();
   expect(photo.x).toBeLessThanOrEqual(0);

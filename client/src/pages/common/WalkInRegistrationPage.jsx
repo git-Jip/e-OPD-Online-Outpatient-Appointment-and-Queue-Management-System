@@ -323,9 +323,9 @@ export function WalkInRegistrationPage({
         registrationHandoffUnavailable: mode === "new" && Boolean(result.registrationHandoffUnavailable),
         invitationFeedback: invitationRequested
           ? result.invitationSent
-            ? "Clerk accepted the invitation request. Email delivery is not confirmed; ask the patient to check their inbox."
+            ? "Supabase accepted the invitation request. Email delivery is not confirmed; ask the patient to check their inbox."
             : result.invitationError === "outcome-unknown"
-              ? "The visit is registered. We could not confirm whether Clerk accepted the invitation. Ask the patient to check their inbox before trying again."
+              ? "The visit is registered. We could not confirm whether Supabase accepted the invitation. Ask the patient to check their inbox before trying again."
               : result.invitationError === "ineligible"
                 ? "The visit is registered. This record is not eligible for an invitation."
                 : "The visit is registered. The invitation could not be confirmed. Ask the patient to check their inbox before trying again."

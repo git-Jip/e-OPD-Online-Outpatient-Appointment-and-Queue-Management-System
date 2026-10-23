@@ -154,7 +154,7 @@ try {
   const staleResponse = page.waitForResponse((response) => new URL(response.url()).searchParams.get("method") === "CASH");
   releaseCashResponse();
   await (await staleResponse).finished();
-  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await page.evaluate(() => new Promise((resolve) => globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(resolve))));
   await expect(status).toHaveText("12 of 25 records");
   await filters.getByLabel("Payment method").selectOption("ALL");
   await expect(status).toHaveText("25 of 25 records");
@@ -168,7 +168,7 @@ try {
   await expect(filters.getByRole("button")).toHaveCount(0);
   await filters.getByLabel("Payment method").selectOption("CASH");
   await expect(status).toHaveText("13 of 25 records");
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  assert.equal(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), true);
   if (screenshotDirectory) await page.screenshot({ path: path.join(screenshotDirectory, "payment-history-mobile.png"), fullPage: true });
   assert.deepEqual(errors, []);
   process.stdout.write("Payment history browser checks passed: automatic filters, pagination reset, receipts, tab isolation, empty results, date validation, stale response protection, desktop and mobile.\n");

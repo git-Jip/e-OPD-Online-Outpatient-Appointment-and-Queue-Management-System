@@ -12,7 +12,8 @@ const base = {
   VERCEL: "",
   VITE_APPLICATION_MFA_RELEASE: "",
   VITE_API_URL: "https://e-opd-bbhmc-defense-api.onrender.com/api",
-  VITE_CLERK_PUBLISHABLE_KEY: "pk_test_0123456789abcdef",
+  VITE_SUPABASE_URL: "https://hfrwxakipwfvicwwqnit.supabase.co",
+  VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_0123456789abcdef",
 };
 
 function build(overrides = {}) {
@@ -23,9 +24,9 @@ function build(overrides = {}) {
   });
 }
 
-test("Render defense build accepts only its test identity and API", () => {
+test("Render defense build accepts only Supabase Auth and its approved API", () => {
   for (const [overrides, expected] of [
-    [{ VITE_CLERK_PUBLISHABLE_KEY: "pk_live_0123456789abcdef" }, /Clerk test environment/],
+    [{ VITE_SUPABASE_PUBLISHABLE_KEY: "invalid" }, /Supabase publishable key/],
     [{ VITE_API_URL: "https://e-opd-production-api.onrender.com/api" }, /approved HTTPS API URL/],
     [{ VITE_API_URL: "http://e-opd-bbhmc-defense-api.onrender.com/api" }, /approved HTTPS API URL/],
     [{ VITE_APPLICATION_MFA_RELEASE: "enabled" }, /cannot be enabled for a preview build/],

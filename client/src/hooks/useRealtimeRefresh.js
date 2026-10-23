@@ -1,7 +1,12 @@
-import { useAuth as useClerkAuth } from "@clerk/react";
 import { useEffect, useRef } from "react";
 import { io } from "socket.io-client";
 import { useAuth } from "../contexts/AuthContext.jsx";
+import { supabase } from "../config/supabase.js";
+
+async function getToken() {
+  const { data } = await supabase.auth.getSession();
+  return data.session?.access_token ?? null;
+}
 
 const listeners = new Set();
 let socket = null;
@@ -60,13 +65,17 @@ function connect(userId, getToken) {
 // own authorized REST data; the event itself carries no patient information.
 export function useRealtimeRefresh(callback) {
   const { user } = useAuth();
-  const { getToken } = useClerkAuth();
   const callbackRef = useRef(callback);
   callbackRef.current = callback;
 
   useEffect(() => {
     if (!user?.id) {
       return undefined;
+    }
+
+    if (document.querySelector('meta[name="eopd-runtime"]')?.content === "lan") {
+      const timer = window.setInterval(() => callbackRef.current(), 5000);
+      return () => window.clearInterval(timer);
     }
 
     const listener = () => callbackRef.current();
@@ -79,5 +88,5 @@ export function useRealtimeRefresh(callback) {
         disconnect();
       }
     };
-  }, [getToken, user?.id]);
+  }, [user?.id]);
 }

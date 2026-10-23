@@ -1,7 +1,5 @@
 import "dotenv/config";
 import { z } from "zod";
-import { offlineClinicReleaseSchema } from "./offlineClinic.js";
-import { readOfflineKeys } from "./offlineKeys.js";
 
 function isRealPublishableKey(value) {
   return /^pk_(test|live)_[A-Za-z0-9_-]{10,}$/.test(value ?? "");
@@ -9,10 +7,6 @@ function isRealPublishableKey(value) {
 
 function isRealSecretKey(value) {
   return /^sk_(test|live)_[A-Za-z0-9_-]{10,}$/.test(value ?? "");
-}
-
-function getKeyEnvironment(value) {
-  return /^(?:pk|sk)_(test|live)_/.exec(value ?? "")?.[1] ?? null;
 }
 
 function isRealWebhookSecret(value) {
@@ -32,8 +26,9 @@ const envSchema = z
     CLIENT_URL: z.string().url().default("http://localhost:5173"),
     JWT_SECRET: z.string().min(32),
     JWT_EXPIRES_IN: z.string().default("8h"),
-    CLERK_PUBLISHABLE_KEY: z.string().min(1).optional(),
-    CLERK_SECRET_KEY: z.string().min(1).optional(),
+    SUPABASE_AUTH_URL: z.string().url().optional(),
+    SUPABASE_AUTH_PUBLISHABLE_KEY: z.string().min(1).optional(),
+    SUPABASE_AUTH_SECRET_KEY: z.string().min(1).optional(),
     PATIENT_ACCOUNT_PAIRING_SECRET: optionalNonEmptyString,
     SMTP_HOST: z.string().min(1).optional(),
     SMTP_PORT: z.coerce.number().int().positive().default(587),
@@ -43,9 +38,6 @@ const envSchema = z
     BACKUP_DIRECTORY: z.string().min(1).default("storage/backups"),
     BACKUP_ENCRYPTION_KEY: z.string().min(32).optional(),
     EOPD_OFFSITE_BACKUP_RELEASE: z.enum(["disabled", "enabled"]).default("disabled"),
-    EOPD_OFFLINE_CLINIC_RELEASE: offlineClinicReleaseSchema,
-    OFFLINE_GRANT_KEYS: optionalNonEmptyString,
-    OFFLINE_RECOVERY_KEYS: optionalNonEmptyString,
     B2_KEY_ID: optionalNonEmptyString,
     B2_APPLICATION_KEY: optionalNonEmptyString,
     PG_DUMP_PATH: z.string().min(1).optional(),
@@ -136,36 +128,25 @@ const envSchema = z
         });
       }
 
-      if (!isRealPublishableKey(input.CLERK_PUBLISHABLE_KEY)) {
+      if (!input.SUPABASE_AUTH_URL) {
         context.addIssue({
           code: "custom",
-          path: ["CLERK_PUBLISHABLE_KEY"],
-          message: "A valid Clerk publishable key is required in production.",
+          path: ["SUPABASE_AUTH_URL"],
+          message: "The Supabase Auth project URL is required in production.",
         });
       }
-
-      if (!isRealSecretKey(input.CLERK_SECRET_KEY)) {
+      if (!input.SUPABASE_AUTH_PUBLISHABLE_KEY) {
         context.addIssue({
           code: "custom",
-          path: ["CLERK_SECRET_KEY"],
-          message: "A valid Clerk secret key is required in production.",
+          path: ["SUPABASE_AUTH_PUBLISHABLE_KEY"],
+          message: "The Supabase Auth publishable key is required in production.",
         });
       }
-
-      const publishableKeyEnvironment = getKeyEnvironment(
-        input.CLERK_PUBLISHABLE_KEY,
-      );
-      const secretKeyEnvironment = getKeyEnvironment(input.CLERK_SECRET_KEY);
-      if (
-        publishableKeyEnvironment &&
-        secretKeyEnvironment &&
-        publishableKeyEnvironment !== secretKeyEnvironment
-      ) {
+      if (!input.SUPABASE_AUTH_SECRET_KEY) {
         context.addIssue({
           code: "custom",
-          path: ["CLERK_SECRET_KEY"],
-          message:
-            "Clerk publishable and secret keys must belong to the same environment.",
+          path: ["SUPABASE_AUTH_SECRET_KEY"],
+          message: "The server-only Supabase Auth service role key is required in production.",
         });
       }
     }
@@ -202,13 +183,9 @@ const envSchema = z
   });
 
 export const env = envSchema.parse(process.env);
-// Parse purpose-specific keys at startup without leaking malformed key inputs.
-export const offlineKeys = readOfflineKeys(env);
-
-export const clerkEnv = {
-  isConfigured:
-    isRealPublishableKey(env.CLERK_PUBLISHABLE_KEY) &&
-    isRealSecretKey(env.CLERK_SECRET_KEY),
+export const supabaseAuthEnv = {
+  isConfigured: Boolean(env.SUPABASE_AUTH_URL && env.SUPABASE_AUTH_PUBLISHABLE_KEY),
+  isAdminConfigured: Boolean(env.SUPABASE_AUTH_URL && env.SUPABASE_AUTH_SECRET_KEY),
 };
 
 export function isLegacyPasswordAuthEnabled(nodeEnv = env.NODE_ENV) {

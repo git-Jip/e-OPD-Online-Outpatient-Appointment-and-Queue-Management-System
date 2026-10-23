@@ -1,16 +1,14 @@
 import { Link } from "react-router-dom";
 import { HospitalLogo } from "../components/common/HospitalLogo.jsx";
 import { LineIcon } from "../components/navigation/LineIcon.jsx";
-import { useAuth } from "../contexts/AuthContext.jsx";
-import { getRoleDashboardPath } from "../utils/auth.js";
 import landingHospitalBg from "../assets/landing-hospital-bg.webp";
 import { PublicNavbar } from "../components/navigation/PublicNavbar.jsx";
 
 /* Layout contract for this page, so a later edit does not drift back:
  *
- *   purpose     a portal entrance, not a brochure. Its two account doors are
- *               Request an appointment and Sign in; the separate FAQ and legal pages
- *               provide information without becoming more hero actions.
+ *   purpose     a portal entrance, not a brochure. Account entry lives in the
+ *               public header; the hero contains the headline and introduction.
+ *               The separate FAQ and legal pages provide further information.
  *               Four sections, not seven.
  *   background  white and #f5f5f7 only, alternating. Neither green nor orange
  *               is ever a field colour -- they are type, marks and controls.
@@ -29,8 +27,8 @@ import { PublicNavbar } from "../components/navigation/PublicNavbar.jsx";
  *               that sit beside a glyph -- tile copy and the tick rows -- stay
  *               left-aligned, because centred text next to a mark reads as
  *               broken alignment.
- *   structure   action-led. The hero is headline, one line of copy, both doors,
- *               with the photograph beside them rather than above them. The
+ *   structure   the hero is headline and introductory copy, with the photograph
+ *               beside them rather than above them. The
  *               capability section is a bento of WHITE tiles on the #f5f5f7
  *               band: the value gap is the separation, so the tiles carry no
  *               shadow and no border. A tile that needs a shadow on this
@@ -46,10 +44,6 @@ import { PublicNavbar } from "../components/navigation/PublicNavbar.jsx";
  *               Headlines carry tracking-tight; nothing is letterspaced caps.
  *   depth       flat. Separation comes from the white/#f5f5f7 alternation, not
  *               from shadows or borders.
- *
- * The second door is `Sign in`, lower-case `i`. tests/e2e/auth-smoke.spec.js
- * matches the navbar's `Sign In` with `exact: true`; capitalising this one
- * makes that selector match two links and fail on strict mode.
  *
  * The layout uses Tailwind utilities. The shared stylesheet changes only the
  * public header height and offset for the approved full-logo treatment; theme
@@ -151,9 +145,6 @@ function Tick() {
 }
 
 export function LandingPage() {
-  const { user } = useAuth();
-  const dashboardPath = user ? getRoleDashboardPath(user.role) : null;
-
   return (
     <main className="landing-page min-h-screen overflow-x-hidden bg-white text-ink">
       {/* Solid from first paint: the hero is white, so a transparent bar would
@@ -173,45 +164,15 @@ export function LandingPage() {
             {/* The hospital's full registered name, not a shortened form.
                 It is long, so the type steps down from the earlier sm:text-6xl:
                 at 60px in this 55% column the full name plus "Online OPD" runs
-                to five lines and pushes both doors under the fold, which AC2
-                forbids. Re-measure at 1280x720 before changing this size. */}
+                to five lines. Re-measure at 1280x720 before changing this size. */}
             <h1 className="text-[2rem] font-semibold leading-[1.08] tracking-tight text-ink sm:text-[2.75rem] lg:text-5xl">
               Balayan Bayview Hospital and Medical Center{" "}
               <span className="text-accent-600">Online OPD</span>
             </h1>
 
             <p className="mt-6 max-w-xl text-lg leading-relaxed text-ink-soft sm:text-xl">
-              The official outpatient portal for requesting appointments, following
-              queue updates, and managing OPD requests.
+              A simpler way to request appointments, follow queue updates, and prepare for your hospital visit.
             </p>
-
-            {/* Both doors, same geometry: .landing-cta and .landing-secondary
-                share rounded-full px-6 py-3 font-semibold, so the fill
-                difference reads as role rather than priority. A returning
-                patient checking a queue or a bill is the most frequent visitor
-                here and needs the same size door every time. */}
-            {/* flex-wrap, not flex-col-then-row: at 390px the pair measures
-                about 292px against a 350px column and sits on one line, which
-                is the difference between a designed control row and two
-                full-width slabs. At the supported 320px minimum
-                (styles.css:501) the column is 280px and they wrap gracefully
-                rather than overflowing. */}
-            <div className="mt-8 flex flex-wrap gap-3">
-              {dashboardPath ? (
-                <Link to={dashboardPath} className="landing-cta text-center">
-                  Open dashboard
-                </Link>
-              ) : (
-                <>
-                  <Link to="/signup" className="landing-cta text-center">
-                    Register a visit
-                  </Link>
-                  <Link to="/login" className="landing-secondary text-center">
-                    Sign in
-                  </Link>
-                </>
-              )}
-            </div>
           </div>
 
           {/* The one element on this page that leaves the container. 50vw from
@@ -227,7 +188,7 @@ export function LandingPage() {
               section's px-5, with square corners. Everything else on the page
               keeps its 20px gutter, and that contrast is what makes the
               photograph read as deliberate rather than mis-sized. Between `sm`
-              and `lg` it is an ordinary rounded plate under the doors. */}
+              and `lg` it is an ordinary rounded plate under the copy. */}
           <div className="-mx-5 overflow-hidden bg-canvas-muted sm:mx-0 sm:rounded-3xl lg:w-[50vw] lg:max-w-none lg:rounded-r-none">
             <img
               alt="Balayan Bayview Hospital and Medical Center"

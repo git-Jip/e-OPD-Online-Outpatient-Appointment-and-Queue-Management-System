@@ -1,5 +1,6 @@
 import { getBusinessDateText, getBusinessTimeText } from "../common/utils/date.js";
 import { prisma } from "../config/prisma.js";
+import { protectClinicService } from "../clinic-outage/writerContext.js";
 
 const activeQueueStatuses = ["WAITING", "CALLED", "SERVING"];
 const closableSessionStatuses = ["OPEN", "PAUSED"];
@@ -105,6 +106,7 @@ export async function autoCloseEndedQueueSessions(options = {}) {
   });
 
   let closedCount = 0;
+  let skippedCount = 0;
 
   for (const session of sessions) {
     const sessionDateText = dateText(session.queueDate);
@@ -117,7 +119,7 @@ export async function autoCloseEndedQueueSessions(options = {}) {
       }
     }
 
-    const wasClosed = await prisma.$transaction(async (transaction) => {
+    const closeSession = protectClinicService(async (_sessionId) => prisma.$transaction(async (transaction) => {
       const result = await transaction.queueSession.updateMany({
         where: {
           id: session.id,
@@ -158,12 +160,20 @@ export async function autoCloseEndedQueueSessions(options = {}) {
       });
 
       return true;
-    });
+    }), "session:0");
+
+    let wasClosed;
+    try { wasClosed = await closeSession(session.id); }
+    catch (error) {
+      if (error.code !== "CLINIC_SCOPE_PAUSED" && !String(error.message).includes("CLINIC_SCOPE_PAUSED")) throw error;
+      skippedCount++; continue;
+    }
 
     if (wasClosed) {
       closedCount += 1;
     }
   }
 
+  if (skippedCount) console.warn(JSON.stringify({ event: "CLINIC_JOB_SKIPPED", job: "queue-session-closure", reason: "CLINIC_SCOPE_PAUSED", count: skippedCount }));
   return closedCount;
 }

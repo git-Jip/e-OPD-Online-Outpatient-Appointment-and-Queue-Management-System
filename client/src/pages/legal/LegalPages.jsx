@@ -181,7 +181,7 @@ function PrivacyContent() {
       <section>
         <h2>4. Who may receive information</h2>
         <p>
-          Access is limited by role and purpose. Information may be shared with authorized doctors, doctor secretaries, OPD staff, administrators, and other hospital personnel who need it for their duties. Limited information may also be processed by configured providers that support authentication, database or file storage, hosting, payments, email, or SMS. This project is designed to use services such as Clerk, Supabase, PayMongo, Cloudflare, Resend, or PhilSMS only when the hospital has configured and approved them.
+          Access is limited by role and purpose. Information may be shared with authorized doctors, doctor secretaries, OPD staff, administrators, and other hospital personnel who need it for their duties. Limited information may also be processed by configured providers that support authentication, database or file storage, hosting, payments, email, or SMS. This project is designed to use services such as Supabase, PayMongo, Cloudflare, Resend, or PhilSMS only when the hospital has configured and approved them.
         </p>
         <p>
           Hosted checkout sends the patient's name, email address, phone number, address, patient identifier, and bill details to PayMongo. A staff-generated QR sends the patient's name, email address, phone number, bill reference, and amount. This also applies while PayMongo test keys are in use.

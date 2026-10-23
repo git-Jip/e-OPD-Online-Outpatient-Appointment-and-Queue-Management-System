@@ -32,8 +32,7 @@ export function selectNonDemoRecords(rowsByTable, foreignKeys) {
   const selected = new Map();
   const rows = (table) => rowsByTable.get(table) ?? [];
   const keys = (table) => selected.get(table) ?? new Set();
-  const has = (table, row) => keys(table).has(recordKey(table, row));
-  let changed = false;
+  let changed;
 
   function add(table, row) {
     if (!row) return;

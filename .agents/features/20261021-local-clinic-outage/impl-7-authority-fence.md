@@ -1,0 +1,16 @@
+---
+artifact: implementation
+schema: 1
+feature: 20261021-local-clinic-outage
+revision: 1
+status: ready-for-review
+risk: high-risk
+---
+
+Phase4 authorized by user. Focus is implementation/tests; minimal required evidence only. Skills: sdd-implement, migration, lean-build, cavecrew investigation/independent review. Starting302 changed/untracked paths hashed; preserve all earlier work. No production DB, real records, dependency, commit, push or deployment.
+
+UnitA storage: additive cloud160000 / separate LAN161000 migrations introduce sticky scope fence, one active durable intent per scope, monotonic control sequence, original acknowledgment, owning transaction ID and mandatory matching terminal checkpoint before commit. Terminal intent evidence and local blocked receipts are immutable; local authority preserves epoch/control/seal provenance. Existing checkpoint insertion now requires exact admitted intent/XID only for explicitly protected scopes. Existing unfenced legacy rows/phase3 foundations remain unchanged. Activation, protocol/guards and controller not implemented by this unit. Two generated disposable PostgreSQL tests pass; both schemas/client generation/lint/diff pass. Initial Prisma unique composite relationship error corrected with matching additive composite uniqueness before migrations were tested. No destructive rollback: disable new capture and retain policy/intents/journals/keys; never remove protection because a flag expires. Independent unit review next.
+
+UnitA review F1 fixed with reciprocal deferred checkpoint-to-terminal-intent validation: abort-only commit refuses; atomic abort consumes the intent and late ACK refuses. Independent A/B unit reviews passed. UnitB adds bounded signed intent/acknowledgment, local durable invalidation, same-transaction claim/mutation/terminal outcome and lock-drained abort recovery; five real disposable-DB protocol tests pass, including observed pg_stat_activity lock waiting. RC aborts have no projection; committed projection checkpoints still require RR/serializable. UnitC adds nonce/boot/control/coverage/complete-manifest-bound arming, atomic takeover, exact pending terminal evidence and post-mutation/journal clock checks with global-before-scope lock order. Six real prepared-data takeover tests pass, including racing invalidation, missing/corrupt evidence, restart/clock refusal and rollback of facts/journal on clock loss. Caller still supplies current staff/device authorization. Helpers remain unmounted; activation/call-site coverage is Plan8 and supervision is Plan9. Full build, both Prisma validations, lint, five journal tests and five preparation tests pass; combined fence gate and independent C review pending.
+
+Final Phase4 integration: original A/B/C foundation review PASS; combined fence gate13/13 PASS. Sequential cloud transactions may replace a prior local pending intent only after its exact terminal receipt is imported; permanent stale-arming regression passes. `intentMessage` accepts its caller's transaction reader and abort recovery can join the control transaction, preserving the same global/scope drain. These integration deltas require final independent review with Plans8-9. No self-approval or release.
