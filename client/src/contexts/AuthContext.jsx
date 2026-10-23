@@ -176,10 +176,6 @@ export function AuthProvider({ children }) {
   }, [completeSupabaseSession]);
 
   const logout = useCallback(async (redirectUrl = "/login") => {
-    if (document.querySelector('meta[name="eopd-runtime"]')?.content === "lan") {
-      const { bindPreparedAccount } = await import("../lan/device.js");
-      await bindPreparedAccount(null);
-    }
     clearPatientSignupChoice();
     clearPatientSignupDraft();
     if (signedIn) {

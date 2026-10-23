@@ -2,7 +2,6 @@ import { prisma } from "../config/prisma.js";
 import { philSmsEnv } from "../config/env.js";
 import { orderQueueBoard } from "./queueOrderService.js";
 import { getBusinessDateText } from "../common/utils/date.js";
-import { clinicWriterContext, protectClinicService } from "../clinic-outage/writerContext.js";
 
 const activeQueueStatuses = ["WAITING", "CALLED", "SERVING"];
 const dispatchIntervalMs = 5_000;
@@ -181,12 +180,9 @@ export async function enqueueThirdInLineSms(transaction, queueSessionId) {
   return result.count;
 }
 
-const enqueueCurrentThirdInLine = protectClinicService(
-  async function enqueueCurrentThirdInLine(queueSessionId) {
-    return prisma.$transaction((transaction) => enqueueThirdInLineSms(transaction, queueSessionId));
-  },
-  "session:0",
-);
+async function enqueueCurrentThirdInLine(queueSessionId) {
+  return prisma.$transaction((transaction) => enqueueThirdInLineSms(transaction, queueSessionId));
+}
 
 export async function enqueueAutomaticThirdInLineSms({
   client = prisma,
@@ -202,7 +198,7 @@ export async function enqueueAutomaticThirdInLineSms({
     try {
       enqueued += await enqueue(session.id);
     } catch (error) {
-      // One paused or unavailable clinic must not block another clinic's outbox.
+      // One unavailable clinic must not block another clinic's outbox.
       console.error("Unable to prepare a third-in-line SMS notification.", error);
     }
   }
@@ -377,7 +373,7 @@ export function triggerSmsDispatch() {
   if (!activeDispatch) {
     // Queue mutations already trigger this worker after commit. The five-second
     // scan also catches priority changes, restarts, and queues without an open UI.
-    activeDispatch = clinicWriterContext.exit(() => enqueueAutomaticThirdInLineSms()
+    activeDispatch = enqueueAutomaticThirdInLineSms()
       .catch((error) => {
         console.error("Unable to check automatic queue SMS notifications.", error);
       })
@@ -395,7 +391,7 @@ export function triggerSmsDispatch() {
       })
       .finally(() => {
         activeDispatch = null;
-      }));
+      });
   }
   return activeDispatch;
 }

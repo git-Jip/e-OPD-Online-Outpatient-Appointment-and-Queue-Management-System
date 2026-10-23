@@ -1,6 +1,5 @@
 import { getBusinessDateText } from "../common/utils/date.js";
 import { prisma } from "../config/prisma.js";
-import { protectClinicService } from "../clinic-outage/writerContext.js";
 
 const expirableAppointmentStatuses = [
   "PENDING",
@@ -104,28 +103,5 @@ export async function expirePastAppointments(scope = {}) {
 
     return expiredCount;
   };
-  const [schema] = await prisma.$queryRaw`SELECT to_regclass('public."LanScopeFence"') IS NOT NULL AS installed`;
-  const fences = schema.installed ? await prisma.lanScopeFence.findMany({ select: { scope: { select: { doctorId: true, clinicDate: true } } } }) : [];
-  const key = appointment => `${appointment.doctorId}:${appointment.appointmentDate.toISOString().slice(0, 10)}`;
-  const protectedKeys = new Set(fences.map(({ scope }) => `${scope.doctorId}:${scope.clinicDate.toISOString().slice(0, 10)}`));
-  const unprotected = staleAppointments.filter(row => !protectedKeys.has(key(row)));
-  let protectedRows = staleAppointments.filter(row => protectedKeys.has(key(row)));
-  const paused = error => error.code === "CLINIC_SCOPE_PAUSED" || String(error.message).includes("CLINIC_SCOPE_PAUSED");
-  let expiredCount = 0, skippedCount = 0;
-  if (unprotected.length) {
-    try { expiredCount += await prisma.$transaction(tx => applyExpiry(tx, unprotected)); }
-    catch (error) {
-      if (!paused(error)) throw error;
-      // A fence may activate after partitioning. The rejected batch rolled back;
-      // retry each candidate through current admission so other clinics continue.
-      protectedRows = staleAppointments;
-    }
-  }
-  for (const appointment of protectedRows) {
-    const expireOne = protectClinicService(async (_appointmentId) => prisma.$transaction(tx => applyExpiry(tx, [appointment])), "appointment:0");
-    try { expiredCount += await expireOne(appointment.id); }
-    catch (error) { if (!paused(error)) throw error; skippedCount++; }
-  }
-  if (skippedCount) console.warn(JSON.stringify({ event: "CLINIC_JOB_SKIPPED", job: "appointment-expiry", reason: "CLINIC_SCOPE_PAUSED", count: skippedCount }));
-  return expiredCount;
+  return prisma.$transaction(transaction => applyExpiry(transaction, staleAppointments));
 }

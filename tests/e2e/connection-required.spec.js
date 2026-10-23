@@ -8,7 +8,7 @@ async function mockHealth(page, handler = (route) => route.fulfill({ json: healt
 test("an open app requires a connection and recovers without offline preparation", async ({ page, context }) => {
   const oldRequests = [];
   page.on("request", (request) => {
-    if (request.url().includes("/api/offline")) oldRequests.push(request.url());
+    if (/\/api\/(?:offline|lan|lan-sync|clinic-outage)(?:\/|$)/.test(request.url())) oldRequests.push(request.url());
   });
   await mockHealth(page);
   await page.goto("/faq");

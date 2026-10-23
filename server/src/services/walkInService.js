@@ -1,4 +1,3 @@
-import { protectClinicService } from "../clinic-outage/writerContext.js";
 import crypto from "node:crypto";
 import { prisma } from "../config/prisma.js";
 import { env } from "../config/env.js";
@@ -213,7 +212,7 @@ export async function createWalkInPatient(
   }
 }
 
-async function registerWalkInVisitClinicImplementation({
+export async function registerWalkInVisit({
   actorUserId,
   doctorId,
   auditAction,
@@ -476,5 +475,3 @@ async function registerWalkInVisitClinicImplementation({
     })),
   };
 }
-
-export const registerWalkInVisit = protectClinicService(registerWalkInVisitClinicImplementation, "walkIn:0");

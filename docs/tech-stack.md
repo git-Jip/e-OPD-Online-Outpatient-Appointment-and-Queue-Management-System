@@ -62,7 +62,7 @@ Supabase Auth is the runtime identity provider. Installed legacy dependencies su
 
 The installed PWA caches the application shell and displays an offline screen. It does not provide offline access to clinical or financial data or replay saved clinical actions. The previous browser-based operational offline workspace is retired.
 
-The working tree also contains clinic LAN outage implementation work and a separate PostgreSQL Prisma schema. The project source of truth still identifies that replacement as future work. It is therefore excluded from the core stack's released-capability claims; its presence in the repository alone does not establish clinic readiness.
+Operational browser-offline and clinic LAN runtimes are removed. The application has one online runtime. Retained database models and migration history preserve old operational evidence; they do not provide a local server, preparation, switching, or synchronization capability. Any replacement offline mode requires a new specification after the online-only baseline is verified.
 
 This document changes no database schema, roles, permissions, statuses, enums, relationships, or persisted fields. No database migration is required.
 

@@ -6,12 +6,16 @@ import { retiredOfflineRouter } from "../../src/routes/retiredOfflineRoutes.js";
 test("old clients cannot prepare, capture, recover or replay work after retirement", async () => {
   const app = express();
   let reachedLiveMiddleware = false;
-  app.use("/api/offline", retiredOfflineRouter);
+  for (const prefix of ["/api/offline", "/api/lan", "/api/lan-sync", "/api/clinic-outage"]) {
+    app.use(prefix, retiredOfflineRouter);
+  }
   app.use(() => { reachedLiveMiddleware = true; });
   const server = app.listen(0, "127.0.0.1");
   await new Promise((resolve) => server.once("listening", resolve));
-  const base = `http://127.0.0.1:${server.address().port}/api/offline`;
+  const origin = `http://127.0.0.1:${server.address().port}`;
   try {
+    for (const prefix of ["/api/offline", "/api/lan", "/api/lan-sync", "/api/clinic-outage"]) {
+    const base = `${origin}${prefix}`;
     for (const [method, path] of [
       ["GET", "/policy"], ["GET", "/keys"], ["POST", "/devices/enroll"],
       ["POST", "/preparations"], ["POST", "/preparations/old/activate"],
@@ -29,6 +33,7 @@ test("old clients cannot prepare, capture, recover or replay work after retireme
       assert.deepEqual((await response.json()).details, {
         code: "OFFLINE_MODE_RETIRED", retainedWorkPreserved: true,
       });
+    }
     }
     assert.equal(reachedLiveMiddleware, false);
   } finally {

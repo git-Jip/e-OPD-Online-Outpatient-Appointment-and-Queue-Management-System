@@ -1,4 +1,3 @@
-import { protectClinicService } from "../clinic-outage/writerContext.js";
 import { prisma } from "../config/prisma.js";
 import { AppError } from "../common/utils/AppError.js";
 import {
@@ -99,7 +98,7 @@ export async function getApplicationMfaStatus({ userId, clerkSessionId }, databa
   };
 }
 
-async function revokeCurrentApplicationMfaSessionClinicImplementation({
+export async function revokeCurrentApplicationMfaSession({
   userId, clerkSessionId, auditContext, now = new Date(),
 }, database = prisma) {
   requireSessionId(clerkSessionId);
@@ -141,7 +140,7 @@ export async function getApplicationMfaStepUpStatus({
   };
 }
 
-async function beginApplicationMfaEnrollmentClinicImplementation({ userId, email, auditContext }, database = prisma) {
+export async function beginApplicationMfaEnrollment({ userId, email, auditContext }, database = prisma) {
   const audit = auditData(userId, "MFA_ENROLL_SUCCEEDED", auditContext);
   const key = readMfaKey();
   const secret = generateTotpSecret();
@@ -176,7 +175,7 @@ async function beginApplicationMfaEnrollmentClinicImplementation({ userId, email
   return { secret, uri: totpEnrollmentUri(secret, email) };
 }
 
-async function confirmApplicationMfaEnrollmentClinicImplementation({
+export async function confirmApplicationMfaEnrollment({
   userId, clerkSessionId, code, auditContext, now = new Date(),
 }, database = prisma) {
   const audit = auditData(userId, "MFA_ENROLL_CONFIRMED", auditContext);
@@ -280,7 +279,7 @@ export async function verifyApplicationMfaRecoveryCode({
   });
 }
 
-async function resetApplicationMfaFactorClinicImplementation({
+export async function resetApplicationMfaFactor({
   userId, actor, reason, verifierUserId, revokedSessionCount, now = new Date(),
 }, database = prisma) {
   if (!actor?.actorUserId || actor.actorUserId === userId ||
@@ -323,11 +322,3 @@ async function resetApplicationMfaFactorClinicImplementation({
     });
   });
 }
-
-export const revokeCurrentApplicationMfaSession = protectClinicService(revokeCurrentApplicationMfaSessionClinicImplementation, "mfa:0");
-
-export const beginApplicationMfaEnrollment = protectClinicService(beginApplicationMfaEnrollmentClinicImplementation, "mfa:0");
-
-export const confirmApplicationMfaEnrollment = protectClinicService(confirmApplicationMfaEnrollmentClinicImplementation, "mfa:0");
-
-export const resetApplicationMfaFactor = protectClinicService(resetApplicationMfaFactorClinicImplementation, "mfa:0");

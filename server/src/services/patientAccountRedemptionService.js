@@ -11,7 +11,6 @@ import { writeAuditTrail } from "./auditService.js";
 import { CLAIMABLE_SHELL_USER } from "./patientMatchService.js";
 import { validPairingSession } from "./patientAccountConnectionService.js";
 import { transferCounterPatient } from "./patientAccountTransferService.js";
-import { protectClinicService } from "../clinic-outage/writerContext.js";
 
 function unavailableCode() {
   return new AppError("This pairing code is unavailable. Ask OPD staff for a new code.", 404);
@@ -95,7 +94,7 @@ export async function bindAccountPairing(context, input, options = {}) {
     }, currentTime())) throw unavailableCode();
   }
 
-  const bind = protectClinicService(async () => runSerializableTransaction(database, async (transaction) => {
+  const result = await runSerializableTransaction(database, async (transaction) => {
     await lockUserForUpdate(transaction, context.actorUserId);
     const claimant = await transaction.user.findUnique({
       where: { id: context.actorUserId },
@@ -235,8 +234,7 @@ export async function bindAccountPairing(context, input, options = {}) {
       });
     }
     return { pairing: { id: pairing.id, status: "BOUND", expiresAt: pairing.expiresAt } };
-  }), "pairing:0|contextUser:1");
-  const result = await bind(candidate?.id, context);
+  });
   if (result.pairing.status === "BOUND") publishDataChanged();
   return result;
 }
