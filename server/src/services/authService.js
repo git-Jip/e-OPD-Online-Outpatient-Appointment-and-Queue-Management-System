@@ -3,7 +3,7 @@ import { compare, hash } from "bcryptjs";
 import crypto from "node:crypto";
 import jwt from "jsonwebtoken";
 import { prisma } from "../config/prisma.js";
-import { env, isLegacyPasswordAuthEnabled } from "../config/env.js";
+import { env } from "../config/env.js";
 import { AppError } from "../common/utils/AppError.js";
 import {
   getPasswordResetUrl,
