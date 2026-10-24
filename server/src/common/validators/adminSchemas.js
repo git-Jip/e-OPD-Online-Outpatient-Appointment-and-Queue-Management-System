@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { normalizeDoctorSpecialization } from "../utils/doctorSpecialization.js";
+import { personnelFieldSchema } from "./personnelSchemas.js";
 
 const passwordSchema = z
   .string()
@@ -31,19 +32,16 @@ export const createManagedUserSchema = z
     role: z.enum(["DOCTOR", "DOCTOR_SECRETARY", "OPD_STAFF", "ADMIN"]),
     email: z.string().trim().toLowerCase().email(),
     password: passwordSchema.optional().or(z.literal("")),
-    firstName: z.string().trim().min(2).max(100),
-    middleName: optionalText(100),
-    lastName: z.string().trim().min(2).max(100),
-    suffix: optionalText(20),
-    contactNumber: z
-      .string()
-      .trim()
-      .regex(/^\+?[0-9]{10,15}$/, "Enter a valid contact number."),
+    firstName: personnelFieldSchema("firstName", true),
+    middleName: personnelFieldSchema("middleName"),
+    lastName: personnelFieldSchema("lastName", true),
+    suffix: personnelFieldSchema("suffix"),
+    contactNumber: personnelFieldSchema("contactNumber", true),
     employeeNumber: optionalText(50),
     position: optionalText(100),
     licenseNumber: optionalText(100),
     specialization: optionalText(150).transform(normalizeDoctorSpecialization),
-    roomNumber: optionalText(50),
+    roomNumber: personnelFieldSchema("roomNumber"),
     assignedDoctorId: optionalUuid,
   })
   .superRefine((input, context) => {
@@ -91,19 +89,16 @@ export const updateUserStatusSchema = z.object({
 export const assignUserRoleSchema = z
   .object({
     role: z.enum(["DOCTOR", "DOCTOR_SECRETARY", "OPD_STAFF"]),
-    firstName: optionalText(100),
-    middleName: optionalText(100),
-    lastName: optionalText(100),
-    suffix: optionalText(20),
-    contactNumber: optionalText(30).refine(
-      (value) => !value || /^\+?[0-9]{10,15}$/.test(value),
-      "Enter a valid contact number.",
-    ),
+    firstName: personnelFieldSchema("firstName"),
+    middleName: personnelFieldSchema("middleName"),
+    lastName: personnelFieldSchema("lastName"),
+    suffix: personnelFieldSchema("suffix"),
+    contactNumber: personnelFieldSchema("contactNumber"),
     employeeNumber: optionalText(50),
     position: optionalText(100),
     licenseNumber: optionalText(100),
     specialization: optionalText(150).transform(normalizeDoctorSpecialization),
-    roomNumber: optionalText(50),
+    roomNumber: personnelFieldSchema("roomNumber"),
     assignedDoctorId: optionalUuid,
   });
 

@@ -9,9 +9,6 @@ export function notFound(req, _res, next) {
 }
 
 export function errorHandler(error, req, res, _next) {
-  if (error.code === "CLINIC_SCOPE_PAUSED" || String(error.message).includes("CLINIC_SCOPE_PAUSED")) {
-    return res.status(409).json({ code: "CLINIC_SCOPE_PAUSED", message: "This clinic action is paused while ownership or synchronization is being checked." });
-  }
   if (error instanceof ZodError) {
     return res.status(400).json({
       message: "Please check the submitted information.",

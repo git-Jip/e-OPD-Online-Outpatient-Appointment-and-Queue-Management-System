@@ -6,6 +6,10 @@ import { useAuth } from "../contexts/AuthContext.jsx";
 import { useRealtimeRefresh } from "../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../services/api.js";
 import {
+  getPatientSignupDraftForUser,
+  getPatientSignupRecoveryDraftForUser,
+} from "../utils/patientSignupDraft.js";
+import {
   getNotifications,
   markAllNotificationsRead,
   markNotificationRead,
@@ -63,6 +67,25 @@ function getInitials(name) {
     .slice(0, 2)
     .map((part) => part.charAt(0).toUpperCase())
     .join("");
+}
+
+function getPatientDraftDisplayName(user) {
+  if (user?.role !== "PATIENT" || user.profileComplete) return "";
+  const draft = getPatientSignupDraftForUser(user.id) ??
+    getPatientSignupRecoveryDraftForUser(user.id);
+  return [draft?.details?.firstName, draft?.details?.lastName]
+    .map((part) => part?.trim())
+    .filter(Boolean)
+    .join(" ");
+}
+
+function getMenuDisplayName(user) {
+  if (user?.role !== "PATIENT") return user?.displayName;
+  const profileName = [user.firstName, user.lastName]
+    .map((part) => part?.trim())
+    .filter(Boolean)
+    .join(" ");
+  return profileName || getPatientDraftDisplayName(user) || user.displayName;
 }
 
 function formatCompactLabel(value) {
@@ -960,7 +983,8 @@ export function DashboardLayout() {
   const { user, logout } = useAuth();
   const location = useLocation();
   const navigation = roleNavigation[user?.role] ?? [];
-  const initials = getInitials(user?.displayName);
+  const userName = getMenuDisplayName(user);
+  const initials = getInitials(userName);
   const pageTitle = getPageTitle(location.pathname, navigation);
   const profilePath = getProfilePath(user?.role);
 
@@ -1007,7 +1031,7 @@ export function DashboardLayout() {
                   logout={logout}
                   profilePath={profilePath}
                   role={user?.role}
-                  userName={user?.displayName}
+                  userName={userName}
                 />
               </div>
             </div>

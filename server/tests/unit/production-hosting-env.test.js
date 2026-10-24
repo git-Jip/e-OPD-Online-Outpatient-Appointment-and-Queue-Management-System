@@ -19,7 +19,7 @@ const base = {
   SUPABASE_SERVICE_ROLE_KEY: "fictional-server-only-key",
   SUPABASE_STORAGE_BUCKET: "e-opd-medical-requests",
   CLIENT_URL: "https://eopd-bbhmc.com",
-  SUPABASE_AUTH_URL: "https://hfrwxakipwfvicwwqnit.supabase.co",
+  SUPABASE_AUTH_URL: "https://khqovdlsgzjyfzmuckyy.supabase.co",
   SUPABASE_AUTH_PUBLISHABLE_KEY: "sb_publishable_abcdefghijk",
   SUPABASE_AUTH_SECRET_KEY: "sb_secret_abcdefghijk",
   PAYMONGO_PUBLIC_KEY: "pk_test_abcdefghijk",
@@ -34,7 +34,7 @@ const base = {
   BACKUP_ENCRYPTION_KEY: "c".repeat(32),
 };
 
-test("accepts selected storage and Auth projects with test payments", () => {
+test("accepts the selected production project for storage and Auth with test payments", () => {
   assert.doesNotThrow(() => assertProductionEnvironment(base));
   assert.doesNotThrow(() => assertProductionEnvironment({
     ...base,
@@ -71,6 +71,7 @@ test("rejects staging, wrong payment mode, incomplete integrations, and unsafe U
     ["CLIENT_URL", "https://127.0.0.1"],
     ["CLIENT_URL", "http://eopd-bbhmc.com"],
     ["SUPABASE_AUTH_URL", "https://wrong.supabase.co"],
+    ["SUPABASE_AUTH_URL", "https://hfrwxakipwfvicwwqnit.supabase.co"],
     ["SUPABASE_AUTH_PUBLISHABLE_KEY", "invalid"],
     ["SUPABASE_AUTH_SECRET_KEY", ""],
     ["PAYMONGO_PUBLIC_KEY", "pk_live_abcdefghijk"],
@@ -128,7 +129,8 @@ test("the Vercel production build rejects a wrong Auth project and a preview API
   const vite = resolve(clientDir, "node_modules/vite/bin/vite.js");
   for (const [api, authUrl, expected] of [
     ["https://e-opd-production-api.onrender.com/api", "https://wrong.supabase.co", "VITE_SUPABASE_URL"],
-    ["https://e-opd-defense-api.onrender.com/api", "https://hfrwxakipwfvicwwqnit.supabase.co", "VITE_API_URL"],
+    ["https://e-opd-production-api.onrender.com/api", "https://hfrwxakipwfvicwwqnit.supabase.co", "VITE_SUPABASE_URL"],
+    ["https://e-opd-defense-api.onrender.com/api", "https://khqovdlsgzjyfzmuckyy.supabase.co", "VITE_API_URL"],
   ]) {
     const command = spawnSync(process.execPath, [vite, "build"], {
       cwd: clientDir,
@@ -169,7 +171,7 @@ test("production builds require application MFA and previews keep it closed", ()
         ...hostedEnv,
         VITE_APPLICATION_MFA_RELEASE: mfaFlag,
         VITE_API_URL: "https://e-opd-production-api.onrender.com/api",
-        VITE_SUPABASE_URL: "https://hfrwxakipwfvicwwqnit.supabase.co",
+        VITE_SUPABASE_URL: "https://khqovdlsgzjyfzmuckyy.supabase.co",
         VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_abcdefghijk",
       },
       encoding: "utf8",
@@ -194,7 +196,7 @@ test("the actual Vercel production context accepts the reviewed MFA build", () =
       VERCEL_ENV: "production",
       VITE_APPLICATION_MFA_RELEASE: "enabled",
       VITE_API_URL: "https://e-opd-production-api.onrender.com/api",
-      VITE_SUPABASE_URL: "https://hfrwxakipwfvicwwqnit.supabase.co",
+      VITE_SUPABASE_URL: "https://khqovdlsgzjyfzmuckyy.supabase.co",
       VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_abcdefghijk",
     },
     encoding: "utf8",

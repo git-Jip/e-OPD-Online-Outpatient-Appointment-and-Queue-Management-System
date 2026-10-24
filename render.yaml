@@ -37,7 +37,7 @@ services:
       - key: CLIENT_URL
         sync: false
       - key: SUPABASE_AUTH_URL
-        value: https://hfrwxakipwfvicwwqnit.supabase.co
+        value: https://khqovdlsgzjyfzmuckyy.supabase.co
       - key: SUPABASE_AUTH_PUBLISHABLE_KEY
         sync: false
       - key: SUPABASE_AUTH_SECRET_KEY
@@ -89,6 +89,6 @@ services:
       - key: VITE_APPLICATION_MFA_RELEASE
         value: enabled
       - key: VITE_SUPABASE_URL
-        value: https://hfrwxakipwfvicwwqnit.supabase.co
+        value: https://khqovdlsgzjyfzmuckyy.supabase.co
       - key: VITE_SUPABASE_PUBLISHABLE_KEY
         sync: false

@@ -183,7 +183,7 @@ The Backup Download submodule allows administrators to download backup files whe
 
 ### 1.6.4 Database Restore
 
-The Database Restore submodule restores the database from a selected completed or restored backup only after the administrator enters the required confirmation text. The restore process validates the backup checksum, replaces the current database, marks the backup as restored, and records the restore action in the audit trail.
+The Database Restore submodule restores the database from a selected completed or restored backup only after the administrator enters the required confirmation text. The restore process validates the backup checksum and its compatibility with online-only operation before replacing the current database, marks the backup as restored, and records the restore action in the audit trail. Backups containing the former operational offline system are refused before replacement and remain available for download and recovery in an isolated database.
 
 ## 1.7 Archive Management Module
 

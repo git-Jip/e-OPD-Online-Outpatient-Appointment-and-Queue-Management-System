@@ -8,6 +8,7 @@ import { AppError } from "../common/utils/AppError.js";
 import { env } from "../config/env.js";
 import { prisma } from "../config/prisma.js";
 import { writeAuditTrail } from "./auditService.js";
+import { assertOnlineOnlyBackupArchive } from "../security/onlineOnlyBackup.js";
 
 const execFileAsync = promisify(execFile);
 const backupMagic = Buffer.from("EOPDBAK1", "ascii");
@@ -282,11 +283,13 @@ export async function createBackup(actor) {
       env.PG_RESTORE_PATH,
       "pg_restore",
     );
-    await runPostgresTool(
+    const archive = await runPostgresTool(
       pgRestore,
       ["--list", temporaryDumpPath],
       connection.processEnvironment,
     );
+    // Only advertise backups compatible with the online-only runtime.
+    assertOnlineOnlyBackupArchive(archive.stdout);
 
     const encryptedBackup = await encryptDump(
       temporaryDumpPath,
@@ -362,11 +365,6 @@ export async function getBackupDownload(backupId) {
 }
 
 export async function restoreBackup(actor, backupId) {
-  const { guardedRestore } = await import("../clinic-outage/restoreGuard.js");
-  return guardedRestore(env.DATABASE_URL, () => performRestoreBackup(actor, backupId));
-}
-
-async function performRestoreBackup(actor, backupId) {
   beginMaintenanceOperation();
 
   let temporaryDumpPath;
@@ -397,11 +395,13 @@ async function performRestoreBackup(actor, backupId) {
       "pg_restore",
     );
     const connection = connectionOptions();
-    await runPostgresTool(
+    const archive = await runPostgresTool(
       pgRestore,
       ["--list", temporaryDumpPath],
       connection.processEnvironment,
     );
+    // Reject old operational guards before --clean can replace live tables.
+    assertOnlineOnlyBackupArchive(archive.stdout);
     await runPostgresTool(
       pgRestore,
       [

@@ -46,10 +46,14 @@ const profile = {
   dateOfBirth: "1990-01-01",
 };
 
-test("patient name validation refuses digits in first, middle, or last name", () => {
+test("patient identity validation refuses numeric names, suffixes, and invalid contact lengths", () => {
   assert.equal(updatePatientProfileSchema.safeParse(profile).success, true);
-  for (const field of ["firstName", "middleName", "lastName"]) {
+  for (const field of ["firstName", "middleName", "lastName", "suffix"]) {
     assert.equal(updatePatientProfileSchema.safeParse({ ...profile, [field]: "Ana2" }).success,
       false, field);
+  }
+  for (const contactNumber of ["0917123456", "091712345678", "+639171234567"]) {
+    assert.equal(updatePatientProfileSchema.safeParse({ ...profile, contactNumber }).success,
+      false, contactNumber);
   }
 });

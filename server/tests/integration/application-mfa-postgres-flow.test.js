@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -71,8 +71,8 @@ test("PostgreSQL serializes MFA attempts and prevents concurrent TOTP replay", a
     });
     const auditContext = { actorUserId: user.id, ipAddress: "127.0.0.1" };
     const enrolledAt = new Date(Date.now() - 61_000);
-    const sessionA = `sess_${randomBytes(18).toString("base64url")}`;
-    const sessionB = `sess_${randomBytes(18).toString("base64url")}`;
+    const sessionA = randomUUID();
+    const sessionB = randomUUID();
     const started = await beginApplicationMfaEnrollment({
       userId: user.id, email: user.email, auditContext,
     });
@@ -86,10 +86,9 @@ test("PostgreSQL serializes MFA attempts and prevents concurrent TOTP replay", a
       userId: user.id, clerkSessionId: sessionA, now: new Date(enrolledAt.getTime() + 60_000),
     }, prisma), { enrolled: true, recentlySteppedUp: true });
     const assertDoctorSession = (clerkSessionId) => enforceSessionMfa({
-      clerkAuth: { sessionId: clerkSessionId, factorVerificationAge: [0, -1] },
+      authSession: { sessionId: clerkSessionId },
       user: doctorIdentity,
       database: prisma,
-      applicationMfaEnabled: true,
     });
     await assertDoctorSession(sessionA);
     await assert.rejects(assertDoctorSession(sessionB),
@@ -111,22 +110,16 @@ test("PostgreSQL serializes MFA attempts and prevents concurrent TOTP replay", a
       result.status === "rejected" && result.reason.statusCode === 400).length, 1);
     await assertDoctorSession(sessionB);
 
-    const recoveryAttempts = await Promise.allSettled([
-      verifyApplicationMfaRecoveryCode({
-        userId: user.id, clerkSessionId: `sess_${randomBytes(18).toString("base64url")}`,
-        code: confirmed.recoveryCodes[0], auditContext,
-      }),
-      verifyApplicationMfaRecoveryCode({
-        userId: user.id, clerkSessionId: `sess_${randomBytes(18).toString("base64url")}`,
-        code: confirmed.recoveryCodes[0], auditContext,
-      }),
-    ]);
-    assert.equal(recoveryAttempts.filter((result) => result.status === "fulfilled").length, 1);
-    assert.equal(recoveryAttempts.filter((result) =>
-      result.status === "rejected" && result.reason.statusCode === 400).length, 1);
-    assert.equal(await prisma.userMfaRecoveryCode.count({
-      where: { userId: user.id, usedAt: { not: null } },
-    }), 1);
+    assert.deepEqual(confirmed, { verified: true });
+    assert.equal(await prisma.userMfaRecoveryCode.count({ where: { userId: user.id } }), 0);
+    const recoverySession = randomUUID();
+    await assert.rejects(verifyApplicationMfaRecoveryCode({
+      userId: user.id, clerkSessionId: recoverySession,
+      code: "AAAA-BBBB-CCCC-DDDD", auditContext,
+    }), { statusCode: 410 });
+    assert.equal(await prisma.userMfaSession.count({
+      where: { userId: user.id, clerkSessionId: recoverySession },
+    }), 0);
 
     await prisma.userMfaSession.updateMany({
       where: { userId: user.id, clerkSessionId: sessionA },

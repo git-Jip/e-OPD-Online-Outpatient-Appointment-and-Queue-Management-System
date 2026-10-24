@@ -64,7 +64,7 @@ function TermsContent() {
         <h2>3. Accounts and security</h2>
         <ul>
           <li>Provide accurate, current information and keep your contact details up to date.</li>
-          <li>Protect your password, verification codes, authenticator, and backup codes.</li>
+          <li>Protect your password, verification codes, and authenticator.</li>
           <li>Do not share an account or use another person's account without lawful authority.</li>
           <li>Tell the hospital promptly if you believe your account or health information has been accessed without permission.</li>
         </ul>

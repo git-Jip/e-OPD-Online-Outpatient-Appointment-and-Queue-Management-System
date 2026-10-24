@@ -1,4 +1,3 @@
-import { protectClinicService } from "../clinic-outage/writerContext.js";
 import { hash } from "bcryptjs";
 import { identityClient as clerkClient } from "../security/supabaseIdentity.js";
 import { AppError } from "../common/utils/AppError.js";
@@ -13,6 +12,7 @@ import { writeAuditTrail } from "./auditService.js";
 import { resetApplicationMfaFactor } from "./applicationMfaService.js";
 import { restorePatient } from "./patientArchiveService.js";
 import { copySharedPricesToDoctor } from "./doctorPriceRuleService.js";
+import { resolveDoctorSpecialization } from "./doctorSpecializationService.js";
 import {
   requiredAdminPermissions,
 } from "./roleService.js";
@@ -287,7 +287,7 @@ export async function resolveRecoveryVerifier(database, actorUserId, userId, ver
   return { verifierUserId: verifier.id, verifierRole: verifier.role.code };
 }
 
-async function recoverApplicationManagedUserMfaClinicImplementation(actor, userId, clerkUserId, reason, verifierEmail, {
+export async function recoverApplicationManagedUserMfa(actor, userId, clerkUserId, reason, verifierEmail, {
   clerk = clerkClient,
   database = prisma,
   audit = writeAuditTrail,
@@ -374,7 +374,7 @@ async function recoverApplicationManagedUserMfaClinicImplementation(actor, userI
   return { userId, revokedSessionCount };
 }
 
-async function recoverManagedUserMfaClinicImplementation(actor, userId, reason, verifierEmail, {
+export async function recoverManagedUserMfa(actor, userId, reason, verifierEmail, {
   clerk = clerkClient,
   database = prisma,
   audit = writeAuditTrail,
@@ -515,6 +515,9 @@ export async function createManagedUser(
 
   try {
     const createdUser = await prisma.$transaction(async (transaction) => {
+      const managedInput = input.role === "DOCTOR"
+        ? { ...input, specialization: await resolveDoctorSpecialization(input.specialization, null, transaction) }
+        : input;
       const created = await transaction.user.create({
         data: {
           email: input.email,
@@ -522,7 +525,7 @@ export async function createManagedUser(
           roleId: role.id,
           termsAcceptedAt: new Date(),
           termsVersion: "1.0",
-          ...profileCreateData(input),
+          ...profileCreateData(managedInput),
         },
         include: { doctor: { select: { id: true } } },
       });
@@ -631,7 +634,7 @@ export async function createManagedUser(
   return serialized;
 }
 
-async function updateManagedUserStatusClinicImplementation(actor, userId, status) {
+export async function updateManagedUserStatus(actor, userId, status) {
   if (actor.actorUserId === userId) {
     throw new AppError("You cannot change your own account status.", 409);
   }
@@ -698,7 +701,7 @@ async function updateManagedUserStatusClinicImplementation(actor, userId, status
   return serializeManagedUser(updated);
 }
 
-async function assignManagedUserRoleClinicImplementation(actor, userId, input) {
+export async function assignManagedUserRole(actor, userId, input) {
   if (actor.actorUserId === userId) {
     throw new AppError("You cannot change your own role.", 409);
   }
@@ -740,6 +743,9 @@ async function assignManagedUserRoleClinicImplementation(actor, userId, input) {
 
   try {
     await prisma.$transaction(async (transaction) => {
+      const specialization = input.role === "DOCTOR" && input.specialization
+        ? await resolveDoctorSpecialization(input.specialization, existing.doctor?.specialization, transaction)
+        : input.specialization;
       await transaction.user.update({
         where: { id: userId },
         data: { roleId: role.id },
@@ -768,7 +774,7 @@ async function assignManagedUserRoleClinicImplementation(actor, userId, input) {
             userId,
             ...commonProfileData,
             licenseNumber: input.licenseNumber,
-            specialization: input.specialization,
+            specialization,
             roomNumber: input.roomNumber || null,
           },
         });
@@ -779,7 +785,7 @@ async function assignManagedUserRoleClinicImplementation(actor, userId, input) {
       if (input.role === "DOCTOR" && existing.doctor && input.specialization) {
         await transaction.doctor.update({
           where: { id: existing.doctor.id },
-          data: { specialization: input.specialization },
+          data: { specialization },
         });
       }
 
@@ -918,7 +924,7 @@ export async function getAccessMatrix() {
   };
 }
 
-async function updateRoleAccessClinicImplementation(actor, roleCode, permissionCodes) {
+export async function updateRoleAccess(actor, roleCode, permissionCodes) {
   const role = await prisma.role.findUnique({
     where: { code: roleCode },
     include: {
@@ -1042,7 +1048,7 @@ export async function listAuditTrails(query) {
   }));
 }
 
-async function archiveUserClinicImplementation(actor, userId, reason) {
+export async function archiveUser(actor, userId, reason) {
   if (actor.actorUserId === userId) {
     throw new AppError("You cannot archive your own account.", 409);
   }
@@ -1165,7 +1171,7 @@ export async function listArchives({ cursor, limit = 50 } = {}) {
   };
 }
 
-async function restoreArchiveClinicImplementation(actor, archiveId) {
+export async function restoreArchive(actor, archiveId) {
   const archive = await prisma.archive.findUnique({
     where: { id: archiveId },
   });
@@ -1223,17 +1229,3 @@ async function restoreArchiveClinicImplementation(actor, archiveId) {
 
   return { status: originalStatus };
 }
-
-export const updateManagedUserStatus = protectClinicService(updateManagedUserStatusClinicImplementation, "user:1");
-
-export const assignManagedUserRole = protectClinicService(assignManagedUserRoleClinicImplementation, "user:1");
-
-export const updateRoleAccess = protectClinicService(updateRoleAccessClinicImplementation, "role:1");
-
-export const archiveUser = protectClinicService(archiveUserClinicImplementation, "user:1");
-
-export const restoreArchive = protectClinicService(restoreArchiveClinicImplementation, "archive:1");
-
-export const recoverManagedUserMfa = protectClinicService(recoverManagedUserMfaClinicImplementation, "user:1");
-
-export const recoverApplicationManagedUserMfa = protectClinicService(recoverApplicationManagedUserMfaClinicImplementation, "user:1");

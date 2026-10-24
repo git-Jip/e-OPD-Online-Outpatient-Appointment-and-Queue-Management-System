@@ -1,4 +1,3 @@
-import { protectClinicService } from "../clinic-outage/writerContext.js";
 import { AppError } from "../common/utils/AppError.js";
 import { prisma } from "../config/prisma.js";
 import { writeAuditTrail } from "./auditService.js";
@@ -70,9 +69,7 @@ export async function copySharedPricesToDoctor(transaction, doctorId) {
 }
 
 export async function backfillMissingDoctorPrices(database = prisma) {
-  const [schema] = await database.$queryRaw`SELECT to_regclass('public."LanScopeFence"') IS NOT NULL AS installed`;
-  const protectedDoctors = schema.installed ? [...new Set((await database.lanScopeFence.findMany({ select: { scope: { select: { doctorId: true } } } })).map(row => row.scope.doctorId))] : [];
-  try { return await database.$executeRaw`
+  return database.$executeRaw`
     INSERT INTO "DoctorServicePriceRule" (
       "id", "doctorId", "code", "category", "name", "description", "amount", "isActive",
       "createdById", "updatedById", "createdAt", "updatedAt"
@@ -86,14 +83,8 @@ export async function backfillMissingDoctorPrices(database = prisma) {
       rule."description", rule."amount", rule."isActive", rule."createdById",
       rule."updatedById", CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
     FROM "DoctorProfile" doctor CROSS JOIN "ServicePriceRule" rule
-    WHERE NOT (doctor.id=ANY(${protectedDoctors}::uuid[]))
     ON CONFLICT ("doctorId", "code") DO NOTHING
   `;
-  } catch (error) {
-    if (!String(error.message).includes("CLINIC_SCOPE_PAUSED")) throw error;
-    console.warn(JSON.stringify({ event: "CLINIC_JOB_SKIPPED", job: "doctor-price-backfill", reason: "CLINIC_SCOPE_PAUSED" }));
-    return 0;
-  }
 }
 
 export async function getAssignedDoctorForSecretary(userId, database = prisma) {
@@ -124,7 +115,7 @@ export async function listDoctorPriceRules(userId) {
   };
 }
 
-async function createDoctorPriceRuleClinicImplementation(actor, input) {
+export async function createDoctorPriceRule(actor, input) {
   const doctorId = await getAssignedDoctorForSecretary(actor.actorUserId);
   const category = checkedCategory(input.code, input.category);
   let rule;
@@ -186,7 +177,7 @@ async function createDoctorPriceRuleClinicImplementation(actor, input) {
   return result;
 }
 
-async function updateDoctorPriceRuleClinicImplementation(actor, ruleId, input) {
+export async function updateDoctorPriceRule(actor, ruleId, input) {
   const doctorId = await getAssignedDoctorForSecretary(actor.actorUserId);
   const existing = await prisma.doctorServicePriceRule.findFirst({
     where: { id: ruleId, doctorId, removedAt: null },
@@ -218,7 +209,7 @@ async function updateDoctorPriceRuleClinicImplementation(actor, ruleId, input) {
   return result;
 }
 
-async function removeDoctorPriceRuleClinicImplementation(actor, ruleId) {
+export async function removeDoctorPriceRule(actor, ruleId) {
   const doctorId = await getAssignedDoctorForSecretary(actor.actorUserId);
   await prisma.$transaction(async (transaction) => {
     const existing = await transaction.doctorServicePriceRule.findFirst({
@@ -245,7 +236,7 @@ async function removeDoctorPriceRuleClinicImplementation(actor, ruleId) {
   });
 }
 
-async function removeDoctorPriceTemplateClinicImplementation(actor, code) {
+export async function removeDoctorPriceTemplate(actor, code) {
   if (!Object.hasOwn(priceSetupTemplates, code)) {
     throw new AppError("Price setup item not found.", 404);
   }
@@ -277,11 +268,3 @@ async function removeDoctorPriceTemplateClinicImplementation(actor, code) {
     });
   });
 }
-
-export const createDoctorPriceRule = protectClinicService(createDoctorPriceRuleClinicImplementation, "actorDoctor:0");
-
-export const updateDoctorPriceRule = protectClinicService(updateDoctorPriceRuleClinicImplementation, "rate:1");
-
-export const removeDoctorPriceRule = protectClinicService(removeDoctorPriceRuleClinicImplementation, "rate:1");
-
-export const removeDoctorPriceTemplate = protectClinicService(removeDoctorPriceTemplateClinicImplementation, "actorDoctor:0");

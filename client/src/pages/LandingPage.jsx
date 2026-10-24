@@ -3,11 +3,12 @@ import { HospitalLogo } from "../components/common/HospitalLogo.jsx";
 import { LineIcon } from "../components/navigation/LineIcon.jsx";
 import landingHospitalBg from "../assets/landing-hospital-bg.webp";
 import { PublicNavbar } from "../components/navigation/PublicNavbar.jsx";
+import { useAuth } from "../contexts/AuthContext.jsx";
 
 /* Layout contract for this page, so a later edit does not drift back:
  *
- *   purpose     a portal entrance, not a brochure. Account entry lives in the
- *               public header; the hero contains the headline and introduction.
+ *   purpose     a portal entrance, not a brochure. Sign In lives in the public
+ *               header; Create Account follows the hero introduction.
  *               The separate FAQ and legal pages provide further information.
  *               Four sections, not seven.
  *   background  white and #f5f5f7 only, alternating. Neither green nor orange
@@ -145,11 +146,13 @@ function Tick() {
 }
 
 export function LandingPage() {
+  const { user } = useAuth();
+
   return (
     <main className="landing-page min-h-screen overflow-x-hidden bg-white text-ink">
       {/* Solid from first paint: the hero is white, so a transparent bar would
           have nothing to sit against and the links would vanish. */}
-      <PublicNavbar />
+      <PublicNavbar showSignUp={false} />
 
       <section className={`public-header-offset ${section}`}>
         {/* minmax(0,...) on both tracks, not a bare 1.2fr_1fr: an `fr` track
@@ -173,6 +176,11 @@ export function LandingPage() {
             <p className="mt-6 max-w-xl text-lg leading-relaxed text-ink-soft sm:text-xl">
               A simpler way to request appointments, follow queue updates, and prepare for your hospital visit.
             </p>
+            {!user ? (
+              <Link to="/signup" className="landing-cta mt-7 inline-flex items-center justify-center">
+                Create Account
+              </Link>
+            ) : null}
           </div>
 
           {/* The one element on this page that leaves the container. 50vw from

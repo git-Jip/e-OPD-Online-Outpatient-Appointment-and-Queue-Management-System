@@ -1,4 +1,3 @@
-import { protectClinicService } from "../clinic-outage/writerContext.js";
 import { prisma } from "../config/prisma.js";
 import { AppError } from "../common/utils/AppError.js";
 import {
@@ -188,7 +187,7 @@ export async function getStaffProfileForUser(userId) {
   return serializeStaffProfile(staff);
 }
 
-async function updateStaffProfileClinicImplementation(userId, input) {
+export async function updateStaffProfile(userId, input) {
   const staff = await prisma.oPDStaff.findUnique({
     where: { userId },
   });
@@ -384,7 +383,7 @@ export async function searchPatients(search, view = "ACTIVE", paging = {}) {
     : results;
 }
 
-async function registerWalkInClinicImplementation(userId, input, clientOrigin) {
+export async function registerWalkIn(userId, input, clientOrigin) {
   await getStaffForUser(userId);
   // OPD staff work across doctors, so the doctor comes from the request.
   return registerWalkInVisit({
@@ -469,7 +468,7 @@ export async function listStaffAppointments(query) {
   };
 }
 
-async function processStaffAppointmentClinicImplementation(
+export async function processStaffAppointment(
   userId,
   appointmentId,
   input,
@@ -662,7 +661,7 @@ export async function listQueueSessions(query) {
   }));
 }
 
-async function updateQueueEntryStatusClinicImplementation(userId, queueId, status) {
+export async function updateQueueEntryStatus(userId, queueId, status) {
   await getStaffForUser(userId);
   const queue = await prisma.queue.findUnique({
     where: { id: queueId },
@@ -824,7 +823,7 @@ async function updateQueueEntryStatusClinicImplementation(userId, queueId, statu
   return serializeQueue(updated);
 }
 
-async function updateQueueSessionStatusClinicImplementation(userId, sessionId, status) {
+export async function updateQueueSessionStatus(userId, sessionId, status) {
   await getStaffForUser(userId);
   const session = await prisma.queueSession.findUnique({
     where: { id: sessionId },
@@ -872,7 +871,7 @@ async function updateQueueSessionStatusClinicImplementation(userId, sessionId, s
   return { id: updated.id, status: updated.status };
 }
 
-async function createPriorityRequestClinicImplementation(userId, input) {
+export async function createPriorityRequest(userId, input) {
   await getStaffForUser(userId);
   const queue = await prisma.queue.findUnique({
     where: { id: input.queueEntryId },
@@ -930,7 +929,7 @@ export async function listPriorityRequests(query) {
   return requests.map(serializePriority);
 }
 
-async function verifyPriorityRequestClinicImplementation(
+export async function verifyPriorityRequest(
   userId,
   requestId,
   input,
@@ -977,17 +976,3 @@ async function verifyPriorityRequestClinicImplementation(
     verificationNote: updated.verificationNote,
   };
 }
-
-export const updateStaffProfile = protectClinicService(updateStaffProfileClinicImplementation, "user:0");
-
-export const registerWalkIn = protectClinicService(registerWalkInClinicImplementation, "booking:1");
-
-export const processStaffAppointment = protectClinicService(processStaffAppointmentClinicImplementation, "appointment:1");
-
-export const updateQueueEntryStatus = protectClinicService(updateQueueEntryStatusClinicImplementation, "queue:1");
-
-export const updateQueueSessionStatus = protectClinicService(updateQueueSessionStatusClinicImplementation, "session:1");
-
-export const createPriorityRequest = protectClinicService(createPriorityRequestClinicImplementation, "priorityCreate:1");
-
-export const verifyPriorityRequest = protectClinicService(verifyPriorityRequestClinicImplementation, "priority:1");

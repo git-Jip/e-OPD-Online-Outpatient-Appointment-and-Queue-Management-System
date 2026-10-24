@@ -1,4 +1,3 @@
-import { protectClinicService } from "../clinic-outage/writerContext.js";
 import { identityClient } from "../security/supabaseIdentity.js";
 import { prisma } from "../config/prisma.js";
 import { AppError } from "../common/utils/AppError.js";
@@ -20,7 +19,7 @@ export function validPairingSession(session, pairing, now) {
 }
 
 /** A physical-ID attestation and live patient session precede one local ownership transaction. */
-async function completeAccountPairingClinicImplementation(context, pairingId, input, options = {}) {
+export async function completeAccountPairing(context, pairingId, input, options = {}) {
   const {
     database = prisma,
     fetchSession = (id) => identityClient.sessions.getSession(id),
@@ -151,5 +150,3 @@ async function completeAccountPairingClinicImplementation(context, pairingId, in
     });
   });
 }
-
-export const completeAccountPairing = protectClinicService(completeAccountPairingClinicImplementation, "pairing:1|contextUser:0");

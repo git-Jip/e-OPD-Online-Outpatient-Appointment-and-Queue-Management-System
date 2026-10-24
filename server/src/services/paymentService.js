@@ -1,7 +1,3 @@
-import { protectClinicService } from "../clinic-outage/writerContext.js";
-import { retainedGatewayCall } from "../clinic-outage/gatewayTraffic.js";
-import { recoverReviewedCheckout } from "../clinic-outage/gatewayRecovery.js";
-import { stageClinicWebhook } from "../clinic-outage/webhookEvidence.js";
 import crypto from "node:crypto";
 import { AppError } from "../common/utils/AppError.js";
 import {
@@ -9,7 +5,7 @@ import {
   runSerializableTransaction,
 } from "../common/utils/transaction.js";
 import { env, payMongoEnv } from "../config/env.js";
-import { prisma, rawPrisma } from "../config/prisma.js";
+import { prisma } from "../config/prisma.js";
 import { getPatientForUser } from "./patientService.js";
 import { restorePatient } from "./patientArchiveService.js";
 
@@ -96,7 +92,6 @@ function payMongoPublicHeaders() {
 }
 
 async function payMongoRequest(path, options, failureMessage) {
-  return retainedGatewayCall(path, options, async () => {
   const response = await fetch(`${env.PAYMONGO_API_BASE_URL}${path}`, options);
   const body = await response.json().catch(() => ({}));
 
@@ -109,7 +104,6 @@ async function payMongoRequest(path, options, failureMessage) {
   }
 
   return body.data;
-  });
 }
 
 function payMongoLineItems(payment) {
@@ -353,7 +347,7 @@ async function confirmCheckoutExpired(checkoutSessionId, paymentId, actorUserId)
   return session;
 }
 
-async function resolveUncertainPayMongoCheckoutClinicImplementation(
+export async function resolveUncertainPayMongoCheckout(
   actorUserId,
   paymentId,
   historyId,
@@ -477,7 +471,6 @@ async function resolveUncertainPayMongoCheckoutClinicImplementation(
         newValues: { checkoutHistoryId: historyId, checkoutSessionId: sessionId, note },
       },
     });
-    await recoverReviewedCheckout(transaction, historyId, actorUserId);
   });
   return { status: "REVIEWED" };
 }
@@ -509,7 +502,7 @@ export function hasUnresolvedPayMongoQr(payment) {
     );
 }
 
-async function expirePayMongoCheckoutBeforeChangeClinicImplementation(
+export async function expirePayMongoCheckoutBeforeChange(
   actorUserId,
   paymentId,
   reason,
@@ -697,7 +690,7 @@ function paidEventFromPaymentIntent(paymentIntent, eventId) {
   };
 }
 
-async function applyPayMongoPayment(payment, event, auditAction, applicationEvidence) {
+async function applyPayMongoPayment(payment, event, auditAction) {
   if (event.paymentAttributes.status !== "paid") {
     return {
       processed: false,
@@ -910,7 +903,6 @@ async function applyPayMongoPayment(payment, event, auditAction, applicationEvid
       });
     }
 
-    if (applicationEvidence) await applicationEvidence.store.applied(transaction, applicationEvidence.row.id);
     if (patientUserId) {
       await transaction.notification.create({
         data: {
@@ -1205,7 +1197,7 @@ function matchesCurrentQrEvent(payment, event) {
   );
 }
 
-async function markPayMongoQrUnavailable(payment, gatewayStatus, event, applicationEvidence) {
+async function markPayMongoQrUnavailable(payment, gatewayStatus, event) {
   if (!matchesCurrentQrEvent(payment, event)) return false;
   return runSerializableTransaction(prisma, async (transaction) => {
     await transaction.$queryRaw`
@@ -1237,12 +1229,11 @@ async function markPayMongoQrUnavailable(payment, gatewayStatus, event, applicat
         },
       },
     });
-    if (applicationEvidence) await applicationEvidence.store.applied(transaction, applicationEvidence.row.id);
     return true;
   });
 }
 
-async function generatePayMongoPaymentQrClinicImplementation(actorUserId, paymentId) {
+export async function generatePayMongoPaymentQr(actorUserId, paymentId) {
   let payment = await getPayMongoPaymentRecord(paymentId);
   if (!payment) {
     throw new AppError("Payment record not found.", 404);
@@ -1415,7 +1406,7 @@ async function generatePayMongoPaymentQrClinicImplementation(actorUserId, paymen
   return paymentQrResult(payment, attachedIntent);
 }
 
-async function syncPayMongoPaymentQrClinicImplementation(paymentId) {
+export async function syncPayMongoPaymentQr(paymentId) {
   let payment = await getPayMongoPaymentRecord(paymentId);
   if (!payment) {
     throw new AppError("Payment record not found.", 404);
@@ -1480,7 +1471,7 @@ async function syncPayMongoPaymentQrClinicImplementation(paymentId) {
   return paymentQrResult(payment, paymentIntent);
 }
 
-async function cancelPayMongoPaymentQrClinicImplementation(
+export async function cancelPayMongoPaymentQr(
   actorUserId,
   paymentId,
   reason,
@@ -1643,7 +1634,7 @@ export async function listPatientPayments(userId, query = {}) {
   };
 }
 
-async function createPatientPayMongoCheckoutClinicImplementation(
+export async function createPatientPayMongoCheckout(
   userId,
   paymentId,
   clientOrigin = env.CLIENT_URL,
@@ -1987,10 +1978,8 @@ async function createPatientPayMongoCheckoutClinicImplementation(
       headers: { ...payMongoHeaders(), "Idempotency-Key": idempotencyKey },
       body: JSON.stringify(requestPayload),
     };
-    const response = await retainedGatewayCall("/checkout_sessions", requestOptions, async () => {
-      const result = await fetch(`${env.PAYMONGO_API_BASE_URL}/checkout_sessions`, requestOptions);
-      return { ok: result.ok, status: result.status, data: await result.json().catch(() => ({})) };
-    }, userId);
+    const result = await fetch(`${env.PAYMONGO_API_BASE_URL}/checkout_sessions`, requestOptions);
+    const response = { ok: result.ok, status: result.status, data: await result.json().catch(() => ({})) };
     const body = response.data;
 
     if (!response.ok) {
@@ -2188,7 +2177,7 @@ async function createPatientPayMongoCheckoutClinicImplementation(
   };
 }
 
-async function syncPatientOnlinePaymentClinicImplementation(userId, paymentId, checkoutHistoryId) {
+export async function syncPatientOnlinePayment(userId, paymentId, checkoutHistoryId) {
   const patient = await getPatientForUser(userId);
   const payment = await prisma.paymentRecord.findFirst({
     where: {
@@ -2250,7 +2239,7 @@ async function syncPatientOnlinePaymentClinicImplementation(userId, paymentId, c
   };
 }
 
-async function submitPatientPaymentClinicImplementation(userId, paymentId, input) {
+export async function submitPatientPayment(userId, paymentId, input) {
   const patient = await getPatientForUser(userId);
   const payment = await prisma.paymentRecord.findFirst({
     where: {
@@ -2461,7 +2450,6 @@ export async function processPayMongoWebhook(rawBody, signatureHeader) {
     !paymentRecordId &&
     !matchedHistory
   ) {
-    await stageClinicWebhook(rawPrisma, event, rawText, null);
     return { processed: false, reason: "Payment reference missing." };
   }
 
@@ -2485,56 +2473,23 @@ export async function processPayMongoWebhook(rawBody, signatureHeader) {
     include: payMongoPaymentInclude,
   });
 
-  const applicationEvidence = await stageClinicWebhook(rawPrisma, event, rawText, payment?.id);
-  if (applicationEvidence?.row.conflicting) return { processed: false, received: true, review: true };
   if (!payment) {
     return { processed: false, reason: "Payment record not found." };
   }
-
-  try {
-    return await applyCanonicalClinicWebhook(payment.id, payment, event, applicationEvidence);
-  } catch (error) {
-    if (applicationEvidence && await applicationEvidence.store.hasConflict(applicationEvidence.row.id)) {
-      return { processed: false, received: true, review: true, evidenceId: applicationEvidence.row.id };
-    }
-    if (applicationEvidence && (error.code === "CLINIC_SCOPE_PAUSED" || String(error.message).includes("CLINIC_SCOPE_PAUSED"))) {
-      return { processed: false, received: true, deferred: true, evidenceId: applicationEvidence.row.id };
-    }
-    throw error;
-  }
-}
-
-const applyCanonicalClinicWebhook = protectClinicService(async function applyCanonicalClinicWebhook(_paymentId, payment, event, applicationEvidence) {
 
   if (payment.paymongoWebhookEventId === event.eventId) {
     return { processed: true, paymentId: payment.id, duplicate: true };
   }
 
   if (event.eventType === "payment.failed") {
-    const processed = await markPayMongoQrUnavailable(payment, "failed", event, applicationEvidence);
+    const processed = await markPayMongoQrUnavailable(payment, "failed", event);
     return { processed, paymentId: payment.id };
   }
 
   if (event.eventType === "qrph.expired") {
-    const processed = await markPayMongoQrUnavailable(payment, "expired", event, applicationEvidence);
+    const processed = await markPayMongoQrUnavailable(payment, "expired", event);
     return { processed, paymentId: payment.id };
   }
 
-  return applyPayMongoPayment(payment, event, "PAYMONGO_WEBHOOK_PROCESSED", applicationEvidence);
-}, "payment:0");
-
-export const resolveUncertainPayMongoCheckout = protectClinicService(resolveUncertainPayMongoCheckoutClinicImplementation, "payment:1");
-
-export const expirePayMongoCheckoutBeforeChange = protectClinicService(expirePayMongoCheckoutBeforeChangeClinicImplementation, "payment:1");
-
-export const generatePayMongoPaymentQr = protectClinicService(generatePayMongoPaymentQrClinicImplementation, "payment:1");
-
-export const syncPayMongoPaymentQr = protectClinicService(syncPayMongoPaymentQrClinicImplementation, "payment:0");
-
-export const cancelPayMongoPaymentQr = protectClinicService(cancelPayMongoPaymentQrClinicImplementation, "payment:1");
-
-export const createPatientPayMongoCheckout = protectClinicService(createPatientPayMongoCheckoutClinicImplementation, "payment:1");
-
-export const syncPatientOnlinePayment = protectClinicService(syncPatientOnlinePaymentClinicImplementation, "payment:1");
-
-export const submitPatientPayment = protectClinicService(submitPatientPaymentClinicImplementation, "payment:1");
+  return applyPayMongoPayment(payment, event, "PAYMONGO_WEBHOOK_PROCESSED");
+}

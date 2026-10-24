@@ -11,8 +11,6 @@ const {
   recoverManagedUserMfa,
   resolveRecoveryVerifier,
 } = await import("../../src/services/adminService.js");
-const { configureClinicWriter } = await import("../../src/clinic-outage/writerContext.js");
-configureClinicWriter({ database: { $queryRaw: async () => [{ installed: false }] } });
 const userId = randomUUID();
 const actor = { actorUserId: randomUUID(), ipAddress: "127.0.0.1" };
 const reason = "Identity checked in person at the OPD counter.";

@@ -72,7 +72,6 @@ try {
   ];
   let failDiagnosis = false;
   let failCancellation = false;
-  await page.route("**/api/offline/histories**", route => route.fulfill({ json: { histories: [] } }));
   await page.route("**/api/doctor/appointments**", async route => {
     const request = route.request();
     if (request.method() === "PATCH") {

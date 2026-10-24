@@ -11,7 +11,7 @@ const baseEnv = {
   DATABASE_URL: "postgresql://test:test@127.0.0.1:5432/eopd",
   JWT_SECRET: "x".repeat(32),
   BACKUP_ENCRYPTION_KEY: "y".repeat(32),
-  SUPABASE_AUTH_URL: "https://hfrwxakipwfvicwwqnit.supabase.co",
+  SUPABASE_AUTH_URL: "https://khqovdlsgzjyfzmuckyy.supabase.co",
   SUPABASE_AUTH_PUBLISHABLE_KEY: "sb_publishable_abcdefghijk",
   SUPABASE_AUTH_SECRET_KEY: "fictional-auth-server-key",
   CLIENT_URL: "https://eopd.example",

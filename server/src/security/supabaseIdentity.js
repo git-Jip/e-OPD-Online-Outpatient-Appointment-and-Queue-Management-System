@@ -136,7 +136,13 @@ export async function inviteSupabaseUser({ emailAddress, redirectUrl }) {
     { redirectTo: redirectUrl },
   );
   if (error || !data.user) {
-    throw new AppError("The account invitation could not be sent.", 502);
+    const providerFailure = {
+      status: error?.status ?? null,
+      code: error?.code ?? null,
+      message: error?.message ?? "Supabase did not return an invited user.",
+    };
+    console.error("Supabase invitation failed", providerFailure);
+    throw new AppError("The account invitation could not be sent.", 502, providerFailure);
   }
   return data.user;
 }

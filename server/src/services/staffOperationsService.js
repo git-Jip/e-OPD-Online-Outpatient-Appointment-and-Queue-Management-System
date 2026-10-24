@@ -1,5 +1,3 @@
-import { protectClinicService } from "../clinic-outage/writerContext.js";
-import { recoverReviewedCheckout } from "../clinic-outage/gatewayRecovery.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { prisma } from "../config/prisma.js";
@@ -486,7 +484,7 @@ export async function listSecretaryCheckoutExceptions(userId, { cursor } = {}) {
   };
 }
 
-async function reviewSecretaryCheckoutExceptionClinicImplementation(
+export async function reviewSecretaryCheckoutException(
   userId, checkoutId, note, checkoutSessionId,
 ) {
   const secretary = await getActiveSecretaryForUser(userId);
@@ -569,7 +567,6 @@ async function reviewSecretaryCheckoutExceptionClinicImplementation(
         },
       },
     });
-    await recoverReviewedCheckout(transaction, checkoutId, userId);
   });
   return { status: "REVIEWED" };
 }
@@ -598,14 +595,14 @@ async function getScopedSecretaryPayment(userId, paymentId) {
   return payment;
 }
 
-async function generateSecretaryPaymentQrClinicImplementation(userId, paymentId) {
+export async function generateSecretaryPaymentQr(userId, paymentId) {
   await getScopedSecretaryPayment(userId, paymentId);
   const qr = await generatePayMongoPaymentQr(userId, paymentId);
   const payment = await getScopedSecretaryPayment(userId, paymentId);
   return { payment: serializePayment(payment), qr };
 }
 
-async function syncSecretaryPaymentQrClinicImplementation(userId, paymentId) {
+export async function syncSecretaryPaymentQr(userId, paymentId) {
   await getScopedSecretaryPayment(userId, paymentId);
   const qr = await syncPayMongoPaymentQr(paymentId);
   const payment = await getScopedSecretaryPayment(userId, paymentId);
@@ -622,7 +619,7 @@ export async function recordPayment(userId, appointmentId, input) {
   );
 }
 
-async function recordSecretaryPaymentClinicImplementation(userId, appointmentId, input) {
+export async function recordSecretaryPayment(userId, appointmentId, input) {
   const secretary = await getActiveSecretaryForUser(userId);
   const appointment = await prisma.appointment.findFirst({
     where: {
@@ -845,7 +842,7 @@ async function recordSecretaryPaymentClinicImplementation(userId, appointmentId,
   return serializePayment(payment);
 }
 
-async function recordSecretaryMedicalRequestPaymentClinicImplementation(
+export async function recordSecretaryMedicalRequestPayment(
   userId,
   medicalRequestId,
   input,
@@ -1151,7 +1148,7 @@ export async function verifyPayment(userId, paymentId, input) {
   throw new AppError("Payment review is handled by the Secretary.", 403);
 }
 
-async function verifySecretaryPaymentClinicImplementation(userId, paymentId, input) {
+export async function verifySecretaryPayment(userId, paymentId, input) {
   const secretary = await getActiveSecretaryForUser(userId);
   const payment = await prisma.paymentRecord.findFirst({
     where: {
@@ -1479,15 +1476,3 @@ export async function getReportDownload(userId, reportId) {
   }
   return { fileName: report.fileName, storagePath: resolvedPath, format: report.format };
 }
-
-export const recordSecretaryPayment = protectClinicService(recordSecretaryPaymentClinicImplementation, "appointment:1");
-
-export const recordSecretaryMedicalRequestPayment = protectClinicService(recordSecretaryMedicalRequestPaymentClinicImplementation, "medical:1");
-
-export const verifySecretaryPayment = protectClinicService(verifySecretaryPaymentClinicImplementation, "payment:1");
-
-export const reviewSecretaryCheckoutException = protectClinicService(reviewSecretaryCheckoutExceptionClinicImplementation, "checkout:1");
-
-export const generateSecretaryPaymentQr = protectClinicService(generateSecretaryPaymentQrClinicImplementation, "payment:1");
-
-export const syncSecretaryPaymentQr = protectClinicService(syncSecretaryPaymentQrClinicImplementation, "payment:1");

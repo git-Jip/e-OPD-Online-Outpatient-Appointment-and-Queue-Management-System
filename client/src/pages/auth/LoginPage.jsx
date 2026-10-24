@@ -125,10 +125,6 @@ export function LoginPage() {
           <Link className="font-semibold text-accent-700" to="/signup">Sign up</Link>
         </p>
       </div>
-      <div className="mt-5 rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 text-center text-xs leading-5 text-brand-900">
-        Patients may sign in with a password or Google. An authenticator app is optional for patients
-        and required for personnel.
-      </div>
     </div>
   );
 }

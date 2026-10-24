@@ -62,6 +62,9 @@ function validateDetails(details, isExistingPatient) {
   } else if (containsNumber.test(details.lastName)) {
     errors.lastName = "Last name cannot contain numbers.";
   }
+  if (containsNumber.test(details.suffix)) {
+    errors.suffix = "Suffix cannot contain numbers.";
+  }
   if (!contactNumberPattern.test(details.contactNumber.trim())) {
     errors.contactNumber = "Enter an 11-digit contact number.";
   }
@@ -118,10 +121,6 @@ export function PreAccountPatientForm({ patientChoice, initialDetails, onChangeT
         </button>
       </div>
 
-      <p className="mt-4 rounded-xl border border-pending-200 bg-pending-50 p-4 text-sm leading-6 text-pending-950">
-        Your details will be held in this browser tab during account verification and saved to your patient profile afterward. Keep this tab open.
-      </p>
-
       <form onSubmit={continueToAccount} noValidate className="mt-5 grid gap-4 sm:grid-cols-2">
         <FormField label="First name" name="firstName" autoComplete="off" required maxLength={100} value={details.firstName} error={errors.firstName} onChange={updateField} />
         <FormField label="Middle name" name="middleName" autoComplete="off" maxLength={100} value={details.middleName} error={errors.middleName} onChange={updateField} />
@@ -144,7 +143,7 @@ export function PreAccountPatientForm({ patientChoice, initialDetails, onChangeT
             <FormField label="Previous doctor" name="previousHospitalDoctor" autoComplete="off" maxLength={100} value={details.previousHospitalDoctor} error={errors.previousHospitalDoctor} onChange={updateField} />
           </>
         ) : null}
-        <button type="submit" className="primary-action w-full sm:col-span-2">Continue to account setup</button>
+        <button type="submit" className="primary-action w-full sm:col-span-2">Continue</button>
       </form>
     </section>
   );

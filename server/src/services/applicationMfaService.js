@@ -1,17 +1,13 @@
-import { protectClinicService } from "../clinic-outage/writerContext.js";
 import { prisma } from "../config/prisma.js";
 import { AppError } from "../common/utils/AppError.js";
 import {
   acceptedTotpStep,
   decryptTotpSecret,
   encryptTotpSecret,
-  generateRecoveryCodes,
   generateTotpSecret,
-  hashRecoveryCode,
   readMfaKey,
   totpEnrollmentUri,
 } from "../security/applicationMfaCrypto.js";
-import { consumeRecoveryCode } from "../security/applicationMfaRecovery.js";
 
 const SESSION_ASSURANCE_MS = 12 * 60 * 60 * 1000;
 const SENSITIVE_ACTION_STEP_UP_MS = 10 * 60 * 1000;
@@ -99,7 +95,7 @@ export async function getApplicationMfaStatus({ userId, clerkSessionId }, databa
   };
 }
 
-async function revokeCurrentApplicationMfaSessionClinicImplementation({
+export async function revokeCurrentApplicationMfaSession({
   userId, clerkSessionId, auditContext, now = new Date(),
 }, database = prisma) {
   requireSessionId(clerkSessionId);
@@ -141,7 +137,7 @@ export async function getApplicationMfaStepUpStatus({
   };
 }
 
-async function beginApplicationMfaEnrollmentClinicImplementation({ userId, email, auditContext }, database = prisma) {
+export async function beginApplicationMfaEnrollment({ userId, email, auditContext }, database = prisma) {
   const audit = auditData(userId, "MFA_ENROLL_SUCCEEDED", auditContext);
   const key = readMfaKey();
   const secret = generateTotpSecret();
@@ -176,7 +172,7 @@ async function beginApplicationMfaEnrollmentClinicImplementation({ userId, email
   return { secret, uri: totpEnrollmentUri(secret, email) };
 }
 
-async function confirmApplicationMfaEnrollmentClinicImplementation({
+export async function confirmApplicationMfaEnrollment({
   userId, clerkSessionId, code, auditContext, now = new Date(),
 }, database = prisma) {
   const audit = auditData(userId, "MFA_ENROLL_CONFIRMED", auditContext);
@@ -191,10 +187,6 @@ async function confirmApplicationMfaEnrollmentClinicImplementation({
     nowMs: now.getTime(), lastAcceptedStep: factor.lastAcceptedStep,
   });
   if (step === null) throw invalidCode();
-  const recoveryCodes = generateRecoveryCodes();
-  const recoveryRows = recoveryCodes.map((recoveryCode) => ({
-    userId, codeHash: hashRecoveryCode(recoveryCode, userId, key),
-  }));
   await database.$transaction(async (tx) => {
     const updated = await tx.userMfaFactor.updateMany({
       where: {
@@ -207,13 +199,12 @@ async function confirmApplicationMfaEnrollmentClinicImplementation({
       data: { confirmedAt: now, lastAcceptedStep: BigInt(step) },
     });
     if (updated.count !== 1) throw invalidCode();
-    await tx.userMfaRecoveryCode.createMany({ data: recoveryRows });
     await grantAssurance(tx, {
       userId, clerkSessionId, version: factor.version, now,
     });
     await tx.auditTrail.create({ data: audit });
   });
-  return { recoveryCodes };
+  return { verified: true };
 }
 
 async function verifyTotpCode({
@@ -257,30 +248,15 @@ export async function verifyApplicationMfaStepUp(input, database = prisma) {
   return verifyTotpCode({ ...input, stepUp: true }, database);
 }
 
-export async function verifyApplicationMfaRecoveryCode({
-  userId, clerkSessionId, code, auditContext, now = new Date(),
-}, database = prisma) {
-  const audit = auditData(userId, "MFA_RECOVERY_CODE_USED", auditContext);
-  requireSessionId(clerkSessionId);
-  const key = readMfaKey();
-  await database.$transaction(async (tx) => {
-    const factor = await tx.userMfaFactor.findUnique({
-      where: { userId },
-      select: { confirmedAt: true, version: true },
-    });
-    if (!factor?.confirmedAt) throw invalidCode();
-    const consumed = await consumeRecoveryCode(tx.userMfaRecoveryCode, {
-      userId, code, key, now,
-    });
-    if (!consumed) throw invalidCode();
-    await grantAssurance(tx, {
-      userId, clerkSessionId, version: factor.version, now,
-    });
-    await tx.auditTrail.create({ data: audit });
-  });
+export async function verifyApplicationMfaRecoveryCode() {
+  // Reject codes issued by earlier clients without granting session assurance.
+  throw new AppError(
+    "Recovery codes are no longer supported. Use your authenticator or contact a hospital administrator.",
+    410,
+  );
 }
 
-async function resetApplicationMfaFactorClinicImplementation({
+export async function resetApplicationMfaFactor({
   userId, actor, reason, verifierUserId, revokedSessionCount, now = new Date(),
 }, database = prisma) {
   if (!actor?.actorUserId || actor.actorUserId === userId ||
@@ -323,11 +299,3 @@ async function resetApplicationMfaFactorClinicImplementation({
     });
   });
 }
-
-export const revokeCurrentApplicationMfaSession = protectClinicService(revokeCurrentApplicationMfaSessionClinicImplementation, "mfa:0");
-
-export const beginApplicationMfaEnrollment = protectClinicService(beginApplicationMfaEnrollmentClinicImplementation, "mfa:0");
-
-export const confirmApplicationMfaEnrollment = protectClinicService(confirmApplicationMfaEnrollmentClinicImplementation, "mfa:0");
-
-export const resetApplicationMfaFactor = protectClinicService(resetApplicationMfaFactorClinicImplementation, "mfa:0");

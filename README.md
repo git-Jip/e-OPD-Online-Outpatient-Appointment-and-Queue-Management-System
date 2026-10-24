@@ -11,6 +11,11 @@ Hospital and Medical Center.
 
 See [Technology stack](docs/tech-stack.md) for integrations, security, storage, hosting, and development tools.
 
+The application is online-only. Current operational browser-offline and clinic
+LAN modes are retired; installation and the connection-required screen remain.
+See [Online-only database retirement](docs/ONLINE_ONLY_RETIREMENT.md) before
+applying the retirement migration or restoring an older database backup.
+
 ## Start development
 
 Make sure PostgreSQL is running, Supabase Auth is configured in `client/.env` and

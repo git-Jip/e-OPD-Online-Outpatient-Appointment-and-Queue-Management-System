@@ -1,4 +1,3 @@
-import { protectClinicService } from "../clinic-outage/writerContext.js";
 import { AppError } from "../common/utils/AppError.js";
 import { getBusinessDateText } from "../common/utils/date.js";
 import { prisma } from "../config/prisma.js";
@@ -124,7 +123,7 @@ async function lockPatient(transaction, patientId) {
   return patient;
 }
 
-async function archivePatientClinicImplementation(
+export async function archivePatient(
   actor,
   patientId,
   reason,
@@ -235,7 +234,7 @@ async function archivePatientClinicImplementation(
 /* `missingIsError` is false for the automatic restore a return visit triggers:
    almost every booking is for a patient who was never archived, and that is not
    a failure. The manual endpoint keeps its 404. */
-async function restorePatientClinicImplementation(
+export async function restorePatient(
   actor,
   patientId,
   {
@@ -283,7 +282,3 @@ async function restorePatientClinicImplementation(
 
   return database === prisma ? prisma.$transaction(restore) : restore(database);
 }
-
-export const archivePatient = protectClinicService(archivePatientClinicImplementation, "patient:1");
-
-export const restorePatient = protectClinicService(restorePatientClinicImplementation, "patient:1");

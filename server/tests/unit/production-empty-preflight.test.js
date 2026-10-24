@@ -41,10 +41,12 @@ test("production target accepts only the pinned project with verified TLS", () =
 
 test("release expectations come from the checked-out schema and migration files", async () => {
   const release = await expectedRelease();
-  assert.equal(release.migrations.size, 75);
+  assert.equal(release.migrations.size, 77);
+  assert.equal(release.migrations.has("20261023010000_retire_operational_offline"), true);
   assert.equal(release.migrations.has("20261022010000_lan_sync_transport_bounds"), true);
   assert.equal(release.migrations.has("20261022020000_lan_registration_application"), true);
-  assert.equal(release.tables.length, 73);
+  assert.equal(release.tables.length, 74);
+  assert.equal(release.tables.includes("UserAuthSession"), true);
   assert.equal(release.tables.includes("LanWriteIntent"), true);
   assert.equal(release.tables.includes("LanGatewayEvidence"), true);
   assert.equal(release.tables.includes("PatientProfile"), true);

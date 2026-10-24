@@ -681,6 +681,8 @@ model QueueSession {
 
 // Authority provenance is separate from Clerk and MFA sessions. Identity fields
 // are immutable; lifecycle changes retain the original grant and key envelope.
+// Retained read-only operational evidence. The 20261023010000 retirement
+// migration seals these tables; no application runtime may prepare or replay work.
 // Offline timestamps store UTC, like the existing application timestamps. Use
 // explicit UTC defaults so PostgreSQL session timezone cannot shift evidence.
 model OfflineDevice {
@@ -1470,7 +1472,8 @@ model SyncOperation {
   @@index([entityType, entityId])
 }
 
-// Shared LAN cloud foundations (separate from retired Offline* evidence).
+// Retained read-only LAN evidence, sealed by the operational retirement migration.
+// Models and relationships remain to preserve stored history and migration checks.
 enum LanScopeState {
   UNPREPARED
   CLOUD

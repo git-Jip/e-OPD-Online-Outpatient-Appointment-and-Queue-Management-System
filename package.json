@@ -9,10 +9,10 @@
     "pwa:tunnel": "npm --prefix client run build && node scripts/tunnel.mjs --preview-pwa",
     "dev:client": "npm --prefix client run dev",
     "dev:server": "npm --prefix server run dev",
-    "lint": "eslint shared client/src server/src server/scripts server/tests scripts tests playwright.config.js playwright.pwa.config.js playwright.lan-device.config.js playwright.lan.config.js playwright.qualification.config.js",
+    "lint": "eslint shared client/src server/src server/scripts server/tests scripts tests playwright.config.js playwright.pwa.config.js",
     "build": "npm --prefix client run build",
     "test:e2e": "playwright test",
-    "test": "npm --prefix server run test:lan-design && npm --prefix server run test:retired-offline && npm --prefix server run test:sms-unit && npm --prefix server run test:queue-order && npm --prefix server run test:appointment-check-in && npm --prefix server run test:appointment-intervals && npm --prefix server run test:auth && npm --prefix server run test:realtime && npm --prefix server run test:record-claim && npm --prefix server run test:account-pairing-code && npm --prefix server run test:account-pairing && npm --prefix server run test:account-pairing-api && npm --prefix server run test:account-connection && npm --prefix server run test:account-automatic && npm --prefix server run test:patient && npm --prefix server run test:appointment-slots && npm --prefix server run test:doctor && npm --prefix server run test:secretary && npm --prefix server run test:secretary-walk-in && npm --prefix server run test:payment-qr && npm --prefix server run test:payment-foundation && npm --prefix server run test:directory-archive && npm --prefix server run test:directory-atomic && npm --prefix server run test:directory-restore && npm --prefix server run test:directory-active && npm --prefix server run test:directory-race && npm --prefix server run test:directory-access && npm --prefix server run test:staff && npm --prefix server run test:walk-in-invitation && npm --prefix server run test:sms && npm --prefix server run test:report-pdf && npm --prefix server run test:operations && npm --prefix server run test:admin && npm --prefix server run test:admin-utils",
+    "test": "npm --prefix server run test:retired-offline && npm --prefix server run test:sms-unit && npm --prefix server run test:queue-order && npm --prefix server run test:appointment-check-in && npm --prefix server run test:appointment-intervals && npm --prefix server run test:auth && npm --prefix server run test:realtime && npm --prefix server run test:record-claim && npm --prefix server run test:account-pairing-code && npm --prefix server run test:account-pairing && npm --prefix server run test:account-pairing-api && npm --prefix server run test:account-connection && npm --prefix server run test:account-automatic && npm --prefix server run test:patient && npm --prefix server run test:appointment-slots && npm --prefix server run test:doctor && npm --prefix server run test:secretary && npm --prefix server run test:secretary-walk-in && npm --prefix server run test:payment-qr && npm --prefix server run test:payment-foundation && npm --prefix server run test:directory-archive && npm --prefix server run test:directory-atomic && npm --prefix server run test:directory-restore && npm --prefix server run test:directory-active && npm --prefix server run test:directory-race && npm --prefix server run test:directory-access && npm --prefix server run test:staff && npm --prefix server run test:walk-in-invitation && npm --prefix server run test:sms && npm --prefix server run test:report-pdf && npm --prefix server run test:operations && npm --prefix server run test:admin && npm --prefix server run test:admin-utils",
     "check": "npm run lint && npm run build && npm run db:validate && npm run test && npm run test:e2e && npm run test:e2e:pwa",
     "db:validate": "npm --prefix server run prisma:validate",
     "db:migrate": "npm --prefix server run prisma:migrate",
@@ -21,11 +21,7 @@
     "seed": "npm --prefix server run seed",
     "seed:demo": "npm --prefix server run seed:demo",
     "admin:create": "npm --prefix server run admin:create",
-    "test:e2e:pwa": "playwright test --config playwright.pwa.config.js",
-    "test:e2e:lan-device": "playwright test --config playwright.lan-device.config.js",
-    "test:e2e:lan": "node --import ./server/node_modules/tsx/dist/loader.mjs ./node_modules/@playwright/test/cli.js test --config playwright.lan.config.js",
-    "test:lan-qualification": "npm --prefix server run test:lan-qualification",
-    "check:lan-readiness": "npm --prefix server run check:lan-readiness"
+    "test:e2e:pwa": "playwright test --config playwright.pwa.config.js"
   },
   "engines": {
     "node": ">=24"

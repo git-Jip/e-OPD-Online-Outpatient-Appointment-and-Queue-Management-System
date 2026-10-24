@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import {
@@ -15,7 +15,10 @@ import {
 } from "../../services/adminService.js";
 import { getApiError } from "../../services/api.js";
 import { Pager } from "../../components/common/Pager.jsx";
+import { FormDialog } from "../../components/common/FormDialog.jsx";
 import { DoctorSpecializationSelect } from "../../components/common/DoctorSpecializationSelect.jsx";
+import { DoctorSpecializationsDialog } from "../../components/common/DoctorSpecializationsDialog.jsx";
+import { getPersonnelFieldError, personnelFieldRules } from "../../../../shared/personnelValidation.js";
 
 const initialForm = {
   role: "DOCTOR",
@@ -62,16 +65,32 @@ function roleLabel(role) {
 }
 
 function Field({ label, name, form, onChange, ...inputProps }) {
+  const errorId = useId();
+  const [touched, setTouched] = useState(false);
+  const rule = personnelFieldRules[name];
+  const validationMessage = getPersonnelFieldError(name, form[name], Boolean(inputProps.required));
+  const error = touched ? validationMessage : "";
   return (
     <label className="text-sm font-medium text-ink">
       {label}
       <input
         name={name}
         value={form[name]}
-        onChange={onChange}
+        ref={(input) => { if (rule) input?.setCustomValidity(validationMessage); }}
+        onChange={(event) => {
+          if (rule) event.target.setCustomValidity(getPersonnelFieldError(name, event.target.value, Boolean(inputProps.required)));
+          onChange(event);
+        }}
+        onBlur={() => setTouched(true)}
+        onInvalid={() => setTouched(true)}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? errorId : undefined}
+        maxLength={rule?.maximum}
+        {...(name === "contactNumber" ? { type: "tel", inputMode: "numeric" } : {})}
         className={inputClassName}
         {...inputProps}
       />
+      {error ? <span id={errorId} role="alert" className="mt-1 block text-sm text-danger-700">{error}</span> : null}
     </label>
   );
 }
@@ -118,23 +137,36 @@ export function AdminUsersPage() {
   const pageRef = useRef(1);
   const usersRequestRef = useRef(0);
   const filterTimerRef = useRef(null);
+  const userActionTriggerRef = useRef(null);
+  const userSearchRef = useRef(null);
   const [filters, setFilters] = useState(initialFilters);
   const [form, setForm] = useState(initialForm);
   const [showForm, setShowForm] = useState(false);
+  const [managingSpecializations, setManagingSpecializations] = useState(false);
+  const [specializationRevision, setSpecializationRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [updatingId, setUpdatingId] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [roleSearchEmail, setRoleSearchEmail] = useState("");
-  const [roleSearchResult, setRoleSearchResult] = useState(null);
+  const [selectedActionUser, setSelectedActionUser] = useState(null);
+  const [selectedRoleUser, setSelectedRoleUser] = useState(null);
+  const [roleAssignmentError, setRoleAssignmentError] = useState("");
   const [roleAssignmentForm, setRoleAssignmentForm] = useState(
     initialRoleAssignmentForm,
   );
   const [doctorOptions, setDoctorOptions] = useState([]);
-  const [roleSearchLoading, setRoleSearchLoading] = useState(false);
   const [roleAssigning, setRoleAssigning] = useState(false);
   const appliedFilters = useRef(initialFilters);
+
+  useEffect(() => {
+    if (userActionTriggerRef.current && !loading && !updatingId && !roleAssigning &&
+      !selectedActionUser && !selectedRoleUser && !managingSpecializations) {
+      const trigger = document.getElementById(`manage-user-${userActionTriggerRef.current}`);
+      (trigger ?? userSearchRef.current)?.focus();
+      userActionTriggerRef.current = null;
+    }
+  }, [selectedActionUser, selectedRoleUser, managingSpecializations, loading, updatingId, roleAssigning]);
 
   const loadUsers = useCallback(async (activeFilters, requestedPage = pageRef.current) => {
     const request = ++usersRequestRef.current;
@@ -227,11 +259,14 @@ export function AdminUsersPage() {
     const nameParts = user.name === user.email ? [] : user.name.split(" ");
     return {
       ...initialRoleAssignmentForm,
+      role: ["DOCTOR", "DOCTOR_SECRETARY", "OPD_STAFF"].includes(user.role) ? user.role : "DOCTOR",
       firstName: user.firstName ?? nameParts[0] ?? "",
       middleName: user.middleName ?? "",
       lastName: user.lastName ?? nameParts.slice(1).join(" "),
       suffix: user.suffix ?? "",
       contactNumber: user.contactNumber ?? "",
+      employeeNumber: user.employeeNumber ?? "",
+      position: user.position ?? "",
       licenseNumber: user.licenseNumber ?? "",
       specialization: user.specialization ?? "",
       roomNumber: user.roomNumber ?? "",
@@ -239,65 +274,54 @@ export function AdminUsersPage() {
     };
   }
 
-  async function searchAssignableUser(event) {
-    event.preventDefault();
-    const email = roleSearchEmail.trim().toLowerCase();
+  function openRoleAssignment(user) {
+    if (user.id === currentUser?.id || user.status === "ARCHIVED") return;
     setMessage("");
     setError("");
-    setRoleSearchResult(null);
+    setRoleAssignmentError("");
+    setSelectedActionUser(null);
+    setSelectedRoleUser(user);
+    setRoleAssignmentForm(buildRoleAssignmentDefaults(user));
+  }
 
-    if (!email) {
-      setError("Enter the email address of the account you want to update.");
-      return;
-    }
+  function closeRoleAssignment() {
+    if (roleAssigning) return;
+    setSelectedRoleUser(null);
+    setRoleAssignmentError("");
+  }
 
-    setRoleSearchLoading(true);
+  function openUserActions(user) {
+    if (user.id === currentUser?.id || user.status === "ARCHIVED" || updatingId) return;
+    userActionTriggerRef.current = user.id;
+    setMessage("");
+    setError("");
+    setSelectedActionUser(user);
+  }
 
-    try {
-      const { users: matches } = await getManagedUsers({ search: email, page: 1, pageSize: 10 });
-      const exactMatch =
-        matches.find((user) => user.email.toLowerCase() === email) ?? null;
-
-      if (!exactMatch) {
-        setError(`No account was found for ${email}.`);
-        setRoleAssignmentForm(initialRoleAssignmentForm);
-        return;
-      }
-
-      if (exactMatch.id === currentUser?.id) {
-        setError("You cannot change your own role.");
-        setRoleAssignmentForm(initialRoleAssignmentForm);
-        return;
-      }
-
-      setRoleSearchResult(exactMatch);
-      setRoleAssignmentForm(buildRoleAssignmentDefaults(exactMatch));
-      setMessage("Account found. Review the profile details, then assign a role.");
-    } catch (requestError) {
-      setError(getApiError(requestError));
-    } finally {
-      setRoleSearchLoading(false);
-    }
+  function closeUserActions() {
+    if (updatingId) return;
+    setSelectedActionUser(null);
   }
 
   async function submitRoleAssignment(event) {
     event.preventDefault();
 
-    if (!roleSearchResult) {
-      setError("Search for an existing user account before assigning a role.");
+    if (!selectedRoleUser) {
+      setRoleAssignmentError("Select an account from the users list first.");
       return;
     }
 
     setRoleAssigning(true);
+    setRoleAssignmentError("");
     setMessage("");
     setError("");
 
     try {
       const updatedUser = await assignRoleWithVerification(
-        roleSearchResult.id,
+        selectedRoleUser.id,
         roleAssignmentForm,
       );
-      setRoleSearchResult(updatedUser);
+      setSelectedRoleUser(null);
       setUsers((current) =>
         current.map((user) => (user.id === updatedUser.id ? updatedUser : user)),
       );
@@ -307,7 +331,7 @@ export function AdminUsersPage() {
       await loadUsers(appliedFilters.current);
       await loadDoctorOptions();
     } catch (requestError) {
-      setError(getSensitiveActionError(requestError));
+      setRoleAssignmentError(getSensitiveActionError(requestError));
     } finally {
       setRoleAssigning(false);
     }
@@ -349,10 +373,12 @@ export function AdminUsersPage() {
 
     try {
       const updatedUser = await updateStatusWithVerification(userId, status);
+      setSelectedActionUser(updatedUser);
       setUsers((current) =>
         current.map((user) => (user.id === userId ? updatedUser : user)),
       );
       setMessage("User status updated successfully.");
+      await loadUsers(appliedFilters.current);
     } catch (requestError) {
       setError(getSensitiveActionError(requestError));
     } finally {
@@ -373,6 +399,7 @@ export function AdminUsersPage() {
     setError("");
     try {
       await archiveUserWithVerification(userId, reason);
+      setSelectedActionUser(null);
       setMessage("User account archived successfully.");
       await loadUsers(filters);
     } catch (requestError) {
@@ -415,6 +442,17 @@ export function AdminUsersPage() {
 
   return (
     <section>
+      {managingSpecializations ? <DoctorSpecializationsDialog
+        onClose={() => setManagingSpecializations(false)}
+        onChanged={(options) => {
+          setSpecializationRevision((value) => value + 1);
+          setForm((current) => options.includes(current.specialization)
+            ? current : { ...current, specialization: "" });
+          setRoleAssignmentForm((current) => options.includes(current.specialization) ||
+            current.specialization === selectedRoleUser?.specialization
+            ? current : { ...current, specialization: "" });
+        }}
+      /> : null}
       <div className="admin-hero-card flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="text-sm font-semibold text-(--hero-eyebrow)">
@@ -441,215 +479,215 @@ export function AdminUsersPage() {
         <div className="status-error">{error}</div>
       ) : null}
 
-      <div className="mt-6 rounded-[1.75rem] border border-white/75 bg-white/80 p-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <p className="text-sm font-semibold text-accent-700">
-              Grant access
-            </p>
-              <h2 className="mt-2 text-xl font-semibold tracking-tight text-ink">
-              Assign Doctor, Secretary, or OPD Staff role
-            </h2>
-            <p className="mt-1 text-sm leading-6 text-ink-soft">
-              Search an existing account by email, then grant a staff role and
-              create the linked profile if it does not exist yet.
-            </p>
-          </div>
-        </div>
-
-        <form
-          onSubmit={searchAssignableUser}
-          className="mt-5 grid gap-3 sm:grid-cols-[1fr_auto]"
-        >
-          <input
-            type="email"
-            value={roleSearchEmail}
-            onChange={(event) => setRoleSearchEmail(event.target.value)}
-            placeholder="Search by email, e.g. tproto128@gmail.com"
-            className="aesthetic-input"
-          />
-          <button
-            type="submit"
-            disabled={roleSearchLoading}
-            className="primary-action px-6"
-          >
-            {roleSearchLoading ? "Searching..." : "Find account"}
-          </button>
-        </form>
-
-        {roleSearchResult ? (
-          <form onSubmit={submitRoleAssignment} className="mt-5 space-y-5">
-            <div className="rounded-2xl border border-brand-100 bg-brand-50/60 p-4">
-              <div className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
-                    Account
-                  </p>
-                  <p className="mt-1 font-semibold text-ink">
-                    {roleSearchResult.name}
-                  </p>
-                  <p className="text-ink-soft">{roleSearchResult.email}</p>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
-                    Current role
-                  </p>
-                  <p className="mt-1 font-semibold text-ink">
-                    {roleLabel(roleSearchResult.role)}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
-                    Status
-                  </p>
-                  <p className="mt-1 font-semibold text-ink">
-                    {roleSearchResult.status}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
-                    Existing profiles
-                  </p>
-                  <p className="mt-1 text-ink">
-                    {[
-                      roleSearchResult.hasPatientProfile ? "Patient" : null,
-                      roleSearchResult.hasDoctorProfile ? "Doctor" : null,
-                      roleSearchResult.hasDoctorSecretaryProfile
-                        ? "Secretary"
-                        : null,
-                      roleSearchResult.hasOPDStaffProfile ? "OPD Staff" : null,
-                      roleSearchResult.hasAdministratorProfile ? "Admin" : null,
-                    ]
-                      .filter(Boolean)
-                      .join(", ") || "None"}
-                  </p>
-                </div>
-              </div>
+      {selectedActionUser ? (
+        <FormDialog open title="Manage user" onClose={closeUserActions} scrollBody>
+          <div className="space-y-5">
+            <div className="rounded-xl bg-canvas-soft p-4 text-sm">
+              <p className="font-semibold text-ink">{selectedActionUser.name}</p>
+              <p className="break-all text-ink-soft">{selectedActionUser.email}</p>
+              <p className="mt-2 text-ink-soft">{roleLabel(selectedActionUser.role)}</p>
             </div>
-
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              <label className="text-sm font-medium text-ink">
-                Assign role
+            {error ? <p role="alert" className="text-sm text-danger-700">{error}</p> : null}
+            {message ? <p role="status" className="text-sm text-ink-soft">{message}</p> : null}
+            <fieldset disabled={Boolean(updatingId)} className="space-y-5">
+              <label className="block text-sm font-medium text-ink">
+                Status
                 <select
-                  name="role"
-                  value={roleAssignmentForm.role}
-                  onChange={updateRoleAssignmentForm}
+                  aria-label={`Status for ${selectedActionUser.name}`}
+                  value={selectedActionUser.status}
+                  onChange={(event) => changeStatus(selectedActionUser.id, event.target.value)}
                   className={inputClassName}
                 >
-                  <option value="DOCTOR">Doctor</option>
-                  <option value="DOCTOR_SECRETARY">Secretary</option>
-                  <option value="OPD_STAFF">OPD Staff</option>
+                  <option value="ACTIVE">Active</option>
+                  <option value="INACTIVE">Inactive</option>
+                  <option value="SUSPENDED">Suspended</option>
                 </select>
               </label>
-              <Field
-                label="First name"
-                name="firstName"
-                form={roleAssignmentForm}
-                onChange={updateRoleAssignmentForm}
-                required
-              />
-              <Field
-                label="Middle name"
-                name="middleName"
-                form={roleAssignmentForm}
-                onChange={updateRoleAssignmentForm}
-              />
-              <Field
-                label="Last name"
-                name="lastName"
-                form={roleAssignmentForm}
-                onChange={updateRoleAssignmentForm}
-                required
-              />
-              <Field
-                label="Suffix"
-                name="suffix"
-                form={roleAssignmentForm}
-                onChange={updateRoleAssignmentForm}
-              />
-              <Field
-                label="Contact number"
-                name="contactNumber"
-                form={roleAssignmentForm}
-                onChange={updateRoleAssignmentForm}
-                placeholder="09171234567"
-                required
-              />
+              <div className="overflow-hidden rounded-xl border border-hairline">
+                <button
+                  type="button"
+                  onClick={() => openRoleAssignment(selectedActionUser)}
+                  className="flex w-full items-center justify-between px-4 py-3 text-left text-sm font-semibold text-ink hover:bg-canvas-soft disabled:opacity-50"
+                >
+                  Change role <span aria-hidden="true">&#8250;</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!selectedActionUser.clerkLinked}
+                  onClick={() => recoverMfa(selectedActionUser)}
+                  className="flex w-full items-center justify-between border-t border-hairline px-4 py-3 text-left text-sm font-semibold text-ink hover:bg-canvas-soft disabled:cursor-not-allowed disabled:text-ink-soft"
+                  title={selectedActionUser.clerkLinked
+                    ? "Reset MFA after verifying the user's identity"
+                    : "The user must accept the Supabase invitation first"}
+                >
+                  Reset MFA <span aria-hidden="true">&#8250;</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => archiveUser(selectedActionUser.id)}
+                className="w-full rounded-xl border border-danger-200 px-4 py-3 text-left text-sm font-semibold text-danger-600 hover:bg-danger-50 disabled:opacity-50"
+              >
+                Archive account
+              </button>
+            </fieldset>
+            <div className="flex items-center justify-end gap-3">
+              {updatingId ? <p role="status" className="text-sm text-ink-soft">Updating account...</p> : null}
+              <button
+                type="button"
+                disabled={Boolean(updatingId)}
+                onClick={closeUserActions}
+                className="rounded-xl border border-hairline px-4 py-2 text-sm font-semibold hover:bg-canvas-soft disabled:opacity-50"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </FormDialog>
+      ) : null}
 
-              {roleAssignmentForm.role === "DOCTOR" ? (
-                <>
-                  <Field
-                    label="License number"
-                    name="licenseNumber"
-                    form={roleAssignmentForm}
-                    onChange={updateRoleAssignmentForm}
-                    required={!roleSearchResult.hasDoctorProfile}
-                  />
-                  <DoctorSpecializationSelect
-                    value={roleAssignmentForm.specialization}
+      {selectedRoleUser && !managingSpecializations ? (
+        <FormDialog
+          open
+          title="Change role"
+          onClose={closeRoleAssignment}
+          maxWidthClassName="max-w-3xl"
+          scrollBody
+        >
+          <form onSubmit={submitRoleAssignment} className="space-y-5">
+            <div className="rounded-xl bg-canvas-soft p-4 text-sm">
+              <p className="font-semibold text-ink">{selectedRoleUser.name}</p>
+              <p className="break-all text-ink-soft">{selectedRoleUser.email}</p>
+              <p className="mt-2 text-ink-soft">Current role: {roleLabel(selectedRoleUser.role)}</p>
+            </div>
+            {roleAssignmentError ? <p role="alert" className="text-sm text-danger-700">{roleAssignmentError}</p> : null}
+            <fieldset disabled={roleAssigning}>
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <label className="text-sm font-medium text-ink">
+                  Role
+                  <select
+                    name="role"
+                    value={roleAssignmentForm.role}
                     onChange={updateRoleAssignmentForm}
                     className={inputClassName}
-                    required={!roleSearchResult.hasDoctorProfile}
-                  />
-                  <Field
-                    label="Room number"
-                    name="roomNumber"
-                    form={roleAssignmentForm}
-                    onChange={updateRoleAssignmentForm}
-                  />
-                </>
-              ) : roleAssignmentForm.role === "DOCTOR_SECRETARY" ? (
-                <>
-                  <Field
-                    label="Employee number"
-                    name="employeeNumber"
-                    form={roleAssignmentForm}
-                    onChange={updateRoleAssignmentForm}
-                    required={!roleSearchResult.hasDoctorSecretaryProfile}
-                  />
-                  <Field
-                    label="Position"
-                    name="position"
-                    form={roleAssignmentForm}
-                    onChange={updateRoleAssignmentForm}
-                    placeholder="Secretary"
-                  />
-                  <DoctorSelect
-                    form={roleAssignmentForm}
-                    doctors={doctorOptions}
-                    onChange={updateRoleAssignmentForm}
-                  />
-                </>
-              ) : (
-                <>
-                  <Field
-                    label="Employee number"
-                    name="employeeNumber"
-                    form={roleAssignmentForm}
-                    onChange={updateRoleAssignmentForm}
-                    required={!roleSearchResult.hasOPDStaffProfile}
-                  />
-                  <Field
-                    label="Position"
-                    name="position"
-                    form={roleAssignmentForm}
-                    onChange={updateRoleAssignmentForm}
-                    placeholder="OPD Staff"
-                  />
-                </>
-              )}
-            </div>
+                  >
+                    <option value="DOCTOR">Doctor</option>
+                    <option value="DOCTOR_SECRETARY">Secretary</option>
+                    <option value="OPD_STAFF">OPD Staff</option>
+                  </select>
+                </label>
+                <Field
+                  label="First name"
+                  name="firstName"
+                  form={roleAssignmentForm}
+                  onChange={updateRoleAssignmentForm}
+                  required
+                />
+                <Field
+                  label="Middle name"
+                  name="middleName"
+                  form={roleAssignmentForm}
+                  onChange={updateRoleAssignmentForm}
+                />
+                <Field
+                  label="Last name"
+                  name="lastName"
+                  form={roleAssignmentForm}
+                  onChange={updateRoleAssignmentForm}
+                  required
+                />
+                <Field
+                  label="Suffix"
+                  name="suffix"
+                  form={roleAssignmentForm}
+                  onChange={updateRoleAssignmentForm}
+                />
+                <Field
+                  label="Contact number"
+                  name="contactNumber"
+                  form={roleAssignmentForm}
+                  onChange={updateRoleAssignmentForm}
+                  placeholder="09171234567"
+                  required
+                />
 
-            <button
-              type="submit"
-              disabled={roleAssigning}
-              className="primary-action px-6"
-            >
-              {roleAssigning ? "Assigning..." : "Assign Role"}
-            </button>
+                {roleAssignmentForm.role === "DOCTOR" ? (
+                  <>
+                    <Field
+                      label="License number"
+                      name="licenseNumber"
+                      form={roleAssignmentForm}
+                      onChange={updateRoleAssignmentForm}
+                      required={!selectedRoleUser.hasDoctorProfile}
+                    />
+                    <DoctorSpecializationSelect
+                      value={roleAssignmentForm.specialization}
+                      refreshKey={specializationRevision}
+                      onManage={() => setManagingSpecializations(true)}
+                      onChange={updateRoleAssignmentForm}
+                      className={inputClassName}
+                      required={!selectedRoleUser.hasDoctorProfile}
+                    />
+                    <Field
+                      label="Room number"
+                      name="roomNumber"
+                      form={roleAssignmentForm}
+                      onChange={updateRoleAssignmentForm}
+                    />
+                  </>
+                ) : roleAssignmentForm.role === "DOCTOR_SECRETARY" ? (
+                  <>
+                    <Field
+                      label="Employee number"
+                      name="employeeNumber"
+                      form={roleAssignmentForm}
+                      onChange={updateRoleAssignmentForm}
+                      required={!selectedRoleUser.hasDoctorSecretaryProfile}
+                    />
+                    <Field
+                      label="Position"
+                      name="position"
+                      form={roleAssignmentForm}
+                      onChange={updateRoleAssignmentForm}
+                      placeholder="Secretary"
+                    />
+                    <DoctorSelect
+                      form={roleAssignmentForm}
+                      doctors={doctorOptions}
+                      onChange={updateRoleAssignmentForm}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <Field
+                      label="Employee number"
+                      name="employeeNumber"
+                      form={roleAssignmentForm}
+                      onChange={updateRoleAssignmentForm}
+                      required={!selectedRoleUser.hasOPDStaffProfile}
+                    />
+                    <Field
+                      label="Position"
+                      name="position"
+                      form={roleAssignmentForm}
+                      onChange={updateRoleAssignmentForm}
+                      placeholder="OPD Staff"
+                    />
+                  </>
+                )}
+              </div>
+            </fieldset>
+            <div className="flex justify-end gap-3">
+              <button type="button" onClick={closeRoleAssignment} disabled={roleAssigning} className="quiet-action">
+                Cancel
+              </button>
+              <button type="submit" disabled={roleAssigning} className="primary-action">
+                {roleAssigning ? "Saving..." : "Save role"}
+              </button>
+            </div>
           </form>
-        ) : null}
-      </div>
+        </FormDialog>
+      ) : null}
 
       {showForm ? (
         <form
@@ -722,12 +760,6 @@ export function AdminUsersPage() {
               type="email"
               required
             />
-            <div className="rounded-xl border border-brand-200 bg-brand-50 p-3 text-sm leading-6 text-brand-900 sm:col-span-2">
-              Supabase sends the personnel member a secure invitation. They create
-              their own password and enroll in the required multi-factor
-              authentication during account setup.
-            </div>
-
             {form.role === "DOCTOR" ? (
               <>
                 <Field
@@ -739,6 +771,8 @@ export function AdminUsersPage() {
                 />
                 <DoctorSpecializationSelect
                   value={form.specialization}
+                  refreshKey={specializationRevision}
+                  onManage={() => setManagingSpecializations(true)}
                   onChange={updateForm}
                   className={inputClassName}
                   required
@@ -810,6 +844,7 @@ export function AdminUsersPage() {
         className="mt-6 grid gap-3 rounded-2xl border border-hairline bg-white p-4 sm:grid-cols-[1fr_180px_180px_auto]"
       >
         <input
+          ref={userSearchRef}
           name="search"
           aria-label="Filter users by name or email"
           placeholder="Search name or email"
@@ -858,7 +893,7 @@ export function AdminUsersPage() {
               <th className="px-4 py-3">Contact</th>
               <th className="px-4 py-3">Status</th>
               <th className="px-4 py-3">Created</th>
-              <th className="px-4 py-3">Access control</th>
+              <th className="px-4 py-3">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -905,44 +940,15 @@ export function AdminUsersPage() {
                           Manage in Archives
                         </span>
                       ) : (
-                        <div className="flex flex-wrap items-center gap-2">
-                          <select
-                            aria-label={`Status for ${user.name}`}
-                            value={user.status}
-                            disabled={updatingId === user.id}
-                            onChange={(event) =>
-                              changeStatus(user.id, event.target.value)
-                            }
-                            className="rounded-lg border border-hairline px-2 py-1 disabled:opacity-50"
-                          >
-                            <option value="ACTIVE">Active</option>
-                            <option value="INACTIVE">Inactive</option>
-                            <option value="SUSPENDED">Suspended</option>
-                          </select>
-                          <button
-                            type="button"
-                            disabled={updatingId === user.id}
-                            onClick={() => archiveUser(user.id)}
-                            className="font-semibold text-danger-600 hover:underline disabled:opacity-50"
-                          >
-                            Archive
-                          </button>
-                          <button
-                            type="button"
-                            disabled={
-                              updatingId === user.id || !user.clerkLinked
-                            }
-                            onClick={() => recoverMfa(user)}
-                            className="font-semibold text-brand-700 hover:underline disabled:cursor-not-allowed disabled:text-ink-soft disabled:no-underline"
-                            title={
-                              user.clerkLinked
-                                ? "Reset MFA after verifying the user's identity"
-                                : "The user must accept the Supabase invitation first"
-                            }
-                          >
-                            Reset MFA
-                          </button>
-                        </div>
+                        <button
+                          id={`manage-user-${user.id}`}
+                          type="button"
+                          disabled={Boolean(updatingId)}
+                          onClick={() => openUserActions(user)}
+                          className="rounded-lg border border-hairline px-3 py-1.5 font-semibold text-ink hover:bg-canvas-soft disabled:opacity-50"
+                        >
+                          Manage
+                        </button>
                       )}
                     </td>
                   </tr>

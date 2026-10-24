@@ -1,4 +1,3 @@
-import { protectClinicService } from "../clinic-outage/writerContext.js";
 import { compare, hash } from "bcryptjs";
 import crypto from "node:crypto";
 import jwt from "jsonwebtoken";
@@ -118,6 +117,8 @@ function serializeUser(user) {
     role: user.role.code,
     status: user.status,
     displayName: getDisplayName(user),
+    firstName: profile?.firstName ?? "",
+    lastName: profile?.lastName ?? "",
     profileComplete: Boolean(profile),
     pendingRecordClaim: (user.recordClaimsSubmitted?.length ?? 0) > 0,
   };
@@ -387,7 +388,7 @@ export function verifyAccessToken(token) {
   return jwt.verify(token, env.JWT_SECRET);
 }
 
-async function syncSupabaseUserClinicImplementation(identity, options = {}) {
+export async function syncSupabaseUser(identity, options = {}) {
   const authUser = identity.user;
   const email = getVerifiedPrimaryEmail(authUser);
   const authIdentityId = supabaseIdentityId(authUser.id);
@@ -459,5 +460,3 @@ async function syncSupabaseUserClinicImplementation(identity, options = {}) {
     createdDuringSync,
   };
 }
-
-export const syncSupabaseUser = protectClinicService(syncSupabaseUserClinicImplementation, "user:0");
