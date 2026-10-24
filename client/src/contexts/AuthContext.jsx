@@ -69,9 +69,9 @@ export function AuthProvider({ children }) {
       sessionStorage.removeItem(authModeKey);
       sessionStorage.removeItem(termsAcceptedKey);
       return result;
-    } catch (error) {
-      sessionSync.current = null;
-      throw error;
+    } finally {
+      // MFA can change without a new token, so share only an in-flight sync.
+      if (sessionSync.current?.promise === promise) sessionSync.current = null;
     }
   }, []);
 
