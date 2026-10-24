@@ -3,7 +3,7 @@ import { z } from "zod";
 const optionalText = (maximum) =>
   z.string().trim().max(maximum).optional().or(z.literal(""));
 
-const patientName = (minimum) => z.string().trim().min(minimum).max(100)
+const patientName = (minimum, maximum = 100) => z.string().trim().min(minimum).max(maximum)
   .regex(/^\P{N}*$/u, "Names cannot contain numbers.");
 const optionalPatientName = patientName(0).optional().or(z.literal(""));
 
@@ -19,11 +19,11 @@ export const updatePatientProfileSchema = z.object({
   firstName: patientName(2),
   middleName: optionalPatientName,
   lastName: patientName(2),
-  suffix: optionalText(20),
+  suffix: patientName(0, 20).optional().or(z.literal("")),
   contactNumber: z
     .string()
     .trim()
-    .regex(/^\+?[0-9]{10,15}$/, "Enter a valid contact number."),
+    .regex(/^[0-9]{11}$/, "Enter an 11-digit contact number."),
   gender: optionalText(30),
   addressLine: z.string().trim().min(5).max(255),
   city: optionalText(100),

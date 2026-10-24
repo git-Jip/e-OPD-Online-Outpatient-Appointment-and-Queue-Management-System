@@ -49,7 +49,7 @@ export default defineConfig(({ mode }) => {
     }
     if (authUrl.protocol !== "https:" || authUrl.pathname !== "/" || authUrl.port ||
         authUrl.username || authUrl.password || authUrl.search || authUrl.hash ||
-        (production && authUrl.hostname !== "hfrwxakipwfvicwwqnit.supabase.co") ||
+        (production && authUrl.hostname !== "khqovdlsgzjyfzmuckyy.supabase.co") ||
         !authUrl.hostname.endsWith(".supabase.co")) {
       throw new Error("VITE_SUPABASE_URL must be the approved HTTPS Supabase Auth project URL.");
     }

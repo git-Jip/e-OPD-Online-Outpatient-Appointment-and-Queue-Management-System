@@ -288,6 +288,8 @@ try {
 
   patientUserId = signup.user.id;
   assert.equal(signup.user.displayName, "Flow Patient");
+  assert.equal(signup.user.firstName, "Flow");
+  assert.equal(signup.user.lastName, "Patient");
   const authHeaders = { Authorization: `Bearer ${signup.accessToken}` };
 
   const patientRecord = await prisma.patient.findUniqueOrThrow({

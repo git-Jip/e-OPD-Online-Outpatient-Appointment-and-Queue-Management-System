@@ -8,7 +8,6 @@ import {
   confirmApplicationMfaEnrollment,
   getApplicationMfaStatus,
   verifyApplicationMfaCode,
-  verifyApplicationMfaRecoveryCode,
 } from "../../services/applicationMfaService.js";
 import { getUserHomePath } from "../../utils/auth.js";
 
@@ -17,9 +16,6 @@ export function ApplicationMfaPage() {
   const { supabaseSignedIn, completeSupabaseSession, loading, logout } = useAuth();
   const [status, setStatus] = useState(null);
   const [setup, setSetup] = useState(null);
-  const [recoveryCodes, setRecoveryCodes] = useState(null);
-  const [savedCodes, setSavedCodes] = useState(false);
-  const [useRecoveryCode, setUseRecoveryCode] = useState(false);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -77,34 +73,18 @@ export function ApplicationMfaPage() {
   async function submitCode(event) {
     event.preventDefault();
     const entered = code.trim();
-    if ((!useRecoveryCode && !/^\d{6}$/.test(entered)) ||
-        (useRecoveryCode && !entered)) {
-      setError(useRecoveryCode ? "Enter one saved recovery code." :
-        "Enter the six-digit authenticator code.");
+    if (!/^\d{6}$/.test(entered)) {
+      setError("Enter the six-digit authenticator code.");
       return;
     }
     const result = await run(() => setup
       ? confirmApplicationMfaEnrollment(entered)
-      : useRecoveryCode
-        ? verifyApplicationMfaRecoveryCode(entered)
-        : verifyApplicationMfaCode(entered));
+      : verifyApplicationMfaCode(entered));
     if (!result) return;
     setCode("");
-    if (setup) {
-      setRecoveryCodes(result.recoveryCodes);
-      setSetup(null);
-      return;
-    }
+    setSetup(null);
     setStatus((current) => ({ ...current, sessionVerified: true }));
     await finish();
-  }
-
-  async function copyRecoveryCodes() {
-    try {
-      await navigator.clipboard.writeText(recoveryCodes.join("\n"));
-    } catch {
-      setError("Copying was blocked. Select and save the codes manually.");
-    }
   }
 
   return (
@@ -122,20 +102,6 @@ export function ApplicationMfaPage() {
           <p>Checking account security...</p>
           {error ? <button type="button" className="quiet-action" onClick={() => setReload((value) => value + 1)}>Try again</button> : null}
         </div>
-      ) : recoveryCodes ? (
-        <section className="space-y-4 rounded-xl border border-pending-200 bg-pending-50 p-5">
-          <h3 className="font-semibold">Save your recovery codes now</h3>
-          <p className="text-sm">Each code works once. They will not be shown again.</p>
-          <div className="grid grid-cols-2 gap-2 font-mono text-sm">
-            {recoveryCodes.map((item) => <span key={item}>{item}</span>)}
-          </div>
-          <button type="button" className="quiet-action" onClick={copyRecoveryCodes}>Copy codes</button>
-          <label className="flex gap-2 text-sm">
-            <input type="checkbox" checked={savedCodes} onChange={(event) => setSavedCodes(event.target.checked)} />
-            I saved these codes somewhere private.
-          </label>
-          <button type="button" className="primary-action" disabled={!savedCodes || busy} onClick={finish}>Continue</button>
-        </section>
       ) : status.sessionVerified && !setup ? (
         <section className="rounded-xl border border-success-200 bg-success-50 p-5">
           <p className="font-semibold">This session is verified.</p>
@@ -158,19 +124,15 @@ export function ApplicationMfaPage() {
           ) : <p>Enter your authenticator code to finish signing in.</p>}
           <form className="space-y-3" onSubmit={submitCode}>
             <label className="block text-sm font-medium" htmlFor="application-mfa-code">
-              {useRecoveryCode ? "Recovery code" : "Six-digit authenticator code"}
+              Six-digit authenticator code
             </label>
             <input id="application-mfa-code" className="aesthetic-input" type="text"
-              inputMode={useRecoveryCode ? "text" : "numeric"} autoComplete="one-time-code"
+              inputMode="numeric" autoComplete="one-time-code"
               value={code} onChange={(event) => setCode(event.target.value)} disabled={busy} required />
             <button type="submit" className="primary-action" disabled={busy}>
               {busy ? "Verifying..." : "Verify"}
             </button>
           </form>
-          {!setup ? <button type="button" className="quiet-action" disabled={busy}
-            onClick={() => { setCode(""); setUseRecoveryCode((value) => !value); }}>
-            {useRecoveryCode ? "Use authenticator code" : "Use a recovery code"}
-          </button> : null}
         </section>
       )}
       <button type="button" className="quiet-action" disabled={busy || loading || !supabaseSignedIn}

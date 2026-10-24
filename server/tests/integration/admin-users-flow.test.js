@@ -56,7 +56,7 @@ try {
           employeeNumber: `ADMIN-${stamp}`,
           firstName: "User",
           lastName: "Administrator",
-          contactNumber: `0918${stamp}`,
+          contactNumber: `0918${stamp.slice(-7)}`,
           position: "System Administrator",
         },
       },
@@ -75,7 +75,7 @@ try {
         create: {
           firstName: "Promote",
           lastName: "Patient",
-          contactNumber: `0928${stamp}`,
+          contactNumber: `0928${stamp.slice(-7)}`,
           addressLine: "Role Assignment Test Address",
           dateOfBirth: new Date("1992-02-02"),
         },
@@ -107,11 +107,11 @@ try {
       middleName: "",
       lastName: "Doctor",
       suffix: "",
-      contactNumber: `0917${stamp}`,
+      contactNumber: `0917${stamp.slice(-7)}`,
       employeeNumber: "",
       position: "",
       licenseNumber: `LICENSE-${stamp}`,
-      specialization: "General Medicine",
+      specialization: "INTERNAL MEDICINE",
       roomNumber: "OPD-10",
     }),
   });
@@ -131,7 +131,7 @@ try {
       middleName: "",
       lastName: "Secretary",
       suffix: "",
-      contactNumber: `0957${stamp}`,
+      contactNumber: `0957${stamp.slice(-7)}`,
       employeeNumber: `SEC-${stamp}`,
       position: "Doctor Secretary",
       assignedDoctorId: created.user.doctorProfileId,
@@ -338,11 +338,11 @@ try {
       middleName: "",
       lastName: "Doctor",
       suffix: "",
-      contactNumber: `0938${stamp}`,
+      contactNumber: `0938${stamp.slice(-7)}`,
       employeeNumber: "",
       position: "",
       licenseNumber: `PROMOTED-MD-${stamp}`,
-      specialization: "Family Medicine",
+      specialization: "PEDIATRICIAN",
       roomNumber: "OPD-20",
     }),
   });
@@ -424,7 +424,7 @@ try {
         role: "OPD_STAFF",
         firstName: "Blocked",
         lastName: "Admin",
-        contactNumber: `0948${stamp}`,
+        contactNumber: `0948${stamp.slice(-7)}`,
         employeeNumber: `BLOCK-${stamp}`,
       }),
     }),
@@ -467,7 +467,7 @@ try {
   assert.equal(Boolean(roleAssignmentAudit), true);
   assert.equal(auditActions.some((entry) =>
     entry.entityId === managedUserId &&
-    entry.oldValues?.specialization === "General Medicine" &&
+    entry.oldValues?.specialization === "INTERNAL MEDICINE" &&
     entry.newValues?.specialization === "ENT",
   ), true);
 

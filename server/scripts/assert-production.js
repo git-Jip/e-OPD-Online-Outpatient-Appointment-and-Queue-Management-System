@@ -71,7 +71,7 @@ export function assertProductionEnvironment(config = process.env) {
   requireSetting(exactOrigin(client, "eopd-bbhmc.com"), "CLIENT_URL");
 
   const auth = parseUrl(config.SUPABASE_AUTH_URL, "SUPABASE_AUTH_URL");
-  requireSetting(exactOrigin(auth, "hfrwxakipwfvicwwqnit.supabase.co"), "SUPABASE_AUTH_URL");
+  requireSetting(exactOrigin(auth, "khqovdlsgzjyfzmuckyy.supabase.co"), "SUPABASE_AUTH_URL");
   requireSetting(/^sb_publishable_[A-Za-z0-9_-]{10,}$/.test(config.SUPABASE_AUTH_PUBLISHABLE_KEY ?? ""),
     "SUPABASE_AUTH_PUBLISHABLE_KEY");
   requireSetting(/^sb_secret_[A-Za-z0-9_-]{10,}$/.test(config.SUPABASE_AUTH_SECRET_KEY ?? ""),

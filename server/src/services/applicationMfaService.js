@@ -4,13 +4,10 @@ import {
   acceptedTotpStep,
   decryptTotpSecret,
   encryptTotpSecret,
-  generateRecoveryCodes,
   generateTotpSecret,
-  hashRecoveryCode,
   readMfaKey,
   totpEnrollmentUri,
 } from "../security/applicationMfaCrypto.js";
-import { consumeRecoveryCode } from "../security/applicationMfaRecovery.js";
 
 const SESSION_ASSURANCE_MS = 12 * 60 * 60 * 1000;
 const SENSITIVE_ACTION_STEP_UP_MS = 10 * 60 * 1000;
@@ -190,10 +187,6 @@ export async function confirmApplicationMfaEnrollment({
     nowMs: now.getTime(), lastAcceptedStep: factor.lastAcceptedStep,
   });
   if (step === null) throw invalidCode();
-  const recoveryCodes = generateRecoveryCodes();
-  const recoveryRows = recoveryCodes.map((recoveryCode) => ({
-    userId, codeHash: hashRecoveryCode(recoveryCode, userId, key),
-  }));
   await database.$transaction(async (tx) => {
     const updated = await tx.userMfaFactor.updateMany({
       where: {
@@ -206,13 +199,12 @@ export async function confirmApplicationMfaEnrollment({
       data: { confirmedAt: now, lastAcceptedStep: BigInt(step) },
     });
     if (updated.count !== 1) throw invalidCode();
-    await tx.userMfaRecoveryCode.createMany({ data: recoveryRows });
     await grantAssurance(tx, {
       userId, clerkSessionId, version: factor.version, now,
     });
     await tx.auditTrail.create({ data: audit });
   });
-  return { recoveryCodes };
+  return { verified: true };
 }
 
 async function verifyTotpCode({
@@ -256,27 +248,12 @@ export async function verifyApplicationMfaStepUp(input, database = prisma) {
   return verifyTotpCode({ ...input, stepUp: true }, database);
 }
 
-export async function verifyApplicationMfaRecoveryCode({
-  userId, clerkSessionId, code, auditContext, now = new Date(),
-}, database = prisma) {
-  const audit = auditData(userId, "MFA_RECOVERY_CODE_USED", auditContext);
-  requireSessionId(clerkSessionId);
-  const key = readMfaKey();
-  await database.$transaction(async (tx) => {
-    const factor = await tx.userMfaFactor.findUnique({
-      where: { userId },
-      select: { confirmedAt: true, version: true },
-    });
-    if (!factor?.confirmedAt) throw invalidCode();
-    const consumed = await consumeRecoveryCode(tx.userMfaRecoveryCode, {
-      userId, code, key, now,
-    });
-    if (!consumed) throw invalidCode();
-    await grantAssurance(tx, {
-      userId, clerkSessionId, version: factor.version, now,
-    });
-    await tx.auditTrail.create({ data: audit });
-  });
+export async function verifyApplicationMfaRecoveryCode() {
+  // Reject codes issued by earlier clients without granting session assurance.
+  throw new AppError(
+    "Recovery codes are no longer supported. Use your authenticator or contact a hospital administrator.",
+    410,
+  );
 }
 
 export async function resetApplicationMfaFactor({

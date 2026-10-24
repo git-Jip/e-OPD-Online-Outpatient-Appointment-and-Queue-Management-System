@@ -1,10 +1,10 @@
 # Supabase Auth setup for e-OPD
 
-e-OPD uses the **e-OPD-ORMS** Supabase project (`hfrwxakipwfvicwwqnit`) for password, Google, invitation, and session authentication. The older `e-opd-production` project remains the configured database and private file-storage project. Keep their keys separate.
+e-OPD uses the **e-opd-production** Supabase project (`khqovdlsgzjyfzmuckyy`) for password, Google, invitation, and session authentication, the hosted database, and private file storage. This single-project selection was approved on 24 October 2026. Local development may continue using its local PostgreSQL database. Changing Auth configuration does not transfer accounts or hospital records from another project.
 
 ## Required settings
 
-In the e-OPD-ORMS Supabase Dashboard, open Authentication > URL Configuration. Set the Site URL to the deployed client origin. Add redirect URLs for each client origin that will be used:
+In the e-opd-production Supabase Dashboard, open Authentication > URL Configuration. Set the Site URL to the deployed client origin. Add redirect URLs for each client origin that will be used:
 
 - `https://eopd-bbhmc.com/auth/complete*`
 - `https://eopd-bbhmc.com/reset-password`
@@ -19,17 +19,19 @@ Enable Google under Authentication > Providers and keep the Google Cloud OAuth r
 
 ## Keys
 
-From Project Settings > API Keys in **e-OPD-ORMS**, copy the publishable key (`sb_publishable_...`) and the server-only secret key (`sb_secret_...`). Set:
+From Project Settings > API Keys in **e-opd-production**, copy the publishable key (`sb_publishable_...`) and the server-only secret key (`sb_secret_...`). Set:
 
 | Environment | Variable | Value |
 | --- | --- | --- |
-| Client | `VITE_SUPABASE_URL` | `https://hfrwxakipwfvicwwqnit.supabase.co` |
-| Client | `VITE_SUPABASE_PUBLISHABLE_KEY` | e-OPD-ORMS publishable key |
-| Server | `SUPABASE_AUTH_URL` | `https://hfrwxakipwfvicwwqnit.supabase.co` |
+| Client | `VITE_SUPABASE_URL` | `https://khqovdlsgzjyfzmuckyy.supabase.co` |
+| Client | `VITE_SUPABASE_PUBLISHABLE_KEY` | e-opd-production publishable key |
+| Server | `SUPABASE_AUTH_URL` | `https://khqovdlsgzjyfzmuckyy.supabase.co` |
 | Server | `SUPABASE_AUTH_PUBLISHABLE_KEY` | same publishable key |
-| Server | `SUPABASE_AUTH_SECRET_KEY` | e-OPD-ORMS secret key; server only |
+| Server | `SUPABASE_AUTH_SECRET_KEY` | e-opd-production secret key; server only |
 
-Never put `sb_secret_...` in a `VITE_` variable or client file. `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are separate existing settings for the old storage project. Keep them unchanged until storage and database migration is separately planned.
+Never put `sb_secret_...` in a `VITE_` variable or client file. Keep Auth and storage settings separate by purpose even though their URLs identify the same hosted project. Selecting Auth does not change `DATABASE_URL`, the local storage driver, or stored files.
+
+The local files are named `.env` inside the `client` and `server` folders; there is no file named `server.env`. Add the server secret privately to `server/.env` as `SUPABASE_AUTH_SECRET_KEY=...`, then save. Environment files are ignored by Git. Vite reloads when its environment file changes; restart the API after changing its environment file. The login form requires the client URL and publishable key, while server identity lookups and invitations also require the server secret.
 
 ## Application behavior and launch checks
 

@@ -22,17 +22,22 @@ const ADDRESS = "Balayan-Batangas Rd, Balayan, Batangas";
 /* 1280x720 is Chromium's default and is set explicitly so the assertion
    does not silently start measuring a different viewport if playwright.config
    ever gains one. */
-test("account entry stays in the header without hero buttons at 1280x720", async ({ page }) => {
+test("Create Account follows the hero introduction while Sign In stays in the header at 1280x720", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto("/");
 
   const hero = page.locator("main.landing-page > section").first();
   const header = page.locator("header.public-navbar");
 
-  await expect(hero.getByRole("link")).toHaveCount(0);
+  const signUp = hero.getByRole("link", { name: "Create Account", exact: true });
+  await expect(signUp).toBeInViewport();
+  await expect(signUp).toHaveAttribute("href", "/signup");
+  const introduction = await hero.locator("p").boundingBox();
+  const action = await signUp.boundingBox();
+  expect(action.y).toBeGreaterThanOrEqual(introduction.y + introduction.height);
   await expect(hero.getByRole("button")).toHaveCount(0);
   await expect(header.getByRole("link", { name: "Sign In", exact: true })).toBeInViewport();
-  await expect(header.getByRole("link", { name: "Sign Up", exact: true })).toBeInViewport();
+  await expect(header.getByRole("link", { name: "Sign Up", exact: true })).toHaveCount(0);
 });
 
 /* AC1. */
@@ -198,8 +203,8 @@ test("before you visit keeps the preparation items and the address", async ({
   }
 });
 
-/* Mobile keeps account access in the header and the photograph edge to edge. */
-test("at 390px the hero has no buttons and the photo runs edge to edge", async ({
+/* Mobile keeps Sign In in the header, Create Account below the intro and the photo edge to edge. */
+test("at 390px Create Account follows the introduction and the photo runs edge to edge", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -207,7 +212,12 @@ test("at 390px the hero has no buttons and the photo runs edge to edge", async (
 
   const hero = page.locator("main.landing-page > section").first();
 
-  await expect(hero.getByRole("link")).toHaveCount(0);
+  const signUp = hero.getByRole("link", { name: "Create Account", exact: true });
+  await expect(signUp).toBeInViewport();
+  await expect(signUp).toHaveAttribute("href", "/signup");
+  const introduction = await hero.locator("p").boundingBox();
+  const action = await signUp.boundingBox();
+  expect(action.y).toBeGreaterThanOrEqual(introduction.y + introduction.height);
   await expect(hero.getByRole("button")).toHaveCount(0);
   await expect(
     page.locator("header.public-navbar").getByRole("link", { name: "Sign In", exact: true }),

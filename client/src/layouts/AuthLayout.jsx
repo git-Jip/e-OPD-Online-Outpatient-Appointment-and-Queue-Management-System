@@ -41,14 +41,6 @@ function withUnbrokenBrand(text) {
   );
 }
 
-function AlertIcon() {
-  return (
-    <svg aria-hidden="true" className="h-5 w-5" viewBox="0 0 24 24" fill="none">
-      <path d="M12 9v4m0 3.5h.01M10.3 4.2 2.8 17.2A2 2 0 0 0 4.5 20h15a2 2 0 0 0 1.7-2.8L13.7 4.2a2 2 0 0 0-3.4 0Z" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
 export function AuthLayout() {
   const { pathname } = useLocation();
   const isSignup = pathname.startsWith("/signup");
@@ -107,8 +99,8 @@ export function AuthLayout() {
             </p>
 
             {/* The photo is the slack in this column: it takes whatever height
-                is left and shrinks on a short screen, so the copy and the
-                emergency notice never get pushed out of the locked viewport. */}
+                is left and shrinks on a short screen without pushing the copy
+                out of the locked viewport. */}
             <div className="mt-8 hidden min-h-0 flex-1 overflow-hidden rounded-3xl bg-white lg:block">
               <img
                 alt="Balayan Bayview Hospital and Medical Center"
@@ -117,19 +109,6 @@ export function AuthLayout() {
                 src={landingHospitalBg}
               />
             </div>
-
-            {/* Safety copy, so it keeps a panel of its own rather than
-                dissolving into the band. Amber icon: this is a warning, and
-                warnings stay on the status ramp. */}
-            <p className="mt-8 hidden max-w-lg shrink-0 items-start gap-3 rounded-2xl border border-hairline bg-white p-5 text-sm leading-6 text-ink-soft lg:flex">
-              <span className="mt-0.5 shrink-0 text-pending-600">
-                <AlertIcon />
-              </span>
-              <span>
-                <strong className="font-semibold text-ink">Not for emergencies.</strong>{" "}
-                e-OPD is not an emergency service. Go to the nearest emergency department or contact local emergency services.
-              </span>
-            </p>
           </div>
         </section>
 

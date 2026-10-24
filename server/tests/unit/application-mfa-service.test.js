@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { totpAtStep } from "../../src/security/applicationMfaCrypto.js";
+import { hashRecoveryCode, readMfaKey, totpAtStep } from "../../src/security/applicationMfaCrypto.js";
 
 process.env.NODE_ENV = "development";
 process.env.DATABASE_URL ??= "postgresql://placeholder:placeholder@127.0.0.1:5432/placeholder";
@@ -28,8 +28,8 @@ const revokeCurrentApplicationMfaSession = (options, database) =>
   mfaService.revokeCurrentApplicationMfaSession(withAudit(options), database);
 
 const userId = randomUUID();
-const sessionId = `sess_${"A".repeat(24)}`;
-const anotherSessionId = `sess_${"B".repeat(24)}`;
+const sessionId = randomUUID();
+const anotherSessionId = randomUUID();
 
 function makeStore() {
   let factor = null;
@@ -159,7 +159,7 @@ function makeStore() {
   return store;
 }
 
-test("enrollment confirms a TOTP code, shows recovery codes once, and binds the session", async () => {
+test("enrollment confirms a TOTP code and binds the session without issuing recovery codes", async () => {
   const store = makeStore();
   const started = await beginApplicationMfaEnrollment({
     userId, email: "staff@example.com",
@@ -180,10 +180,8 @@ test("enrollment confirms a TOTP code, shows recovery codes once, and binds the 
   const confirmed = await confirmApplicationMfaEnrollment({
     userId, clerkSessionId: sessionId, code, now,
   }, store);
-  assert.equal(confirmed.recoveryCodes.length, 10);
-  assert.equal(store.inspect().recoveryCodes.length, 10);
-  assert.ok(store.inspect().recoveryCodes.every((row) =>
-    !confirmed.recoveryCodes.includes(row.codeHash)));
+  assert.deepEqual(confirmed, { verified: true });
+  assert.equal(store.inspect().recoveryCodes.length, 0);
   assert.deepEqual(await getApplicationMfaStatus({
     userId, clerkSessionId: sessionId,
   }, store), { enrolled: true, sessionVerified: true });
@@ -300,29 +298,31 @@ test("fresh TOTP step-up is session-bound and expires before sensitive actions",
   });
 });
 
-test("confirmation rolls back if recovery-code persistence fails", async () => {
+test("confirmation rolls back if its success audit cannot be written", async () => {
   const store = makeStore();
   const started = await beginApplicationMfaEnrollment({
     userId, email: "staff@example.com",
   }, store);
   const now = new Date();
   const code = totpAtStep(started.secret, Math.floor(now.getTime() / 30_000));
-  const createMany = store.userMfaRecoveryCode.createMany;
-  store.userMfaRecoveryCode.createMany = async () => {
-    throw new Error("simulated persistence failure");
+  const originalAudit = store.auditTrail.create;
+  store.auditTrail.create = async ({ data }) => {
+    if (data.action === "MFA_ENROLL_CONFIRMED") throw new Error("audit unavailable");
+    return originalAudit({ data });
   };
   await assert.rejects(
     confirmApplicationMfaEnrollment({ userId, clerkSessionId: sessionId,
       code, now }, store),
-    /simulated persistence failure/,
+    /audit unavailable/,
   );
   assert.equal(store.inspect().factor.confirmedAt, null);
   assert.equal(store.inspect().sessions.size, 0);
-  store.userMfaRecoveryCode.createMany = createMany;
+  store.auditTrail.create = originalAudit;
   const completed = await confirmApplicationMfaEnrollment({
     userId, clerkSessionId: sessionId, code, now,
   }, store);
-  assert.equal(completed.recoveryCodes.length, 10);
+  assert.deepEqual(completed, { verified: true });
+  assert.equal(store.inspect().recoveryCodes.length, 0);
 });
 
 test("factor enrollment rolls back if its audit record cannot be written", async () => {
@@ -337,7 +337,7 @@ test("factor enrollment rolls back if its audit record cannot be written", async
   assert.equal(store.inspect().factor, null);
 });
 
-test("a revoked Clerk session cannot regain MFA assurance with another valid code", async () => {
+test("a revoked session cannot regain MFA assurance with another valid code", async () => {
   const store = makeStore();
   const enrolledAt = new Date(Date.now() - 61_000);
   const started = await beginApplicationMfaEnrollment({
@@ -369,76 +369,26 @@ test("a revoked Clerk session cannot regain MFA assurance with another valid cod
   assert.equal(store.inspect().sessions.get(sessionId).revokedAt !== null, true);
 });
 
-test("a recovery code grants only one session once and rolls back after revocation", async () => {
+test("previously issued recovery codes cannot grant session assurance", async () => {
   const store = makeStore();
-  const enrolledAt = new Date(Date.now() - 61_000);
   const started = await beginApplicationMfaEnrollment({
     userId, email: "staff@example.com",
   }, store);
-  const { recoveryCodes } = await confirmApplicationMfaEnrollment({
+  const now = new Date();
+  await confirmApplicationMfaEnrollment({
     userId, clerkSessionId: sessionId,
-    code: totpAtStep(started.secret, Math.floor(enrolledAt.getTime() / 30_000)),
-    now: enrolledAt,
+    code: totpAtStep(started.secret, Math.floor(now.getTime() / 30_000)), now,
   }, store);
-  await verifyApplicationMfaRecoveryCode({
-    userId, clerkSessionId: anotherSessionId, code: recoveryCodes[0],
-  }, store);
-  assert.deepEqual(await getApplicationMfaStatus({
-    userId, clerkSessionId: anotherSessionId,
-  }, store), { enrolled: true, sessionVerified: true });
-  assert.ok(store.inspect().sessions.get(anotherSessionId).stepUpAt instanceof Date);
-  assert.equal(store.inspect().recoveryCodes.filter((row) => row.usedAt).length, 1);
-  await assert.rejects(
-    verifyApplicationMfaRecoveryCode({
-      userId, clerkSessionId: sessionId, code: recoveryCodes[0],
-    }, store),
-    { statusCode: 400 },
-  );
-  await store.userMfaSession.updateMany({
-    where: { userId, clerkSessionId: sessionId },
-    data: { revokedAt: new Date() },
-  });
-  await assert.rejects(
-    verifyApplicationMfaRecoveryCode({
-      userId, clerkSessionId: sessionId, code: recoveryCodes[1],
-    }, store),
-    { statusCode: 401 },
-  );
-  assert.equal(store.inspect().recoveryCodes.filter((row) => row.usedAt).length, 1);
-  assert.equal(store.inspect().auditRows.at(-1).action, "MFA_RECOVERY_CODE_USED");
-});
-
-test("recovery code remains usable when its success audit cannot be written", async () => {
-  const store = makeStore();
-  const now = new Date(Date.now() - 61_000);
-  const started = await beginApplicationMfaEnrollment({
-    userId, email: "staff@example.com",
-  }, store);
-  const { recoveryCodes } = await confirmApplicationMfaEnrollment({
-    userId, clerkSessionId: sessionId,
-    code: totpAtStep(started.secret, Math.floor(now.getTime() / 30_000)),
-    now,
-  }, store);
-  const originalAudit = store.auditTrail.create;
-  store.auditTrail.create = async ({ data }) => {
-    if (data.action === "MFA_RECOVERY_CODE_USED") {
-      throw new Error("audit unavailable");
-    }
-    return originalAudit({ data });
-  };
-  await assert.rejects(
-    verifyApplicationMfaRecoveryCode({
-      userId, clerkSessionId: anotherSessionId, code: recoveryCodes[0],
-    }, store),
-    /audit unavailable/,
-  );
-  assert.equal(store.inspect().recoveryCodes.filter((row) => row.usedAt).length, 0);
+  const legacyCode = "AAAA-BBBB-CCCC-DDDD";
+  await store.userMfaRecoveryCode.createMany({ data: [{
+    userId, codeHash: hashRecoveryCode(legacyCode, userId, readMfaKey()), usedAt: null,
+  }] });
+  const before = structuredClone(store.inspect());
+  await assert.rejects(verifyApplicationMfaRecoveryCode({
+    userId, clerkSessionId: anotherSessionId, code: legacyCode,
+  }, store), { statusCode: 410 });
+  assert.deepEqual(store.inspect(), before);
   assert.equal(store.inspect().sessions.has(anotherSessionId), false);
-  store.auditTrail.create = originalAudit;
-  await verifyApplicationMfaRecoveryCode({
-    userId, clerkSessionId: anotherSessionId, code: recoveryCodes[0],
-  }, store);
-  assert.equal(store.inspect().recoveryCodes.filter((row) => row.usedAt).length, 1);
 });
 
 test("administrator recovery removes the factor and rolls back if audit fails", async () => {
@@ -452,6 +402,9 @@ test("administrator recovery removes the factor and rolls back if audit fails", 
     code: totpAtStep(started.secret, Math.floor(now.getTime() / 30_000)),
     now,
   }, store);
+  await store.userMfaRecoveryCode.createMany({ data: Array.from({ length: 10 }, (_, index) => ({
+    userId, codeHash: String(index).padStart(64, "0"), usedAt: null,
+  })) });
   const input = {
     userId,
     actor: { actorUserId: randomUUID(), ipAddress: "127.0.0.1" },

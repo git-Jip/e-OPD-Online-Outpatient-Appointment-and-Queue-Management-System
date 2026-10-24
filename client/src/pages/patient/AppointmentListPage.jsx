@@ -211,7 +211,7 @@ export function AppointmentListPage() {
             My appointments
           </h1>
           <p className="mt-2 text-ink-soft">
-            Track active requests, cancel eligible appointments, and review past records.
+            Track active requests, cancel appointments, and review appointment history.
           </p>
         </div>
         <Link to="/patient/doctors" className="primary-action">

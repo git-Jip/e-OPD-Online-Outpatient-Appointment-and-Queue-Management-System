@@ -25,11 +25,6 @@ export async function verifyApplicationMfaCode(code) {
   return response.data;
 }
 
-export async function verifyApplicationMfaRecoveryCode(code) {
-  const response = await api.post("/auth/mfa/recover", { code });
-  return response.data;
-}
-
 export async function stepUpApplicationMfa(code) {
   const response = await api.post("/auth/mfa/step-up", { code });
   return response.data;

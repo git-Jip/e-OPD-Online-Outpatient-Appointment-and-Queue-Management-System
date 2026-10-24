@@ -50,7 +50,7 @@ function NavIcon({ name, className = "h-6 w-6" }) {
  * sections  Anchor links for the current page. Pages without anchors still
  *           offer the FAQ through a menu below the sm breakpoint.
  */
-export function PublicNavbar({ variant = "solid", sections = PUBLIC_NAV_SECTIONS }) {
+export function PublicNavbar({ variant = "solid", sections = PUBLIC_NAV_SECTIONS, showSignUp = true }) {
   const { user } = useAuth();
   const dashboardPath = user ? getRoleDashboardPath(user.role) : null;
 
@@ -205,14 +205,16 @@ export function PublicNavbar({ variant = "solid", sections = PUBLIC_NAV_SECTIONS
               >
                 Sign In
               </Link>
-              <Link
-                to="/signup"
-                className={`landing-cta px-5 py-2.5 text-sm ${
-                  showSections ? "hidden lg:inline-flex" : "hidden sm:inline-flex"
-                }`}
-              >
-                Sign Up
-              </Link>
+              {showSignUp ? (
+                <Link
+                  to="/signup"
+                  className={`landing-cta px-5 py-2.5 text-sm ${
+                    showSections ? "hidden lg:inline-flex" : "hidden sm:inline-flex"
+                  }`}
+                >
+                  Sign Up
+                </Link>
+              ) : null}
             </>
           )}
 

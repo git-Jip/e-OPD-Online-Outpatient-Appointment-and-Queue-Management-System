@@ -7,6 +7,7 @@ import { api, getApiError } from "../../services/api.js";
 import { acceptFragmentSession } from "../../utils/supabaseCallback.js";
 
 const exchangeRequests = new Map();
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function exchangeCode(code, flowId) {
   if (!exchangeRequests.has(code)) {
@@ -22,13 +23,21 @@ export function AuthCompletePage() {
   const [params] = useSearchParams();
   const { completeSupabaseSession } = useAuth();
   const [error, setError] = useState("");
+  const [resendEmail, setResendEmail] = useState("");
+  const [resendError, setResendError] = useState("");
+  const [resendMessage, setResendMessage] = useState("");
+  const [resendBusy, setResendBusy] = useState(false);
   const started = useRef(false);
+  const requestedMode = params.get("mode");
+  const canResendSignUpVerification = requestedMode === "sign-up" && (
+    params.get("error_code") === "otp_expired" ||
+    /(?:email )?link.*(?:invalid|expired)|otp.*expired/i.test(error)
+  );
 
   useEffect(() => {
     if (started.current || !supabase) return;
     started.current = true;
     const code = params.get("code");
-    const requestedMode = params.get("mode");
     const mode = requestedMode === "sign-up" ? "sign-up" : "sign-in";
     if (params.get("error")) {
       setError(params.get("error_description") || "Authentication was cancelled.");
@@ -62,11 +71,63 @@ export function AuthCompletePage() {
     })();
   }, [completeSupabaseSession, navigate, params]);
 
+  async function resendVerification(event) {
+    event.preventDefault();
+    const email = resendEmail.trim();
+    if (!emailPattern.test(email)) {
+      setResendError("Enter a valid email address.");
+      return;
+    }
+
+    if (!supabase) {
+      setResendError("Account verification is unavailable. Please try again later.");
+      return;
+    }
+
+    setResendBusy(true);
+    setResendError("");
+    setResendMessage("");
+    try {
+      const redirectTo = new URL("/auth/complete", window.location.origin);
+      redirectTo.searchParams.set("mode", "sign-up");
+      const { error: requestError } = await supabase.auth.resend({
+        type: "signup",
+        email,
+        options: { emailRedirectTo: redirectTo.toString() },
+      });
+
+      if (requestError) {
+        setResendError("A new verification email could not be sent. Wait a moment and try again.");
+        return;
+      }
+
+      setResendMessage("If this address is awaiting verification, a new verification link has been sent.");
+    } catch {
+      setResendError("A new verification email could not be sent. Wait a moment and try again.");
+    } finally {
+      setResendBusy(false);
+    }
+  }
+
   return <div className="space-y-4 text-center">
     <h2 className="text-2xl font-semibold">Finishing your account</h2>
     {error ? <p role="alert" className="rounded-xl bg-danger-50 p-4 text-danger-800">{error}</p>
       : <p role="status">Checking your verified account...</p>}
-    {error ? <Link className="font-semibold text-accent-700" to="/login">Return to sign in</Link> : null}
+    {canResendSignUpVerification ? <>
+      <p className="text-sm text-ink-soft">Enter your email address to receive a new verification link.</p>
+      <form className="space-y-3 text-left" onSubmit={resendVerification} noValidate>
+        <label className="block text-sm font-medium" htmlFor="resend-verification-email">Email address</label>
+        <input id="resend-verification-email" className="aesthetic-input" type="email" autoComplete="email"
+          value={resendEmail} onChange={(event) => setResendEmail(event.target.value)} disabled={resendBusy} required />
+        {resendError ? <p role="alert" className="rounded-xl bg-danger-50 p-3 text-sm text-danger-800">{resendError}</p> : null}
+        {resendMessage ? <p role="status" className="rounded-xl border border-success-200 bg-success-50 p-3 text-sm text-success-800">{resendMessage}</p> : null}
+        <button type="submit" className="primary-action w-full disabled:cursor-not-allowed disabled:opacity-50"
+          disabled={resendBusy || !emailPattern.test(resendEmail.trim())}>
+          {resendBusy ? "Sending..." : "Send new verification link"}
+        </button>
+      </form>
+      <Link className="font-semibold text-accent-700" to="/signup">Return to account setup</Link>
+    </> : error ? <Link className="font-semibold text-accent-700" to="/login">Return to sign in</Link> : null}
   </div>;
 }
 
@@ -184,7 +245,7 @@ export function AccountSecurityPage() {
     <section className="space-y-3 rounded-2xl border border-hairline bg-white p-5">
       <h2 className="text-lg font-semibold">Authenticator app</h2>
       <p className="text-sm text-ink-soft">
-        Required for personnel, optional for patients. Keep your recovery codes private.
+        Required for personnel, optional for patients. Contact an administrator if you lose access to your authenticator.
       </p>
       <Link to="/account/mfa-enrollment" className="quiet-action inline-block">
         Manage authenticator

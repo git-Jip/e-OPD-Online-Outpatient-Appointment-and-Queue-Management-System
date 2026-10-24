@@ -12,6 +12,7 @@ import { writeAuditTrail } from "./auditService.js";
 import { resetApplicationMfaFactor } from "./applicationMfaService.js";
 import { restorePatient } from "./patientArchiveService.js";
 import { copySharedPricesToDoctor } from "./doctorPriceRuleService.js";
+import { resolveDoctorSpecialization } from "./doctorSpecializationService.js";
 import {
   requiredAdminPermissions,
 } from "./roleService.js";
@@ -514,6 +515,9 @@ export async function createManagedUser(
 
   try {
     const createdUser = await prisma.$transaction(async (transaction) => {
+      const managedInput = input.role === "DOCTOR"
+        ? { ...input, specialization: await resolveDoctorSpecialization(input.specialization, null, transaction) }
+        : input;
       const created = await transaction.user.create({
         data: {
           email: input.email,
@@ -521,7 +525,7 @@ export async function createManagedUser(
           roleId: role.id,
           termsAcceptedAt: new Date(),
           termsVersion: "1.0",
-          ...profileCreateData(input),
+          ...profileCreateData(managedInput),
         },
         include: { doctor: { select: { id: true } } },
       });
@@ -739,6 +743,9 @@ export async function assignManagedUserRole(actor, userId, input) {
 
   try {
     await prisma.$transaction(async (transaction) => {
+      const specialization = input.role === "DOCTOR" && input.specialization
+        ? await resolveDoctorSpecialization(input.specialization, existing.doctor?.specialization, transaction)
+        : input.specialization;
       await transaction.user.update({
         where: { id: userId },
         data: { roleId: role.id },
@@ -767,7 +774,7 @@ export async function assignManagedUserRole(actor, userId, input) {
             userId,
             ...commonProfileData,
             licenseNumber: input.licenseNumber,
-            specialization: input.specialization,
+            specialization,
             roomNumber: input.roomNumber || null,
           },
         });
@@ -778,7 +785,7 @@ export async function assignManagedUserRole(actor, userId, input) {
       if (input.role === "DOCTOR" && existing.doctor && input.specialization) {
         await transaction.doctor.update({
           where: { id: existing.doctor.id },
-          data: { specialization: input.specialization },
+          data: { specialization },
         });
       }
 

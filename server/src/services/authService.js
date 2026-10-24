@@ -117,6 +117,8 @@ function serializeUser(user) {
     role: user.role.code,
     status: user.status,
     displayName: getDisplayName(user),
+    firstName: profile?.firstName ?? "",
+    lastName: profile?.lastName ?? "",
     profileComplete: Boolean(profile),
     pendingRecordClaim: (user.recordClaimsSubmitted?.length ?? 0) > 0,
   };

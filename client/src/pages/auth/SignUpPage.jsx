@@ -10,6 +10,8 @@ import {
 } from "../../utils/patientSignupDraft.js";
 import { clearPatientSignupChoice, setPatientSignupChoice } from "../../utils/patientSignupChoice.js";
 
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 export function SignUpPage() {
   const navigate = useNavigate();
   const { user, loading, authError, supabaseSignedIn, authenticationConfigured,
@@ -24,6 +26,12 @@ export function SignUpPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const canCreateAccount = Boolean(supabase)
+    && !busy
+    && (supabaseSignedIn || emailPattern.test(email.trim()))
+    && password.length >= 8
+    && password === confirmPassword
+    && termsAccepted;
 
   useEffect(() => {
     if (!loading && user) navigate(getSignupCompletionPath(user), { replace: true });
@@ -157,8 +165,9 @@ export function SignUpPage() {
         <span>I accept the <Link to="/terms" className="font-semibold text-accent-700">Terms and Conditions</Link>
           {" "}and <Link to="/privacy" className="font-semibold text-accent-700">Privacy Notice</Link>.</span>
       </label>
-      <button type="submit" disabled={busy} className="primary-action w-full">
-        {busy ? "Creating account..." : supabaseSignedIn ? "Finish account setup" : "Create account with email"}
+      <button type="submit" disabled={!canCreateAccount}
+        className="primary-action w-full disabled:cursor-not-allowed">
+        {busy ? "Creating account..." : supabaseSignedIn ? "Finish account setup" : "Send Verification Email"}
       </button>
     </form>
     <div className="flex items-center gap-3" aria-hidden="true">

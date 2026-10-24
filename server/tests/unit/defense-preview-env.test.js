@@ -12,7 +12,7 @@ const base = {
   SUPABASE_URL: `https://${staging}.supabase.co`,
   SUPABASE_SERVICE_ROLE_KEY: "fictional-server-only-key",
   CLIENT_URL: "https://e-opd-bbhmc.onrender.com",
-  SUPABASE_AUTH_URL: "https://hfrwxakipwfvicwwqnit.supabase.co",
+  SUPABASE_AUTH_URL: "https://khqovdlsgzjyfzmuckyy.supabase.co",
   SUPABASE_AUTH_PUBLISHABLE_KEY: "sb_publishable_abcdefghijk",
   SUPABASE_AUTH_SECRET_KEY: "sb_secret_abcdefghijk",
   PAYMONGO_PUBLIC_KEY: "pk_test_abcdefghijk",

@@ -1,4 +1,5 @@
 import { prisma } from "../config/prisma.js";
+import { resolveDoctorSpecialization } from "./doctorSpecializationService.js";
 import { priorityDocumentMetadata, readPriorityDocument } from "./priorityDocumentStorageService.js";
 import { AppError } from "../common/utils/AppError.js";
 import {
@@ -347,6 +348,9 @@ export async function updateDoctorModuleProfile(userId, input) {
 
   try {
     await prisma.$transaction(async (transaction) => {
+      const specialization = user.role.code === "DOCTOR" && user.doctor
+        ? await resolveDoctorSpecialization(input.specialization, user.doctor.specialization, transaction)
+        : input.specialization;
       await transaction.user.update({
         where: { id: userId },
         data: { email: input.email },
@@ -361,7 +365,7 @@ export async function updateDoctorModuleProfile(userId, input) {
             lastName: input.lastName,
             suffix: input.suffix || null,
             contactNumber: input.contactNumber,
-            specialization: input.specialization,
+            specialization,
             roomNumber: input.roomNumber || null,
             secretaryName: input.secretaryName || null,
             secretaryContactNumber: input.secretaryContactNumber || null,
