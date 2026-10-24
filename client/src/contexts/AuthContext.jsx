@@ -37,6 +37,7 @@ export function AuthProvider({ children }) {
   const [signedIn, setSignedIn] = useState(false);
   const epoch = useRef(0);
   const sessionSync = useRef(null);
+  const synchronizedAccessToken = useRef(null);
 
   useEffect(() => {
     localStorage.removeItem(retiredTokenKey);
@@ -68,10 +69,13 @@ export function AuthProvider({ children }) {
       }
       sessionStorage.removeItem(authModeKey);
       sessionStorage.removeItem(termsAcceptedKey);
+      if (sessionSync.current?.promise === promise) {
+        synchronizedAccessToken.current = data.session.access_token;
+      }
       return result;
-    } catch (error) {
-      sessionSync.current = null;
-      throw error;
+    } finally {
+      // MFA can change without a new token, so share only an in-flight sync.
+      if (sessionSync.current?.promise === promise) sessionSync.current = null;
     }
   }, []);
 
@@ -88,6 +92,7 @@ export function AuthProvider({ children }) {
       return result;
     } catch (error) {
       if (epoch.current === currentEpoch) {
+        synchronizedAccessToken.current = null;
         setUser(null);
         setAuthError(getApiError(error));
       }
@@ -103,9 +108,9 @@ export function AuthProvider({ children }) {
     supabase.auth.getSession().then(({ data }) => {
       if (!active) return;
       setSignedIn(Boolean(data.session));
-      if (data.session) {
+      if (data.session && synchronizedAccessToken.current !== data.session.access_token) {
         void completeSupabaseSession().catch(() => {});
-      } else {
+      } else if (!data.session) {
         setLoading(false);
       }
     }).catch(() => { if (active) setLoading(false); });
@@ -114,13 +119,17 @@ export function AuthProvider({ children }) {
       if (event === "SIGNED_OUT") {
         epoch.current += 1;
         sessionSync.current = null;
+        synchronizedAccessToken.current = null;
         setUser(null);
         setSignedIn(false);
         setLoading(false);
       } else if (event === "SIGNED_IN" && session) {
         setSignedIn(true);
         window.setTimeout(() => {
-          if (active) void completeSupabaseSession().catch(() => {});
+          // Supabase also emits SIGNED_IN when an unchanged tab regains focus.
+          if (active && synchronizedAccessToken.current !== session.access_token) {
+            void completeSupabaseSession().catch(() => {});
+          }
         }, 0);
       }
     });
@@ -184,6 +193,7 @@ export function AuthProvider({ children }) {
     }
     epoch.current += 1;
     sessionSync.current = null;
+    synchronizedAccessToken.current = null;
     setUser(null);
     setSignedIn(false);
     await supabase?.auth.signOut({ scope: "local" });
