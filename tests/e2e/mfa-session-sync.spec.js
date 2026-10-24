@@ -39,15 +39,35 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => { await unlink(fixture); });
 
-async function isolateIdentity(page) {
+async function isolateIdentity(page, { delayInitialSession = false } = {}) {
   // Exercise the real provider and HTTP services without contacting Google,
   // Supabase, or any real account. The access token deliberately never changes.
   await page.route("**/src/config/supabase.js*", (route) => route.fulfill({
     contentType: "application/javascript",
     body: `export const isSupabaseConfigured = true;
+      let session = {access_token: "isolated-unchanged-session-token"};
+      let listener;
+      let sessionReads = 0;
+      globalThis.fixtureIdentity = {
+        emit(event, accessToken) {
+          if (event === "SIGNED_OUT") session = null;
+          else if (accessToken) session = {access_token: accessToken};
+          listener?.(event, session);
+          return new Promise((resolve) => setTimeout(resolve, 0));
+        }
+      };
       export const supabase = {auth: {
-        getSession: async () => ({data: {session: {access_token: "isolated-unchanged-session-token"}}}),
-        onAuthStateChange: () => ({data: {subscription: {unsubscribe() {}}}}),
+        getSession: async () => {
+          const initial = session;
+          if (++sessionReads === 1 && ${delayInitialSession}) {
+            await new Promise((resolve) => { globalThis.fixtureIdentity.releaseInitial = resolve; });
+          }
+          return {data: {session: initial}};
+        },
+        onAuthStateChange: (callback) => {
+          listener = callback;
+          return {data: {subscription: {unsubscribe() { listener = null; }}}};
+        },
         signOut: async () => ({error: null})
       }};`,
   }));
@@ -87,6 +107,102 @@ test("authenticator verification refreshes the same session before opening the a
     { authorization, body: { mode: "sign-in", termsAccepted: false }, verified: false },
     { authorization, body: { mode: "sign-in", termsAccepted: false }, verified: true },
   ]);
+});
+
+test("repeated same-session sign-in events do not repeat background synchronization", async ({ page }) => {
+  await isolateIdentity(page);
+  let syncCount = 0;
+  await page.route("**/api/auth/supabase/sync", (route) => {
+    syncCount += 1;
+    return route.fulfill({ json: { user: { role: "ADMIN", mfa: { accessBlocked: true } } } });
+  });
+  await page.route("**/api/auth/mfa/status", (route) => route.fulfill({
+    json: { required: true, enrolled: true, sessionVerified: false },
+  }));
+  await page.goto("/.tmp/mfa-session-sync.html");
+  await expect(page.getByTestId("session-state")).toHaveText("blocked");
+
+  await page.evaluate(async () => {
+    for (let repeat = 0; repeat < 60; repeat += 1) {
+      await globalThis.fixtureIdentity.emit("SIGNED_IN");
+    }
+  });
+  expect(syncCount).toBe(1);
+  await expect(page.getByTestId("session-state")).toHaveText("blocked");
+
+  // Explicit completion must still fetch fresh MFA state for this same token.
+  await page.evaluate(() => globalThis.fixtureAuth.completeSupabaseSession("sign-in"));
+  expect(syncCount).toBe(2);
+});
+
+test("startup recovery does not repeat synchronization already completed by the callback", async ({ page }) => {
+  await isolateIdentity(page, { delayInitialSession: true });
+  let syncCount = 0;
+  await page.route("**/api/auth/supabase/sync", (route) => {
+    syncCount += 1;
+    return route.fulfill({ json: { user: { role: "ADMIN", mfa: { accessBlocked: true } } } });
+  });
+  await page.route("**/api/auth/mfa/status", (route) => route.fulfill({
+    json: { required: true, enrolled: true, sessionVerified: false },
+  }));
+  await page.goto("/.tmp/mfa-session-sync.html");
+  await expect(page.getByTestId("session-state")).toHaveText("loading");
+  await page.evaluate(() => globalThis.fixtureAuth.completeSupabaseSession("sign-in"));
+  await expect(page.getByTestId("session-state")).toHaveText("blocked");
+  await page.evaluate(async () => {
+    globalThis.fixtureIdentity.releaseInitial();
+    await globalThis.fixtureIdentity.emit("SIGNED_IN");
+  });
+  expect(syncCount).toBe(1);
+});
+
+test("changed tokens and sign-in after sign-out each synchronize again", async ({ page }) => {
+  await isolateIdentity(page);
+  const tokens = [];
+  await page.route("**/api/auth/supabase/sync", (route) => {
+    tokens.push(route.request().headers().authorization);
+    return route.fulfill({ json: { user: { role: "ADMIN", mfa: { accessBlocked: true } } } });
+  });
+  await page.route("**/api/auth/mfa/status", (route) => route.fulfill({
+    json: { required: true, enrolled: true, sessionVerified: false },
+  }));
+  await page.goto("/.tmp/mfa-session-sync.html");
+  await expect(page.getByTestId("session-state")).toHaveText("blocked");
+  await page.evaluate(() => globalThis.fixtureIdentity.emit("SIGNED_IN", "isolated-new-session-token"));
+  await expect.poll(() => tokens.length).toBe(2);
+  await expect(page.getByTestId("session-state")).toHaveText("blocked");
+  await page.evaluate(async () => {
+    await globalThis.fixtureIdentity.emit("SIGNED_OUT");
+    await globalThis.fixtureIdentity.emit("SIGNED_IN", "isolated-new-session-token");
+  });
+  await expect.poll(() => tokens.length).toBe(3);
+  await expect(page.getByTestId("session-state")).toHaveText("blocked");
+  expect(tokens).toEqual([
+    authorization, "Bearer isolated-new-session-token", "Bearer isolated-new-session-token",
+  ]);
+});
+
+test("failed synchronization can retry on the next same-session sign-in event", async ({ page }) => {
+  await isolateIdentity(page);
+  let syncCount = 0;
+  await page.route("**/api/auth/supabase/sync", (route) => {
+    syncCount += 1;
+    return syncCount === 2
+      ? route.fulfill({ status: 503, json: { message: "Isolated temporary failure" } })
+      : route.fulfill({ json: { user: { role: "ADMIN", mfa: { accessBlocked: true } } } });
+  });
+  await page.route("**/api/auth/mfa/status", (route) => route.fulfill({
+    json: { required: true, enrolled: true, sessionVerified: false },
+  }));
+  await page.goto("/.tmp/mfa-session-sync.html");
+  await expect(page.getByTestId("session-state")).toHaveText("blocked");
+  await page.evaluate(() => globalThis.fixtureAuth.completeSupabaseSession("sign-in").catch(() => null));
+  await expect.poll(() => page.evaluate(() => globalThis.fixtureAuth.authError))
+    .toBe("Isolated temporary failure");
+  await page.evaluate(() => globalThis.fixtureIdentity.emit("SIGNED_IN"));
+  await expect.poll(() => syncCount).toBe(3);
+  await expect(page.getByTestId("session-state")).toHaveText("blocked");
+  expect(await page.evaluate(() => globalThis.fixtureAuth.authError)).toBe("");
 });
 
 test("overlapping session syncs coalesce while later calls fetch current permissions", async ({ page }) => {

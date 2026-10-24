@@ -24,23 +24,37 @@ import { AppError } from "../common/utils/AppError.js";
 import { prisma } from "../config/prisma.js";
 import { limitApplicationMfaAttempts } from "../security/applicationMfaAttemptBudget.js";
 
-const authLimiter = rateLimit({
+const attemptLimitOptions = {
   windowMs: 15 * 60 * 1000,
   limit: 50,
   standardHeaders: "draft-8",
   legacyHeaders: false,
+};
+const authLimiter = rateLimit({
+  ...attemptLimitOptions,
+  message: {
+    message: "Too many sign-in requests. Please wait a few minutes and try again.",
+    details: { code: "AUTH_ATTEMPT_LIMIT" },
+  },
+});
+const mfaRequestLimiter = rateLimit({
+  ...attemptLimitOptions,
+  message: {
+    message: "Too many authenticator requests. Please wait a few minutes and try again.",
+    details: { code: "MFA_REQUEST_LIMIT" },
+  },
 });
 
 export const authRouter = Router();
 
-authRouter.use(authLimiter);
+// Session reads must not consume the credential-attempt budget.
 if (isLegacyPasswordAuthEnabled()) {
-  authRouter.post("/signup", signUp);
-  authRouter.post("/login", logIn);
-  authRouter.post("/forgot-password", forgotPassword);
-  authRouter.post("/reset-password", updatePassword);
+  authRouter.post("/signup", authLimiter, signUp);
+  authRouter.post("/login", authLimiter, logIn);
+  authRouter.post("/forgot-password", authLimiter, forgotPassword);
+  authRouter.post("/reset-password", authLimiter, updatePassword);
 }
-authRouter.post("/supabase/sync", supabaseSync);
+authRouter.post("/supabase/sync", authLimiter, supabaseSync);
 authRouter.get("/me", authenticate, currentUser);
 authRouter.post("/session/revoke", authenticateMfaIdentity, async (req, res) => {
   await prisma.userAuthSession.updateMany({
@@ -113,9 +127,9 @@ authRouter.use("/mfa", (req, _res, next) => {
   next(new AppError("Authenticator setup is not available yet.", 503));
 });
 authRouter.get("/mfa/status", authenticateMfaIdentity, mfaStatus);
-authRouter.post("/mfa/revoke", authenticateMfaIdentity, mfaRevoke);
-authRouter.post("/mfa/enroll", authenticateMfaIdentity, limitApplicationMfaAttempts, mfaEnroll);
-authRouter.post("/mfa/confirm", authenticateMfaIdentity, limitApplicationMfaAttempts, mfaConfirm);
-authRouter.post("/mfa/verify", authenticateMfaIdentity, limitApplicationMfaAttempts, mfaVerify);
-authRouter.post("/mfa/recover", authenticateMfaIdentity, limitApplicationMfaAttempts, mfaRecover);
-authRouter.post("/mfa/step-up", authenticateMfaIdentity, limitApplicationMfaAttempts, mfaStepUp);
+authRouter.post("/mfa/revoke", mfaRequestLimiter, authenticateMfaIdentity, mfaRevoke);
+authRouter.post("/mfa/enroll", mfaRequestLimiter, authenticateMfaIdentity, limitApplicationMfaAttempts, mfaEnroll);
+authRouter.post("/mfa/confirm", mfaRequestLimiter, authenticateMfaIdentity, limitApplicationMfaAttempts, mfaConfirm);
+authRouter.post("/mfa/verify", mfaRequestLimiter, authenticateMfaIdentity, limitApplicationMfaAttempts, mfaVerify);
+authRouter.post("/mfa/recover", mfaRequestLimiter, authenticateMfaIdentity, limitApplicationMfaAttempts, mfaRecover);
+authRouter.post("/mfa/step-up", mfaRequestLimiter, authenticateMfaIdentity, limitApplicationMfaAttempts, mfaStepUp);
