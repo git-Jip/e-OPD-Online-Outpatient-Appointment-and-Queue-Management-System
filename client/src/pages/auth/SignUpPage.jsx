@@ -15,6 +15,7 @@ import {
 } from "../../utils/patientSignupVerification.js";
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const verificationCodePattern = /^\d{6,10}$/;
 const resendCooldownMs = 60 * 1000;
 const emailCodeVerificationEnabled =
   import.meta.env.VITE_PATIENT_SIGNUP_EMAIL_CODE_ENABLED === "true";
@@ -183,8 +184,8 @@ export function SignUpPage() {
     if (!supabase || requestInFlight.current) return;
     const pending = currentVerification();
     if (!pending) return;
-    if (!emailVerified && !/^\d{6}$/.test(verificationCode)) {
-      setError("Enter the six-digit code from your email.");
+    if (!emailVerified && !verificationCodePattern.test(verificationCode)) {
+      setError("Enter the complete verification code from your email.");
       return;
     }
     requestInFlight.current = true;
@@ -284,7 +285,7 @@ export function SignUpPage() {
     {pendingVerification ? <section aria-labelledby="signup-verification-heading" className="space-y-5">
       <div className="text-center">
         <h2 id="signup-verification-heading" className="text-2xl font-semibold text-ink">Verify your email</h2>
-        <p className="mt-2 text-sm leading-6 text-ink-soft">Enter the six-digit code sent to{" "}
+        <p className="mt-2 text-sm leading-6 text-ink-soft">Enter the verification code sent to{" "}
           <span className="break-all font-semibold text-ink">{pendingVerification.email}</span>.
           {" "}Keep this tab open while you check your inbox.</p>
       </div>
@@ -294,12 +295,12 @@ export function SignUpPage() {
         {!emailVerified ? <>
           <label className="block text-sm font-medium" htmlFor="signup-verification-code">Verification code</label>
           <input id="signup-verification-code" className="aesthetic-input text-center text-xl tracking-[0.35em]"
-            type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}"
-            maxLength={6} value={verificationCode}
-            onChange={(event) => { setVerificationCode(event.target.value.replace(/\D/g, "").slice(0, 6)); setError(""); }}
+            type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6,10}"
+            maxLength={10} value={verificationCode}
+            onChange={(event) => { setVerificationCode(event.target.value.replace(/\D/g, "").slice(0, 10)); setError(""); }}
             required disabled={busy} />
         </> : <p role="status" className="text-center text-sm text-ink-soft">Your email is verified. Continue to finish setup.</p>}
-        <button type="submit" disabled={busy || (!emailVerified && !/^\d{6}$/.test(verificationCode))}
+        <button type="submit" disabled={busy || (!emailVerified && !verificationCodePattern.test(verificationCode))}
           className="primary-action w-full disabled:cursor-not-allowed">
           {busy ? "Verifying..." : emailVerified ? "Continue account setup" : "Verify email"}
         </button>

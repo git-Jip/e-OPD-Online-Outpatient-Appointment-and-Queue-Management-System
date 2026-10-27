@@ -4,6 +4,7 @@ import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import { PriorityRequestSummary } from "../../components/appointments/PriorityRequestSummary.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
+import { getHospitalDateText } from "../../utils/appointmentCheckInWindow.js";
 import {
   cancelAppointment,
   getAppointments,
@@ -26,6 +27,10 @@ function appointmentTimeLabel(appointment) {
   return appointment.bookingPath === "SCHEDULE"
     ? "Clinic queue"
     : `${appointment.startTime}-${appointment.endTime}`;
+}
+
+function bookingPathLabel(appointment) {
+  return appointment.bookingPath === "SCHEDULE" ? "By schedule" : "By appointment";
 }
 
 function appointmentVisitTime(appointment) {
@@ -79,7 +84,7 @@ function PastAppointmentRow({ appointment }) {
           {formatAppointmentDate(appointment.appointmentDate)}
         </p>
         <p className="mt-1 text-xs font-semibold text-ink-soft">
-          {appointmentTimeLabel(appointment)}
+          {bookingPathLabel(appointment)} · {appointmentTimeLabel(appointment)}
         </p>
       </div>
       <div>
@@ -172,14 +177,18 @@ export function AppointmentListPage() {
 
   useRealtimeRefresh(loadAppointments);
 
-  async function handleCancellation(appointmentId) {
-    setCancellingId(appointmentId);
+  async function handleCancellation(appointment) {
+    setCancellingId(appointment.id);
     setError("");
     setMessage("");
 
     try {
-      await cancelAppointment(appointmentId);
-      setMessage("Appointment cancelled successfully.");
+      await cancelAppointment(appointment.id);
+      setMessage(
+        appointment.bookingPath === "SCHEDULE"
+          ? "Clinic queue visit cancelled."
+          : "Appointment cancelled successfully.",
+      );
       setCancelId("");
       await loadAppointments();
     } catch (requestError) {
@@ -205,13 +214,13 @@ export function AppointmentListPage() {
       <div className="patient-hero-card flex flex-wrap items-end justify-between gap-5">
         <div>
           <p className="text-sm font-semibold text-accent-700">
-            Patient appointments
+            Patient visits
           </p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink">
-            My appointments
+            My visits
           </h1>
           <p className="mt-2 text-ink-soft">
-            Track active requests, cancel appointments, and review appointment history.
+            Track appointments and clinic queue visits, cancel eligible visits, and review your history.
           </p>
         </div>
         <Link to="/patient/doctors" className="primary-action">
@@ -267,17 +276,17 @@ export function AppointmentListPage() {
           </div>
         ) : null}
         {loading ? (
-          <div className="patient-empty-state">Loading appointments...</div>
+          <div className="patient-empty-state">Loading visits...</div>
         ) : visibleAppointments.length === 0 ? (
           <div className="patient-empty-state">
             <p className="font-semibold text-ink-soft">
               {activeTab === "ACTIVE"
-                ? "No active appointments"
-                : "No past appointment records"}
+                ? "No active visits"
+                : "No past visits"}
             </p>
             <p className="mt-2 text-sm text-ink-soft">
               {activeTab === "ACTIVE"
-                ? "Request an appointment when you are ready for your next OPD visit."
+                ? "Find a doctor to request an appointment or join a clinic queue."
                 : "Completed, cancelled, rejected, expired, and no-show records will appear here."}
             </p>
           </div>
@@ -292,6 +301,7 @@ export function AppointmentListPage() {
               );
             }
 
+            const isClinicQueue = appointment.bookingPath === "SCHEDULE";
             const canCancel =
               cancellableStatuses.includes(appointment.status);
             const isCancelling = cancellingId === appointment.id;
@@ -305,11 +315,14 @@ export function AppointmentListPage() {
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-accent-700">
-                      {appointment.status === "COMPLETED"
-                        ? "Completed visit"
-                        : activeTab === "ACTIVE"
-                          ? "Upcoming appointment"
-                          : "Appointment record"}
+                      {isClinicQueue
+                        ? appointment.appointmentDate === getHospitalDateText()
+                          ? "Today's clinic queue"
+                          : "Clinic queue visit"
+                        : "Upcoming appointment"}
+                    </p>
+                    <p className="mt-1 text-xs font-semibold uppercase tracking-wide text-ink-soft">
+                      {bookingPathLabel(appointment)}
                     </p>
                     <p className="text-lg font-semibold text-ink">
                       {appointment.doctor.name}
@@ -318,7 +331,7 @@ export function AppointmentListPage() {
                       {appointment.doctor.specialization}
                     </p>
                     <p className="mt-3 font-semibold text-ink">
-                      {appointment.appointmentDate} | {appointmentTimeLabel(appointment)}
+                      {formatAppointmentDate(appointment.appointmentDate)} · {appointmentTimeLabel(appointment)}
                     </p>
                     <PriorityRequestSummary priority={appointment.priority} />
                     {appointment.reasonForVisit ? (
@@ -379,16 +392,21 @@ export function AppointmentListPage() {
                   cancelId === appointment.id ? (
                     <div className="mt-4 rounded-xl border border-danger-100 bg-danger-50/60 p-4">
                       <p className="text-sm font-semibold text-ink">
-                        Cancel this appointment?
+                        {isClinicQueue ? "Leave this clinic queue?" : "Cancel this appointment?"}
                       </p>
+                      {isClinicQueue ? (
+                        <p className="mt-1 text-sm text-ink-soft">
+                          This cancels your clinic visit and removes your queue number.
+                        </p>
+                      ) : null}
                       <div className="mt-3 flex flex-wrap gap-2">
                         <button
                           type="button"
-                          onClick={() => handleCancellation(appointment.id)}
+                          onClick={() => handleCancellation(appointment)}
                           disabled={isCancelling}
                           className="rounded-xl bg-danger-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
                         >
-                          {isCancelling ? "Cancelling..." : "Confirm cancellation"}
+                          {isCancelling ? "Cancelling..." : isClinicQueue ? "Leave queue" : "Confirm cancellation"}
                         </button>
                         <button
                           type="button"
@@ -396,7 +414,7 @@ export function AppointmentListPage() {
                           disabled={isCancelling}
                           className="quiet-action"
                         >
-                          Keep appointment
+                          {isClinicQueue ? "Stay in queue" : "Keep appointment"}
                         </button>
                       </div>
                     </div>
@@ -406,7 +424,7 @@ export function AppointmentListPage() {
                       onClick={() => setCancelId(appointment.id)}
                       className="mt-4 text-sm font-semibold text-danger-600 hover:underline"
                     >
-                      Cancel appointment
+                      {isClinicQueue ? "Leave queue" : "Cancel appointment"}
                     </button>
                   )
                 ) : null}
@@ -431,7 +449,7 @@ export function AppointmentListPage() {
               {showAll
                 ? `Show only the ${activeTab === "ACTIVE" ? "next" : "latest"} ${previewCount}`
                 : `See all ${visibleAppointments.length} ${
-                    activeTab === "ACTIVE" ? "appointments" : "records"
+                    activeTab === "ACTIVE" ? "visits" : "records"
                   }`}
             </button>
           </div>

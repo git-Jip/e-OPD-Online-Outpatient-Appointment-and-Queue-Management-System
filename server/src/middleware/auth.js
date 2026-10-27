@@ -10,6 +10,13 @@ export function isApplicationMfaAuthorizationEnabled() {
   return true;
 }
 
+export function enforcePersonnelPasswordSetup(user) {
+  if (user.role.code !== "PATIENT" && user.personnelPasswordSetupRequired) {
+    throw new AppError("Create your personnel password before accessing hospital tools.",
+      403, { code: "PERSONNEL_PASSWORD_SETUP_REQUIRED" });
+  }
+}
+
 export async function enforceSessionMfa({ authSession, user, database = prisma }) {
   const status = await getApplicationMfaStatus({
     userId: user.id, clerkSessionId: authSession.sessionId,
@@ -60,7 +67,10 @@ function setRequestIdentity(req, identity, user) {
   req.auth = {
     userId: user.id, role: user.role.code, email: user.email,
     authUserId: identity.user.id, authSessionId: identity.sessionId,
+    authIdentityEmail: identity.user.email,
+    authIdentityEmailConfirmedAt: identity.user.email_confirmed_at,
     authenticatedAt: identity.authenticatedAt,
+    personnelPasswordSetupRequired: user.personnelPasswordSetupRequired,
     // Existing workflows still use legacy column names until their schema is renamed.
     clerkUserId: identity.user.id, clerkSessionId: identity.sessionId,
   };
@@ -70,6 +80,7 @@ async function findIdentityUser(database, identity) {
   const user = await database.user.findUnique({
     where: { firebaseUid: supabaseIdentityId(identity.user.id) },
     select: { id: true, email: true, status: true,
+      personnelPasswordSetupRequired: true,
       role: { select: { code: true, isActive: true } } },
   });
   requireActiveUser(user);
@@ -89,6 +100,7 @@ export function createAuthenticate({
     const identity = await verifyIdentity(bearerToken(req));
     const user = await findIdentityUser(database, identity);
     await rememberSession(identity, user.id, database);
+    enforcePersonnelPasswordSetup(user);
     await enforceSessionMfa({ authSession: identity, user, database });
     setRequestIdentity(req, identity, user);
     next();
@@ -113,6 +125,14 @@ export function createAuthenticateMfaIdentity({
   };
 }
 export const authenticateMfaIdentity = createAuthenticateMfaIdentity();
+
+export function requirePersonnelPasswordSetupComplete(req, _res, next) {
+  enforcePersonnelPasswordSetup({
+    role: { code: req.auth.role },
+    personnelPasswordSetupRequired: req.auth.personnelPasswordSetupRequired,
+  });
+  next();
+}
 
 export function createRequireReverification({
   database = prisma, legacyEnabled = isLegacyPasswordAuthEnabled,

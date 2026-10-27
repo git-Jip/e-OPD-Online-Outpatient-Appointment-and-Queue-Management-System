@@ -7,6 +7,7 @@ export const roleDashboardPaths = {
 };
 
 export const personnelMfaEnrollmentPath = "/account/mfa-enrollment";
+export const personnelPasswordSetupPath = "/personnel/setup-password";
 
 /* A patient without a record is in one of two states, and they need different
    screens: still filling the form in, or waiting for the OPD counter to confirm
@@ -29,6 +30,10 @@ export function getRoleDashboardPath(role) {
 }
 
 export function getUserHomePath(user) {
+  if (user?.personnelPasswordSetupRequired && user.role !== "PATIENT") {
+    return personnelPasswordSetupPath;
+  }
+
   if (user?.mfa?.accessBlocked) {
     return personnelMfaEnrollmentPath;
   }

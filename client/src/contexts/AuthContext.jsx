@@ -10,9 +10,10 @@ import {
 } from "../services/api.js";
 import { clearPatientSignupChoice } from "../utils/patientSignupChoice.js";
 import {
-  clearPatientSignupDraft, getPatientSignupDraft,
+  clearPatientSignupDraft, getPatientSignupDraft, getPatientSignupDraftForUser,
   reconcilePatientSignupDraft,
 } from "../utils/patientSignupDraft.js";
+import { getUserHomePath } from "../utils/auth.js";
 
 const AuthContext = createContext(null);
 const authModeKey = "eopd_supabase_auth_mode";
@@ -56,26 +57,75 @@ export function AuthProvider({ children }) {
     if (!supabase) throw new Error("Supabase authentication is not configured.");
     const { data } = await supabase.auth.getSession();
     if (!data.session) throw new Error("Your secure session is not ready. Please sign in again.");
-    const key = `${data.session.access_token}:${mode}`;
+    const accessToken = data.session.access_token;
+    const key = `${accessToken}:${mode}`;
     if (sessionSync.current?.key === key) return sessionSync.current.promise;
-    const promise = syncSupabaseSession(data.session.access_token, {
-      mode, termsAccepted: sessionStorage.getItem(termsAcceptedKey) === "true",
-    });
-    sessionSync.current = { key, promise };
-    try {
-      const result = await promise;
+    const flow = { key, promise: null };
+    const assertCurrentFlow = async () => {
+      const { data: current } = await supabase.auth.getSession();
+      if (sessionSync.current !== flow || current.session?.access_token !== accessToken) {
+        throw new Error("Your sign-in changed.");
+      }
+    };
+    const promise = (async () => {
+      let result = await syncSupabaseSession(accessToken, {
+        mode, termsAccepted: sessionStorage.getItem(termsAcceptedKey) === "true",
+      });
+      await assertCurrentFlow();
       if (mode === "sign-up") {
         reconcilePatientSignupDraft(result.user, result.createdDuringSync);
+        const draft = getPatientSignupDraftForUser(result.user.id);
+        if (draft && result.user.role === "PATIENT" && !result.user.profileComplete &&
+            !result.user.pendingRecordClaim && !result.user.mfa?.accessBlocked) {
+          const authorization = { headers: { Authorization: `Bearer ${accessToken}` } };
+          let profileSaved = false;
+          try {
+            await api.put("/patient/profile", {
+              ...draft.details,
+              needsCompletion: true,
+              isExistingHospitalPatient: draft.choice === "old",
+            }, authorization);
+            profileSaved = true;
+          } catch (error) {
+            // Existing profile setup owns validation and hospital-record conflicts.
+            if (![400, 409].includes(error.response?.status)) throw error;
+            if (error.response?.data?.details?.code === "PATIENT_PROFILE_SETUP_STALE") {
+              profileSaved = true;
+            }
+          }
+          await assertCurrentFlow();
+          if (profileSaved) {
+            const { data: refreshed } = await api.get("/auth/me", authorization);
+            await assertCurrentFlow();
+            if (refreshed.user?.id !== result.user.id || refreshed.user?.role !== result.user.role) {
+              throw new Error("Your sign-in changed.");
+            }
+            const nextUser = {
+              ...refreshed.user,
+              ...(refreshed.user.mfa || !result.user.mfa ? {} : { mfa: result.user.mfa }),
+            };
+            result = { ...result, user: nextUser, redirectPath: getUserHomePath(nextUser) };
+            if (nextUser.profileComplete &&
+                getPatientSignupDraftForUser(nextUser.id)?.createdAt === draft.createdAt) {
+              clearPatientSignupDraft();
+              clearPatientSignupChoice();
+            }
+          }
+        }
       }
+      await assertCurrentFlow();
       sessionStorage.removeItem(authModeKey);
       sessionStorage.removeItem(termsAcceptedKey);
-      if (sessionSync.current?.promise === promise) {
-        synchronizedAccessToken.current = data.session.access_token;
-      }
+      synchronizedAccessToken.current = accessToken;
       return result;
+    })();
+    flow.promise = promise;
+    sessionSync.current = flow;
+    try {
+      return await promise;
     } finally {
-      // MFA can change without a new token, so share only an in-flight sync.
-      if (sessionSync.current?.promise === promise) sessionSync.current = null;
+      // Share the full signup completion, including its single profile save.
+      if (sessionSync.current === flow) sessionSync.current = null;
     }
   }, []);
 

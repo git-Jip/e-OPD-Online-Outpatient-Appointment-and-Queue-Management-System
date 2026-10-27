@@ -47,6 +47,7 @@ export function AuthCompletePage() {
     void (async () => {
       try {
         if (requestedMode === "invitation") rememberAuthMode("sign-up");
+        if (requestedMode === "personnel-invitation") rememberAuthMode("sign-in");
         const fragmentAccepted = await acceptFragmentSession(supabase.auth, window);
         if (code && !fragmentAccepted) {
           const { error: exchangeError } = await exchangeCode(code, params.get("sb_flow_id"));
@@ -70,7 +71,7 @@ export function AuthCompletePage() {
           requestError.message ?? "Account verification could not finish.");
       }
     })();
-  }, [completeSupabaseSession, navigate, params]);
+  }, [completeSupabaseSession, navigate, params, requestedMode]);
 
   async function resendVerification(event) {
     event.preventDefault();

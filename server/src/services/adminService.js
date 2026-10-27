@@ -531,6 +531,7 @@ export async function createManagedUser(
         data: {
           email: input.email,
           passwordHash,
+          personnelPasswordSetupRequired: !useLegacyPassword,
           roleId: role.id,
           termsAcceptedAt: new Date(),
           termsVersion: "1.0",
@@ -590,6 +591,7 @@ export async function createManagedUser(
           data: {
             firebaseUid: `${clerkIdentityPrefix}${existingClerkUser.id}`,
             emailVerifiedAt: new Date(),
+            personnelPasswordSetupRequired: false,
           },
           include: userInclude,
         });
@@ -603,7 +605,7 @@ export async function createManagedUser(
              hostname pointed at a host that stopped resolving the moment that
              tunnel went down. */
           redirectUrl: new URL(
-            "/auth/complete?mode=sign-in",
+            "/auth/complete?mode=personnel-invitation",
             clientOrigin || env.CLIENT_URL,
           ).toString(),
           publicMetadata: { eopdRole: input.role },

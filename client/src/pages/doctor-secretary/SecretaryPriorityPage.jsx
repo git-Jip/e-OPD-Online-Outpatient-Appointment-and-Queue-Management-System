@@ -137,6 +137,11 @@ export function SecretaryPriorityPage() {
                 </p>
               ) : request.status === "PENDING" ? (
                 <div className="mt-4 border-t border-hairline pt-4">
+                  {!request.document ? (
+                    <p className="mb-3 text-sm text-ink-soft">
+                      No document uploaded. Verify priority eligibility with the patient before approving.
+                    </p>
+                  ) : null}
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"

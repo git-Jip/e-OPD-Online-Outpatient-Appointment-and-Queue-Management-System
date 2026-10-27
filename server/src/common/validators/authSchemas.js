@@ -52,6 +52,10 @@ export const passwordLoginSchema = z.object({
   password: z.string().min(1, "Enter your password.").max(1024),
 });
 
+export const personnelInvitationPasswordSchema = z.object({
+  password: z.string().min(8, "Password must contain at least 8 characters.").max(1024),
+});
+
 export const clerkSyncSchema = z.object({
   mode: z.enum(["sign-in", "sign-up"]).optional().default("sign-in"),
 });

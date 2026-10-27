@@ -13,6 +13,7 @@ import { SecretaryPriceRulesPage } from "./pages/doctor-secretary/SecretaryPrice
 import { AdminUsersPage } from "./pages/administrator/AdminUsersPage.jsx";
 import { LoginPage } from "./pages/auth/LoginPage.jsx";
 import { ApplicationMfaPage } from "./pages/auth/ApplicationMfaPage.jsx";
+import { PersonnelPasswordSetupPage } from "./pages/auth/PersonnelPasswordSetupPage.jsx";
 import { SignUpPage } from "./pages/auth/SignUpPage.jsx";
 import {
   AccountSecurityPage,
@@ -70,6 +71,7 @@ export function App() {
         <Route path="/signup/patient" element={<Navigate to="/signup" replace />} />
         <Route path="/signup/*" element={<SignUpPage />} />
         <Route path="/auth/complete" element={<AuthCompletePage />} />
+        <Route path="/personnel/setup-password" element={<PersonnelPasswordSetupPage />} />
         <Route path="/account/mfa-enrollment" element={<ApplicationMfaPage />} />
         <Route path="/tasks/setup-mfa" element={<Navigate to="/account/mfa-enrollment" replace />} />
         <Route path="/tasks/reset-password" element={<Navigate to="/reset-password" replace />} />

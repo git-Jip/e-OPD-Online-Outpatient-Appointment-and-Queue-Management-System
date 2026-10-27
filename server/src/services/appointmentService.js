@@ -131,7 +131,6 @@ export async function listPatientAppointments(userId) {
 
 export async function bookPatientAppointment(userId, input, file) {
   if (file && !input.priorityCategory) throw new AppError("Choose a priority category before uploading an ID.", 400);
-  if (input.priorityCategory && !file) throw new AppError("Upload a supporting ID or maternal record to request priority.", 400);
   validatePriorityDocument(file);
   const patient = await getPatientForUser(userId);
   const appointmentDate = toDatabaseDate(input.appointmentDate);

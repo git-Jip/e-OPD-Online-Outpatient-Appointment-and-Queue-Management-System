@@ -10,7 +10,7 @@ export const roleNavigation = {
   PATIENT: [
     { label: "Dashboard", tabLabel: "Home", to: "/patient/dashboard", icon: "dashboard" },
     { label: "Doctors", to: "/patient/doctors", icon: "users" },
-    { label: "Appointments", tabLabel: "Visits", to: "/patient/appointments", icon: "calendar" },
+    { label: "My visits", tabLabel: "Visits", to: "/patient/appointments", icon: "calendar" },
     { label: "Medical requests", tabLabel: "Docs", to: "/patient/medical-requests", icon: "document" },
     { label: "Payments", tabLabel: "Pay", to: "/patient/payments", icon: "payment" },
   ],

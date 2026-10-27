@@ -4,6 +4,7 @@ import {
   forgotPasswordSchema,
   loginSchema,
   passwordLoginSchema,
+  personnelInvitationPasswordSchema,
   resetPasswordSchema,
   signUpSchema,
 } from "../common/validators/authSchemas.js";
@@ -20,6 +21,7 @@ import { getApplicationRoleMfaState } from "../security/mfaPolicy.js";
 import { getApplicationMfaStatus } from "../services/applicationMfaService.js";
 import { alertForAdminSignIn } from "../services/adminNotificationService.js";
 import { signInWithPassword } from "../services/passwordLoginService.js";
+import { createInvitedPersonnelPassword } from "../services/personnelInvitationService.js";
 
 export async function passwordLogin(req, res) {
   const result = await signInWithPassword(passwordLoginSchema.parse(req.body));
@@ -75,6 +77,12 @@ export async function supabaseSync(req, res) {
     ...result,
     user: { ...result.user, mfa },
   });
+}
+
+export async function setupInvitedPersonnelPassword(req, res) {
+  const { password } = personnelInvitationPasswordSchema.parse(req.body);
+  await createInvitedPersonnelPassword(req.auth, password);
+  res.json({ message: "Password created." });
 }
 
 export async function forgotPassword(req, res) {

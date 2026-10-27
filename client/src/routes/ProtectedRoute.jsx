@@ -6,6 +6,7 @@ import {
   getUserHomePath,
   patientSetupPaths,
   personnelMfaEnrollmentPath,
+  personnelPasswordSetupPath,
 } from "../utils/auth.js";
 
 export function ProtectedRoute({ allowedRoles }) {
@@ -20,6 +21,10 @@ export function ProtectedRoute({ allowedRoles }) {
 
   if (!user) {
     return <Navigate to="/login" replace />;
+  }
+
+  if (user.personnelPasswordSetupRequired && user.role !== "PATIENT") {
+    return <Navigate to={personnelPasswordSetupPath} replace />;
   }
 
   if (user.mfa?.accessBlocked) {

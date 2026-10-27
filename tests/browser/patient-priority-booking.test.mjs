@@ -122,12 +122,12 @@ try {
     assert.equal(posts.length, 0);
     await reason().fill("Fictional consultation");
     await selectDropdown(dialog.getByLabel("Priority category"), "SENIOR_CITIZEN");
-    await expect(upload()).toHaveAttribute("required", "");
-    await submit().click();
-    assert.equal(posts.length, 0, "native form validation must reject a missing ID");
-    await expect(upload()).toBeFocused();
+    await expect(dialog.getByText("Supporting ID or maternal record (optional)")).toBeVisible();
+    await expect(upload()).not.toHaveAttribute("required", "");
+    assert.equal(await page.locator("#appointment-details-form").evaluate((form) => form.checkValidity()), true);
+    assert.equal(posts.length, 0, "opening the form must not book a visit");
   });
-  await check("closing and reopening preserves the concern, category and selected ID", async () => {
+  await check("closing and reopening preserves the concern, category and selected optional ID", async () => {
     await upload().setInputFiles({ name: "priority-id.pdf", mimeType: "application/pdf", buffer: pdf });
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
@@ -161,7 +161,17 @@ try {
     assert.equal(posts.at(-1).priorityId.name, "priority-id.pdf");
     assert.equal(posts.at(-1).bookingPath, "APPOINTMENT");
   });
-  await check("changing category clears the ID and invalid files cannot be submitted", async () => {
+  await check("appointment priority can be requested without an ID", async () => {
+    await appointment();
+    await reason().fill("Fictional appointment without uploaded ID");
+    await selectDropdown(dialog.getByLabel("Priority category"), "SENIOR_CITIZEN");
+    await submit().click();
+    await expect(page).toHaveURL(origin + "/patient/appointments");
+    assert.equal(posts.at(-1).bookingPath, "APPOINTMENT");
+    assert.equal(posts.at(-1).priorityCategory, "SENIOR_CITIZEN");
+    assert.equal("priorityId" in posts.at(-1), false);
+  });
+  await check("changing category clears the ID and invalid files require an explicit discard", async () => {
     await appointment();
     await reason().fill("Fictional follow-up consultation");
     await selectDropdown(dialog.getByLabel("Priority category"), "PREGNANT");
@@ -173,10 +183,10 @@ try {
     const count = posts.length;
     await submit().click();
     assert.equal(posts.length, count);
-    await selectDropdown(dialog.getByLabel("Priority category"), "");
+    await dialog.getByRole("button", { name: "Continue without a document" }).click();
     await submit().click();
     await expect(page).toHaveURL(origin + "/patient/appointments");
-    assert.equal("priorityCategory" in posts.at(-1), false);
+    assert.equal(posts.at(-1).priorityCategory, "PERSON_WITH_DISABILITY");
     assert.equal("priorityId" in posts.at(-1), false);
   });
   await check("availability updates disable a taken time without losing entered details", async () => {
@@ -192,15 +202,24 @@ try {
     await expect(submit()).toBeEnabled();
     await dialog.getByRole("button", { name: "Back", exact: true }).click();
   });
-  await check("same-day clinic visits use the dialog and require the selected priority ID", async () => {
+  await check("same-day clinic visits accept a priority request without an ID", async () => {
     await open(`/patient/doctors/${doctorId}`);
     await page.getByRole("button", { name: "Join today's clinic list", exact: true }).click();
     await page.getByRole("button", { name: "Continue to visit details", exact: true }).click();
     await reason().fill("Fictional same-day consultation");
     await selectDropdown(dialog.getByLabel("Priority category"), "PREGNANT");
-    const count = posts.length;
     await submit().click();
-    assert.equal(posts.length, count);
+    await expect(page).toHaveURL(origin + "/patient/appointments");
+    assert.equal(posts.at(-1).bookingPath, "SCHEDULE");
+    assert.equal(posts.at(-1).priorityCategory, "PREGNANT");
+    assert.equal("priorityId" in posts.at(-1), false);
+  });
+  await check("same-day clinic visits can still include an optional ID", async () => {
+    await open(`/patient/doctors/${doctorId}`);
+    await page.getByRole("button", { name: "Join today's clinic list", exact: true }).click();
+    await page.getByRole("button", { name: "Continue to visit details", exact: true }).click();
+    await reason().fill("Fictional same-day consultation with ID");
+    await selectDropdown(dialog.getByLabel("Priority category"), "PERSON_WITH_DISABILITY");
     await upload().setInputFiles({ name: "priority-id.png", mimeType: "image/png", buffer: png });
     await submit().click();
     await expect(page).toHaveURL(origin + "/patient/appointments");
