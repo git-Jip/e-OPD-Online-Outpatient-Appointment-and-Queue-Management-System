@@ -27,7 +27,7 @@ import {
   authenticate,
   authorizePermission,
   authorizeRoles,
-  requireReverification,
+  requireProfileReverification,
 } from "../middleware/auth.js";
 import {
   cancelStaffPairing,
@@ -46,7 +46,7 @@ staffRouter.use(
   authorizePermission("OPD_OPERATIONS_ACCESS"),
 );
 staffRouter.get("/profile", getProfile);
-staffRouter.put("/profile", requireReverification, updateProfile);
+staffRouter.put("/profile", requireProfileReverification, updateProfile);
 staffRouter.get("/doctors", getDoctors);
 staffRouter.get("/patients", findPatients);
 staffRouter.post(

@@ -1,16 +1,34 @@
-import { changeDoctorSpecialization, listDoctorSpecializations } from "../services/doctorSpecializationService.js";
+import {
+  changeDoctorSpecialization,
+  changeDoctorSubSpecialization,
+  getDoctorSpecializationCatalog,
+} from "../services/doctorSpecializationService.js";
 import { requestAuditContext } from "../services/auditService.js";
 
 export async function getSpecializations(_req, res) {
-  res.json({ specializations: await listDoctorSpecializations() });
+  res.json(await getDoctorSpecializationCatalog());
 }
 
 export async function addSpecialization(req, res) {
-  const specializations = await changeDoctorSpecialization(requestAuditContext(req), req.body?.name, "add");
-  res.status(201).json({ specializations });
+  await changeDoctorSpecialization(requestAuditContext(req), req.body?.name, "add");
+  res.status(201).json(await getDoctorSpecializationCatalog());
 }
 
 export async function removeSpecialization(req, res) {
-  const specializations = await changeDoctorSpecialization(requestAuditContext(req), req.params.name, "remove");
-  res.json({ specializations });
+  await changeDoctorSpecialization(requestAuditContext(req), req.params.name, "remove");
+  res.json(await getDoctorSpecializationCatalog());
+}
+
+export async function addSubSpecialization(req, res) {
+  const catalog = await changeDoctorSubSpecialization(
+    requestAuditContext(req), req.params.specialization, req.body?.name, "add",
+  );
+  res.status(201).json(catalog);
+}
+
+export async function removeSubSpecialization(req, res) {
+  const catalog = await changeDoctorSubSpecialization(
+    requestAuditContext(req), req.params.specialization, req.params.name, "remove",
+  );
+  res.json(catalog);
 }

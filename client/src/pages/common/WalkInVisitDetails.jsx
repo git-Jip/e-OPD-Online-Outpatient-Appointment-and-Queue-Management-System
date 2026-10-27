@@ -1,3 +1,4 @@
+import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 export function WalkInVisitDetails({
   doctorSelectable,
   doctors,
@@ -21,13 +22,13 @@ export function WalkInVisitDetails({
         {doctorSelectable ? (
           <label className="text-sm font-medium text-ink sm:col-span-2">
             Doctor
-            <select required name="doctorId" value={visit.doctorId} onChange={updateVisit} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2">
+            <SearchableSelect required name="doctorId" value={visit.doctorId} onChange={updateVisit} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2">
               {doctors.map((doctor) => (
                 <option key={doctor.id} value={doctor.id}>
                   {doctor.name} - {doctor.specialization}
                 </option>
               ))}
-            </select>
+            </SearchableSelect>
           </label>
         ) : (
           /* Read-only: the server resolves the doctor from the signed-in
@@ -41,10 +42,10 @@ export function WalkInVisitDetails({
         )}
         <label className="text-sm font-medium text-ink sm:col-span-2">
           Visit type
-          <select required name="bookingPath" value={visit.bookingPath} onChange={updateVisit} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2">
+          <SearchableSelect required name="bookingPath" value={visit.bookingPath} onChange={updateVisit} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2">
             <option value="SCHEDULE">By schedule</option>
             <option value="APPOINTMENT">By appointment</option>
-          </select>
+          </SearchableSelect>
           <span className="mt-1 block text-xs font-normal text-ink-soft">
             {visit.bookingPath === "APPOINTMENT"
               ? "Choose a future appointment time. The request needs Secretary approval; a queue number is issued after check-in."
@@ -57,24 +58,24 @@ export function WalkInVisitDetails({
         </label>
         <label className="text-sm font-medium text-ink">
           Priority claim
-          <select name="priorityCategory" value={visit.priorityCategory} onChange={updateVisit} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2">
+          <SearchableSelect name="priorityCategory" value={visit.priorityCategory} onChange={updateVisit} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2">
             <option value="">None</option>
             <option value="SENIOR_CITIZEN">Senior citizen</option>
             <option value="PERSON_WITH_DISABILITY">PWD</option>
             <option value="PREGNANT">Pregnant</option>
-          </select>
+          </SearchableSelect>
         </label>
         {visit.bookingPath === "APPOINTMENT" ? (
           <label className="text-sm font-medium text-ink sm:col-span-2">
             Available appointment time
-            <select required value={visit.startTime} onChange={selectAppointmentTime} disabled={checkingAppointmentTimes || appointmentTimes.length === 0} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2 disabled:opacity-60">
+            <SearchableSelect required value={visit.startTime} onChange={selectAppointmentTime} disabled={checkingAppointmentTimes || appointmentTimes.length === 0} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2 disabled:opacity-60">
               <option value="">Select a time</option>
               {appointmentTimes.map((slot) => (
                 <option key={`${slot.startTime}-${slot.endTime}`} value={slot.startTime}>
                   {slot.startTime}–{slot.endTime}
                 </option>
               ))}
-            </select>
+            </SearchableSelect>
             <span className="mt-1 block text-xs font-normal text-ink-soft">
               {checkingAppointmentTimes
                 ? "Checking available times..."

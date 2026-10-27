@@ -12,7 +12,7 @@ import { createPortal } from "react-dom";
  * dialog open with the error still visible.
  */
 const FOCUSABLE =
-  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  'button:not(:disabled), [href], input:not(:disabled):not([type="hidden"]), select:not(:disabled):not([hidden]), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
 /* `maxWidthClassName` defaults to the original max-w-xl so the three existing
    callers are untouched. Only a dialog that genuinely holds wide content --

@@ -6,6 +6,7 @@ import { rememberAuthMode, useAuth } from "../../contexts/AuthContext.jsx";
 import { getUserHomePath, personnelMfaEnrollmentPath } from "../../utils/auth.js";
 import { clearPatientSignupChoice } from "../../utils/patientSignupChoice.js";
 import { clearPatientSignupDraft } from "../../utils/patientSignupDraft.js";
+import { signInWithPassword } from "../../services/passwordLoginService.js";
 
 export function LoginPage() {
   const navigate = useNavigate();
@@ -17,6 +18,22 @@ export function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [passwordFeedback, setPasswordFeedback] = useState({});
+  const [now, setNow] = useState(Date.now);
+  const normalizedEmail = email.trim().toLowerCase();
+  const currentFeedback = passwordFeedback[normalizedEmail];
+  const blockedUntil = currentFeedback?.blockedUntil ?? 0;
+  const secondsUntilRetry = Math.max(0, Math.ceil((blockedUntil - now) / 1000));
+  const passwordBlocked = secondsUntilRetry > 0;
+  const passwordMessage = currentFeedback?.code === "PASSWORD_LOGIN_BLOCKED"
+    ? passwordBlocked ? currentFeedback.message : ""
+    : currentFeedback?.message;
+
+  useEffect(() => {
+    if (!blockedUntil) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [blockedUntil]);
 
   useEffect(() => {
     clearPatientSignupChoice();
@@ -28,20 +45,33 @@ export function LoginPage() {
 
   async function signIn(event) {
     event.preventDefault();
-    if (!supabase || busy) return;
+    if (!supabase || busy || passwordBlocked) return;
     setBusy(true); setError(""); setNotice("");
     rememberAuthMode("sign-in");
     try {
-      const { error: signInError } = await supabase.auth.signInWithPassword({
-        email: email.trim(), password,
-      });
+      const session = await signInWithPassword(normalizedEmail, password);
+      const { error: signInError } = await supabase.auth.setSession(session);
       if (signInError) throw signInError;
+      setPasswordFeedback((current) => ({ ...current, [normalizedEmail]: null }));
+      setPassword("");
       const result = await completeSupabaseSession("sign-in");
       navigate(result.user.mfa?.accessBlocked
         ? personnelMfaEnrollmentPath : getUserHomePath(result.user), { replace: true });
     } catch (requestError) {
-      setError(requestError.response?.data?.message ?? requestError.message ??
-        "Unable to sign in.");
+      const response = requestError.response?.data;
+      const details = response?.details;
+      if (details?.code === "INVALID_CREDENTIALS" || details?.code === "PASSWORD_LOGIN_BLOCKED") {
+        const blockedTimestamp = details.code === "PASSWORD_LOGIN_BLOCKED"
+          ? Date.parse(details.blockedUntil) || Date.now() + (details.retryAfterSeconds ?? 900) * 1000
+          : 0;
+        setNow(Date.now());
+        setPasswordFeedback((current) => ({
+          ...current,
+          [normalizedEmail]: { ...details, message: response.message, blockedUntil: blockedTimestamp },
+        }));
+      } else {
+        setError(response?.message ?? requestError.message ?? "Unable to sign in.");
+      }
     } finally {
       setBusy(false);
     }
@@ -90,11 +120,18 @@ export function LoginPage() {
       </div>
       <div className="mt-6 space-y-4">
         {error ? <p role="alert" className="rounded-xl border border-danger-200 bg-danger-50 p-3 text-sm text-danger-800">{error}</p> : null}
+        {passwordMessage ? <p role="alert" className="rounded-xl border border-danger-200 bg-danger-50 p-3 text-sm text-danger-800">
+          {passwordMessage}{currentFeedback?.code === "INVALID_CREDENTIALS" && Number.isInteger(currentFeedback.attemptsRemaining)
+            ? ` ${currentFeedback.attemptsRemaining} ${currentFeedback.attemptsRemaining === 1 ? "attempt" : "attempts"} remaining.` : ""}
+        </p> : null}
+        {passwordBlocked ? <p role="status" className="text-sm text-ink-soft">
+          Password sign-in available in {Math.floor(secondsUntilRetry / 60)}:{String(secondsUntilRetry % 60).padStart(2, "0")}.
+        </p> : null}
         {notice ? <p role="status" className="rounded-xl border border-brand-200 bg-brand-50 p-3 text-sm text-brand-900">{notice}</p> : null}
         <form className="space-y-4" onSubmit={signIn}>
           <label className="block text-sm font-medium text-ink" htmlFor="login-email">Email address</label>
           <input id="login-email" className="aesthetic-input" type="email" autoComplete="username"
-            value={email} onChange={(event) => setEmail(event.target.value)} disabled={busy} required />
+            value={email} onChange={(event) => { setEmail(event.target.value); setError(""); setNotice(""); setNow(Date.now()); }} disabled={busy} required />
           <div className="flex items-center justify-between gap-3">
             <label className="text-sm font-medium text-ink" htmlFor="login-password">Password</label>
             <button type="button" className="text-sm font-semibold text-accent-700"
@@ -110,8 +147,8 @@ export function LoginPage() {
               {showPassword ? "Hide" : "Show"}
             </button>
           </div>
-          <button type="submit" className="primary-action w-full" disabled={busy}>
-            {busy ? "Signing in..." : "Sign in with password"}
+          <button type="submit" className="primary-action w-full" disabled={busy || passwordBlocked}>
+            {busy ? "Signing in..." : passwordBlocked ? "Try again after cooldown" : "Sign in with password"}
           </button>
         </form>
         <div className="flex items-center gap-3" aria-hidden="true">

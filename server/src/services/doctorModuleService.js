@@ -1,5 +1,5 @@
 import { prisma } from "../config/prisma.js";
-import { resolveDoctorSpecialization } from "./doctorSpecializationService.js";
+import { resolveDoctorSpecialization, resolveDoctorSubSpecialization } from "./doctorSpecializationService.js";
 import { priorityDocumentMetadata, readPriorityDocument } from "./priorityDocumentStorageService.js";
 import { AppError } from "../common/utils/AppError.js";
 import {
@@ -251,6 +251,7 @@ function serializeDoctorProfile(doctor) {
     contactNumber: doctor.contactNumber,
     licenseNumber: doctor.licenseNumber,
     specialization: doctor.specialization,
+    subSpecialization: doctor.subSpecialization ?? null,
     roomNumber: doctor.roomNumber ?? "",
     secretaryName: doctor.secretaryName ?? "",
     secretaryContactNumber: doctor.secretaryContactNumber ?? "",
@@ -276,6 +277,7 @@ function serializeSecretaryProfile(secretary) {
       id: secretary.assignedDoctor.id,
       name: fullName(secretary.assignedDoctor),
       specialization: secretary.assignedDoctor.specialization,
+      subSpecialization: secretary.assignedDoctor.subSpecialization ?? null,
       roomNumber: secretary.assignedDoctor.roomNumber,
     },
   };
@@ -366,6 +368,7 @@ export async function updateDoctorModuleProfile(userId, input) {
             suffix: input.suffix || null,
             contactNumber: input.contactNumber,
             specialization,
+            subSpecialization: await resolveDoctorSubSpecialization(specialization, input.subSpecialization, user.doctor, transaction),
             roomNumber: input.roomNumber || null,
             secretaryName: input.secretaryName || null,
             secretaryContactNumber: input.secretaryContactNumber || null,

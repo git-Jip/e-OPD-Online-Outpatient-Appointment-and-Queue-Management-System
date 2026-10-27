@@ -1,6 +1,11 @@
 @import url("https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap");
 @import "tailwindcss";
 
+.searchable-select-input {
+  width: 100%;
+  padding-right: 2.5rem;
+}
+
 /* The colour system.
  *
  * Every colour the interface uses is named here for what it MEANS, not for what

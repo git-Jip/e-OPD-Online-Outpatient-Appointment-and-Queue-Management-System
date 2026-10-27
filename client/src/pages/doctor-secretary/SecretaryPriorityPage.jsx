@@ -1,3 +1,4 @@
+import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 import { useCallback, useEffect, useState } from "react";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { PriorityRequestSummary } from "../../components/appointments/PriorityRequestSummary.jsx";
@@ -72,7 +73,7 @@ export function SecretaryPriorityPage() {
             </label>
             <label className="min-w-48 text-sm font-semibold text-ink">
               Request status
-              <select
+              <SearchableSelect
                 value={status}
                 onChange={(event) => setStatus(event.target.value)}
                 className="aesthetic-input mt-1.5 py-2.5"
@@ -81,7 +82,7 @@ export function SecretaryPriorityPage() {
                 <option value="PENDING">Pending</option>
                 <option value="APPROVED">Approved</option>
                 <option value="REJECTED">Rejected</option>
-              </select>
+              </SearchableSelect>
             </label>
           </>
         }

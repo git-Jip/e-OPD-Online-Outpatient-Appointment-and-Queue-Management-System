@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { normalizeDoctorSpecialization } from "../utils/doctorSpecialization.js";
+import { personnelFieldSchema, personnelProfileFields } from "./personnelSchemas.js";
 import {
   walkInVisitBaseSchema,
   withWalkInRefinements,
@@ -245,32 +246,17 @@ export const doctorModuleIdSchema = z.object({
 });
 
 export const doctorProfileSchema = z.object({
-  firstName: z.string().trim().min(2).max(100),
-  middleName: optionalText(100),
-  lastName: z.string().trim().min(2).max(100),
-  suffix: optionalText(20),
-  email: z.string().trim().toLowerCase().email(),
-  contactNumber: z
-    .string()
-    .trim()
-    .regex(/^\+?[0-9]{10,15}$/, "Enter a valid contact number."),
+  ...personnelProfileFields,
   specialization: z.string().trim().min(2).max(150).transform(normalizeDoctorSpecialization),
-  roomNumber: optionalText(50),
-  secretaryName: optionalText(150),
-  secretaryContactNumber: optionalText(30),
-  bio: optionalText(1000),
+  subSpecialization: z.string().trim().max(150).nullable().optional(),
+  roomNumber: personnelFieldSchema("roomNumber"),
+  secretaryName: personnelFieldSchema("secretaryName"),
+  secretaryContactNumber: personnelFieldSchema("secretaryContactNumber"),
+  bio: personnelFieldSchema("bio"),
   isAcceptingAppointments: z.boolean(),
 });
 
 export const secretaryProfileSchema = z.object({
-  firstName: z.string().trim().min(2).max(100),
-  middleName: optionalText(100),
-  lastName: z.string().trim().min(2).max(100),
-  suffix: optionalText(20),
-  email: z.string().trim().toLowerCase().email(),
-  contactNumber: z
-    .string()
-    .trim()
-    .regex(/^\+?[0-9]{10,15}$/, "Enter a valid contact number."),
-  position: z.string().trim().min(2).max(100),
+  ...personnelProfileFields,
+  position: personnelFieldSchema("position", true),
 });

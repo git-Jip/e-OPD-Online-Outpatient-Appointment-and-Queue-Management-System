@@ -20,6 +20,10 @@ function getDoctorField(doctor) {
   return doctor.specialization || "General OPD";
 }
 
+function getDoctorSpecialtyLabel(doctor) {
+  return [getDoctorField(doctor), doctor.subSpecialization].filter(Boolean).join(" · ");
+}
+
 function getInitials(name) {
   return name
     .split(" ")
@@ -138,6 +142,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
     ? "/patient/doctors"
     : "/patient/appointments/new";
   const [doctors, setDoctors] = useState([]);
+  const [doctorSearch, setDoctorSearch] = useState("");
   const [selectedField, setSelectedField] = useState("ALL");
   const [doctorId, setDoctorId] = useState(routeDoctorId);
   const [isScheduling, setIsScheduling] = useState(false);
@@ -298,11 +303,15 @@ export function BookAppointmentPage({ directoryMode = false }) {
     [doctors],
   );
   const filteredDoctors = useMemo(
-    () =>
-      selectedField === "ALL"
-        ? doctors
-        : doctors.filter((doctor) => getDoctorField(doctor) === selectedField),
-    [doctors, selectedField],
+    () => {
+      const terms = doctorSearch.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+      return doctors.filter((doctor) => {
+        if (selectedField !== "ALL" && getDoctorField(doctor) !== selectedField) return false;
+        const searchable = `${getDoctorTitle(doctor.name)} ${getDoctorSpecialtyLabel(doctor)}`.toLocaleLowerCase();
+        return terms.every((term) => searchable.includes(term));
+      });
+    },
+    [doctors, selectedField, doctorSearch],
   );
 
   function resetBooking() {
@@ -419,20 +428,28 @@ export function BookAppointmentPage({ directoryMode = false }) {
       <div className="mt-6 space-y-6">
         {!routeDoctorId ? (
           <section className="section-card bg-white">
-            <div className="mx-auto max-w-3xl text-center">
-              <h2 className="text-2xl font-semibold tracking-tight text-ink">
-                Meet our trusted medical professionals
-              </h2>
-              <p className="mt-2 text-sm leading-6 text-ink-soft">
-                Select a doctor to view more information before scheduling.
-              </p>
-            </div>
+            <h2 className="text-xl font-semibold tracking-tight text-ink">Our doctors</h2>
+            <p className="mt-1 text-sm leading-6 text-ink-soft">
+              View clinic details and consultation options before choosing a doctor.
+            </p>
 
-            <DoctorFieldFilter
-              fields={doctorFields}
-              selected={selectedField}
-              onSelect={selectField}
-            />
+            <div className="mt-5 flex flex-col gap-3 rounded-2xl border border-hairline bg-canvas-soft p-3 sm:flex-row">
+              <label className="block min-w-0 flex-1 text-sm font-medium text-ink">
+                <span className="sr-only">Search doctors</span>
+                <span className="relative block">
+                  <svg aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-soft" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                    <circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" />
+                  </svg>
+                  <input type="search" value={doctorSearch} onChange={(event) => setDoctorSearch(event.target.value)}
+                    placeholder="Search doctors" className="aesthetic-input h-12 pl-11" />
+                </span>
+              </label>
+              <DoctorFieldFilter
+                fields={doctorFields}
+                selected={selectedField}
+                onSelect={selectField}
+              />
+            </div>
 
             <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
               {filteredDoctors.map((doctor, index) => {
@@ -462,7 +479,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
 
                       <span className="block px-2 pb-2 pt-3">
                         <span className="block text-[0.7rem] font-semibold uppercase tracking-wide text-ink-soft">
-                          {getDoctorField(doctor)}
+                          {getDoctorSpecialtyLabel(doctor)}
                         </span>
                         <span className="mt-1 block text-base font-semibold text-brand-800">
                           {getDoctorTitle(doctor.name)}
@@ -494,7 +511,9 @@ export function BookAppointmentPage({ directoryMode = false }) {
 
             {!loadingDoctors && filteredDoctors.length === 0 ? (
               <div className="patient-empty-state mt-5">
-                No doctors are listed under this field.
+                {doctorSearch.trim()
+                  ? "No doctors match your search and selected field."
+                  : "No doctors are listed under this field."}
               </div>
             ) : null}
           </section>
@@ -541,7 +560,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
                 <header className="px-5 py-8 sm:px-8 sm:py-10">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-semibold text-accent-700">
-                      {getDoctorField(selectedDoctor)}
+                      {getDoctorSpecialtyLabel(selectedDoctor)}
                     </span>
                     <span
                       className={`rounded-full px-3 py-1 text-xs font-semibold uppercase ${bookingModeTone(selectedDoctor)}`}
@@ -571,6 +590,15 @@ export function BookAppointmentPage({ directoryMode = false }) {
                   </dl>
                 </header>
               </div>
+
+              {selectedDoctor.bio?.trim() ? (
+                <section aria-labelledby="doctor-bio-heading" className="border-t border-hairline px-5 py-7 sm:px-8">
+                  <h2 id="doctor-bio-heading" className="text-xl font-semibold text-ink">About the doctor</h2>
+                  <p className="mt-3 max-w-3xl whitespace-pre-line text-sm leading-7 text-ink-soft [overflow-wrap:anywhere]">
+                    {selectedDoctor.bio}
+                  </p>
+                </section>
+              ) : null}
 
               <div className="grid border-t border-hairline lg:grid-cols-[minmax(0,1fr)_22rem]">
                 <div className="px-5 py-7 sm:px-8">
@@ -703,7 +731,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
                 {selectedDoctor ? (
                   <div className="rounded-xl border border-brand-100 bg-brand-50 px-4 py-3 text-sm text-brand-950">
                     <span className="block font-semibold">
-                      {getDoctorField(selectedDoctor)}
+                      {getDoctorSpecialtyLabel(selectedDoctor)}
                     </span>
                     <span className="mt-1 block text-brand-800">
                       {selectedDoctor.roomNumber ? `Room ${selectedDoctor.roomNumber}` : "OPD clinic"}

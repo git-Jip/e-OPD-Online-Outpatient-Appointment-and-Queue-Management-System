@@ -1,3 +1,4 @@
+import { SearchableSelect } from "../common/SearchableSelect.jsx";
 export function NewWalkInPatientFields({ newPatient, updatePatient, today }) {
   return (
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
@@ -15,11 +16,11 @@ export function NewWalkInPatientFields({ newPatient, updatePatient, today }) {
           </label>
           <label className="text-sm font-medium text-ink">
             Gender
-            <select name="gender" value={newPatient.gender} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2">
+            <SearchableSelect name="gender" value={newPatient.gender} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2">
               <option value="">Prefer not to say</option>
               <option value="Female">Female</option>
               <option value="Male">Male</option>
-            </select>
+            </SearchableSelect>
           </label>
           <label className="text-sm font-medium text-ink">
             Date of birth

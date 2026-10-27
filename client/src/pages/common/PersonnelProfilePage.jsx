@@ -4,6 +4,7 @@ import { DoctorSpecializationSelect } from "../../components/common/DoctorSpecia
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
+import { getPersonnelFieldError, personnelFieldRules } from "../../../../shared/personnelValidation.js";
 
 function ReadOnlyInfo({ label, value }) {
   return (
@@ -45,6 +46,7 @@ function buildPayload(profile) {
     return {
       ...sharedFields,
       specialization: profile.specialization ?? "",
+      subSpecialization: profile.subSpecialization ?? "",
       roomNumber: profile.roomNumber ?? "",
       secretaryName: profile.secretaryName ?? "",
       secretaryContactNumber: profile.secretaryContactNumber ?? "",
@@ -71,6 +73,7 @@ export function PersonnelProfilePage({
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [touched, setTouched] = useState({});
   const dirtyRef = useRef(false);
 
   const refreshProfile = useCallback(async ({ silent = false } = {}) => {
@@ -112,15 +115,36 @@ export function PersonnelProfilePage({
     }));
   }
 
+  function validationProps(name, required = false) {
+    return {
+      maxLength: personnelFieldRules[name]?.maximum,
+      onBlur: () => setTouched((current) => ({ ...current, [name]: true })),
+      error: touched[name] ? getPersonnelFieldError(name, profile?.[name], required) : "",
+    };
+  }
+
   async function handleSubmit(event) {
     event.preventDefault();
+    if (saving) return;
+    const payload = buildPayload(profile);
+    const requiredFields = new Set(["firstName", "lastName", "email", "contactNumber", ...(profile.role === "DOCTOR" ? [] : ["position"])]);
+    const fields = Object.keys(payload).filter((name) => personnelFieldRules[name]);
+    const firstInvalid = fields.find((name) => getPersonnelFieldError(name, payload[name], requiredFields.has(name)));
+    setTouched(Object.fromEntries(fields.map((name) => [name, true])));
+    setMessage("");
+    if (firstInvalid) {
+      event.currentTarget.elements.namedItem(firstInvalid)?.focus();
+      return;
+    }
+    if (!event.currentTarget.reportValidity()) return;
     setSaving(true);
     setError("");
     setMessage("");
 
     try {
-      const nextProfile = await saveProfile(buildPayload(profile));
+      const nextProfile = await saveProfile(payload);
       setProfile(nextProfile);
+      setTouched({});
       dirtyRef.current = false;
       await refreshUser();
       setMessage("Profile updated successfully.");
@@ -162,6 +186,7 @@ export function PersonnelProfilePage({
             <>
               <ReadOnlyInfo label="License number" value={profile.licenseNumber} />
               <ReadOnlyInfo label="Specialization" value={profile.specialization} />
+              {profile.subSpecialization ? <ReadOnlyInfo label="Sub-specialization" value={profile.subSpecialization} /> : null}
               <ReadOnlyInfo label="Room" value={profile.roomNumber} />
             </>
           ) : (
@@ -181,6 +206,7 @@ export function PersonnelProfilePage({
               </p>
               <p className="mt-1 text-sm font-semibold text-ink-soft">
                 {profile.assignedDoctor.specialization}
+                {profile.assignedDoctor.subSpecialization ? ` · ${profile.assignedDoctor.subSpecialization}` : ""}
                 {profile.assignedDoctor.roomNumber
                   ? ` - Room ${profile.assignedDoctor.roomNumber}`
                   : ""}
@@ -204,10 +230,11 @@ export function PersonnelProfilePage({
         {error ? <div className="status-error">{error}</div> : null}
 
         {profile ? (
-          <form onSubmit={handleSubmit} className="section-card mt-6 grid gap-4 sm:grid-cols-2">
+          <form noValidate onSubmit={handleSubmit} className="section-card mt-6 grid gap-4 sm:grid-cols-2">
             <FormField
               label="First name"
               name="firstName"
+              {...validationProps("firstName", true)}
               required
               value={profile.firstName ?? ""}
               onChange={updateField}
@@ -215,12 +242,14 @@ export function PersonnelProfilePage({
             <FormField
               label="Middle name"
               name="middleName"
+              {...validationProps("middleName")}
               value={profile.middleName ?? ""}
               onChange={updateField}
             />
             <FormField
               label="Last name"
               name="lastName"
+              {...validationProps("lastName", true)}
               required
               value={profile.lastName ?? ""}
               onChange={updateField}
@@ -228,12 +257,14 @@ export function PersonnelProfilePage({
             <FormField
               label="Suffix"
               name="suffix"
+              {...validationProps("suffix")}
               value={profile.suffix ?? ""}
               onChange={updateField}
             />
             <FormField
               label="Email address"
               name="email"
+              {...validationProps("email", true)}
               type="email"
               required
               value={profile.email ?? ""}
@@ -242,6 +273,9 @@ export function PersonnelProfilePage({
             <FormField
               label="Contact number"
               name="contactNumber"
+              {...validationProps("contactNumber", true)}
+              type="tel"
+              inputMode="numeric"
               required
               value={profile.contactNumber ?? ""}
               onChange={updateField}
@@ -252,23 +286,30 @@ export function PersonnelProfilePage({
                 <DoctorSpecializationSelect
                   required
                   value={profile.specialization ?? ""}
+                  subSpecialization={profile.subSpecialization ?? ""}
+                  onSubSpecializationChange={updateField}
                   onChange={updateField}
                 />
                 <FormField
                   label="Room number"
                   name="roomNumber"
+                  {...validationProps("roomNumber")}
                   value={profile.roomNumber ?? ""}
                   onChange={updateField}
                 />
                 <FormField
                   label="Secretary name"
                   name="secretaryName"
+                  {...validationProps("secretaryName")}
                   value={profile.secretaryName ?? ""}
                   onChange={updateField}
                 />
                 <FormField
                   label="Secretary contact"
                   name="secretaryContactNumber"
+                  {...validationProps("secretaryContactNumber")}
+                  type="tel"
+                  inputMode="numeric"
                   value={profile.secretaryContactNumber ?? ""}
                   onChange={updateField}
                 />
@@ -294,18 +335,26 @@ export function PersonnelProfilePage({
                     Professional bio
                   </span>
                   <textarea
+                    id="bio"
                     name="bio"
                     rows="5"
                     value={profile.bio ?? ""}
                     onChange={updateField}
-                    className="aesthetic-input"
+                    maxLength={personnelFieldRules.bio.maximum}
+                    onBlur={validationProps("bio").onBlur}
+                    aria-invalid={validationProps("bio").error ? "true" : undefined}
+                    aria-describedby={validationProps("bio").error ? "bio-error" : "bio-hint"}
+                    className={`aesthetic-input ${validationProps("bio").error ? "border-danger-300" : ""}`}
                   />
+                  {validationProps("bio").error ? <span id="bio-error" className="mt-1.5 block text-sm font-semibold text-danger-600">{validationProps("bio").error}</span> : null}
+                  <span id="bio-hint" className="mt-1 block text-xs text-ink-soft">{(profile.bio ?? "").length}/1000 characters</span>
                 </label>
               </>
             ) : (
               <FormField
                 label="Position"
                 name="position"
+                {...validationProps("position", true)}
                 required
                 value={profile.position ?? ""}
                 onChange={updateField}

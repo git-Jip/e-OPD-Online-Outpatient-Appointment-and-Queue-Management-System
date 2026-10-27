@@ -375,6 +375,24 @@ model UserAuthSession {
   @@index([expiresAt])
 }
 
+// Attempts are keyed by a normalized-email digest, including identities that
+// have not yet created a local User record. Counters survive API restarts.
+model PasswordLoginAttempt {
+  emailHash       String    @id @db.VarChar(64)
+  failureCount    Int       @default(0)
+  windowStartedAt DateTime
+  blockedUntil    DateTime?
+  updatedAt       DateTime  @updatedAt
+}
+
+// A provider password session must have passed the application's attempt
+// guard. There is no User FK because account provisioning follows sign-in.
+model PasswordLoginGrant {
+  sessionId  String   @id @db.Uuid
+  authUserId String   @db.Uuid
+  createdAt  DateTime @default(now())
+}
+
 model UserMfaFactor {
   userId           String    @id @db.Uuid
   secretEnvelope   String    @db.Text
@@ -483,6 +501,7 @@ model Doctor {
   contactNumber                   String              @unique @db.VarChar(30)
   licenseNumber                   String              @unique @db.VarChar(100)
   specialization                  String              @db.VarChar(150)
+  subSpecialization               String?             @db.VarChar(150)
   roomNumber                      String?             @db.VarChar(50)
   secretaryName                   String?             @db.VarChar(150)
   secretaryContactNumber          String?             @db.VarChar(30)

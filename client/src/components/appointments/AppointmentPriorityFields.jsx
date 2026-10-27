@@ -1,15 +1,17 @@
+import { SearchableSelect } from "../common/SearchableSelect.jsx";
+
 export function AppointmentPriorityFields({ category, file, onCategoryChange, onFileChange, disabled }) {
   return (
     <fieldset disabled={disabled} className="mt-5 space-y-3 border-t border-hairline pt-4">
       <legend className="px-1 text-sm font-semibold text-ink">Priority request (optional)</legend>
       <label className="block text-sm font-medium text-ink">
         Priority category
-        <select value={category} onChange={(event) => onCategoryChange(event.target.value)} className="aesthetic-input mt-1.5">
+        <SearchableSelect value={category} onChange={(event) => onCategoryChange(event.target.value)} className="aesthetic-input mt-1.5">
           <option value="">None</option>
           <option value="SENIOR_CITIZEN">Senior citizen</option>
           <option value="PERSON_WITH_DISABILITY">Person with disability</option>
           <option value="PREGNANT">Pregnant</option>
-        </select>
+        </SearchableSelect>
       </label>
       {category ? (
         <>

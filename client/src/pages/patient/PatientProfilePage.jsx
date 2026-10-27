@@ -1,3 +1,4 @@
+import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { FormField } from "../../components/common/FormField.jsx";
@@ -397,7 +398,7 @@ function PatientProfileContent() {
           <FormField label="Contact number" name="contactNumber" required value={profile.contactNumber} onChange={updateField} />
           <label className="text-sm font-semibold text-ink">
             Gender
-            <select
+            <SearchableSelect
               name="gender"
               value={profile.gender ?? ""}
               onChange={updateField}
@@ -406,7 +407,7 @@ function PatientProfileContent() {
               <option value="">Prefer not to say</option>
               <option value="Female">Female</option>
               <option value="Male">Male</option>
-            </select>
+            </SearchableSelect>
           </label>
           <FormField label="Date of birth" name="dateOfBirth" type="date" max={today} required value={profile.dateOfBirth} onChange={updateField} />
           {shouldShowHospitalFields ? (

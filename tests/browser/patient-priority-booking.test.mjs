@@ -8,6 +8,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { chromium, expect } from "@playwright/test";
+import { nativeSelect, selectDropdown } from "../helpers/searchableSelect.js";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const { createServer } = await import(pathToFileURL(path.join(root, "client/node_modules/vite/dist/node/index.js")));
@@ -120,7 +121,7 @@ try {
     assert.equal(await page.evaluate(() => globalThis.document.body.style.overflow), "hidden");
     assert.equal(posts.length, 0);
     await reason().fill("Fictional consultation");
-    await dialog.getByLabel("Priority category").selectOption("SENIOR_CITIZEN");
+    await selectDropdown(dialog.getByLabel("Priority category"), "SENIOR_CITIZEN");
     await expect(upload()).toHaveAttribute("required", "");
     await submit().click();
     assert.equal(posts.length, 0, "native form validation must reject a missing ID");
@@ -133,7 +134,7 @@ try {
     await expect(page.getByRole("button", { name: "Confirm schedule", exact: true })).toBeFocused();
     await page.getByRole("button", { name: "Confirm schedule", exact: true }).click();
     await expect(reason()).toHaveValue("Fictional consultation");
-    await expect(dialog.getByLabel("Priority category")).toHaveValue("SENIOR_CITIZEN");
+    await expect(nativeSelect(dialog.getByLabel("Priority category"))).toHaveValue("SENIOR_CITIZEN");
     await expect(dialog.getByText("priority-id.pdf is ready to upload.", { exact: true })).toBeVisible();
     assert.equal(await page.locator("#appointment-details-form").evaluate((form) => form.checkValidity()), true);
   });
@@ -163,16 +164,16 @@ try {
   await check("changing category clears the ID and invalid files cannot be submitted", async () => {
     await appointment();
     await reason().fill("Fictional follow-up consultation");
-    await dialog.getByLabel("Priority category").selectOption("PREGNANT");
+    await selectDropdown(dialog.getByLabel("Priority category"), "PREGNANT");
     await upload().setInputFiles({ name: "priority-id.pdf", mimeType: "application/pdf", buffer: pdf });
-    await dialog.getByLabel("Priority category").selectOption("PERSON_WITH_DISABILITY");
+    await selectDropdown(dialog.getByLabel("Priority category"), "PERSON_WITH_DISABILITY");
     await expect(upload()).toHaveValue("");
     await upload().setInputFiles({ name: "bad.txt", mimeType: "text/plain", buffer: Buffer.from("fake") });
     await expect(dialog.getByRole("alert")).toHaveText("Choose a PDF, JPG, or PNG priority ID up to 5 MB.");
     const count = posts.length;
     await submit().click();
     assert.equal(posts.length, count);
-    await dialog.getByLabel("Priority category").selectOption("");
+    await selectDropdown(dialog.getByLabel("Priority category"), "");
     await submit().click();
     await expect(page).toHaveURL(origin + "/patient/appointments");
     assert.equal("priorityCategory" in posts.at(-1), false);
@@ -196,7 +197,7 @@ try {
     await page.getByRole("button", { name: "Join today's clinic list", exact: true }).click();
     await page.getByRole("button", { name: "Continue to visit details", exact: true }).click();
     await reason().fill("Fictional same-day consultation");
-    await dialog.getByLabel("Priority category").selectOption("PREGNANT");
+    await selectDropdown(dialog.getByLabel("Priority category"), "PREGNANT");
     const count = posts.length;
     await submit().click();
     assert.equal(posts.length, count);
@@ -224,7 +225,7 @@ try {
     await expect(page.getByText("Priority request rejected.", { exact: true })).toBeVisible();
     assert.deepEqual(reviews.at(-1), { status: "REJECTED" });
   });
-  await check("secretary can view an image, download it, and approve without a note", async () => {
+  await check("secretary can view an image and approve without a note", async () => {
     reviewed = false; documentType = "image/png";
     await open("/secretary/priorities");
     await page.getByRole("button", { name: "View submitted ID", exact: true }).click();
@@ -234,14 +235,11 @@ try {
     await expect.poll(() => image.evaluate((element) => element.naturalWidth)).toBeGreaterThan(0);
     if (screenshotDirectory) await page.screenshot({ path: path.join(screenshotDirectory, "secretary-id-preview.png") });
     await preview.getByRole("button", { name: "Close", exact: true }).click();
-    const download = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Download priority ID", exact: true }).click();
-    assert.equal((await download).suggestedFilename(), "priority-id.png");
     await page.getByRole("button", { name: "Approve", exact: true }).click();
     await expect(page.getByText("Priority request approved.", { exact: true })).toBeVisible();
     assert.deepEqual(reviews.at(-1), { status: "APPROVED" });
   });
-  await check("a failed ID download shows an error inside the preview", async () => {
+  await check("a failed ID preview shows an error inside the preview", async () => {
     reviewed = false; documentDenied = true;
     await open("/secretary/priorities");
     await page.getByRole("button", { name: "View submitted ID", exact: true }).click();

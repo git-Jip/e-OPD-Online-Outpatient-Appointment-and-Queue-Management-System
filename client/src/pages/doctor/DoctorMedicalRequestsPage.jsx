@@ -1,3 +1,4 @@
+import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
@@ -419,7 +420,7 @@ export function DoctorMedicalRequestsPage() {
           </div>
           <label className="min-w-56 text-sm text-ink-soft">
             Show
-            <select
+            <SearchableSelect
               value={view}
               onChange={(event) => setView(event.target.value)}
               className="aesthetic-input mt-1 rounded-lg"
@@ -428,7 +429,7 @@ export function DoctorMedicalRequestsPage() {
               <option value="HISTORY">
                 Other requests ({Math.max(requests.length - workCount, 0)})
               </option>
-            </select>
+            </SearchableSelect>
           </label>
         </div>
       </div>

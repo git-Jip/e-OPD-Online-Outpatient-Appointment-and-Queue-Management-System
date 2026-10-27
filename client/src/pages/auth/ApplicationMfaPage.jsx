@@ -93,7 +93,6 @@ export function ApplicationMfaPage() {
         <h2 className="text-2xl font-semibold text-ink">Authenticator security</h2>
         <p className="mt-2 text-sm text-ink-soft">
           Hospital personnel must verify an authenticator for this session.
-          Patients may choose to add one for extra protection.
         </p>
       </div>
       {error ? <p role="alert" className="rounded-xl bg-danger-50 p-3 text-danger-800">{error}</p> : null}

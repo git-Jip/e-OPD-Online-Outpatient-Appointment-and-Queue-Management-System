@@ -3,6 +3,7 @@ import {
   supabaseSyncSchema,
   forgotPasswordSchema,
   loginSchema,
+  passwordLoginSchema,
   resetPasswordSchema,
   signUpSchema,
 } from "../common/validators/authSchemas.js";
@@ -18,6 +19,13 @@ import { rememberAuthSession, verifySupabaseAccessToken } from "../security/supa
 import { getApplicationRoleMfaState } from "../security/mfaPolicy.js";
 import { getApplicationMfaStatus } from "../services/applicationMfaService.js";
 import { alertForAdminSignIn } from "../services/adminNotificationService.js";
+import { signInWithPassword } from "../services/passwordLoginService.js";
+
+export async function passwordLogin(req, res) {
+  const result = await signInWithPassword(passwordLoginSchema.parse(req.body));
+  if (result.retryAfter) res.set("Retry-After", String(result.retryAfter));
+  res.status(result.statusCode).json(result.body);
+}
 
 async function recordAdminSignIn(user, sessionId) {
   if (user.role !== "ADMIN") return;

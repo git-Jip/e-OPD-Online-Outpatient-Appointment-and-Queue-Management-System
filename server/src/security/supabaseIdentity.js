@@ -3,6 +3,7 @@ import jwt from "jsonwebtoken";
 import { AppError } from "../common/utils/AppError.js";
 import { env, supabaseAuthEnv } from "../config/env.js";
 import { prisma } from "../config/prisma.js";
+import { requirePasswordLoginGrant } from "../services/passwordLoginService.js";
 
 const identityPrefix = "supabase:";
 let publicClient;
@@ -60,6 +61,7 @@ export async function verifySupabaseAccessToken(token) {
       !Number.isFinite(claims.exp) || claims.exp * 1000 <= Date.now()) {
     throw new AppError("Your session is invalid or expired.", 401);
   }
+  await requirePasswordLoginGrant(claims, data.user.id);
   return {
     user: data.user,
     sessionId: claims.session_id,

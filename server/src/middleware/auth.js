@@ -162,6 +162,24 @@ export function createRequireReverification({
 }
 export const requireReverification = createRequireReverification();
 
+export function createRequireProfileReverification(options = {}) {
+  const requireRecentProof = createRequireReverification(options);
+  const legacyEnabled = options.legacyEnabled ?? isLegacyPasswordAuthEnabled;
+  return async function requireProfileReverificationMiddleware(req, res, next) {
+    if (!req.auth?.userId) throw new AppError("Authentication is required.", 401);
+    if (legacyEnabled()) { next(); return; }
+    if (!req.auth.authSessionId) throw new AppError("Authentication is required.", 401);
+    // Field validation rejects missing/non-string email in the profile controller.
+    if (typeof req.body?.email !== "string") { next(); return; }
+    const email = req.body.email.trim().toLowerCase();
+    if (typeof req.auth.email === "string" && email === req.auth.email.trim().toLowerCase()) {
+      next(); return;
+    }
+    return requireRecentProof(req, res, next);
+  };
+}
+export const requireProfileReverification = createRequireProfileReverification();
+
 export function authorizeRoles(...allowedRoles) {
   return (req, _res, next) => {
     if (!allowedRoles.includes(req.auth.role)) {

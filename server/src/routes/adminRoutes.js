@@ -23,13 +23,17 @@ import {
   authorizeRoles,
   requireReverification,
 } from "../middleware/auth.js";
-import { addSpecialization, removeSpecialization } from "../controllers/doctorSpecializationController.js";
+import {
+  addSpecialization, addSubSpecialization, removeSpecialization, removeSubSpecialization,
+} from "../controllers/doctorSpecializationController.js";
 
 export const adminRouter = Router();
 
 adminRouter.use(authenticate, authorizeRoles("ADMIN"));
 adminRouter.post("/specializations", authorizePermission("MANAGE_USERS"), requireReverification, addSpecialization);
 adminRouter.delete("/specializations/:name", authorizePermission("MANAGE_USERS"), requireReverification, removeSpecialization);
+adminRouter.post("/specializations/:specialization/sub-specializations", authorizePermission("MANAGE_USERS"), requireReverification, addSubSpecialization);
+adminRouter.delete("/specializations/:specialization/sub-specializations/:name", authorizePermission("MANAGE_USERS"), requireReverification, removeSubSpecialization);
 adminRouter.get("/users", authorizePermission("MANAGE_USERS"), getUsers);
 adminRouter.post(
   "/users",

@@ -8,3 +8,12 @@ export function personnelFieldSchema(name, required = false) {
   });
   return required ? schema : schema.optional();
 }
+
+export const personnelProfileFields = {
+  firstName: personnelFieldSchema("firstName", true),
+  middleName: personnelFieldSchema("middleName"),
+  lastName: personnelFieldSchema("lastName", true),
+  suffix: personnelFieldSchema("suffix"),
+  email: personnelFieldSchema("email", true).transform((value) => value.toLowerCase()),
+  contactNumber: personnelFieldSchema("contactNumber", true),
+};

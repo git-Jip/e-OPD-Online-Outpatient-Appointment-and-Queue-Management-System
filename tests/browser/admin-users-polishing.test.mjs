@@ -1,3 +1,4 @@
+import { nativeSelect, selectDropdown } from "../helpers/searchableSelect.js";
 // Run from the repository root: node tests/browser/admin-users-polishing.test.mjs
 import assert from "node:assert/strict";
 import console from "node:console";
@@ -65,7 +66,8 @@ try {
     role: "DOCTOR", status: "ACTIVE", contactNumber: "00000000001", createdAt: "2026-10-21",
     clerkLinked: true,
     doctorProfileId: "doctor-profile", hasDoctorProfile: true,
-    licenseNumber: "DEMO-MD-1", specialization: "General Medicine", position: "General Medicine", roomNumber: "DEMO-1",
+    licenseNumber: "DEMO-MD-1", specialization: "General Medicine", subSpecialization: "LEGACY",
+    position: "General Medicine", roomNumber: "DEMO-1",
   };
   const currentAdmin = {
     id: "admin", name: "Current Administrator", email: "admin@demo.eopd.test",
@@ -84,12 +86,38 @@ try {
   let failRoleSave = false;
   let failStatusSave = false;
   let statusDelay = 0;
+  let failCreate = false;
+  let failEmployeeNumber = false;
+  let holdCreate = false;
+  let releaseCreate;
   const choices = ["INTERNAL MEDICINE", "SURGEON", "OB-GYNECOLOGIST", "PEDIATRICIAN", "ENT"];
-  await page.route("**/api/doctors/specializations", (route) => route.fulfill({ json: { specializations: choices } }));
+  const subSpecializations = { "INTERNAL MEDICINE": ["I.M", "GASTRO", "NEURO", "PULMO", "ENDO", "ONCO", "CARDIO"] };
+  await page.route("**/api/doctors/specializations", (route) => route.fulfill({ json: { specializations: choices, subSpecializations } }));
+  await page.route("**/api/admin/specializations/**", (route) => {
+    const request = route.request();
+    const segments = new URL(request.url()).pathname.split("/").map(decodeURIComponent);
+    assert.equal(segments[5], "sub-specializations");
+    const parent = segments[4];
+    const name = request.postDataJSON().name.trim().toUpperCase();
+    subSpecializations[parent] = [...(subSpecializations[parent] ?? []), name];
+    return route.fulfill({ json: { specializations: choices, subSpecializations } });
+  });
   await page.route("**/api/admin/users**", async (route) => {
     const req = route.request();
     if (req.method() !== "GET") {
       const input = req.postDataJSON();
+      if (req.method() === "POST" && new URL(req.url()).pathname === "/api/admin/users") {
+        assert.equal(Object.hasOwn(input, "position"), false, "Personnel creation must derive position from the selected role.");
+        writes.push({ action: "create", input });
+        if (failEmployeeNumber) return route.fulfill({ status: 409, json: {
+          message: "This employee number is already in use. Enter a different employee number.",
+          details: { field: "employeeNumber", code: "EMPLOYEE_NUMBER_IN_USE" },
+        } });
+        if (holdCreate) await new Promise((resolve) => { releaseCreate = resolve; });
+        return failCreate
+          ? route.fulfill({ status: 409, json: { message: "An account already uses this email address." } })
+          : route.fulfill({ json: { user: { ...input, invitationSent: true } } });
+      }
       const userId = new URL(req.url()).pathname.split("/").at(-2);
       const action = new URL(req.url()).pathname.split("/").at(-1);
       writes.push({ userId, action, input });
@@ -107,8 +135,14 @@ try {
       }
       if (action === "mfa-recovery") return route.fulfill({ json: { success: true } });
       assert.equal(action, "role");
+      assert.equal(Object.hasOwn(input, "position"), false, "Role assignment must derive position from the selected role.");
+      if (failEmployeeNumber) return route.fulfill({ status: 409, json: {
+        message: "This employee number is already in use. Enter a different employee number.",
+        details: { field: "employeeNumber", code: "EMPLOYEE_NUMBER_IN_USE" },
+      } });
       if (failRoleSave) return route.fulfill({ status: 403, json: { message: "Role update denied for this account." } });
-      Object.assign(record, input, { position: input.role === "DOCTOR" ? input.specialization : input.position });
+      Object.assign(record, input, { position: input.role === "DOCTOR" ? input.specialization
+        : input.role === "DOCTOR_SECRETARY" ? "Secretary" : "OPD Staff" });
       return route.fulfill({ json: { user: record } });
     }
     const params = new URL(req.url()).searchParams;
@@ -147,15 +181,15 @@ try {
   await page.screenshot({ path: path.join(screenshots, "users-table.png"), fullPage: true });
   await page.getByRole("button", { name: "Next page of users" }).click();
   await expect(page.getByText("Page 2 of 2", { exact: true })).toBeVisible();
-  await role.selectOption("DOCTOR");
+  await selectDropdown(role, "DOCTOR");
   await expect(page.getByText("Page 1 of 1", { exact: true })).toBeVisible();
   await expect(table.getByText(doctor.name, { exact: true })).toBeVisible();
   await expect(table.getByText("Jose Reyes", { exact: true })).toHaveCount(0);
-  await status.selectOption("SUSPENDED");
+  await selectDropdown(status, "SUSPENDED");
   await expect(page.getByText("No users match the selected filters.")).toBeVisible();
-  await role.selectOption("");
+  await selectDropdown(role, "");
   await expect(table.getByText("Jose Reyes", { exact: true })).toBeVisible();
-  await status.selectOption("");
+  await selectDropdown(status, "");
   await expect(page.getByText("Page 1 of 2", { exact: true })).toBeVisible();
   const beforeTyping = queries.length;
   await search.fill("Maria");
@@ -168,15 +202,15 @@ try {
   await search.fill("");
   await expect(page.getByText("Page 1 of 2", { exact: true })).toBeVisible();
   slowRole = "DOCTOR";
-  await role.selectOption("DOCTOR");
+  await selectDropdown(role, "DOCTOR");
   await expect.poll(() => queries.at(-1)?.role).toBe("DOCTOR");
-  await role.selectOption("PATIENT");
+  await selectDropdown(role, "PATIENT");
   await expect(table.getByText("Jose Reyes", { exact: true })).toBeVisible();
   await delay(700);
   await expect(table.getByText(doctor.name, { exact: true })).toHaveCount(0);
   slowRole = "";
-  await role.selectOption("DOCTOR");
-  await status.selectOption("ACTIVE");
+  await selectDropdown(role, "DOCTOR");
+  await selectDropdown(status, "ACTIVE");
   const doctorRow = table.getByRole("row").filter({ hasText: doctor.email });
   const doctorManageButton = doctorRow.getByRole("button", { name: "Manage", exact: true });
   const manageDialog = page.getByRole("dialog", { name: "Manage user", exact: true });
@@ -191,15 +225,15 @@ try {
   await expect(manageDialog.getByText(doctor.email, { exact: true })).toBeVisible();
   await expect(manageDialog.getByRole("button", { name: "Reset MFA", exact: true })).toBeEnabled();
   const accountStatus = manageDialog.getByRole("combobox", { name: `Status for ${doctor.name}`, exact: true });
-  await expect(accountStatus).toHaveValue("ACTIVE");
+  await expect(nativeSelect(accountStatus)).toHaveValue("ACTIVE");
   await page.screenshot({ path: path.join(screenshots, "manage-user.png"), fullPage: true });
   failStatusSave = true;
-  await accountStatus.selectOption("INACTIVE");
+  await selectDropdown(accountStatus, "INACTIVE");
   await expect(manageDialog.getByRole("alert")).toHaveText("Status update denied for this account.");
-  await expect(accountStatus).toHaveValue("ACTIVE");
+  await expect(nativeSelect(accountStatus)).toHaveValue("ACTIVE");
   failStatusSave = false;
   statusDelay = 700;
-  await accountStatus.selectOption("INACTIVE");
+  await selectDropdown(accountStatus, "INACTIVE");
   await expect(accountStatus).toBeDisabled();
   await expect(manageDialog.getByRole("button", { name: "Change role", exact: true })).toBeDisabled();
   await expect(manageDialog.getByRole("button", { name: "Done", exact: true })).toBeDisabled();
@@ -207,11 +241,11 @@ try {
   await manageDialog.getByRole("button", { name: "Close", exact: true }).click();
   await expect(manageDialog).toBeVisible();
   await expect(accountStatus).toBeEnabled();
-  await expect(accountStatus).toHaveValue("INACTIVE");
+  await expect(nativeSelect(accountStatus)).toHaveValue("INACTIVE");
   await expect(doctorRow).toHaveCount(0);
   statusDelay = 0;
-  await accountStatus.selectOption("ACTIVE");
-  await expect(accountStatus).toHaveValue("ACTIVE");
+  await selectDropdown(accountStatus, "ACTIVE");
+  await expect(nativeSelect(accountStatus)).toHaveValue("ACTIVE");
   await expect(accountStatus).toBeEnabled();
   await expect(doctorRow.getByText("ACTIVE", { exact: true })).toBeVisible();
   page.once("dialog", (prompt) => prompt.dismiss());
@@ -240,10 +274,22 @@ try {
   await expect(dialog.getByLabel("Contact number", { exact: true })).toHaveValue("00000000001");
   await expect(dialog.getByLabel("License number", { exact: true })).toHaveValue("DEMO-MD-1");
   await expect(dialog.getByLabel("Room number", { exact: true })).toHaveValue("DEMO-1");
-  await expect(dialog.getByRole("combobox", { name: "Role", exact: true })).toHaveValue("DOCTOR");
+  await expect(nativeSelect(dialog.getByRole("combobox", { name: "Role", exact: true }))).toHaveValue("DOCTOR");
   const specialty = dialog.getByRole("combobox", { name: "Specialization", exact: true });
-  await expect(specialty).toHaveValue("General Medicine");
-  await expect(specialty.locator("option:not([disabled])")).toHaveText(["Select specialization", ...choices]);
+  const childSpecialty = dialog.getByRole("combobox", { name: "Sub-specialization", exact: true });
+  await expect(nativeSelect(specialty)).toHaveValue("General Medicine");
+  await expect(nativeSelect(specialty).locator("option:not([disabled])")).toHaveText(["Select specialization", ...choices]);
+  await expect(nativeSelect(childSpecialty)).toHaveValue("LEGACY");
+  await expect(nativeSelect(childSpecialty).locator('option[value="LEGACY"]')).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "Manage specializations", exact: true })).toHaveCount(1);
+  await expect(dialog.getByRole("button", { name: "Manage sub-specializations", exact: true })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Manage specializations", exact: true }).click();
+  const catalogDialog = page.getByRole("dialog", { name: "Manage specializations", exact: true });
+  await catalogDialog.getByRole("button", { name: "Sub-specializations", exact: true }).click();
+  await expect(nativeSelect(catalogDialog.getByRole("combobox", { name: "Specialization", exact: true }))).toHaveValue(choices[0]);
+  await catalogDialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(nativeSelect(specialty)).toHaveValue("General Medicine");
+  await expect(nativeSelect(childSpecialty)).toHaveValue("LEGACY");
   await dialog.getByLabel("First name", { exact: true }).fill("Discarded");
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(dialog).toHaveCount(0);
@@ -255,53 +301,81 @@ try {
   const bounds = await dialog.boundingBox();
   assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 390, "Role dialog must fit a narrow screen.");
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await specialty.selectOption("OB-GYNECOLOGIST");
+  await selectDropdown(specialty, "INTERNAL MEDICINE");
+  await expect(nativeSelect(childSpecialty)).toHaveValue("");
+  await expect(nativeSelect(childSpecialty).getByRole("option", { name: /LEGACY/, includeHidden: true })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Manage specializations", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await catalogDialog.getByRole("button", { name: "Sub-specializations", exact: true }).click();
+  await expect(nativeSelect(catalogDialog.getByRole("combobox", { name: "Specialization", exact: true }))).toHaveValue("INTERNAL MEDICINE");
+  await expect(catalogDialog.getByRole("button", { name: "Remove GASTRO", exact: true })).toBeVisible();
+  await catalogDialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await expect(nativeSelect(specialty)).toHaveValue("INTERNAL MEDICINE");
+  await selectDropdown(childSpecialty, "GASTRO");
   failRoleSave = true;
   await dialog.getByRole("button", { name: "Save role", exact: true }).click();
   await expect(dialog.getByRole("alert")).toHaveText("Role update denied for this account.");
-  await expect(specialty).toHaveValue("OB-GYNECOLOGIST");
+  await expect(nativeSelect(specialty)).toHaveValue("INTERNAL MEDICINE");
+  await expect(nativeSelect(childSpecialty)).toHaveValue("GASTRO");
   failRoleSave = false;
   const beforeSave = queries.length;
   await dialog.getByRole("button", { name: "Save role", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByText(`${doctor.email} is now assigned to DOCTOR.`, { exact: true })).toBeVisible();
   assert.equal(writes.at(-1).userId, doctor.id);
-  assert.equal(writes.at(-1).input.specialization, "OB-GYNECOLOGIST");
+  assert.equal(writes.at(-1).input.specialization, "INTERNAL MEDICINE");
+  assert.equal(writes.at(-1).input.subSpecialization, "GASTRO");
   await expect.poll(() => queries.slice(beforeSave).some((query) => query.pageSize === "10" && query.role === "DOCTOR")).toBe(true);
   await openRoleFromRow(doctorRow);
-  await expect(specialty).toHaveValue("OB-GYNECOLOGIST");
+  await expect(nativeSelect(specialty)).toHaveValue("INTERNAL MEDICINE");
+  await expect(nativeSelect(childSpecialty)).toHaveValue("GASTRO");
+  await selectDropdown(specialty, "OB-GYNECOLOGIST");
+  await expect(childSpecialty).toHaveCount(0);
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
-  await status.selectOption("");
-  await role.selectOption("PATIENT");
+  await selectDropdown(status, "");
+  await selectDropdown(role, "PATIENT");
   const patientRow = table.getByRole("row").filter({ hasText: "patient-0@demo.eopd.test" });
   await patientRow.getByRole("button", { name: "Manage", exact: true }).click();
   await expect(manageDialog.getByRole("button", { name: "Reset MFA", exact: true })).toBeDisabled();
   await manageDialog.getByRole("button", { name: "Change role", exact: true }).click();
   await expect(dialog.getByText("patient-0@demo.eopd.test", { exact: true })).toBeVisible();
   await expect(dialog.getByLabel("First name", { exact: true })).toHaveValue("Jose");
-  await dialog.getByRole("combobox", { name: "Role", exact: true }).selectOption("OPD_STAFF");
+  for (const selectedRole of ["DOCTOR_SECRETARY", "OPD_STAFF"]) {
+    await selectDropdown(dialog.getByRole("combobox", { name: "Role", exact: true }), selectedRole);
+    await expect(dialog.getByLabel("Position", { exact: true })).toHaveCount(0);
+    await expect(dialog.locator('[name="position"]')).toHaveCount(0);
+  }
   await dialog.getByLabel("Employee number", { exact: true }).fill("OPD-001");
-  await dialog.getByLabel("Position", { exact: true }).fill("OPD Clerk");
+  failEmployeeNumber = true;
+  await dialog.getByRole("button", { name: "Save role", exact: true }).click();
+  await expect(dialog.locator('input[name="employeeNumber"]')).toHaveAttribute("aria-invalid", "true");
+  await expect(dialog.getByRole("alert")).toHaveText("This employee number is already in use. Enter a different employee number.");
+  await expect(nativeSelect(dialog.getByRole("combobox", { name: "Role", exact: true }))).toHaveValue("OPD_STAFF");
+  await dialog.locator('input[name="employeeNumber"]').fill("OPD-002");
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await expect(dialog.locator('input[name="employeeNumber"]')).not.toHaveAttribute("aria-invalid", "true");
+  failEmployeeNumber = false;
   await dialog.getByRole("button", { name: "Save role", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(patientRow).toHaveCount(0);
   assert.equal(writes.at(-1).userId, "patient-0");
   assert.equal(writes.at(-1).input.role, "OPD_STAFF");
-  await role.selectOption("OPD_STAFF");
+  await selectDropdown(role, "OPD_STAFF");
   await expect(patientRow).toBeVisible();
   await openRoleFromRow(patientRow);
-  await expect(dialog.getByRole("combobox", { name: "Role", exact: true })).toHaveValue("OPD_STAFF");
-  await expect(dialog.getByLabel("Employee number", { exact: true })).toHaveValue("OPD-001");
-  await expect(dialog.getByLabel("Position", { exact: true })).toHaveValue("OPD Clerk");
+  await expect(nativeSelect(dialog.getByRole("combobox", { name: "Role", exact: true }))).toHaveValue("OPD_STAFF");
+  await expect(dialog.getByLabel("Employee number", { exact: true })).toHaveValue("OPD-002");
+  await expect(dialog.getByLabel("Position", { exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
-  await role.selectOption("");
-  await status.selectOption("ARCHIVED");
+  await selectDropdown(role, "");
+  await selectDropdown(status, "ARCHIVED");
   const archivedRow = table.getByRole("row").filter({ hasText: archived.email });
   await expect(archivedRow.getByText("Manage in Archives", { exact: true })).toBeVisible();
   await expect(archivedRow.getByRole("button", { name: "Manage", exact: true })).toHaveCount(0);
-  await status.selectOption("");
-  await role.selectOption("PATIENT");
+  await selectDropdown(status, "");
+  await selectDropdown(role, "PATIENT");
   const archiveTarget = table.getByRole("row").filter({ hasText: "patient-1@demo.eopd.test" });
   await archiveTarget.getByRole("button", { name: "Manage", exact: true }).click();
   page.once("dialog", (prompt) => prompt.accept("Duplicate demo account"));
@@ -312,26 +386,244 @@ try {
   await expect(search).toBeFocused();
   assert.equal(writes.at(-1).action, "archive");
   assert.equal(writes.at(-1).userId, "patient-1");
-  await role.selectOption("");
-  await page.getByRole("button", { name: "Add personnel", exact: true }).click();
-  await expect(page.getByRole("combobox", { name: "Specialization", exact: true })).toHaveCount(1);
-  await expect(page.getByRole("combobox", { name: "Specialization", exact: true }).locator("option")).toHaveText(["Select specialization", ...choices]);
+  await selectDropdown(role, "");
+  const addPersonnel = page.getByRole("button", { name: "Add personnel", exact: true });
+  const creationDialog = page.getByRole("dialog", { name: "New personnel account", exact: true });
+  const creationForm = page.locator("#new-personnel-form");
+  const creationInput = (name) => creationDialog.locator(`input[name="${name}"]`);
+  const createAccount = creationDialog.getByRole("button", { name: "Create account", exact: true });
+  await addPersonnel.click();
+  await expect(creationDialog).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Close form", exact: true })).toHaveCount(0);
+  await expect(page.locator("body")).toHaveCSS("overflow", "hidden");
+  await expect(createAccount).toHaveAttribute("form", "new-personnel-form");
+  await expect(creationDialog.getByText("Patients create their own accounts from the registration page.", { exact: true })).toBeVisible();
+  await creationDialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(creationDialog).toHaveCount(0);
+  await expect(addPersonnel).toBeFocused();
+  await expect(page.locator("body")).not.toHaveCSS("overflow", "hidden");
+  await addPersonnel.click();
+  await page.keyboard.press("Escape");
+  await expect(creationDialog).toHaveCount(0);
+  await expect(addPersonnel).toBeFocused();
+  await addPersonnel.click();
+  await creationDialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(creationDialog).toHaveCount(0);
+  await expect(addPersonnel).toBeFocused();
+  await addPersonnel.click();
+  for (const selectedRole of ["DOCTOR_SECRETARY", "OPD_STAFF", "ADMIN", "DOCTOR"]) {
+    await selectDropdown(creationDialog.getByRole("combobox", { name: "Role", exact: true }), selectedRole);
+    await expect(creationDialog.getByLabel("Position", { exact: true })).toHaveCount(0);
+    await expect(creationInput("position")).toHaveCount(0);
+  }
+  const creationSpecialty = creationDialog.getByRole("combobox", { name: "Specialization", exact: true });
+  const creationChild = creationDialog.getByRole("combobox", { name: "Sub-specialization", exact: true });
+  await expect(nativeSelect(creationSpecialty).locator("option")).toHaveText(["Select specialization", ...choices]);
+  for (const [name, value] of Object.entries({ firstName: "Fictional", middleName: "Test", lastName: "Doctor",
+    contactNumber: "09171234567", email: "personnel@demo.eopd.test", licenseNumber: "TEST-MD", roomNumber: "OPD-10" })) {
+    await creationInput(name).fill(value);
+  }
+  await creationSpecialty.fill("internal");
+  await page.getByRole("option", { name: "INTERNAL MEDICINE", exact: true }).click();
+  await selectDropdown(creationChild, "GASTRO");
+  await creationDialog.getByRole("button", { name: "Manage specializations", exact: true }).click();
+  await expect(creationDialog).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await catalogDialog.getByRole("button", { name: "Sub-specializations", exact: true }).click();
+  await expect(nativeSelect(catalogDialog.getByRole("combobox", { name: "Specialization", exact: true }))).toHaveValue("INTERNAL MEDICINE");
+  await catalogDialog.getByLabel("New sub-specialization", { exact: true }).fill("Rheuma");
+  await catalogDialog.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(catalogDialog.getByRole("button", { name: "Remove RHEUMA", exact: true })).toBeVisible();
+  await catalogDialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await expect(creationDialog).toBeVisible();
+  await expect(creationInput("firstName")).toHaveValue("Fictional");
+  await expect(creationInput("email")).toHaveValue("personnel@demo.eopd.test");
+  await expect(nativeSelect(creationSpecialty)).toHaveValue("INTERNAL MEDICINE");
+  await expect(nativeSelect(creationChild)).toHaveValue("GASTRO");
+  await selectDropdown(creationChild, "RHEUMA");
+  const beforeInvalidCreate = writes.filter((write) => write.action === "create").length;
+  await creationInput("firstName").fill("Fictional2");
+  await createAccount.click();
+  await expect(creationInput("firstName")).toHaveAttribute("aria-invalid", "true");
+  assert.equal(writes.filter((write) => write.action === "create").length, beforeInvalidCreate, "Invalid creation fields must not submit.");
+  await creationInput("firstName").fill("Fictional");
+  failCreate = true;
+  await createAccount.click();
+  await expect(creationDialog.getByRole("alert")).toHaveText("An account already uses this email address.");
+  await expect(creationInput("firstName")).toHaveValue("Fictional");
+  await expect(creationInput("email")).toHaveValue("personnel@demo.eopd.test");
+  await expect(nativeSelect(creationChild)).toHaveValue("RHEUMA");
+  await expect(creationForm).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const creationBounds = await creationDialog.boundingBox();
+  assert.ok(creationBounds && creationBounds.x >= 0 && creationBounds.x + creationBounds.width <= 390
+    && creationBounds.y >= 0 && creationBounds.y + creationBounds.height <= 844, "Creation dialog must fit a narrow screen.");
+  await expect(createAccount).toBeInViewport();
+  await expect(creationDialog.getByRole("button", { name: "Cancel", exact: true })).toBeInViewport();
+  const scrollBody = creationDialog.locator("div.overflow-y-auto");
+  assert.equal(await scrollBody.evaluate((element) => element.scrollHeight > element.clientHeight), true, "Creation fields must scroll within the dialog.");
+  await creationInput("roomNumber").scrollIntoViewIfNeeded();
+  await expect(creationInput("roomNumber")).toBeInViewport();
+  await expect(createAccount).toBeInViewport();
+  await page.screenshot({ path: path.join(screenshots, "add-personnel-mobile.png"), fullPage: true });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  failCreate = false;
+  await selectDropdown(creationDialog.getByRole("combobox", { name: "Role", exact: true }), "DOCTOR_SECRETARY");
+  await creationInput("employeeNumber").fill("EMPLOYEE-EXISTS");
+  await selectDropdown(creationDialog.getByRole("combobox", { name: "Assigned doctor", exact: true }), "doctor-profile");
+  failEmployeeNumber = true;
+  await createAccount.click();
+  await expect(creationInput("employeeNumber")).toHaveAttribute("aria-invalid", "true");
+  await expect(creationDialog.getByRole("alert")).toHaveText("This employee number is already in use. Enter a different employee number.");
+  await expect(creationInput("email")).toHaveValue("personnel@demo.eopd.test");
+  await expect(creationInput("firstName")).toHaveValue("Fictional");
+  await creationInput("employeeNumber").fill("EMPLOYEE-NEW");
+  await expect(creationDialog.getByRole("alert")).toHaveCount(0);
+  assert.equal(await creationInput("employeeNumber").evaluate((input) => input.validity.valid), true);
+  failEmployeeNumber = false;
+  await selectDropdown(creationDialog.getByRole("combobox", { name: "Role", exact: true }), "DOCTOR");
+  holdCreate = true;
+  const beforeCreate = writes.filter((write) => write.action === "create").length;
+  await createAccount.click();
+  const creatingAccount = creationDialog.getByRole("button", { name: "Creating account...", exact: true });
+  await expect(creatingAccount).toBeDisabled();
+  await expect(creationInput("firstName")).toBeDisabled();
+  await expect(creationSpecialty).toBeDisabled();
+  await expect(creationDialog.getByRole("button", { name: "Cancel", exact: true })).toBeDisabled();
+  await creationForm.evaluate((element) => element.requestSubmit());
+  await page.keyboard.press("Escape");
+  await creationDialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(creationDialog).toBeVisible();
+  assert.equal(writes.filter((write) => write.action === "create").length, beforeCreate + 1, "An in-flight create must not submit twice.");
+  holdCreate = false;
+  releaseCreate();
+  await expect(creationDialog).toHaveCount(0);
+  await expect(addPersonnel).toBeFocused();
+  assert.equal(writes.filter((write) => write.action === "create").length, beforeCreate + 1, "An in-flight create must not submit twice.");
+  assert.equal(writes.at(-1).input.subSpecialization, "RHEUMA");
+  await addPersonnel.click();
+  for (const name of ["firstName", "middleName", "lastName", "email", "contactNumber", "licenseNumber", "roomNumber"]) {
+    await expect(creationInput(name)).toHaveValue("");
+  }
+  await expect(nativeSelect(creationSpecialty)).toHaveValue("");
+  await expect(creationDialog.getByRole("alert")).toHaveCount(0);
   await page.screenshot({ path: path.join(screenshots, "add-personnel-specialization.png"), fullPage: true });
+  await creationDialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  for (const selectedRole of ["DOCTOR_SECRETARY", "OPD_STAFF", "ADMIN"]) {
+    await addPersonnel.click();
+    await selectDropdown(creationDialog.getByRole("combobox", { name: "Role", exact: true }), selectedRole);
+    for (const [name, value] of Object.entries({ firstName: "Fictional", lastName: "Personnel",
+      contactNumber: "09171234567", email: `${selectedRole.toLowerCase()}@demo.eopd.test`, employeeNumber: `EMP-${selectedRole}` })) {
+      await creationInput(name).fill(value);
+    }
+    if (selectedRole === "DOCTOR_SECRETARY") {
+      await selectDropdown(creationDialog.getByRole("combobox", { name: "Assigned doctor", exact: true }), "doctor-profile");
+    }
+    await createAccount.click();
+    await expect(creationDialog).toHaveCount(0);
+    assert.equal(writes.at(-1).action, "create");
+    assert.equal(writes.at(-1).input.role, selectedRole);
+    assert.equal(Object.hasOwn(writes.at(-1).input, "position"), false);
+  }
   let savedProfile;
+  let profileWriteCount = 0;
+  doctor.subSpecialization = "RETIRED OPTION";
   await page.route("**/api/doctor/profile", (route) => {
     if (route.request().method() === "PUT") {
+      profileWriteCount += 1;
       savedProfile = route.request().postDataJSON();
       Object.assign(doctor, savedProfile);
     }
     return route.fulfill({ json: { profile: { ...doctor, isAcceptingAppointments: true } } });
   });
   await page.goto(`${baseUrl}/doctor/profile`);
-  await expect(page.getByRole("combobox", { name: "Specialization", exact: true })).toHaveValue("OB-GYNECOLOGIST");
-  await page.getByRole("combobox", { name: "Specialization", exact: true }).selectOption("ENT");
+  const profileSpecialty = page.getByRole("combobox", { name: "Specialization", exact: true });
+  const profileChildSpecialty = page.getByRole("combobox", { name: "Sub-specialization", exact: true });
+  await expect(nativeSelect(profileSpecialty)).toHaveValue("INTERNAL MEDICINE");
+  await expect(nativeSelect(profileChildSpecialty)).toHaveValue("RETIRED OPTION");
+  await expect(nativeSelect(profileChildSpecialty).locator('option[value="RETIRED OPTION"]')).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Manage specializations", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Manage sub-specializations", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Save profile", exact: true }).click();
+  await expect.poll(() => savedProfile?.subSpecialization).toBe("RETIRED OPTION");
+  await selectDropdown(profileChildSpecialty, "NEURO");
+  await page.getByRole("button", { name: "Save profile", exact: true }).click();
+  await expect.poll(() => savedProfile?.subSpecialization).toBe("NEURO");
+  assert.equal(savedProfile.specialization, "INTERNAL MEDICINE");
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const select of [profileSpecialty, profileChildSpecialty]) {
+    const childBounds = await select.boundingBox();
+    assert.ok(childBounds && childBounds.x >= 0 && childBounds.x + childBounds.width <= 390, "Specialization fields must fit a narrow profile form.");
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await selectDropdown(profileSpecialty, "ENT");
+  await expect(profileChildSpecialty).toHaveCount(0);
   await page.getByRole("button", { name: "Save profile", exact: true }).click();
   await expect.poll(() => savedProfile?.specialization).toBe("ENT");
+  assert.equal(savedProfile.subSpecialization, "");
+  await selectDropdown(profileSpecialty, "INTERNAL MEDICINE");
+  await expect(nativeSelect(profileChildSpecialty)).toHaveValue("");
+  await expect(nativeSelect(profileChildSpecialty).getByRole("option", { name: /RETIRED OPTION/, includeHidden: true })).toHaveCount(0);
+  const profileSave = page.getByRole("button", { name: "Save profile", exact: true });
+  const profileForm = page.locator("form").filter({ has: profileSave });
+  const profileInput = (name) => profileForm.locator(`[name="${name}"]`);
+  const expectedTextLimits = { firstName: 100, middleName: 100, lastName: 100, suffix: 20,
+    email: 254, roomNumber: 50, secretaryName: 150, bio: 1000 };
+  for (const [name, maximum] of Object.entries(expectedTextLimits)) {
+    await expect(profileInput(name)).toHaveAttribute("maxlength", String(maximum));
+  }
+  for (const [name, invalid, valid, errorText] of [
+    ["firstName", "Maria2", "María-José", "First name must use letters"],
+    ["middleName", "Middle4", "", "Middle name must use letters"],
+    ["lastName", "Reyes3", "O’Connor", "Last name must use letters"],
+    ["suffix", "Jr2", "", "Suffix must use letters"],
+    ["email", "invalid-email", "maria.sirikit+doctor@demo.eopd.test", "Enter a valid email address."],
+    ["contactNumber", "0917123456", "09171234567", "Enter exactly 11 digits for the contact number."],
+    ["contactNumber", "091712345678", "09171234567", "Enter exactly 11 digits for the contact number."],
+    ["contactNumber", "0917abc4567", "09171234567", "Enter exactly 11 digits for the contact number."],
+    ["roomNumber", "Clinic", "OPD-10", "Enter a room label containing a number"],
+    ["secretaryName", "Secretary2", "", "Secretary name must use letters"],
+    ["secretaryContactNumber", "0917123456", "", "Enter exactly 11 digits for the secretary contact number."],
+    ["secretaryContactNumber", "0917abc4567", "09171234567", "Enter exactly 11 digits for the secretary contact number."],
+  ]) {
+    const beforeInvalidSave = profileWriteCount;
+    const field = profileInput(name);
+    await field.fill(invalid);
+    await field.blur();
+    await expect(field).toHaveAttribute("aria-invalid", "true");
+    await expect(profileForm).toContainText(errorText);
+    await profileSave.click();
+    assert.equal(profileWriteCount, beforeInvalidSave, `Invalid ${name} must not save the profile.`);
+    await field.fill(valid);
+    await field.blur();
+    await expect(field).not.toHaveAttribute("aria-invalid", "true");
+  }
+  const bio = profileInput("bio");
+  await bio.evaluate((element) => element.removeAttribute("maxlength"));
+  await bio.fill("x".repeat(1001));
+  await bio.blur();
+  await expect(bio).toHaveAttribute("aria-invalid", "true");
+  await expect(profileForm).toContainText("Short bio must contain 1000 characters or fewer.");
+  const beforeOverlongBio = profileWriteCount;
+  await profileSave.click();
+  assert.equal(profileWriteCount, beforeOverlongBio, "An overlong bio must not save the profile.");
+  await bio.fill("Fictional profile for browser validation.");
+  await bio.blur();
+  await profileSave.click();
+  await expect.poll(() => profileWriteCount).toBe(beforeOverlongBio + 1);
+  assert.equal(savedProfile.firstName, "María-José");
+  assert.equal(savedProfile.middleName, "");
+  assert.equal(savedProfile.suffix, "");
+  assert.equal(savedProfile.email, "maria.sirikit+doctor@demo.eopd.test");
+  assert.equal(savedProfile.contactNumber, "09171234567");
+  assert.equal(savedProfile.roomNumber, "OPD-10");
+  assert.equal(savedProfile.secretaryName, "");
+  assert.equal(savedProfile.secretaryContactNumber, "09171234567");
+  assert.equal(savedProfile.bio, "Fictional profile for browser validation.");
   assert.deepEqual(errors, []);
-  console.log("Compact Manage rows, account status, MFA reset, archive, exclusive role dialog, cancellation, scoped errors, busy state, profile defaults, filters, pagination, and specialty submission passed.");
+  console.log("Compact Manage rows, account actions, role and personnel dialogs, validation, error retention, busy saves, mobile scrolling, filters, cascading specializations, historical preservation, and profile saves passed.");
 } catch (error) {
   console.error(error);
   throw error;
