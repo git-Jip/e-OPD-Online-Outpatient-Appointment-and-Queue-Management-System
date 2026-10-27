@@ -71,7 +71,7 @@ try {
         create: {
           firstName: "Module",
           lastName: "Doctor",
-          contactNumber: `0916${stamp}`,
+          contactNumber: `091${stamp}`,
           licenseNumber: `DOC-${stamp}`,
           specialization: "General Medicine",
           roomNumber: "OPD-2",
@@ -94,7 +94,7 @@ try {
         create: {
           firstName: "Module",
           lastName: "Patient",
-          contactNumber: `0915${stamp}`,
+          contactNumber: `092${stamp}`,
           addressLine: "Balayan, Batangas",
           dateOfBirth: new Date("1994-06-15T00:00:00.000Z"),
         },
@@ -275,6 +275,15 @@ try {
   assert.equal(
     completedStatusView.appointments[0].id,
     completedTodayAppointment.id,
+  );
+  const closedScopeView = await request(
+    "/doctor/appointments?scope=CLOSED",
+    { headers: authHeaders },
+  );
+  assert.equal(closedScopeView.summary.total, 2);
+  assert.deepEqual(
+    closedScopeView.appointments.map((item) => item.id),
+    [cancelledTodayAppointment.id, completedTodayAppointment.id],
   );
   await prisma.appointment.deleteMany({
     where: {

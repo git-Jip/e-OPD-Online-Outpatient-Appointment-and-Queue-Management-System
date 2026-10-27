@@ -111,7 +111,12 @@ export function SecretaryDashboard() {
           : { value: requestsResult.value?.summary?.total ?? 0, failed: false },
         todayTotal: todayResult.failed
           ? EMPTY
-          : { value: todayResult.value?.summary?.total ?? 0, failed: false },
+          : {
+              value: todayAppointments.filter(
+                (appointment) => appointment.bookingPath === "APPOINTMENT",
+              ).length,
+              failed: false,
+            },
         waiting: todayResult.failed
           ? EMPTY
           : {
