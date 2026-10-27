@@ -857,6 +857,8 @@ export async function listDoctorAppointments(userId, query) {
       ? query.status
       : query.scope === "ACTIVE"
         ? { in: activeAppointmentWorklistStatuses }
+        : query.scope === "CLOSED"
+          ? { in: closedAppointmentStatuses }
         : undefined;
   const appointmentDate = isHistoryView
     ? query.date
@@ -880,7 +882,7 @@ export async function listDoctorAppointments(userId, query) {
     },
     orderBy: isRequestView || isTodayView
       ? [{ createdAt: "desc" }, { id: "desc" }]
-      : isHistoryView || closedAppointmentStatuses.includes(query.status)
+      : isHistoryView || query.scope === "CLOSED" || closedAppointmentStatuses.includes(query.status)
         ? [{ appointmentDate: "desc" }, { startTime: "desc" }]
         : [{ appointmentDate: "asc" }, { startTime: "asc" }],
   });

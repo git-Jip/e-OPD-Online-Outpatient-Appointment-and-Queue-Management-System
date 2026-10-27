@@ -130,7 +130,7 @@ export const cancelAppointmentsByDateSchema = z.object({
 export const doctorAppointmentQuerySchema = z.object({
   date: z.string().date().optional(),
   view: z.enum(["HISTORY", "REQUESTS", "TODAY"]).optional(),
-  scope: z.enum(["ACTIVE"]).optional(),
+  scope: z.enum(["ACTIVE", "CLOSED"]).optional(),
   status: z
     .enum([
       "PENDING",

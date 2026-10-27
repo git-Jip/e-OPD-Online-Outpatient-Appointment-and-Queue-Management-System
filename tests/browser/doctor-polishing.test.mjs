@@ -15,11 +15,15 @@ const entry = `
   import {MemoryRouter} from 'react-router-dom';
   import {DoctorAppointmentsPage} from '/src/pages/doctor/DoctorAppointmentsPage.jsx';
   import {DoctorQueuePage} from '/src/pages/doctor/DoctorQueuePage.jsx';
+  import {SecretaryAppointmentsPage} from '/src/pages/doctor-secretary/SecretaryAppointmentsPage.jsx';
+  import {SecretaryQueuePage} from '/src/pages/doctor-secretary/SecretaryQueuePage.jsx';
   import {api} from '/src/services/api.js';
   api.defaults.baseURL=location.origin+'/api';
   createRoot(document.getElementById('root')).render(<MemoryRouter><main className="p-4">{
+    location.pathname === '/secretary/queue' ? <SecretaryQueuePage/> :
+    location.pathname === '/secretary/appointments' ? <SecretaryAppointmentsPage/> :
     location.pathname.endsWith('/queue') ? <DoctorQueuePage/> :
-    <DoctorAppointmentsPage showSecretaryViews={location.pathname.startsWith('/secretary')}/>
+    <DoctorAppointmentsPage/>
   }</main></MemoryRouter>);
 `;
 const server = await createServer({
@@ -37,7 +41,7 @@ const server = await createServer({
     },
     configureServer(instance) {
       instance.middlewares.use(async (req, res, next) => {
-        if (!["/doctor/appointments", "/doctor/queue", "/secretary/appointments"].includes(req.url)) return next();
+        if (!["/doctor/appointments", "/doctor/queue", "/secretary/appointments", "/secretary/queue"].includes(req.url)) return next();
         res.setHeader("Content-Type", "text/html");
         res.end(await instance.transformIndexHtml(req.url, '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module" src="/doctor-fixture.jsx"></script></body></html>'));
       });
@@ -70,8 +74,18 @@ try {
     visit("history-schedule", "Nathan Bautista", "SCHEDULE", "COMPLETED", "COMPLETED", 5),
     visit("history-booked", "Isabella Ramos", "APPOINTMENT", "COMPLETED", "COMPLETED", 6),
   ];
+  history[1].diagnosis = "Acute bronchitis";
+  const otherOutcomes = [
+    visit("history-cancelled", "Rafael Gomez", "APPOINTMENT", "CANCELLED", null, 7),
+    visit("history-rejected", "Alyssa Cruz", "APPOINTMENT", "REJECTED", null, 8),
+    visit("history-no-show", "Marco Reyes", "APPOINTMENT", "NO_SHOW", null, 9),
+    visit("history-expired", "Lena Santos", "APPOINTMENT", "EXPIRED", null, 10),
+  ];
+  otherOutcomes[0].cancellationReason = "Clinic unavailable";
   let failDiagnosis = false;
   let failCancellation = false;
+  let showEmptyToday = false;
+  const appointmentReads = [];
   await page.route("**/api/doctor/appointments**", async route => {
     const request = route.request();
     if (request.method() === "PATCH") {
@@ -83,8 +97,16 @@ try {
       return route.fulfill({ json: { appointment: record } });
     }
     const params = new URL(request.url()).searchParams;
-    let appointments = params.get("view") === "HISTORY" ? history : records;
+    appointmentReads.push(Object.fromEntries(params));
+    let appointments = params.get("view") === "HISTORY"
+      ? history
+      : params.get("view") === "TODAY" || params.get("view") === "REQUESTS" || params.get("scope") === "ACTIVE"
+        ? records
+        : [...records, ...history, ...otherOutcomes];
+    if (showEmptyToday && params.get("view") === "TODAY") appointments = [];
+    if (params.get("date")) appointments = appointments.filter(record => record.appointmentDate === params.get("date"));
     if (params.get("scope") === "ACTIVE") appointments = appointments.filter(record => record.status !== "COMPLETED");
+    if (params.get("scope") === "CLOSED") appointments = appointments.filter(record => ["COMPLETED", "CANCELLED", "REJECTED", "NO_SHOW", "EXPIRED"].includes(record.status));
     if (params.get("status")) appointments = appointments.filter(record => record.status === params.get("status"));
     return route.fulfill({ json: { appointments, summary: { total: appointments.length } } });
   });
@@ -101,6 +123,8 @@ try {
   const assets = await fs.readdir(path.join(root, "client/dist/assets"));
   const css = await fs.readFile(path.join(root, "client/dist/assets", assets.find(name => name.startsWith("index-") && name.endsWith(".css"))), "utf8");
   const open = async route => { await page.goto(base + route); await page.addStyleTag({ content: css }); };
+  const output = path.join(root, "test-results/doctor-polishing");
+  await fs.mkdir(output, { recursive: true });
   await open("/doctor/appointments");
   await expect(page.getByText("Lucas Castillo", { exact: true })).toBeVisible();
   await expect(page.getByText("Sofia Mendoza", { exact: true })).toHaveCount(0);
@@ -110,6 +134,48 @@ try {
   await page.getByRole("button", { name: "History", exact: true }).click();
   await expect(page.getByText("Isabella Ramos", { exact: true })).toBeVisible();
   await expect(page.getByText("Nathan Bautista", { exact: true })).toHaveCount(0);
+
+  await open("/secretary/appointments");
+  await expect(page.getByRole("button", { name: "Today's appointments", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByLabel("Status", { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel("History date", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Lucas Castillo", { exact: true })).toBeVisible();
+  await expect(page.getByText("Sofia Mendoza", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Gabriel Villanueva", { exact: true })).toHaveCount(0);
+  showEmptyToday = true;
+  await page.evaluate(() => window.dispatchEvent(new window.Event("clinic:refresh")));
+  await expect(page.getByText(/^No booked appointments for today/)).toBeVisible();
+  await page.screenshot({ path: path.join(output, "secretary-today-empty.png"), fullPage: true });
+  showEmptyToday = false;
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Completed visits", exact: true })).toBeVisible();
+  assert.ok(appointmentReads.some(query => query.scope === "CLOSED" && !query.view && !query.status), "Secretary History must request only closed appointments.");
+  await expect(page.getByLabel("History date", { exact: true })).toHaveValue("");
+  await expect(page.getByText("Isabella Ramos", { exact: true })).toBeVisible();
+  await expect(page.getByText("Acute bronchitis", { exact: true })).toBeVisible();
+  await expect(page.getByText("Nathan Bautista", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Lucas Castillo", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Rafael Gomez", { exact: true })).not.toBeVisible();
+  await page.getByText("Other outcomes", { exact: true }).click();
+  for (const name of ["Rafael Gomez", "Alyssa Cruz", "Marco Reyes", "Lena Santos"]) {
+    await expect(page.getByText(name, { exact: true })).toBeVisible();
+  }
+  await page.screenshot({ path: path.join(output, "secretary-history.png"), fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  await page.screenshot({ path: path.join(output, "secretary-history-mobile.png"), fullPage: true });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await expect(page.getByText("Sofia Mendoza", { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel("Status", { exact: true })).toHaveCount(0);
+  await page.getByLabel("History date", { exact: true }).fill("2000-01-01");
+  await expect(page.getByText("Isabella Ramos", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Clear date", exact: true }).click();
+  await expect(page.getByText("Isabella Ramos", { exact: true })).toBeVisible();
+
+  await open("/secretary/queue");
+  await expect(page.getByRole("heading", { name: "Sofia Mendoza", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Gabriel Villanueva", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Lucas Castillo", exact: true })).toHaveCount(0);
 
   await open("/doctor/queue");
   const row = name => page.locator("article").filter({ has: page.getByRole("heading", { name, exact: true }) });
@@ -153,8 +219,6 @@ try {
   assert.equal(records[3].status, "COMPLETED");
   await expect(page.getByRole("button", { name: "Cancel remaining queue", exact: true })).toBeDisabled();
 
-  const output = path.join(root, "test-results/doctor-polishing");
-  await fs.mkdir(output, { recursive: true });
   await page.screenshot({ path: path.join(output, "desktop.png"), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   await servingRow.getByRole("button", { name: "Edit diagnosis" }).click();

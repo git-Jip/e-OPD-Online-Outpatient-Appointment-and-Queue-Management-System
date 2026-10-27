@@ -40,14 +40,7 @@ const historyStatuses = [
   "NO_SHOW",
   "EXPIRED",
 ];
-const secretaryStatuses = ["PENDING", "COMPLETED", "CANCELLED", "NO_SHOW"];
-const secretaryHistoryStatuses = secretaryStatuses.filter((item) => item !== "PENDING");
-const secretaryStatusLabels = {
-  PENDING: "Pending",
-  COMPLETED: "Completed",
-  CANCELLED: "Cancelled",
-  NO_SHOW: "No show",
-};
+const closedStatuses = new Set(historyStatuses);
 const activeTodayStatuses = new Set([
   "PENDING",
   "CONFIRMED",
@@ -70,6 +63,77 @@ function isNowServing(appointment) {
 /* Completed visits are read in bulk, so the history is paged. */
 const historyPerPage = 10;
 
+function SecretaryHistoryGroup({
+  appointments,
+  emptyText,
+  page,
+  onPageChange,
+}) {
+  const pageCount = Math.max(1, Math.ceil(appointments.length / historyPerPage));
+  const currentPage = Math.min(page, pageCount);
+  const rows = appointments.slice(
+    (currentPage - 1) * historyPerPage,
+    currentPage * historyPerPage,
+  );
+
+  if (appointments.length === 0) {
+    return <p className="px-5 py-8 text-center text-sm text-ink-soft">{emptyText}</p>;
+  }
+
+  return (
+    <>
+      <div className="hidden grid-cols-[10rem_minmax(0,1fr)_minmax(0,1.3fr)_8rem] gap-4 border-y border-hairline bg-canvas-soft/80 px-5 py-3 text-xs font-semibold uppercase tracking-wide text-ink-soft md:grid">
+        <span>Visit</span>
+        <span>Patient</span>
+        <span>Visit details</span>
+        <span className="text-right">Outcome</span>
+      </div>
+      <div className="divide-y divide-hairline">
+        {rows.map((appointment) => (
+          <div
+            key={appointment.id}
+            className="grid gap-2 px-5 py-4 text-sm md:grid-cols-[10rem_minmax(0,1fr)_minmax(0,1.3fr)_8rem] md:items-center md:gap-4"
+          >
+            <div className="text-ink">
+              <p className="font-semibold">{appointment.appointmentDate}</p>
+              <p className="text-xs text-ink-soft">
+                {appointment.startTime}–{appointment.endTime}
+              </p>
+            </div>
+            <p className="min-w-0 font-semibold text-ink md:truncate">
+              {appointment.patient.name}
+            </p>
+            <div className="min-w-0 text-ink-soft">
+              <p className="md:truncate">
+                {appointment.diagnosis ||
+                  appointment.cancellationReason ||
+                  appointment.rejectionReason ||
+                  appointment.reasonForVisit ||
+                  "No visit details recorded"}
+              </p>
+            </div>
+            <span className="md:justify-self-end">
+              <StatusBadge kind="appointment" status={appointment.status} />
+            </span>
+          </div>
+        ))}
+      </div>
+      {appointments.length > historyPerPage ? (
+        <Pager
+          className="border-t border-hairline px-5 py-3"
+          itemName="history records"
+          page={currentPage}
+          pageCount={pageCount}
+          hasPrevious={currentPage > 1}
+          hasNext={currentPage < pageCount}
+          onPrevious={() => onPageChange(currentPage - 1)}
+          onNext={() => onPageChange(currentPage + 1)}
+        />
+      ) : null}
+    </>
+  );
+}
+
 export function DoctorAppointmentsPage({
   headerEyebrow = "Doctor workspace",
   headerTitle = "Appointment monitoring",
@@ -81,6 +145,7 @@ export function DoctorAppointmentsPage({
 } = {}) {
   const [appointments, setAppointments] = useState([]);
   const [historyPage, setHistoryPage] = useState(1);
+  const [otherHistoryPage, setOtherHistoryPage] = useState(1);
   const [summary, setSummary] = useState({ total: 0 });
   /* Today first for everyone: the secretary opens on the board that runs the
      line, and the request list is one tab away with its own notification. */
@@ -100,16 +165,12 @@ export function DoctorAppointmentsPage({
   const [assigningAppointmentId, setAssigningAppointmentId] = useState("");
   const [queueActionKey, setQueueActionKey] = useState("");
   const [currentTime, setCurrentTime] = useState(() => new Date());
-  const visibleStatuses = showSecretaryViews
-    ? view === "HISTORY" ? secretaryHistoryStatuses : secretaryStatuses
-    : view === "HISTORY" ? historyStatuses : statuses;
+  const visibleStatuses = view === "HISTORY" ? historyStatuses : statuses;
   const statusDefaultLabel = view === "REQUESTS"
     ? "Pending requests"
-    : showSecretaryViews
-      ? "Current worklist"
-      : view === "HISTORY"
-        ? "All history statuses"
-        : "Active statuses";
+    : view === "HISTORY"
+      ? "All history statuses"
+      : "Active statuses";
 
   const loadAppointments = useCallback(async () => {
     setError("");
@@ -130,25 +191,35 @@ export function DoctorAppointmentsPage({
         date
           ? { date }
           : {}),
-        ...(useActiveScope ? { scope: "ACTIVE" } : {}),
+        ...(isSecretaryHistory
+          ? { scope: "CLOSED" }
+          : useActiveScope
+            ? { scope: "ACTIVE" }
+            : {}),
         ...(view === "REQUESTS"
           ? { status: "PENDING" }
-          : isSecretaryHistory
-            ? { status: status || "COMPLETED" }
-          : status
+          : !isSecretaryHistory && status
             ? { status }
             : {}),
       });
-      const scoped = showSecretaryViews
-        ? result.appointments
-        : result.appointments.filter((appointment) => appointment.bookingPath === "APPOINTMENT");
-      const listed = isSecretaryTodayWorklist
-        ? scoped.filter(
+      const scoped = result.appointments.filter(
+        (appointment) => appointment.bookingPath === "APPOINTMENT",
+      );
+      const listed = isSecretaryHistory
+        ? scoped
+            .filter((appointment) => closedStatuses.has(appointment.status))
+            .sort(
+              (left, right) =>
+                right.appointmentDate.localeCompare(left.appointmentDate) ||
+                right.startTime.localeCompare(left.startTime),
+            )
+        : isSecretaryTodayWorklist
+          ? scoped.filter(
             (appointment) =>
               activeTodayStatuses.has(appointment.status) ||
               appointment.queue?.status === "SKIPPED",
           )
-        : scoped;
+          : scoped;
       setAppointments(listed);
       setSummary({ ...result.summary, total: listed.length });
     } catch (requestError) {
@@ -158,6 +229,7 @@ export function DoctorAppointmentsPage({
 
   useEffect(() => {
     setHistoryPage(1);
+    setOtherHistoryPage(1);
   }, [date, status, view]);
 
   useEffect(() => {
@@ -306,28 +378,21 @@ export function DoctorAppointmentsPage({
   const isCompactHeader = headerVariant === "compact";
 
   const tabButtonClass = (isActive) =>
-    `rounded-lg px-4 py-2 text-sm font-semibold transition ${
+    `rounded-lg px-4 py-2.5 text-sm font-semibold transition ${
       isActive
-        ? "bg-accent-cta text-white"
+        ? "bg-brand-800 text-white shadow-sm"
         : "text-ink-soft hover:bg-brand-50 hover:text-brand-800"
     }`;
-
-  const showDateFilter =
-    (showSecretaryViews && view === "HISTORY") ||
-    (!showSecretaryViews && view === "FILTERS");
-
-  const countLabel =
-    view === "HISTORY"
-      ? status === "COMPLETED"
-        ? "Completed consultations"
-        : "History records"
-      : view === "TODAY"
-        ? "Today's appointments"
-        : "Matching appointments";
 
   /* History is a long read-only list, so it is paged; the live views stay
      whole, because the doctor works down them. */
   const isHistoryView = view === "HISTORY";
+  const secretaryCompleted = showSecretaryViews && isHistoryView
+    ? appointments.filter((appointment) => appointment.status === "COMPLETED")
+    : [];
+  const secretaryOtherOutcomes = showSecretaryViews && isHistoryView
+    ? appointments.filter((appointment) => appointment.status !== "COMPLETED")
+    : [];
   const historyPageCount = Math.max(
     1,
     Math.ceil(appointments.length / historyPerPage),
@@ -369,6 +434,10 @@ export function DoctorAppointmentsPage({
      date, and nobody is in consultation in it. */
   const liveAppointments = isHistoryView
     ? appointments
+    : showSecretaryViews && view === "TODAY"
+      ? [...cardAppointments].sort((left, right) =>
+          left.startTime.localeCompare(right.startTime),
+        )
     : [...cardAppointments].sort(
         (left, right) =>
           Number(right.status === "IN_CONSULTATION") -
@@ -384,92 +453,58 @@ export function DoctorAppointmentsPage({
   return (
     <section>
       {isCompactHeader ? (
-        <PageHeader
-          title={headerTitle}
-          description={headerDescription}
-          filters={
-            <>
-              {/* Buttons, not ARIA tabs: there is no tabpanel, so aria-pressed
-                  is the honest state. */}
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  aria-pressed={view === "REQUESTS"}
-                  onClick={() => {
-                    setView("REQUESTS");
-                    setStatus("");
-                  }}
-                  className={tabButtonClass(view === "REQUESTS")}
-                >
-                  Requests
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={view === "TODAY"}
-                  onClick={() => {
-                    setView("TODAY");
-                    setStatus("");
-                  }}
-                  className={tabButtonClass(view === "TODAY")}
-                >
-                  Today
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={view === "HISTORY"}
-                  onClick={() => {
-                    setView("HISTORY");
-                    setStatus("COMPLETED");
-                  }}
-                  className={tabButtonClass(view === "HISTORY")}
-                >
-                  Appointment history
-                </button>
-              </div>
-
-              {showDateFilter ? (
-                <label className="min-w-48 text-sm font-semibold text-ink">
-                  History date (optional)
+        <>
+          <PageHeader title={headerTitle} description={headerDescription} />
+          <div className="mt-5 overflow-hidden rounded-2xl border border-hairline bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-3 p-3 sm:px-4">
+              <nav aria-label="Appointment views" className="flex flex-wrap gap-1 rounded-xl bg-canvas-soft p-1">
+                {[
+                  ["REQUESTS", "Requests"],
+                  ["TODAY", "Today's appointments"],
+                  ["HISTORY", "History"],
+                ].map(([nextView, label]) => (
+                  <button
+                    key={nextView}
+                    type="button"
+                    aria-pressed={view === nextView}
+                    onClick={() => setView(nextView)}
+                    className={tabButtonClass(view === nextView)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </nav>
+              <p className="px-1 text-sm font-medium text-ink-soft">
+                {view === "HISTORY"
+                  ? `${secretaryCompleted.length} completed · ${secretaryOtherOutcomes.length} other outcomes`
+                  : view === "TODAY"
+                    ? `${summary.total} booked ${summary.total === 1 ? "appointment" : "appointments"} today`
+                    : `${summary.total} pending ${summary.total === 1 ? "request" : "requests"}`}
+              </p>
+            </div>
+            {isHistoryView ? (
+              <div className="flex flex-wrap items-end gap-3 border-t border-hairline bg-canvas-soft/40 px-4 py-3 sm:justify-end">
+                <label className="w-full max-w-56 text-xs font-semibold uppercase tracking-wide text-ink-soft">
+                  History date
                   <input
                     type="date"
                     max={today}
                     value={date}
                     onChange={(event) => setDate(event.target.value)}
-                    className="aesthetic-input mt-1.5 py-2.5"
+                    className="aesthetic-input mt-1.5 py-2"
                   />
                 </label>
-              ) : null}
-
-              <label className="min-w-48 text-sm font-semibold text-ink">
-                Status
-                <SearchableSelect
-                  value={status}
-                  disabled={view === "REQUESTS"}
-                  onChange={(event) => setStatus(event.target.value)}
-                  className="aesthetic-input mt-1.5 py-2.5 disabled:bg-canvas-muted disabled:text-ink-soft"
-                >
-                  {showSecretaryViews && view === "HISTORY" ? null : (
-                    <option value="" disabled={showSecretaryViews} hidden={showSecretaryViews}>
-                      {statusDefaultLabel}
-                    </option>
-                  )}
-                  {visibleStatuses.map((item) => (
-                    <option key={item} value={item}>
-                      {showSecretaryViews
-                        ? secretaryStatusLabels[item]
-                        : item.replaceAll("_", " ")}
-                    </option>
-                  ))}
-                </SearchableSelect>
-              </label>
-            </>
-          }
-          meta={
-            <span>
-              {summary.total} {countLabel.toLowerCase()}
-            </span>
-          }
-        />
+                {date ? (
+                  <button type="button" onClick={() => setDate("")} className="quiet-action mb-0.5 px-4 py-2 text-sm">
+                    Clear date
+                  </button>
+                ) : (
+                  <span className="pb-2 text-sm text-ink-soft">Showing all dates</span>
+                )}
+              </div>
+            ) : null}
+          </div>
+        </>
       ) : (
         <div className={headerClassName}>
           <p className="text-sm font-semibold text-(--hero-eyebrow)">
@@ -632,9 +667,7 @@ export function DoctorAppointmentsPage({
             )}
             {visibleStatuses.map((item) => (
               <option key={item} value={item}>
-                {showSecretaryViews
-                  ? secretaryStatusLabels[item]
-                  : item.replaceAll("_", " ")}
+                {item.replaceAll("_", " ")}
               </option>
             ))}
           </SearchableSelect>
@@ -781,6 +814,49 @@ export function DoctorAppointmentsPage({
         </section>
       ) : null}
 
+      {showSecretaryViews && isHistoryView ? (
+        <div className="mt-6 space-y-4">
+          <section className="overflow-hidden rounded-2xl border border-hairline bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4">
+              <div>
+                <h2 className="text-lg font-semibold text-ink">Completed visits</h2>
+                <p className="mt-0.5 text-sm text-ink-soft">Booked consultations with this doctor, including today.</p>
+              </div>
+              <span className="text-sm font-medium text-ink-soft">
+                {secretaryCompleted.length} {secretaryCompleted.length === 1 ? "visit" : "visits"}
+              </span>
+            </div>
+            <SecretaryHistoryGroup
+              appointments={secretaryCompleted}
+              emptyText={date ? "No completed booked visits on this date." : "No completed booked visits yet."}
+              page={historyPage}
+              onPageChange={setHistoryPage}
+            />
+          </section>
+          {secretaryOtherOutcomes.length > 0 ? (
+            <details className="group overflow-hidden rounded-2xl border border-hairline bg-white">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 marker:content-none">
+                <div>
+                  <h2 className="text-base font-semibold text-ink">Other outcomes</h2>
+                  <p className="mt-0.5 text-sm text-ink-soft">Cancelled, rejected, expired, and missed appointments.</p>
+                </div>
+                <span className="flex shrink-0 items-center gap-2 text-sm font-medium text-ink-soft">
+                  {secretaryOtherOutcomes.length}
+                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className="h-4 w-4 transition group-open:rotate-180">
+                    <path d="m5 9 7 7 7-7" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" />
+                  </svg>
+                </span>
+              </summary>
+              <SecretaryHistoryGroup
+                appointments={secretaryOtherOutcomes}
+                emptyText="No other outcomes on this date."
+                page={otherHistoryPage}
+                onPageChange={setOtherHistoryPage}
+              />
+            </details>
+          ) : null}
+        </div>
+      ) : showAppointmentBoard && listedAppointments.length === 0 ? null : (
       <div
         className={
           isHistoryView && appointments.length > 0
@@ -798,9 +874,11 @@ export function DoctorAppointmentsPage({
         ) : null}
         {listedAppointments.length === 0 ? (
           <div className="patient-empty-state">
-            {showAppointmentBoard
-              ? "Every appointment for today is already in the line."
-              : "No appointments match these filters."}
+            {showSecretaryViews && view === "REQUESTS"
+              ? "No appointment requests are waiting for review."
+              : showSecretaryViews && view === "TODAY"
+                ? "No booked appointments for today. New requests will appear in Requests."
+                : "No appointments match these filters."}
           </div>
         ) : (
           listedAppointments.map((appointment) => {
@@ -867,51 +945,87 @@ export function DoctorAppointmentsPage({
             return (
               <article
                 key={appointment.id}
-                className="rounded-xl border border-brand-100 bg-white p-5 transition hover:border-brand-300"
+                className={showSecretaryViews
+                  ? "rounded-2xl border border-hairline bg-white p-5"
+                  : "rounded-xl border border-brand-100 bg-white p-5 transition hover:border-brand-300"}
               >
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div>
-                  <p className="text-lg font-semibold text-ink-soft">
-                    {appointment.patient.name}
-                  </p>
-                  <p className="text-sm text-ink-soft">
-                    {appointment.patient.contactNumber} |{" "}
-                    {appointment.patient.email}
-                  </p>
-                  <p className="mt-3 font-medium text-ink">
-                    {appointment.appointmentDate} |{" "}
-                    {appointment.bookingPath === "SCHEDULE"
-                      ? "Clinic queue"
-                      : `${appointment.startTime} - ${appointment.endTime}`}
-                  </p>
-                  <p className="mt-1 text-sm text-ink-soft">
-                    {appointment.source.replaceAll("_", " ")}
-                    {appointment.queue
-                      ? ` | Queue #${appointment.queue.queueNumber} (${appointment.queue.status})`
-                      : ""}
-                  </p>
-                  {appointment.reasonForVisit ? (
-                    <p className="mt-2 text-sm text-ink-soft">
-                      Checkup concern: {appointment.reasonForVisit}
-                    </p>
+              {showSecretaryViews ? (
+                <>
+                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-hairline pb-4">
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">
+                        {view === "REQUESTS" ? "Appointment request" : "Booked appointment"}
+                      </p>
+                      <h2 className="mt-1 text-lg font-semibold text-ink">{appointment.patient.name}</h2>
+                      <p className="mt-1 text-sm text-ink-soft">
+                        {[appointment.patient.contactNumber, appointment.patient.email].filter(Boolean).join(" · ")}
+                      </p>
+                    </div>
+                    <StatusBadge kind="appointment" status={appointment.status} />
+                  </div>
+                  <div className="mt-4 grid gap-4 text-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.5fr)]">
+                    <div>
+                      <p className="text-xs font-medium text-ink-soft">Visit date</p>
+                      <p className="mt-1 font-semibold text-ink">{appointment.appointmentDate}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs font-medium text-ink-soft">Booked time</p>
+                      <p className="mt-1 font-semibold text-ink">{appointment.startTime}–{appointment.endTime}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs font-medium text-ink-soft">Checkup concern</p>
+                      <p className="mt-1 text-ink">{appointment.reasonForVisit || "Not provided"}</p>
+                    </div>
+                  </div>
+                  {appointment.queue ? (
+                    <p className="mt-3 text-xs font-medium text-ink-soft">Queue #{appointment.queue.queueNumber}</p>
                   ) : null}
-                  {appointment.diagnosis ? (
-                    <p className="mt-2 rounded-lg border border-success-100 bg-success-50 px-3 py-2 text-sm font-semibold text-success-800">
-                      Diagnosis: {appointment.diagnosis}
+                </>
+              ) : (
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div>
+                    <p className="text-lg font-semibold text-ink-soft">
+                      {appointment.patient.name}
                     </p>
-                  ) : null}
-                  {appointment.cancellationReason ? (
-                    <p className="mt-2 text-sm text-danger-600">
-                      Cancellation: {appointment.cancellationReason}
+                    <p className="text-sm text-ink-soft">
+                      {appointment.patient.contactNumber} |{" "}
+                      {appointment.patient.email}
                     </p>
-                  ) : null}
+                    <p className="mt-3 font-medium text-ink">
+                      {appointment.appointmentDate} |{" "}
+                      {appointment.bookingPath === "SCHEDULE"
+                        ? "Clinic queue"
+                        : `${appointment.startTime} - ${appointment.endTime}`}
+                    </p>
+                    <p className="mt-1 text-sm text-ink-soft">
+                      {appointment.source.replaceAll("_", " ")}
+                      {appointment.queue
+                        ? ` | Queue #${appointment.queue.queueNumber} (${appointment.queue.status})`
+                        : ""}
+                    </p>
+                    {appointment.reasonForVisit ? (
+                      <p className="mt-2 text-sm text-ink-soft">
+                        Checkup concern: {appointment.reasonForVisit}
+                      </p>
+                    ) : null}
+                    {appointment.diagnosis ? (
+                      <p className="mt-2 rounded-lg border border-success-100 bg-success-50 px-3 py-2 text-sm font-semibold text-success-800">
+                        Diagnosis: {appointment.diagnosis}
+                      </p>
+                    ) : null}
+                    {appointment.cancellationReason ? (
+                      <p className="mt-2 text-sm text-danger-600">
+                        Cancellation: {appointment.cancellationReason}
+                      </p>
+                    ) : null}
+                  </div>
+                  <StatusBadge
+                    kind="appointment"
+                    size="md"
+                    status={appointment.status}
+                  />
                 </div>
-                <StatusBadge
-                  kind="appointment"
-                  size="md"
-                  status={appointment.status}
-                />
-              </div>
+              )}
 
               {showSecretaryViews ? <PriorityRequestSummary priority={appointment.priority} canView /> : null}
               {appointment.rejectionReason ? (
@@ -1243,6 +1357,7 @@ export function DoctorAppointmentsPage({
           />
         ) : null}
       </div>
+      )}
     </section>
   );
 }

@@ -6,7 +6,7 @@ export function SecretaryAppointmentsPage() {
     <DoctorAppointmentsPage
       headerEyebrow="Secretary"
       headerTitle="Appointments"
-      headerDescription="Manage today's appointments, review new requests, and see visit history."
+      headerDescription="Review requests, manage today's booked visits, and find past appointments."
       headerClassName="secretary-hero-card"
       headerVariant="compact"
       defaultDate={getLocalDateText()}
