@@ -3,7 +3,7 @@ import { isLegacyPasswordAuthEnabled, supabaseAuthEnv } from "../config/env.js";
 import { prisma } from "../config/prisma.js";
 import { getSessionVersion, verifyAccessToken } from "../services/authService.js";
 import { requiresPersonnelMfa } from "../security/mfaPolicy.js";
-import { getApplicationMfaStatus, getApplicationMfaStepUpStatus } from "../services/applicationMfaService.js";
+import { getApplicationMfaStatus } from "../services/applicationMfaService.js";
 import { rememberAuthSession, supabaseIdentityId, verifySupabaseAccessToken } from "../security/supabaseIdentity.js";
 
 export function isApplicationMfaAuthorizationEnabled() {
@@ -114,69 +114,27 @@ export function createAuthenticateMfaIdentity({
 }
 export const authenticateMfaIdentity = createAuthenticateMfaIdentity();
 
-const recentFirstFactorMs = 10 * 60 * 1000;
-export function getRoleReverificationPreset(role) {
-  return role === "PATIENT" ? "strict" : "strict_mfa";
-}
-export function enforceStrictReverification(auth, res, next) {
-  const age = Date.now() - new Date(auth?.authenticatedAt ?? 0).getTime();
-  if (!Number.isFinite(age) || age < 0 || age > recentFirstFactorMs) {
-    return res.status(403).json({
-      message: "Sign in again before this sensitive action.",
-      details: { code: "FIRST_FACTOR_REAUTH_REQUIRED" },
-    });
-  }
-  next();
-}
-export function enforceRoleReverification(auth, _role, res, next) {
-  return enforceStrictReverification(auth, res, next);
-}
 export function createRequireReverification({
   database = prisma, legacyEnabled = isLegacyPasswordAuthEnabled,
 } = {}) {
-  return async function requireReverificationMiddleware(req, res, next) {
+  return async function requireReverificationMiddleware(req, _res, next) {
     if (legacyEnabled()) { next(); return; }
     if (!req.auth?.authSessionId || !req.auth?.userId) {
       throw new AppError("Authentication is required.", 401);
     }
-    const status = await getApplicationMfaStepUpStatus({
-      userId: req.auth.userId, clerkSessionId: req.auth.authSessionId,
-    }, database);
-    const firstFactorRequired = req.auth.role !== "PATIENT" || !status.enrolled;
-    if (firstFactorRequired) {
-      const age = Date.now() - new Date(req.auth.authenticatedAt ?? 0).getTime();
-      if (!Number.isFinite(age) || age < 0 || age > recentFirstFactorMs) {
-        return res.status(403).json({
-          message: "Sign in again before this sensitive action.",
-          details: { code: "FIRST_FACTOR_REAUTH_REQUIRED" },
-        });
-      }
-    }
-    if ((requiresPersonnelMfa(req.auth.role) || status.enrolled) &&
-        (!status.enrolled || !status.recentlySteppedUp)) {
-      throw new AppError("Verify your authenticator again before this action.",
-        403, { code: "APPLICATION_MFA_STEP_UP_REQUIRED" });
-    }
+    // Reuse the assurance established at sign-in without a second action code.
+    await enforceSessionMfa({
+      authSession: { sessionId: req.auth.authSessionId },
+      user: { id: req.auth.userId, role: { code: req.auth.role } },
+      database,
+    });
     next();
   };
 }
 export const requireReverification = createRequireReverification();
 
 export function createRequireProfileReverification(options = {}) {
-  const requireRecentProof = createRequireReverification(options);
-  const legacyEnabled = options.legacyEnabled ?? isLegacyPasswordAuthEnabled;
-  return async function requireProfileReverificationMiddleware(req, res, next) {
-    if (!req.auth?.userId) throw new AppError("Authentication is required.", 401);
-    if (legacyEnabled()) { next(); return; }
-    if (!req.auth.authSessionId) throw new AppError("Authentication is required.", 401);
-    // Field validation rejects missing/non-string email in the profile controller.
-    if (typeof req.body?.email !== "string") { next(); return; }
-    const email = req.body.email.trim().toLowerCase();
-    if (typeof req.auth.email === "string" && email === req.auth.email.trim().toLowerCase()) {
-      next(); return;
-    }
-    return requireRecentProof(req, res, next);
-  };
+  return createRequireReverification(options);
 }
 export const requireProfileReverification = createRequireProfileReverification();
 

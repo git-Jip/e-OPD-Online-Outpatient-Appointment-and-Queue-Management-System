@@ -46,23 +46,23 @@ test("named no-extra-prompt actions keep the role MFA gate but skip action step-
   }
 });
 
-test("personnel profile routes reserve fresh proof for sensitive email changes", () => {
+test("personnel profile routes retain authenticated session assurance", () => {
   for (const router of [doctorModuleRouter, staffRouter]) {
     const profileHandlers = handlers(router, "put", "/profile");
     assert.ok(profileHandlers.includes(requireProfileReverification),
-      "Personnel profile email changes must retain conditional action proof");
+      "Personnel profile changes must retain the current session assurance guard");
     assert.ok(!profileHandlers.includes(requireReverification),
       "Routine personnel profile editing must not request a fresh sign-in");
   }
 });
 
-test("other sensitive actions still require a fresh proof", () => {
+test("other sensitive actions retain their session assurance guard", () => {
   for (const [router, method, path] of [
     [doctorModuleRouter, "delete", "/medical-requests/:id/document"],
     [patientRouter, "put", "/profile"],
   ]) {
     assert.ok(handlers(router, method, path).includes(requireReverification),
-      `${method.toUpperCase()} ${path} must retain action step-up`);
+      `${method.toUpperCase()} ${path} must retain authenticated session assurance`);
   }
 });
 

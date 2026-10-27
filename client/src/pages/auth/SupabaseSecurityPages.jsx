@@ -3,8 +3,9 @@ import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "../../config/supabase.js";
 import { rememberAuthMode, useAuth } from "../../contexts/AuthContext.jsx";
 import { getUserHomePath } from "../../utils/auth.js";
-import { api, getApiError } from "../../services/api.js";
+import { api } from "../../services/api.js";
 import { acceptFragmentSession } from "../../utils/supabaseCallback.js";
+import { getSensitiveActionError, useReverifiedAction } from "../../hooks/useReverifiedAction.js";
 
 const exchangeRequests = new Map();
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -110,9 +111,11 @@ export function AuthCompletePage() {
   }
 
   return <div className="space-y-4 text-center">
-    <h2 className="text-2xl font-semibold">Finishing your account</h2>
     {error ? <p role="alert" className="rounded-xl bg-danger-50 p-4 text-danger-800">{error}</p>
-      : <p role="status">Checking your verified account...</p>}
+      : <div role="status" className="flex justify-center py-8">
+        <span aria-hidden="true" className="h-12 w-12 animate-spin rounded-full border-4 border-accent-100 border-t-accent-600 motion-reduce:animate-none" />
+        <span className="sr-only">Signing you in...</span>
+      </div>}
     {canResendSignUpVerification ? <>
       <p className="text-sm text-ink-soft">Enter your email address to receive a new verification link.</p>
       <form className="space-y-3 text-left" onSubmit={resendVerification} noValidate>
@@ -194,6 +197,7 @@ export function ResetPasswordPage() {
 
 export function AccountSecurityPage() {
   const { user, logout } = useAuth();
+  const revokeSessionWithVerification = useReverifiedAction((id) => api.post(`/auth/sessions/${id}/revoke`));
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [sessions, setSessions] = useState([]);
@@ -222,11 +226,11 @@ export function AccountSecurityPage() {
   async function revokeSession(id) {
     setBusy(true); setError(""); setMessage("");
     try {
-      await api.post(`/auth/sessions/${id}/revoke`);
+      await revokeSessionWithVerification(id);
       setSessions((current) => current.filter((session) => session.id !== id));
       setMessage("Session revoked.");
     } catch (requestError) {
-      setError(getApiError(requestError));
+      setError(getSensitiveActionError(requestError));
     } finally { setBusy(false); }
   }
 
