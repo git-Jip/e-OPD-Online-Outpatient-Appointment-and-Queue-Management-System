@@ -1,3 +1,4 @@
+import { SearchableSelect } from "../common/SearchableSelect.jsx";
 import { useState } from "react";
 import { FormField } from "../common/FormField.jsx";
 import { getLocalDateText } from "../../utils/date.js";
@@ -129,11 +130,11 @@ export function PreAccountPatientForm({ patientChoice, initialDetails, onChangeT
         <FormField label="Contact number" name="contactNumber" type="tel" inputMode="numeric" autoComplete="off" required maxLength={11} value={details.contactNumber} error={errors.contactNumber} onChange={updateField} />
         <label className="block text-sm font-semibold text-ink">
           Gender
-          <select name="gender" value={details.gender} onChange={updateField} className="aesthetic-input mt-1.5">
+          <SearchableSelect name="gender" value={details.gender} onChange={updateField} className="aesthetic-input mt-1.5">
             <option value="">Prefer not to say</option>
             <option value="Female">Female</option>
             <option value="Male">Male</option>
-          </select>
+          </SearchableSelect>
         </label>
         <FormField label="Date of birth" name="dateOfBirth" type="date" autoComplete="off" required max={latestPastDate} value={details.dateOfBirth} error={errors.dateOfBirth} onChange={updateField} />
         <FormField label="Address" name="addressLine" autoComplete="off" required maxLength={255} value={details.addressLine} error={errors.addressLine} onChange={updateField} className="sm:col-span-2" />

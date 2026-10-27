@@ -6,6 +6,7 @@ import { createManagedUserSchema } from "../src/common/validators/adminSchemas.j
 import { supabaseAuthEnv, env } from "../src/config/env.js";
 import { prisma } from "../src/config/prisma.js";
 import { ensureSystemRoles } from "../src/services/roleService.js";
+import { employeeNumberInUseError, isEmployeeNumberUniqueError, reserveEmployeeNumber } from "../src/services/employeeNumberService.js";
 
 const prompt = createInterface({ input, output });
 
@@ -44,25 +45,28 @@ try {
   const role = await prisma.role.findUniqueOrThrow({
     where: { code: "ADMIN" },
   });
-  let user = await prisma.user.create({
-    data: {
-      email: details.email,
-      passwordHash: null,
-      roleId: role.id,
-      termsAcceptedAt: new Date(),
-      termsVersion: "1.0",
-      administrator: {
-        create: {
-          employeeNumber: details.employeeNumber,
-          firstName: details.firstName,
-          middleName: details.middleName || null,
-          lastName: details.lastName,
-          suffix: details.suffix || null,
-          contactNumber: details.contactNumber,
-          position: details.position,
+  let user = await prisma.$transaction(async (transaction) => {
+    const employeeNumber = await reserveEmployeeNumber(transaction, details.employeeNumber);
+    return transaction.user.create({
+      data: {
+        email: details.email,
+        passwordHash: null,
+        roleId: role.id,
+        termsAcceptedAt: new Date(),
+        termsVersion: "1.0",
+        administrator: {
+          create: {
+            employeeNumber,
+            firstName: details.firstName,
+            middleName: details.middleName || null,
+            lastName: details.lastName,
+            suffix: details.suffix || null,
+            contactNumber: details.contactNumber,
+            position: details.position,
+          },
         },
       },
-    },
+    });
   });
 
   let invitationSent = false;
@@ -140,6 +144,9 @@ try {
     for (const issue of error.issues) {
       console.error(`${issue.path.join(".") || "Field"}: ${issue.message}`);
     }
+    process.exitCode = 1;
+  } else if (error.details?.code === "EMPLOYEE_NUMBER_IN_USE" || isEmployeeNumberUniqueError(error)) {
+    console.error(`employeeNumber: ${employeeNumberInUseError().message}`);
     process.exitCode = 1;
   } else if (error.code === "P2002") {
     console.error(

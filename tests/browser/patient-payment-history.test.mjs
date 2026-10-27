@@ -6,6 +6,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { chromium, expect } from "@playwright/test";
+import { nativeSelect, selectDropdown } from "../helpers/searchableSelect.js";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const { createServer } = await import(pathToFileURL(path.join(root, "client/node_modules/vite/dist/node/index.js")));
@@ -94,10 +95,10 @@ try {
   await expect(filters.getByRole("button")).toHaveCount(0);
   await page.getByRole("button", { name: "Next page of payments" }).click();
   await expect(page.getByText("Page 2 of 3", { exact: true })).toBeVisible();
-  await filters.getByLabel("Transaction type").selectOption("MEDICAL_REQUEST");
+  await selectDropdown(filters.getByLabel("Transaction type"), "MEDICAL_REQUEST");
   await expect(status).toHaveText("12 of 25 records");
   await expect(page.getByText("Page 1 of 2", { exact: true })).toBeVisible();
-  await filters.getByLabel("Payment method").selectOption("E_WALLET");
+  await selectDropdown(filters.getByLabel("Payment method"), "E_WALLET");
   await expect.poll(() => queries.at(-1)?.method).toBe("E_WALLET");
   await filters.getByLabel("Date from").fill("2026-10-01");
   await expect.poll(() => queries.at(-1)?.dateFrom).toBe("2026-10-01");
@@ -119,17 +120,17 @@ try {
   assert.equal(queries.at(-1).type, undefined);
   await page.getByRole("button", { name: "Payment history (25)", exact: true }).click();
   await expect(status).toHaveText("12 of 25 records");
-  await filters.getByLabel("Payment method").selectOption("FULL_DISCOUNT");
+  await selectDropdown(filters.getByLabel("Payment method"), "FULL_DISCOUNT");
   await expect(status).toHaveText("0 of 25 records");
   await expect(page.getByText("No payments match these filters. Try another date, type, or payment method.")).toBeVisible();
-  await filters.getByLabel("Transaction type").selectOption("ALL");
-  await filters.getByLabel("Payment method").selectOption("ALL");
+  await selectDropdown(filters.getByLabel("Transaction type"), "ALL");
+  await selectDropdown(filters.getByLabel("Payment method"), "ALL");
   await filters.getByLabel("Date from").fill("");
   await filters.getByLabel("Date to").fill("");
   await expect.poll(() => queries.at(-1)?.dateTo).toBe("");
   await expect(status).toHaveText("25 of 25 records");
   await expect(filters.getByLabel("Date from")).toHaveValue("");
-  await expect(filters.getByLabel("Payment method")).toHaveValue("ALL");
+  await expect(nativeSelect(filters.getByLabel("Payment method"))).toHaveValue("ALL");
   await filters.getByLabel("Date from").fill("2026-10-02");
   await expect(status).toHaveText("0 of 25 records");
   const beforeInvalid = queries.length;
@@ -147,16 +148,16 @@ try {
   await expect(status).toHaveText("25 of 25 records");
 
   holdCashResponse = true;
-  await filters.getByLabel("Payment method").selectOption("CASH");
+  await selectDropdown(filters.getByLabel("Payment method"), "CASH");
   await expect.poll(() => typeof releaseCashResponse).toBe("function");
-  await filters.getByLabel("Payment method").selectOption("E_WALLET");
+  await selectDropdown(filters.getByLabel("Payment method"), "E_WALLET");
   await expect(status).toHaveText("12 of 25 records");
   const staleResponse = page.waitForResponse((response) => new URL(response.url()).searchParams.get("method") === "CASH");
   releaseCashResponse();
   await (await staleResponse).finished();
   await page.evaluate(() => new Promise((resolve) => globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(resolve))));
   await expect(status).toHaveText("12 of 25 records");
-  await filters.getByLabel("Payment method").selectOption("ALL");
+  await selectDropdown(filters.getByLabel("Payment method"), "ALL");
   await expect(status).toHaveText("25 of 25 records");
   const screenshotDirectory = process.env.EOPD_TEST_SCREENSHOT_DIR;
   if (screenshotDirectory) {
@@ -166,7 +167,7 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(filters.getByLabel("Date to")).toBeVisible();
   await expect(filters.getByRole("button")).toHaveCount(0);
-  await filters.getByLabel("Payment method").selectOption("CASH");
+  await selectDropdown(filters.getByLabel("Payment method"), "CASH");
   await expect(status).toHaveText("13 of 25 records");
   assert.equal(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), true);
   if (screenshotDirectory) await page.screenshot({ path: path.join(screenshotDirectory, "payment-history-mobile.png"), fullPage: true });

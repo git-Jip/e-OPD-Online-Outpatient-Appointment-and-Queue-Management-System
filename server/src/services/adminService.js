@@ -12,7 +12,8 @@ import { writeAuditTrail } from "./auditService.js";
 import { resetApplicationMfaFactor } from "./applicationMfaService.js";
 import { restorePatient } from "./patientArchiveService.js";
 import { copySharedPricesToDoctor } from "./doctorPriceRuleService.js";
-import { resolveDoctorSpecialization } from "./doctorSpecializationService.js";
+import { resolveDoctorSpecialization, resolveDoctorSubSpecialization } from "./doctorSpecializationService.js";
+import { employeeNumberInUseError, isEmployeeNumberUniqueError, reserveEmployeeNumber } from "./employeeNumberService.js";
 import {
   requiredAdminPermissions,
 } from "./roleService.js";
@@ -101,6 +102,7 @@ function serializeManagedUser(user) {
       null,
     licenseNumber: user.doctor?.licenseNumber ?? null,
     specialization: user.doctor?.specialization ?? null,
+    subSpecialization: user.doctor?.subSpecialization ?? null,
     roomNumber: user.doctor?.roomNumber ?? null,
     position:
       (user.doctorSecretary?.position === "Doctor Secretary" ? "Secretary" : user.doctorSecretary?.position) ??
@@ -114,6 +116,7 @@ function serializeManagedUser(user) {
           id: user.doctorSecretary.assignedDoctor.id,
           name: fullName(user.doctorSecretary.assignedDoctor),
           specialization: user.doctorSecretary.assignedDoctor.specialization,
+          subSpecialization: user.doctorSecretary.assignedDoctor.subSpecialization ?? null,
         }
       : null,
     hasPatientProfile: Boolean(user.patient),
@@ -143,6 +146,7 @@ function profileCreateData(input) {
           ...common,
           licenseNumber: input.licenseNumber,
           specialization: input.specialization,
+          subSpecialization: input.subSpecialization ?? null,
           roomNumber: input.roomNumber || null,
         },
       },
@@ -515,9 +519,14 @@ export async function createManagedUser(
 
   try {
     const createdUser = await prisma.$transaction(async (transaction) => {
-      const managedInput = input.role === "DOCTOR"
-        ? { ...input, specialization: await resolveDoctorSpecialization(input.specialization, null, transaction) }
-        : input;
+      let managedInput;
+      if (input.role === "DOCTOR") {
+        const specialization = await resolveDoctorSpecialization(input.specialization, null, transaction);
+        const subSpecialization = await resolveDoctorSubSpecialization(specialization, input.subSpecialization, null, transaction);
+        managedInput = { ...input, specialization, subSpecialization };
+      } else {
+        managedInput = { ...input, employeeNumber: await reserveEmployeeNumber(transaction, input.employeeNumber) };
+      }
       const created = await transaction.user.create({
         data: {
           email: input.email,
@@ -539,6 +548,7 @@ export async function createManagedUser(
       include: userInclude,
     });
   } catch (error) {
+    if (isEmployeeNumberUniqueError(error)) throw employeeNumberInUseError();
     if (error.code === "P2002") {
       throw new AppError(
         "The email, contact number, employee number, or license number is already in use.",
@@ -743,9 +753,18 @@ export async function assignManagedUserRole(actor, userId, input) {
 
   try {
     await prisma.$transaction(async (transaction) => {
-      const specialization = input.role === "DOCTOR" && input.specialization
-        ? await resolveDoctorSpecialization(input.specialization, existing.doctor?.specialization, transaction)
+      const existingPersonnelProfile = input.role === "DOCTOR_SECRETARY" ? existing.doctorSecretary
+        : input.role === "OPD_STAFF" ? existing.opdStaff : null;
+      const employeeNumber = input.role === "DOCTOR" ? undefined
+        : await reserveEmployeeNumber(transaction, existingPersonnelProfile?.employeeNumber ?? input.employeeNumber, userId);
+      const specialization = input.role === "DOCTOR"
+        ? (input.specialization
+          ? await resolveDoctorSpecialization(input.specialization, existing.doctor?.specialization, transaction)
+          : existing.doctor?.specialization)
         : input.specialization;
+      const subSpecialization = input.role === "DOCTOR"
+        ? await resolveDoctorSubSpecialization(specialization, input.subSpecialization, existing.doctor, transaction)
+        : undefined;
       await transaction.user.update({
         where: { id: userId },
         data: { roleId: role.id },
@@ -775,6 +794,7 @@ export async function assignManagedUserRole(actor, userId, input) {
             ...commonProfileData,
             licenseNumber: input.licenseNumber,
             specialization,
+            subSpecialization,
             roomNumber: input.roomNumber || null,
           },
         });
@@ -782,10 +802,10 @@ export async function assignManagedUserRole(actor, userId, input) {
         profileCreated.doctor = true;
       }
 
-      if (input.role === "DOCTOR" && existing.doctor && input.specialization) {
+      if (input.role === "DOCTOR" && existing.doctor && (input.specialization || input.subSpecialization !== undefined)) {
         await transaction.doctor.update({
           where: { id: existing.doctor.id },
-          data: { specialization },
+          data: { specialization, subSpecialization },
         });
       }
 
@@ -806,7 +826,7 @@ export async function assignManagedUserRole(actor, userId, input) {
           data: {
             userId,
             ...commonProfileData,
-            employeeNumber: input.employeeNumber,
+            employeeNumber,
             position: input.position || "OPD Staff",
           },
         });
@@ -848,7 +868,7 @@ export async function assignManagedUserRole(actor, userId, input) {
           data: {
             userId,
             ...commonProfileData,
-            employeeNumber: input.employeeNumber,
+            employeeNumber,
             position: input.position || "Secretary",
             assignedDoctorId: input.assignedDoctorId,
           },
@@ -857,6 +877,7 @@ export async function assignManagedUserRole(actor, userId, input) {
       }
     });
   } catch (error) {
+    if (isEmployeeNumberUniqueError(error)) throw employeeNumberInUseError();
     if (error.code === "P2002") {
       throw new AppError(
         "The contact number, employee number, or license number is already in use.",
@@ -880,10 +901,12 @@ export async function assignManagedUserRole(actor, userId, input) {
     oldValues: {
       role: oldRole,
       specialization: existing.doctor?.specialization ?? null,
+      subSpecialization: existing.doctor?.subSpecialization ?? null,
     },
     newValues: {
       role: input.role,
       specialization: serialized.specialization,
+      subSpecialization: serialized.subSpecialization,
       doctorProfileCreated: profileCreated.doctor,
       doctorSecretaryProfileCreated: profileCreated.doctorSecretary,
       opdStaffProfileCreated: profileCreated.opdStaff,

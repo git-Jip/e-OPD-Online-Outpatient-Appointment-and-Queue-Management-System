@@ -1,3 +1,4 @@
+import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 import { useEffect, useMemo, useState } from "react";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog.jsx";
@@ -507,7 +508,7 @@ export function DoctorSchedulePage({
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             <label className="text-sm font-medium text-ink">
               Day
-              <select
+              <SearchableSelect
                 name="dayOfWeek"
                 value={scheduleForm.dayOfWeek}
                 onChange={updateScheduleField}
@@ -518,7 +519,7 @@ export function DoctorSchedulePage({
                     {formatDay(day)}
                   </option>
                 ))}
-              </select>
+              </SearchableSelect>
             </label>
             <label className="text-sm font-medium text-ink">
               Start time
@@ -555,7 +556,7 @@ export function DoctorSchedulePage({
             </label>
             <label className="text-sm font-medium text-ink">
               Consultation type
-              <select
+              <SearchableSelect
                 name="bookingMethod"
                 value={scheduleForm.bookingMethod}
                 onChange={updateScheduleField}
@@ -566,7 +567,7 @@ export function DoctorSchedulePage({
                     {method.label}
                   </option>
                 ))}
-              </select>
+              </SearchableSelect>
               <span className="mt-1 block text-xs font-semibold text-ink-soft">
                 {
                   scheduleBookingMethods.find(

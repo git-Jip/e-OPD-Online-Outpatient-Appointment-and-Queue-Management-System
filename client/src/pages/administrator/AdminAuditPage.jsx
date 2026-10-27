@@ -1,3 +1,4 @@
+import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getAuditTrail } from "../../services/adminService.js";
@@ -82,7 +83,7 @@ export function AdminAuditPage() {
       >
         <label className="text-sm font-medium text-ink">
           Action
-          <select
+          <SearchableSelect
             name="action"
             value={filters.action}
             onChange={updateFilter}
@@ -94,11 +95,11 @@ export function AdminAuditPage() {
                 {action.replaceAll("_", " ")}
               </option>
             ))}
-          </select>
+          </SearchableSelect>
         </label>
         <label className="text-sm font-medium text-ink">
           Record type
-          <select
+          <SearchableSelect
             name="entityType"
             value={filters.entityType}
             onChange={updateFilter}
@@ -110,7 +111,7 @@ export function AdminAuditPage() {
                 {entityType.replaceAll("_", " ")}
               </option>
             ))}
-          </select>
+          </SearchableSelect>
         </label>
         <button className="h-[2.625rem] rounded-full bg-accent-cta px-4 font-semibold text-white">
           Apply filters

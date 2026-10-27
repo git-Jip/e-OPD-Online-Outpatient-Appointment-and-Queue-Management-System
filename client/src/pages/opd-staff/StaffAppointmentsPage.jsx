@@ -1,3 +1,4 @@
+import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Pager } from "../../components/common/Pager.jsx";
@@ -182,14 +183,14 @@ export function StaffAppointmentsPage() {
         </label>
         <label className="text-sm font-semibold text-ink">
           Doctor
-          <select value={filters.doctorId} onChange={(event) => { setFilters((current) => ({ ...current, doctorId: event.target.value })); resetPaging(); }} className="mt-2 w-full rounded-xl border border-hairline px-3 py-2">
+          <SearchableSelect value={filters.doctorId} onChange={(event) => { setFilters((current) => ({ ...current, doctorId: event.target.value })); resetPaging(); }} className="mt-2 w-full rounded-xl border border-hairline px-3 py-2">
             <option value="">All doctors</option>
             {doctors.map((doctor) => <option key={doctor.id} value={doctor.id}>{doctor.name}</option>)}
-          </select>
+          </SearchableSelect>
         </label>
         <label className="text-sm font-semibold text-ink">
           Specialization
-          <select
+          <SearchableSelect
             value={listFilters.specialization}
             onChange={(event) => {
               setListFilters((current) => ({
@@ -206,11 +207,11 @@ export function StaffAppointmentsPage() {
                 {specialization}
               </option>
             ))}
-          </select>
+          </SearchableSelect>
         </label>
         <label className="text-sm font-semibold text-ink">
           Booked through
-          <select
+          <SearchableSelect
             value={listFilters.source}
             onChange={(event) => {
               setListFilters((current) => ({
@@ -224,14 +225,14 @@ export function StaffAppointmentsPage() {
             <option value="ALL">All sources</option>
             <option value="ONLINE">Online</option>
             <option value="WALK_IN">Walk-in</option>
-          </select>
+          </SearchableSelect>
         </label>
         <label className="text-sm font-semibold text-ink">
           Status
-          <select disabled={view === "HISTORY"} value={filters.status} onChange={(event) => { setFilters((current) => ({ ...current, status: event.target.value })); resetPaging(); }} className="mt-2 w-full rounded-xl border border-hairline px-3 py-2 disabled:bg-canvas-muted">
+          <SearchableSelect disabled={view === "HISTORY"} value={filters.status} onChange={(event) => { setFilters((current) => ({ ...current, status: event.target.value })); resetPaging(); }} className="mt-2 w-full rounded-xl border border-hairline px-3 py-2 disabled:bg-canvas-muted">
             {view === "HISTORY" ? <option value="COMPLETED">Completed consultations</option> : <option value="">All statuses</option>}
             {view === "WORKLIST" ? statuses.map((status) => <option key={status} value={status}>{status.replaceAll("_", " ")}</option>) : null}
-          </select>
+          </SearchableSelect>
         </label>
         <form onSubmit={(event) => { event.preventDefault(); setAppliedPatient(listFilters.patient.trim()); resetPaging(); }} className="text-sm font-semibold text-ink">
           <label htmlFor="staff-appointment-patient-search">Patient</label>

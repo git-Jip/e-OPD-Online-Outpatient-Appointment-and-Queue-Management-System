@@ -1,3 +1,4 @@
+import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
@@ -82,14 +83,14 @@ export function SecretaryMedicalRequestsPage() {
         filters={
           <label className="min-w-56 text-sm font-semibold text-ink">
             Show
-            <select
+            <SearchableSelect
               value={view}
               onChange={(event) => setView(event.target.value)}
               className="aesthetic-input mt-1.5 py-2.5"
             >
               <option value="PENDING">Needs review ({pendingCount})</option>
               <option value="HISTORY">Processed ({Math.max(requests.length - pendingCount, 0)})</option>
-            </select>
+            </SearchableSelect>
           </label>
         }
         meta={

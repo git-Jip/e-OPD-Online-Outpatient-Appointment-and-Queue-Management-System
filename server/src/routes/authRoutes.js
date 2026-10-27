@@ -6,6 +6,7 @@ import {
   currentUser,
   forgotPassword,
   logIn,
+  passwordLogin,
   signUp,
   updatePassword,
 } from "../controllers/authController.js";
@@ -54,6 +55,7 @@ if (isLegacyPasswordAuthEnabled()) {
   authRouter.post("/forgot-password", authLimiter, forgotPassword);
   authRouter.post("/reset-password", authLimiter, updatePassword);
 }
+authRouter.post("/password-login", authLimiter, passwordLogin);
 authRouter.post("/supabase/sync", authLimiter, supabaseSync);
 authRouter.get("/me", authenticate, currentUser);
 authRouter.post("/session/revoke", authenticateMfaIdentity, async (req, res) => {

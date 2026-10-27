@@ -47,6 +47,11 @@ export const loginSchema = z.object({
   password: z.string().min(1),
 });
 
+export const passwordLoginSchema = z.object({
+  email: z.string().trim().toLowerCase().email().max(254),
+  password: z.string().min(1, "Enter your password.").max(1024),
+});
+
 export const clerkSyncSchema = z.object({
   mode: z.enum(["sign-in", "sign-up"]).optional().default("sign-in"),
 });

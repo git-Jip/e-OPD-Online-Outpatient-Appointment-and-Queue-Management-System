@@ -1,3 +1,4 @@
+import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog.jsx";
 import { FormDialog } from "../../components/common/FormDialog.jsx";
@@ -350,7 +351,7 @@ export function SecretaryPriceRulesPage() {
           <div className="mt-5 grid gap-4">
             <label className="text-sm font-semibold text-ink">
               Code
-              <select
+              <SearchableSelect
                 required
                 name="category"
                 value={form.category}
@@ -361,7 +362,7 @@ export function SecretaryPriceRulesPage() {
                 <option value="">Select a type</option>
                 <option value="APPOINTMENT">Appointment</option>
                 <option value="MEDICAL_REQUEST">Medical request</option>
-              </select>
+              </SearchableSelect>
               <span className="mt-1 block text-xs font-normal text-ink-soft">
                 {editingCategoryLocked
                   ? "The type of an existing rate cannot be changed."

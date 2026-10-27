@@ -34,6 +34,7 @@ api.interceptors.response.use(
     const publicAuthPaths = [
       "/auth/signup",
       "/auth/login",
+      "/auth/password-login",
       "/auth/supabase/sync",
       "/auth/forgot-password",
       "/auth/reset-password",

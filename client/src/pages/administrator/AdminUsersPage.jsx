@@ -1,3 +1,4 @@
+import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
@@ -29,9 +30,9 @@ const initialForm = {
   suffix: "",
   contactNumber: "",
   employeeNumber: "",
-  position: "",
   licenseNumber: "",
   specialization: "",
+  subSpecialization: "",
   roomNumber: "",
   assignedDoctorId: "",
 };
@@ -50,9 +51,9 @@ const initialRoleAssignmentForm = {
   suffix: "",
   contactNumber: "",
   employeeNumber: "",
-  position: "",
   licenseNumber: "",
   specialization: "",
+  subSpecialization: "",
   roomNumber: "",
   assignedDoctorId: "",
 };
@@ -64,21 +65,32 @@ function roleLabel(role) {
   return role === "DOCTOR_SECRETARY" ? "Secretary" : role.replaceAll("_", " ");
 }
 
-function Field({ label, name, form, onChange, ...inputProps }) {
+function reconcileSpecialty(form, catalog, saved) {
+  const historicalParent = saved && form.specialization === saved.specialization;
+  if (!catalog.specializations.includes(form.specialization) && !historicalParent) {
+    return { ...form, specialization: "", subSpecialization: "" };
+  }
+  const availableChildren = catalog.subSpecializations[form.specialization] ?? [];
+  const historicalChild = historicalParent && form.subSpecialization === saved.subSpecialization;
+  return availableChildren.includes(form.subSpecialization) || historicalChild
+    ? form : { ...form, subSpecialization: "" };
+}
+
+function Field({ label, name, form, onChange, serverError = "", ...inputProps }) {
   const errorId = useId();
   const [touched, setTouched] = useState(false);
   const rule = personnelFieldRules[name];
   const validationMessage = getPersonnelFieldError(name, form[name], Boolean(inputProps.required));
-  const error = touched ? validationMessage : "";
+  const error = serverError || (touched ? validationMessage : "");
   return (
     <label className="text-sm font-medium text-ink">
       {label}
       <input
         name={name}
         value={form[name]}
-        ref={(input) => { if (rule) input?.setCustomValidity(validationMessage); }}
+        ref={(input) => { input?.setCustomValidity(serverError || validationMessage); }}
         onChange={(event) => {
-          if (rule) event.target.setCustomValidity(getPersonnelFieldError(name, event.target.value, Boolean(inputProps.required)));
+          event.target.setCustomValidity(getPersonnelFieldError(name, event.target.value, Boolean(inputProps.required)));
           onChange(event);
         }}
         onBlur={() => setTouched(true)}
@@ -99,7 +111,7 @@ function DoctorSelect({ form, doctors, onChange }) {
   return (
     <label className="text-sm font-medium text-ink">
       Assigned doctor
-      <select
+      <SearchableSelect
         name="assignedDoctorId"
         value={form.assignedDoctorId}
         onChange={onChange}
@@ -113,7 +125,7 @@ function DoctorSelect({ form, doctors, onChange }) {
             {doctor.specialization ? ` - ${doctor.specialization}` : ""}
           </option>
         ))}
-      </select>
+      </SearchableSelect>
     </label>
   );
 }
@@ -142,7 +154,9 @@ export function AdminUsersPage() {
   const [filters, setFilters] = useState(initialFilters);
   const [form, setForm] = useState(initialForm);
   const [showForm, setShowForm] = useState(false);
-  const [managingSpecializations, setManagingSpecializations] = useState(false);
+  const [createError, setCreateError] = useState("");
+  const [createEmployeeError, setCreateEmployeeError] = useState("");
+  const [managingSpecializations, setManagingSpecializations] = useState(null);
   const [specializationRevision, setSpecializationRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -152,6 +166,7 @@ export function AdminUsersPage() {
   const [selectedActionUser, setSelectedActionUser] = useState(null);
   const [selectedRoleUser, setSelectedRoleUser] = useState(null);
   const [roleAssignmentError, setRoleAssignmentError] = useState("");
+  const [roleEmployeeError, setRoleEmployeeError] = useState("");
   const [roleAssignmentForm, setRoleAssignmentForm] = useState(
     initialRoleAssignmentForm,
   );
@@ -231,7 +246,22 @@ export function AdminUsersPage() {
 
   function updateForm(event) {
     const { name, value } = event.target;
+    if (name === "employeeNumber" || name === "role") setCreateEmployeeError("");
     setForm((current) => ({ ...current, [name]: value }));
+  }
+
+  function openCreateForm() {
+    setMessage("");
+    setError("");
+    setCreateError("");
+    setCreateEmployeeError("");
+    setShowForm(true);
+  }
+
+  function closeCreateForm() {
+    if (saving) return;
+    setShowForm(false);
+    setCreateError("");
   }
 
   function updateFilter(event) {
@@ -252,6 +282,7 @@ export function AdminUsersPage() {
 
   function updateRoleAssignmentForm(event) {
     const { name, value } = event.target;
+    if (name === "employeeNumber" || name === "role") setRoleEmployeeError("");
     setRoleAssignmentForm((current) => ({ ...current, [name]: value }));
   }
 
@@ -266,9 +297,9 @@ export function AdminUsersPage() {
       suffix: user.suffix ?? "",
       contactNumber: user.contactNumber ?? "",
       employeeNumber: user.employeeNumber ?? "",
-      position: user.position ?? "",
       licenseNumber: user.licenseNumber ?? "",
       specialization: user.specialization ?? "",
+      subSpecialization: user.subSpecialization ?? "",
       roomNumber: user.roomNumber ?? "",
       assignedDoctorId: user.assignedDoctor?.id ?? "",
     };
@@ -279,6 +310,7 @@ export function AdminUsersPage() {
     setMessage("");
     setError("");
     setRoleAssignmentError("");
+    setRoleEmployeeError("");
     setSelectedActionUser(null);
     setSelectedRoleUser(user);
     setRoleAssignmentForm(buildRoleAssignmentDefaults(user));
@@ -331,7 +363,9 @@ export function AdminUsersPage() {
       await loadUsers(appliedFilters.current);
       await loadDoctorOptions();
     } catch (requestError) {
-      setRoleAssignmentError(getSensitiveActionError(requestError));
+      if (requestError.response?.data?.details?.field === "employeeNumber") {
+        setRoleEmployeeError(getSensitiveActionError(requestError));
+      } else setRoleAssignmentError(getSensitiveActionError(requestError));
     } finally {
       setRoleAssigning(false);
     }
@@ -339,9 +373,11 @@ export function AdminUsersPage() {
 
   async function submitUser(event) {
     event.preventDefault();
+    if (saving) return;
     setSaving(true);
     setMessage("");
     setError("");
+    setCreateError("");
 
     try {
       const createdUser = await createUserWithVerification(form);
@@ -354,7 +390,9 @@ export function AdminUsersPage() {
       setShowForm(false);
       await loadUsers(filters);
     } catch (requestError) {
-      setError(getSensitiveActionError(requestError));
+      if (requestError.response?.data?.details?.field === "employeeNumber") {
+        setCreateEmployeeError(getSensitiveActionError(requestError));
+      } else setCreateError(getSensitiveActionError(requestError));
     } finally {
       setSaving(false);
     }
@@ -443,14 +481,12 @@ export function AdminUsersPage() {
   return (
     <section>
       {managingSpecializations ? <DoctorSpecializationsDialog
-        onClose={() => setManagingSpecializations(false)}
-        onChanged={(options) => {
+        initialSpecialization={managingSpecializations.specialization}
+        onClose={() => setManagingSpecializations(null)}
+        onChanged={(catalog) => {
           setSpecializationRevision((value) => value + 1);
-          setForm((current) => options.includes(current.specialization)
-            ? current : { ...current, specialization: "" });
-          setRoleAssignmentForm((current) => options.includes(current.specialization) ||
-            current.specialization === selectedRoleUser?.specialization
-            ? current : { ...current, specialization: "" });
+          setForm((current) => reconcileSpecialty(current, catalog));
+          setRoleAssignmentForm((current) => reconcileSpecialty(current, catalog, selectedRoleUser));
         }}
       /> : null}
       <div className="admin-hero-card flex flex-wrap items-start justify-between gap-4">
@@ -465,10 +501,10 @@ export function AdminUsersPage() {
         </div>
         <button
           type="button"
-          onClick={() => setShowForm((visible) => !visible)}
+          onClick={openCreateForm}
           className="primary-action"
         >
-          {showForm ? "Close form" : "Add personnel"}
+          Add personnel
         </button>
       </div>
 
@@ -492,7 +528,7 @@ export function AdminUsersPage() {
             <fieldset disabled={Boolean(updatingId)} className="space-y-5">
               <label className="block text-sm font-medium text-ink">
                 Status
-                <select
+                <SearchableSelect
                   aria-label={`Status for ${selectedActionUser.name}`}
                   value={selectedActionUser.status}
                   onChange={(event) => changeStatus(selectedActionUser.id, event.target.value)}
@@ -501,7 +537,7 @@ export function AdminUsersPage() {
                   <option value="ACTIVE">Active</option>
                   <option value="INACTIVE">Inactive</option>
                   <option value="SUSPENDED">Suspended</option>
-                </select>
+                </SearchableSelect>
               </label>
               <div className="overflow-hidden rounded-xl border border-hairline">
                 <button
@@ -565,7 +601,7 @@ export function AdminUsersPage() {
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 <label className="text-sm font-medium text-ink">
                   Role
-                  <select
+                  <SearchableSelect
                     name="role"
                     value={roleAssignmentForm.role}
                     onChange={updateRoleAssignmentForm}
@@ -574,7 +610,7 @@ export function AdminUsersPage() {
                     <option value="DOCTOR">Doctor</option>
                     <option value="DOCTOR_SECRETARY">Secretary</option>
                     <option value="OPD_STAFF">OPD Staff</option>
-                  </select>
+                  </SearchableSelect>
                 </label>
                 <Field
                   label="First name"
@@ -622,8 +658,10 @@ export function AdminUsersPage() {
                     />
                     <DoctorSpecializationSelect
                       value={roleAssignmentForm.specialization}
+                      subSpecialization={roleAssignmentForm.subSpecialization}
+                      onSubSpecializationChange={updateRoleAssignmentForm}
                       refreshKey={specializationRevision}
-                      onManage={() => setManagingSpecializations(true)}
+                      onManage={() => setManagingSpecializations({ specialization: roleAssignmentForm.specialization })}
                       onChange={updateRoleAssignmentForm}
                       className={inputClassName}
                       required={!selectedRoleUser.hasDoctorProfile}
@@ -641,15 +679,10 @@ export function AdminUsersPage() {
                       label="Employee number"
                       name="employeeNumber"
                       form={roleAssignmentForm}
+                      serverError={roleEmployeeError}
+                      maxLength={50}
                       onChange={updateRoleAssignmentForm}
                       required={!selectedRoleUser.hasDoctorSecretaryProfile}
-                    />
-                    <Field
-                      label="Position"
-                      name="position"
-                      form={roleAssignmentForm}
-                      onChange={updateRoleAssignmentForm}
-                      placeholder="Secretary"
                     />
                     <DoctorSelect
                       form={roleAssignmentForm}
@@ -663,15 +696,10 @@ export function AdminUsersPage() {
                       label="Employee number"
                       name="employeeNumber"
                       form={roleAssignmentForm}
+                      serverError={roleEmployeeError}
+                      maxLength={50}
                       onChange={updateRoleAssignmentForm}
                       required={!selectedRoleUser.hasOPDStaffProfile}
-                    />
-                    <Field
-                      label="Position"
-                      name="position"
-                      form={roleAssignmentForm}
-                      onChange={updateRoleAssignmentForm}
-                      placeholder="OPD Staff"
                     />
                   </>
                 )}
@@ -689,24 +717,33 @@ export function AdminUsersPage() {
         </FormDialog>
       ) : null}
 
-      {showForm ? (
-        <form
-          onSubmit={submitUser}
-          className="mt-6 rounded-2xl border border-hairline bg-white p-5"
+      {showForm && !managingSpecializations ? (
+        <FormDialog
+          open
+          title="New personnel account"
+          description="Patients create their own accounts from the registration page."
+          onClose={closeCreateForm}
+          maxWidthClassName="max-w-4xl"
+          scrollBody
+          footer={<div className="space-y-3">
+            {createError ? <p role="alert" className="text-sm text-danger-700">{createError}</p> : null}
+            <div className="flex flex-wrap justify-end gap-3">
+              <button type="button" disabled={saving} onClick={closeCreateForm} className="quiet-action">Cancel</button>
+              <button type="submit" form="new-personnel-form" disabled={saving} className="primary-action">
+                {saving ? "Creating account..." : "Create account"}
+              </button>
+            </div>
+          </div>}
         >
-          <div>
-            <h2 className="text-lg font-semibold text-ink-soft">
-              New personnel account
-            </h2>
-            <p className="mt-1 text-sm text-ink-soft">
-              Patients create their own accounts from the registration page.
-            </p>
-          </div>
-
-          <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <form
+          id="new-personnel-form"
+          onSubmit={submitUser}
+          className="space-y-5"
+        >
+          <fieldset disabled={saving} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <label className="text-sm font-medium text-ink">
               Role
-              <select
+              <SearchableSelect
                 name="role"
                 value={form.role}
                 onChange={updateForm}
@@ -716,7 +753,7 @@ export function AdminUsersPage() {
                 <option value="DOCTOR_SECRETARY">Secretary</option>
                 <option value="OPD_STAFF">OPD Staff</option>
                 <option value="ADMIN">Administrator</option>
-              </select>
+              </SearchableSelect>
             </label>
             <Field
               label="First name"
@@ -771,8 +808,10 @@ export function AdminUsersPage() {
                 />
                 <DoctorSpecializationSelect
                   value={form.specialization}
+                  subSpecialization={form.subSpecialization}
+                  onSubSpecializationChange={updateForm}
                   refreshKey={specializationRevision}
-                  onManage={() => setManagingSpecializations(true)}
+                  onManage={() => setManagingSpecializations({ specialization: form.specialization })}
                   onChange={updateForm}
                   className={inputClassName}
                   required
@@ -790,15 +829,10 @@ export function AdminUsersPage() {
                   label="Employee number"
                   name="employeeNumber"
                   form={form}
+                  serverError={createEmployeeError}
+                  maxLength={50}
                   onChange={updateForm}
                   required
-                />
-                <Field
-                  label="Position"
-                  name="position"
-                  form={form}
-                  onChange={updateForm}
-                  placeholder="Secretary"
                 />
                 <DoctorSelect
                   form={form}
@@ -812,31 +846,16 @@ export function AdminUsersPage() {
                   label="Employee number"
                   name="employeeNumber"
                   form={form}
+                  serverError={createEmployeeError}
+                  maxLength={50}
                   onChange={updateForm}
                   required
                 />
-                <Field
-                  label="Position"
-                  name="position"
-                  form={form}
-                  onChange={updateForm}
-                  placeholder={
-                    form.role === "ADMIN"
-                      ? "System Administrator"
-                      : "OPD Staff"
-                  }
-                />
               </>
             )}
-          </div>
-
-          <button
-            disabled={saving}
-            className="mt-5 rounded-full bg-accent-cta px-4 py-2 font-semibold text-white hover:bg-accent-700 disabled:opacity-50"
-          >
-            {saving ? "Creating account..." : "Create account"}
-          </button>
+          </fieldset>
         </form>
+        </FormDialog>
       ) : null}
 
       <form
@@ -852,7 +871,7 @@ export function AdminUsersPage() {
           onChange={updateFilter}
           className="rounded-xl border border-hairline px-3 py-2"
         />
-        <select
+        <SearchableSelect
           name="role"
           aria-label="Filter users by role"
           value={filters.role}
@@ -865,8 +884,8 @@ export function AdminUsersPage() {
           <option value="DOCTOR_SECRETARY">Secretary</option>
           <option value="OPD_STAFF">OPD Staff</option>
           <option value="ADMIN">Administrator</option>
-        </select>
-        <select
+        </SearchableSelect>
+        <SearchableSelect
           name="status"
           aria-label="Filter users by status"
           value={filters.status}
@@ -878,7 +897,7 @@ export function AdminUsersPage() {
           <option value="INACTIVE">Inactive</option>
           <option value="SUSPENDED">Suspended</option>
           <option value="ARCHIVED">Archived</option>
-        </select>
+        </SearchableSelect>
         <button className="rounded-xl border border-hairline px-4 py-2 font-semibold hover:bg-canvas-soft">
           Search
         </button>

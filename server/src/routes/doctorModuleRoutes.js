@@ -54,6 +54,7 @@ import {
   authenticate,
   authorizePermission,
   authorizeRoles,
+  requireProfileReverification,
   requireReverification,
 } from "../middleware/auth.js";
 
@@ -65,7 +66,7 @@ doctorModuleRouter.use(
   authorizePermission("DOCTOR_MODULE_ACCESS"),
 );
 doctorModuleRouter.get("/profile", getProfile);
-doctorModuleRouter.put("/profile", requireReverification, updateProfile);
+doctorModuleRouter.put("/profile", requireProfileReverification, updateProfile);
 doctorModuleRouter.get("/schedules", getSchedules);
 doctorModuleRouter.post("/schedules", createSchedule);
 doctorModuleRouter.put("/schedules/:id", updateSchedule);

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { personnelFieldSchema, personnelProfileFields } from "./personnelSchemas.js";
 import {
   walkInVisitBaseSchema,
   withWalkInRefinements,
@@ -127,16 +128,8 @@ export const pendingClaimParamsSchema = z.object({
 });
 
 export const staffProfileSchema = z.object({
-  firstName: z.string().trim().min(2).max(100),
-  middleName: optionalText(100),
-  lastName: z.string().trim().min(2).max(100),
-  suffix: optionalText(20),
-  email: z.string().trim().toLowerCase().email(),
-  contactNumber: z
-    .string()
-    .trim()
-    .regex(/^\+?[0-9]{10,15}$/, "Enter a valid contact number."),
-  position: z.string().trim().min(2).max(100),
+  ...personnelProfileFields,
+  position: personnelFieldSchema("position", true),
 });
 
 export const recordClaimQuerySchema = z.object({

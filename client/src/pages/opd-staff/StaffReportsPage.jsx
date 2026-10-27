@@ -1,3 +1,4 @@
+import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pager } from "../../components/common/Pager.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
@@ -130,20 +131,20 @@ export function StaffReportsPage() {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <label className="text-sm font-medium text-ink">
             Report type
-            <select value={form.type} onChange={(event) => setForm((current) => ({ ...current, type: event.target.value }))} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2">
+            <SearchableSelect value={form.type} onChange={(event) => setForm((current) => ({ ...current, type: event.target.value }))} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2">
               <option value="APPOINTMENTS">Appointments</option>
               <option value="QUEUE">Queue</option>
               <option value="PAYMENTS">Payments</option>
               <option value="DOCTOR_SCHEDULES">Doctor schedules</option>
               <option value="PATIENT_VISITS">Completed patient visits</option>
-            </select>
+            </SearchableSelect>
           </label>
           <label className="text-sm font-medium text-ink">
             Format
-            <select value={form.format} onChange={(event) => setForm((current) => ({ ...current, format: event.target.value }))} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2">
+            <SearchableSelect value={form.format} onChange={(event) => setForm((current) => ({ ...current, format: event.target.value }))} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2">
               <option value="CSV">CSV (spreadsheet)</option>
               <option value="PDF">PDF (printable)</option>
-            </select>
+            </SearchableSelect>
           </label>
           {form.type === "DOCTOR_SCHEDULES" ? (
             <p className="self-end text-sm text-ink-soft">
@@ -152,7 +153,7 @@ export function StaffReportsPage() {
           ) : (
             <label className="text-sm font-medium text-ink">
               Time period
-              <select
+              <SearchableSelect
                 value={period}
                 onChange={(event) => setPeriod(event.target.value)}
                 className="mt-1 w-full rounded-xl border border-hairline px-3 py-2"
@@ -162,7 +163,7 @@ export function StaffReportsPage() {
                 <option value="WEEKLY">Weekly (Monday–Sunday)</option>
                 <option value="MONTHLY">Monthly</option>
                 <option value="CUSTOM">Custom range</option>
-              </select>
+              </SearchableSelect>
             </label>
           )}
         </div>
@@ -246,7 +247,7 @@ export function StaffReportsPage() {
         <div className="flex flex-wrap gap-3">
           <label className="text-sm font-medium text-ink">
             Filter by type
-            <select
+            <SearchableSelect
               value={listFilters.type}
               onChange={(event) => changeListFilter("type", event.target.value)}
               className="mt-1 block rounded-xl border border-hairline px-3 py-2"
@@ -257,11 +258,11 @@ export function StaffReportsPage() {
                   {option.label}
                 </option>
               ))}
-            </select>
+            </SearchableSelect>
           </label>
           <label className="text-sm font-medium text-ink">
             Filter by format
-            <select
+            <SearchableSelect
               value={listFilters.format}
               onChange={(event) => changeListFilter("format", event.target.value)}
               className="mt-1 block rounded-xl border border-hairline px-3 py-2"
@@ -269,7 +270,7 @@ export function StaffReportsPage() {
               <option value="ALL">All formats</option>
               <option value="CSV">CSV</option>
               <option value="PDF">PDF</option>
-            </select>
+            </SearchableSelect>
           </label>
         </div>
         <p className="text-sm font-medium text-ink-soft">

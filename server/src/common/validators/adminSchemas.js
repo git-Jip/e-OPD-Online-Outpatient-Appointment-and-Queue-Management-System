@@ -41,6 +41,7 @@ export const createManagedUserSchema = z
     position: optionalText(100),
     licenseNumber: optionalText(100),
     specialization: optionalText(150).transform(normalizeDoctorSpecialization),
+    subSpecialization: z.string().trim().max(150).nullable().optional(),
     roomNumber: personnelFieldSchema("roomNumber"),
     assignedDoctorId: optionalUuid,
   })
@@ -98,6 +99,7 @@ export const assignUserRoleSchema = z
     position: optionalText(100),
     licenseNumber: optionalText(100),
     specialization: optionalText(150).transform(normalizeDoctorSpecialization),
+    subSpecialization: z.string().trim().max(150).nullable().optional(),
     roomNumber: personnelFieldSchema("roomNumber"),
     assignedDoctorId: optionalUuid,
   });

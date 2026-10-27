@@ -1,3 +1,4 @@
+import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
@@ -779,7 +780,7 @@ export function MedicalRequestsPage() {
           <div className="mt-5 grid gap-4 lg:grid-cols-2">
             <label className="block text-[0.9375rem] font-semibold text-ink">
               Request type
-              <select
+              <SearchableSelect
                 name="priceRuleId"
                 value={form.priceRuleId}
                 onChange={updateField}
@@ -801,12 +802,12 @@ export function MedicalRequestsPage() {
                     {entry.priceRule.name}
                   </option>
                 ))}
-              </select>
+              </SearchableSelect>
             </label>
 
             <label className="block text-[0.9375rem] font-semibold text-ink">
               Related appointment
-              <select
+              <SearchableSelect
                 name="appointmentId"
                 value={form.appointmentId}
                 onChange={updateField}
@@ -819,7 +820,7 @@ export function MedicalRequestsPage() {
                     {appointmentReference(appointment)}
                   </option>
                 ))}
-              </select>
+              </SearchableSelect>
             </label>
           </div>
 

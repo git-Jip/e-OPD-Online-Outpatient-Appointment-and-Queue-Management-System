@@ -1,3 +1,4 @@
+import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 import { AdditionalServiceRows } from "../../components/common/AdditionalServiceRows.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -1921,7 +1922,7 @@ export function PaymentWorkspacePage({
                   onSubmit={searchPayments}
                   className="flex flex-wrap items-center gap-2"
                 >
-                  <select
+                  <SearchableSelect
                     aria-label="Payment type"
                     value={activePaymentType}
                     onChange={(event) => {
@@ -1942,9 +1943,9 @@ export function PaymentWorkspacePage({
                         {filter.label}
                       </option>
                     ))}
-                  </select>
+                  </SearchableSelect>
                   {getDoctors ? (
-                    <select
+                    <SearchableSelect
                       aria-label="Filter payments by doctor"
                       value={doctorId}
                       onChange={(event) => {
@@ -1962,7 +1963,7 @@ export function PaymentWorkspacePage({
                           {doctor.name}
                         </option>
                       ))}
-                    </select>
+                    </SearchableSelect>
                   ) : (
                     <input
                       type="search"
@@ -2139,7 +2140,7 @@ export function PaymentWorkspacePage({
             {!isChargeOnly ? (
               <label className="sm:col-span-2 xl:col-span-1">
                 <FieldLabel>Appointment</FieldLabel>
-                <select
+                <SearchableSelect
                   required
                   name="appointmentId"
                   value={form.appointmentId}
@@ -2154,7 +2155,7 @@ export function PaymentWorkspacePage({
                       {doctorName(appointment)}
                     </option>
                   ))}
-                </select>
+                </SearchableSelect>
               </label>
             ) : null}
 
@@ -2556,7 +2557,7 @@ export function PaymentWorkspacePage({
                             ? "Medical request fee"
                             : "Base consultation fee"}
                         </FieldLabel>
-                        <select
+                        <SearchableSelect
                           name="servicePriceRuleId"
                           value={form.servicePriceRuleId}
                           onChange={updateForm}
@@ -2576,7 +2577,7 @@ export function PaymentWorkspacePage({
                                 : rule.amount)}
                             </option>
                           ))}
-                        </select>
+                        </SearchableSelect>
                       </label>
 
                       <label>
@@ -2748,7 +2749,7 @@ export function PaymentWorkspacePage({
                     </label>
                     <label>
                       <FieldLabel>Method</FieldLabel>
-                      <select
+                      <SearchableSelect
                         name="method"
                         value={form.method}
                         onChange={updateForm}
@@ -2758,7 +2759,7 @@ export function PaymentWorkspacePage({
                         <option value="CARD">Card</option>
                         <option value="E_WALLET">E-wallet</option>
                         <option value="ONLINE">Online</option>
-                      </select>
+                      </SearchableSelect>
                     </label>
                     {form.method !== "CASH" ? (
                       <label>

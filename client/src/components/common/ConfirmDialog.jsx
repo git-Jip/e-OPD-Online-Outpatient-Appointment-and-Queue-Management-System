@@ -11,7 +11,7 @@ import { createPortal } from "react-dom";
  * should leave the dialog open with the error still visible.
  */
 const FOCUSABLE =
-  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  'button:not(:disabled), [href], input:not(:disabled):not([type="hidden"]), select:not(:disabled):not([hidden]), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
 
 export function ConfirmDialog({
   open,

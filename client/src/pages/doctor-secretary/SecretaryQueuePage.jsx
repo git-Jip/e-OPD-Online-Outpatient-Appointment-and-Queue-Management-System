@@ -1,3 +1,4 @@
+import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
@@ -420,7 +421,7 @@ export function SecretaryQueuePage() {
                 {canAddPriority ? (
                   <div className="mt-2 border-t border-hairline pt-3">
                     <p className="mb-2 text-xs font-semibold uppercase text-ink-soft">Priority</p>
-                    <select
+                    <SearchableSelect
                       value={prioritySelections[queueId] ?? "SENIOR_CITIZEN"}
                       onChange={(event) => setPrioritySelections((current) => ({ ...current, [queueId]: event.target.value }))}
                       className="w-full rounded-lg border border-hairline px-2 py-2 text-sm"
@@ -428,7 +429,7 @@ export function SecretaryQueuePage() {
                       <option value="SENIOR_CITIZEN">Senior citizen</option>
                       <option value="PERSON_WITH_DISABILITY">PWD</option>
                       <option value="PREGNANT">Pregnant</option>
-                    </select>
+                    </SearchableSelect>
                     <button type="button" onClick={() => requestPriority(queueId)} className="mt-2 w-full rounded-lg border border-pending-200 bg-pending-50 px-3 py-2 text-sm font-semibold text-pending-800">Add priority</button>
                   </div>
                 ) : null}

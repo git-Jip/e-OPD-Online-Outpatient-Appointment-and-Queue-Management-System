@@ -5,14 +5,14 @@ process.env.NODE_ENV = "test";
 process.env.DATABASE_URL ??= "postgresql://placeholder:placeholder@127.0.0.1:5432/placeholder";
 process.env.JWT_SECRET ??= "test-only-jwt-secret-with-32-characters";
 
-const { authenticate, requireReverification } = await import("../../src/middleware/auth.js");
+const { authenticate, requireProfileReverification, requireReverification } = await import("../../src/middleware/auth.js");
 const { doctorModuleRouter } = await import("../../src/routes/doctorModuleRoutes.js");
 const { patientRouter } = await import("../../src/routes/patientRoutes.js");
 const { staffRouter } = await import("../../src/routes/staffRoutes.js");
 
 function handlers(router, method, path) {
   assert.ok(router.stack.some((layer) => layer.handle === authenticate),
-    "role router must retain the Clerk identity and app-MFA gate");
+    "role router must retain the authenticated identity and session MFA gate");
   const route = router.stack.find((layer) =>
     layer.route?.path === path && layer.route.methods[method]);
   assert.ok(route, `${method.toUpperCase()} ${path} route must exist`);
@@ -46,12 +46,20 @@ test("named no-extra-prompt actions keep the role MFA gate but skip action step-
   }
 });
 
+test("personnel profile routes reserve fresh proof for sensitive email changes", () => {
+  for (const router of [doctorModuleRouter, staffRouter]) {
+    const profileHandlers = handlers(router, "put", "/profile");
+    assert.ok(profileHandlers.includes(requireProfileReverification),
+      "Personnel profile email changes must retain conditional action proof");
+    assert.ok(!profileHandlers.includes(requireReverification),
+      "Routine personnel profile editing must not request a fresh sign-in");
+  }
+});
+
 test("other sensitive actions still require a fresh proof", () => {
   for (const [router, method, path] of [
-    [doctorModuleRouter, "put", "/profile"],
     [doctorModuleRouter, "delete", "/medical-requests/:id/document"],
     [patientRouter, "put", "/profile"],
-    [staffRouter, "put", "/profile"],
   ]) {
     assert.ok(handlers(router, method, path).includes(requireReverification),
       `${method.toUpperCase()} ${path} must retain action step-up`);

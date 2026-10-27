@@ -36,7 +36,7 @@ test("session reads do not spend the shared credential budget, which still block
     },
     ...(method === "POST" ? { body: "{}" } : {}),
   });
-  const credentialPaths = ["/supabase/sync", "/login", "/signup", "/forgot-password", "/reset-password"];
+  const credentialPaths = ["/supabase/sync", "/password-login", "/login", "/signup", "/forgot-password", "/reset-password"];
   const readPaths = ["/me", "/sessions", "/mfa/status"];
   try {
     for (let index = 0; index < 75; index += 1) {

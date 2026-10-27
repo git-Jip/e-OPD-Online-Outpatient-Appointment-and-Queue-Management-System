@@ -1,3 +1,4 @@
+import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 import { useCallback, useEffect, useState } from "react";
 import { DiagnosisInput } from "../../components/common/DiagnosisInput.jsx";
 import { Link } from "react-router-dom";
@@ -441,7 +442,7 @@ export function DoctorAppointmentsPage({
 
               <label className="min-w-48 text-sm font-semibold text-ink">
                 Status
-                <select
+                <SearchableSelect
                   value={status}
                   disabled={view === "REQUESTS"}
                   onChange={(event) => setStatus(event.target.value)}
@@ -459,7 +460,7 @@ export function DoctorAppointmentsPage({
                         : item.replaceAll("_", " ")}
                     </option>
                   ))}
-                </select>
+                </SearchableSelect>
               </label>
             </>
           }
@@ -618,7 +619,7 @@ export function DoctorAppointmentsPage({
         ) : null}
         <label className="rounded-xl border border-hairline bg-white p-4 text-sm font-semibold text-ink">
           Status
-          <select
+          <SearchableSelect
             value={status}
             disabled={view === "REQUESTS"}
             onChange={(event) => setStatus(event.target.value)}
@@ -636,7 +637,7 @@ export function DoctorAppointmentsPage({
                   : item.replaceAll("_", " ")}
               </option>
             ))}
-          </select>
+          </SearchableSelect>
         </label>
       </div>
       )}

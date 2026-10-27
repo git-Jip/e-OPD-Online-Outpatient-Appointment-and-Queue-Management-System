@@ -152,7 +152,9 @@ export async function listAvailableDoctors() {
         .filter(Boolean)
         .join(" "),
       specialization: doctor.specialization,
+      subSpecialization: doctor.subSpecialization ?? null,
       roomNumber: doctor.roomNumber,
+      bio: doctor.bio ?? "",
       // What this doctor offers is the union of their active windows.
       methods: ["SCHEDULE", "APPOINTMENT"].filter((method) =>
         doctor.schedules.some((schedule) =>
@@ -192,6 +194,7 @@ function toDoctorSummary(doctor) {
       .filter(Boolean)
       .join(" "),
     specialization: doctor.specialization,
+    subSpecialization: doctor.subSpecialization ?? null,
   };
 }
 

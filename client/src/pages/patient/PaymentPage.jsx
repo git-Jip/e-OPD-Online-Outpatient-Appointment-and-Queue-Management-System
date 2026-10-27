@@ -1,3 +1,4 @@
+import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useSearchParams } from "react-router-dom";
@@ -1250,23 +1251,23 @@ export function PaymentPage() {
           <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <label className="text-sm font-medium text-ink">
               Transaction type
-              <select name="type" value={historyFilters.type} onChange={changeHistoryFilter} className="mt-1 w-full rounded-xl border border-hairline bg-white px-3 py-2">
+              <SearchableSelect name="type" value={historyFilters.type} onChange={changeHistoryFilter} className="mt-1 w-full rounded-xl border border-hairline bg-white px-3 py-2">
                 <option value="ALL">All types</option>
                 <option value="APPOINTMENT">Appointment</option>
                 <option value="SCHEDULE">Clinic queue</option>
                 <option value="MEDICAL_REQUEST">Medical request</option>
-              </select>
+              </SearchableSelect>
             </label>
             <label className="text-sm font-medium text-ink">
               Payment method
-              <select name="method" value={historyFilters.method} onChange={changeHistoryFilter} className="mt-1 w-full rounded-xl border border-hairline bg-white px-3 py-2">
+              <SearchableSelect name="method" value={historyFilters.method} onChange={changeHistoryFilter} className="mt-1 w-full rounded-xl border border-hairline bg-white px-3 py-2">
                 <option value="ALL">All methods</option>
                 <option value="CASH">Cash</option>
                 <option value="CARD">Card</option>
                 <option value="E_WALLET">E-wallet</option>
                 <option value="ONLINE">Online banking</option>
                 <option value="FULL_DISCOUNT">Full discount</option>
-              </select>
+              </SearchableSelect>
             </label>
             <label className="text-sm font-medium text-ink">
               Date from
