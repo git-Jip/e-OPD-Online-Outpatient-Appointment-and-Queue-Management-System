@@ -136,7 +136,6 @@ export function AdminUsersPage() {
   const assignRoleWithVerification = useReverifiedAction(
     assignManagedUserRole,
   );
-  const createUserWithVerification = useReverifiedAction(createManagedUser);
   const recoverMfaWithVerification = useReverifiedAction(
     recoverManagedUserMfa,
   );
@@ -380,7 +379,7 @@ export function AdminUsersPage() {
     setCreateError("");
 
     try {
-      const createdUser = await createUserWithVerification(form);
+      const createdUser = await createManagedUser(form);
       setMessage(
         createdUser.invitationSent
           ? "Personnel account created. Supabase sent a secure account invitation to the user."

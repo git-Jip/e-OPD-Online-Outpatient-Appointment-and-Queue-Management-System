@@ -42,10 +42,11 @@ function boundaryHandlers(router, method, path) {
   assert.fail(`Missing real route: ${method.toUpperCase()} ${path}`);
 }
 
-test("profile saves keep session authentication and MFA without a fresh sign-in prompt", async (t) => {
+test("profile saves and sensitive actions reuse the active verified session without additional prompts", async (t) => {
   const state = {
     role: "DOCTOR", email: "doctor@example.test", active: true, roleActive: true, permission: true,
-    enrolled: true, verified: true, revoked: false,
+    enrolled: true, verified: true, revoked: false, mfaRevoked: false, factorVersion: 2,
+    expiresAt: new Date(Date.now() + 60 * 60_000), mfaExpiresAt: new Date(Date.now() + 60 * 60_000),
     authenticatedAt: new Date(Date.now() - 30 * 60_000),
     stepUpAt: new Date(Date.now() - 30 * 60_000),
     calls: 0,
@@ -61,15 +62,19 @@ test("profile saves keep session authentication and MFA without a fresh sign-in 
     } },
     userMfaSession: { async findUnique({ where }) {
       assert.deepEqual(where.userId_clerkSessionId, { userId, clerkSessionId: sessionId });
-      return state.verified ? { factorVersion: 2, revokedAt: null,
-        expiresAt: new Date(Date.now() + 60_000), stepUpAt: state.stepUpAt } : null;
+      return state.verified ? { factorVersion: state.factorVersion,
+        revokedAt: state.mfaRevoked ? new Date() : null,
+        expiresAt: state.mfaExpiresAt, stepUpAt: state.stepUpAt } : null;
     } },
   };
   const sessionAuthentication = createAuthenticate({
     database, authConfigured: true, legacyEnabled: () => false,
     async verifyIdentity(token) {
-      if (token !== "verified-test-session") throw new AppError("Your session is invalid or expired.", 401);
-      return { user: { id: identityId }, sessionId, authenticatedAt: state.authenticatedAt };
+      if (token !== "verified-test-session" || state.expiresAt <= new Date()) {
+        throw new AppError("Your session is invalid or expired.", 401);
+      }
+      return { user: { id: identityId }, sessionId,
+        authenticatedAt: state.authenticatedAt, expiresAt: state.expiresAt };
     },
     async rememberSession(identity, localUserId) {
       assert.equal(identity.sessionId, sessionId);
@@ -77,7 +82,7 @@ test("profile saves keep session authentication and MFA without a fresh sign-in 
       if (state.revoked) throw new AppError("Your session is invalid or expired.", 401);
     },
   });
-  const recentProof = createRequireReverification({ database, legacyEnabled: () => false });
+  const currentSessionProof = createRequireReverification({ database, legacyEnabled: () => false });
   const profileProof = createRequireProfileReverification({ database, legacyEnabled: () => false });
   const permissionLookup = prisma.rolePermission.findFirst;
   prisma.rolePermission.findFirst = async ({ where }) => {
@@ -92,7 +97,7 @@ test("profile saves keep session authentication and MFA without a fresh sign-in 
     const guards = boundaryHandlers(router, method, path);
     assert.ok(guards.includes(authenticate), `${name} must still authenticate the session`);
     app[method](`/${name}`, ...guards.map((guard) => guard === authenticate
-      ? sessionAuthentication : guard === requireReverification ? recentProof
+      ? sessionAuthentication : guard === requireReverification ? currentSessionProof
         : guard === requireProfileReverification ? profileProof : guard), (req, res) => {
       schema?.parse(req.body);
       state.calls += 1;
@@ -110,10 +115,10 @@ test("profile saves keep session authentication and MFA without a fresh sign-in 
     assert.ok(!guards.includes(requireReverification),
       `${profile.role} own-profile editing must not request fresh credentials`);
     assert.ok(guards.includes(requireProfileReverification),
-      `${profile.role} must still protect a changed email address`);
+      `${profile.role} must still require current session assurance`);
   }
   assert.ok(boundaryHandlers(patientRouter, "put", "/profile").includes(requireReverification),
-    "Patient profile editing must retain its existing record-disclosure protection");
+    "Patient profile editing must retain current session authorization");
   const sensitive = [
     { name: "document-delete", role: "DOCTOR", router: doctorModuleRouter,
       method: "delete", path: "/medical-requests/:id/document" },
@@ -124,7 +129,7 @@ test("profile saves keep session authentication and MFA without a fresh sign-in 
   ];
   for (const action of sensitive) {
     assert.ok(mount(action.name, action.router, action.method, action.path).includes(requireReverification),
-      `${action.name} must retain recent credential and authenticator proof`);
+      `${action.name} must retain current session authorization`);
   }
   app.use(errorHandler);
   const server = app.listen(0, "127.0.0.1");
@@ -144,19 +149,25 @@ test("profile saves keep session authentication and MFA without a fresh sign-in 
     return { status: response.status, body };
   }
   try {
-    await t.test("routine saves accept an older, still-verified session for personnel roles", async () => {
+    await t.test("routine saves accept an older session without fresh authenticator proof", async () => {
       for (const profile of profiles) {
         state.role = profile.role;
-        const response = await request(profile.name);
-        assert.equal(response.status, 200, profile.role);
-        assert.deepEqual(response.body, { userId, role: profile.role });
+        for (const stepUpAt of [null, new Date(Date.now() - 30 * 60_000)]) {
+          state.stepUpAt = stepUpAt;
+          const response = await request(profile.name);
+          assert.equal(response.status, 200, profile.role);
+          assert.deepEqual(response.body, { userId, role: profile.role });
+        }
         assert.equal((await request(profile.name, "PUT", "verified-test-session",
           { email: " Doctor@EXAMPLE.test " })).status, 200, `${profile.role} email normalization`);
       }
     });
-    await t.test("invalid, revoked, suspended, wrong-role, and unpermitted sessions still fail", async () => {
+    await t.test("invalid, expired, revoked, suspended, wrong-role, and unpermitted sessions still fail", async () => {
       state.role = "DOCTOR";
       for (const token of [null, "invalid-token"]) assert.equal((await request("doctor", "PUT", token)).status, 401);
+      state.expiresAt = new Date(Date.now() - 1000);
+      assert.equal((await request("doctor")).status, 401);
+      state.expiresAt = new Date(Date.now() + 60 * 60_000);
       for (const field of ["revoked", "active", "roleActive", "permission"]) {
         state[field] = field === "revoked";
         assert.equal((await request("doctor")).status, field === "permission" ? 403 : 401, field);
@@ -168,41 +179,35 @@ test("profile saves keep session authentication and MFA without a fresh sign-in 
       assert.equal((await request("staff")).status, 403);
     });
     await t.test("profile editing still needs personnel enrollment and session MFA", async () => {
-      state.verified = false;
-      for (const profile of profiles) {
-        state.role = profile.role;
-        const response = await request(profile.name);
-        assert.equal(response.status, 403, profile.role);
-        assert.equal(response.body.details.code, "PERSONNEL_MFA_REQUIRED");
+      for (const [field, value] of [["verified", false], ["enrolled", false], ["mfaRevoked", true],
+        ["mfaExpiresAt", new Date(Date.now() - 1000)], ["factorVersion", 1]]) {
+        const previous = state[field];
+        state[field] = value;
+        for (const profile of profiles) {
+          state.role = profile.role;
+          const response = await request(profile.name);
+          assert.equal(response.status, 403, `${profile.role}: ${field}`);
+          assert.equal(response.body.details.code, "PERSONNEL_MFA_REQUIRED");
+        }
+        state[field] = previous;
       }
-      state.enrolled = false;
-      for (const profile of profiles) {
-        state.role = profile.role;
-        assert.equal((await request(profile.name)).status, 403, profile.role);
-      }
-      state.enrolled = true;
-      state.verified = true;
     });
-    await t.test("email changes still require fresh sign-in and authenticator proof", async () => {
+    await t.test("email changes reuse current session verification without requesting another code", async () => {
       for (const profile of profiles) {
         state.role = profile.role;
         state.authenticatedAt = new Date(Date.now() - 30 * 60_000);
         const changed = { email: "updated@example.test" };
-        const staleSignIn = await request(profile.name, "PUT", "verified-test-session", changed);
-        assert.equal(staleSignIn.status, 403, profile.role);
-        assert.equal(staleSignIn.body.details.code, "FIRST_FACTOR_REAUTH_REQUIRED");
-        state.authenticatedAt = new Date();
-        const staleMfa = await request(profile.name, "PUT", "verified-test-session", changed);
-        assert.equal(staleMfa.status, 403, profile.role);
-        assert.equal(staleMfa.body.details.code, "APPLICATION_MFA_STEP_UP_REQUIRED");
-        state.stepUpAt = new Date();
-        assert.equal((await request(profile.name, "PUT", "verified-test-session", changed)).status, 200, profile.role);
-        state.stepUpAt = new Date(Date.now() - 30 * 60_000);
+        for (const stepUpAt of [null, new Date(Date.now() - 30 * 60_000)]) {
+          state.stepUpAt = stepUpAt;
+          assert.equal((await request(profile.name, "PUT", "verified-test-session", changed)).status, 200, profile.role);
+        }
+        assert.ok(state.authenticatedAt < new Date(Date.now() - 10 * 60_000),
+          `${profile.role} email changes must not refresh the original sign-in`);
       }
       state.authenticatedAt = new Date(Date.now() - 30 * 60_000);
       state.email = undefined;
-      assert.equal((await request("staff")).body.details.code, "FIRST_FACTOR_REAUTH_REQUIRED",
-        "An unavailable current email must not bypass sensitive-change proof");
+      assert.equal((await request("staff")).status, 200,
+        "An unavailable current email must still allow a validated update using current session assurance");
       state.email = "doctor@example.test";
     });
     await t.test("missing or non-string email reaches real field validation and cannot save", async () => {
@@ -215,20 +220,16 @@ test("profile saves keep session authentication and MFA without a fresh sign-in 
         }
       }
     });
-    await t.test("sensitive actions still reject stale sign-in and stale authenticator proof", async () => {
+    await t.test("sensitive actions use verified sessions even without recent authenticator proof", async () => {
       for (const action of sensitive) {
         state.role = action.role;
         state.authenticatedAt = new Date(Date.now() - 30 * 60_000);
-        const staleSignIn = await request(action.name, action.method.toUpperCase());
-        assert.equal(staleSignIn.status, 403, action.name);
-        assert.equal(staleSignIn.body.details.code, "FIRST_FACTOR_REAUTH_REQUIRED");
-        state.authenticatedAt = new Date();
-        const staleAuthenticator = await request(action.name, action.method.toUpperCase());
-        assert.equal(staleAuthenticator.status, 403, action.name);
-        assert.equal(staleAuthenticator.body.details.code, "APPLICATION_MFA_STEP_UP_REQUIRED");
-        state.stepUpAt = new Date();
-        assert.equal((await request(action.name, action.method.toUpperCase())).status, 200, action.name);
-        state.stepUpAt = new Date(Date.now() - 30 * 60_000);
+        for (const stepUpAt of [null, new Date(Date.now() - 30 * 60_000)]) {
+          state.stepUpAt = stepUpAt;
+          assert.equal((await request(action.name, action.method.toUpperCase())).status, 200, action.name);
+        }
+        assert.ok(state.authenticatedAt < new Date(Date.now() - 10 * 60_000),
+          `${action.name} must not refresh the original sign-in`);
       }
     });
   } finally {

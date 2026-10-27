@@ -49,7 +49,7 @@ export function PasswordField({
      renders visually but is never announced. Always pass `name`. */
   const errorId = inputProps.name ? `${inputProps.name}-error` : undefined;
   const inputId = inputProps.id ?? inputProps.name;
-  const visibilityLabel = visible ? "Hide password" : "Show password";
+  const visibilityLabel = `${visible ? "Hide" : "Show"} ${typeof label === "string" ? label.toLowerCase() : "password"}`;
 
   return (
     <div className={`block ${className}`}>
@@ -78,7 +78,9 @@ export function PasswordField({
         <button
           type="button"
           aria-label={visibilityLabel}
+          aria-controls={inputId}
           aria-pressed={visible}
+          disabled={inputProps.disabled}
           onClick={onToggleVisibility}
           className="absolute right-2 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-xl border border-transparent text-brand-deep-600 transition hover:border-brand-deep-100 hover:bg-brand-deep-50 hover:text-brand-deep-700 sm:right-3"
         >

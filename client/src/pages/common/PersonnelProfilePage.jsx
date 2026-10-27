@@ -3,6 +3,7 @@ import { FormField } from "../../components/common/FormField.jsx";
 import { DoctorSpecializationSelect } from "../../components/common/DoctorSpecializationSelect.jsx";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
+import { getSensitiveActionError, useReverifiedAction } from "../../hooks/useReverifiedAction.js";
 import { getApiError } from "../../services/api.js";
 import { getPersonnelFieldError, personnelFieldRules } from "../../../../shared/personnelValidation.js";
 
@@ -68,6 +69,7 @@ export function PersonnelProfilePage({
   headerClassName = "shared-hero-card",
 }) {
   const { refreshUser } = useAuth();
+  const saveProfileWithVerification = useReverifiedAction(saveProfile);
   const [profile, setProfile] = useState(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -142,14 +144,14 @@ export function PersonnelProfilePage({
     setMessage("");
 
     try {
-      const nextProfile = await saveProfile(payload);
+      const nextProfile = await saveProfileWithVerification(payload);
       setProfile(nextProfile);
       setTouched({});
       dirtyRef.current = false;
       await refreshUser();
       setMessage("Profile updated successfully.");
     } catch (requestError) {
-      setError(getApiError(requestError));
+      setError(getSensitiveActionError(requestError));
     } finally {
       setSaving(false);
     }

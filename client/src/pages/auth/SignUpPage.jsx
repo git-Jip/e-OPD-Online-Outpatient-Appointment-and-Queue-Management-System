@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { GoogleAuthButton } from "../../components/common/GoogleAuthButton.jsx";
+import { PasswordField } from "../../components/common/PasswordField.jsx";
 import { PreAccountPatientForm } from "../../components/patient/PreAccountPatientForm.jsx";
 import { supabase } from "../../config/supabase.js";
 import { rememberAuthMode, useAuth } from "../../contexts/AuthContext.jsx";
@@ -9,8 +10,30 @@ import {
   clearPatientSignupDraft, getPatientSignupDraft, savePatientSignupDraft,
 } from "../../utils/patientSignupDraft.js";
 import { clearPatientSignupChoice, setPatientSignupChoice } from "../../utils/patientSignupChoice.js";
+import {
+  clearPatientSignupVerification, getPatientSignupVerification, savePatientSignupVerification,
+} from "../../utils/patientSignupVerification.js";
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const resendCooldownMs = 60 * 1000;
+const emailCodeVerificationEnabled =
+  import.meta.env.VITE_PATIENT_SIGNUP_EMAIL_CODE_ENABLED === "true";
+
+function signupRedirectUrl() {
+  const redirectTo = new URL("/auth/complete", window.location.origin);
+  redirectTo.searchParams.set("mode", "sign-up");
+  return redirectTo.toString();
+}
+
+function verificationErrorMessage(requestError) {
+  if (requestError.code === "otp_expired" || requestError.code === "otp_disabled"
+    || /invalid.*(code|token)|expired/i.test(requestError.message ?? "")) {
+    return "This code is invalid or has expired. Use the latest email or request a new code.";
+  }
+  if (requestError.status === 429) return "Too many attempts. Wait a moment before trying again.";
+  return requestError.response?.data?.message ?? requestError.message
+    ?? "Your email could not be verified. Please try again.";
+}
 
 export function SignUpPage() {
   const navigate = useNavigate();
@@ -19,11 +42,20 @@ export function SignUpPage() {
   const [patientChoice, setPatientChoice] = useState("");
   const [accountStep, setAccountStep] = useState(() => Boolean(getPatientSignupDraft()));
   const [formDetails, setFormDetails] = useState(null);
-  const [email, setEmail] = useState("");
+  const [pendingVerification, setPendingVerification] = useState(() =>
+    emailCodeVerificationEnabled ? getPatientSignupVerification() : null);
+  const [email, setEmail] = useState(() => pendingVerification?.email ?? "");
+  const [verificationCode, setVerificationCode] = useState("");
+  const [emailVerified, setEmailVerified] = useState(false);
+  const [currentTime, setCurrentTime] = useState(Date.now);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(() => Boolean(pendingVerification)
+    && sessionStorage.getItem("eopd_signup_terms_accepted") === "true");
   const [busy, setBusy] = useState(false);
+  const requestInFlight = useRef(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const canCreateAccount = Boolean(supabase)
@@ -32,18 +64,42 @@ export function SignUpPage() {
     && password.length >= 8
     && password === confirmPassword
     && termsAccepted;
+  const resendSeconds = pendingVerification
+    ? Math.max(0, Math.ceil((pendingVerification.requestedAt + resendCooldownMs - currentTime) / 1000))
+    : 0;
 
   useEffect(() => {
     if (!loading && user) navigate(getSignupCompletionPath(user), { replace: true });
   }, [loading, navigate, user]);
 
+  useEffect(() => {
+    if (!pendingVerification) return undefined;
+    const timer = window.setInterval(() => setCurrentTime(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [pendingVerification]);
+
+  function resetVerification() {
+    clearPatientSignupVerification();
+    setPendingVerification(null);
+    setVerificationCode("");
+    setEmailVerified(false);
+    setPassword("");
+    setConfirmPassword("");
+    setShowPassword(false);
+    setShowConfirmPassword(false);
+    setError("");
+    setNotice("");
+  }
+
   function choosePatientType(choice) {
+    resetVerification();
     clearPatientSignupDraft();
     setPatientSignupChoice(choice);
     setPatientChoice(choice);
     setAccountStep(false);
   }
   function changePatientType(details) {
+    resetVerification();
     setFormDetails(details);
     clearPatientSignupChoice();
     clearPatientSignupDraft();
@@ -51,11 +107,14 @@ export function SignUpPage() {
     setAccountStep(false);
   }
   function continueToAccount(details) {
+    resetVerification();
     savePatientSignupDraft(patientChoice, details);
     setFormDetails(details);
     setAccountStep(true);
   }
   function editPatientInformation() {
+    if (requestInFlight.current) return;
+    resetVerification();
     const draft = getPatientSignupDraft();
     if (draft) {
       setPatientChoice(draft.choice);
@@ -66,34 +125,120 @@ export function SignUpPage() {
 
   async function createAccount(event) {
     event.preventDefault();
-    if (!supabase || busy) return;
+    if (!supabase || requestInFlight.current) return;
     if (password.length < 8) { setError("Password must have at least 8 characters."); return; }
     if (password !== confirmPassword) { setError("Passwords do not match."); return; }
     if (!termsAccepted) { setError("Accept the terms and privacy notice to continue."); return; }
+    requestInFlight.current = true;
     setBusy(true); setError(""); setNotice("");
     rememberAuthMode("sign-up", true);
-    const redirectTo = new URL("/auth/complete", window.location.origin);
-    redirectTo.searchParams.set("mode", "sign-up");
     try {
       const { data, error: signUpError } = supabaseSignedIn
         ? await supabase.auth.updateUser({ password })
         : await supabase.auth.signUp({
-            email: email.trim(), password,
-            options: { emailRedirectTo: redirectTo.toString() },
+            email: email.trim().toLowerCase(), password,
+            options: { emailRedirectTo: signupRedirectUrl() },
           });
       if (signUpError) throw signUpError;
-      if (supabaseSignedIn || data.session) {
+      if (supabaseSignedIn || data?.session) {
         const result = await completeSupabaseSession("sign-up");
+        clearPatientSignupVerification();
         navigate(getSignupCompletionPath(result.user), { replace: true });
+      } else if (emailCodeVerificationEnabled) {
+        const pending = savePatientSignupVerification(email);
+        if (!pending) throw new Error("Your patient information expired. Enter it again before creating an account.");
+        setPendingVerification(pending);
+        setCurrentTime(Date.now());
+        setVerificationCode("");
+        setPassword("");
+        setConfirmPassword("");
+        setShowPassword(false);
+        setShowConfirmPassword(false);
       } else {
+        setPassword("");
+        setConfirmPassword("");
         setNotice("Check your email to verify the account, then return here to finish setup.");
       }
     } catch (requestError) {
       setError(requestError.response?.data?.message ?? requestError.message ??
         "The account could not be created.");
     } finally {
+      requestInFlight.current = false;
       setBusy(false);
     }
+  }
+
+  function currentVerification() {
+    const pending = getPatientSignupVerification();
+    if (pending && pending.email === pendingVerification?.email) return pending;
+    resetVerification();
+    setAccountStep(false);
+    setPatientChoice("");
+    setError("Your patient information expired. Enter it again before requesting a code.");
+    return null;
+  }
+
+  async function verifyEmail(event) {
+    event.preventDefault();
+    if (!supabase || requestInFlight.current) return;
+    const pending = currentVerification();
+    if (!pending) return;
+    if (!emailVerified && !/^\d{6}$/.test(verificationCode)) {
+      setError("Enter the six-digit code from your email.");
+      return;
+    }
+    requestInFlight.current = true;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      if (!emailVerified) {
+        rememberAuthMode("sign-up", true);
+        const { data, error: verifyError } = await supabase.auth.verifyOtp({
+          email: pending.email, token: verificationCode, type: "email",
+        });
+        if (verifyError) throw verifyError;
+        if (!data?.session) throw new Error("Your verified session is not ready. Please try again.");
+        setEmailVerified(true);
+        setVerificationCode("");
+      }
+      const result = await completeSupabaseSession("sign-up");
+      clearPatientSignupVerification();
+      navigate(getSignupCompletionPath(result.user), { replace: true });
+    } catch (requestError) {
+      setError(verificationErrorMessage(requestError));
+    } finally {
+      requestInFlight.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function resendCode() {
+    if (!supabase || requestInFlight.current || emailVerified) return;
+    const pending = currentVerification();
+    if (!pending || Date.now() < pending.requestedAt + resendCooldownMs) return;
+    requestInFlight.current = true;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const { error: resendError } = await supabase.auth.resend({
+        type: "signup", email: pending.email, options: { emailRedirectTo: signupRedirectUrl() },
+      });
+      if (resendError) throw resendError;
+      const refreshed = savePatientSignupVerification(pending.email);
+      if (!refreshed) throw new Error("Your patient information expired. Enter it again before requesting a code.");
+      setPendingVerification(refreshed);
+      setCurrentTime(Date.now());
+      setVerificationCode("");
+      setNotice("A new verification code was requested. Check your latest email.");
+    } catch (requestError) {
+      setError(verificationErrorMessage(requestError));
+    } finally {
+      requestInFlight.current = false;
+      setBusy(false);
+    }
+  }
+
+  function changeEmail() {
+    if (requestInFlight.current) return;
+    resetVerification();
   }
 
   if (!authenticationConfigured) {
@@ -109,6 +254,7 @@ export function SignUpPage() {
         Have you visited this hospital before?
       </h2>
       <p className="mt-2 text-sm leading-6 text-ink-soft">Choose one to continue creating your e-OPD account.</p>
+      {error ? <p role="alert" className="mt-4 rounded-xl bg-danger-50 p-3 text-sm text-danger-800">{error}</p> : null}
       <div className="mt-6 grid gap-3 sm:grid-cols-2">
         <button type="button" onClick={() => choosePatientType("new")}
           className="rounded-2xl border border-hairline bg-white p-5 text-left">
@@ -132,9 +278,41 @@ export function SignUpPage() {
       <span className="font-semibold text-ink">
         {(patientChoice || getPatientSignupDraft()?.choice) === "new" ? "New patient" : "Existing hospital patient"}
       </span>
-      <button type="button" onClick={editPatientInformation}
+      <button type="button" onClick={editPatientInformation} disabled={busy}
         className="font-semibold text-accent-700 underline">Edit patient information</button>
     </div>
+    {pendingVerification ? <section aria-labelledby="signup-verification-heading" className="space-y-5">
+      <div className="text-center">
+        <h2 id="signup-verification-heading" className="text-2xl font-semibold text-ink">Verify your email</h2>
+        <p className="mt-2 text-sm leading-6 text-ink-soft">Enter the six-digit code sent to{" "}
+          <span className="break-all font-semibold text-ink">{pendingVerification.email}</span>.
+          {" "}Keep this tab open while you check your inbox.</p>
+      </div>
+      {error ? <p role="alert" className="rounded-xl bg-danger-50 p-3 text-sm text-danger-800">{error}</p> : null}
+      {notice ? <p role="status" className="rounded-xl bg-brand-50 p-3 text-sm text-brand-900">{notice}</p> : null}
+      <form onSubmit={verifyEmail} className="space-y-4">
+        {!emailVerified ? <>
+          <label className="block text-sm font-medium" htmlFor="signup-verification-code">Verification code</label>
+          <input id="signup-verification-code" className="aesthetic-input text-center text-xl tracking-[0.35em]"
+            type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}"
+            maxLength={6} value={verificationCode}
+            onChange={(event) => { setVerificationCode(event.target.value.replace(/\D/g, "").slice(0, 6)); setError(""); }}
+            required disabled={busy} />
+        </> : <p role="status" className="text-center text-sm text-ink-soft">Your email is verified. Continue to finish setup.</p>}
+        <button type="submit" disabled={busy || (!emailVerified && !/^\d{6}$/.test(verificationCode))}
+          className="primary-action w-full disabled:cursor-not-allowed">
+          {busy ? "Verifying..." : emailVerified ? "Continue account setup" : "Verify email"}
+        </button>
+      </form>
+      <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-3 text-sm">
+        {!emailVerified ? <button type="button" onClick={resendCode} disabled={busy || resendSeconds > 0}
+          className="font-semibold text-accent-700 disabled:cursor-not-allowed disabled:text-ink-soft">
+          {resendSeconds > 0 ? `Resend in ${resendSeconds}s` : "Resend code"}
+        </button> : null}
+        {!emailVerified ? <button type="button" onClick={changeEmail} disabled={busy}
+          className="font-semibold text-accent-700 underline">Change email</button> : null}
+      </div>
+    </section> : <>
     <div className="text-center">
       <h2 className="text-2xl font-semibold text-ink">Create your account</h2>
       <p className="mt-1 text-sm text-ink-soft">{supabaseSignedIn
@@ -151,12 +329,12 @@ export function SignUpPage() {
         <input id="signup-email" className="aesthetic-input" type="email" autoComplete="email"
           value={email} onChange={(event) => setEmail(event.target.value)} required disabled={busy} />
       </> : null}
-      <label className="block text-sm font-medium" htmlFor="signup-password">Password</label>
-      <input id="signup-password" className="aesthetic-input" type="password" minLength={8}
+      <PasswordField id="signup-password" name="password" label="Password" minLength={8}
+        visible={showPassword} onToggleVisibility={() => setShowPassword((current) => !current)}
         autoComplete="new-password" value={password}
         onChange={(event) => setPassword(event.target.value)} required disabled={busy} />
-      <label className="block text-sm font-medium" htmlFor="signup-confirm-password">Confirm password</label>
-      <input id="signup-confirm-password" className="aesthetic-input" type="password" minLength={8}
+      <PasswordField id="signup-confirm-password" name="confirmPassword" label="Confirm password" minLength={8}
+        visible={showConfirmPassword} onToggleVisibility={() => setShowConfirmPassword((current) => !current)}
         autoComplete="new-password" value={confirmPassword}
         onChange={(event) => setConfirmPassword(event.target.value)} required disabled={busy} />
       <label className="flex items-start gap-2 text-sm">
@@ -167,7 +345,8 @@ export function SignUpPage() {
       </label>
       <button type="submit" disabled={!canCreateAccount}
         className="primary-action w-full disabled:cursor-not-allowed">
-        {busy ? "Creating account..." : supabaseSignedIn ? "Finish account setup" : "Send Verification Email"}
+        {busy ? "Creating account..." : supabaseSignedIn ? "Finish account setup"
+          : emailCodeVerificationEnabled ? "Send verification code" : "Send verification email"}
       </button>
     </form>
     <div className="flex items-center gap-3" aria-hidden="true">
@@ -179,5 +358,6 @@ export function SignUpPage() {
     <p className="text-center text-sm text-ink-soft">Already have an account?{" "}
       <Link to="/login" className="font-semibold text-accent-700">Sign in</Link>
     </p>
+    </>}
   </div>;
 }

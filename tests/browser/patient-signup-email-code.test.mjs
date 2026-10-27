@@ -1,0 +1,236 @@
+// Run from the repository root: node tests/browser/patient-signup-email-code.test.mjs
+import assert from "node:assert/strict";
+import console from "node:console";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL, URL } from "node:url";
+import { chromium, expect } from "@playwright/test";
+
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const { createServer } = await import(pathToFileURL(path.join(root, "client/node_modules/vite/dist/node/index.js")));
+const { default: react } = await import(pathToFileURL(path.join(root, "client/node_modules/@vitejs/plugin-react/dist/index.js")));
+const entry = `
+  import React from 'react';
+  import {createRoot} from 'react-dom/client';
+  import {MemoryRouter, Route, Routes} from 'react-router-dom';
+  import {SignUpPage} from '/src/pages/auth/SignUpPage.jsx';
+  window.authActions=[];
+  createRoot(document.getElementById('root')).render(
+    <MemoryRouter initialEntries={['/signup']}>
+      <Routes>
+        <Route path="/signup" element={<SignUpPage/>}/>
+        <Route path="/patient/profile" element={<h1>Patient information setup</h1>}/>
+        <Route path="/patient/dashboard" element={<h1>Patient workspace</h1>}/>
+      </Routes>
+    </MemoryRouter>
+  );
+`;
+const server = await createServer({
+  configFile: false, root: path.join(root, "client"), logLevel: "error",
+  define: { "import.meta.env.VITE_PATIENT_SIGNUP_EMAIL_CODE_ENABLED": JSON.stringify("true") },
+  cacheDir: path.join(root, "node_modules/.cache/patient-signup-email-code-browser"),
+  plugins: [{
+    name: "isolated-patient-signup-email-code", enforce: "pre",
+    resolveId(id) { if (id === "/patient-signup-fixture.jsx") return "/__patient-signup-fixture.jsx"; },
+    load(id) {
+      if (id === "/__patient-signup-fixture.jsx") return entry;
+      const normalized = id.replaceAll("\\", "/");
+      if (normalized.endsWith("/contexts/AuthContext.jsx")) return `
+        export function rememberAuthMode(mode,termsAccepted) { window.authActions.push({type:'mode',mode,termsAccepted}); }
+        export function useAuth() { return {
+          user:null, loading:false, authError:null, authenticationConfigured:true,
+          supabaseSignedIn:new URLSearchParams(location.search).get('scenario')==='invite',
+          completeSupabaseSession:async(mode)=>{
+            window.authActions.push({type:'complete',mode});
+            if(window.syncFailures>0) {
+              window.syncFailures-=1;
+              throw new Error('Account setup is temporarily unavailable. Please try again.');
+            }
+            return {user:{id:'fixture-patient',role:'PATIENT',profileComplete:false}};
+          }
+        }; }
+      `;
+      if (normalized.endsWith("/config/supabase.js")) return `
+        export const supabase={auth:{
+          signUp:async(input)=>{
+            window.authActions.push({type:'signup',input});
+            return {data:{user:{id:'fixture-patient'},session:null},error:null};
+          },
+          verifyOtp:async(input)=>{
+            const mode = window.authActions.at(-1);
+            if(mode?.type!=='mode'||mode.mode!=='sign-up'||mode.termsAccepted!==true) {
+              throw new Error('Signup intent and consent must be restored before email verification.');
+            }
+            window.authActions.push({type:'verify',input});
+            if(input.token!=='123456') return {data:{user:null,session:null},error:{message:'The verification code is invalid or has expired.'}};
+            return {data:{user:{id:'fixture-patient'},session:{access_token:'fixture-access',refresh_token:'fixture-refresh'}},error:null};
+          },
+          resend:async(input)=>{
+            window.authActions.push({type:'resend',input});
+            return window.resendLimited
+              ? {error:{status:429,message:'For security purposes, please try again in 60 seconds.'}}
+              : {error:null};
+          },
+          updateUser:async(input)=>{
+            window.authActions.push({type:'updateUser',input});
+            return {data:{user:{id:'fixture-patient'}},error:null};
+          },
+          signInWithOAuth:async(input)=>{
+            window.authActions.push({type:'google',input});
+            return {data:{},error:null};
+          }
+        }};
+      `;
+    },
+    configureServer(instance) {
+      instance.middlewares.use(async (req, res, next) => {
+        if (new URL(req.url, "http://fixture.test").pathname !== "/signup") return next();
+        res.setHeader("Content-Type", "text/html");
+        res.end(await instance.transformIndexHtml(req.url, '<!doctype html><html><body><div id="root"></div><script type="module" src="/patient-signup-fixture.jsx"></script></body></html>'));
+      });
+    },
+  }, react()],
+  resolve: { dedupe: ["react", "react-dom"] },
+  server: { host: "127.0.0.1", port: 0, fs: { allow: [root, await fs.realpath(path.join(root, "client/node_modules"))] } },
+  optimizeDeps: { entries: [], include: ["react", "react-dom/client", "react-router-dom", "axios"] },
+});
+
+let browser;
+try {
+  await server.listen();
+  browser = await chromium.launch({ headless: true, channel: "chrome" });
+  const context = await browser.newContext();
+  const errors = [];
+  await context.addInitScript(() => {
+    if (!globalThis.sessionStorage.getItem("fixture-draft-initialized")) {
+      globalThis.sessionStorage.setItem("fixture-draft-initialized", "true");
+      globalThis.sessionStorage.setItem("eopd_patient_signup_draft", JSON.stringify({
+        choice: "new", details: {firstName: "Fixture", lastName: "Patient"},
+        createdAt: Date.now(), boundUserId: null,
+      }));
+    }
+    globalThis.open = () => { throw new Error("Email-code signup must stay in its existing tab."); };
+  });
+  await context.route("**/*", async (route) => {
+    assert.equal(new URL(route.request().url()).hostname, "127.0.0.1", "The fixture must never contact a live auth or email service.");
+    await route.continue();
+  });
+  const page = await context.newPage();
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.clock.install();
+  const url = `http://127.0.0.1:${server.httpServer.address().port}/signup`;
+  const actions = (type) => page.evaluate((wanted) => globalThis.authActions.filter((action) => action.type === wanted), type);
+  const storage = () => page.evaluate(() => ({
+    local: {...globalThis.localStorage}, session: {...globalThis.sessionStorage},
+  }));
+  const pending = () => page.evaluate(() => JSON.parse(globalThis.sessionStorage.getItem("eopd_patient_signup_verification")));
+  await page.goto(url);
+  const password = page.getByLabel("Password", {exact: true});
+  const confirmation = page.getByLabel("Confirm password", {exact: true});
+  await page.getByLabel("Email address", {exact: true}).fill("Patient@Example.test");
+  await password.fill("fixture-password-for-signup");
+  await confirmation.fill("fixture-password-for-signup");
+  await page.getByRole("button", {name: "Show password", exact: true}).click();
+  await expect(password).toHaveAttribute("type", "text");
+  await expect(confirmation).toHaveAttribute("type", "password");
+  await page.getByRole("button", {name: "Show confirm password", exact: true}).click();
+  await expect(confirmation).toHaveAttribute("type", "text");
+  await page.getByRole("button", {name: "Hide password", exact: true}).click();
+  await expect(password).toHaveAttribute("type", "password");
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", {name: "Send verification code", exact: true}).click();
+  await expect(page.getByRole("heading", {name: "Verify your email", exact: true})).toBeVisible();
+  assert.equal((await actions("signup")).length, 1);
+  assert.equal((await actions("complete")).length, 0, "No patient sync before email verification.");
+  assert.equal((await pending()).email, "patient@example.test");
+  assert.equal(await password.count(), 0);
+  assert.equal(JSON.stringify(await storage()).includes("fixture-password-for-signup"), false);
+  assert.equal(context.pages().length, 1);
+
+  const code = page.getByLabel("Verification code", {exact: true});
+  const verify = page.getByRole("button", {name: "Verify email", exact: true});
+  await code.fill("12");
+  await expect(verify).toBeDisabled();
+  await code.fill("111111");
+  await verify.click();
+  await expect(page.getByRole("alert")).toContainText("invalid or has expired");
+  assert.equal((await actions("complete")).length, 0);
+  assert.ok((await storage()).session.eopd_patient_signup_draft);
+  assert.equal(JSON.stringify(await storage()).includes("111111"), false);
+  await code.fill("123456");
+  await page.reload();
+  await expect(page.getByRole("heading", {name: "Verify your email", exact: true})).toBeVisible();
+  await expect(code).toHaveValue("");
+  assert.equal((await actions("signup")).length, 0, "Reload must not send another email.");
+  assert.equal((await actions("complete")).length, 0);
+  assert.equal(JSON.stringify(await storage()).includes("123456"), false);
+  await expect(page.getByRole("button", {name: /Resend in \d+s/})).toBeDisabled();
+
+  await page.clock.fastForward(60_001);
+  await page.evaluate(() => { globalThis.resendLimited = true; });
+  await page.getByRole("button", {name: "Resend code", exact: true}).click();
+  await expect(page.getByRole("alert")).toContainText("Too many attempts. Wait a moment before trying again.");
+  const resendInputs = (await actions("resend")).map((action) => action.input);
+  assert.equal(resendInputs.length, 1);
+  assert.equal(resendInputs[0].type, "signup");
+  assert.equal(resendInputs[0].email, "patient@example.test");
+  assert.equal((await actions("complete")).length, 0);
+  await page.clock.fastForward(60_001);
+  await page.evaluate(() => { globalThis.resendLimited = false; });
+  await page.getByRole("button", {name: "Resend code", exact: true}).click();
+  await expect(page.getByRole("button", {name: /Resend in \d+s/})).toBeDisabled();
+  assert.equal((await actions("resend")).length, 2);
+  await page.getByRole("button", {name: "Change email", exact: true}).click();
+  await expect(page.getByRole("heading", {name: "Create your account", exact: true})).toBeVisible();
+  assert.equal(await pending(), null);
+  await expect(password).toHaveValue("");
+  await expect(confirmation).toHaveValue("");
+  await page.getByLabel("Email address", {exact: true}).fill("second@example.test");
+  await password.fill("fixture-password-for-signup");
+  await confirmation.fill("fixture-password-for-signup");
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", {name: "Send verification code", exact: true}).click();
+  await code.fill("123456");
+  await page.evaluate(() => { globalThis.syncFailures = 1; });
+  await verify.click();
+  await expect(page.getByRole("alert")).toContainText("Account setup is temporarily unavailable.");
+  await expect(code).toHaveCount(0);
+  await page.getByRole("button", {name: "Continue account setup", exact: true}).click();
+  await expect(page.getByRole("heading", {name: "Patient information setup", exact: true})).toBeVisible();
+  assert.deepEqual((await actions("verify")).map((action) => action.input), [{email: "second@example.test", token: "123456", type: "email"}]);
+  assert.deepEqual(await actions("complete"), [{type: "complete", mode: "sign-up"}, {type: "complete", mode: "sign-up"}]);
+  assert.equal(await pending(), null);
+  assert.equal(context.pages().length, 1);
+
+  // An existing invitation session still sets its password without sending a new signup code.
+  const invite = await context.newPage();
+  invite.on("pageerror", (error) => errors.push(error.message));
+  await invite.goto(`${url}?scenario=invite`);
+  await invite.getByLabel("Password", {exact: true}).fill("fixture-invitation-password");
+  await invite.getByLabel("Confirm password", {exact: true}).fill("fixture-invitation-password");
+  await invite.getByRole("checkbox").check();
+  await invite.getByRole("button", {name: "Finish account setup", exact: true}).click();
+  await expect(invite.getByRole("heading", {name: "Patient information setup", exact: true})).toBeVisible();
+  assert.deepEqual(await invite.evaluate(() => globalThis.authActions.filter((action) => ["signup", "verify", "updateUser", "complete"].includes(action.type))), [
+    {type: "updateUser", input: {password: "fixture-invitation-password"}},
+    {type: "complete", mode: "sign-up"},
+  ]);
+  await invite.close();
+
+  // Google retains its OAuth handoff and does not create an email-code request.
+  const google = await context.newPage();
+  google.on("pageerror", (error) => errors.push(error.message));
+  await google.goto(url);
+  await google.getByRole("checkbox").check();
+  await google.getByRole("button", {name: "Create account with Google", exact: true}).click();
+  const googleActions = await google.evaluate(() => globalThis.authActions);
+  assert.equal(googleActions.filter((action) => action.type === "google").length, 1);
+  assert.equal(googleActions.find((action) => action.type === "google").input.provider, "google");
+  assert.equal(googleActions.filter((action) => ["signup", "verify", "complete"].includes(action.type)).length, 0);
+  await google.close();
+  assert.deepEqual(errors, []);
+  console.log("Patient email-code signup browser checks passed: original tab, verification gate, invalid code, reload, storage, resend cooldown/limit, changed email, password visibility, invitations, and Google.");
+} finally {
+  await browser?.close();
+  await server.close();
+}

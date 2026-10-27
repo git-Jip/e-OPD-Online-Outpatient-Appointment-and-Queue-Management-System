@@ -1,119 +1,93 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import express from "express";
 
+process.env.DOTENV_CONFIG_PATH = fileURLToPath(new URL("./missing-test-environment", import.meta.url));
 process.env.NODE_ENV = "test";
-process.env.DATABASE_URL ??= "postgresql://placeholder:placeholder@127.0.0.1:5432/placeholder";
-process.env.JWT_SECRET ??= "test-only-jwt-secret-with-32-characters";
+process.env.DATABASE_URL = "postgresql://placeholder:placeholder@127.0.0.1:1/placeholder";
+process.env.JWT_SECRET = "test-only-jwt-secret-with-32-characters";
 
-const { createAuthenticate, createRequireReverification } = await import("../../src/middleware/auth.js");
+const { createRequireReverification } = await import("../../src/middleware/auth.js");
 const { errorHandler } = await import("../../src/middleware/errorHandler.js");
-
 const userId = "8f1805a9-149e-45b1-9c07-04258eff2b6e";
-const sessionId = `sess_${"A".repeat(24)}`;
+const sessionId = "3a1c62e5-b451-4d74-95d2-f1a5c0699b15";
+const oldSignIn = new Date(Date.now() - 24 * 60 * 60_000);
 
-test("sensitive handler runs only after recent Clerk first factor and app TOTP", async () => {
-  let role = "DOCTOR";
-  let enrolled = true;
-  let stepUpAt = null;
-  let appEnabled = true;
+test("sensitive actions reuse the current authenticator session without another challenge", async (t) => {
+  const state = { role: "DOCTOR", enrolled: true, verified: true, stepUpAt: null,
+    revokedAt: null, expiresAt: new Date(Date.now() + 60 * 60_000),
+    factorVersion: 1, authenticatedAt: oldSignIn, identity: true };
   let sideEffects = 0;
   const database = {
-    user: {
-      async findUnique() {
-        return { id: userId, status: "ACTIVE", role: { code: role, isActive: true } };
-      },
-    },
-    userMfaFactor: {
-      async findUnique() {
-        return enrolled ? { confirmedAt: new Date(), version: 1 } : null;
-      },
-    },
-    userMfaSession: {
-      async findUnique() {
-        return { factorVersion: 1, expiresAt: new Date(Date.now() + 60_000),
-          revokedAt: null, stepUpAt };
-      },
-    },
-  };
-  const getClerkAuth = (req, options) => {
-    assert.deepEqual(options, { acceptsToken: "session_token" });
-    return req.auth();
-  };
-  const options = {
-    database,
-    getClerkAuth,
-    legacyEnabled: () => false,
-    applicationMfaEnabled: () => appEnabled,
-    verifyClerkSession: async () => {},
+    userMfaFactor: { async findUnique() {
+      return state.enrolled ? { confirmedAt: new Date(), version: 1 } : null;
+    } },
+    userMfaSession: { async findUnique() {
+      return state.verified ? { factorVersion: state.factorVersion, expiresAt: state.expiresAt,
+        revokedAt: state.revokedAt, stepUpAt: state.stepUpAt } : null;
+    } },
   };
   const app = express();
-  app.use((req, _res, next) => {
-    const firstFactorFresh = req.get("x-first-factor") === "fresh";
-    const clerkMfaFresh = req.get("x-clerk-mfa") === "fresh";
-    const auth = {
-      isAuthenticated: true,
-      userId: "user_verified",
-      sessionId,
-      factorVerificationAge: clerkMfaFresh ? [0, 0] : [0, -1],
-      has({ reverification }) {
-        return typeof reverification === "string" ? clerkMfaFresh :
-          reverification.level === "first_factor" && firstFactorFresh;
-      },
-    };
-    req.auth = () => auth;
+  app.post("/sensitive", (req, _res, next) => {
+    // Registered authenticated-route chains are covered by the admin/profile
+    // suites; this fixture isolates the shared action guard.
+    req.auth = state.identity ? { userId, authSessionId: sessionId,
+      role: state.role, authenticatedAt: state.authenticatedAt } : undefined;
     next();
-  });
-  app.post("/sensitive",
-    createAuthenticate({ ...options, clerkConfigured: true }),
-    createRequireReverification(options),
-    (_req, res) => { sideEffects += 1; res.status(204).end(); });
+  }, createRequireReverification({ database, legacyEnabled: () => false }),
+  (_req, res) => { sideEffects += 1; res.status(204).end(); });
   app.use(errorHandler);
-  const server = await new Promise((resolve) => {
-    const listening = app.listen(0, "127.0.0.1", () => resolve(listening));
-  });
-  const url = `http://127.0.0.1:${server.address().port}/sensitive`;
-  const request = async (headers = {}) => {
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise((resolve) => server.once("listening", resolve));
+  async function request() {
     const before = sideEffects;
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { authorization: "Bearer simulated-clerk-session", ...headers },
-    });
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/sensitive`, { method: "POST" });
+    const body = response.status === 204 ? null : await response.json();
     assert.equal(sideEffects - before, response.status === 204 ? 1 : 0);
-    return response;
-  };
+    return { status: response.status, body };
+  }
   try {
-    stepUpAt = new Date();
-    const noFirstFactor = await request();
-    assert.equal(noFirstFactor.status, 403);
-    assert.deepEqual((await noFirstFactor.json()).clerk_error.metadata.reverification,
-      { afterMinutes: 10, level: "first_factor" });
-
-    stepUpAt = null;
-    assert.equal((await request({ "x-first-factor": "fresh" })).status, 403);
-    stepUpAt = new Date(Date.now() - 11 * 60_000);
-    assert.equal((await request({ "x-first-factor": "fresh" })).status, 403);
-    stepUpAt = new Date();
-    assert.equal((await request({ "x-first-factor": "fresh" })).status, 204);
-
-    role = "PATIENT";
-    enrolled = false;
-    stepUpAt = null;
-    assert.equal((await request()).status, 403, "patient without MFA needs first factor");
-    assert.equal((await request({ "x-first-factor": "fresh" })).status, 204);
-    enrolled = true;
-    assert.equal((await request({ "x-first-factor": "fresh" })).status, 403);
-    stepUpAt = new Date();
-    assert.equal((await request()).status, 204,
-      "patient with MFA needs recent app factor instead of first-factor recheck");
-    assert.equal((await request({ "x-first-factor": "fresh" })).status, 204);
-
-    role = "DOCTOR";
-    appEnabled = false;
-    assert.equal((await request()).status, 403, "old Clerk gate stays active");
-    assert.equal((await request({ "x-clerk-mfa": "fresh" })).status, 204);
+    await t.test("all roles accept an older sign-in with a verified authenticator session", async () => {
+      for (const role of ["ADMIN", "DOCTOR", "DOCTOR_SECRETARY", "OPD_STAFF", "PATIENT"]) {
+        state.role = role;
+        for (const stepUpAt of [null, new Date(Date.now() - 24 * 60 * 60_000)]) {
+          state.stepUpAt = stepUpAt;
+          assert.equal((await request()).status, 204, `${role}, stepUpAt=${stepUpAt}`);
+        }
+      }
+      assert.equal(state.authenticatedAt, oldSignIn);
+    });
+    await t.test("patients without an authenticator use their existing authenticated session", async () => {
+      state.role = "PATIENT";
+      state.enrolled = false;
+      state.stepUpAt = null;
+      assert.equal((await request()).status, 204);
+      state.enrolled = true;
+      state.verified = false;
+      const response = await request();
+      assert.equal(response.status, 403);
+      assert.equal(response.body.details.code, "PATIENT_MFA_REQUIRED");
+      state.verified = true;
+    });
+    await t.test("personnel require an enrolled, valid authenticator session", async () => {
+      state.role = "DOCTOR";
+      for (const [field, value] of [["enrolled", false], ["verified", false], ["revokedAt", new Date()],
+        ["expiresAt", new Date(Date.now() - 1000)], ["factorVersion", 2]]) {
+        const previous = state[field];
+        state[field] = value;
+        const response = await request();
+        assert.equal(response.status, 403, field);
+        assert.equal(response.body.details.code, "PERSONNEL_MFA_REQUIRED", field);
+        state[field] = previous;
+      }
+    });
+    await t.test("missing authenticated identity still fails before any action", async () => {
+      state.identity = false;
+      assert.equal((await request()).status, 401);
+    });
   } finally {
-    await new Promise((resolve, reject) =>
-      server.close((error) => error ? reject(error) : resolve()));
+    server.closeAllConnections();
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
 });

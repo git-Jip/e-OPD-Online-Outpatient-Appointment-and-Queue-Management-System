@@ -38,7 +38,6 @@ adminRouter.get("/users", authorizePermission("MANAGE_USERS"), getUsers);
 adminRouter.post(
   "/users",
   authorizePermission("MANAGE_USERS"),
-  requireReverification,
   createUser,
 );
 adminRouter.patch(

@@ -833,19 +833,22 @@ export async function assignManagedUserRole(actor, userId, input) {
         profileCreated.opdStaff = true;
       }
 
-      if (input.role === "DOCTOR_SECRETARY" && !existing.doctorSecretary) {
-        requireAssignmentField(input, "firstName", "A first name is required.");
-        requireAssignmentField(input, "lastName", "A last name is required.");
-        requireAssignmentField(
-          input,
-          "contactNumber",
-          "A contact number is required.",
-        );
-        requireAssignmentField(
-          input,
-          "employeeNumber",
-          "An employee number is required.",
-        );
+      if (input.role === "DOCTOR_SECRETARY" &&
+          (!existing.doctorSecretary || input.assignedDoctorId !== undefined)) {
+        if (!existing.doctorSecretary) {
+          requireAssignmentField(input, "firstName", "A first name is required.");
+          requireAssignmentField(input, "lastName", "A last name is required.");
+          requireAssignmentField(
+            input,
+            "contactNumber",
+            "A contact number is required.",
+          );
+          requireAssignmentField(
+            input,
+            "employeeNumber",
+            "An employee number is required.",
+          );
+        }
         requireAssignmentField(
           input,
           "assignedDoctorId",
@@ -855,7 +858,7 @@ export async function assignManagedUserRole(actor, userId, input) {
         const doctor = await transaction.doctor.findFirst({
           where: {
             id: input.assignedDoctorId,
-            user: { status: "ACTIVE" },
+            user: { status: "ACTIVE", deletedAt: null, role: { code: "DOCTOR", isActive: true } },
           },
           select: { id: true },
         });
@@ -864,16 +867,23 @@ export async function assignManagedUserRole(actor, userId, input) {
           throw new AppError("Select an active doctor for this secretary.", 400);
         }
 
-        await transaction.doctorSecretary.create({
-          data: {
-            userId,
-            ...commonProfileData,
-            employeeNumber,
-            position: input.position || "Secretary",
-            assignedDoctorId: input.assignedDoctorId,
-          },
-        });
-        profileCreated.doctorSecretary = true;
+        if (existing.doctorSecretary) {
+          await transaction.doctorSecretary.update({
+            where: { id: existing.doctorSecretary.id },
+            data: { assignedDoctorId: doctor.id },
+          });
+        } else {
+          await transaction.doctorSecretary.create({
+            data: {
+              userId,
+              ...commonProfileData,
+              employeeNumber,
+              position: input.position || "Secretary",
+              assignedDoctorId: doctor.id,
+            },
+          });
+          profileCreated.doctorSecretary = true;
+        }
       }
     });
   } catch (error) {
@@ -900,11 +910,13 @@ export async function assignManagedUserRole(actor, userId, input) {
     entityId: userId,
     oldValues: {
       role: oldRole,
+      assignedDoctorId: existing.doctorSecretary?.assignedDoctorId ?? null,
       specialization: existing.doctor?.specialization ?? null,
       subSpecialization: existing.doctor?.subSpecialization ?? null,
     },
     newValues: {
       role: input.role,
+      assignedDoctorId: serialized.assignedDoctor?.id ?? null,
       specialization: serialized.specialization,
       subSpecialization: serialized.subSpecialization,
       doctorProfileCreated: profileCreated.doctor,

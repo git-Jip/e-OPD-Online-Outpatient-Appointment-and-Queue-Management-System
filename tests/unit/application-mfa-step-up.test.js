@@ -3,61 +3,47 @@ import test from "node:test";
 import { retryAfterApplicationMfaStepUp } from
   "../../client/src/utils/applicationMfaStepUp.js";
 
-const needsStepUp = () => Object.assign(new Error("Verify authenticator"), {
-  response: { status: 403, data: {
-    details: { code: "APPLICATION_MFA_STEP_UP_REQUIRED" },
-  } },
-});
-
-test("sensitive action retries once after app authenticator proof", async () => {
+test("actions execute once with their arguments and result preserved", async () => {
+  const target = { id: "target" };
+  const result = { saved: true };
   const calls = [];
-  const result = await retryAfterApplicationMfaStepUp({
-    args: ["target"],
-    async action(target) {
-      calls.push(`action:${target}`);
-      if (calls.length === 1) throw needsStepUp();
-      return "completed";
-    },
-    requestCode() { calls.push("prompt"); return "123456"; },
-    async verifyCode(code) { calls.push(`verify:${code}`); },
-  });
-  assert.equal(result, "completed");
-  assert.deepEqual(calls, ["action:target", "prompt", "verify:123456",
-    "action:target"]);
+  assert.equal(await retryAfterApplicationMfaStepUp({
+    args: [target, "updated", 3],
+    async action(...args) { calls.push(args); return result; },
+    requestCode() { assert.fail("An action must not prompt for another code"); },
+    async verifyCode() { assert.fail("An action must not submit another code"); },
+  }), result);
+  assert.deepEqual(calls, [[target, "updated", 3]]);
+  assert.equal(calls[0][0], target);
 });
 
-test("cancelled or invalid proof never performs the action again", async () => {
-  for (const input of [null, "wrong"]) {
+test("errors propagate unchanged without prompting, verifying, or retrying", async () => {
+  for (const error of [
+    new Error("Permission denied"),
+    Object.assign(new Error("Verify authenticator"), {
+      response: { status: 403, data: {
+        details: { code: "APPLICATION_MFA_STEP_UP_REQUIRED" },
+      } },
+    }),
+    Object.assign(new Error("Session expired"), { response: { status: 401 } }),
+  ]) {
     let actions = 0;
-    let verifications = 0;
     await assert.rejects(retryAfterApplicationMfaStepUp({
       args: [],
-      async action() { actions += 1; throw needsStepUp(); },
-      requestCode() { return input; },
-      async verifyCode() { verifications += 1; },
-    }));
+      async action() { actions += 1; throw error; },
+      requestCode() { assert.fail("A denied action must not open a code prompt"); },
+      async verifyCode() { assert.fail("A denied action must not submit a code"); },
+    }), (received) => received === error);
     assert.equal(actions, 1);
-    assert.equal(verifications, 0);
   }
 });
 
-test("unrelated denial does not prompt, and repeated denial does not loop", async () => {
-  let prompts = 0;
+test("synchronous actions and failures retain their behavior", async () => {
+  assert.equal(await retryAfterApplicationMfaStepUp({
+    args: ["target"], action: (target) => target,
+  }), "target");
+  const error = new Error("Invalid action input");
   await assert.rejects(retryAfterApplicationMfaStepUp({
-    args: [],
-    async action() { throw new Error("Permission denied"); },
-    requestCode() { prompts += 1; return "123456"; },
-    async verifyCode() { assert.fail("No step-up was requested"); },
-  }), /Permission denied/);
-  assert.equal(prompts, 0);
-
-  let actions = 0;
-  await assert.rejects(retryAfterApplicationMfaStepUp({
-    args: [],
-    async action() { actions += 1; throw needsStepUp(); },
-    requestCode() { prompts += 1; return "123456"; },
-    async verifyCode() {},
-  }), /Verify authenticator/);
-  assert.equal(actions, 2);
-  assert.equal(prompts, 1);
+    args: [], action() { throw error; },
+  }), (received) => received === error);
 });

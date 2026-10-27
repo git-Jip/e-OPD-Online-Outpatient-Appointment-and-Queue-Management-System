@@ -37,7 +37,6 @@ const server = await createServer({
       const normalized = id.replaceAll("\\", "/");
       if (normalized.endsWith("/contexts/AuthContext.jsx")) return "export function useAuth(){return {user:{id:'admin'},refreshUser:async()=>{}}}";
       if (normalized.endsWith("/hooks/useRealtimeRefresh.js")) return "export function useRealtimeRefresh(){}";
-      if (normalized.endsWith("/hooks/useReverifiedAction.js")) return "export function useReverifiedAction(action){return action}; export function getSensitiveActionError(error){return error.response?.data?.message || error.message}";
     },
     configureServer(instance) {
       instance.middlewares.use(async (req, res, next) => {
@@ -77,7 +76,17 @@ try {
     id: "archived", name: "Archived Patient", email: "archived@demo.eopd.test",
     role: "PATIENT", status: "ARCHIVED", createdAt: "2026-10-21",
   };
-  const records = [doctor, currentAdmin, ...Array.from({ length: 12 }, (_, index) => ({
+  const secondDoctor = {
+    ...doctor, id: "second-doctor", name: "Ramon Santos", firstName: "Ramon", lastName: "Santos",
+    email: "ramon@demo.eopd.test", doctorProfileId: "second-doctor-profile", licenseNumber: "DEMO-MD-2",
+  };
+  const secretary = {
+    id: "secretary", name: "Ana Reyes", firstName: "Ana", lastName: "Reyes", middleName: "", suffix: "",
+    email: "secretary@demo.eopd.test", role: "DOCTOR_SECRETARY", status: "ACTIVE",
+    contactNumber: "09171234567", employeeNumber: "SECRETARY-001", createdAt: "2026-10-21",
+    assignedDoctor: { id: doctor.doctorProfileId, name: doctor.name, specialization: doctor.specialization },
+  };
+  const records = [doctor, currentAdmin, secondDoctor, secretary, ...Array.from({ length: 12 }, (_, index) => ({
     id: `patient-${index}`, name: index === 0 ? "Jose Reyes" : `Patient ${index}`, email: `patient-${index}@demo.eopd.test`,
     firstName: index === 0 ? "Jose" : "Patient", lastName: "Reyes", contactNumber: "09171234567",
     role: "PATIENT", status: index === 0 ? "SUSPENDED" : "ACTIVE", createdAt: "2026-10-21",
@@ -143,6 +152,13 @@ try {
       if (failRoleSave) return route.fulfill({ status: 403, json: { message: "Role update denied for this account." } });
       Object.assign(record, input, { position: input.role === "DOCTOR" ? input.specialization
         : input.role === "DOCTOR_SECRETARY" ? "Secretary" : "OPD Staff" });
+      if (input.role === "DOCTOR_SECRETARY") {
+        const assignedDoctor = records.find((candidate) => candidate.doctorProfileId === input.assignedDoctorId);
+        assert.ok(assignedDoctor, "Secretary updates must reference an existing doctor profile.");
+        record.assignedDoctor = {
+          id: assignedDoctor.doctorProfileId, name: assignedDoctor.name, specialization: assignedDoctor.specialization,
+        };
+      }
       return route.fulfill({ json: { user: record } });
     }
     const params = new URL(req.url()).searchParams;
@@ -369,6 +385,24 @@ try {
   await expect(dialog.getByLabel("Position", { exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
+  await selectDropdown(role, "DOCTOR_SECRETARY");
+  const secretaryRow = table.getByRole("row").filter({ hasText: secretary.email });
+  await openRoleFromRow(secretaryRow);
+  const assignedDoctor = dialog.getByRole("combobox", { name: "Assigned doctor", exact: true });
+  await expect(nativeSelect(assignedDoctor)).toHaveValue(doctor.doctorProfileId);
+  await selectDropdown(assignedDoctor, secondDoctor.doctorProfileId);
+  const beforeReassignment = queries.length;
+  await dialog.getByRole("button", { name: "Save role", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  assert.equal(writes.at(-1).userId, secretary.id);
+  assert.equal(writes.at(-1).input.role, "DOCTOR_SECRETARY");
+  assert.equal(writes.at(-1).input.assignedDoctorId, secondDoctor.doctorProfileId);
+  await expect.poll(() => queries.slice(beforeReassignment).some((query) => query.role === "DOCTOR_SECRETARY" && query.pageSize === "10")).toBe(true);
+  await page.reload();
+  await selectDropdown(role, "DOCTOR_SECRETARY");
+  await openRoleFromRow(secretaryRow);
+  await expect(nativeSelect(assignedDoctor)).toHaveValue(secondDoctor.doctorProfileId);
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
   await selectDropdown(role, "");
   await selectDropdown(status, "ARCHIVED");
   const archivedRow = table.getByRole("row").filter({ hasText: archived.email });
