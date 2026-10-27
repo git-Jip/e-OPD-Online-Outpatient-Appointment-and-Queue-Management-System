@@ -62,7 +62,7 @@ const server = await createServer({
               throw new Error('Signup intent and consent must be restored before email verification.');
             }
             window.authActions.push({type:'verify',input});
-            if(input.token!=='123456') return {data:{user:null,session:null},error:{message:'The verification code is invalid or has expired.'}};
+            if(!['123456','00123456','1234567890'].includes(input.token)) return {data:{user:null,session:null},error:{message:'The verification code is invalid or has expired.'}};
             return {data:{user:{id:'fixture-patient'},session:{access_token:'fixture-access',refresh_token:'fixture-refresh'}},error:null};
           },
           resend:async(input)=>{
@@ -149,7 +149,10 @@ try {
 
   const code = page.getByLabel("Verification code", {exact: true});
   const verify = page.getByRole("button", {name: "Verify email", exact: true});
-  await code.fill("12");
+  await code.fill("00123456");
+  await expect(code).toHaveValue("00123456");
+  await expect(verify).toBeEnabled();
+  await code.fill("12345");
   await expect(verify).toBeDisabled();
   await code.fill("111111");
   await verify.click();
@@ -157,13 +160,13 @@ try {
   assert.equal((await actions("complete")).length, 0);
   assert.ok((await storage()).session.eopd_patient_signup_draft);
   assert.equal(JSON.stringify(await storage()).includes("111111"), false);
-  await code.fill("123456");
+  await code.fill("00123456");
   await page.reload();
   await expect(page.getByRole("heading", {name: "Verify your email", exact: true})).toBeVisible();
   await expect(code).toHaveValue("");
   assert.equal((await actions("signup")).length, 0, "Reload must not send another email.");
   assert.equal((await actions("complete")).length, 0);
-  assert.equal(JSON.stringify(await storage()).includes("123456"), false);
+  assert.equal(JSON.stringify(await storage()).includes("00123456"), false);
   await expect(page.getByRole("button", {name: /Resend in \d+s/})).toBeDisabled();
 
   await page.clock.fastForward(60_001);
@@ -190,17 +193,40 @@ try {
   await confirmation.fill("fixture-password-for-signup");
   await page.getByRole("checkbox").check();
   await page.getByRole("button", {name: "Send verification code", exact: true}).click();
-  await code.fill("123456");
+  await code.fill("00123456");
+  await expect(code).toHaveValue("00123456");
   await page.evaluate(() => { globalThis.syncFailures = 1; });
   await verify.click();
   await expect(page.getByRole("alert")).toContainText("Account setup is temporarily unavailable.");
   await expect(code).toHaveCount(0);
   await page.getByRole("button", {name: "Continue account setup", exact: true}).click();
   await expect(page.getByRole("heading", {name: "Patient information setup", exact: true})).toBeVisible();
-  assert.deepEqual((await actions("verify")).map((action) => action.input), [{email: "second@example.test", token: "123456", type: "email"}]);
+  assert.deepEqual((await actions("verify")).map((action) => action.input), [{email: "second@example.test", token: "00123456", type: "email"}]);
   assert.deepEqual(await actions("complete"), [{type: "complete", mode: "sign-up"}, {type: "complete", mode: "sign-up"}]);
   assert.equal(await pending(), null);
   assert.equal(context.pages().length, 1);
+
+  // Email OTP length is configurable: preserve both supported boundaries without truncation.
+  for (const token of ["123456", "1234567890"]) {
+    const boundary = await context.newPage();
+    boundary.on("pageerror", (error) => errors.push(error.message));
+    await boundary.goto(url);
+    const boundaryEmail = `length-${token.length}@example.test`;
+    await boundary.getByLabel("Email address", {exact: true}).fill(boundaryEmail);
+    await boundary.getByLabel("Password", {exact: true}).fill("fixture-boundary-password");
+    await boundary.getByLabel("Confirm password", {exact: true}).fill("fixture-boundary-password");
+    await boundary.getByRole("checkbox").check();
+    await boundary.getByRole("button", {name: "Send verification code", exact: true}).click();
+    const boundaryCode = boundary.getByLabel("Verification code", {exact: true});
+    await boundaryCode.fill(token);
+    await expect(boundaryCode).toHaveValue(token);
+    await boundary.getByRole("button", {name: "Verify email", exact: true}).click();
+    await expect(boundary.getByRole("heading", {name: "Patient information setup", exact: true})).toBeVisible();
+    assert.deepEqual(await boundary.evaluate(() => globalThis.authActions.filter((action) => action.type === "verify").map((action) => action.input)), [
+      {email: boundaryEmail, token, type: "email"},
+    ]);
+    await boundary.close();
+  }
 
   // An existing invitation session still sets its password without sending a new signup code.
   const invite = await context.newPage();
@@ -229,7 +255,7 @@ try {
   assert.equal(googleActions.filter((action) => ["signup", "verify", "complete"].includes(action.type)).length, 0);
   await google.close();
   assert.deepEqual(errors, []);
-  console.log("Patient email-code signup browser checks passed: original tab, verification gate, invalid code, reload, storage, resend cooldown/limit, changed email, password visibility, invitations, and Google.");
+  console.log("Patient email-code signup browser checks passed: 6/8/10-digit codes, original tab, verification gate, invalid code, reload, storage, resend cooldown/limit, changed email, password visibility, invitations, and Google.");
 } finally {
   await browser?.close();
   await server.close();

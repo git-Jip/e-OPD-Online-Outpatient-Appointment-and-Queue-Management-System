@@ -7,11 +7,15 @@ import {
   forgotPassword,
   logIn,
   passwordLogin,
+  setupInvitedPersonnelPassword,
   signUp,
   updatePassword,
 } from "../controllers/authController.js";
 import { isLegacyPasswordAuthEnabled, supabaseAuthEnv } from "../config/env.js";
-import { authenticate, authenticateMfaIdentity, requireReverification } from "../middleware/auth.js";
+import {
+  authenticate, authenticateMfaIdentity, requirePersonnelPasswordSetupComplete,
+  requireReverification,
+} from "../middleware/auth.js";
 import {
   mfaConfirm,
   mfaEnroll,
@@ -57,6 +61,8 @@ if (isLegacyPasswordAuthEnabled()) {
 }
 authRouter.post("/password-login", authLimiter, passwordLogin);
 authRouter.post("/supabase/sync", authLimiter, supabaseSync);
+authRouter.post("/personnel/setup-password", authLimiter, authenticateMfaIdentity,
+  setupInvitedPersonnelPassword);
 authRouter.get("/me", authenticate, currentUser);
 authRouter.post("/session/revoke", authenticateMfaIdentity, async (req, res) => {
   await prisma.userAuthSession.updateMany({
@@ -130,8 +136,13 @@ authRouter.use("/mfa", (req, _res, next) => {
 });
 authRouter.get("/mfa/status", authenticateMfaIdentity, mfaStatus);
 authRouter.post("/mfa/revoke", mfaRequestLimiter, authenticateMfaIdentity, mfaRevoke);
-authRouter.post("/mfa/enroll", mfaRequestLimiter, authenticateMfaIdentity, limitApplicationMfaAttempts, mfaEnroll);
-authRouter.post("/mfa/confirm", mfaRequestLimiter, authenticateMfaIdentity, limitApplicationMfaAttempts, mfaConfirm);
-authRouter.post("/mfa/verify", mfaRequestLimiter, authenticateMfaIdentity, limitApplicationMfaAttempts, mfaVerify);
-authRouter.post("/mfa/recover", mfaRequestLimiter, authenticateMfaIdentity, limitApplicationMfaAttempts, mfaRecover);
-authRouter.post("/mfa/step-up", mfaRequestLimiter, authenticateMfaIdentity, limitApplicationMfaAttempts, mfaStepUp);
+authRouter.post("/mfa/enroll", mfaRequestLimiter, authenticateMfaIdentity,
+  requirePersonnelPasswordSetupComplete, limitApplicationMfaAttempts, mfaEnroll);
+authRouter.post("/mfa/confirm", mfaRequestLimiter, authenticateMfaIdentity,
+  requirePersonnelPasswordSetupComplete, limitApplicationMfaAttempts, mfaConfirm);
+authRouter.post("/mfa/verify", mfaRequestLimiter, authenticateMfaIdentity,
+  requirePersonnelPasswordSetupComplete, limitApplicationMfaAttempts, mfaVerify);
+authRouter.post("/mfa/recover", mfaRequestLimiter, authenticateMfaIdentity,
+  requirePersonnelPasswordSetupComplete, limitApplicationMfaAttempts, mfaRecover);
+authRouter.post("/mfa/step-up", mfaRequestLimiter, authenticateMfaIdentity,
+  requirePersonnelPasswordSetupComplete, limitApplicationMfaAttempts, mfaStepUp);

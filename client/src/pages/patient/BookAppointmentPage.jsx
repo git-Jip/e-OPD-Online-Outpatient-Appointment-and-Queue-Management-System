@@ -157,6 +157,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
   const [reasonForVisit, setReasonForVisit] = useState("");
   const [priorityCategory, setPriorityCategory] = useState("");
   const [priorityFile, setPriorityFile] = useState(null);
+  const [priorityFileError, setPriorityFileError] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [checking, setChecking] = useState(false);
@@ -177,6 +178,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
     setDoctorId(routeDoctorId);
     setPriorityCategory("");
     setPriorityFile(null);
+    setPriorityFileError("");
     setIsScheduling(false);
     setBookingPath("");
     setAppointmentDate("");
@@ -348,6 +350,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
     setDetailsOpen(false);
     setPriorityCategory("");
     setPriorityFile(null);
+    setPriorityFileError("");
     setIsScheduling(true);
     setAppointmentDate("");
     setStartTime("");
@@ -373,8 +376,8 @@ export function BookAppointmentPage({ directoryMode = false }) {
       setError("That appointment time is no longer available. Choose another time.");
       return;
     }
-    if (priorityCategory && !priorityFile) {
-      setError("Upload a supporting ID or maternal record to request priority.");
+    if (priorityFileError) {
+      setError(priorityFileError);
       return;
     }
     setBooking(true);
@@ -876,16 +879,22 @@ export function BookAppointmentPage({ directoryMode = false }) {
           <AppointmentPriorityFields
             category={priorityCategory}
             file={priorityFile}
+            fileError={priorityFileError}
             disabled={booking}
-            onCategoryChange={(category) => { setPriorityCategory(category); setPriorityFile(null); setError(""); }}
+            onCategoryChange={(category) => { setPriorityCategory(category); setPriorityFile(null); setPriorityFileError(""); setError(""); }}
+            onClearFile={() => { setPriorityFile(null); setPriorityFileError(""); setError(""); }}
             onFileChange={(event) => {
               const file = event.target.files?.[0] ?? null;
               setError("");
               if (file && (!["application/pdf", "image/jpeg", "image/png"].includes(file.type) || file.size > 5 * 1024 * 1024)) {
                 event.target.value = "";
                 setPriorityFile(null);
+                setPriorityFileError("Choose a PDF, JPG, or PNG priority ID up to 5 MB.");
                 setError("Choose a PDF, JPG, or PNG priority ID up to 5 MB.");
-              } else setPriorityFile(file);
+              } else {
+                setPriorityFile(file);
+                setPriorityFileError("");
+              }
             }}
           />
         </form>

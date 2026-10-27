@@ -116,6 +116,7 @@ function serializeUser(user) {
     email: user.email,
     role: user.role.code,
     status: user.status,
+    personnelPasswordSetupRequired: user.personnelPasswordSetupRequired,
     displayName: getDisplayName(user),
     firstName: profile?.firstName ?? "",
     lastName: profile?.lastName ?? "",

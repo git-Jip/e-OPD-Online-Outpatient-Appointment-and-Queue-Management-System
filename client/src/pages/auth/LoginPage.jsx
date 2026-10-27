@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { GoogleAuthButton } from "../../components/common/GoogleAuthButton.jsx";
 import { supabase } from "../../config/supabase.js";
 import { rememberAuthMode, useAuth } from "../../contexts/AuthContext.jsx";
-import { getUserHomePath, personnelMfaEnrollmentPath } from "../../utils/auth.js";
+import { getUserHomePath } from "../../utils/auth.js";
 import { clearPatientSignupChoice } from "../../utils/patientSignupChoice.js";
 import { clearPatientSignupDraft } from "../../utils/patientSignupDraft.js";
 import { signInWithPassword } from "../../services/passwordLoginService.js";
@@ -55,8 +55,7 @@ export function LoginPage() {
       setPasswordFeedback((current) => ({ ...current, [normalizedEmail]: null }));
       setPassword("");
       const result = await completeSupabaseSession("sign-in");
-      navigate(result.user.mfa?.accessBlocked
-        ? personnelMfaEnrollmentPath : getUserHomePath(result.user), { replace: true });
+      navigate(getUserHomePath(result.user), { replace: true });
     } catch (requestError) {
       const response = requestError.response?.data;
       const details = response?.details;

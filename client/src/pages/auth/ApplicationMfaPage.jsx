@@ -1,6 +1,6 @@
 import { QRCodeSVG } from "qrcode.react";
-import { useEffect, useState } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { getApiError } from "../../services/api.js";
 import {
@@ -9,11 +9,14 @@ import {
   getApplicationMfaStatus,
   verifyApplicationMfaCode,
 } from "../../services/applicationMfaService.js";
-import { getUserHomePath } from "../../utils/auth.js";
+import { getUserHomePath, personnelPasswordSetupPath } from "../../utils/auth.js";
 
 export function ApplicationMfaPage() {
   const navigate = useNavigate();
-  const { supabaseSignedIn, completeSupabaseSession, loading, logout } = useAuth();
+  const location = useLocation();
+  const { user, supabaseSignedIn, completeSupabaseSession, loading, logout } = useAuth();
+  const autoEnrollmentPending = useRef(location.state?.autoEnroll === true);
+  const autoEnrollmentRequest = useRef(null);
   const [status, setStatus] = useState(null);
   const [setup, setSetup] = useState(null);
   const [code, setCode] = useState("");
@@ -22,23 +25,55 @@ export function ApplicationMfaPage() {
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
-    if (loading || !supabaseSignedIn) return undefined;
+    if (loading || !supabaseSignedIn || user?.personnelPasswordSetupRequired) return undefined;
     let active = true;
+    const showEnrollment = async (request) => {
+      setBusy(true);
+      try {
+        const enrollment = await request;
+        if (active) setSetup(enrollment);
+      } catch (requestError) {
+        if (active) {
+          autoEnrollmentRequest.current = null;
+          setError(getApiError(requestError));
+        }
+      } finally {
+        if (active) setBusy(false);
+      }
+    };
+
+    // A session refresh can restart this effect while enrollment is in flight.
+    // Resume that request without another status call or a second enrollment.
+    if (autoEnrollmentRequest.current) {
+      void showEnrollment(autoEnrollmentRequest.current);
+      return () => { active = false; };
+    }
     getApplicationMfaStatus()
       .then((result) => {
         if (active) {
           setStatus(result);
           setError("");
+          const shouldAutoEnroll = autoEnrollmentPending.current;
+          autoEnrollmentPending.current = false;
+          if (!result.enrolled && shouldAutoEnroll) {
+            // A newly invited staff member goes directly from password creation
+            // to the QR code. Another enrollment would rotate its setup key.
+            autoEnrollmentRequest.current = beginApplicationMfaEnrollment();
+            void showEnrollment(autoEnrollmentRequest.current);
+          }
         }
       })
       .catch((requestError) => {
         if (active) setError(getApiError(requestError));
       });
     return () => { active = false; };
-  }, [supabaseSignedIn, loading, reload]);
+  }, [supabaseSignedIn, loading, reload, user?.personnelPasswordSetupRequired]);
 
   if (!loading && !supabaseSignedIn) {
     return <Navigate to="/login" replace />;
+  }
+  if (!loading && user?.personnelPasswordSetupRequired) {
+    return <Navigate to={personnelPasswordSetupPath} replace />;
   }
 
   async function run(action) {
@@ -81,6 +116,8 @@ export function ApplicationMfaPage() {
       ? confirmApplicationMfaEnrollment(entered)
       : verifyApplicationMfaCode(entered));
     if (!result) return;
+    autoEnrollmentRequest.current = null;
+    autoEnrollmentPending.current = false;
     setCode("");
     setSetup(null);
     setStatus((current) => ({ ...current, sessionVerified: true }));

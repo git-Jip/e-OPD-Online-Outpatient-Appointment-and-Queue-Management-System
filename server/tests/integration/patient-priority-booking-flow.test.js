@@ -19,7 +19,7 @@ import { removePriorityDocument, readPriorityDocument } from "../../src/services
 assert.equal(env.NODE_ENV, "test");
 assert.equal(env.STORAGE_DRIVER, "local", "Use local file storage for fictional test IDs.");
 assert.equal(Boolean(env.PHILSMS_API_TOKEN), false, "Disable external SMS delivery for this suite.");
-assert.match(new URL(env.DATABASE_URL).pathname, /(?:test|tests)$/);
+assert.match(new URL(env.DATABASE_URL).pathname, /^\/eopd_test_[a-f0-9]{32}$/);
 assert.ok(["127.0.0.1", "localhost"].includes(new URL(env.DATABASE_URL).hostname));
 const tag = crypto.randomUUID().slice(0, 8);
 const today = getBusinessDateText();
@@ -76,6 +76,8 @@ try {
   const patient = await createUser("PATIENT", { patient: { create: patientData } });
   const secondPatient = await createUser("PATIENT", { patient: { create: { ...patientData, firstName: "Second", contactNumber: "09990000001" } } });
   const thirdPatient = await createUser("PATIENT", { patient: { create: { ...patientData, firstName: "Third", contactNumber: "09990000002" } } });
+  const noFileAppointmentPatient = await createUser("PATIENT", { patient: { create: { ...patientData, firstName: "No File Appointment", contactNumber: "09990000003" } } });
+  const noFileSchedulePatient = await createUser("PATIENT", { patient: { create: { ...patientData, firstName: "No File Schedule", contactNumber: "09990000004" } } });
   for (const [day, bookingMethod, startTime, endTime] of [[today, "SCHEDULE", "00:00", "23:59"], [date, "APPOINTMENT", "09:00", "12:00"]]) {
     await prisma.doctorSchedule.create({ data: {
       doctorId: doctor.doctor.id, createdById: doctor.id, dayOfWeek: weekdays[new Date(day).getUTCDay()],
@@ -154,15 +156,47 @@ try {
     assert.equal(regular.priority, null);
     assert.equal(await prisma.priorityRequest.count({ where: { appointmentId: regular.id } }), 0);
   });
-  await check("priority without an ID is rejected before creating an appointment or claim", async () => {
-    for (const bookingPath of ["SCHEDULE", "APPOINTMENT"]) {
-      const response = await call("/patient/appointments", { user: thirdPatient, method: "POST", expected: 400, body: { ...details, bookingPath, appointmentDate: bookingPath === "SCHEDULE" ? today : date, priorityCategory: "PREGNANT" } });
-      assert.match((await response.json()).message, /Upload a supporting ID/);
-    }
-    assert.equal(await prisma.appointment.count({ where: { patientId: thirdPatient.patient.id } }), 0);
-    assert.equal(await prisma.priorityRequest.count({ where: { appointment: { patientId: thirdPatient.patient.id } } }), 0);
+  await check("by-appointment priority without an ID stays pending until secretary approval", async () => {
+    const response = await call("/patient/appointments", { user: noFileAppointmentPatient, method: "POST", expected: 201, body: { ...details, startTime: "09:30", priorityCategory: "PREGNANT" } });
+    const submitted = (await response.json()).appointment;
+    assert.equal(submitted.bookingPath, "APPOINTMENT");
+    assert.equal(submitted.queue, null);
+    assert.equal(submitted.priority.category, "PREGNANT");
+    assert.equal(submitted.priority.status, "PENDING");
+    assert.equal(submitted.priority.document, null);
+    const submittedClaim = await prisma.priorityRequest.findUniqueOrThrow({ where: { appointmentId: submitted.id } });
+    assert.equal(submittedClaim.documentStoragePath, null);
+    await prisma.appointment.update({ where: { id: submitted.id }, data: { status: "CONFIRMED", appointmentDate: new Date(today), startTime: getBusinessTimeText(), endTime: "23:59" } });
+    await call(`/doctor/appointments/${submitted.id}/queue`, { user: secretary, method: "POST", expected: 201 });
+    const pending = await (await call(`/doctor/priority-requests?date=${today}`, { user: secretary })).json();
+    const review = pending.requests.find((item) => item.id === submittedClaim.id);
+    assert.equal(review.canReview, true);
+    assert.equal(review.document, null);
+    await call(`/doctor/priority-requests/${submittedClaim.id}/document`, { user: secretary, expected: 404 });
+    await call(`/doctor/priority-requests/${submittedClaim.id}/verify`, { user: secretary, method: "PATCH", body: { status: "APPROVED" } });
+    const queues = await (await call("/patient/queue", { user: noFileAppointmentPatient })).json();
+    assert.equal(queues.queues[0].priority.verificationStatus, "APPROVED");
   });
-  await check("priority with the required ID remains pending until secretary approval", async () => {
+  await check("by-schedule priority without an ID joins the queue pending secretary approval", async () => {
+    const response = await call("/patient/appointments", { user: noFileSchedulePatient, method: "POST", expected: 201, body: { doctorId: doctor.doctor.id, appointmentDate: today, bookingPath: "SCHEDULE", reasonForVisit: "Clinic consultation without an uploaded ID", priorityCategory: "PERSON_WITH_DISABILITY" } });
+    const submitted = (await response.json()).appointment;
+    assert.equal(submitted.bookingPath, "SCHEDULE");
+    assert.ok(submitted.queue);
+    assert.equal(submitted.priority.category, "PERSON_WITH_DISABILITY");
+    assert.equal(submitted.priority.status, "PENDING");
+    assert.equal(submitted.priority.document, null);
+    const submittedClaim = await prisma.priorityRequest.findUniqueOrThrow({ where: { appointmentId: submitted.id } });
+    assert.equal(submittedClaim.queueEntryId, submitted.queue.id);
+    assert.equal(submittedClaim.documentStoragePath, null);
+    const pending = await (await call(`/doctor/priority-requests?date=${today}`, { user: secretary })).json();
+    const review = pending.requests.find((item) => item.id === submittedClaim.id);
+    assert.equal(review.canReview, true);
+    assert.equal(review.document, null);
+    await call(`/doctor/priority-requests/${submittedClaim.id}/verify`, { user: secretary, method: "PATCH", body: { status: "APPROVED" } });
+    const queues = await (await call("/patient/queue", { user: noFileSchedulePatient })).json();
+    assert.equal(queues.queues[0].priority.verificationStatus, "APPROVED");
+  });
+  await check("priority with a supplied ID remains pending until secretary approval", async () => {
     const response = await call("/patient/appointments", { user: thirdPatient, method: "POST", expected: 201, body: form({ doctorId: doctor.doctor.id, appointmentDate: today, bookingPath: "SCHEDULE", reasonForVisit: "Clinic consultation with priority", priorityCategory: "PREGNANT" }) });
     const submitted = (await response.json()).appointment;
     assert.equal(submitted.priority.category, "PREGNANT");

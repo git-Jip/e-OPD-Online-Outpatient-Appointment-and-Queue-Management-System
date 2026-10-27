@@ -273,6 +273,8 @@ model User {
   roleId                    String               @db.Uuid
   email                     String               @unique @db.VarChar(255)
   passwordHash              String?              @db.VarChar(255)
+  personnelPasswordSetupRequired Boolean          @default(false)
+  personnelPasswordSetupClaimedAt DateTime?
   firebaseUid               String?              @unique @db.VarChar(128)
   status                    UserStatus           @default(ACTIVE)
   isDemo                    Boolean              @default(false)

@@ -88,6 +88,8 @@ services:
         value: https://e-opd-production-api.onrender.com/api
       - key: VITE_APPLICATION_MFA_RELEASE
         value: enabled
+      - key: VITE_PATIENT_SIGNUP_EMAIL_CODE_ENABLED
+        value: "true"
       - key: VITE_SUPABASE_URL
         value: https://khqovdlsgzjyfzmuckyy.supabase.co
       - key: VITE_SUPABASE_PUBLISHABLE_KEY

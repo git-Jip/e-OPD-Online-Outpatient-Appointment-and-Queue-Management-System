@@ -163,6 +163,8 @@ export function AdminUsersPage() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [selectedActionUser, setSelectedActionUser] = useState(null);
+  const [showMfaReset, setShowMfaReset] = useState(false);
+  const [mfaRecoveryForm, setMfaRecoveryForm] = useState({ reason: "", verifierEmail: "" });
   const [selectedRoleUser, setSelectedRoleUser] = useState(null);
   const [roleAssignmentError, setRoleAssignmentError] = useState("");
   const [roleEmployeeError, setRoleEmployeeError] = useState("");
@@ -326,12 +328,27 @@ export function AdminUsersPage() {
     userActionTriggerRef.current = user.id;
     setMessage("");
     setError("");
+    setShowMfaReset(false);
     setSelectedActionUser(user);
   }
 
   function closeUserActions() {
     if (updatingId) return;
     setSelectedActionUser(null);
+  }
+
+  function openMfaReset() {
+    setMessage("");
+    setError("");
+    setMfaRecoveryForm({ reason: "", verifierEmail: "" });
+    setShowMfaReset(true);
+  }
+
+  function closeMfaReset() {
+    if (updatingId) return;
+    setShowMfaReset(false);
+    setMfaRecoveryForm({ reason: "", verifierEmail: "" });
+    setError("");
   }
 
   async function submitRoleAssignment(event) {
@@ -382,7 +399,7 @@ export function AdminUsersPage() {
       const createdUser = await createManagedUser(form);
       setMessage(
         createdUser.invitationSent
-          ? "Personnel account created. Supabase sent a secure account invitation to the user."
+          ? "Account created. We’ve sent them an email to finish setting up their account."
           : "Personnel account created and linked to the user's existing Supabase account.",
       );
       setForm(initialForm);
@@ -446,25 +463,21 @@ export function AdminUsersPage() {
     }
   }
 
-  async function recoverMfa(user) {
-    const reason = window.prompt(
-      `Confirm how ${user.name}'s identity was verified before resetting MFA. This signs the user out of every active device:`,
-    );
-    if (!reason?.trim()) {
-      return;
-    }
-    const verifierEmail = window.prompt(
-      "Enter the work email of the different staff member who verified this person's identity offline:",
-    );
-    if (!verifierEmail?.trim()) {
-      return;
-    }
-
+  async function recoverMfa(event) {
+    event.preventDefault();
+    if (!selectedActionUser || updatingId) return;
+    const user = selectedActionUser;
     setUpdatingId(user.id);
     setMessage("");
     setError("");
     try {
-      await recoverMfaWithVerification(user.id, reason.trim(), verifierEmail.trim());
+      await recoverMfaWithVerification(
+        user.id,
+        mfaRecoveryForm.reason.trim(),
+        mfaRecoveryForm.verifierEmail.trim(),
+      );
+      setShowMfaReset(false);
+      setMfaRecoveryForm({ reason: "", verifierEmail: "" });
       setMessage(
         user.role === "PATIENT"
           ? "MFA methods were reset and active app sessions were revoked. Authenticator MFA is optional for patients, so the patient may sign in and enroll again from Account Security."
@@ -514,7 +527,7 @@ export function AdminUsersPage() {
         <div className="status-error">{error}</div>
       ) : null}
 
-      {selectedActionUser ? (
+      {selectedActionUser && !showMfaReset ? (
         <FormDialog open title="Manage user" onClose={closeUserActions} scrollBody>
           <div className="space-y-5">
             <div className="rounded-xl bg-canvas-soft p-4 text-sm">
@@ -549,7 +562,7 @@ export function AdminUsersPage() {
                 <button
                   type="button"
                   disabled={!selectedActionUser.clerkLinked}
-                  onClick={() => recoverMfa(selectedActionUser)}
+                  onClick={openMfaReset}
                   className="flex w-full items-center justify-between border-t border-hairline px-4 py-3 text-left text-sm font-semibold text-ink hover:bg-canvas-soft disabled:cursor-not-allowed disabled:text-ink-soft"
                   title={selectedActionUser.clerkLinked
                     ? "Reset MFA after verifying the user's identity"
@@ -578,6 +591,56 @@ export function AdminUsersPage() {
               </button>
             </div>
           </div>
+        </FormDialog>
+      ) : null}
+
+      {selectedActionUser && showMfaReset ? (
+        <FormDialog open title="Reset MFA" onClose={closeMfaReset}>
+          <form onSubmit={recoverMfa} className="space-y-5">
+            <div className="rounded-xl bg-canvas-soft p-4 text-sm">
+              <p className="font-semibold text-ink">{selectedActionUser.name}</p>
+              <p className="break-all text-ink-soft">{selectedActionUser.email}</p>
+            </div>
+            <p className="text-sm leading-6 text-ink-soft">
+              Record the offline identity check and the different staff member who verified it.
+              Resetting MFA signs this user out of every active device.
+            </p>
+            {error ? <p role="alert" className="text-sm text-danger-700">{error}</p> : null}
+            <fieldset disabled={Boolean(updatingId)} className="space-y-4">
+              <label className="block text-sm font-medium text-ink">
+                Identity verification
+                <textarea
+                  value={mfaRecoveryForm.reason}
+                  onChange={(event) => setMfaRecoveryForm((current) => ({ ...current, reason: event.target.value }))}
+                  className={inputClassName}
+                  placeholder="For example, checked a hospital ID in person"
+                  maxLength={500}
+                  rows={3}
+                  required
+                />
+              </label>
+              <label className="block text-sm font-medium text-ink">
+                Verifier work email
+                <input
+                  type="email"
+                  value={mfaRecoveryForm.verifierEmail}
+                  onChange={(event) => setMfaRecoveryForm((current) => ({ ...current, verifierEmail: event.target.value }))}
+                  className={inputClassName}
+                  placeholder="another.staff@hospital.example"
+                  maxLength={255}
+                  required
+                />
+              </label>
+            </fieldset>
+            <div className="flex flex-wrap justify-end gap-3">
+              <button type="button" onClick={closeMfaReset} disabled={Boolean(updatingId)} className="quiet-action">
+                Cancel
+              </button>
+              <button type="submit" disabled={Boolean(updatingId)} className="primary-action">
+                {updatingId ? "Resetting..." : "Reset MFA"}
+              </button>
+            </div>
+          </form>
         </FormDialog>
       ) : null}
 

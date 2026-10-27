@@ -30,6 +30,12 @@ const pageCopy = {
     description:
       "This step does not send a Gmail code. Enter the six-digit code shown in the authenticator app you connected to e-OPD.",
   },
+  personnelSetup: {
+    eyebrow: "Personnel account setup",
+    title: "Create your e-OPD password",
+    description:
+      "Finish setting up your hospital account, then connect your authenticator app.",
+  },
 };
 
 // Keep "e-OPD" on one line so headings never wrap at its hyphen.
@@ -44,14 +50,12 @@ function withUnbrokenBrand(text) {
 export function AuthLayout() {
   const { pathname } = useLocation();
   const isSignup = pathname.startsWith("/signup");
-  const copy = isSignup
-    ? pageCopy.signup
-    : pathname.startsWith("/login")
-      ? pageCopy.login
-      : pathname.startsWith("/tasks/setup-mfa") ||
-          pathname.startsWith("/account/mfa-enrollment")
-        ? pageCopy.mfaSetup
-        : pageCopy.security;
+  let copy = pageCopy.security;
+  if (isSignup) copy = pageCopy.signup;
+  else if (pathname.startsWith("/personnel/setup-password")) copy = pageCopy.personnelSetup;
+  else if (pathname.startsWith("/login")) copy = pageCopy.login;
+  else if (pathname.startsWith("/tasks/setup-mfa") ||
+      pathname.startsWith("/account/mfa-enrollment")) copy = pageCopy.mfaSetup;
 
   return (
     <main className="min-h-screen bg-white text-ink-soft">
