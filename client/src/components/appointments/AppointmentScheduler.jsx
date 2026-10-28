@@ -164,9 +164,6 @@ export function AppointmentScheduler({
             Choose a date and time
           </h3>
         </div>
-        <span className="rounded-full border border-info-200 bg-info-50 px-3 py-1 text-xs font-semibold text-info-800">
-          Confirmed when booked
-        </span>
       </header>
 
       <div className="grid lg:grid-cols-2">
@@ -246,7 +243,7 @@ export function AppointmentScheduler({
           <div>
             <p className="text-sm font-semibold text-ink-soft">Preferred time</p>
             <p className="mt-1 text-xs leading-5 text-ink-soft">
-              Choose an available time. Your appointment is confirmed when you finish booking.
+              Choose an available time. Your slot is reserved when you finish booking.
             </p>
           </div>
 

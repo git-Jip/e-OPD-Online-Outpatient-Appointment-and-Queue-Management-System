@@ -356,8 +356,8 @@ export async function registerWalkInVisit({
           type: "APPOINTMENT_CONFIRMATION",
           channel: "IN_APP",
           status: "SENT",
-          title: "Appointment confirmed",
-          message: `Your appointment for ${input.appointmentDate} at ${input.startTime} is confirmed. Check in at the clinic to receive your queue number.`,
+          title: "Appointment booked",
+          message: `Your appointment for ${input.appointmentDate} at ${input.startTime} is booked. Please let the OPD staff know when you're at the clinic.`,
           sentAt: requestedAt,
         },
       });

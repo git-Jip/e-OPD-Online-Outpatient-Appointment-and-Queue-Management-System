@@ -22,7 +22,7 @@ function ConsultationHours({ method, groups }) {
         <p className="mt-1 text-sm leading-6 text-ink-soft">
           {isQueue
             ? "Join the queue on the clinic day. Queue order follows registration and priority rules."
-            : "Choose an available time within these hours. Your appointment is confirmed when you book."}
+            : "Choose an available time within these hours. Your appointment is booked immediately."}
         </p>
       </div>
       {groups?.length ? (

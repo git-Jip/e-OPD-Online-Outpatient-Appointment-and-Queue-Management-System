@@ -94,6 +94,7 @@ try {
           startTime: `${String(8 + index).padStart(2, "0")}:00`,
           endTime: `${String(8 + index).padStart(2, "0")}:30`,
           source: "WALK_IN",
+          bookingPath: "SCHEDULE",
           status: "CHECKED_IN",
           bookedById: doctorUserId,
           checkedInAt: new Date(),
@@ -143,6 +144,7 @@ try {
   assert.equal(nearSms.status, "PENDING");
   assert.equal(nearSms.recipient, `6393${stamp}`);
   assert.match(nearSms.message, /now 3rd in line/);
+  assert.match(nearSms.message, /Queue #3/);
   const nearInAppCount = await prisma.notification.count({
     where: {
       queueEntryId: queues[2].id,
@@ -197,6 +199,7 @@ try {
       startTime: "11:00",
       endTime: "11:30",
       source: "WALK_IN",
+      bookingPath: "SCHEDULE",
       status: "CHECKED_IN",
       bookedById: doctorUserId,
       checkedInAt: new Date(),

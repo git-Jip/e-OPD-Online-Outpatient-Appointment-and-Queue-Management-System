@@ -12,7 +12,7 @@ import {
   buildPatientSearchWhere,
   patientSearchTokens,
 } from "../common/utils/patientSearch.js";
-import { orderQueueBoard } from "./queueOrderService.js";
+import { orderQueueBoard, queueLaneOf } from "./queueOrderService.js";
 import {
   listArchivedPatientIds,
   listArchivedPatients,
@@ -26,7 +26,7 @@ import {
 } from "./auditService.js";
 import { getBusinessDateText, getBusinessTimeText } from "../common/utils/date.js";
 import { toDatabaseDate } from "./doctorService.js";
-import { cancelActiveQueueEntry } from "./queueService.js";
+import { cancelActiveQueueEntry, patientQueueStatusNotice } from "./queueService.js";
 import { checkInAppointmentToQueue } from "./appointmentCheckInService.js";
 import { expirePastAppointments } from "./appointmentExpiryService.js";
 import { ensureConsultationCharge } from "./consultationBillingService.js";
@@ -1507,8 +1507,7 @@ export async function updateSecretaryQueueEntryStatus(
             type: "QUEUE_UPDATE",
             channel: "IN_APP",
             status: "SENT",
-            title: "Queue status updated",
-            message: `Queue number ${queue.queueNumber} is now ${status.toLowerCase()}.`,
+            ...patientQueueStatusNotice(queue, status, doctor.roomNumber),
             sentAt: new Date(),
           },
         });
@@ -1831,10 +1830,18 @@ export async function notifySecretaryQueueEntry(userId, queueId, noticeType) {
   }
 
   const isNearNotice = noticeType === "NEAR";
-  const title = isNearNotice ? "Your turn is near" : "It is your turn";
-  const message = isNearNotice
-    ? `Queue number ${queue.queueNumber} is third in line. Please be ready near the clinic.`
-    : `Queue number ${queue.queueNumber} is being called. Please proceed to the clinic.`;
+  const isAppointment = queueLaneOf(queue.appointment) === "APPOINTMENT";
+  const destination = doctor.roomNumber ? `room ${doctor.roomNumber}` : "the clinic";
+  const { title, message } = isAppointment
+    ? isNearNotice
+      ? { title: "Your turn is near", message: `Your appointment is approaching. Please be ready near ${destination}.` }
+      : patientQueueStatusNotice(queue, "CALLED", doctor.roomNumber)
+    : {
+        title: isNearNotice ? "Your turn is near" : "It is your turn",
+        message: isNearNotice
+          ? `Queue number ${queue.queueNumber} is third in line. Please be ready near the clinic.`
+          : `Queue number ${queue.queueNumber} is being called. Please proceed to the clinic.`,
+      };
 
   const smsStatus = await prisma.$transaction(async (transaction) => {
     if (

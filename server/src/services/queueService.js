@@ -17,6 +17,47 @@ function toDatabaseDate(dateString) {
   return new Date(`${dateString}T00:00:00.000Z`);
 }
 
+export function patientQueueStatusNotice(queue, status, roomNumber) {
+  if (queueLaneOf(queue.appointment) === "SCHEDULE") {
+    return {
+      title: "Queue status updated",
+      message: `Queue number ${queue.queueNumber} is now ${status.toLowerCase()}.`,
+    };
+  }
+
+  const destination = roomNumber ? `room ${roomNumber}` : "the clinic";
+  const notices = {
+    WAITING: {
+      title: "Waiting for your appointment",
+      message: "Please wait near the clinic. You will be notified when your doctor is ready.",
+    },
+    CALLED: {
+      title: "Doctor ready",
+      message: `Your doctor is ready for your appointment. Please proceed to ${destination}.`,
+    },
+    SERVING: {
+      title: "Consultation started",
+      message: "Your consultation has started.",
+    },
+    COMPLETED: {
+      title: "Consultation completed",
+      message: "Your consultation is complete.",
+    },
+    SKIPPED: {
+      title: "Appointment marked as no show",
+      message: "Your appointment was marked as no show. Contact the clinic if you still need a consultation.",
+    },
+    CANCELLED: {
+      title: "Appointment cancelled",
+      message: "Your appointment has been cancelled.",
+    },
+  };
+  return notices[status] ?? {
+    title: "Appointment status updated",
+    message: `Your appointment is now ${status.toLowerCase()}.`,
+  };
+}
+
 /**
  * Cancels an active queue entry and clears its serving indicator.
  * @param transaction - Active database transaction.
@@ -121,8 +162,12 @@ export async function assignQueueEntry(
       type: "QUEUE_UPDATE",
       channel: "IN_APP",
       status: "SENT",
-      title: "Queue number assigned",
-      message: `Your OPD queue number is ${queue.queueNumber}.`,
+      ...(queueLaneOf(appointment) === "APPOINTMENT"
+        ? patientQueueStatusNotice({ ...queue, appointment }, "WAITING")
+        : {
+            title: "Queue number assigned",
+            message: `Your OPD queue number is ${queue.queueNumber}.`,
+          }),
       sentAt: new Date(),
     },
   });
@@ -146,7 +191,16 @@ export async function getPatientQueues(userId) {
       appointment: true,
       priorityRequest: true,
       queueSession: {
-        include: { doctor: true },
+        include: {
+          doctor: true,
+          queues: {
+            where: { status: { in: ["CALLED", "SERVING"] } },
+            select: {
+              queueNumber: true,
+              appointment: { select: { bookingPath: true } },
+            },
+          },
+        },
       },
     },
     orderBy: { checkedInAt: "desc" },
@@ -185,13 +239,19 @@ export async function getPatientQueues(userId) {
         );
       }
 
+      const currentlyServing = queue.queueSession.queues.find(
+        entry => entry.queueNumber === queue.queueSession.currentlyServingNumber,
+      );
+
       return {
         id: queue.id,
         queueNumber: queue.queueNumber,
         status: queue.status,
         peopleAhead,
         currentlyServingNumber: queue.queueSession.currentlyServingNumber,
+        currentlyServingBookingPath: currentlyServing ? queueLaneOf(currentlyServing.appointment) : null,
         checkedInAt: queue.checkedInAt,
+        bookingPath: queueLaneOf(queue.appointment),
         lane: queueLaneOf(queue.appointment),
         priority: {
           category: queue.priorityRequest?.category ?? null,
@@ -208,6 +268,8 @@ export async function getPatientQueues(userId) {
               id: queue.appointment.id,
               date: queue.appointment.appointmentDate.toISOString().slice(0, 10),
               startTime: queue.appointment.startTime,
+              endTime: queue.appointment.endTime,
+              bookingPath: queueLaneOf(queue.appointment),
             }
           : null,
       };

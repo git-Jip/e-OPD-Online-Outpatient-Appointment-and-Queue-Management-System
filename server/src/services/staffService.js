@@ -15,7 +15,7 @@ import { expirePastAppointments } from "./appointmentExpiryService.js";
 import { getBusinessDateText, getBusinessTimeText } from "../common/utils/date.js";
 import { resolveClinicEndTime } from "./clinicEndTimeService.js";
 import { toDatabaseDate } from "./doctorService.js";
-import { cancelActiveQueueEntry } from "./queueService.js";
+import { cancelActiveQueueEntry, patientQueueStatusNotice } from "./queueService.js";
 import { checkInAppointmentToQueue } from "./appointmentCheckInService.js";
 import { registerWalkInVisit } from "./walkInService.js";
 import { isInvitationEligibleUser } from "./patientInvitationService.js";
@@ -670,7 +670,7 @@ export async function updateQueueEntryStatus(userId, queueId, status) {
       patient: true,
       appointment: true,
       priorityRequest: true,
-      queueSession: true,
+      queueSession: { include: { doctor: true } },
     },
   });
   if (!queue) {
@@ -821,8 +821,7 @@ export async function updateQueueEntryStatus(userId, queueId, status) {
             type: "QUEUE_UPDATE",
             channel: "IN_APP",
             status: "SENT",
-            title: "Queue status updated",
-            message: `Queue number ${queue.queueNumber} is now ${status.toLowerCase()}.`,
+            ...patientQueueStatusNotice(queue, status, queue.queueSession.doctor.roomNumber),
             sentAt: new Date(),
           },
         });

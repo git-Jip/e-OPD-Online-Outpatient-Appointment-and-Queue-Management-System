@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
+import { LineIcon } from "../../components/navigation/LineIcon.jsx";
 import { PriorityRequestSummary } from "../../components/appointments/PriorityRequestSummary.jsx";
+import { AppointmentVisitGuidance, AppointmentVisitStatus } from "../../components/appointments/AppointmentVisitState.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
 import { getHospitalDateText } from "../../utils/appointmentCheckInWindow.js";
@@ -17,16 +19,23 @@ const activeStatuses = [
   "IN_QUEUE",
   "IN_CONSULTATION",
 ];
-const cancellableStatuses = ["PENDING", "CONFIRMED", "IN_QUEUE"];
+const cancellableStatuses = ["PENDING", "CONFIRMED", "CHECKED_IN", "IN_QUEUE"];
 const appointmentTabs = [
   { label: "Active", value: "ACTIVE" },
   { label: "Past", value: "PAST" },
 ];
 
 function appointmentTimeLabel(appointment) {
-  return appointment.bookingPath === "SCHEDULE"
-    ? "Clinic queue"
-    : `${appointment.startTime}-${appointment.endTime}`;
+  if (appointment.bookingPath === "SCHEDULE") return "Clinic queue";
+
+  const formatTime = (value) => {
+    if (!value) return "";
+    const [hours, minutes] = value.split(":");
+    return `${Number(hours) % 12 || 12}:${minutes} ${Number(hours) < 12 ? "AM" : "PM"}`;
+  };
+  const start = formatTime(appointment.startTime);
+  const end = formatTime(appointment.endTime);
+  return start && end ? `${start} – ${end}` : start || "Time not recorded";
 }
 
 function bookingPathLabel(appointment) {
@@ -59,6 +68,123 @@ function formatAppointmentDate(value) {
   });
 }
 
+function VisitDate({ value }) {
+  const date = new Date(`${value}T00:00:00`);
+
+  return (
+    <time dateTime={value} aria-label={formatAppointmentDate(value)} className="hidden w-20 shrink-0 overflow-hidden rounded-xl border border-hairline bg-canvas-soft text-center sm:block">
+      <span className="block border-b border-hairline px-2 py-1.5 text-xs font-semibold uppercase tracking-wider text-ink-soft">
+        {date.toLocaleDateString("en-PH", { month: "short" })}
+      </span>
+      <span className="block pt-2 text-3xl font-semibold leading-none tracking-tight text-ink">{date.getDate()}</span>
+      <span className="block pb-2.5 pt-1.5 text-xs text-ink-soft">
+        {date.toLocaleDateString("en-PH", { weekday: "short" })}
+      </span>
+    </time>
+  );
+}
+
+function ActiveVisitCard({ appointment, cancellingId, cancelId, onCancel, onKeep, onConfirm }) {
+  const isClinicQueue = appointment.bookingPath === "SCHEDULE";
+  const canCancel = cancellableStatuses.includes(appointment.status) && !["CALLED", "SERVING"].includes(appointment.queue?.status);
+  const isCancelling = cancellingId === appointment.id;
+  const isToday = appointment.appointmentDate === getHospitalDateText();
+
+  return (
+    <article className="min-w-0 overflow-hidden rounded-2xl border border-hairline bg-white">
+      <div className="p-4 sm:p-6">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+          <p className="flex items-center gap-2 text-sm font-semibold text-ink-soft">
+            <LineIcon name={isClinicQueue ? "queue" : "calendar"} className="h-4 w-4 shrink-0" />
+            {isClinicQueue ? isToday ? "Today's clinic queue" : "Clinic queue visit" : isToday ? "Today's appointment" : "Upcoming appointment"}
+          </p>
+          {isClinicQueue ? <StatusBadge kind="appointment" size="md" status={appointment.status} /> : <AppointmentVisitStatus appointment={appointment} />}
+        </div>
+
+        <div className="flex items-start gap-5">
+          <VisitDate value={appointment.appointmentDate} />
+          <div className="min-w-0 flex-1">
+            <h2 className="break-words text-lg font-semibold leading-snug tracking-tight text-ink sm:text-xl">
+              {appointment.doctor.name}
+            </h2>
+            <p className="mt-1 break-words text-sm text-ink-soft">
+              {appointment.doctor.specialization}
+              {appointment.doctor.roomNumber ? <span> · Room {appointment.doctor.roomNumber}</span> : null}
+            </p>
+            <p className="mt-3 text-sm font-semibold leading-6 text-ink">
+              {formatAppointmentDate(appointment.appointmentDate)} · {appointmentTimeLabel(appointment)}
+            </p>
+            <span className="mt-2 inline-flex rounded-md bg-canvas-soft px-2 py-1 text-xs font-medium text-ink-soft">
+              {bookingPathLabel(appointment)}
+            </span>
+          </div>
+        </div>
+
+        {appointment.reasonForVisit ? (
+          <div className="mt-5 grid min-w-0 gap-1 border-t border-hairline pt-4 sm:grid-cols-[6.25rem_minmax(0,1fr)] sm:gap-3">
+            <p className="text-xs font-medium leading-6 text-ink-soft">Reason for visit</p>
+            <p className="break-words text-sm leading-6 text-ink">{appointment.reasonForVisit}</p>
+          </div>
+        ) : null}
+        <div className="min-w-0 break-words">
+          <PriorityRequestSummary priority={appointment.priority} />
+          {appointment.diagnosis ? <p className="mt-3 rounded-lg bg-success-50 px-3 py-2 text-sm leading-6 text-success-800">Diagnosis: {appointment.diagnosis}</p> : null}
+          {appointment.rejectionReason ? <p className="mt-3 text-sm text-danger-700">Rejection: {appointment.rejectionReason}</p> : null}
+          {appointment.cancellationReason ? <p className="mt-3 text-sm text-danger-700">Cancellation: {appointment.cancellationReason}</p> : null}
+        </div>
+      </div>
+
+      {appointment.queue || !isClinicQueue || canCancel ? (
+        <div className="flex flex-col items-start gap-x-6 gap-y-4 border-t border-hairline bg-canvas-soft/50 px-4 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-6">
+          {isClinicQueue && appointment.queue ? (
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="flex h-12 min-w-12 shrink-0 items-center justify-center rounded-xl border border-hairline bg-white px-2 text-2xl font-semibold tabular-nums text-ink">
+                {appointment.queue.queueNumber}
+              </span>
+              <div>
+                <p className="text-sm font-semibold text-ink">Queue number</p>
+                <p className="mt-0.5 text-xs leading-5 text-ink-soft">Follow your turn on the dashboard.</p>
+              </div>
+            </div>
+          ) : !isClinicQueue ? (
+            <div className="flex w-full min-w-0 items-start gap-3 sm:w-auto sm:max-w-xl sm:flex-[1_1_19rem]">
+              <LineIcon name="clipboard" className="mt-0.5 h-5 w-5 shrink-0 text-ink-soft" />
+              <AppointmentVisitGuidance appointment={appointment} />
+            </div>
+          ) : null}
+          <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+            {isClinicQueue && appointment.queue ? (
+              <Link to="/patient/dashboard" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-hairline bg-white px-4 py-2 text-sm font-semibold text-ink transition hover:bg-canvas-muted">
+                Open live queue <span aria-hidden="true">→</span>
+              </Link>
+            ) : null}
+            {canCancel && cancelId !== appointment.id ? (
+              <button type="button" onClick={onCancel} className="min-h-11 rounded-xl px-3 py-2 text-sm font-medium text-danger-700 transition hover:bg-danger-50">
+                {isClinicQueue ? "Leave queue" : "Cancel appointment"}
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {canCancel && cancelId === appointment.id ? (
+        <div className="border-t border-danger-200 bg-danger-50/60 p-4 sm:px-6">
+          <p className="text-sm font-semibold text-ink">{isClinicQueue ? "Leave this clinic queue?" : "Cancel this appointment?"}</p>
+          {isClinicQueue ? <p className="mt-1 text-sm leading-6 text-ink-soft">This cancels your clinic visit and removes your queue number.</p> : null}
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" onClick={onKeep} disabled={isCancelling} className="quiet-action min-h-11 disabled:opacity-50">
+              {isClinicQueue ? "Stay in queue" : "Keep appointment"}
+            </button>
+            <button type="button" onClick={onConfirm} disabled={isCancelling} className="min-h-11 rounded-full bg-danger-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-danger-700 disabled:opacity-50">
+              {isCancelling ? "Cancelling..." : isClinicQueue ? "Leave queue" : "Confirm cancellation"}
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </article>
+  );
+}
+
 function PastAppointmentRow({ appointment }) {
   const resultLabel =
     appointment.status === "COMPLETED"
@@ -78,8 +204,8 @@ function PastAppointmentRow({ appointment }) {
           : "No additional note";
 
   return (
-    <article className="grid gap-3 px-4 py-4 transition hover:bg-canvas-soft/80 md:grid-cols-[9rem_minmax(0,0.85fr)_minmax(0,2fr)_auto] md:items-center md:gap-5 md:px-5">
-      <div>
+    <article className="grid min-w-0 gap-3 px-4 py-5 transition hover:bg-canvas-soft/80 md:grid-cols-[9rem_minmax(0,1fr)_minmax(0,1.5fr)_8rem] md:items-center md:gap-5 md:px-6">
+      <div className="min-w-0">
         <p className="text-sm font-semibold text-ink">
           {formatAppointmentDate(appointment.appointmentDate)}
         </p>
@@ -87,7 +213,7 @@ function PastAppointmentRow({ appointment }) {
           {bookingPathLabel(appointment)} · {appointmentTimeLabel(appointment)}
         </p>
       </div>
-      <div>
+      <div className="min-w-0 break-words">
         <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft md:hidden">
           Doctor
         </p>
@@ -98,7 +224,7 @@ function PastAppointmentRow({ appointment }) {
           {appointment.doctor.specialization}
         </p>
       </div>
-      <div>
+      <div className="min-w-0 break-words">
         <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft md:hidden">
           Visit details
         </p>
@@ -210,28 +336,26 @@ export function AppointmentListPage() {
     !loading && activeTab === "PAST" && visibleAppointments.length > 0;
 
   return (
-    <section>
-      <div className="patient-hero-card flex flex-wrap items-end justify-between gap-5">
-        <div>
-          <p className="text-sm font-semibold text-accent-700">
-            Patient visits
-          </p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink">
+    <section aria-labelledby="patient-visits-title" className="min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-5 rounded-2xl border border-hairline bg-white p-5 sm:p-7">
+        <div className="min-w-0">
+          <h1 id="patient-visits-title" className="text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
             My visits
           </h1>
-          <p className="mt-2 text-ink-soft">
-            Track appointments and clinic queue visits, cancel eligible visits, and review your history.
+          <p className="mt-2 text-sm leading-6 text-ink-soft">
+            Keep track of your appointments and clinic visits.
           </p>
         </div>
-        <Link to="/patient/doctors" className="primary-action">
+        <Link to="/patient/doctors" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-brand-700">
+          <LineIcon name="plus" className="h-4 w-4" />
           Find a doctor
         </Link>
       </div>
 
-      {message ? <div className="status-success">{message}</div> : null}
-      {error ? <div className="status-error">{error}</div> : null}
+      {message ? <div role="status" className="status-success">{message}</div> : null}
+      {error ? <div role="alert" className="status-error">{error}</div> : null}
 
-      <div className="mt-6 flex flex-wrap gap-2">
+      <div role="group" aria-label="Visit views" className="mt-5 flex gap-6 border-b border-hairline">
         {appointmentTabs.map((tab) => {
           const selected = activeTab === tab.value;
           const count =
@@ -243,18 +367,23 @@ export function AppointmentListPage() {
             <button
               key={tab.value}
               type="button"
+              aria-pressed={selected}
+              aria-label={`${tab.label} (${count})`}
               onClick={() => {
                 setActiveTab(tab.value);
                 setCancelId("");
                 setShowAll(false);
               }}
-              className={`rounded-xl border px-4 py-2 text-sm font-semibold transition ${
+              className={`-mb-px inline-flex min-h-12 items-center gap-2.5 border-b-2 px-1 py-3 text-sm font-semibold transition ${
                 selected
-                  ? "border-brand-600 bg-accent-cta text-white"
-                  : "border-hairline bg-white text-ink-soft hover:border-accent-400 hover:text-accent-700"
+                  ? "border-brand-700 text-brand-800"
+                  : "border-transparent text-ink-soft hover:border-hairline hover:text-ink"
               }`}
             >
-              {tab.label} ({count})
+              {tab.label}
+              <span aria-hidden="true" className={`rounded-md px-2 py-0.5 text-xs tabular-nums ${selected ? "bg-brand-100 text-brand-900" : "bg-canvas-soft text-ink-soft"}`}>
+                {count}
+              </span>
             </button>
           );
         })}
@@ -263,12 +392,12 @@ export function AppointmentListPage() {
       <div
         className={
           showPastList
-            ? "mt-6 divide-y divide-hairline overflow-hidden rounded-xl border border-hairline bg-white"
-            : "mt-6 grid gap-4"
+            ? "mt-5 divide-y divide-hairline overflow-hidden rounded-2xl border border-hairline bg-white"
+            : "mt-5 grid gap-4"
         }
       >
         {showPastList ? (
-          <div className="hidden grid-cols-[9rem_minmax(0,0.85fr)_minmax(0,2fr)_auto] gap-5 border-b border-hairline bg-canvas-soft/80 px-5 py-2.5 text-xs font-medium text-ink-soft md:grid">
+          <div className="hidden grid-cols-[9rem_minmax(0,1fr)_minmax(0,1.5fr)_8rem] gap-5 bg-canvas-soft/80 px-6 py-3 text-xs font-medium text-ink-soft md:grid">
             <span>Date</span>
             <span>Doctor</span>
             <span>Visit details</span>
@@ -276,18 +405,21 @@ export function AppointmentListPage() {
           </div>
         ) : null}
         {loading ? (
-          <div className="patient-empty-state">Loading visits...</div>
+          <div role="status" className="rounded-2xl border border-hairline bg-white px-5 py-14 text-center text-sm text-ink-soft">Loading your visits...</div>
         ) : visibleAppointments.length === 0 ? (
-          <div className="patient-empty-state">
-            <p className="font-semibold text-ink-soft">
+          <div className="rounded-2xl border border-hairline bg-white px-5 py-12 text-center">
+            <span className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-canvas-soft text-ink-soft">
+              <LineIcon name={activeTab === "ACTIVE" ? "calendar" : "archive"} />
+            </span>
+            <p className="font-semibold text-ink">
               {activeTab === "ACTIVE"
                 ? "No active visits"
                 : "No past visits"}
             </p>
-            <p className="mt-2 text-sm text-ink-soft">
+            <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-ink-soft">
               {activeTab === "ACTIVE"
                 ? "Find a doctor to book an appointment or join a clinic queue."
-                : "Completed, cancelled, rejected, expired, and no-show records will appear here."}
+                : "Your previous visits and their details will appear here."}
             </p>
           </div>
         ) : (
@@ -301,134 +433,16 @@ export function AppointmentListPage() {
               );
             }
 
-            const isClinicQueue = appointment.bookingPath === "SCHEDULE";
-            const canCancel =
-              cancellableStatuses.includes(appointment.status);
-            const isCancelling = cancellingId === appointment.id;
-
             return (
-              <article
+              <ActiveVisitCard
                 key={appointment.id}
-                className="patient-card overflow-hidden bg-white"
-              >
-                <span className="mb-5 block h-1 w-24 rounded-full bg-accent-cta" />
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-accent-700">
-                      {isClinicQueue
-                        ? appointment.appointmentDate === getHospitalDateText()
-                          ? "Today's clinic queue"
-                          : "Clinic queue visit"
-                        : "Upcoming appointment"}
-                    </p>
-                    <p className="mt-1 text-xs font-semibold uppercase tracking-wide text-ink-soft">
-                      {bookingPathLabel(appointment)}
-                    </p>
-                    <p className="text-lg font-semibold text-ink">
-                      {appointment.doctor.name}
-                    </p>
-                    <p className="text-sm text-ink-soft">
-                      {appointment.doctor.specialization}
-                    </p>
-                    <p className="mt-3 font-semibold text-ink">
-                      {formatAppointmentDate(appointment.appointmentDate)} · {appointmentTimeLabel(appointment)}
-                    </p>
-                    <PriorityRequestSummary priority={appointment.priority} />
-                    {appointment.reasonForVisit ? (
-                      <p className="mt-2 text-sm text-ink-soft">
-                        Checkup concern: {appointment.reasonForVisit}
-                      </p>
-                    ) : null}
-                    {appointment.diagnosis ? (
-                      <p className="mt-2 rounded-lg border border-success-100 bg-success-50 px-3 py-2 text-sm font-semibold text-success-800">
-                        Diagnosis: {appointment.diagnosis}
-                      </p>
-                    ) : null}
-                    {appointment.rejectionReason ? (
-                      <p className="mt-2 text-sm font-semibold text-danger-700">
-                        Rejection: {appointment.rejectionReason}
-                      </p>
-                    ) : null}
-                    {appointment.cancellationReason ? (
-                      <p className="mt-2 text-sm font-semibold text-danger-700">
-                        Cancellation: {appointment.cancellationReason}
-                      </p>
-                    ) : null}
-                  </div>
-                  <StatusBadge
-                    kind="appointment"
-                    size="md"
-                    status={appointment.status}
-                  />
-                </div>
-
-                {appointment.queue ? (
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand-200 bg-brand-50 px-4 py-3">
-                    <div className="inline-flex items-center gap-3">
-                      <span className="text-xs font-semibold uppercase tracking-wide text-brand-800">
-                        Queue number
-                      </span>
-                      <span className="text-2xl font-semibold text-ink">
-                        {appointment.queue.queueNumber}
-                      </span>
-                    </div>
-                    {activeTab === "ACTIVE" ? (
-                      <Link to="/patient/dashboard" className="quiet-action">
-                        Open live queue
-                      </Link>
-                    ) : null}
-                  </div>
-                ) : null}
-
-                {!appointment.queue &&
-                appointment.bookingPath === "APPOINTMENT" &&
-                appointment.status === "CONFIRMED" ? (
-                  <p className="mt-4 rounded-xl border border-info-200 bg-info-50 px-4 py-3 text-sm font-semibold leading-6 text-info-800">
-                    Your appointment is confirmed. Check in at the OPD from 30 minutes before until 15 minutes after your scheduled time to receive a queue number.
-                  </p>
-                ) : null}
-
-                {canCancel ? (
-                  cancelId === appointment.id ? (
-                    <div className="mt-4 rounded-xl border border-danger-100 bg-danger-50/60 p-4">
-                      <p className="text-sm font-semibold text-ink">
-                        {isClinicQueue ? "Leave this clinic queue?" : "Cancel this appointment?"}
-                      </p>
-                      {isClinicQueue ? (
-                        <p className="mt-1 text-sm text-ink-soft">
-                          This cancels your clinic visit and removes your queue number.
-                        </p>
-                      ) : null}
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleCancellation(appointment)}
-                          disabled={isCancelling}
-                          className="rounded-xl bg-danger-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-                        >
-                          {isCancelling ? "Cancelling..." : isClinicQueue ? "Leave queue" : "Confirm cancellation"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setCancelId("")}
-                          disabled={isCancelling}
-                          className="quiet-action"
-                        >
-                          {isClinicQueue ? "Stay in queue" : "Keep appointment"}
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setCancelId(appointment.id)}
-                      className="mt-4 text-sm font-semibold text-danger-600 hover:underline"
-                    >
-                      {isClinicQueue ? "Leave queue" : "Cancel appointment"}
-                    </button>
-                  )
-                ) : null}
-              </article>
+                appointment={appointment}
+                cancelId={cancelId}
+                cancellingId={cancellingId}
+                onCancel={() => setCancelId(appointment.id)}
+                onKeep={() => setCancelId("")}
+                onConfirm={() => handleCancellation(appointment)}
+              />
             );
           })
         )}
@@ -444,7 +458,7 @@ export function AppointmentListPage() {
             <button
               type="button"
               onClick={() => setShowAll((current) => !current)}
-              className="rounded-xl border border-hairline bg-white px-4 py-2 text-sm font-semibold text-ink-soft transition hover:border-accent-400 hover:text-accent-700"
+              className="quiet-action min-h-11"
             >
               {showAll
                 ? `Show only the ${activeTab === "ACTIVE" ? "next" : "latest"} ${previewCount}`

@@ -411,7 +411,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
         state: {
           message: appointment.queue
             ? `You joined today's clinic. Your queue number is ${appointment.queue.queueNumber}.`
-            : "Appointment confirmed.",
+            : "Appointment booked.",
         },
       });
     } catch (requestError) {
@@ -574,23 +574,20 @@ export function BookAppointmentPage({ directoryMode = false }) {
                   <div className="absolute bottom-0 left-1/2 h-16 w-24 -translate-x-1/2 rounded-t-xl bg-white" />
                 </div>
 
-                <header className="px-5 py-8 sm:px-8 sm:py-10">
+                <header className="min-w-0 px-5 py-8 sm:px-8 sm:py-10">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-semibold text-accent-700">
                       {getDoctorSpecialtyLabel(selectedDoctor)}
-                    </span>
-                    <span
-                      className={`rounded-full px-3 py-1 text-xs font-semibold uppercase ${bookingModeTone(selectedDoctor)}`}
-                    >
-                      {getBookingModeLabel(selectedDoctor)}
                     </span>
                   </div>
                   <h1 className="mt-3 text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
                     {getDoctorTitle(selectedDoctor.name)}
                   </h1>
-                  <p className="mt-3 max-w-2xl text-base leading-7 text-ink-soft">
-                    {getDoctorDescription(selectedDoctor)}
-                  </p>
+                  {selectedDoctor.bio?.trim() ? (
+                    <p className="mt-3 max-w-2xl whitespace-pre-line text-base leading-7 text-ink-soft [overflow-wrap:anywhere]">
+                      {selectedDoctor.bio}
+                    </p>
+                  ) : null}
                   <dl className="mt-7 grid gap-x-8 gap-y-5 border-t border-hairline pt-6 sm:grid-cols-3">
                     <div>
                       <dt className="text-xs font-semibold uppercase text-ink-soft">Clinic room</dt>
@@ -607,15 +604,6 @@ export function BookAppointmentPage({ directoryMode = false }) {
                   </dl>
                 </header>
               </div>
-
-              {selectedDoctor.bio?.trim() ? (
-                <section aria-labelledby="doctor-bio-heading" className="border-t border-hairline px-5 py-7 sm:px-8">
-                  <h2 id="doctor-bio-heading" className="text-xl font-semibold text-ink">About the doctor</h2>
-                  <p className="mt-3 max-w-3xl whitespace-pre-line text-sm leading-7 text-ink-soft [overflow-wrap:anywhere]">
-                    {selectedDoctor.bio}
-                  </p>
-                </section>
-              ) : null}
 
               <div className="grid border-t border-hairline lg:grid-cols-[minmax(0,1fr)_22rem]">
                 <div className="px-5 py-7 sm:px-8">
@@ -696,7 +684,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
                   </h2>
                   <p className="mt-2 text-sm leading-6 text-ink-soft">
                     {bookingPath === "APPOINTMENT"
-                      ? "Your appointment is confirmed when you book. The secretary will be notified."
+                      ? "Your appointment is booked immediately. When you reach the OPD, let the staff know you're here."
                       : "Same-day registration joins the doctor's queue immediately when the clinic list is open."}
                   </p>
                 </div>

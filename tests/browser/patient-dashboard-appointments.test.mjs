@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import console from "node:console";
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { chromium, expect } from "@playwright/test";
@@ -9,14 +10,16 @@ import { chromium, expect } from "@playwright/test";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const { createServer } = await import(pathToFileURL(path.join(root, "client/node_modules/vite/dist/node/index.js")));
 const { default: react } = await import(pathToFileURL(path.join(root, "client/node_modules/@vitejs/plugin-react/dist/index.js")));
+const { default: tailwindcss } = await import(pathToFileURL(path.join(root, "client/node_modules/@tailwindcss/vite/dist/index.mjs")));
 const entry = `
   import React from 'react';
   import {createRoot} from 'react-dom/client';
   import {MemoryRouter} from 'react-router-dom';
   import {PatientDashboard} from '/src/pages/patient/PatientDashboard.jsx';
   import {api} from '/src/services/api.js';
+  import '/src/styles.css';
   api.defaults.baseURL=location.origin+'/api';
-  createRoot(document.getElementById('root')).render(<MemoryRouter><PatientDashboard/></MemoryRouter>);
+  createRoot(document.getElementById('root')).render(<MemoryRouter><main className="mx-auto max-w-7xl p-4 sm:p-6"><PatientDashboard/></main></MemoryRouter>);
 `;
 const server = await createServer({
   configFile: false, root: path.join(root, "client"), logLevel: "error",
@@ -40,7 +43,7 @@ const server = await createServer({
         res.end(await instance.transformIndexHtml(req.url, '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module" src="/dashboard-fixture.jsx"></script></body></html>'));
       });
     },
-  }, react()],
+  }, react(), tailwindcss()],
   resolve: { dedupe: ["react", "react-dom"] },
   server: { host: "127.0.0.1", port: 0, fs: { allow: [root, await fs.realpath(path.join(root, "client/node_modules"))] } },
   optimizeDeps: { entries: [], include: ["react", "react-dom/client", "react-router-dom", "axios"] },
@@ -59,10 +62,12 @@ try {
   });
   const clinic = visit("clinic", "SCHEDULE", "IN_CONSULTATION", "2026-10-22", null);
   let appointments = [clinic];
-  let queues = [{
+  const clinicQueue = {
     id: "clinic-queue", queueNumber: 6, currentlyServingNumber: 6, peopleAhead: 0,
-    status: "SERVING", doctor: clinic.doctor,
-  }];
+    status: "SERVING", doctor: clinic.doctor, bookingPath: "SCHEDULE",
+    appointment: { id: clinic.id, bookingPath: "SCHEDULE" }, currentlyServingBookingPath: "SCHEDULE",
+  };
+  let queues = [clinicQueue];
   await page.route("**/api/patient/appointments", route => route.fulfill({ json: { appointments } }));
   await page.route("**/api/patient/queue", route => route.fulfill({ json: { queues } }));
   const card = page.locator("section").filter({ has: page.getByRole("heading", { name: "Appointment", exact: true }) }).last();
@@ -99,7 +104,73 @@ try {
     appointments = [clinic, visit(status, "APPOINTMENT", status, "2026-10-22")];
     await open();
     await expect(card.getByText(`Doctor ${status}`, { exact: true })).toBeVisible();
+    const progress = card.getByRole("list", { name: "Appointment progress" });
+    const expectedStep = status === "IN_CONSULTATION" ? "Consultation" : ["CHECKED_IN", "IN_QUEUE"].includes(status) ? "Waiting" : "Booked";
+    await expect(progress.getByRole("listitem")).toHaveCount(3);
+    await expect(progress.locator('[aria-current="step"]')).toHaveText(expectedStep);
+    await expect(card.getByText("Requested", { exact: true })).toHaveCount(0);
+    await expect(card.getByText(/^confirmed$/i)).toHaveCount(0);
+    if (status === "CONFIRMED") await expect(card.getByText("Step 1 of 3", { exact: true })).toBeVisible();
   }
+
+  // Reserved visits use arrival/call state rather than patient-visible numbers.
+  const reserved = visit("reserved", "APPOINTMENT", "CONFIRMED");
+  const reservedQueue = {
+    id: "reserved-queue", queueNumber: 981, currentlyServingNumber: 981, peopleAhead: 3,
+    status: "WAITING", doctor: reserved.doctor, bookingPath: "APPOINTMENT",
+    appointment: { id: reserved.id, date: reserved.appointmentDate, startTime: "10:00", endTime: "10:30", bookingPath: "APPOINTMENT" },
+    currentlyServingBookingPath: "APPOINTMENT",
+  };
+  appointments = [visit("older", "APPOINTMENT", "CONFIRMED", "2026-10-21"), reserved];
+  queues = [reservedQueue];
+  await open();
+  await expect(card.getByText("Doctor reserved", { exact: true })).toBeVisible();
+  await expect(card.getByText("Waiting for consultation", { exact: true })).toBeVisible();
+  await expect(card.locator('[aria-current="step"]')).toHaveText("Waiting");
+  await expect(card).toContainText("10:00 AM – 10:30 AM");
+  for (const label of ["Your queue number", "People ahead", "Now serving", "Checked in", "Arrived"]) {
+    await expect(page.getByText(label, { exact: true })).toHaveCount(0);
+  }
+  await expect(card).not.toContainText("981");
+
+  queues = [{ ...reservedQueue, status: "CALLED" }];
+  await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("clinic:refresh")));
+  await expect(card.getByText("The doctor is ready", { exact: true })).toBeVisible();
+  await expect(card.getByText("Please proceed to Room 102.", { exact: true })).toBeVisible();
+  await expect(card.getByText("Your turn", { exact: true })).toBeVisible();
+  await expect(card).not.toContainText("981");
+  const screenshots = await fs.mkdtemp(path.join(os.tmpdir(), "eopd-appointment-visit-"));
+  await page.screenshot({ path: path.join(screenshots, "called-desktop.png"), fullPage: true, animations: "disabled" });
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(card.getByText("Please proceed to Room 102.", { exact: true })).toBeVisible();
+    assert.ok(await page.evaluate(() => globalThis.document.documentElement.scrollWidth) <= width + 1);
+  }
+  await page.screenshot({ path: path.join(screenshots, "called-mobile.png"), fullPage: true, animations: "disabled" });
+  console.log(`SCREENSHOTS: ${screenshots}`);
+
+  queues = [{ ...reservedQueue, status: "SERVING" }];
+  await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("clinic:refresh")));
+  await expect(card.getByText("Consultation in progress", { exact: true })).toBeVisible();
+  await expect(card.locator('[aria-current="step"]')).toHaveText("Consultation");
+  appointments = [{ ...reserved, doctor: { ...reserved.doctor, roomNumber: null } }];
+  queues = [{ ...reservedQueue, status: "CALLED" }];
+  await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("clinic:refresh")));
+  await expect(card.getByText("Please speak with the clinic staff for directions.", { exact: true })).toBeVisible();
+
+  // A clinic patient still has a number, but an appointment's internal serving number is not shown.
+  appointments = [];
+  queues = [{ ...clinicQueue, status: "WAITING", queueNumber: 6, currentlyServingNumber: 981, currentlyServingBookingPath: "APPOINTMENT" }];
+  await open();
+  await expect(queue.getByText("6", { exact: true })).toBeVisible();
+  await expect(queue.getByText("Appointment", { exact: true })).toBeVisible();
+  await expect(queue).not.toContainText("981");
+  queues = [{ ...queues[0], currentlyServingBookingPath: null }];
+  await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("clinic:refresh")));
+  await expect(queue.getByText("Appointment", { exact: true })).toHaveCount(0);
+  await expect(queue).not.toContainText("981");
+  queues = [clinicQueue];
+  await page.setViewportSize({ width: 1440, height: 1000 });
 
   // Closed visits and missing/unknown booking methods must not fill the card.
   appointments = [
@@ -127,7 +198,7 @@ try {
   await expect(card.getByText("No upcoming appointment", { exact: true })).toBeVisible();
   await expect(page.getByText("You are not in a live queue", { exact: true })).toBeVisible();
   assert.deepEqual(errors, []);
-  console.log("PASS: next appointment excludes clinic visits, preserves live queues, active statuses, ordering, refresh, and empty states.");
+  console.log("PASS: reserved appointments show Waiting/doctor-ready/consultation without numbers; clinic queues retain numbering, ordering, refresh and empty states.");
 } finally {
   await browser?.close();
   await server.close();

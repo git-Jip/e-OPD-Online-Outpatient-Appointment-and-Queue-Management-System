@@ -8,6 +8,7 @@ const { cancelDoctorAppointmentsByDate, recordDoctorAppointmentDiagnosis } = awa
 const { cancelAppointmentsByDateSchema } = await import("../../src/common/validators/doctorModuleSchemas.js");
 const { enqueueAutomaticThirdInLineSms, enqueueThirdInLineSms } = await import("../../src/services/smsService.js");
 const { getBusinessDateText } = await import("../../src/common/utils/date.js");
+const { getPatientQueues, patientQueueStatusNotice } = await import("../../src/services/queueService.js");
 
 function mockMethod(t, model, name, implementation) {
   const original = model[name];
@@ -93,6 +94,7 @@ test("automatic third-in-line scans only today's open sessions and deduplicates 
   assert.equal(await enqueueAutomaticThirdInLineSms(options), 1);
   assert.deepEqual(query.where, { status: "OPEN", queueDate: new Date("2026-10-22T00:00:00Z") });
   assert.ok(stored.has("sms:queue-near:queue-3"));
+  assert.match(stored.get("sms:queue-near:queue-3").message, /Queue #3, you are now 3rd in line/);
   assert.equal(await enqueueAutomaticThirdInLineSms(options), 0);
   entries = entries.slice(1);
   assert.equal(await enqueueAutomaticThirdInLineSms(options), 1);
@@ -105,6 +107,96 @@ test("automatic third-in-line scans only today's open sessions and deduplicates 
   entries = entries.slice(0, 2);
   assert.equal(await enqueueAutomaticThirdInLineSms(options), 0);
   assert.equal(stored.size, 2);
+});
+
+test("appointment near-turn SMS keeps third-place eligibility and deduplication without patient queue numbers", async () => {
+  let roomNumber = "OPD-7";
+  let stored;
+  const entries = [1, 2, 3].map(number => ({
+    id: `booked-${number}`, queueNumber: 90 + number, status: "WAITING",
+    patient: { userId: `patient-${number}`, contactNumber: "09171234567" },
+    appointment: { startTime: `${String(number + 7).padStart(2, "0")}:00`, bookingPath: "APPOINTMENT" },
+  }));
+  const keys = new Set();
+  const transaction = {
+    queueSession: { findUnique: async () => ({ status: "OPEN", doctor: { firstName: "Test", lastName: "Doctor", roomNumber } }) },
+    queue: { findMany: async () => entries },
+    notification: { createMany: async ({ data }) => {
+      stored = data[0];
+      if (keys.has(stored.deduplicationKey)) return { count: 0 };
+      keys.add(stored.deduplicationKey);
+      return { count: 1 };
+    } },
+  };
+  assert.equal(await enqueueThirdInLineSms(transaction, "session"), 1);
+  assert.equal(stored.channel, "SMS");
+  assert.equal(stored.deduplicationKey, "sms:queue-near:booked-3");
+  assert.match(stored.message, /appointment with Dr\. Test Doctor is approaching/);
+  assert.match(stored.message, /near room OPD-7/);
+  assert.doesNotMatch(stored.message, /Queue|#93|3rd/i);
+  assert.equal(await enqueueThirdInLineSms(transaction, "session"), 0);
+  roomNumber = null;
+  entries[2].id = "booked-without-room";
+  assert.equal(await enqueueThirdInLineSms(transaction, "session"), 1);
+  assert.match(stored.message, /near the clinic/);
+  entries.pop();
+  assert.equal(await enqueueThirdInLineSms(transaction, "session"), 0);
+});
+
+test("patient appointment notices use waiting and room guidance while schedule notices retain numbers", () => {
+  const appointment = { queueNumber: 42, appointment: { bookingPath: "APPOINTMENT" } };
+  const waiting = patientQueueStatusNotice(appointment, "WAITING");
+  assert.equal(waiting.title, "Waiting for your appointment");
+  assert.doesNotMatch(waiting.message, /queue|checked in|arrived|42/i);
+  const called = patientQueueStatusNotice(appointment, "CALLED", "OPD-7");
+  assert.equal(called.title, "Doctor ready");
+  assert.match(called.message, /proceed to room OPD-7/);
+  assert.match(patientQueueStatusNotice(appointment, "CALLED").message, /proceed to the clinic/);
+  for (const status of ["CALLED", "SERVING", "COMPLETED", "SKIPPED", "CANCELLED"]) {
+    assert.doesNotMatch(patientQueueStatusNotice(appointment, status).message, /queue number|42/i);
+  }
+  assert.deepEqual(patientQueueStatusNotice({ ...appointment, appointment: { bookingPath: "SCHEDULE" } }, "CALLED"), {
+    title: "Queue status updated", message: "Queue number 42 is now called.",
+  });
+});
+
+test("patient queue DTO identifies reserved appointments while preserving numbered schedule data", async t => {
+  const date = new Date(`${getBusinessDateText()}T00:00:00Z`);
+  const records = ["APPOINTMENT", "SCHEDULE"].map((bookingPath, index) => ({
+    id: `queue-${index}`, queueSessionId: `session-${index}`, queueNumber: index ? 7 : 42,
+    status: "WAITING", checkedInAt: new Date(),
+    appointment: { id: `visit-${index}`, bookingPath, appointmentDate: date, startTime: "09:00", endTime: "09:30" },
+    queueSession: {
+      currentlyServingNumber: 5,
+      queues: [{ queueNumber: 5, appointment: { bookingPath: index ? "SCHEDULE" : "APPOINTMENT" } }],
+      doctor: { id: "doctor", firstName: "Test", lastName: "Doctor", roomNumber: "OPD-7" },
+    },
+  }));
+  mockMethod(t, prisma.patient, "findUnique", async () => ({ id: "patient" }));
+  mockMethod(t, prisma.appointment, "findMany", async () => []);
+  mockMethod(t, prisma.queue, "findMany", async ({ where }) => {
+    if (where.patientId) return records;
+    const record = records.find(entry => entry.queueSessionId === where.queueSessionId);
+    return record.appointment.bookingPath === "SCHEDULE"
+      ? [{ ...record, id: "earlier", queueNumber: 6 }, record]
+      : [record];
+  });
+  records[1].queueSession.queues[0].appointment.bookingPath = "APPOINTMENT";
+  const [appointment, schedule] = await getPatientQueues("patient-user");
+  assert.equal(appointment.bookingPath, "APPOINTMENT");
+  assert.equal(appointment.status, "WAITING");
+  assert.equal(appointment.currentlyServingBookingPath, "APPOINTMENT");
+  assert.deepEqual(appointment.appointment, { id: "visit-0", date: getBusinessDateText(), startTime: "09:00", endTime: "09:30", bookingPath: "APPOINTMENT" });
+  assert.equal(schedule.bookingPath, "SCHEDULE");
+  assert.equal(schedule.queueNumber, 7);
+  assert.equal(schedule.peopleAhead, 1);
+  assert.equal(schedule.currentlyServingNumber, 5);
+  assert.equal(schedule.currentlyServingBookingPath, "APPOINTMENT");
+  records[1].queueSession.queues[0].appointment.bookingPath = "SCHEDULE";
+  assert.equal((await getPatientQueues("patient-user"))[1].currentlyServingBookingPath, "SCHEDULE");
+  records[1].queueSession.currentlyServingNumber = null;
+  records[1].queueSession.queues = [];
+  assert.equal((await getPatientQueues("patient-user"))[1].currentlyServingBookingPath, null);
 });
 
 test("diagnosis save rejects a patient whose turn ended after the initial lookup", async t => {

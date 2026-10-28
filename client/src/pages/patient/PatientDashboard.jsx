@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
+import { AppointmentVisitGuidance, AppointmentVisitProgress, AppointmentVisitStatus } from "../../components/appointments/AppointmentVisitState.jsx";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
@@ -267,7 +268,7 @@ function QueueMonitor({ queues, error, loading }) {
                 <div className="rounded-2xl bg-canvas-muted p-4 ring-1 ring-hairline">
                   <p className="text-xs font-semibold text-ink-soft">Now serving</p>
                   <p className="mt-2 text-4xl font-semibold tracking-tight">
-                    {activeQueue.currentlyServingNumber ?? "—"}
+                    {activeQueue.currentlyServingBookingPath === "APPOINTMENT" ? <span className="text-xl">Appointment</span> : activeQueue.currentlyServingBookingPath === "SCHEDULE" ? activeQueue.currentlyServingNumber ?? "—" : "—"}
                   </p>
                 </div>
                 <div className="rounded-2xl bg-canvas-muted p-4 ring-1 ring-hairline">
@@ -305,7 +306,7 @@ function QueueMonitor({ queues, error, loading }) {
             You are not in a live queue
           </h3>
           <p className="mt-2 max-w-md text-sm leading-6 text-ink-soft">
-            A queue number appears here after you join today&apos;s clinic list or check in for a confirmed appointment.
+            Your queue number appears here after you join a by-schedule clinic list.
           </p>
         </div>
       )}
@@ -313,57 +314,7 @@ function QueueMonitor({ queues, error, loading }) {
   );
 }
 
-function VisitProgress({ status }) {
-  const steps = ["Requested", "Confirmed", "In queue", "Consultation"];
-  const progressByStatus = {
-    PENDING: 0,
-    CONFIRMED: 1,
-    CHECKED_IN: 1,
-    IN_QUEUE: 2,
-    IN_CONSULTATION: 3,
-  };
-  const progress = progressByStatus[status] ?? 0;
-
-  return (
-    <div className="mt-6 border-t border-hairline pt-5">
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-sm font-medium text-ink-soft">
-          Visit progress
-        </p>
-        <p className="text-xs font-semibold text-ink-soft">Step {progress + 1} of 4</p>
-      </div>
-      <div className="mt-3 grid grid-cols-4 gap-1.5" aria-label="Appointment progress">
-        {steps.map((step, index) => {
-          const reached = index <= progress;
-          const current = index === progress;
-
-          return (
-            <div key={step} aria-current={current ? "step" : undefined}>
-              <span
-                className={`block h-1.5 rounded-full ${
-                  reached ? "bg-brand-600" : "bg-hairline"
-                }`}
-              />
-              <span
-                className={`mt-2 block text-[0.68rem] font-semibold sm:text-xs ${
-                  current
-                    ? "text-brand-800"
-                    : reached
-                      ? "text-ink"
-                      : "text-ink-soft"
-                }`}
-              >
-                {step}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-function UpcomingAppointmentSummary({ appointment, error, loading }) {
+function UpcomingAppointmentSummary({ appointment, queue, error, loading }) {
   const dateParts = appointment
     ? getAppointmentDateParts(appointment.appointmentDate)
     : null;
@@ -405,8 +356,8 @@ function UpcomingAppointmentSummary({ appointment, error, loading }) {
               </span>
             </div>
             <div className="min-w-0 flex-1">
-              <StatusBadge kind="appointment" status={appointment.status} />
-              <h3 className="mt-2 truncate text-lg font-semibold text-ink">
+              <AppointmentVisitStatus appointment={appointment} queue={queue} size="sm" />
+              <h3 className="mt-2 break-words text-lg font-semibold text-ink">
                 {appointment.doctor.name}
               </h3>
               <p className="mt-0.5 text-sm font-medium text-ink-soft">
@@ -432,7 +383,10 @@ function UpcomingAppointmentSummary({ appointment, error, loading }) {
             </div>
           </div>
 
-          <VisitProgress status={appointment.status} />
+          <div className="mt-5 rounded-2xl border border-hairline bg-canvas-soft p-4">
+            <AppointmentVisitGuidance appointment={appointment} queue={queue} />
+          </div>
+          <AppointmentVisitProgress appointment={appointment} queue={queue} />
 
           <Link
             to="/patient/appointments"
@@ -566,6 +520,9 @@ export function PatientDashboard() {
             activeAppointmentStatuses.includes(appointment.status),
         )
         .sort((left, right) => {
+          const hasCurrentVisit = (appointment) => queues.some((queue) => queue.bookingPath === "APPOINTMENT" && queue.appointment?.id === appointment.id);
+          const currentVisitDifference = Number(hasCurrentVisit(right)) - Number(hasCurrentVisit(left));
+          if (currentVisitDifference !== 0) return currentVisitDifference;
           const leftTime = new Date(
             `${left.appointmentDate}T${left.startTime || "00:00"}:00`,
           ).getTime();
@@ -574,8 +531,11 @@ export function PatientDashboard() {
           ).getTime();
           return leftTime - rightTime;
         })[0] ?? null,
-    [appointments],
+    [appointments, queues],
   );
+  const clinicQueues = queues.filter((queue) => queue.bookingPath === "SCHEDULE");
+  const appointmentQueue = nextAppointment ? queues.find((queue) => queue.bookingPath === "APPOINTMENT" && queue.appointment?.id === nextAppointment.id) : undefined;
+  const showClinicQueue = clinicQueues.length > 0 || !nextAppointment;
 
   useEffect(() => {
     let active = true;
@@ -637,15 +597,16 @@ export function PatientDashboard() {
     <section className="space-y-7 pb-4">
       <PatientSummaryHeader firstName={firstName} />
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(21rem,0.75fr)]">
-        <QueueMonitor
-          queues={queues}
+      <div className={`grid gap-6 ${showClinicQueue ? "xl:grid-cols-[minmax(0,1.25fr)_minmax(21rem,0.75fr)]" : "max-w-3xl"}`}>
+        {showClinicQueue ? <QueueMonitor
+          queues={clinicQueues}
           error={error}
           loading={loadingQueue}
-        />
+        /> : null}
         <UpcomingAppointmentSummary
           appointment={nextAppointment}
-          error={appointmentError}
+          queue={appointmentQueue}
+          error={appointmentError || (!showClinicQueue ? error : "")}
           loading={loadingAppointments}
         />
       </div>

@@ -69,6 +69,7 @@ try {
     visit("schedule-waiting", "Gabriel Villanueva", "SCHEDULE", "IN_QUEUE", "WAITING", 2),
     visit("booked", "Lucas Castillo", "APPOINTMENT", "IN_QUEUE", "WAITING", 3),
     visit("schedule-finished", "Amelia Navarro", "SCHEDULE", "COMPLETED", "COMPLETED", 4),
+    visit("confirmed", "Mateo Santiago", "APPOINTMENT", "CONFIRMED", null),
   ];
   const history = [
     visit("history-schedule", "Nathan Bautista", "SCHEDULE", "COMPLETED", "COMPLETED", 5),
@@ -127,6 +128,11 @@ try {
   await fs.mkdir(output, { recursive: true });
   await open("/doctor/appointments");
   await expect(page.getByText("Lucas Castillo", { exact: true })).toBeVisible();
+  const confirmedCard = page.locator("article").filter({ has: page.getByText("Mateo Santiago", { exact: true }) });
+  await expect(confirmedCard).toBeVisible();
+  await expect(confirmedCard.getByText(/^confirmed$/i)).toHaveCount(0);
+  await expect(confirmedCard.getByRole("button", { name: "Cancel appointment", exact: true })).toBeVisible();
+  await expect(page.locator("article").filter({ has: page.getByText("Lucas Castillo", { exact: true }) }).getByText("IN QUEUE", { exact: true })).toBeVisible();
   await expect(page.getByText("Sofia Mendoza", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Gabriel Villanueva", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Other date", exact: true }).click();
@@ -143,6 +149,10 @@ try {
   await expect(page.getByRole("button", { name: "Other date", exact: true })).toBeVisible();
   await expect(page.getByLabel("History date", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Lucas Castillo", { exact: true })).toBeVisible();
+  await expect(confirmedCard).toBeVisible();
+  await expect(confirmedCard.getByText("Booked appointment", { exact: true })).toBeVisible();
+  await expect(confirmedCard.getByText(/^confirmed$/i)).toHaveCount(0);
+  await expect(confirmedCard.getByRole("button", { name: "Cancel appointment", exact: true })).toBeVisible();
   await expect(page.getByText("Sofia Mendoza", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Gabriel Villanueva", { exact: true })).toHaveCount(0);
   showEmptyToday = true;
@@ -220,6 +230,7 @@ try {
   assert.equal(records[1].status, "CANCELLED");
   assert.equal(records[2].status, "IN_QUEUE");
   assert.equal(records[3].status, "COMPLETED");
+  assert.equal(records[4].status, "CONFIRMED");
   await expect(page.getByRole("button", { name: "Cancel remaining queue", exact: true })).toBeDisabled();
 
   await page.screenshot({ path: path.join(output, "desktop.png"), fullPage: true });
