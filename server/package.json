@@ -16,6 +16,8 @@
     "test:sms-unit": "tsx tests/unit/sms-service.test.js",
     "test:queue-order": "tsx tests/unit/queue-order-service.test.js",
     "test:appointment-check-in": "tsx tests/unit/appointment-check-in-service.test.js",
+    "test:clinic-close": "tsx tests/run-integration-test.js tests/integration/clinic-end-no-show-flow.test.js --disable-sms",
+    "test:patient-daily-limit": "tsx tests/run-integration-test.js tests/integration/patient-daily-visit-limit-flow.test.js --disable-sms",
     "test:sms": "tsx tests/run-integration-test.js tests/integration/sms-notifications-flow.test.js",
     "test:patient": "tsx tests/run-integration-test.js tests/integration/patient-flow.test.js",
     "test:doctor": "tsx tests/run-integration-test.js tests/integration/doctor-flow.test.js",
@@ -49,7 +51,8 @@
     "test:appointment-intervals": "node tests/unit/appointment-intervals.test.js",
     "test:payment-foundation": "tsx tests/run-integration-test.js tests/integration/payment-foundation-flow.test.js",
     "test:retired-offline": "node --test tests/unit/retired-offline-http.test.js tests/unit/online-only-backup.test.js",
-    "test:offline-retirement": "node --env-file-if-exists=.env --import tsx --test tests/integration/offline-retirement.test.js tests/integration/online-only-backup-flow.test.js"
+    "test:offline-retirement": "node --env-file-if-exists=.env --import tsx --test tests/integration/offline-retirement.test.js tests/integration/online-only-backup-flow.test.js",
+    "test:appointment-auto-confirm": "node tests/run-disposable-integration-test.js tests/integration/appointment-auto-confirm-flow.test.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1152.0",

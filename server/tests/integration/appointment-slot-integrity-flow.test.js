@@ -59,7 +59,7 @@ async function main() {
   doctorId = seeded.doctorId;
   const doctor = await prisma.doctor.findUniqueOrThrow({ where: { id: doctorId } });
   const patients = [];
-  for (let index = 1; index <= 3; index += 1) {
+  for (let index = 1; index <= 4; index += 1) {
     const patient = await createPatient(index);
     patients.push(patient);
     createdUserIds.push(patient.id);
@@ -175,7 +175,7 @@ async function main() {
     assert.equal(error?.status, 409, `${startTime} must be rejected`);
   }
   const accepted = await book(headers[1], "09:00");
-  assert.equal(accepted.appointment.status, "PENDING");
+  assert.equal(accepted.appointment.status, "CONFIRMED");
   assert.equal(accepted.appointment.endTime, "09:30");
   const secretary = await prisma.user.findUniqueOrThrow({
     where: { email: emails.secretaryEmail },
@@ -185,7 +185,7 @@ async function main() {
       where: {
         userId: secretary.id,
         appointmentId: accepted.appointment.id,
-        title: "New appointment request",
+        title: "New appointment",
       },
     }),
     1,
@@ -200,8 +200,8 @@ async function main() {
     ["10:30"],
   );
   const concurrent = await Promise.allSettled([
-    book(headers[1], "10:30"),
     book(headers[2], "10:30"),
+    book(headers[3], "10:30"),
   ]);
   assert.equal(concurrent.filter((result) => result.status === "fulfilled").length, 1);
   assert.equal(concurrent.filter((result) => result.status === "rejected").length, 1);

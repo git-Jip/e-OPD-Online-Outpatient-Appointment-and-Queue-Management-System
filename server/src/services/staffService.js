@@ -12,7 +12,8 @@ import {
   restorePatient,
 } from "./patientArchiveService.js";
 import { expirePastAppointments } from "./appointmentExpiryService.js";
-import { getBusinessDateText } from "../common/utils/date.js";
+import { getBusinessDateText, getBusinessTimeText } from "../common/utils/date.js";
+import { resolveClinicEndTime } from "./clinicEndTimeService.js";
 import { toDatabaseDate } from "./doctorService.js";
 import { cancelActiveQueueEntry } from "./queueService.js";
 import { checkInAppointmentToQueue } from "./appointmentCheckInService.js";
@@ -724,6 +725,39 @@ export async function updateQueueEntryStatus(userId, queueId, status) {
     await prisma.$transaction(
       async (transaction) => {
         if (["CALLED", "SERVING"].includes(status)) {
+          const now = new Date();
+          const today = getBusinessDateText(now);
+          const clinicDate = dateText(queue.queueSession.queueDate);
+          const clinicEndTime = clinicDate === today
+            ? await resolveClinicEndTime({
+                doctorId: queue.queueSession.doctorId,
+                clinicDate,
+              }, transaction)
+            : null;
+          if (
+            clinicDate < today ||
+            (clinicEndTime && getBusinessTimeText(now) >= clinicEndTime)
+          ) {
+            throw new AppError("Clinic hours have ended. Refresh the queue.", 409);
+          }
+        }
+
+        const queueUpdate = await transaction.queue.updateMany({
+          where: {
+            id: queueId,
+            status: queue.status,
+            appointmentId: queue.appointmentId,
+            queueSession: {
+              is: { status: status === "CALLED" ? "OPEN" : { not: "CLOSED" } },
+            },
+          },
+          data: queueData,
+        });
+        if (!queueUpdate.count) {
+          throw new AppError("The queue changed. Refresh the queue and try again.", 409);
+        }
+
+        if (["CALLED", "SERVING"].includes(status)) {
           await restorePatient({ actorUserId: userId }, queue.patientId, {
             automatic: true,
             database: transaction,
@@ -747,15 +781,14 @@ export async function updateQueueEntryStatus(userId, queueId, status) {
           }
         }
 
-        await transaction.queue.update({
-          where: { id: queueId },
-          data: queueData,
-        });
         if (queue.appointment && Object.keys(appointmentData).length > 0) {
-          await transaction.appointment.update({
-            where: { id: queue.appointment.id },
+          const appointmentUpdate = await transaction.appointment.updateMany({
+            where: { id: queue.appointment.id, status: queue.appointment.status },
             data: appointmentData,
           });
+          if (!appointmentUpdate.count) {
+            throw new AppError("The visit changed. Refresh the queue and try again.", 409);
+          }
           if (appointmentData.status === "COMPLETED") {
             await ensureConsultationCharge(
               transaction,
@@ -798,7 +831,7 @@ export async function updateQueueEntryStatus(userId, queueId, status) {
       { isolationLevel: "Serializable" },
     );
   } catch (error) {
-    if (error.code === "P2034") {
+    if (isSerializationConflict(error)) {
       throw new AppError(
         "The queue changed while it was being updated. Refresh the queue.",
         409,

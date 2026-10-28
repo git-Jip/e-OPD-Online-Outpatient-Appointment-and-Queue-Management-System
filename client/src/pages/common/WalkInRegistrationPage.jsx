@@ -50,7 +50,7 @@ export function WalkInRegistrationPage({
   headerVariant = "hero",
   headerEyebrow = "OPD staff",
   headerTitle = "Walk-in registration",
-  headerDescription = "Register a walk-in for today's queue or submit an appointment request.",
+  headerDescription = "Register a walk-in for today's queue or book an appointment.",
   queueLinkTo = null,
   searchPlaceholder = "Name, contact number, or email",
   liveSearch = false,
@@ -132,7 +132,7 @@ export function WalkInRegistrationPage({
         setAppointmentTimes(times);
         if (times.length > 0) return;
         if (availability.hasClinicSchedule && !availability.appointmentWindows?.length) {
-          setAppointmentTimeHint("This doctor's hours on this date are set to By schedule only. The doctor can change the consultation type to Both in Schedules to allow appointment requests.");
+          setAppointmentTimeHint("This doctor accepts clinic-list registrations only on this date. Choose a date that offers By appointment.");
         } else if (availability.appointmentWindows?.length) {
           setAppointmentTimeHint("No appointment times remain on this date. Choose another date.");
         } else {

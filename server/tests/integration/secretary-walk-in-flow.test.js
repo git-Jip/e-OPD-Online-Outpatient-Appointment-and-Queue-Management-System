@@ -364,13 +364,13 @@ async function main() {
       where: { id: result.appointmentId },
       include: { queue: true },
     });
-    assert.equal(appointment.status, "PENDING");
+    assert.equal(appointment.status, "CONFIRMED");
     assert.equal(appointment.queue, null);
     assert.equal(appointment.checkedInAt, null);
   }
 
   // Both counter forms can submit a future, complete appointment slot for
-  // review. Only approval and physical check-in issue a queue number.
+  // immediate confirmation. Only physical check-in issues a queue number.
   const [hour, minute] = getBusinessTimeText().split(":").map(Number);
   // Keep this physical check-in fixture inside the existing 30-minute early
   // window at every run time; a fixed 11:00 floor is too early in the morning.
@@ -411,10 +411,10 @@ async function main() {
       where: { id: secretaryRequest.appointmentId },
       include: { queue: true },
     });
-    assert.equal(pending.status, "PENDING");
+    assert.equal(pending.status, "CONFIRMED");
     assert.equal(pending.queue, null);
     assert.equal(pending.checkedInAt, null);
-    const requests = await request("/doctor/appointments?view=REQUESTS", {
+    const requests = await request("/doctor/appointments?scope=ACTIVE", {
       headers: secretaryHeaders,
     });
     assert.ok(requests.appointments.some((item) => item.id === pending.id));
@@ -435,13 +435,8 @@ async function main() {
     assert.equal(staffRequest.queueNumber, null);
     assert.equal((await prisma.appointment.findUniqueOrThrow({
       where: { id: staffRequest.appointmentId },
-    })).status, "PENDING");
+    })).status, "CONFIRMED");
 
-    await request(`/doctor/appointments/${pending.id}/review`, {
-      method: "PATCH",
-      headers: secretaryHeaders,
-      body: JSON.stringify({ status: "CONFIRMED" }),
-    });
     const checkedIn = await request(`/doctor/appointments/${pending.id}/queue`, {
       method: "POST",
       headers: secretaryHeaders,

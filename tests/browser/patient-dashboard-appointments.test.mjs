@@ -75,7 +75,9 @@ try {
   await expect(card.getByText("Doctor clinic", { exact: true })).toHaveCount(0);
   await expect(queue.getByText("Doctor clinic", { exact: true })).toBeVisible();
   await expect(queue.getByText("6", { exact: true })).toHaveCount(2);
-  await expect(queue.getByRole("link", { name: "View queue details" })).toHaveAttribute("href", "/patient/queue");
+  await expect(queue.getByRole("link", { name: "View queue details" })).toHaveCount(0);
+  await expect(queue.getByText(/^Updated\s/)).toHaveCount(0);
+  await expect(queue.getByText("Live", { exact: true })).toBeVisible();
 
   // An earlier clinic visit must not displace a real appointment; sort by date and time.
   const nearest = visit("nearest", "APPOINTMENT", "PENDING");

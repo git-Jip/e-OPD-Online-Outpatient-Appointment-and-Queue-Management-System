@@ -18,10 +18,10 @@ export function WalkInRegistrationSuccess({
   const leavingRef = useRef(false);
   const [leaving, setLeaving] = useState(false);
   const [unconfirmedLeave, setUnconfirmedLeave] = useState(null);
-  const pendingAppointment = registration.bookingPath === "APPOINTMENT";
+  const bookedAppointment = registration.bookingPath === "APPOINTMENT";
 
   function finishLeaving(destination) {
-    if (destination === "queue") navigate(pendingAppointment ? pendingLinkTo : queueLinkTo);
+    if (destination === "queue") navigate(bookedAppointment ? pendingLinkTo : queueLinkTo);
     else onDismiss();
   }
 
@@ -42,10 +42,10 @@ export function WalkInRegistrationSuccess({
   return (
     <div aria-live="polite" className="mt-5 rounded-xl border border-success-200 bg-success-50 p-5">
       <p className="text-sm font-semibold text-success-700">
-        {pendingAppointment ? "Appointment request submitted" : "Queue number issued"}
+        {bookedAppointment ? "Appointment confirmed" : "Queue number issued"}
       </p>
-      {pendingAppointment ? (
-        <p className="mt-2 text-sm text-success-900">Waiting for Secretary approval. A queue number will be issued after check-in.</p>
+      {bookedAppointment ? (
+        <p className="mt-2 text-sm text-success-900">The appointment is confirmed. A queue number will be issued after check-in.</p>
       ) : (
         <p className="mt-1 text-4xl font-semibold tracking-tight text-success-900">
           {registration.queueNumber}
@@ -95,7 +95,7 @@ export function WalkInRegistrationSuccess({
         </div>
       ) : null}
       <div className="mt-4 flex flex-wrap gap-2">
-        {(pendingAppointment ? pendingLinkTo : queueLinkTo) ? <button type="button" onClick={() => leave("queue")} disabled={leaving} className="primary-action px-4 py-2.5 text-sm disabled:opacity-60">{pendingAppointment ? "Open appointments" : "Open the queue"}</button> : null}
+        {(bookedAppointment ? pendingLinkTo : queueLinkTo) ? <button type="button" onClick={() => leave("queue")} disabled={leaving} className="primary-action px-4 py-2.5 text-sm disabled:opacity-60">{bookedAppointment ? "Open appointments" : "Open the queue"}</button> : null}
         <button type="button" onClick={() => leave("dismiss")} disabled={leaving} className="quiet-action px-4 py-2.5 text-sm disabled:opacity-60">Register another walk-in</button>
       </div>
     </div>

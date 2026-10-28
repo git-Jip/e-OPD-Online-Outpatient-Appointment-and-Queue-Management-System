@@ -432,12 +432,13 @@ try {
   );
   assert.deepEqual(listedDoctor.clinicDays, expectedClinicDays);
   assert.deepEqual(
-    listedDoctor.clinicSchedule,
+    listedDoctor.clinicSchedule.map(({ dayOfWeek, bookingOpensAt }) => ({ dayOfWeek, bookingOpensAt })),
     expectedClinicDays.map((dayOfWeek) => ({
       dayOfWeek,
       bookingOpensAt: "00:00",
     })),
   );
+  assert.ok(listedDoctor.clinicSchedule.every((schedule) => schedule.sessions.length > 0));
   assert.equal(listedDoctor.consultationPriceRule.code, "OPD_CONSULTATION");
   assert.equal(listedDoctor.consultationPriceRule.amount, 650);
   assert.equal(
@@ -640,7 +641,7 @@ try {
       reasonForVisit: "Preferred appointment request",
     }),
   });
-  assert.equal(bothModeBooking.appointment.status, "PENDING");
+  assert.equal(bothModeBooking.appointment.status, "CONFIRMED");
   assert.equal(bothModeBooking.appointment.startTime, "15:00");
   assert.equal(bothModeBooking.appointment.endTime, "15:30");
 
@@ -656,7 +657,7 @@ try {
           reasonForVisit: "Duplicate clinic-list request",
         }),
       }),
-    /409: You already joined this doctor's clinic list for today\./,
+    /409: You already have a visit on this date\. You can book another day\./,
   );
 
   const appointments = await request("/patient/appointments", {
@@ -670,7 +671,7 @@ try {
   assert.equal(staleListedAppointment.appointmentDate, pastQueueDateText);
   assert.equal(staleListedAppointment.queue.queueNumber, 1);
   assert.equal(staleListedAppointment.queue.status, "SKIPPED");
-  assert.equal(staleListedAppointment.status, "EXPIRED");
+  assert.equal(staleListedAppointment.status, "NO_SHOW");
   const listedAppointment = appointments.appointments.find(
     (appointment) => appointment.id === booking.appointment.id,
   );
@@ -708,10 +709,10 @@ try {
       appointmentDate: followingDay,
       startTime: "16:00",
       endTime: "16:30",
-      reasonForVisit: "Concurrent review transition check",
+      reasonForVisit: "Retired review transition check",
       source: "ONLINE",
       bookingPath: "APPOINTMENT",
-      status: "PENDING",
+      status: "CONFIRMED",
       bookedById: secondPatientUserId,
     },
   });
@@ -733,13 +734,14 @@ try {
   const successfulReviews = concurrentReviews.filter(
     (result) => result.status === "fulfilled",
   );
-  assert.equal(successfulReviews.length, 1);
+  assert.equal(successfulReviews.length, 0);
+  assert.ok(concurrentReviews.every((result) => result.status === "rejected" && /410:/.test(result.reason.message)));
   const savedConcurrentReview = await prisma.appointment.findUniqueOrThrow({
     where: { id: concurrentReviewAppointment.id },
   });
   assert.equal(
     savedConcurrentReview.status,
-    successfulReviews[0].value.appointment.status,
+    "CONFIRMED",
   );
 
   const sameDayAppointmentRequest = await prisma.appointment.create({
@@ -749,10 +751,10 @@ try {
       appointmentDate: new Date(`${appointmentDate}T00:00:00.000Z`),
       startTime: manualQueueStartTime,
       endTime: manualQueueEndTime,
-      reasonForVisit: "Same-day approval must wait for check-in",
+      reasonForVisit: "Same-day confirmed booking must wait for check-in",
       source: "ONLINE",
       bookingPath: "APPOINTMENT",
-      status: "PENDING",
+      status: "CONFIRMED",
       bookedById: secondPatientUserId,
     },
   });
@@ -770,16 +772,10 @@ try {
     /403:/,
   );
 
-  const approvedSameDayAppointment = await request(
-    `/doctor/appointments/${sameDayAppointmentRequest.id}/review`,
-    {
-      method: "PATCH",
-      headers: secretaryHeaders,
-      body: JSON.stringify({ status: "CONFIRMED" }),
-    },
-  );
-  assert.equal(approvedSameDayAppointment.appointment.status, "CONFIRMED");
-  assert.equal(approvedSameDayAppointment.appointment.queue, null);
+  await assert.rejects(request(`/doctor/appointments/${sameDayAppointmentRequest.id}/review`, {
+    method: "PATCH", headers: secretaryHeaders, body: JSON.stringify({ status: "CONFIRMED" }),
+  }), /410:/);
+  assert.equal(await prisma.queue.count({ where: { appointmentId: sameDayAppointmentRequest.id } }), 0);
 
   const pendingPriorityClaims = await request(
     "/doctor/priority-requests?status=PENDING",
@@ -811,16 +807,8 @@ try {
     "APPROVED",
   );
 
-  const approvedFutureAppointment = await request(
-    `/doctor/appointments/${bothModeBooking.appointment.id}/review`,
-    {
-      method: "PATCH",
-      headers: secretaryHeaders,
-      body: JSON.stringify({ status: "CONFIRMED" }),
-    },
-  );
-  assert.equal(approvedFutureAppointment.appointment.status, "CONFIRMED");
-  assert.equal(approvedFutureAppointment.appointment.queue, null);
+  assert.equal(bothModeBooking.appointment.status, "CONFIRMED");
+  assert.equal(bothModeBooking.appointment.queue, null);
   await assert.rejects(
     () =>
       request(`/doctor/appointments/${bothModeBooking.appointment.id}/queue`, {

@@ -41,6 +41,29 @@ function windowAllowsMethod(window, method) {
   return (methodsByWindow[window.bookingMethod] ?? []).includes(method);
 }
 
+function groupWeeklyHours(schedules, method) {
+  return clinicDayOrder.flatMap((dayOfWeek) => {
+    const sessions = schedules
+      .filter((schedule) => schedule.dayOfWeek === dayOfWeek && windowAllowsMethod(schedule, method))
+      .sort((left, right) => left.startTime.localeCompare(right.startTime) ||
+        left.endTime.localeCompare(right.endTime) || left.effectiveFrom - right.effectiveFrom)
+      .map((schedule) => ({
+        startTime: schedule.startTime,
+        endTime: schedule.endTime,
+        slotDurationMinutes: schedule.slotDurationMinutes,
+        effectiveFrom: schedule.effectiveFrom.toISOString().slice(0, 10),
+        effectiveUntil: schedule.effectiveUntil?.toISOString().slice(0, 10) ?? null,
+        ...(method === "SCHEDULE" ? { bookingOpensAt: schedule.patientBookingOpensAt } : {}),
+      }));
+    if (!sessions.length) return [];
+    return [{
+      dayOfWeek,
+      ...(method === "SCHEDULE" ? { bookingOpensAt: sessions.map((session) => session.bookingOpensAt).sort()[0] } : {}),
+      sessions,
+    }];
+  });
+}
+
 export function toDatabaseDate(dateString) {
   return new Date(`${dateString}T00:00:00.000Z`);
 }
@@ -100,8 +123,13 @@ export async function listAvailableDoctors() {
         },
         select: {
           dayOfWeek: true,
+          startTime: true,
+          endTime: true,
           patientBookingOpensAt: true,
           bookingMethod: true,
+          slotDurationMinutes: true,
+          effectiveFrom: true,
+          effectiveUntil: true,
         },
       },
     },
@@ -125,26 +153,8 @@ export async function listAvailableDoctors() {
   );
 
   return doctors.map((doctor) => {
-    const bookingOpensByDay = new Map();
-    for (const schedule of doctor.schedules) {
-      const currentOpening = bookingOpensByDay.get(schedule.dayOfWeek);
-      if (
-        !currentOpening ||
-        schedule.patientBookingOpensAt < currentOpening
-      ) {
-        bookingOpensByDay.set(
-          schedule.dayOfWeek,
-          schedule.patientBookingOpensAt,
-        );
-      }
-    }
-
-    const clinicSchedule = clinicDayOrder
-      .filter((dayOfWeek) => bookingOpensByDay.has(dayOfWeek))
-      .map((dayOfWeek) => ({
-        dayOfWeek,
-        bookingOpensAt: bookingOpensByDay.get(dayOfWeek),
-      }));
+    const clinicSchedule = groupWeeklyHours(doctor.schedules, "SCHEDULE");
+    const appointmentSchedule = groupWeeklyHours(doctor.schedules, "APPOINTMENT");
 
     return {
       id: doctor.id,
@@ -163,6 +173,8 @@ export async function listAvailableDoctors() {
       ),
       clinicDays: clinicSchedule.map((schedule) => schedule.dayOfWeek),
       clinicSchedule,
+      appointmentDays: appointmentSchedule.map((schedule) => schedule.dayOfWeek),
+      appointmentSchedule,
       consultationPriceRule:
         consultationPriceRuleByCode.get(`${doctor.id}:OPD_CONSULTATION`) ?? null,
       scheduleConsultationPriceRule:

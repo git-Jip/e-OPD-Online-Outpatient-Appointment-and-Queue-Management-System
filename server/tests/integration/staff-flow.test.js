@@ -572,16 +572,10 @@ try {
     }),
     /400:/,
   );
-  const confirmed = await request(
-    `/doctor/appointments/${onlineAppointment.id}/review`,
-    {
-      method: "PATCH",
-      headers: secretaryHeaders,
-      body: JSON.stringify({ status: "CONFIRMED" }),
-    },
-  );
-  assert.equal(confirmed.appointment.status, "CONFIRMED");
-  assert.equal(confirmed.appointment.queue, null);
+  await prisma.appointment.update({ where: { id: onlineAppointment.id }, data: { status: "CONFIRMED", confirmedAt: new Date() } });
+  const confirmed = await prisma.appointment.findUniqueOrThrow({ where: { id: onlineAppointment.id }, include: { queue: true } });
+  assert.equal(confirmed.status, "CONFIRMED");
+  assert.equal(confirmed.queue, null);
 
   // Keep a real patient waiting while the pause behavior is checked. Without
   // active work, the 08:30 fallback clinic end can auto-close this session

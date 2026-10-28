@@ -87,7 +87,7 @@ export async function bookAppointment(req, res) {
   res.status(201).json({
     message: appointment.queue
       ? `Clinic joined successfully. Queue number ${appointment.queue.queueNumber} was assigned.`
-      : "Appointment request submitted successfully.",
+      : "Appointment confirmed successfully.",
     appointment,
   });
 }

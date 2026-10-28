@@ -3,11 +3,13 @@ import { useNavigate, useParams } from "react-router-dom";
 import { AppointmentScheduler } from "../../components/appointments/AppointmentScheduler.jsx";
 import { AppointmentPriorityFields } from "../../components/appointments/AppointmentPriorityFields.jsx";
 import { DoctorFieldFilter } from "../../components/appointments/DoctorFieldFilter.jsx";
+import { DoctorConsultationSchedule } from "../../components/appointments/DoctorConsultationSchedule.jsx";
 import { FormDialog } from "../../components/common/FormDialog.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
 import {
   bookAppointment,
+  getAppointments,
   getDoctorAvailability,
   getDoctorMonthlyAvailability,
   getDoctors,
@@ -15,6 +17,7 @@ import {
 import { getLocalDateText } from "../../utils/date.js";
 
 const today = getLocalDateText();
+const dailyVisitLimitMessage = "You already have a visit on this date. You can book another day.";
 
 function getDoctorField(doctor) {
   return doctor.specialization || "General OPD";
@@ -54,7 +57,7 @@ function getDoctorDescription(doctor) {
   const appointment = offersMethod(doctor, "APPOINTMENT");
 
   if (schedule && appointment) {
-    return `Accepts ${field} visits by clinic schedule or appointment request.`;
+    return `Accepts ${field} visits by clinic schedule or appointment.`;
   }
 
   if (appointment) {
@@ -89,20 +92,6 @@ function bookingModeTone(doctor) {
   if (appointment) return "bg-brand-100 text-brand-800";
   if (schedule) return "bg-brand-deep-100 text-brand-deep-800";
   return "bg-canvas-muted text-ink-soft";
-}
-
-function clinicDayLabel(day) {
-  const labels = {
-    MONDAY: "Mon",
-    TUESDAY: "Tue",
-    WEDNESDAY: "Wed",
-    THURSDAY: "Thu",
-    FRIDAY: "Fri",
-    SATURDAY: "Sat",
-    SUNDAY: "Sun",
-  };
-
-  return labels[day] ?? day;
 }
 
 function formatOpeningTime(time) {
@@ -163,6 +152,9 @@ export function BookAppointmentPage({ directoryMode = false }) {
   const [checking, setChecking] = useState(false);
   const [booking, setBooking] = useState(false);
   const [loadingDoctors, setLoadingDoctors] = useState(true);
+  const [patientVisits, setPatientVisits] = useState([]);
+  const [checkingPatientVisits, setCheckingPatientVisits] = useState(true);
+  const [patientVisitsError, setPatientVisitsError] = useState("");
   const [realtimeRevision, setRealtimeRevision] = useState(0);
 
   useRealtimeRefresh(() => setRealtimeRevision((current) => current + 1));
@@ -173,6 +165,18 @@ export function BookAppointmentPage({ directoryMode = false }) {
       .catch((requestError) => setError(getApiError(requestError)))
       .finally(() => setLoadingDoctors(false));
   }, [realtimeRevision]);
+
+  useEffect(() => {
+    if (!isScheduling) return undefined;
+    let isActive = true;
+    setCheckingPatientVisits(true);
+    setPatientVisitsError("");
+    getAppointments()
+      .then((visits) => { if (isActive) setPatientVisits(visits); })
+      .catch((requestError) => { if (isActive) setPatientVisitsError(getApiError(requestError)); })
+      .finally(() => { if (isActive) setCheckingPatientVisits(false); });
+    return () => { isActive = false; };
+  }, [isScheduling, realtimeRevision]);
 
   useEffect(() => {
     setDoctorId(routeDoctorId);
@@ -275,12 +279,18 @@ export function BookAppointmentPage({ directoryMode = false }) {
     [appointmentDays],
   );
 
+  const sameDayVisit = patientVisits.find((visit) =>
+    visit.appointmentDate === appointmentDate &&
+    !["CANCELLED", "REJECTED"].includes(visit.status),
+  );
+  const visitCheckUnavailable = checkingPatientVisits || Boolean(patientVisitsError);
   const appointmentTimeOptions = useMemo(() => {
+    if (sameDayVisit || visitCheckUnavailable) return [];
     const day = appointmentDays.find((item) => item.date === appointmentDate);
     return (day?.appointmentSlots ?? day?.appointmentTimes ?? []).map(
       (slot) => slot.startTime,
     );
-  }, [appointmentDays, appointmentDate]);
+  }, [appointmentDays, appointmentDate, sameDayVisit, visitCheckUnavailable]);
   const unavailableAppointmentTimes = useMemo(() => {
     const day = appointmentDays.find((item) => item.date === appointmentDate);
     return new Map(
@@ -371,6 +381,10 @@ export function BookAppointmentPage({ directoryMode = false }) {
   async function handleSubmit(event) {
     event.preventDefault();
     if (booking) return;
+    if (sameDayVisit || visitCheckUnavailable) {
+      setError(sameDayVisit ? dailyVisitLimitMessage : patientVisitsError || "Please wait while we check your visits.");
+      return;
+    }
     if (bookingPath === "APPOINTMENT" &&
         (!scheduleConfirmed || !selectedAppointmentTimeIsOpen)) {
       setError("That appointment time is no longer available. Choose another time.");
@@ -397,7 +411,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
         state: {
           message: appointment.queue
             ? `You joined today's clinic. Your queue number is ${appointment.queue.queueNumber}.`
-            : "Appointment request submitted successfully.",
+            : "Appointment confirmed.",
         },
       });
     } catch (requestError) {
@@ -415,7 +429,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
             {directoryMode ? "Patient doctor directory" : "Patient scheduling"}
           </p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink">
-            {directoryMode ? "Find a doctor" : "Request an appointment"}
+            {directoryMode ? "Find a doctor" : "Book an appointment"}
           </h1>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-ink-soft sm:text-base">
             {directoryMode
@@ -605,52 +619,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
 
               <div className="grid border-t border-hairline lg:grid-cols-[minmax(0,1fr)_22rem]">
                 <div className="px-5 py-7 sm:px-8">
-                  {offersMethod(selectedDoctor, "SCHEDULE") ? (
-                    <section>
-                      <p className="text-sm font-semibold text-accent-700">
-                        Clinic schedule
-                      </p>
-                      <h2 className="mt-2 text-xl font-semibold text-ink">
-                        Clinic days and registration times
-                      </h2>
-                      <p className="mt-2 text-sm leading-6 text-ink-soft">
-                        Registration opens on the clinic day. Patients are queued in registration order, subject to priority rules.
-                      </p>
-                      <div className="mt-5 divide-y divide-hairline border-y border-hairline">
-                        {selectedDoctor.clinicSchedule?.length ? (
-                          selectedDoctor.clinicSchedule.map((schedule) => (
-                            <div
-                              key={schedule.dayOfWeek}
-                              className="flex items-center justify-between gap-4 py-3"
-                            >
-                              <span className="font-semibold text-ink">
-                                {clinicDayLabel(schedule.dayOfWeek)}
-                              </span>
-                              <span className="text-sm font-semibold text-ink-soft">
-                                Registration opens at {formatOpeningTime(schedule.bookingOpensAt)}
-                              </span>
-                            </div>
-                          ))
-                        ) : (
-                          <p className="py-4 text-sm font-semibold text-ink-soft">
-                            No active clinic days are available.
-                          </p>
-                        )}
-                      </div>
-                    </section>
-                  ) : (
-                    <section>
-                      <p className="text-sm font-semibold text-pending-700">
-                        Appointment requests
-                      </p>
-                      <h2 className="mt-2 text-xl font-semibold text-ink">
-                        Request your preferred visit
-                      </h2>
-                      <p className="mt-2 max-w-2xl text-sm leading-6 text-ink-soft">
-                        Choose a preferred date and time. The doctor&apos;s secretary reviews the request before it becomes confirmed.
-                      </p>
-                    </section>
-                  )}
+                  <DoctorConsultationSchedule doctor={selectedDoctor} />
                 </div>
 
                 <aside className="border-t border-hairline bg-canvas-soft px-5 py-7 sm:px-8 lg:border-l lg:border-t-0">
@@ -699,7 +668,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
                         onClick={() => startBooking("APPOINTMENT")}
                         className="quiet-action w-full border-pending-300 bg-pending-50 text-pending-900"
                       >
-                        Request an appointment
+                        Book an appointment
                       </button>
                     ) : null}
                   </div>
@@ -721,13 +690,13 @@ export function BookAppointmentPage({ directoryMode = false }) {
                   </button>
                   <h2 className="text-2xl font-semibold tracking-tight text-ink">
                     {bookingPath === "APPOINTMENT"
-                      ? "Request an appointment"
+                      ? "Book an appointment"
                       : "Register by schedule"}{" "}
                     with {selectedDoctor ? getDoctorTitle(selectedDoctor.name) : "doctor"}
                   </h2>
                   <p className="mt-2 text-sm leading-6 text-ink-soft">
                     {bookingPath === "APPOINTMENT"
-                      ? "Your preferred date and time will be reviewed by the Secretary."
+                      ? "Your appointment is confirmed when you book. The secretary will be notified."
                       : "Same-day registration joins the doctor's queue immediately when the clinic list is open."}
                   </p>
                 </div>
@@ -742,6 +711,20 @@ export function BookAppointmentPage({ directoryMode = false }) {
                   </div>
                 ) : null}
               </div>
+
+              {checkingPatientVisits ? (
+                <p role="status" className="mt-4 text-sm text-ink-soft">Checking your visits...</p>
+              ) : patientVisitsError ? (
+                <div role="alert" className="status-error mt-4">
+                  {patientVisitsError}{" "}
+                  <button type="button" className="font-semibold underline" onClick={() => setRealtimeRevision((current) => current + 1)}>Try again</button>
+                </div>
+              ) : sameDayVisit ? (
+                <div role="status" className="status-warning mt-4">
+                  <p>{dailyVisitLimitMessage}</p>
+                  <button type="button" className="mt-2 font-semibold underline" onClick={() => navigate("/patient/appointments")}>View my visits</button>
+                </div>
+              ) : null}
 
               {bookingPath === "SCHEDULE" ? (
                 <div className="mt-5 grid gap-3 rounded-lg border border-brand-200 bg-brand-50/70 p-4 sm:grid-cols-[1fr_auto] sm:items-center">
@@ -773,7 +756,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
                   </span>
                   <button
                     type="button"
-                    disabled={checking || slots.length === 0}
+                    disabled={checking || slots.length === 0 || Boolean(sameDayVisit) || visitCheckUnavailable}
                     onClick={() => setDetailsOpen(true)}
                     className="primary-action sm:col-span-2"
                   >
@@ -787,6 +770,15 @@ export function BookAppointmentPage({ directoryMode = false }) {
                   minDate={today}
                   timeSlots={appointmentTimeOptions}
                   unavailableTimes={unavailableAppointmentTimes}
+                  emptyTimesMessage={appointmentDate
+                    ? sameDayVisit
+                      ? "Choose another day to see available times."
+                      : checkingPatientVisits
+                        ? "Checking your visits..."
+                        : patientVisitsError
+                          ? "Check your visits before choosing a time."
+                          : undefined
+                    : undefined}
                   selectableDates={appointmentDateOptions}
                   onMonthChange={setAppointmentMonth}
                   onDateChange={(nextDate) => {
@@ -841,6 +833,8 @@ export function BookAppointmentPage({ directoryMode = false }) {
               disabled={
                 !doctorId ||
                 !appointmentDate ||
+                Boolean(sameDayVisit) ||
+                visitCheckUnavailable ||
                 (bookingPath === "APPOINTMENT" && !selectedAppointmentTimeIsOpen) ||
                 (bookingPath === "SCHEDULE" && (checking || slots.length === 0)) ||
                 booking
@@ -850,7 +844,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
               {booking
                 ? "Submitting..."
                 : bookingPath === "APPOINTMENT"
-                  ? "Submit appointment request"
+                  ? "Book appointment"
                   : "Join today's queue"}
             </button>
           </div>
@@ -858,6 +852,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
       >
         <form id="appointment-details-form" onSubmit={handleSubmit}>
           {error ? <div role="alert" className="status-error mb-4">{error}</div> : null}
+          {sameDayVisit ? <p role="alert" className="status-warning mb-4">{dailyVisitLimitMessage}</p> : null}
           {bookingPath === "APPOINTMENT" && !selectedAppointmentTimeIsOpen ? (
             <p role="alert" className="status-warning mb-4">That appointment time is no longer available. Go back to choose another time.</p>
           ) : null}

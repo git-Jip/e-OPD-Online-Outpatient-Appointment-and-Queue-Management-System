@@ -61,7 +61,7 @@ try {
   await ensureSystemRoles();
   const doctor = await createUser("DOCTOR", 0, { doctor: { create: { firstName: "Rebooking", lastName: "Doctor", contactNumber: tag, licenseNumber: tag, specialization: "General" } } });
   const patients = [];
-  for (let index = 1; index <= 4; index++) {
+  for (let index = 1; index <= 6; index++) {
     patients.push(await createUser("PATIENT", index, { patient: { create: {
       firstName: "Fictional", lastName: `Patient${index}`, dateOfBirth: new Date("1990-01-01"),
       addressLine: "Fictional test address", contactNumber: `0999000000${index}`,
@@ -92,7 +92,7 @@ try {
   await check("the same patient can request the cancelled appointment time again", async () => {
     currentTimed = (await expectResponse(await request(patients[0], "/appointments", timedDetails), 201)).appointment;
     assert.notEqual(currentTimed.id, firstTimed.id);
-    assert.equal(currentTimed.status, "PENDING");
+    assert.equal(currentTimed.status, "CONFIRMED");
     const history = await prisma.appointment.findUniqueOrThrow({ where: { id: firstTimed.id } });
     assert.equal(history.status, "CANCELLED");
     assert.equal(history.cancellationReason, "Fictional cancellation for rebooking");
@@ -141,16 +141,22 @@ try {
     assert.equal(active.length, 1);
     assert.equal(active[0].queue.status, "WAITING");
   });
-  await check("rejected, expired and no-show records also release their appointment time", async () => {
-    for (const status of ["REJECTED", "EXPIRED", "NO_SHOW"]) {
+  await check("terminal records release their appointment time while preserving the patient's daily limit", async () => {
+    for (const [index, status] of ["REJECTED", "EXPIRED", "NO_SHOW"].entries()) {
+      const historicalPatient = patients[index + 2];
       const historical = await prisma.appointment.create({ data: {
-        patientId: patients[2].patient.id, doctorId: doctor.doctor.id, appointmentDate: tomorrow,
-        startTime: "10:00", endTime: "10:30", status, source: "ONLINE", bookedById: patients[2].id,
+        patientId: historicalPatient.patient.id, doctorId: doctor.doctor.id, appointmentDate: tomorrow,
+        startTime: "10:00", endTime: "10:30", status, source: "ONLINE", bookedById: historicalPatient.id,
       } });
-      const replacement = (await expectResponse(await request(patients[2], "/appointments", { ...timedDetails, startTime: "10:00" }), 201)).appointment;
+      if (status !== "REJECTED") {
+        const blocked = await expectResponse(await request(historicalPatient, "/appointments", { ...timedDetails, startTime: "10:00" }), 409);
+        assert.equal(blocked.details.code, "PATIENT_DAILY_VISIT_LIMIT");
+      }
+      const replacementPatient = status === "REJECTED" ? historicalPatient : patients[5];
+      const replacement = (await expectResponse(await request(replacementPatient, "/appointments", { ...timedDetails, startTime: "10:00" }), 201)).appointment;
       assert.notEqual(replacement.id, historical.id);
       assert.equal((await prisma.appointment.findUniqueOrThrow({ where: { id: historical.id } })).status, status);
-      await cancel(patients[2], replacement.id);
+      await cancel(replacementPatient, replacement.id);
     }
   });
   await check("completed consultations continue to block duplicate bookings", async () => {

@@ -391,22 +391,14 @@ try {
     true,
   );
 
-  const approvedAppointment = await request(
-    `/doctor/appointments/${pendingAppointment.id}/review`,
-    {
-      method: "PATCH",
-      headers: secretaryHeaders,
-      body: JSON.stringify({ status: "CONFIRMED" }),
-    },
-  );
-  assert.equal(approvedAppointment.appointment.status, "CONFIRMED");
-  assert.equal(approvedAppointment.appointment.queue, null);
-
-  const savedPendingAppointment = await prisma.appointment.findUniqueOrThrow({
-    where: { id: pendingAppointment.id },
-  });
-  assert.equal(savedPendingAppointment.reviewedById, secretaryUserId);
-  assert.ok(savedPendingAppointment.reviewedAt);
+  await prisma.appointment.update({ where: { id: pendingAppointment.id }, data: { status: "CONFIRMED", confirmedAt: new Date() } });
+  await assert.rejects(request(`/doctor/appointments/${pendingAppointment.id}/review`, {
+    method: "PATCH", headers: secretaryHeaders, body: JSON.stringify({ status: "CONFIRMED" }),
+  }), /410:/);
+  const savedConfirmed = await prisma.appointment.findUniqueOrThrow({ where: { id: pendingAppointment.id }, include: { queue: true } });
+  assert.equal(savedConfirmed.status, "CONFIRMED");
+  assert.equal(savedConfirmed.queue, null);
+  assert.equal(savedConfirmed.reviewedById, null);
 
   const doctorLogin = await request("/auth/login", {
     method: "POST",

@@ -138,6 +138,9 @@ try {
   await open("/secretary/appointments");
   await expect(page.getByRole("button", { name: "Today's appointments", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByLabel("Status", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Requests", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Other date", exact: true })).toBeVisible();
   await expect(page.getByLabel("History date", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Lucas Castillo", { exact: true })).toBeVisible();
   await expect(page.getByText("Sofia Mendoza", { exact: true })).toHaveCount(0);

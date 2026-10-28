@@ -151,7 +151,7 @@ export const cancelAppointmentsByDateSchema = z.object({
 
 export const doctorAppointmentQuerySchema = z.object({
   date: z.string().date().optional(),
-  view: z.enum(["HISTORY", "REQUESTS", "TODAY"]).optional(),
+  view: z.enum(["HISTORY", "TODAY"]).optional(),
   scope: z.enum(["ACTIVE", "CLOSED"]).optional(),
   status: z
     .enum([
@@ -216,11 +216,6 @@ export const secretaryMedicalRequestReviewSchema = z
 
 export const doctorCancellationSchema = z.object({
   reason: optionalReason,
-});
-
-export const doctorAppointmentReviewSchema = z.object({
-  status: z.enum(["CONFIRMED", "REJECTED"]),
-  rejectionReason: optionalReason,
 });
 
 export const doctorAppointmentDiagnosisSchema = z.object({

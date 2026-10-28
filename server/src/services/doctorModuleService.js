@@ -24,13 +24,14 @@ import {
   shouldWriteRepeatedAudit,
   writeAuditTrail,
 } from "./auditService.js";
-import { getBusinessDateText } from "../common/utils/date.js";
+import { getBusinessDateText, getBusinessTimeText } from "../common/utils/date.js";
 import { toDatabaseDate } from "./doctorService.js";
 import { cancelActiveQueueEntry } from "./queueService.js";
 import { checkInAppointmentToQueue } from "./appointmentCheckInService.js";
 import { expirePastAppointments } from "./appointmentExpiryService.js";
 import { ensureConsultationCharge } from "./consultationBillingService.js";
 import { autoCloseEndedQueueSessions } from "./queueSessionClosureService.js";
+import { resolveClinicEndTime } from "./clinicEndTimeService.js";
 import { findPatientDirectoryPage } from "./patientDirectoryPage.js";
 import {
   enqueueDoctorCancellationSms,
@@ -963,14 +964,11 @@ export async function listDoctorAppointments(userId, query) {
   await autoCloseEndedQueueSessions({ doctorId: doctor.id });
   const currentDateText = getBusinessDateText();
   const isHistoryView = query.view === "HISTORY";
-  const isRequestView = query.view === "REQUESTS";
   const isTodayView = query.view === "TODAY";
   if (isHistoryView && query.date && query.date >= currentDateText) {
     throw new AppError("Select a date before today for appointment history.", 400);
   }
-  const statusFilter = isRequestView
-    ? "PENDING"
-    : query.status
+  const statusFilter = query.status
       ? query.status
       : query.scope === "ACTIVE"
         ? { in: activeAppointmentWorklistStatuses }
@@ -997,7 +995,7 @@ export async function listDoctorAppointments(userId, query) {
       queue: { include: { priorityRequest: true, queueSession: true } },
       priorityRequest: true,
     },
-    orderBy: isRequestView || isTodayView
+    orderBy: isTodayView
       ? [{ createdAt: "desc" }, { id: "desc" }]
       : isHistoryView || query.scope === "CLOSED" || closedAppointmentStatuses.includes(query.status)
         ? [{ appointmentDate: "desc" }, { startTime: "desc" }]
@@ -1047,107 +1045,6 @@ export async function listDoctorAppointments(userId, query) {
     }),
     summary,
   };
-}
-
-export async function reviewDoctorAppointment(userId, appointmentId, input) {
-  const doctor = await getDoctorForUser(userId);
-  await expirePastAppointments({ doctorId: doctor.id, appointmentId });
-  const reviewedAt = new Date();
-  const nextStatus = input.status;
-  const data = {
-    status: nextStatus,
-    reviewedById: userId,
-    reviewedAt,
-  };
-
-  if (nextStatus === "CONFIRMED") {
-    data.confirmedAt = reviewedAt;
-    data.rejectionReason = null;
-  }
-
-  if (nextStatus === "REJECTED") {
-    data.rejectionReason = input.rejectionReason || null;
-  }
-
-  let updated;
-  try {
-    updated = await runSerializableTransaction(prisma, async (transaction) => {
-      const appointment = await transaction.appointment.findFirst({
-        where: { id: appointmentId, doctorId: doctor.id },
-        include: {
-          patient: { include: { user: true } },
-          queue: true,
-        },
-      });
-
-      if (!appointment) {
-        throw new AppError("Appointment not found.", 404);
-      }
-
-      if (appointment.status !== "PENDING") {
-        throw new AppError(
-          "Only pending appointment requests can be reviewed.",
-          409,
-        );
-      }
-
-      const transition = await transaction.appointment.updateMany({
-        where: {
-          id: appointment.id,
-          doctorId: doctor.id,
-          status: "PENDING",
-        },
-        data,
-      });
-      if (transition.count !== 1) {
-        throw new AppError(
-          "This appointment request was already changed. Refresh the appointment list.",
-          409,
-        );
-      }
-
-      await transaction.notification.create({
-        data: {
-          userId: appointment.patient.userId,
-          appointmentId: appointment.id,
-          type: "APPOINTMENT_UPDATED",
-          channel: "IN_APP",
-          status: "SENT",
-          title:
-            nextStatus === "CONFIRMED"
-              ? "Appointment approved"
-              : "Appointment request rejected",
-          message:
-            nextStatus === "CONFIRMED"
-              ? `Your appointment on ${appointmentWhen(appointment)} was approved. Check in at the OPD during your arrival window to receive a queue number.`
-              : `Your appointment request on ${appointmentWhen(appointment)} was rejected.${
-                  input.rejectionReason
-                    ? ` Reason: ${input.rejectionReason}`
-                    : ""
-                }`,
-          sentAt: reviewedAt,
-        },
-      });
-
-      return transaction.appointment.findUniqueOrThrow({
-        where: { id: appointment.id },
-        include: {
-          patient: { include: { user: true } },
-          queue: true,
-        },
-      });
-    });
-  } catch (error) {
-    if (error.code === "P2034") {
-      throw new AppError(
-        "This appointment changed while it was being reviewed. Refresh the appointment list.",
-        409,
-      );
-    }
-    throw error;
-  }
-  void triggerSmsDispatch();
-  return serializeDoctorAppointment(updated);
 }
 
 export async function recordDoctorAppointmentDiagnosis(
@@ -1513,6 +1410,39 @@ export async function updateSecretaryQueueEntryStatus(
     await prisma.$transaction(
       async (transaction) => {
         if (["CALLED", "SERVING"].includes(status)) {
+          const now = new Date();
+          const today = getBusinessDateText(now);
+          const clinicDate = dateText(queue.queueSession.queueDate);
+          const clinicEndTime = clinicDate === today
+            ? await resolveClinicEndTime({
+                doctorId: doctor.id,
+                clinicDate,
+              }, transaction)
+            : null;
+          if (
+            clinicDate < today ||
+            (clinicEndTime && getBusinessTimeText(now) >= clinicEndTime)
+          ) {
+            throw new AppError("Clinic hours have ended. Refresh the queue.", 409);
+          }
+        }
+
+        const queueUpdate = await transaction.queue.updateMany({
+          where: {
+            id: queueId,
+            status: queue.status,
+            appointmentId: queue.appointmentId,
+            queueSession: {
+              is: { status: status === "CALLED" ? "OPEN" : { not: "CLOSED" } },
+            },
+          },
+          data: queueData,
+        });
+        if (!queueUpdate.count) {
+          throw new AppError("The queue changed. Refresh the queue and try again.", 409);
+        }
+
+        if (["CALLED", "SERVING"].includes(status)) {
           await restorePatient({ actorUserId: userId }, queue.patientId, {
             automatic: true,
             database: transaction,
@@ -1537,16 +1467,14 @@ export async function updateSecretaryQueueEntryStatus(
           }
         }
 
-        await transaction.queue.update({
-          where: { id: queueId },
-          data: queueData,
-        });
-
         if (queue.appointment && Object.keys(appointmentData).length > 0) {
-          await transaction.appointment.update({
-            where: { id: queue.appointment.id },
+          const appointmentUpdate = await transaction.appointment.updateMany({
+            where: { id: queue.appointment.id, status: queue.appointment.status },
             data: appointmentData,
           });
+          if (!appointmentUpdate.count) {
+            throw new AppError("The visit changed. Refresh the queue and try again.", 409);
+          }
           if (appointmentData.status === "COMPLETED") {
             await ensureConsultationCharge(
               transaction,
@@ -1602,7 +1530,7 @@ export async function updateSecretaryQueueEntryStatus(
       { isolationLevel: "Serializable" },
     );
   } catch (error) {
-    if (error.code === "P2034") {
+    if (isSerializationConflict(error)) {
       throw new AppError(
         "The queue changed while it was being updated. Refresh the queue.",
         409,

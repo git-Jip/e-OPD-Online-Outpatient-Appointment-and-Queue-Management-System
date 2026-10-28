@@ -87,7 +87,7 @@ export function SecretaryDashboard() {
     try {
       const today = getLocalDateText();
       const [requests, todayView, medical, priority, payments] = await Promise.allSettled([
-        getDoctorAppointments({ view: "REQUESTS" }),
+        getDoctorAppointments({ scope: "ACTIVE" }),
         // No `scope` on purpose: completed and cancelled visits must come back
         // or the queue counts derived below would be wrong.
         getDoctorAppointments({ view: "TODAY" }),
@@ -106,9 +106,9 @@ export function SecretaryDashboard() {
       const { queued, serving, nextWaiting } = summarizeSecretaryQueue(todayAppointments);
 
       const next = {
-        pendingRequests: requestsResult.failed
+        upcomingAppointments: requestsResult.failed
           ? EMPTY
-          : { value: requestsResult.value?.summary?.total ?? 0, failed: false },
+          : { value: (requestsResult.value?.appointments ?? []).filter((appointment) => appointment.bookingPath === "APPOINTMENT" && appointment.appointmentDate > today).length, failed: false },
         todayTotal: todayResult.failed
           ? EMPTY
           : {
@@ -156,7 +156,7 @@ export function SecretaryDashboard() {
         setAnnouncement(
           everyCallFailed
             ? "Could not refresh the dashboard."
-            : `Updated. ${next.pendingRequests.value ?? 0} appointment requests pending.`,
+            : `Updated. ${next.upcomingAppointments.value ?? 0} upcoming appointments.`,
         );
       }
     } finally {
@@ -189,10 +189,10 @@ export function SecretaryDashboard() {
     ? [
         {
           to: "/secretary/appointments",
-          label: "Appointment requests",
-          detail: "Patients waiting on your approval.",
+          label: "Upcoming appointments",
+          detail: "Confirmed bookings for future dates.",
           accent: true,
-          ...data.pendingRequests,
+          ...data.upcomingAppointments,
         },
         {
           to: "/secretary/queue",
