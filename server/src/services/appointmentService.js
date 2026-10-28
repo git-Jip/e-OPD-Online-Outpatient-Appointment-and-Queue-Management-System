@@ -217,6 +217,34 @@ export async function bookPatientAppointment(userId, input, file) {
             ) {
               throw new AppError("Registration opens on the clinic day only.", 409);
             }
+
+            // Use the shared patient lock for both booking methods. Serializable
+            // retries keep concurrent requests from reserving the same date.
+            await restorePatient({ actorUserId: userId }, patient.id, {
+              automatic: true,
+              database: transaction,
+              missingIsError: false,
+            });
+
+            const existingVisit = await transaction.appointment.findFirst({
+              where: {
+                patientId: patient.id,
+                appointmentDate,
+                status: { notIn: ["CANCELLED", "REJECTED"] },
+              },
+              select: { id: true },
+            });
+            if (existingVisit) {
+              throw new AppError(
+                "You already have a visit on this date. You can book another day.",
+                409,
+                {
+                  code: "PATIENT_DAILY_VISIT_LIMIT",
+                  appointmentDate: input.appointmentDate,
+                },
+              );
+            }
+
             let bookingSlot = slot;
             if (bookingPath === "APPOINTMENT") {
               if (
@@ -257,33 +285,6 @@ export async function bookPatientAppointment(userId, input, file) {
               }
               bookingSlot = { scheduleId: null, ...fullSlot };
             }
-            if (bookingPath === "SCHEDULE") {
-              const existingScheduleBooking =
-                await transaction.appointment.findFirst({
-                  where: {
-                    patientId: patient.id,
-                    doctorId: input.doctorId,
-                    appointmentDate,
-                    status: {
-                      notIn: [
-                        "CANCELLED",
-                        "NO_SHOW",
-                        "REJECTED",
-                        "EXPIRED",
-                      ],
-                    },
-                  },
-                  select: { id: true },
-                });
-
-              if (existingScheduleBooking) {
-                throw new AppError(
-                  "You already joined this doctor's clinic list for today.",
-                  409,
-                );
-              }
-            }
-
             const schedule = bookingSlot.scheduleId
               ? await transaction.doctorSchedule.findFirst({
                   where: {
@@ -345,14 +346,6 @@ export async function bookPatientAppointment(userId, input, file) {
               );
             }
 
-            // Lock the patient before creating work that would make an archive
-            // stale. If an archive won first, restore it in this transaction.
-            await restorePatient({ actorUserId: userId }, patient.id, {
-              automatic: true,
-              database: transaction,
-              missingIsError: false,
-            });
-
             const createdAppointment = await transaction.appointment.create({
               data: {
                 patientId: patient.id,
@@ -364,9 +357,9 @@ export async function bookPatientAppointment(userId, input, file) {
                 reasonForVisit: input.reasonForVisit,
                 source: "ONLINE",
                 bookingPath,
-                status: joinsClinicQueueImmediately ? "CONFIRMED" : "PENDING",
+                status: "CONFIRMED",
                 bookedById: userId,
-                confirmedAt: joinsClinicQueueImmediately ? new Date() : null,
+                confirmedAt: new Date(),
               },
             });
 
@@ -411,20 +404,18 @@ export async function bookPatientAppointment(userId, input, file) {
                   type: "APPOINTMENT_CONFIRMATION",
                   channel: "IN_APP",
                   status: "SENT",
-                  title: "Appointment request received",
-                  message: `Your appointment request for ${input.appointmentDate} at ${bookingSlot.startTime} has been received and is waiting for approval.`,
+                  title: "Appointment confirmed",
+                  message: `Your appointment for ${input.appointmentDate} at ${bookingSlot.startTime} is confirmed. Check in at the clinic to receive your queue number.`,
                   sentAt: requestedAt,
                 },
               });
 
-              /* A request sits as PENDING until a secretary acts on it, so the
-                 people who can act are told it arrived rather than having to
-                 notice it on the Requests tab. */
+              // Notify the assigned secretary in the same booking transaction.
               const secretaries = await transaction.doctorSecretary.findMany({
                 where: {
                   assignedDoctorId: input.doctorId,
                   isActive: true,
-                  user: { status: "ACTIVE" },
+                  user: { status: "ACTIVE", deletedAt: null, role: { code: "DOCTOR_SECRETARY", isActive: true } },
                 },
                 select: { userId: true },
               });
@@ -441,8 +432,8 @@ export async function bookPatientAppointment(userId, input, file) {
                     type: "GENERAL",
                     channel: "IN_APP",
                     status: "SENT",
-                    title: "New appointment request",
-                    message: `${patientName} requested ${input.appointmentDate} at ${bookingSlot.startTime}. Review it on the Appointments page.`,
+                    title: "New appointment",
+                    message: `${patientName} booked an appointment for ${input.appointmentDate} at ${bookingSlot.startTime}. View it on the Appointments page.`,
                     sentAt: requestedAt,
                   })),
                 });
@@ -563,6 +554,32 @@ export async function cancelPatientAppointment(userId, appointmentId, reason) {
             sentAt: cancelledAt,
           },
         });
+
+        const secretaries = await transaction.doctorSecretary.findMany({
+          where: {
+            assignedDoctorId: appointment.doctorId,
+            isActive: true,
+            user: { status: "ACTIVE", deletedAt: null, role: { code: "DOCTOR_SECRETARY", isActive: true } },
+          },
+          select: { userId: true },
+        });
+        if (secretaries.length) {
+          await transaction.notification.createMany({
+            data: secretaries.map((secretary) => ({
+              userId: secretary.userId,
+              appointmentId: appointment.id,
+              type: "GENERAL",
+              channel: "IN_APP",
+              status: "SENT",
+              title: "Patient cancelled an appointment",
+              message: `${patient.firstName} ${patient.lastName} cancelled their appointment for ${appointment.appointmentDate.toISOString().slice(0, 10)} at ${appointment.startTime}.${reason ? ` Reason: ${reason}` : ""}`,
+              sentAt: cancelledAt,
+              // Shared with the notification recovery worker to avoid duplicates.
+              deduplicationKey: `staff:patient-cancelled:${appointment.id}:${secretary.userId}`,
+            })),
+            skipDuplicates: true,
+          });
+        }
 
         return transaction.appointment.findUniqueOrThrow({
           where: { id: appointment.id },

@@ -640,7 +640,7 @@ model Appointment {
   diagnosis          String?                @db.VarChar(1000)
   source             AppointmentSource
   bookingPath        AppointmentBookingPath @default(APPOINTMENT)
-  status             AppointmentStatus      @default(PENDING)
+  status             AppointmentStatus      @default(CONFIRMED)
   bookedById         String                 @db.Uuid
   reviewedById       String?                @db.Uuid
   cancelledById      String?                @db.Uuid

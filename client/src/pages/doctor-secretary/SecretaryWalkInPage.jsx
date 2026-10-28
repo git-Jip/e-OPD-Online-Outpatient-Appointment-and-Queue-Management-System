@@ -33,7 +33,7 @@ export function SecretaryWalkInPage() {
       fixedDoctorId={assignedDoctor?.id ?? ""}
       headerVariant="compact"
       headerTitle="Existing patient walk-in"
-      headerDescription="Add an existing patient to today's clinic queue or submit an appointment request for your assigned doctor."
+      headerDescription="Add an existing patient to today's clinic queue or book an appointment with your assigned doctor."
       liveSearch
       searchPlaceholder="Patient name or contact number"
       queueLinkTo="/secretary/queue"

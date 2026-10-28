@@ -18,33 +18,31 @@ async function startServer() {
   await ensureSystemRoles();
   await backfillMissingDoctorPrices();
   await expirePastAppointments();
-  await autoCloseEndedQueueSessions();
+  await autoCloseEndedQueueSessions({ skipAppointmentSweep: true });
   await failStaleProcessingSms();
   const stopSmsDispatcher = startSmsDispatcher();
   const stopOffsiteBackupScheduler = startOffsiteBackupScheduler();
   const stopAdminNotificationScheduler = startAdminNotificationScheduler();
 
-  const appointmentExpiryTimer = setInterval(() => {
-    expirePastAppointments()
-      .then((count) => {
-        if (count > 0) publishDataChanged();
-      })
-      .catch((error) => {
-        console.error("Unable to expire past appointments.", error);
+  let clinicLifecycleRunning = false;
+  const clinicLifecycleTimer = setInterval(async () => {
+    if (clinicLifecycleRunning) return;
+    clinicLifecycleRunning = true;
+    try {
+      const now = new Date();
+      const noShowCount = await expirePastAppointments({ now });
+      const closedCount = await autoCloseEndedQueueSessions({
+        now,
+        skipAppointmentSweep: true,
       });
-  }, 60 * 60 * 1000);
-  appointmentExpiryTimer.unref();
-
-  const queueSessionClosureTimer = setInterval(() => {
-    autoCloseEndedQueueSessions()
-      .then((count) => {
-        if (count > 0) publishDataChanged();
-      })
-      .catch((error) => {
-        console.error("Unable to close ended queue sessions.", error);
-      });
+      if (noShowCount > 0 || closedCount > 0) publishDataChanged();
+    } catch (error) {
+      console.error("Unable to resolve ended clinic visits.", error);
+    } finally {
+      clinicLifecycleRunning = false;
+    }
   }, 60 * 1000);
-  queueSessionClosureTimer.unref();
+  clinicLifecycleTimer.unref();
 
   const server = createServer(app);
   const io = attachRealtime(server);
@@ -53,8 +51,7 @@ async function startServer() {
   });
 
   const shutDown = async () => {
-    clearInterval(appointmentExpiryTimer);
-    clearInterval(queueSessionClosureTimer);
+    clearInterval(clinicLifecycleTimer);
     stopSmsDispatcher();
     stopOffsiteBackupScheduler();
     stopAdminNotificationScheduler();

@@ -11,7 +11,6 @@ import {
   assignSecretaryAppointmentQueue,
   cancelDoctorAppointment,
   getDoctorAppointments,
-  reviewDoctorAppointment,
   saveDoctorAppointmentDiagnosis,
   updateSecretaryQueueStatus,
 } from "../../services/doctorModuleService.js";
@@ -22,7 +21,6 @@ import {
 import { Pager } from "../../components/common/Pager.jsx";
 
 const statuses = [
-  "PENDING",
   "REJECTED",
   "CONFIRMED",
   "CHECKED_IN",
@@ -147,17 +145,12 @@ export function DoctorAppointmentsPage({
   const [historyPage, setHistoryPage] = useState(1);
   const [otherHistoryPage, setOtherHistoryPage] = useState(1);
   const [summary, setSummary] = useState({ total: 0 });
-  /* Today first for everyone: the secretary opens on the board that runs the
-     line, and the request list is one tab away with its own notification. */
+  // Open on today; other dates keep future bookings accessible.
   const [view, setView] = useState(defaultDoctorView);
   const [date, setDate] = useState(showSecretaryViews ? "" : defaultDate);
   const [status, setStatus] = useState("");
   const [cancelId, setCancelId] = useState("");
   const [reason, setReason] = useState("");
-  const [rejectId, setRejectId] = useState("");
-  const [rejectionReason, setRejectionReason] = useState("");
-  const [suggestedDate, setSuggestedDate] = useState("");
-  const [suggestedTime, setSuggestedTime] = useState("");
   const [diagnosisId, setDiagnosisId] = useState("");
   const [diagnosis, setDiagnosis] = useState("");
   const [message, setMessage] = useState("");
@@ -166,11 +159,7 @@ export function DoctorAppointmentsPage({
   const [queueActionKey, setQueueActionKey] = useState("");
   const [currentTime, setCurrentTime] = useState(() => new Date());
   const visibleStatuses = view === "HISTORY" ? historyStatuses : statuses;
-  const statusDefaultLabel = view === "REQUESTS"
-    ? "Pending requests"
-    : view === "HISTORY"
-      ? "All history statuses"
-      : "Active statuses";
+  const statusDefaultLabel = view === "HISTORY" ? "All history statuses" : "Active statuses";
 
   const loadAppointments = useCallback(async () => {
     setError("");
@@ -183,7 +172,7 @@ export function DoctorAppointmentsPage({
         !isSecretaryTodayWorklist;
       const result = await getDoctorAppointments({
         ...(!isSecretaryHistory &&
-        ["HISTORY", "REQUESTS", "TODAY"].includes(view)
+        ["HISTORY", "TODAY"].includes(view)
           ? { view }
           : {}),
         ...((view === "FILTERS" ||
@@ -196,11 +185,7 @@ export function DoctorAppointmentsPage({
           : useActiveScope
             ? { scope: "ACTIVE" }
             : {}),
-        ...(view === "REQUESTS"
-          ? { status: "PENDING" }
-          : !isSecretaryHistory && status
-            ? { status }
-            : {}),
+        ...(!isSecretaryHistory && status ? { status } : {}),
       });
       const scoped = result.appointments.filter(
         (appointment) => appointment.bookingPath === "APPOINTMENT",
@@ -269,42 +254,6 @@ export function DoctorAppointmentsPage({
       setMessage("Appointment cancelled and the patient was notified.");
       setCancelId("");
       setReason("");
-      await loadAppointments();
-    } catch (requestError) {
-      setError(getApiError(requestError));
-    }
-  }
-
-  async function handleReview(appointmentId, nextStatus) {
-    setError("");
-    setMessage("");
-    const suggestionParts = [
-      suggestedDate ? `date: ${suggestedDate}` : "",
-      suggestedTime ? `time: ${suggestedTime}` : "",
-    ].filter(Boolean);
-    const rejectionNote = [
-      rejectionReason.trim(),
-      suggestionParts.length
-        ? `Suggested next appointment ${suggestionParts.join(", ")}.`
-        : "",
-    ]
-      .filter(Boolean)
-      .join(" ");
-
-    try {
-      await reviewDoctorAppointment(appointmentId, {
-        status: nextStatus,
-        rejectionReason: nextStatus === "REJECTED" ? rejectionNote : "",
-      });
-      setMessage(
-        nextStatus === "CONFIRMED"
-          ? "Appointment approved. The patient must check in at the clinic before receiving a queue number."
-          : "Appointment rejected and the patient was notified.",
-      );
-      setRejectId("");
-      setRejectionReason("");
-      setSuggestedDate("");
-      setSuggestedTime("");
       await loadAppointments();
     } catch (requestError) {
       setError(getApiError(requestError));
@@ -459,15 +408,15 @@ export function DoctorAppointmentsPage({
             <div className="flex flex-wrap items-center justify-between gap-3 p-3 sm:px-4">
               <nav aria-label="Appointment views" className="flex flex-wrap gap-1 rounded-xl bg-canvas-soft p-1">
                 {[
-                  ["REQUESTS", "Requests"],
                   ["TODAY", "Today's appointments"],
+                  ["FILTERS", "Other date"],
                   ["HISTORY", "History"],
                 ].map(([nextView, label]) => (
                   <button
                     key={nextView}
                     type="button"
                     aria-pressed={view === nextView}
-                    onClick={() => setView(nextView)}
+                    onClick={() => { setView(nextView); setDate(""); setStatus(""); }}
                     className={tabButtonClass(view === nextView)}
                   >
                     {label}
@@ -479,16 +428,16 @@ export function DoctorAppointmentsPage({
                   ? `${secretaryCompleted.length} completed · ${secretaryOtherOutcomes.length} other outcomes`
                   : view === "TODAY"
                     ? `${summary.total} booked ${summary.total === 1 ? "appointment" : "appointments"} today`
-                    : `${summary.total} pending ${summary.total === 1 ? "request" : "requests"}`}
+                    : `${summary.total} booked ${summary.total === 1 ? "appointment" : "appointments"}`}
               </p>
             </div>
-            {isHistoryView ? (
+            {isHistoryView || view === "FILTERS" ? (
               <div className="flex flex-wrap items-end gap-3 border-t border-hairline bg-canvas-soft/40 px-4 py-3 sm:justify-end">
                 <label className="w-full max-w-56 text-xs font-semibold uppercase tracking-wide text-ink-soft">
-                  History date
+                  {isHistoryView ? "History date" : "Appointment date"}
                   <input
                     type="date"
-                    max={today}
+                    max={isHistoryView ? today : undefined}
                     value={date}
                     onChange={(event) => setDate(event.target.value)}
                     className="aesthetic-input mt-1.5 py-2"
@@ -532,20 +481,6 @@ export function DoctorAppointmentsPage({
 
       {isCompactHeader ? null : showSecretaryViews ? (
         <div className="mt-6 flex flex-wrap gap-2 rounded-xl border border-brand-100 bg-white p-2">
-          <button
-            type="button"
-            onClick={() => {
-              setView("REQUESTS");
-              setStatus("");
-            }}
-            className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
-              view === "REQUESTS"
-                ? "bg-accent-cta text-white"
-                : "text-ink-soft hover:bg-brand-50 hover:text-brand-800"
-            }`}
-          >
-            Requests
-          </button>
           <button
             type="button"
             onClick={() => {
@@ -656,7 +591,6 @@ export function DoctorAppointmentsPage({
           Status
           <SearchableSelect
             value={status}
-            disabled={view === "REQUESTS"}
             onChange={(event) => setStatus(event.target.value)}
             className="aesthetic-input mt-2 py-2.5 disabled:bg-canvas-muted disabled:text-ink-soft"
           >
@@ -874,10 +808,8 @@ export function DoctorAppointmentsPage({
         ) : null}
         {listedAppointments.length === 0 ? (
           <div className="patient-empty-state">
-            {showSecretaryViews && view === "REQUESTS"
-              ? "No appointment requests are waiting for review."
-              : showSecretaryViews && view === "TODAY"
-                ? "No booked appointments for today. New requests will appear in Requests."
+            {showSecretaryViews && view === "TODAY"
+                ? "No booked appointments for today."
                 : "No appointments match these filters."}
           </div>
         ) : (
@@ -954,7 +886,7 @@ export function DoctorAppointmentsPage({
                   <div className="flex flex-wrap items-start justify-between gap-3 border-b border-hairline pb-4">
                     <div className="min-w-0">
                       <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">
-                        {view === "REQUESTS" ? "Appointment request" : "Booked appointment"}
+                        Booked appointment
                       </p>
                       <h2 className="mt-1 text-lg font-semibold text-ink">{appointment.patient.name}</h2>
                       <p className="mt-1 text-sm text-ink-soft">
@@ -1083,108 +1015,6 @@ export function DoctorAppointmentsPage({
                 <p className="mt-4 text-sm font-semibold text-ink-soft">
                   Diagnosis entry becomes available when this patient is Now serving.
                 </p>
-              ) : showSecretaryViews && appointment.status === "PENDING" ? (
-                rejectId === appointment.id ? (
-                  <div className="mt-4 rounded-xl border border-danger-100 bg-danger-50/80 p-4">
-                    <p className="text-sm font-semibold text-danger-900">
-                      Reject this appointment request
-                    </p>
-                    <p className="mt-1 text-sm leading-6 text-danger-700">
-                      The patient will be notified and the time slot will become available again.
-                    </p>
-                    <label className="block text-sm font-medium text-ink">
-                      Note for patient (optional)
-                      <textarea
-                        rows="2"
-                        maxLength="500"
-                        value={rejectionReason}
-                        onChange={(event) => setRejectionReason(event.target.value)}
-                        className="aesthetic-input mt-2"
-                        placeholder="Example: Doctor is unavailable at this time."
-                      />
-                    </label>
-                    <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                      <label className="block text-sm font-medium text-ink">
-                        Suggested date (optional)
-                        <input
-                          type="date"
-                          min={today}
-                          value={suggestedDate}
-                          onChange={(event) => setSuggestedDate(event.target.value)}
-                          className="aesthetic-input mt-2"
-                        />
-                      </label>
-                      <label className="block text-sm font-medium text-ink">
-                        Suggested time (optional)
-                        <input
-                          type="time"
-                          value={suggestedTime}
-                          onChange={(event) => setSuggestedTime(event.target.value)}
-                          className="aesthetic-input mt-2"
-                        />
-                      </label>
-                    </div>
-                    {suggestedDate || suggestedTime ? (
-                      <p className="mt-3 rounded-lg border border-pending-200 bg-pending-50 px-3 py-2 text-sm font-semibold text-pending-800">
-                        Patient note preview:{" "}
-                        {[
-                          rejectionReason.trim(),
-                          `Suggested next appointment ${[
-                            suggestedDate ? `date: ${suggestedDate}` : "",
-                            suggestedTime ? `time: ${suggestedTime}` : "",
-                          ]
-                            .filter(Boolean)
-                            .join(", ")}.`,
-                        ]
-                          .filter(Boolean)
-                          .join(" ")}
-                      </p>
-                    ) : null}
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleReview(appointment.id, "REJECTED")}
-                        className="rounded-xl bg-danger-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-danger-700"
-                      >
-                        Reject request
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRejectId("");
-                          setRejectionReason("");
-                          setSuggestedDate("");
-                          setSuggestedTime("");
-                        }}
-                        className="quiet-action px-4 py-2 text-sm"
-                      >
-                        Keep pending
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleReview(appointment.id, "CONFIRMED")}
-                      className="rounded-xl bg-success-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-success-700"
-                    >
-                      Approve
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRejectId(appointment.id);
-                        setRejectionReason("");
-                        setSuggestedDate("");
-                        setSuggestedTime("");
-                      }}
-                      className="rounded-xl border border-danger-200 bg-white px-4 py-2 text-sm font-semibold text-danger-700 transition hover:border-danger-300 hover:bg-danger-50"
-                    >
-                      Reject
-                    </button>
-                  </div>
-                )
               ) : cancellable.includes(appointment.status) ? (
                 cancelId === appointment.id ? (
                   <div className="mt-4 rounded-xl border border-danger-100 bg-danger-50/80 p-4">

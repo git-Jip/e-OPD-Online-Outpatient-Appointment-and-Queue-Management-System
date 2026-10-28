@@ -77,6 +77,7 @@ export function AppointmentScheduler({
   // Times that are listed but cannot be requested, as startTime -> reason
   // ("TAKEN" for a slot another patient holds). Null means "none known".
   unavailableTimes = null,
+  emptyTimesMessage,
   // Dates the doctor does not take requests on. Null means "not restricted",
   // which keeps the component usable without availability data.
   selectableDates = null,
@@ -163,8 +164,8 @@ export function AppointmentScheduler({
             Choose a date and time
           </h3>
         </div>
-        <span className="rounded-full border border-pending-200 bg-pending-50 px-3 py-1 text-xs font-semibold text-pending-800">
-          Subject to secretary approval
+        <span className="rounded-full border border-info-200 bg-info-50 px-3 py-1 text-xs font-semibold text-info-800">
+          Confirmed when booked
         </span>
       </header>
 
@@ -245,17 +246,16 @@ export function AppointmentScheduler({
           <div>
             <p className="text-sm font-semibold text-ink-soft">Preferred time</p>
             <p className="mt-1 text-xs leading-5 text-ink-soft">
-              Choose the time you prefer. The secretary may approve it or offer
-              another available time.
+              Choose an available time. Your appointment is confirmed when you finish booking.
             </p>
           </div>
 
           <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3">
             {timeSlots.length === 0 ? (
               <p className="col-span-full rounded-lg border border-hairline bg-canvas-soft px-3 py-4 text-sm font-semibold text-ink-soft">
-                {date
-                  ? "The doctor does not take appointment requests on this date."
-                  : "Select a date to see the available times."}
+                {emptyTimesMessage ?? (date
+                  ? "The doctor does not offer appointments on this date."
+                  : "Select a date to see the available times.")}
               </p>
             ) : null}
             {timeSlots.map((slot) => {

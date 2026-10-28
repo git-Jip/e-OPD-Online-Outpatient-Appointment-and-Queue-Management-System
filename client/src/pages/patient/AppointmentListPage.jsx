@@ -286,7 +286,7 @@ export function AppointmentListPage() {
             </p>
             <p className="mt-2 text-sm text-ink-soft">
               {activeTab === "ACTIVE"
-                ? "Find a doctor to request an appointment or join a clinic queue."
+                ? "Find a doctor to book an appointment or join a clinic queue."
                 : "Completed, cancelled, rejected, expired, and no-show records will appear here."}
             </p>
           </div>
@@ -373,7 +373,7 @@ export function AppointmentListPage() {
                       </span>
                     </div>
                     {activeTab === "ACTIVE" ? (
-                      <Link to="/patient/queue" className="quiet-action">
+                      <Link to="/patient/dashboard" className="quiet-action">
                         Open live queue
                       </Link>
                     ) : null}
@@ -384,7 +384,7 @@ export function AppointmentListPage() {
                 appointment.bookingPath === "APPOINTMENT" &&
                 appointment.status === "CONFIRMED" ? (
                   <p className="mt-4 rounded-xl border border-info-200 bg-info-50 px-4 py-3 text-sm font-semibold leading-6 text-info-800">
-                    Your appointment is approved. Check in at the OPD from 30 minutes before until 15 minutes after your scheduled time to receive a queue number.
+                    Your appointment is confirmed. Check in at the OPD from 30 minutes before until 15 minutes after your scheduled time to receive a queue number.
                   </p>
                 ) : null}
 

@@ -30,7 +30,7 @@ const FAQ_GROUPS = [
         question: "Is my appointment confirmed as soon as I send it?",
         /* proposed-project.md: Appointments, Queue Management */
         answer:
-          "A request for a reserved appointment time needs secretary approval. A same-day by-schedule registration can be confirmed and added to the doctor's queue immediately. You can follow its status in your account.",
+          "Booking an available appointment time confirms your visit immediately and notifies the secretary. Check in at the clinic to receive a queue number. Joining a same-day clinic list adds you to the doctor's queue immediately.",
       },
       {
         question: "Can I choose my doctor?",

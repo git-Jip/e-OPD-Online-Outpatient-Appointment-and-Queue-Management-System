@@ -197,7 +197,7 @@ function DashboardIcon({ name, className = "h-5 w-5" }) {
   );
 }
 
-function QueueMonitor({ queues, error, lastUpdated, loading }) {
+function QueueMonitor({ queues, error, loading }) {
   const activeQueue = queues[0];
 
   return (
@@ -224,14 +224,6 @@ function QueueMonitor({ queues, error, lastUpdated, loading }) {
             </h2>
           </div>
         </div>
-        <p className="rounded-full bg-canvas-soft px-3 py-1.5 text-xs font-semibold text-ink-soft ring-1 ring-slate-200">
-          {lastUpdated
-            ? `Updated ${lastUpdated.toLocaleTimeString([], {
-                hour: "numeric",
-                minute: "2-digit",
-              })}`
-            : "Checking now"}
-        </p>
       </div>
 
       {error ? <div className="status-error">{error}</div> : null}
@@ -257,12 +249,16 @@ function QueueMonitor({ queues, error, lastUpdated, loading }) {
                 <p className="text-7xl font-semibold leading-none tracking-[-0.08em] sm:text-8xl">
                   {activeQueue.queueNumber ?? "—"}
                 </p>
-                <span className="mb-2 rounded-full bg-white px-3 py-1 text-xs font-semibold uppercase tracking-wide text-brand-100 ring-1 ring-hairline">
-                  {formatQueueStatus(activeQueue.status)}
-                </span>
+                <StatusBadge
+                  kind="queue"
+                  status={activeQueue.status}
+                  label={formatQueueStatus(activeQueue.status)}
+                  size="md"
+                  className="mb-2"
+                />
               </div>
               <p className="mt-4 text-sm leading-6 text-ink-soft">
-                Keep this page open. Your position refreshes automatically every 15 seconds.
+                Check your place in line here while you wait for your turn.
               </p>
             </div>
 
@@ -297,13 +293,6 @@ function QueueMonitor({ queues, error, lastUpdated, loading }) {
                 </div>
               </div>
 
-              <Link
-                to="/patient/queue"
-                className="mt-4 inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-ink transition hover:bg-brand-50"
-              >
-                View queue details
-                <DashboardIcon name="arrow" className="h-4 w-4" />
-              </Link>
             </div>
           </div>
         </div>
@@ -316,7 +305,7 @@ function QueueMonitor({ queues, error, lastUpdated, loading }) {
             You are not in a live queue
           </h3>
           <p className="mt-2 max-w-md text-sm leading-6 text-ink-soft">
-            A queue number appears here after you join today&apos;s clinic list or check in for an approved appointment.
+            A queue number appears here after you join today&apos;s clinic list or check in for a confirmed appointment.
           </p>
         </div>
       )}
@@ -460,7 +449,7 @@ function UpcomingAppointmentSummary({ appointment, error, loading }) {
           </span>
           <p className="mt-4 font-semibold text-ink">No upcoming appointment</p>
           <p className="mt-2 text-sm leading-6 text-ink-soft">
-            Browse doctors to request an appointment.
+            Browse doctors to book an appointment.
           </p>
         </div>
       )}
@@ -565,7 +554,6 @@ export function PatientDashboard() {
   useRealtimeRefresh(() => setRealtimeRevision((current) => current + 1));
   const [error, setError] = useState("");
   const [appointmentError, setAppointmentError] = useState("");
-  const [lastUpdated, setLastUpdated] = useState(null);
   const [loadingQueue, setLoadingQueue] = useState(true);
   const [loadingAppointments, setLoadingAppointments] = useState(true);
 
@@ -623,7 +611,6 @@ export function PatientDashboard() {
         const result = await getPatientQueue();
         if (active) {
           setQueues(result);
-          setLastUpdated(new Date());
           setError("");
         }
       } catch (requestError) {
@@ -654,7 +641,6 @@ export function PatientDashboard() {
         <QueueMonitor
           queues={queues}
           error={error}
-          lastUpdated={lastUpdated}
           loading={loadingQueue}
         />
         <UpcomingAppointmentSummary

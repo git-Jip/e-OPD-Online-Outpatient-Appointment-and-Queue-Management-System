@@ -73,6 +73,7 @@ await context.route("**/api/**", async (route) => {
   const url = new URL(req.url());
   let result;
   if (req.method() === "GET" && url.pathname === "/api/doctors") result = { doctors: [doctor] };
+  else if (req.method() === "GET" && url.pathname === "/api/patient/appointments") result = { appointments: [] };
   else if (url.pathname.includes("/monthly-availability")) result = { days: [{ date: "2026-10-19", methods: ["APPOINTMENT"], appointmentSlots: [{ startTime: "09:00", available, reason: available ? null : "TAKEN" }] }] };
   else if (url.pathname.includes("/availability")) result = { slots: [{ startTime: "09:00", endTime: "09:30" }], bookingStatus: "OPEN" };
   else if (req.method() === "POST" && url.pathname === "/api/patient/appointments") {
@@ -99,13 +100,13 @@ const css = await fs.readFile(path.join(root, "client/dist/assets", assets.find(
 const dialog = page.getByRole("dialog", { name: "Appointment details" });
 const reason = () => dialog.getByLabel("What is the checkup for?");
 const upload = () => dialog.locator('input[type="file"]');
-const submit = () => dialog.getByRole("button", { name: /Submit appointment request|Join today's queue/, exact: true });
+const submit = () => dialog.getByRole("button", { name: /Book appointment|Join today's queue/, exact: true });
 let checks = 0;
 async function check(name, action) { await action(); checks++; console.log(`PASS ${name}`); }
 async function open(url) { await page.goto(origin + url); await page.addStyleTag({ content: css }); }
 async function appointment() {
   await open(`/patient/doctors/${doctorId}`);
-  await page.getByRole("button", { name: "Request an appointment", exact: true }).click();
+  await page.getByRole("button", { name: "Book an appointment", exact: true }).click();
   await page.getByRole("button", { name: /Oct.*19.*2026/ }).click();
   await page.getByRole("button", { name: "9:00 AM", exact: true }).click();
   await expect(page.getByLabel("What is the checkup for?")).toHaveCount(0);

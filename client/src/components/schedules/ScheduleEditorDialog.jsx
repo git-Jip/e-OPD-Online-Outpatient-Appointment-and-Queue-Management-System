@@ -10,7 +10,7 @@ import {
 } from "../../utils/weeklySchedule.js";
 
 const methods = [
-  { value: "APPOINTMENT", label: "By appointment", detail: "Patients request a reserved time for approval." },
+  { value: "APPOINTMENT", label: "By appointment", detail: "Patients book an available time with immediate confirmation." },
   { value: "SCHEDULE", label: "By schedule", detail: "Patients join the same-day clinic queue." },
 ];
 
@@ -207,7 +207,7 @@ export function ScheduleEditorDialog({ schedule, initialDay, schedules, onClose,
             <h3 className="mt-3 text-base font-semibold text-ink">{method ? clinicMethodLabel(method) : "Select consultation type"}</h3>
             <p className="mt-2 text-sm leading-6 text-ink-soft">{orderedDays.length === 7 ? "Monday–Sunday" : orderedDays.length === 5 && clinicDays.slice(0, 5).every((day) => orderedDays.includes(day)) ? "Monday–Friday" : orderedDays.map((day) => formatClinicDay(day).slice(0, 3)).join(", ") || "No days selected"}</p>
             <div className="mt-3 space-y-1.5 border-t border-hairline pt-3 text-sm font-semibold text-ink">{sessions.map((session, index) => <p key={index}>{formatClinicTime(session.startTime)}–{formatClinicTime(session.endTime)}</p>)}</div>
-            {method === "APPOINTMENT" ? <p className="mt-2 text-xs text-ink-soft">{duration}-minute appointments · secretary approval</p> : method === "SCHEDULE" ? <p className="mt-2 text-xs text-ink-soft">Queue registration from {formatClinicTime(registrationOpens)}</p> : null}
+            {method === "APPOINTMENT" ? <p className="mt-2 text-xs text-ink-soft">{duration}-minute appointments · confirmed when booked</p> : method === "SCHEDULE" ? <p className="mt-2 text-xs text-ink-soft">Queue registration from {formatClinicTime(registrationOpens)}</p> : null}
             <p className="mt-4 border-t border-hairline pt-3 text-xs leading-5 text-ink-soft">Repeats weekly from {formatLongDate(effectiveFrom)}{effectiveUntil ? ` through ${formatLongDate(effectiveUntil)}` : " onward"}.</p>
             {!isActive ? <p className="mt-2 text-xs font-semibold text-ink-soft">Online booking is turned off.</p> : null}
           </aside>

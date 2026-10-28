@@ -85,7 +85,7 @@ try {
   await expect(clinic).toContainText("Oct 28, 2026 · Clinic queue");
   await expect(clinic).toContainText("Queue number");
   await expect(clinic).toContainText("12");
-  await expect(clinic.getByRole("link", { name: "Open live queue" })).toHaveAttribute("href", "/patient/queue");
+  await expect(clinic.getByRole("link", { name: "Open live queue" })).toHaveAttribute("href", "/patient/dashboard");
   await expect(booked).toContainText("By appointment");
   await expect(booked).toContainText("Oct 29, 2026 · 09:00-09:30");
   await expect(booked.getByText("Queue number", { exact: true })).toHaveCount(0);

@@ -56,23 +56,67 @@ let browser;
 try {
   await server.listen();
   browser = await chromium.launch({ headless: true, channel: "chrome" });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "Asia/Manila" });
   const errors = [];
   const requests = [];
   page.on("pageerror", error => errors.push(error.message));
   const savedBio = `I care for children and their families.\n<img src=x onerror="globalThis.bioExecuted=true">\n${"A".repeat(180)}`;
+  const today = "2098-04-14";
+  await page.clock.install({ time: new Date(`${today}T08:00:00+08:00`) });
+  const futureDate = new Date(`${today}T00:00:00.000Z`);
+  futureDate.setUTCDate(futureDate.getUTCDate() + 7);
+  const futureStart = futureDate.toISOString().slice(0, 10);
+  const futureStartLabel = new Intl.DateTimeFormat("en-US", { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" }).format(futureDate);
+  const session = (startTime, endTime, bookingOpensAt, effectiveFrom = today) => ({ startTime, endTime, bookingOpensAt, slotDurationMinutes: 30, effectiveFrom, effectiveUntil: null });
   const doctors = [
-    { id: "amelia", name: "Amelia Reyes", specialization: "PEDIATRICIAN", bio: savedBio, roomNumber: "101", methods: [] },
-    { id: "gabriel", name: "Gabriel Santos", specialization: "INTERNAL MEDICINE", subSpecialization: "NEURO", bio: null, roomNumber: "202", methods: [] },
+    { id: "amelia", name: "Amelia Reyes", specialization: "PEDIATRICIAN", bio: savedBio, roomNumber: "101", methods: ["SCHEDULE", "APPOINTMENT"],
+      clinicDays: ["MONDAY", "THURSDAY"],
+      clinicSchedule: [
+        { dayOfWeek: "MONDAY", bookingOpensAt: "06:00", sessions: [session("08:00", "12:00", "06:00"), session("13:00", "15:00", "12:00")] },
+        { dayOfWeek: "THURSDAY", bookingOpensAt: "07:00", sessions: [session("09:00", "11:00", "07:00")] },
+      ],
+      appointmentDays: ["TUESDAY", "THURSDAY"],
+      appointmentSchedule: [
+        { dayOfWeek: "TUESDAY", sessions: [session("10:00", "12:00", undefined, futureStart)] },
+        { dayOfWeek: "THURSDAY", sessions: [session("14:00", "17:00", undefined)] },
+      ],
+    },
+    { id: "gabriel", name: "Gabriel Santos", specialization: "INTERNAL MEDICINE", subSpecialization: "NEURO", bio: null, roomNumber: "202", methods: ["APPOINTMENT"],
+      clinicDays: [], clinicSchedule: [], appointmentDays: ["FRIDAY"],
+      appointmentSchedule: [{ dayOfWeek: "FRIDAY", sessions: [session("09:00", "12:00", undefined)] }],
+    },
     { id: "lucia", name: "Lucia Navarro", specialization: "PEDIATRICIAN", roomNumber: "103", methods: [] },
     { id: "marco", name: "Marco Dela Cruz", specialization: "ENT", bio: " \n ", roomNumber: "104", methods: [] },
   ];
+  let patientVisits = [
+    { id: "other-doctor-today", doctorId: "gabriel", appointmentDate: today, status: "CONFIRMED", bookingPath: "APPOINTMENT" },
+    { id: "cancelled-visit", doctorId: "gabriel", appointmentDate: "2098-04-16", status: "CANCELLED", bookingPath: "SCHEDULE" },
+    { id: "rejected-visit", doctorId: "gabriel", appointmentDate: "2098-04-16", status: "REJECTED", bookingPath: "APPOINTMENT" },
+    { id: "skipped-visit", doctorId: "gabriel", appointmentDate: "2098-04-17", status: "NO_SHOW", bookingPath: "SCHEDULE" },
+  ];
+  let visitCheckFails = false;
+  const bookingDays = [today, "2098-04-15", "2098-04-16", "2098-04-17"];
   await page.route("**/api/**", route => {
     const request = route.request();
-    requests.push({ method: request.method(), path: new URL(request.url()).pathname });
-    assert.equal(request.method(), "GET", "Searching the directory must not modify records.");
-    assert.equal(new URL(request.url()).pathname, "/api/doctors");
-    return route.fulfill({ json: { doctors } });
+    const requestPath = new URL(request.url()).pathname;
+    requests.push({ method: request.method(), path: requestPath });
+    assert.equal(request.method(), "GET", "The browser regression must not modify records.");
+    if (requestPath === "/api/doctors") return route.fulfill({ json: { doctors } });
+    if (requestPath === "/api/patient/appointments") {
+      return visitCheckFails
+        ? route.fulfill({ status: 500, json: { message: "We could not check your visits. Please try again." } })
+        : route.fulfill({ json: { appointments: patientVisits } });
+    }
+    if (requestPath === "/api/doctors/amelia/availability") {
+      return route.fulfill({ json: { bookingStatus: "OPEN", slots: [{ startTime: "08:00", endTime: "16:00" }] } });
+    }
+    assert.equal(requestPath, "/api/doctors/amelia/monthly-availability");
+    return route.fulfill({ json: { days: bookingDays.map(date => ({
+      date, methods: ["APPOINTMENT"], appointmentSlots: [
+        { startTime: "08:30", endTime: "09:00", available: true },
+        { startTime: "09:00", endTime: "09:30", available: true },
+      ],
+    })) } });
   });
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/patient/doctors`);
   const search = page.getByLabel("Search doctors", { exact: true });
@@ -151,19 +195,113 @@ try {
   assert.equal(await page.evaluate(() => globalThis.bioExecuted), undefined);
   assert.ok(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), "Long biography text must fit a 320px screen.");
   await page.screenshot({ path: path.join(output, "profile-mobile.png"), fullPage: true, animations: "disabled" });
+
+  // Booking methods must show their own weekdays and clinic hours without mixing them.
+  const schedule = page.getByRole("region", { name: "By schedule", exact: true });
+  const appointments = page.getByRole("region", { name: "By appointment", exact: true });
+  await expect(schedule).toBeVisible();
+  await expect(appointments).toBeVisible();
+  await expect(schedule.getByText("Monday", { exact: true })).toBeVisible();
+  await expect(schedule.getByText("Thursday", { exact: true })).toBeVisible();
+  await expect(schedule.getByText("Tuesday", { exact: true })).toHaveCount(0);
+  await expect(schedule.getByText(/8:00 AM.*12:00 PM/)).toBeVisible();
+  await expect(schedule.getByText(/1:00 PM.*3:00 PM/)).toBeVisible();
+  await expect(schedule.getByText(/Registration opens.*6:00 AM/)).toBeVisible();
+  await expect(schedule.getByText(/10:00 AM.*12:00 PM/)).toHaveCount(0);
+  await expect(schedule.getByText(/2:00 PM.*5:00 PM/)).toHaveCount(0);
+  await expect(appointments.getByText("Tuesday", { exact: true })).toBeVisible();
+  await expect(appointments.getByText("Thursday", { exact: true })).toBeVisible();
+  await expect(appointments.getByText("Monday", { exact: true })).toHaveCount(0);
+  await expect(appointments.getByText(/10:00 AM.*12:00 PM/)).toBeVisible();
+  await expect(appointments.getByText(/2:00 PM.*5:00 PM/)).toBeVisible();
+  await expect(appointments.getByText(/Registration opens/i)).toHaveCount(0);
+  await expect(appointments).toContainText(/30.minute/);
+  await expect(appointments).toContainText(/confirmed when you book/i);
+  await expect(appointments).toContainText(futureStartLabel);
+  assert.ok(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), "Separated patient schedules must fit a 320px screen.");
+  await page.screenshot({ path: path.join(output, "profile-schedules-mobile.png"), fullPage: true, animations: "disabled" });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.screenshot({ path: path.join(output, "profile-schedules-desktop.png"), fullPage: true, animations: "disabled" });
   await page.getByRole("button", { name: "Back to doctors", exact: true }).click();
   await expect(search).toBeVisible();
   for (const name of ["gabriel", "lucia", "marco"]) {
     await search.fill(name);
     await cards.getByRole("button").click();
     await expect(page.getByRole("heading", { name: "About the doctor", exact: true })).toHaveCount(0);
+    if (name === "gabriel") {
+      await expect(page.getByRole("region", { name: "By schedule", exact: true })).toHaveCount(0);
+      await expect(page.getByRole("region", { name: "By appointment", exact: true })).toContainText("Friday");
+      await expect(page.getByRole("region", { name: "By appointment", exact: true })).toContainText(/9:00 AM.*12:00 PM/);
+    }
     await page.getByRole("button", { name: "Back to doctors", exact: true }).click();
   }
   await search.fill("");
   await expect(cards).toHaveCount(4);
-  assert.deepEqual(errors, []);
   assert.equal(requests.length, 1, "Local filtering must reuse the loaded roster.");
-  console.log("PASS: doctor search/filter, safe saved biography display, empty biography handling, profile navigation, one roster request, and 320px layout.");
+  assert.equal(requests.filter(request => request.path === "/api/patient/appointments").length, 0,
+    "Browsing doctor profiles must not fetch private visits until booking begins.");
+
+  // A visit with another doctor blocks both booking methods on the same date.
+  await search.fill("amelia");
+  await cards.getByRole("button").click();
+  await page.getByRole("button", { name: "Join today's clinic list", exact: true }).click();
+  const dailyLimit = "You already have a visit on this date. You can book another day.";
+  await expect(page.getByText(dailyLimit, { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue to visit details", exact: true })).toBeDisabled();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  assert.equal(requests.filter(request => request.method === "POST").length, 0);
+  await page.getByRole("button", { name: "Back to doctor", exact: true }).click();
+  await page.getByRole("button", { name: "Book an appointment", exact: true }).click();
+  const dateLabel = date => new Intl.DateTimeFormat("en-US", {
+    weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC",
+  }).format(new Date(`${date}T00:00:00.000Z`));
+  const selectBookingDate = async date => {
+    const day = page.getByRole("button", { name: dateLabel(date), exact: true });
+    await expect(day).toBeEnabled();
+    await day.click();
+  };
+  await selectBookingDate(today);
+  await expect(page.getByText(dailyLimit, { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "8:30 AM", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Confirm schedule", exact: true })).toBeDisabled();
+  await expect(page.getByText("Choose another day to see available times.", { exact: true })).toBeVisible();
+  await expect(page.getByText("The doctor does not take appointment requests on this date.", { exact: true })).toHaveCount(0);
+  assert.equal(requests.filter(request => request.method === "POST").length, 0);
+
+  // Other dates remain bookable; cancelled and rejected visits release a day.
+  await selectBookingDate("2098-04-15");
+  await expect(page.getByText(dailyLimit, { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "8:30 AM", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Confirm schedule", exact: true })).toBeEnabled();
+  await page.getByRole("button", { name: "Confirm schedule", exact: true }).click();
+  const details = page.getByRole("dialog", { name: "Appointment details", exact: true });
+  await expect(details).toBeVisible();
+  await details.getByLabel("What is the checkup for?").fill("Follow-up consultation");
+  await expect(details.getByRole("button", { name: "Book appointment", exact: true })).toBeEnabled();
+  await details.getByRole("button", { name: "Back", exact: true }).click();
+  await selectBookingDate("2098-04-16");
+  await expect(page.getByRole("button", { name: "8:30 AM", exact: true })).toBeEnabled();
+  await expect(page.getByText(dailyLimit, { exact: true })).toHaveCount(0);
+  await selectBookingDate("2098-04-17");
+  await expect(page.getByText(dailyLimit, { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Confirm schedule", exact: true })).toBeDisabled();
+
+  // A failed visit check blocks joining even when the doctor's clinic is open.
+  await page.getByRole("button", { name: "Back to doctor", exact: true }).click();
+  patientVisits = [];
+  visitCheckFails = true;
+  await page.getByRole("button", { name: "Join today's clinic list", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("We could not check your visits. Please try again.");
+  await expect(page.getByRole("button", { name: "Continue to visit details", exact: true })).toBeDisabled();
+  assert.equal(requests.filter(request => request.method === "POST").length, 0);
+  visitCheckFails = false;
+  await page.getByRole("button", { name: "Try again", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Continue to visit details", exact: true })).toBeEnabled();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  assert.deepEqual(errors, []);
+  assert.equal(requests.filter(request => request.method === "POST").length, 0,
+    "Blocked booking flows must not submit a visit.");
+  console.log("PASS: doctor directory, biography, separate clinic methods, 320px layout, deferred visit fetch, cross-doctor daily limit for both methods, next-day booking, cancelled/rejected release, No show limit, and failed-check retry.");
 } finally {
   await browser?.close();
   await server.close();

@@ -314,8 +314,9 @@ export async function registerWalkInVisit({
           reasonForVisit: input.reasonForVisit || null,
           source: "WALK_IN",
           bookingPath,
-          status: bookingPath === "APPOINTMENT" ? "PENDING" : "CHECKED_IN",
+          status: bookingPath === "APPOINTMENT" ? "CONFIRMED" : "CHECKED_IN",
           bookedById: actorUserId,
+          confirmedAt: bookingPath === "APPOINTMENT" ? new Date() : null,
           checkedInAt: bookingPath === "SCHEDULE" ? new Date() : null,
         },
       });
@@ -355,8 +356,8 @@ export async function registerWalkInVisit({
           type: "APPOINTMENT_CONFIRMATION",
           channel: "IN_APP",
           status: "SENT",
-          title: "Appointment request received",
-          message: `Your appointment request for ${input.appointmentDate} at ${input.startTime} is waiting for approval.`,
+          title: "Appointment confirmed",
+          message: `Your appointment for ${input.appointmentDate} at ${input.startTime} is confirmed. Check in at the clinic to receive your queue number.`,
           sentAt: requestedAt,
         },
       });
@@ -364,7 +365,7 @@ export async function registerWalkInVisit({
         where: {
           assignedDoctorId: doctor.id,
           isActive: true,
-          user: { status: "ACTIVE" },
+          user: { status: "ACTIVE", deletedAt: null, role: { code: "DOCTOR_SECRETARY", isActive: true } },
         },
         select: { userId: true },
       });
@@ -376,8 +377,8 @@ export async function registerWalkInVisit({
             type: "GENERAL",
             channel: "IN_APP",
             status: "SENT",
-            title: "New appointment request",
-            message: `${patient.firstName} ${patient.lastName} requested ${input.appointmentDate} at ${input.startTime}. Review it on the Appointments page.`,
+            title: "New appointment",
+            message: `${patient.firstName} ${patient.lastName} booked an appointment for ${input.appointmentDate} at ${input.startTime}. View it on the Appointments page.`,
             sentAt: requestedAt,
           })),
         });

@@ -253,12 +253,11 @@ try {
     },
   });
 
-  const requests = await request("/doctor/appointments?view=REQUESTS", {
+  const requests = await request("/doctor/appointments?status=PENDING", {
     headers: authHeaders,
   });
   assert.equal(requests.summary.total, 2);
-  assert.equal(requests.appointments[0].id, newerRequest.id);
-  assert.equal(requests.appointments[1].id, olderRequest.id);
+  assert.deepEqual(new Set(requests.appointments.map((item) => item.id)), new Set([newerRequest.id, olderRequest.id]));
 
   const todayView = await request(
     "/doctor/appointments?view=TODAY&scope=ACTIVE",

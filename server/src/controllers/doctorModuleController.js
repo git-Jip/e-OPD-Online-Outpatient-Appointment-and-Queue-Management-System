@@ -1,7 +1,6 @@
 import {
   cancelAppointmentsByDateSchema,
   doctorAppointmentDiagnosisSchema,
-  doctorAppointmentReviewSchema,
   doctorAppointmentQuerySchema,
   doctorCancellationSchema,
   doctorModuleIdSchema,
@@ -44,7 +43,6 @@ import {
   listSecretaryPriorityRequests,
   recordDoctorAppointmentDiagnosis,
   removeDoctorUnavailability,
-  reviewDoctorAppointment,
   updateSecretaryQueueEntryStatus,
   updateSecretaryQueueSessionStatus,
   updateDoctorModuleProfile,
@@ -490,20 +488,10 @@ export async function cancelAppointment(req, res) {
   });
 }
 
-export async function reviewAppointment(req, res) {
-  const { id } = doctorModuleIdSchema.parse(req.params);
-  const input = doctorAppointmentReviewSchema.parse(req.body);
-  const appointment = await reviewDoctorAppointment(
-    req.auth.userId,
-    id,
-    input,
-  );
-  res.json({
-    message:
-      input.status === "CONFIRMED"
-        ? "Appointment approved. The patient must check in at the clinic before receiving a queue number."
-        : "Appointment rejected and the patient was notified.",
-    appointment,
+export function reviewAppointment(_req, res) {
+  res.status(410).json({
+    message: "Appointments are confirmed when booked. Use cancellation if the visit cannot proceed.",
+    details: { code: "APPOINTMENT_REVIEW_RETIRED" },
   });
 }
 
@@ -512,7 +500,7 @@ export async function createSecretaryWalkIn(req, res) {
   const result = await registerSecretaryWalkIn(req.auth.userId, input);
   res.status(201).json({
     message: result.bookingPath === "APPOINTMENT"
-      ? "Appointment request submitted for review."
+      ? "Appointment confirmed successfully."
       : "Walk-in registered with queue number " + result.queueNumber + ".",
     ...result,
   });

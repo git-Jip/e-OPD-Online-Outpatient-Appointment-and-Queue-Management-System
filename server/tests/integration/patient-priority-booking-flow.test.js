@@ -114,7 +114,7 @@ try {
     await call(documentUrl, { user: patient, expected: 403 });
     await call(documentUrl, { user: doctor, expected: 403 });
     await call(documentUrl, { expected: 401 });
-    const requests = await (await call("/doctor/appointments?view=REQUESTS", { user: secretary })).json();
+    const requests = await (await call("/doctor/appointments?scope=ACTIVE", { user: secretary })).json();
     assert.equal(requests.appointments.find((item) => item.id === appointment.id).priority.document.fileName, "priority-id.pdf");
   });
   await check("duplicate booking rolls back the new claim and removes its unused ID", async () => {

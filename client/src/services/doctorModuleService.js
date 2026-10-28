@@ -307,14 +307,6 @@ export async function cancelDoctorAppointment(appointmentId, reason) {
   return response.data.appointment;
 }
 
-export async function reviewDoctorAppointment(appointmentId, details) {
-  const response = await api.patch(
-    `/doctor/appointments/${appointmentId}/review`,
-    details,
-  );
-  return response.data.appointment;
-}
-
 export async function saveDoctorAppointmentDiagnosis(appointmentId, diagnosis) {
   const response = await api.patch(
     `/doctor/appointments/${appointmentId}/diagnosis`,

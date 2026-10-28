@@ -51,7 +51,6 @@ import { PatientDashboard } from "./pages/patient/PatientDashboard.jsx";
 import { PaymentPage } from "./pages/patient/PaymentPage.jsx";
 import { PatientProfilePage } from "./pages/patient/PatientProfilePage.jsx";
 import { PatientRecordLinkPage } from "./pages/patient/PatientRecordLinkPage.jsx";
-import { QueuePage } from "./pages/patient/QueuePage.jsx";
 import { FaqPage } from "./pages/FaqPage.jsx";
 import { PrivacyPage, TermsPage } from "./pages/legal/LegalPages.jsx";
 import { ProtectedRoute, RoleRedirect } from "./routes/ProtectedRoute.jsx";
@@ -95,7 +94,7 @@ export function App() {
           <Route path="/patient/appointments/new/:doctorId" element={<BookAppointmentPage />} />
           <Route path="/patient/medical-requests" element={<MedicalRequestsPage />} />
           <Route path="/patient/payments" element={<PaymentPage />} />
-          <Route path="/patient/queue" element={<QueuePage />} />
+          <Route path="/patient/queue" element={<Navigate to="/patient/dashboard" replace />} />
         </Route>
       </Route>
       <Route element={<ProtectedRoute allowedRoles={["DOCTOR"]} />}>
