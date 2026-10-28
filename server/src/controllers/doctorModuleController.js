@@ -8,6 +8,7 @@ import {
   archivePatientSchema,
   doctorPatientQuerySchema,
   doctorProfileSchema,
+  doctorScheduleBatchSchema,
   doctorScheduleSchema,
   secretaryQueueNotificationSchema,
   secretaryPriorityQuerySchema,
@@ -31,6 +32,7 @@ import {
   cancelDoctorAppointment,
   cancelDoctorAppointmentsByDate,
   createDoctorSchedule,
+  createDoctorSchedulesBatch,
   deleteDoctorSchedule,
   getDoctorModuleProfile,
   getSecretaryPriorityDocument,
@@ -113,6 +115,14 @@ export async function createSchedule(req, res) {
   const input = doctorScheduleSchema.parse(req.body);
   const schedule = await createDoctorSchedule(req.auth.userId, input);
   res.status(201).json({ message: "Schedule created successfully.", schedule });
+}
+
+export async function createScheduleBatch(req, res) {
+  const input = doctorScheduleBatchSchema.parse(req.body);
+  const schedules = await createDoctorSchedulesBatch(req.auth.userId, input.schedules, {
+    replacementToken: input.replacementToken,
+  });
+  res.status(201).json({ message: "Clinic hours saved successfully.", schedules });
 }
 
 export async function updateSchedule(req, res) {

@@ -1,649 +1,211 @@
-import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog.jsx";
 import { FormDialog } from "../../components/common/FormDialog.jsx";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
+import { ScheduleEditorDialog } from "../../components/schedules/ScheduleEditorDialog.jsx";
 import { getApiError } from "../../services/api.js";
 import {
-  cancelDoctorAppointmentsByDate,
-  createDoctorSchedule,
-  deleteDoctorSchedule,
-  getDoctorModuleProfile,
-  getDoctorSchedules,
-  updateDoctorSchedule,
+  cancelDoctorAppointmentsByDate, createDoctorSchedulesBatch, deleteDoctorSchedule,
+  getDoctorSchedules, updateDoctorSchedule,
 } from "../../services/doctorModuleService.js";
-import { getLocalDateText } from "../../utils/date.js";
+import { getHospitalDateText } from "../../utils/appointmentCheckInWindow.js";
+import { formatLongDate } from "../../utils/date.js";
+import { clinicDays, clinicMethodLabel, formatClinicDay, formatClinicTime } from "../../utils/weeklySchedule.js";
 
-const days = [
-  "MONDAY",
-  "TUESDAY",
-  "WEDNESDAY",
-  "THURSDAY",
-  "FRIDAY",
-  "SATURDAY",
-  "SUNDAY",
-];
-
-const today = getLocalDateText();
-const emptySchedule = {
-  dayOfWeek: "MONDAY",
-  startTime: "08:00",
-  endTime: "12:00",
-  patientBookingOpensAt: "06:00",
-  bookingMethod: "SCHEDULE",
-  slotDurationMinutes: 30,
-  maxPatients: 1,
-  effectiveFrom: today,
-  effectiveUntil: "",
-  isActive: true,
-};
-const emptyCancellation = {
-  appointmentDate: today,
-};
-
-/* What a doctor accepts on a given day. There is no doctor-wide mode beside
- * this: the window is the only place booking capability is configured. */
-const scheduleBookingMethods = [
-  {
-    value: "SCHEDULE",
-    label: "By schedule",
-    hint: "Patients join this day's clinic list.",
-  },
-  {
-    value: "APPOINTMENT",
-    label: "By appointment",
-    hint: "Patients request a time inside these hours for review.",
-  },
-  {
-    value: "BOTH",
-    label: "Both",
-    hint: "Clinic list and appointment requests on this day.",
-  },
-];
-
-const weekDayOrder = [
-  "MONDAY",
-  "TUESDAY",
-  "WEDNESDAY",
-  "THURSDAY",
-  "FRIDAY",
-  "SATURDAY",
-  "SUNDAY",
-];
-
-function formatDay(day) {
-  return day.charAt(0) + day.slice(1).toLowerCase();
+function nextClinicDate(schedule) {
+  const base = [getHospitalDateText(), schedule.effectiveFrom].sort().at(-1);
+  const date = new Date(`${base}T12:00:00.000Z`);
+  const weekday = (clinicDays.indexOf(schedule.dayOfWeek) + 1) % 7;
+  date.setUTCDate(date.getUTCDate() + (weekday - date.getUTCDay() + 7) % 7);
+  return date.toISOString().slice(0, 10);
 }
 
-function parseDateText(value) {
-  const [year, month, day] = String(value).split("-").map(Number);
-  return new Date(year, month - 1, day);
-}
-
-function dateTextFromDate(date) {
-  return getLocalDateText(date);
-}
-
-function laterDateText(first, second) {
-  return parseDateText(first) > parseDateText(second) ? first : second;
-}
-
-function nextDateForSchedule(schedule) {
-  const targetDay = days.indexOf(schedule.dayOfWeek) + 1;
-  const baseDateText = laterDateText(today, schedule.effectiveFrom);
-  const date = parseDateText(baseDateText);
-  const normalizedTarget = targetDay === 7 ? 0 : targetDay;
-  const daysUntilTarget = (normalizedTarget - date.getDay() + 7) % 7;
-  date.setDate(date.getDate() + daysUntilTarget);
-  return dateTextFromDate(date);
+function scheduleAvailability(schedule, today) {
+  if (!schedule.isActive) return "Inactive";
+  if (schedule.effectiveUntil && schedule.effectiveUntil < today) return "Ended";
+  if (schedule.effectiveFrom > today) return "Upcoming";
+  return "Open";
 }
 
 export function DoctorSchedulePage({
   headerEyebrow = "Doctor workspace",
   headerTitle = "Schedule management",
-  headerDescription = "Set weekly clinic hours and cancel appointments when needed.",
+  headerDescription = "Set recurring clinic hours and manage changes to a clinic date.",
   headerClassName = "doctor-hero-card",
   headerVariant = "hero",
 } = {}) {
+  const today = getHospitalDateText();
   const [schedules, setSchedules] = useState([]);
-  const [, setProfile] = useState(null);
-  const [scheduleForm, setScheduleForm] = useState(emptySchedule);
-  const [cancellationForm, setCancellationForm] = useState(emptyCancellation);
-  const [selectedCancellationSchedule, setSelectedCancellationSchedule] =
-    useState(null);
-  const [editingId, setEditingId] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingSchedule, setEditingSchedule] = useState(null);
+  const [managedSchedule, setManagedSchedule] = useState(null);
+  const [schedulePendingDelete, setSchedulePendingDelete] = useState(null);
+  const [cancellationSchedule, setCancellationSchedule] = useState(null);
+  const [cancellationDate, setCancellationDate] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [schedulePendingDelete, setSchedulePendingDelete] = useState(null);
-  const [scheduleDialogOpen, setScheduleDialogOpen] = useState(false);
+  const [actionError, setActionError] = useState("");
   const [deleting, setDeleting] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
 
   async function loadData() {
     try {
-      const [scheduleData, profileData] = await Promise.all([
-        getDoctorSchedules(),
-        getDoctorModuleProfile(),
-      ]);
-      setSchedules(scheduleData);
-      setProfile(profileData);
-    } catch (requestError) {
-      setError(getApiError(requestError));
-    }
-  }
-
-  useEffect(() => {
-    loadData();
-  }, []);
-
-  useRealtimeRefresh(loadData);
-
-  /* The week is the unit the doctor thinks in, so the flat list is grouped
-   * here rather than left in booking order. A day with no window still renders,
-   * so "closed" is visible instead of absent. */
-  const weekDays = useMemo(
-    () =>
-      weekDayOrder.map((dayOfWeek) => ({
-        dayOfWeek,
-        windows: schedules
-          .filter((schedule) => schedule.dayOfWeek === dayOfWeek)
-          .sort((left, right) => left.startTime.localeCompare(right.startTime)),
-      })),
-    [schedules],
-  );
-
-  function openAddSchedule(dayOfWeek) {
-    setEditingId("");
-    setScheduleForm({ ...emptySchedule, dayOfWeek });
-    setError("");
-    setScheduleDialogOpen(true);
-  }
-
-  function closeScheduleDialog() {
-    setScheduleDialogOpen(false);
-    setEditingId("");
-    setScheduleForm(emptySchedule);
-  }
-
-  function updateScheduleField(event) {
-    const { name, value, type, checked } = event.target;
-    setScheduleForm((current) => ({
-      ...current,
-      [name]: type === "checkbox" ? checked : value,
-    }));
-  }
-
-  async function saveSchedule(event) {
-    event.preventDefault();
-    setSaving(true);
-    setError("");
-    setMessage("");
-
-    try {
-      if (editingId) {
-        await updateDoctorSchedule(editingId, scheduleForm);
-        setMessage("Schedule updated successfully.");
-      } else {
-        await createDoctorSchedule(scheduleForm);
-        setMessage("Schedule created successfully.");
-      }
-      setScheduleDialogOpen(false);
-      setEditingId("");
-      setScheduleForm(emptySchedule);
-      await loadData();
+      setSchedules(await getDoctorSchedules());
+      setHasLoaded(true);
+      setError("");
     } catch (requestError) {
       setError(getApiError(requestError));
     } finally {
-      setSaving(false);
+      setLoading(false);
     }
   }
 
-  function editSchedule(schedule) {
-    setEditingId(schedule.id);
-    setScheduleForm({
-      dayOfWeek: schedule.dayOfWeek,
-      startTime: schedule.startTime,
-      endTime: schedule.endTime,
-      patientBookingOpensAt: schedule.patientBookingOpensAt || "06:00",
-      bookingMethod: schedule.bookingMethod || "SCHEDULE",
-      slotDurationMinutes: schedule.slotDurationMinutes,
-      maxPatients: schedule.maxPatients,
-      effectiveFrom: schedule.effectiveFrom,
-      effectiveUntil: schedule.effectiveUntil ?? "",
-      isActive: schedule.isActive,
-    });
-    setError("");
-    setScheduleDialogOpen(true);
+  useEffect(() => { loadData(); }, []);
+  useRealtimeRefresh(loadData);
+
+  function openEditor(schedule = null) {
+    setManagedSchedule(null);
+    setEditingSchedule(schedule);
+    setEditorOpen(true);
+  }
+
+  async function saveSchedules(drafts, scheduleId, options = {}) {
+    if (scheduleId) {
+      await updateDoctorSchedule(scheduleId, drafts[0]);
+      setMessage("Clinic schedule updated.");
+    } else {
+      await createDoctorSchedulesBatch(drafts, options);
+      const dayCount = new Set(drafts.map((draft) => draft.dayOfWeek)).size;
+      setMessage(`Clinic hours saved for ${dayCount} ${dayCount === 1 ? "day" : "days"}.`);
+    }
+    setEditorOpen(false);
+    setEditingSchedule(null);
+    await loadData();
   }
 
   async function confirmDeleteSchedule() {
-    if (!schedulePendingDelete) {
-      return;
-    }
-
-    setError("");
+    if (!schedulePendingDelete) return;
+    setActionError("");
     setDeleting(true);
-
     try {
       await deleteDoctorSchedule(schedulePendingDelete.id);
-      setMessage("Schedule deleted. Existing appointments were preserved.");
-      await loadData();
+      setMessage("Schedule removed. Existing patient bookings are kept.");
       setSchedulePendingDelete(null);
+      await loadData();
     } catch (requestError) {
-      // Deliberately leaves the dialog open so the error stays visible.
-      setError(getApiError(requestError));
+      setActionError(getApiError(requestError));
     } finally {
       setDeleting(false);
     }
   }
 
-  function selectScheduleCancellation(schedule) {
-    setSelectedCancellationSchedule(schedule);
-    setCancellationForm({
-      appointmentDate: nextDateForSchedule(schedule),
-      scheduleId: schedule.id,
-    });
-    setMessage("");
-    setError("");
+  function openCancellation(schedule) {
+    setManagedSchedule(null);
+    setActionError("");
+    setCancellationSchedule(schedule);
+    setCancellationDate(nextClinicDate(schedule));
   }
 
-  function clearScheduleCancellation() {
-    setSelectedCancellationSchedule(null);
-    setCancellationForm(emptyCancellation);
-  }
-
-  function updateCancellationField(event) {
-    const { name, value } = event.target;
-    setCancellationForm((current) => ({ ...current, [name]: value }));
-  }
-
-  async function cancelAppointments(event) {
+  async function cancelClinicDate(event) {
     event.preventDefault();
-    if (!selectedCancellationSchedule) {
-      setError("Select a weekly schedule to cancel.");
-      return;
-    }
-
-    setSaving(true);
-    setError("");
-    setMessage("");
-
+    setActionError("");
+    setCancelling(true);
     try {
-      const result = await cancelDoctorAppointmentsByDate(cancellationForm);
+      const result = await cancelDoctorAppointmentsByDate({ appointmentDate: cancellationDate, scheduleId: cancellationSchedule.id });
       setMessage(result.message);
-      setCancellationForm(emptyCancellation);
-      setSelectedCancellationSchedule(null);
+      setCancellationSchedule(null);
       await loadData();
     } catch (requestError) {
-      setError(getApiError(requestError));
+      setActionError(getApiError(requestError));
     } finally {
-      setSaving(false);
+      setCancelling(false);
     }
   }
 
   return (
     <section>
-      {headerVariant === "compact" ? (
-        <PageHeader
-          title={headerTitle}
-          description={headerDescription}
-          meta={
-            <span>
-              {schedules.length} weekly {schedules.length === 1 ? "schedule" : "schedules"}
-            </span>
-          }
-        />
-      ) : (
+      {headerVariant === "compact" ? <PageHeader title={headerTitle} description={headerDescription} /> : (
         <div className={headerClassName}>
-          <p className="text-sm font-semibold text-(--hero-eyebrow)">
-            {headerEyebrow}
-          </p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight">
-            {headerTitle}
-          </h1>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-(--hero-body) sm:text-base">
-            {headerDescription}
-          </p>
+          <p className="text-sm font-semibold text-(--hero-eyebrow)">{headerEyebrow}</p>
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight">{headerTitle}</h1>
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-(--hero-body) sm:text-base">{headerDescription}</p>
         </div>
       )}
+      {message ? <div className="status-success">{message}</div> : null}
+      {error ? <div className="status-error">{error}</div> : null}
 
-      {message ? (
-        <div className="status-success">
-          {message}
+      <div className="mt-6 rounded-2xl border border-hairline bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-hairline px-5 py-5 sm:px-6">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">Recurring availability</p>
+            <h2 className="mt-1 text-xl font-semibold text-ink">Weekly clinic planner</h2>
+            <p className="mt-1 text-sm text-ink-soft">Set clinic hours for several days at once. Days without open hours are closed to online booking.</p>
+          </div>
+          <button type="button" onClick={() => openEditor()} className="primary-action inline-flex items-center gap-2 px-5 py-2.5 text-sm"><span aria-hidden="true" className="text-lg leading-none">+</span>Add schedule</button>
         </div>
-      ) : null}
-      {error ? (
-        <div className="status-error">
-          {error}
-        </div>
-      ) : null}
 
-      <div className="mt-6 rounded-xl border border-brand-100 bg-white p-5">
-        <h2 className="text-lg font-semibold text-ink-soft">Weekly schedule</h2>
-        <p className="mt-1 text-sm leading-6 text-ink-soft">
-          Each day holds its own registration windows. A day with no window is closed
-          to online registration.
-        </p>
-
-        <div className="mt-5 grid gap-3">
-          {weekDays.map((day) => (
-            <section
-              key={day.dayOfWeek}
-              className="rounded-xl border border-hairline bg-white"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline px-4 py-3">
-                <div className="flex items-center gap-3">
-                  <h3 className="font-semibold text-ink-soft">
-                    {formatDay(day.dayOfWeek)}
-                  </h3>
-                  <span className="text-xs font-semibold text-ink-soft">
-                    {day.windows.length === 0
-                      ? "Closed"
-                      : `${day.windows.length} ${day.windows.length === 1 ? "window" : "windows"}`}
-                  </span>
+        {loading ? <p role="status" className="px-6 py-8 text-sm text-ink-soft">Loading clinic hours...</p> : !hasLoaded ? (
+          <div role="alert" className="px-6 py-8 text-center">
+            <p className="text-sm text-ink-soft">Clinic hours could not be loaded. Try again to see the weekly schedule.</p>
+            <button type="button" onClick={() => { setLoading(true); loadData(); }} className="quiet-action mt-4 px-4 py-2 text-sm">Try again</button>
+          </div>
+        ) : (
+          <div className="divide-y divide-hairline">
+            {clinicDays.map((day) => {
+              const entries = schedules.filter((schedule) => schedule.dayOfWeek === day).sort((left, right) => left.startTime.localeCompare(right.startTime) || left.effectiveFrom.localeCompare(right.effectiveFrom));
+              const hasOpenHours = entries.some((schedule) => ["Open", "Upcoming"].includes(scheduleAvailability(schedule, today)));
+              return <section key={day} aria-label={`${formatClinicDay(day)} schedules`} className="grid gap-3 px-5 py-4 sm:px-6 md:grid-cols-[7rem_minmax(0,1fr)] md:gap-5">
+                <div className="flex items-center justify-between gap-3 md:block md:pt-1">
+                  <h3 className="text-sm font-semibold text-ink">{formatClinicDay(day)}</h3>
+                  <p className="text-xs text-ink-soft md:mt-1">{hasOpenHours ? "Clinic day" : "Closed"}</p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => openAddSchedule(day.dayOfWeek)}
-                  className="quiet-action px-3 py-2 text-sm"
-                >
-                  Add window
-                </button>
-              </div>
-
-              {day.windows.length === 0 ? (
-                <p className="px-4 py-4 text-sm font-semibold text-ink-soft">
-                  No registration window on this day.
-                </p>
-              ) : (
-                <div className="grid gap-3 p-4">
-                  {day.windows.map((schedule) => (
-                    <article
-                      key={schedule.id}
-                      className="rounded-xl border border-hairline bg-white p-4"
-                    >
-                      <div className="flex flex-wrap justify-between gap-3">
-                        <div>
-                          <p className="text-sm text-ink-soft">
-                            {schedule.startTime} - {schedule.endTime}
-                          </p>
-                          <p className="mt-1 text-xs font-semibold uppercase tracking-wide text-brand-800">
-                            {scheduleBookingMethods.find(
-                              (method) =>
-                                method.value ===
-                                (schedule.bookingMethod || "SCHEDULE"),
-                            )?.label ?? schedule.bookingMethod}
-                          </p>
-                          <p className="mt-1 text-xs font-semibold text-pending-700">
-                            Registration opens at{" "}
-                            {schedule.patientBookingOpensAt || "06:00"}
-                          </p>
-                          <p className="mt-1 text-xs text-ink-soft">
-                            Effective {schedule.effectiveFrom}
-                            {schedule.effectiveUntil
-                              ? ` to ${schedule.effectiveUntil}`
-                              : " onward"}
-                          </p>
-                        </div>
-                        <span
-                          className={`h-fit rounded-full px-3 py-1 text-xs font-semibold ${
-                            schedule.isActive
-                              ? "bg-success-50 text-success-700"
-                              : "bg-canvas-muted text-ink-soft"
-                          }`}
-                        >
-                          {schedule.isActive ? "ACTIVE" : "INACTIVE"}
-                        </span>
+                {entries.length === 0 ? <p className="self-center text-sm text-ink-soft">No clinic hours</p> : <div className="min-w-0 divide-y divide-hairline">
+                  {entries.map((schedule) => {
+                    const availability = scheduleAvailability(schedule, today);
+                    return <article key={schedule.id} className="grid min-w-0 gap-3 py-2 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-ink">{formatClinicTime(schedule.startTime)}–{formatClinicTime(schedule.endTime)}</p>
+                        <p className="mt-1 text-xs leading-5 text-ink-soft">From {formatLongDate(schedule.effectiveFrom)}{schedule.effectiveUntil ? ` to ${formatLongDate(schedule.effectiveUntil)}` : " · repeats weekly"}</p>
                       </div>
-                      {/* Grouped and labelled so a screen reader no longer reads
-                          "Edit, Delete, Cancel" repeatedly with no way to tell the
-                          rows apart. */}
-                      <div
-                        role="group"
-                        aria-label={`Actions for ${formatDay(schedule.dayOfWeek)} ${schedule.startTime}`}
-                        className="mt-3 flex flex-wrap gap-2"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => editSchedule(schedule)}
-                          disabled={editingId === schedule.id}
-                          className="quiet-action px-3 py-2.5 text-sm disabled:opacity-60"
-                        >
-                          {editingId === schedule.id ? "Editing" : "Edit"}
-                        </button>
-                        {schedule.isActive ? (
-                          <button
-                            type="button"
-                            onClick={() => setSchedulePendingDelete(schedule)}
-                            className="rounded-xl border border-danger-200 bg-white px-3 py-2.5 text-sm font-semibold text-danger-700 transition hover:border-danger-300 hover:bg-danger-50"
-                          >
-                            Delete
-                          </button>
-                        ) : null}
-                        {/* A disclosure, not an action -- and renamed because the
-                            form above has its own "Cancel editing" button. */}
-                        <button
-                          type="button"
-                          aria-expanded={selectedCancellationSchedule?.id === schedule.id}
-                          onClick={() =>
-                            selectedCancellationSchedule?.id === schedule.id
-                              ? clearScheduleCancellation()
-                              : selectScheduleCancellation(schedule)
-                          }
-                          className="rounded-xl border border-pending-200 bg-white px-3 py-2.5 text-sm font-semibold text-pending-800 transition hover:border-pending-300 hover:bg-pending-50"
-                        >
-                          Cancel a clinic day
-                        </button>
+                      <div>
+                        <p className="text-sm font-medium text-ink">{clinicMethodLabel(schedule.bookingMethod)}</p>
+                        <p className="mt-1 text-xs text-ink-soft">{schedule.bookingMethod === "APPOINTMENT" ? `${schedule.slotDurationMinutes}-minute appointments` : schedule.bookingMethod === "SCHEDULE" ? `Registration opens ${formatClinicTime(schedule.patientBookingOpensAt || "06:00")}` : "Select a type when editing"}</p>
                       </div>
-                      {selectedCancellationSchedule?.id === schedule.id ? (
-                        <form
-                          onSubmit={cancelAppointments}
-                          className="mt-4 rounded-xl border border-pending-100 bg-pending-50/80 p-4"
-                        >
-                          <h3 className="text-sm font-semibold text-pending-950">
-                            Cancel this clinic day
-                          </h3>
-                          <p className="mt-1 text-sm leading-6 text-pending-800">
-                            Choose the clinic date. Scheduled patients for this
-                            weekly schedule on that date will be cancelled and
-                            notified.
-                          </p>
-                          <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
-                            <label className="text-sm font-medium text-ink">
-                              Clinic date
-                              <input
-                                required
-                                type="date"
-                                min={laterDateText(today, schedule.effectiveFrom)}
-                                max={schedule.effectiveUntil || undefined}
-                                name="appointmentDate"
-                                value={cancellationForm.appointmentDate}
-                                onChange={updateCancellationField}
-                                className="aesthetic-input mt-1 py-2.5"
-                              />
-                            </label>
-                            <div className="flex gap-2">
-                              <button
-                                disabled={saving}
-                                className="rounded-xl bg-danger-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-danger-700 disabled:opacity-50"
-                              >
-                                Confirm
-                              </button>
-                              <button
-                                type="button"
-                                onClick={clearScheduleCancellation}
-                                className="quiet-action px-4 py-2.5 text-sm"
-                              >
-                                Close
-                              </button>
-                            </div>
-                          </div>
-                        </form>
-                      ) : null}
-                    </article>
-                  ))}
-                </div>
-              )}
-            </section>
-          ))}
-        </div>
+                      <div className="flex items-center justify-between gap-3 sm:justify-end">
+                        <span className="inline-flex items-center gap-1 text-xs text-ink-soft"><span aria-hidden="true">{availability === "Open" ? "✓" : availability === "Upcoming" ? "◷" : "—"}</span>{availability}</span>
+                        <button type="button" aria-label={`Manage ${formatClinicDay(day)} ${formatClinicTime(schedule.startTime)}`} onClick={() => { setActionError(""); setManagedSchedule(schedule); }} className="quiet-action px-3 py-2 text-sm">Manage</button>
+                      </div>
+                    </article>;
+                  })}
+                </div>}
+              </section>;
+            })}
+          </div>
+        )}
       </div>
 
-      <FormDialog
-        open={scheduleDialogOpen}
-        onClose={closeScheduleDialog}
-        title={
-          editingId
-            ? `Edit ${formatDay(scheduleForm.dayOfWeek)} ${scheduleForm.startTime}-${scheduleForm.endTime}`
-            : `Add a ${formatDay(scheduleForm.dayOfWeek)} window`
-        }
-        description={
-          editingId
-            ? "Changes apply to future registrations. Existing appointments are kept."
-            : "Patients can register for this doctor only inside a window you add here."
-        }
-      >
-        <form onSubmit={saveSchedule}>
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            <label className="text-sm font-medium text-ink">
-              Day
-              <SearchableSelect
-                name="dayOfWeek"
-                value={scheduleForm.dayOfWeek}
-                onChange={updateScheduleField}
-                className="aesthetic-input mt-1 py-2.5"
-              >
-                {days.map((day) => (
-                  <option key={day} value={day}>
-                    {formatDay(day)}
-                  </option>
-                ))}
-              </SearchableSelect>
-            </label>
-            <label className="text-sm font-medium text-ink">
-              Start time
-              <input
-                required
-                type="time"
-                name="startTime"
-                value={scheduleForm.startTime}
-                onChange={updateScheduleField}
-                className="aesthetic-input mt-1 py-2.5"
-              />
-            </label>
-            <label className="text-sm font-medium text-ink">
-              End time
-              <input
-                required
-                type="time"
-                name="endTime"
-                value={scheduleForm.endTime}
-                onChange={updateScheduleField}
-                className="aesthetic-input mt-1 py-2.5"
-              />
-            </label>
-            <label className="text-sm font-medium text-ink">
-              Registration opens
-              <input
-                required
-                type="time"
-                name="patientBookingOpensAt"
-                value={scheduleForm.patientBookingOpensAt}
-                onChange={updateScheduleField}
-                className="aesthetic-input mt-1 py-2.5"
-              />
-            </label>
-            <label className="text-sm font-medium text-ink">
-              Consultation type
-              <SearchableSelect
-                name="bookingMethod"
-                value={scheduleForm.bookingMethod}
-                onChange={updateScheduleField}
-                className="aesthetic-input mt-1 py-2.5"
-              >
-                {scheduleBookingMethods.map((method) => (
-                  <option key={method.value} value={method.value}>
-                    {method.label}
-                  </option>
-                ))}
-              </SearchableSelect>
-              <span className="mt-1 block text-xs font-semibold text-ink-soft">
-                {
-                  scheduleBookingMethods.find(
-                    (method) => method.value === scheduleForm.bookingMethod,
-                  )?.hint
-                }
-              </span>
-            </label>
-            <label className="text-sm font-medium text-ink">
-              Effective from
-              <input
-                required
-                type="date"
-                min={editingId ? undefined : today}
-                name="effectiveFrom"
-                value={scheduleForm.effectiveFrom}
-                onChange={updateScheduleField}
-                className="aesthetic-input mt-1 py-2.5"
-              />
-            </label>
-            <label className="text-sm font-medium text-ink">
-              Effective until (optional)
-              <input
-                type="date"
-                min={laterDateText(today, scheduleForm.effectiveFrom || today)}
-                name="effectiveUntil"
-                value={scheduleForm.effectiveUntil}
-                onChange={updateScheduleField}
-                className="aesthetic-input mt-1 py-2.5"
-              />
-            </label>
-            <label className="flex items-center gap-2 self-end pb-2 text-sm font-medium text-ink">
-              <input
-                type="checkbox"
-                name="isActive"
-                checked={scheduleForm.isActive}
-                onChange={updateScheduleField}
-              />
-              Active for online registration
-            </label>
-          </div>
-          <div className="mt-5 flex gap-2">
-            <button
-              disabled={saving}
-              className="primary-action px-4 py-2.5 text-sm disabled:opacity-50"
-            >
-              {editingId ? "Save changes" : "Add schedule"}
-            </button>
-            <button
-              type="button"
-              onClick={closeScheduleDialog}
-              className="quiet-action px-4 py-2.5 text-sm"
-            >
-              Cancel
-            </button>
-          </div>
+      {editorOpen ? <ScheduleEditorDialog schedule={editingSchedule} schedules={schedules} onClose={() => setEditorOpen(false)} onSave={saveSchedules} /> : null}
+
+      <FormDialog open={Boolean(managedSchedule)} onClose={() => setManagedSchedule(null)} title="Manage schedule" description={managedSchedule ? `${formatClinicDay(managedSchedule.dayOfWeek)} · ${formatClinicTime(managedSchedule.startTime)}–${formatClinicTime(managedSchedule.endTime)} · ${clinicMethodLabel(managedSchedule.bookingMethod)}` : ""}>
+        {managedSchedule ? <div className="space-y-3">
+          <button type="button" onClick={() => openEditor(managedSchedule)} className="w-full rounded-xl border border-hairline p-4 text-left hover:bg-canvas-soft"><span className="block text-sm font-semibold text-ink">Edit schedule</span><span className="mt-1 block text-xs text-ink-soft">Change the weekday, hours, consultation type, or effective dates.</span></button>
+          <button type="button" onClick={() => openCancellation(managedSchedule)} className="w-full rounded-xl border border-hairline p-4 text-left hover:bg-canvas-soft"><span className="block text-sm font-semibold text-ink">Cancel a clinic date</span><span className="mt-1 block text-xs text-ink-soft">Cancel and notify affected patients for one date.</span></button>
+          <button type="button" onClick={() => { setSchedulePendingDelete(managedSchedule); setManagedSchedule(null); setActionError(""); }} className="w-full rounded-xl border border-danger-200 p-4 text-left hover:bg-danger-50"><span className="block text-sm font-semibold text-danger-700">Remove schedule</span><span className="mt-1 block text-xs text-ink-soft">Stop new bookings for these recurring hours.</span></button>
+        </div> : null}
+      </FormDialog>
+
+      <FormDialog open={Boolean(cancellationSchedule)} onClose={() => { if (!cancelling) setCancellationSchedule(null); }} title="Cancel a clinic date" description={cancellationSchedule ? `Cancel ${formatClinicDay(cancellationSchedule.dayOfWeek)} ${formatClinicTime(cancellationSchedule.startTime)}–${formatClinicTime(cancellationSchedule.endTime)} for one date. Affected patients will be notified.` : ""}>
+        <form onSubmit={cancelClinicDate} className="space-y-4">
+          <label className="block text-sm font-medium text-ink">Clinic date<input required type="date" disabled={cancelling} min={cancellationSchedule ? [today, cancellationSchedule.effectiveFrom].sort().at(-1) : today} max={cancellationSchedule?.effectiveUntil || undefined} value={cancellationDate} onChange={(event) => setCancellationDate(event.target.value)} className="aesthetic-input mt-2 py-2.5" /></label>
+          {actionError ? <p role="alert" className="text-sm text-danger-700">{actionError}</p> : null}
+          <div className="flex justify-end gap-2"><button type="button" disabled={cancelling} onClick={() => setCancellationSchedule(null)} className="quiet-action px-4 py-2.5 text-sm">Keep clinic date</button><button disabled={cancelling} className="rounded-xl bg-danger-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">{cancelling ? "Cancelling..." : "Cancel clinic date"}</button></div>
         </form>
       </FormDialog>
 
-      <ConfirmDialog
-        open={Boolean(schedulePendingDelete)}
-        onCancel={() => setSchedulePendingDelete(null)}
-        onConfirm={confirmDeleteSchedule}
-        busy={deleting}
-        tone="danger"
-        title="Delete this weekly schedule?"
-        description={
-          schedulePendingDelete
-            ? `Existing appointments are preserved. Patients will no longer be able to register for new ${formatDay(
-                schedulePendingDelete.dayOfWeek,
-              )} ${schedulePendingDelete.startTime}–${schedulePendingDelete.endTime} slots.`
-            : ""
-        }
-        confirmLabel="Delete schedule"
-        cancelLabel="Keep schedule"
-      />
+      <ConfirmDialog open={Boolean(schedulePendingDelete)} onCancel={() => { if (!deleting) setSchedulePendingDelete(null); }} onConfirm={confirmDeleteSchedule} busy={deleting} error={actionError} tone="danger" title="Remove this recurring schedule?" description={schedulePendingDelete ? `New bookings for ${formatClinicDay(schedulePendingDelete.dayOfWeek)} ${formatClinicTime(schedulePendingDelete.startTime)}–${formatClinicTime(schedulePendingDelete.endTime)} will stop. Existing patient bookings are kept.` : ""} confirmLabel="Remove schedule" cancelLabel="Keep schedule" />
     </section>
   );
 }

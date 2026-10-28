@@ -1,0 +1,286 @@
+import assert from "node:assert/strict";
+import { hash } from "bcryptjs";
+import { app } from "../../src/app.js";
+import { getBusinessDateText } from "../../src/common/utils/date.js";
+import { prisma } from "../../src/config/prisma.js";
+import { ensureSystemRoles } from "../../src/services/roleService.js";
+
+const stamp = Date.now().toString().slice(-8);
+const password = "WeeklyPlanner123!";
+const today = getBusinessDateText();
+const dateAfter = (days) => {
+  const date = new Date(`${today}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+};
+const mondayOnOrAfter = (text) => {
+  const date = new Date(`${text}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + (1 - date.getUTCDay() + 7) % 7);
+  return date.toISOString().slice(0, 10);
+};
+const days = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"];
+const session = (dayOfWeek, startTime = "08:00", endTime = "10:00", bookingMethod = "APPOINTMENT") => ({
+  dayOfWeek, startTime, endTime, bookingMethod,
+  patientBookingOpensAt: "06:00", slotDurationMinutes: 30,
+  maxPatients: 1, effectiveFrom: today, effectiveUntil: "", isActive: true,
+});
+let server;
+let baseUrl;
+let doctorId;
+const userIds = [];
+
+async function request(path, token, body, method = "POST", expectedStatus = 201) {
+  const response = await fetch(`${baseUrl}${path}`, {
+    method,
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const result = await response.json();
+  assert.equal(response.status, expectedStatus, `${method} ${path}: ${result.message}`);
+  return result;
+}
+
+try {
+  await ensureSystemRoles();
+  const [doctorRole, secretaryRole, patientRole] = await Promise.all([
+    prisma.role.findUniqueOrThrow({ where: { code: "DOCTOR" } }),
+    prisma.role.findUniqueOrThrow({ where: { code: "DOCTOR_SECRETARY" } }),
+    prisma.role.findUniqueOrThrow({ where: { code: "PATIENT" } }),
+  ]);
+  const passwordHash = await hash(password, 4);
+  const doctor = await prisma.user.create({
+    data: {
+      email: `weekly-doctor-${stamp}@eopd.test`, passwordHash, roleId: doctorRole.id,
+      termsAcceptedAt: new Date(), termsVersion: "1.0",
+      doctor: { create: {
+        firstName: "Weekly", lastName: "Doctor", contactNumber: `081${stamp}`,
+        licenseNumber: `WEEK-${stamp}`, specialization: "General Medicine", roomNumber: "OPD-3",
+      } },
+    }, include: { doctor: true },
+  });
+  userIds.push(doctor.id);
+  doctorId = doctor.doctor.id;
+  const secretary = await prisma.user.create({
+    data: {
+      email: `weekly-secretary-${stamp}@eopd.test`, passwordHash, roleId: secretaryRole.id,
+      termsAcceptedAt: new Date(), termsVersion: "1.0",
+      doctorSecretary: { create: {
+        firstName: "Weekly", lastName: "Secretary", contactNumber: `082${stamp}`,
+        employeeNumber: `WEEK-${stamp}`, position: "Secretary", assignedDoctorId: doctorId,
+      } },
+    },
+  });
+  userIds.push(secretary.id);
+  const patient = await prisma.user.create({
+    data: {
+      email: `weekly-patient-${stamp}@eopd.test`, passwordHash, roleId: patientRole.id,
+      termsAcceptedAt: new Date(), termsVersion: "1.0",
+      patient: { create: {
+        firstName: "Weekly", lastName: "Patient", contactNumber: `083${stamp}`,
+        addressLine: "Balayan", dateOfBirth: new Date("1990-01-01T00:00:00.000Z"),
+      } },
+    }, include: { patient: true },
+  });
+  userIds.push(patient.id);
+
+  server = app.listen(0);
+  await new Promise((resolve) => server.once("listening", resolve));
+  baseUrl = `http://127.0.0.1:${server.address().port}/api`;
+  const doctorLogin = await request("/auth/login", null, { email: doctor.email, password }, "POST", 200);
+  const secretaryLogin = await request("/auth/login", null, { email: secretary.email, password }, "POST", 200);
+  const token = doctorLogin.accessToken;
+
+  const week = days.flatMap((day) => [session(day), session(day, "13:00", "15:00", "SCHEDULE")]);
+  const saved = await request("/doctor/schedules/batch", secretaryLogin.accessToken, { schedules: week });
+  assert.equal(saved.schedules.length, 14);
+  assert.equal(new Set(saved.schedules.map((item) => item.id)).size, 14);
+  assert.equal(await prisma.doctorSchedule.count({ where: { doctorId } }), 14);
+
+  // A conflict discovered after a valid first row must leave the whole batch unsaved.
+  const conflict = await request("/doctor/schedules/batch", token, { schedules: [
+    session("MONDAY", "17:00", "18:00"), session("FRIDAY", "09:00", "11:00"),
+  ] }, "POST", 409);
+  assert.equal(conflict.details.code, "SCHEDULE_REPLACEMENT_REQUIRED");
+  assert.equal(conflict.details.schedules.length, 4);
+  assert.equal(await prisma.doctorSchedule.count({ where: { doctorId, startTime: "17:00" } }), 0);
+  assert.equal(await prisma.doctorSchedule.count({ where: { doctorId } }), 14);
+
+  // Two new rows also conflict with each other before any part is committed.
+  await request("/doctor/schedules/batch", token, { schedules: [
+    session("MONDAY", "18:00", "20:00"), session("MONDAY", "19:00", "21:00"),
+  ] }, "POST", 409);
+  assert.equal(await prisma.doctorSchedule.count({ where: { doctorId } }), 14);
+
+  await request("/doctor/schedules/batch", token, { schedules: [] }, "POST", 400);
+  await request("/doctor/schedules/batch", token, { schedules: [...week, session("MONDAY", "17:00", "18:00")] }, "POST", 400);
+  await request("/doctor/schedules/batch", token, { schedules: [session("MONDAY", "16:00", "17:00", "BOTH")] }, "POST", 400);
+  await request("/doctor/schedules", token, session("MONDAY", "16:00", "17:00", "BOTH"), "POST", 400);
+  await request("/doctor/schedules", token, session("MONDAY", "16:00", "16:15"), "POST", 400);
+
+  // Concurrent batch and single saves share the same overlap protection.
+  const race = await Promise.all([
+    ["/doctor/schedules/batch", { schedules: [session("TUESDAY", "18:00", "20:00")] }],
+    ["/doctor/schedules", session("TUESDAY", "19:00", "21:00")],
+  ].map(async ([path, body]) => {
+    const response = await fetch(`${baseUrl}${path}`, {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    });
+    await response.json();
+    return response.status;
+  }));
+  assert.deepEqual(race.sort(), [201, 409]);
+  assert.equal(await prisma.doctorSchedule.count({ where: { doctorId, dayOfWeek: "TUESDAY", startTime: { gte: "18:00" } } }), 1);
+
+  // Legacy mixed schedules remain readable; editing chooses one method and preserves visits.
+  const legacy = await prisma.doctorSchedule.create({ data: {
+    ...session("WEDNESDAY", "16:00", "17:00", "BOTH"),
+    effectiveFrom: new Date(`${today}T00:00:00.000Z`), effectiveUntil: null,
+    doctorId, createdById: doctor.id,
+  } });
+  const appointment = await prisma.appointment.create({ data: {
+    patientId: patient.patient.id, doctorId, scheduleId: legacy.id,
+    appointmentDate: new Date(`${today}T00:00:00.000Z`), startTime: "16:00", endTime: "16:30",
+    source: "ONLINE", bookingPath: "APPOINTMENT", status: "CONFIRMED", bookedById: patient.id,
+  } });
+  const listed = await request("/doctor/schedules", token, null, "GET", 200);
+  assert.equal(listed.schedules.find((item) => item.id === legacy.id).bookingMethod, "BOTH");
+  await request(`/doctor/schedules/${legacy.id}`, token, session("WEDNESDAY", "16:00", "17:00", "BOTH"), "PUT", 400);
+  await request(`/doctor/schedules/${legacy.id}`, token, session("WEDNESDAY", "16:00", "17:00"), "PUT", 200);
+  const preserved = await prisma.appointment.findUniqueOrThrow({ where: { id: appointment.id } });
+  assert.equal(preserved.status, "CONFIRMED");
+  assert.equal(preserved.scheduleId, legacy.id);
+
+  // Replacing a limited period keeps the old hours before it and resumes them after it.
+  const monday = saved.schedules.find((item) => item.dayOfWeek === "MONDAY" && item.startTime === "08:00");
+  const oldVisit = await prisma.appointment.create({ data: {
+    patientId: patient.patient.id, doctorId, scheduleId: monday.id,
+    appointmentDate: new Date(`${mondayOnOrAfter(dateAfter(7))}T00:00:00.000Z`), startTime: "08:00", endTime: "08:30",
+    source: "ONLINE", bookingPath: "APPOINTMENT", status: "IN_QUEUE", bookedById: patient.id,
+  } });
+  const keptQueueSession = await prisma.queueSession.create({ data: {
+    doctorId, queueDate: oldVisit.appointmentDate, openedById: doctor.id, lastIssuedNumber: 1,
+  } });
+  const keptQueue = await prisma.queue.create({ data: {
+    queueSessionId: keptQueueSession.id, appointmentId: oldVisit.id,
+    patientId: patient.patient.id, queueNumber: 1, status: "WAITING", createdById: doctor.id,
+  } });
+  const unmatchedVisit = await prisma.appointment.create({ data: {
+    patientId: patient.patient.id, doctorId, scheduleId: monday.id,
+    appointmentDate: oldVisit.appointmentDate, startTime: "09:30", endTime: "10:00",
+    source: "ONLINE", bookingPath: "APPOINTMENT", status: "CONFIRMED", bookedById: patient.id,
+  } });
+  const laterVisit = await prisma.appointment.create({ data: {
+    patientId: patient.patient.id, doctorId, scheduleId: monday.id,
+    appointmentDate: new Date(`${mondayOnOrAfter(dateAfter(15))}T00:00:00.000Z`), startTime: "08:00", endTime: "08:30",
+    source: "ONLINE", bookingPath: "APPOINTMENT", status: "CONFIRMED", bookedById: patient.id,
+  } });
+  const replacement = [
+    { ...session("MONDAY", "08:00", "09:00"), effectiveFrom: dateAfter(7), effectiveUntil: dateAfter(14) },
+    { ...session("MONDAY", "13:00", "17:00", "SCHEDULE"), effectiveFrom: dateAfter(7), effectiveUntil: dateAfter(14) },
+  ];
+  const untouched = await prisma.doctorSchedule.findMany({ where: { doctorId, dayOfWeek: { not: "MONDAY" } }, orderBy: { id: "asc" } });
+  const beforeReplacement = await prisma.doctorSchedule.findMany({ where: { doctorId }, orderBy: { id: "asc" } });
+  const preview = await request("/doctor/schedules/batch", token, { schedules: replacement }, "POST", 409);
+  assert.equal(preview.details.code, "SCHEDULE_REPLACEMENT_REQUIRED");
+  assert.equal(preview.details.schedules.length, 2);
+  assert.deepEqual(await prisma.doctorSchedule.findMany({ where: { doctorId }, orderBy: { id: "asc" } }), beforeReplacement);
+  await request("/doctor/schedules/batch", token, { schedules: replacement, replacementToken: preview.details.replacementToken });
+  const mondayRows = await prisma.doctorSchedule.findMany({ where: { doctorId, dayOfWeek: "MONDAY" }, orderBy: [{ effectiveFrom: "asc" }, { startTime: "asc" }] });
+  assert.equal(mondayRows.length, 6);
+  assert.deepEqual(mondayRows.map((item) => [item.startTime, item.endTime, item.effectiveFrom.toISOString().slice(0, 10), item.effectiveUntil?.toISOString().slice(0, 10) ?? null]), [
+    ["08:00", "10:00", today, dateAfter(6)], ["13:00", "15:00", today, dateAfter(6)],
+    ["08:00", "09:00", dateAfter(7), dateAfter(14)], ["13:00", "17:00", dateAfter(7), dateAfter(14)],
+    ["08:00", "10:00", dateAfter(15), null], ["13:00", "15:00", dateAfter(15), null],
+  ]);
+  assert.deepEqual(await prisma.doctorSchedule.findMany({ where: { doctorId, dayOfWeek: { not: "MONDAY" } }, orderBy: { id: "asc" } }), untouched);
+  const keptVisit = await prisma.appointment.findUniqueOrThrow({ where: { id: oldVisit.id } });
+  assert.equal(keptVisit.status, "IN_QUEUE");
+  assert.equal(keptVisit.startTime, "08:00");
+  assert.equal(keptVisit.endTime, "08:30");
+  const fittedSession = mondayRows.find((item) => item.startTime === "08:00" && item.effectiveFrom.toISOString().slice(0, 10) === dateAfter(7));
+  const laterSession = mondayRows.find((item) => item.startTime === "08:00" && item.effectiveFrom.toISOString().slice(0, 10) === dateAfter(15));
+  assert.equal(keptVisit.scheduleId, fittedSession.id);
+  const keptLaterVisit = await prisma.appointment.findUniqueOrThrow({ where: { id: laterVisit.id } });
+  assert.equal(keptLaterVisit.scheduleId, laterSession.id);
+  assert.equal(keptLaterVisit.status, "CONFIRMED");
+  const keptUnmatchedVisit = await prisma.appointment.findUniqueOrThrow({ where: { id: unmatchedVisit.id } });
+  assert.equal(keptUnmatchedVisit.scheduleId, null);
+  assert.equal(keptUnmatchedVisit.startTime, "09:30");
+  assert.equal(keptUnmatchedVisit.endTime, "10:00");
+  assert.equal(keptUnmatchedVisit.status, "CONFIRMED");
+  assert.deepEqual(await prisma.queue.findUniqueOrThrow({ where: { id: keptQueue.id } }), keptQueue);
+  await request("/doctor/appointment-cancellations", token, { scheduleId: laterSession.id, appointmentDate: laterVisit.appointmentDate.toISOString().slice(0, 10) }, "POST", 200);
+  assert.equal((await prisma.appointment.findUniqueOrThrow({ where: { id: laterVisit.id } })).status, "CANCELLED");
+  assert.equal(await prisma.notification.count({ where: { appointmentId: laterVisit.id, type: "DOCTOR_CANCELLATION", channel: "IN_APP" } }), 1);
+  await request("/doctor/appointment-cancellations", token, { scheduleId: fittedSession.id, appointmentDate: oldVisit.appointmentDate.toISOString().slice(0, 10) }, "POST", 200);
+  assert.equal((await prisma.appointment.findUniqueOrThrow({ where: { id: oldVisit.id } })).status, "CANCELLED");
+  assert.equal((await prisma.queue.findUniqueOrThrow({ where: { id: keptQueue.id } })).status, "CANCELLED");
+  assert.equal(await prisma.notification.count({ where: { appointmentId: oldVisit.id, type: "DOCTOR_CANCELLATION", channel: "IN_APP" } }), 1);
+
+  // Tokens bind the current stored hours and the exact proposed settings.
+  const wednesdayDraft = [session("WEDNESDAY", "09:00", "11:00")];
+  const wednesdayPreview = await request("/doctor/schedules/batch", token, { schedules: wednesdayDraft }, "POST", 409);
+  const changedSchedule = saved.schedules.find((item) => item.dayOfWeek === "WEDNESDAY" && item.startTime === "08:00");
+  await request(`/doctor/schedules/${changedSchedule.id}`, token, { ...session("WEDNESDAY"), patientBookingOpensAt: "07:00" }, "PUT", 200);
+  const freshState = await prisma.doctorSchedule.findMany({ where: { doctorId }, orderBy: { id: "asc" } });
+  const changedPreview = await request("/doctor/schedules/batch", token, { schedules: wednesdayDraft, replacementToken: wednesdayPreview.details.replacementToken }, "POST", 409);
+  assert.equal(changedPreview.details.changed, true);
+  assert.notEqual(changedPreview.details.replacementToken, wednesdayPreview.details.replacementToken);
+  assert.deepEqual(await prisma.doctorSchedule.findMany({ where: { doctorId }, orderBy: { id: "asc" } }), freshState);
+  const changedDraftPreview = await request("/doctor/schedules/batch", token, { schedules: [session("WEDNESDAY", "10:00", "12:00")], replacementToken: changedPreview.details.replacementToken }, "POST", 409);
+  assert.notEqual(changedDraftPreview.details.replacementToken, changedPreview.details.replacementToken);
+  assert.deepEqual(await prisma.doctorSchedule.findMany({ where: { doctorId }, orderBy: { id: "asc" } }), freshState);
+
+  // A concurrent new session is either created after replacement or forces a fresh preview.
+  const racingDraft = [session("WEDNESDAY", "06:00", "07:00")];
+  const racingPreview = await request("/doctor/schedules/batch", token, { schedules: racingDraft }, "POST", 409);
+  const concurrent = await Promise.all([
+    ["/doctor/schedules/batch", { schedules: racingDraft, replacementToken: racingPreview.details.replacementToken }],
+    ["/doctor/schedules", session("WEDNESDAY", "20:00", "21:00")],
+  ].map(async ([path, body]) => {
+    const response = await fetch(`${baseUrl}${path}`, { method: "POST", headers: {
+      "Content-Type": "application/json", Authorization: `Bearer ${token}`,
+    }, body: JSON.stringify(body) });
+    await response.json();
+    return response.status;
+  }));
+  assert.equal(concurrent[1], 201);
+  assert.ok([201, 409].includes(concurrent[0]));
+  assert.equal(await prisma.doctorSchedule.count({ where: { doctorId, dayOfWeek: "WEDNESDAY", startTime: "20:00" } }), 1);
+
+  // Full replacement handles exact date/start keys and includes inactive rows in the preview.
+  const exactDraft = [session("MONDAY", "08:00", "12:00")];
+  const exactPreview = await request("/doctor/schedules/batch", token, { schedules: exactDraft }, "POST", 409);
+  await request("/doctor/schedules/batch", token, { schedules: exactDraft, replacementToken: exactPreview.details.replacementToken });
+  assert.equal(await prisma.doctorSchedule.count({ where: { doctorId, dayOfWeek: "MONDAY" } }), 1);
+  await request("/doctor/schedules", token, { ...session("SUNDAY", "06:00", "07:00"), isActive: false });
+  const inactiveDraft = [session("SUNDAY", "06:00", "09:00")];
+  const inactivePreview = await request("/doctor/schedules/batch", token, { schedules: inactiveDraft }, "POST", 409);
+  assert.equal(inactivePreview.details.schedules.length, 3);
+  assert.ok(inactivePreview.details.schedules.some((item) => item.isActive === false));
+  await request("/doctor/schedules/batch", secretaryLogin.accessToken, { schedules: inactiveDraft, replacementToken: inactivePreview.details.replacementToken });
+  assert.equal(await prisma.doctorSchedule.count({ where: { doctorId, dayOfWeek: "SUNDAY" } }), 1);
+
+  // A failure while preserving an outside segment rolls back removed rows and visit links too.
+  await request("/doctor/schedules", token, { ...session("FRIDAY", "08:00", "10:00"), effectiveFrom: dateAfter(15), isActive: false });
+  const rollbackDraft = [{ ...session("FRIDAY", "18:00", "19:00"), effectiveFrom: dateAfter(7), effectiveUntil: dateAfter(14) }];
+  const rollbackPreview = await request("/doctor/schedules/batch", token, { schedules: rollbackDraft }, "POST", 409);
+  const rollbackBefore = await prisma.doctorSchedule.findMany({ where: { doctorId }, orderBy: { id: "asc" } });
+  const visitsBefore = await prisma.appointment.findMany({ where: { doctorId }, orderBy: { id: "asc" } });
+  await request("/doctor/schedules/batch", token, { schedules: rollbackDraft, replacementToken: rollbackPreview.details.replacementToken }, "POST", 409);
+  assert.deepEqual(await prisma.doctorSchedule.findMany({ where: { doctorId }, orderBy: { id: "asc" } }), rollbackBefore);
+  assert.deepEqual(await prisma.appointment.findMany({ where: { doctorId }, orderBy: { id: "asc" } }), visitsBefore);
+  await request("/doctor/schedules/batch", token, { schedules: [session("THURSDAY"), { ...session("THURSDAY", "13:00", "14:00"), effectiveFrom: dateAfter(1) }] }, "POST", 400);
+
+  console.log("Weekly planner confirmation, stale previews, scoped replacement, date-range preservation, exact keys, rollback, and patient bookings passed.");
+} finally {
+  if (server) await new Promise((resolve) => server.close(resolve));
+  if (doctorId) {
+    await prisma.queueSession.deleteMany({ where: { doctorId } });
+    await prisma.appointment.deleteMany({ where: { doctorId } });
+    await prisma.doctorSchedule.deleteMany({ where: { doctorId } });
+  }
+  if (userIds.length) await prisma.user.deleteMany({ where: { id: { in: [...userIds].reverse() } } });
+  await prisma.$disconnect();
+}

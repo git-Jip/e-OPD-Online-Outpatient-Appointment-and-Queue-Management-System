@@ -11,6 +11,7 @@ import {
   cancelAppointment,
   cancelAppointmentsByDate,
   createSchedule,
+  createScheduleBatch,
   deleteMedicalRequestDocument,
   deleteSchedule,
   generatePaymentQr,
@@ -69,6 +70,7 @@ doctorModuleRouter.get("/profile", getProfile);
 doctorModuleRouter.put("/profile", requireProfileReverification, updateProfile);
 doctorModuleRouter.get("/schedules", getSchedules);
 doctorModuleRouter.post("/schedules", createSchedule);
+doctorModuleRouter.post("/schedules/batch", createScheduleBatch);
 doctorModuleRouter.put("/schedules/:id", updateSchedule);
 doctorModuleRouter.delete("/schedules/:id", deleteSchedule);
 doctorModuleRouter.get("/unavailability", getUnavailability);

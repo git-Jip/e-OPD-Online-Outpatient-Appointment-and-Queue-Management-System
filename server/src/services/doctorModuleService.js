@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { prisma } from "../config/prisma.js";
 import { resolveDoctorSpecialization, resolveDoctorSubSpecialization } from "./doctorSpecializationService.js";
 import { priorityDocumentMetadata, readPriorityDocument } from "./priorityDocumentStorageService.js";
@@ -431,12 +432,16 @@ export async function getDoctorForUser(userId) {
   return secretary.assignedDoctor;
 }
 
-async function ensureNoScheduleConflict(doctorId, input, excludedId) {
+async function lockDoctorSchedules(transaction, doctorId) {
+  await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('e-opd:doctor-schedules'), hashtext(${doctorId}))::text`;
+}
+
+async function ensureNoScheduleConflict(doctorId, input, excludedId, database) {
   if (!input.isActive) {
     return;
   }
 
-  const conflict = await prisma.doctorSchedule.findFirst({
+  const conflict = await database.doctorSchedule.findFirst({
     where: {
       doctorId,
       id: excludedId ? { not: excludedId } : undefined,
@@ -455,8 +460,9 @@ async function ensureNoScheduleConflict(doctorId, input, excludedId) {
   });
 
   if (conflict) {
+    const day = input.dayOfWeek.charAt(0) + input.dayOfWeek.slice(1).toLowerCase();
     throw new AppError(
-      "This schedule overlaps another active schedule for the same day.",
+      `${day} ${input.startTime}-${input.endTime} overlaps existing clinic hours. Choose another time or date range.`,
       409,
     );
   }
@@ -473,19 +479,126 @@ export async function listDoctorSchedules(userId) {
 }
 
 export async function createDoctorSchedule(userId, rawInput) {
-  const doctor = await getDoctorForUser(userId);
-  const input = normalizeScheduleInput(rawInput);
-  await ensureNoScheduleConflict(doctor.id, input);
+  const [schedule] = await createDoctorSchedulesBatch(userId, [rawInput], { replacementAware: false });
+  return schedule;
+}
 
-  try {
-    const schedule = await prisma.doctorSchedule.create({
-      data: {
-        doctorId: doctor.id,
-        createdById: userId,
-        ...input,
-      },
+const lastScheduleDate = new Date("9999-12-31T00:00:00.000Z");
+
+function scheduleDateOffset(date, days) {
+  const result = new Date(date);
+  result.setUTCDate(result.getUTCDate() + days);
+  return result;
+}
+
+function scheduleReplacementToken(doctorId, inputs, existing) {
+  return createHash("sha256").update(JSON.stringify({ doctorId, inputs,
+    existing: existing.map((schedule) => ({ ...serializeSchedule(schedule), updatedAt: schedule.updatedAt })),
+  })).digest("hex");
+}
+
+function validateBatchSessions(inputs) {
+  for (let index = 0; index < inputs.length; index += 1) {
+    const input = inputs[index];
+    if (!input.isActive) continue;
+    const conflict = inputs.slice(0, index).some((other) => other.isActive &&
+      other.dayOfWeek === input.dayOfWeek && other.startTime < input.endTime &&
+      other.endTime > input.startTime && other.effectiveFrom <= (input.effectiveUntil ?? lastScheduleDate) &&
+      (other.effectiveUntil ?? lastScheduleDate) >= input.effectiveFrom);
+    if (conflict) throw new AppError("The new clinic sessions overlap. Adjust their hours before saving.", 409);
+  }
+}
+
+async function replaceExistingScheduleRanges(transaction, doctorId, inputs, replacementToken) {
+  const ranges = [...new Map(inputs.map((input) => [input.dayOfWeek, input])).values()];
+  const existing = await transaction.doctorSchedule.findMany({
+    where: { doctorId, OR: ranges.map((range) => ({
+      dayOfWeek: range.dayOfWeek,
+      effectiveFrom: { lte: range.effectiveUntil ?? lastScheduleDate },
+      OR: [{ effectiveUntil: null }, { effectiveUntil: { gte: range.effectiveFrom } }],
+    })) },
+    orderBy: { id: "asc" },
+  });
+  if (!existing.length && !replacementToken) return [];
+  const expectedToken = scheduleReplacementToken(doctorId, inputs, existing);
+  if (replacementToken !== expectedToken) {
+    throw new AppError(replacementToken
+      ? "Clinic hours changed. Review the updated schedule before continuing."
+      : "These days already have clinic hours. Review them before replacing the schedule.", 409, {
+      code: "SCHEDULE_REPLACEMENT_REQUIRED", replacementToken: expectedToken,
+      schedules: existing.map(serializeSchedule), changed: Boolean(replacementToken),
     });
-    return serializeSchedule(schedule);
+  }
+
+  const remainders = existing.flatMap((schedule) => {
+    const range = ranges.find((input) => input.dayOfWeek === schedule.dayOfWeek);
+    const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...data } = schedule;
+    const preserved = [];
+    if (schedule.effectiveFrom < range.effectiveFrom) {
+      preserved.push({ sourceScheduleId: schedule.id, data: { ...data, effectiveUntil: scheduleDateOffset(range.effectiveFrom, -1) } });
+    }
+    if (range.effectiveUntil && range.effectiveUntil < lastScheduleDate &&
+      (!schedule.effectiveUntil || schedule.effectiveUntil > range.effectiveUntil)) {
+      preserved.push({ sourceScheduleId: schedule.id, data: { ...data, effectiveFrom: scheduleDateOffset(range.effectiveUntil, 1) } });
+    }
+    return preserved;
+  });
+  const appointments = await transaction.appointment.findMany({
+    where: { scheduleId: { in: existing.map((schedule) => schedule.id) } },
+    select: { id: true, scheduleId: true, appointmentDate: true, startTime: true, endTime: true },
+  });
+  // Bookings inside the replaced period retain their snapshots with the existing
+  // optional SetNull relation. Outside bookings are rebound to the preserved
+  // segment so schedule-scoped cancellation still finds them.
+  await transaction.doctorSchedule.deleteMany({ where: { id: { in: existing.map((schedule) => schedule.id) } } });
+  for (const remainder of remainders) {
+    const preserved = await transaction.doctorSchedule.create({ data: remainder.data });
+    const appointmentIds = appointments.filter((appointment) =>
+      appointment.scheduleId === remainder.sourceScheduleId &&
+      appointment.appointmentDate >= preserved.effectiveFrom &&
+      (!preserved.effectiveUntil || appointment.appointmentDate <= preserved.effectiveUntil),
+    ).map((appointment) => appointment.id);
+    if (appointmentIds.length) await transaction.appointment.updateMany({
+      where: { id: { in: appointmentIds } }, data: { scheduleId: preserved.id },
+    });
+  }
+  return appointments;
+}
+
+export async function createDoctorSchedulesBatch(userId, rawSchedules, { replacementToken, replacementAware = true } = {}) {
+  const doctor = await getDoctorForUser(userId);
+  const inputs = rawSchedules.map(normalizeScheduleInput);
+  validateBatchSessions(inputs);
+  try {
+    const schedules = await runSerializableTransaction(prisma, async (transaction) => {
+      // All schedule writes use this lock, including single-day edits. The
+      // transaction sees earlier inserts in this batch, so an overlap anywhere
+      // in the selected week rolls back every newly created session.
+      await lockDoctorSchedules(transaction, doctor.id);
+      const previousAppointments = replacementAware
+        ? await replaceExistingScheduleRanges(transaction, doctor.id, inputs, replacementToken)
+        : [];
+      const created = [];
+      for (const input of inputs) {
+        await ensureNoScheduleConflict(doctor.id, input, undefined, transaction);
+        created.push(await transaction.doctorSchedule.create({
+          data: { doctorId: doctor.id, createdById: userId, ...input },
+        }));
+      }
+      for (const schedule of created) {
+        const appointmentIds = previousAppointments.filter((appointment) =>
+          dayOfWeekByIndex[appointment.appointmentDate.getUTCDay()] === schedule.dayOfWeek &&
+          appointment.appointmentDate >= schedule.effectiveFrom &&
+          (!schedule.effectiveUntil || appointment.appointmentDate <= schedule.effectiveUntil) &&
+          appointment.startTime >= schedule.startTime && appointment.endTime <= schedule.endTime,
+        ).map((appointment) => appointment.id);
+        if (appointmentIds.length) await transaction.appointment.updateMany({
+          where: { id: { in: appointmentIds }, scheduleId: null }, data: { scheduleId: schedule.id },
+        });
+      }
+      return created;
+    });
+    return schedules.map(serializeSchedule);
   } catch (error) {
     if (error.code === "P2002") {
       throw new AppError("This schedule already exists.", 409);
@@ -496,21 +609,25 @@ export async function createDoctorSchedule(userId, rawInput) {
 
 export async function updateDoctorSchedule(userId, scheduleId, rawInput) {
   const doctor = await getDoctorForUser(userId);
-  const existing = await prisma.doctorSchedule.findFirst({
-    where: { id: scheduleId, doctorId: doctor.id },
-  });
-
-  if (!existing) {
-    throw new AppError("Schedule not found.", 404);
-  }
-
   const input = normalizeScheduleInput(rawInput);
-  await ensureNoScheduleConflict(doctor.id, input, scheduleId);
-  const schedule = await prisma.doctorSchedule.update({
-    where: { id: scheduleId },
-    data: input,
-  });
-  return serializeSchedule(schedule);
+  try {
+    const schedule = await runSerializableTransaction(prisma, async (transaction) => {
+      await lockDoctorSchedules(transaction, doctor.id);
+      const existing = await transaction.doctorSchedule.findFirst({
+        where: { id: scheduleId, doctorId: doctor.id },
+      });
+      if (!existing) throw new AppError("Schedule not found.", 404);
+      await ensureNoScheduleConflict(doctor.id, input, scheduleId, transaction);
+      return transaction.doctorSchedule.update({
+        where: { id: scheduleId },
+        data: input,
+      });
+    });
+    return serializeSchedule(schedule);
+  } catch (error) {
+    if (error.code === "P2002") throw new AppError("This schedule already exists.", 409);
+    throw error;
+  }
 }
 
 export async function deleteDoctorSchedule(userId, scheduleId) {
