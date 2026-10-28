@@ -15,7 +15,8 @@ export function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [pendingAction, setPendingAction] = useState("");
+  const busy = Boolean(pendingAction);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [passwordFeedback, setPasswordFeedback] = useState({});
@@ -46,7 +47,7 @@ export function LoginPage() {
   async function signIn(event) {
     event.preventDefault();
     if (!supabase || busy || passwordBlocked) return;
-    setBusy(true); setError(""); setNotice("");
+    setPendingAction("sign-in"); setError(""); setNotice("");
     rememberAuthMode("sign-in");
     try {
       const session = await signInWithPassword(normalizedEmail, password);
@@ -72,7 +73,7 @@ export function LoginPage() {
         setError(response?.message ?? requestError.message ?? "Unable to sign in.");
       }
     } finally {
-      setBusy(false);
+      setPendingAction("");
     }
   }
 
@@ -82,13 +83,13 @@ export function LoginPage() {
       return;
     }
     if (!supabase || busy) return;
-    setBusy(true); setError(""); setNotice("");
+    setPendingAction("password-reset"); setError(""); setNotice("");
     const { error: resetError } = await supabase.auth.resetPasswordForEmail(
       email.trim(), {
         redirectTo: new URL("/reset-password", window.location.origin).toString(),
       },
     );
-    setBusy(false);
+    setPendingAction("");
     if (resetError) setError(resetError.message);
     else setNotice("If this email has an account, a password reset link has been sent.");
   }
@@ -147,7 +148,7 @@ export function LoginPage() {
             </button>
           </div>
           <button type="submit" className="primary-action w-full" disabled={busy || passwordBlocked}>
-            {busy ? "Signing in..." : passwordBlocked ? "Try again after cooldown" : "Sign in with password"}
+            {pendingAction === "sign-in" ? "Signing in..." : passwordBlocked ? "Try again after cooldown" : "Sign in with password"}
           </button>
         </form>
         <div className="flex items-center gap-3" aria-hidden="true">

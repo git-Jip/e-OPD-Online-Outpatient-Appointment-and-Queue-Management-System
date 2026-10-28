@@ -53,7 +53,6 @@ const optionalText = (maximum) =>
 const scheduleBookingMethodSchema = z.enum([
   "SCHEDULE",
   "APPOINTMENT",
-  "BOTH",
 ]);
 
 export const doctorScheduleSchema = z
@@ -86,6 +85,14 @@ export const doctorScheduleSchema = z
     path: ["endTime"],
     message: "End time must be later than start time.",
   })
+  .refine((input) => {
+    if (input.bookingMethod !== "APPOINTMENT") return true;
+    const minutes = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+    return minutes(input.endTime) - minutes(input.startTime) >= input.slotDurationMinutes;
+  }, {
+    path: ["slotDurationMinutes"],
+    message: "Clinic hours must fit at least one complete appointment.",
+  })
   .refine(
     (input) =>
       !input.effectiveUntil || input.effectiveUntil >= input.effectiveFrom,
@@ -94,6 +101,21 @@ export const doctorScheduleSchema = z
       message: "End date cannot be earlier than the start date.",
     },
   );
+
+export const doctorScheduleBatchSchema = z.object({
+  schedules: z.array(doctorScheduleSchema).min(1).max(14),
+  replacementToken: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+}).superRefine((input, context) => {
+  const ranges = new Map();
+  input.schedules.forEach((schedule, index) => {
+    const range = `${schedule.effectiveFrom}/${schedule.effectiveUntil || ""}`;
+    if (ranges.has(schedule.dayOfWeek) && ranges.get(schedule.dayOfWeek) !== range) {
+      context.addIssue({ code: "custom", path: ["schedules", index, "effectiveFrom"],
+        message: "Use the same effective dates for all sessions on a selected day." });
+    }
+    ranges.set(schedule.dayOfWeek, range);
+  });
+});
 
 export const unavailablePeriodSchema = z
   .object({

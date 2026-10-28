@@ -20,6 +20,14 @@ export async function createDoctorSchedule(schedule) {
   return response.data.schedule;
 }
 
+export async function createDoctorSchedulesBatch(schedules, { replacementToken } = {}) {
+  const response = await api.post("/doctor/schedules/batch", {
+    schedules,
+    ...(replacementToken ? { replacementToken } : {}),
+  });
+  return response.data.schedules;
+}
+
 export async function updateDoctorSchedule(scheduleId, schedule) {
   const response = await api.put(`/doctor/schedules/${scheduleId}`, schedule);
   return response.data.schedule;
