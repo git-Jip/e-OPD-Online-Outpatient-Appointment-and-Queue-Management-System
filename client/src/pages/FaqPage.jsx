@@ -21,16 +21,16 @@ const FAQ_GROUPS = [
     heading: "Registration",
     questions: [
       {
-        question: "Do I need an account to request an appointment?",
+        question: "Do I need an account to book an appointment?",
         /* proposed-project.md: Sign Up Module, OPD Staff Module */
         answer:
           "To register for a visit online through e-OPD, you need your own account with a verified email address. OPD staff can still register a walk-in visit at the counter if you do not use the online portal.",
       },
       {
-        question: "Is my appointment confirmed as soon as I send it?",
+        question: "Is my appointment booked immediately?",
         /* proposed-project.md: Appointments, Queue Management */
         answer:
-          "Booking an available appointment time confirms your visit immediately and notifies the secretary. Check in at the clinic to receive a queue number. Joining a same-day clinic list adds you to the doctor's queue immediately.",
+          "Your chosen appointment time is reserved as soon as you finish booking. When you reach the OPD, let staff know you're here. Your appointment status changes to Waiting, and you'll be told when the doctor is ready. By-schedule visits receive a queue number when you join the clinic list.",
       },
       {
         question: "Can I choose my doctor?",
@@ -53,7 +53,7 @@ const FAQ_GROUPS = [
         question: "How do I know when it is my turn?",
         /* proposed-project.md:37, :41 */
         answer:
-          "Your queue number and position are visible in e-OPD while you wait. In-app alerts are the main way the system tells you about appointment, queue and request updates.",
+          "For a booked appointment, follow your reserved time and visit status. A message tells you when the doctor is ready and which room to go to, when a room is listed. For a by-schedule visit, follow your queue number and position on the dashboard. In-app alerts provide visit updates.",
       },
       {
         question: "Will I get a text message?",

@@ -8,7 +8,9 @@ import { env } from "../../src/config/env.js";
 import { getBusinessDateText } from "../../src/common/utils/date.js";
 import { ensureSystemRoles } from "../../src/services/roleService.js";
 import { bookPatientAppointment, cancelPatientAppointment } from "../../src/services/appointmentService.js";
-import { assignSecretaryAppointmentToQueue, cancelDoctorAppointment, registerSecretaryWalkIn } from "../../src/services/doctorModuleService.js";
+import { assignSecretaryAppointmentToQueue, cancelDoctorAppointment, notifySecretaryQueueEntry, registerSecretaryWalkIn, updateSecretaryQueueEntryStatus } from "../../src/services/doctorModuleService.js";
+import { getPatientQueues } from "../../src/services/queueService.js";
+import { updateQueueEntryStatus } from "../../src/services/staffService.js";
 import { checkStaffNotifications } from "../../src/services/staffNotificationService.js";
 import { app } from "../../src/app.js";
 import jwt from "jsonwebtoken";
@@ -45,7 +47,7 @@ try {
   for (let index = 0; index < 2; index++) {
     const doctor = await user("DOCTOR", `doctor-${index}`, { doctor: { create: {
       firstName: "Test", lastName: `Doctor${index}`, contactNumber: `DOC-${tag}-${index}`,
-      licenseNumber: `${tag}-${index}`, specialization: "General Medicine",
+      licenseNumber: `${tag}-${index}`, specialization: "General Medicine", roomNumber: "OPD-7",
     } } });
     doctors.push(doctor);
     await prisma.doctorSchedule.create({ data: {
@@ -78,7 +80,9 @@ try {
     assert.equal(booked.queue, null);
     assert.equal(await prisma.paymentRecord.count({ where: { appointmentId: booked.id } }), 0);
     assert.deepEqual((await notices(booked.id, "New appointment")).map((n) => n.userId).sort(), secretaries.slice(0, 2).map((s) => s.id).sort());
-    assert.equal((await notices(booked.id, "Appointment confirmed"))[0].userId, patients[0].id);
+    const patientNotice = (await notices(booked.id, "Appointment booked"))[0];
+    assert.equal(patientNotice.userId, patients[0].id);
+    assert.doesNotMatch(patientNotice.message, /queue number/i);
   });
   await check("duplicate booking and unauthorized cancellation leave records and notices unchanged", async () => {
     const before = await notices(booked.id);
@@ -135,6 +139,7 @@ try {
     assert.ok(visit.confirmedAt);
     assert.equal(visit.queue, null);
     assert.equal((await notices(visit.id, "New appointment")).length, 2);
+    assert.doesNotMatch((await notices(visit.id, "Appointment booked"))[0].message, /queue number/i);
   });
   await check("pending backfill is idempotent and reversible without changing later cancellations", async () => {
     const old = new Date("2026-01-01T00:00:00Z");
@@ -165,6 +170,33 @@ try {
     assert.equal(arrived.status, "IN_QUEUE");
     assert.equal(arrived.queue.status, "WAITING");
     assert.ok(arrived.queue.queueNumber);
+    const arrival = (await notices(booked.id, "Waiting for your appointment"))[0];
+    assert.equal(arrival.channel, "IN_APP");
+    assert.doesNotMatch(arrival.message, /queue number|checked in|arrived/i);
+    const patientQueue = (await getPatientQueues(patients[0].id))[0];
+    assert.equal(patientQueue.bookingPath, "APPOINTMENT");
+    assert.equal(patientQueue.status, "WAITING");
+    assert.deepEqual(patientQueue.appointment, { id: booked.id, date: tomorrow, startTime: "09:00", endTime: "09:30", bookingPath: "APPOINTMENT" });
+    await updateSecretaryQueueEntryStatus(secretaries[0].id, arrived.queue.id, "CALLED");
+    const ready = (await notices(booked.id, "Doctor ready"))[0];
+    assert.equal(ready.channel, "IN_APP");
+    assert.match(ready.message, /proceed to room OPD-7/);
+    assert.doesNotMatch(ready.message, /queue number/i);
+    const internalQueue = await prisma.queue.findUniqueOrThrow({ where: { id: arrived.queue.id }, include: { queueSession: true } });
+    assert.equal(internalQueue.queueSession.currentlyServingNumber, arrived.queue.queueNumber);
+    assert.equal((await getPatientQueues(patients[0].id))[0].currentlyServingBookingPath, "APPOINTMENT");
+    await notifySecretaryQueueEntry(secretaries[0].id, arrived.queue.id, "TURN");
+    assert.ok((await notices(booked.id, "Doctor ready")).every(notice => /room OPD-7/.test(notice.message) && !/queue number/i.test(notice.message)));
+    assert.equal(await prisma.notification.count({ where: { queueEntryId: arrived.queue.id, channel: "SMS" } }), 0);
+    await updateSecretaryQueueEntryStatus(secretaries[0].id, arrived.queue.id, "SKIPPED");
+    await prisma.doctor.update({ where: { id: doctors[0].doctor.id }, data: { roomNumber: null } });
+    const staff = await user("OPD_STAFF", "staff", { opdStaff: { create: {
+      firstName: "Test", lastName: "Staff", contactNumber: `STAFF-${tag}`, employeeNumber: `STAFF-${tag}`, position: "Reception",
+    } } });
+    await updateQueueEntryStatus(staff.id, arrived.queue.id, "CALLED");
+    const fallback = (await notices(booked.id, "Doctor ready")).find(notice => notice.message.includes("proceed to the clinic"));
+    assert.ok(fallback);
+    assert.doesNotMatch(fallback.message, /queue number/i);
   });
   console.log(`${checks} automatic-confirmation and cancellation checks passed.`);
 } finally {

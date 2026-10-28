@@ -16,7 +16,7 @@ const pageCopy = {
     eyebrow: "Patient registration",
     title: "Create your e-OPD account",
     description:
-      "Register once, then use your account to request appointments and follow your outpatient visit.",
+      "Register once, then use your account to book appointments and follow your outpatient visit.",
   },
   security: {
     eyebrow: "Account security",

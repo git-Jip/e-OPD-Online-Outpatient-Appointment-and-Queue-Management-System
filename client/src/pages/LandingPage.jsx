@@ -62,7 +62,7 @@ import { useAuth } from "../contexts/AuthContext.jsx";
    one of these three, and none appears twice:
 
      Register for your visit    <- patient registration, online booking,
-                           request an appointment, doctor availability
+                           book an appointment, doctor availability
      Follow your queue  <- queue tracking, queue status tracking, prioritization
      Pay and collect    <- payment status, medical requests
 
@@ -74,7 +74,7 @@ const capabilities = [
     title: "Register for your visit",
     icon: "calendar",
     description:
-      "Create a patient account, see which OPD doctors are available, and request an appointment without queueing at the counter.",
+      "Create a patient account, see which OPD doctors are available, and book an appointment without queueing at the counter.",
   },
   {
     title: "Follow your queue",
@@ -92,19 +92,19 @@ const capabilities = [
 
 const steps = [
   {
-    title: "Submit your appointment request",
+    title: "Book an available time",
     description:
-      "Register or sign in, choose your patient details, and send your preferred OPD schedule.",
+      "Register or sign in, choose a doctor, and book an available appointment time.",
   },
   {
-    title: "Wait for hospital confirmation",
+    title: "Visit the clinic",
     description:
-      "The hospital team reviews your request, doctor availability, and visit details.",
+      "Your appointment is booked immediately. When you reach the OPD, let the staff know you're here.",
   },
   {
-    title: "Receive queue and visit updates",
+    title: "Follow your visit updates",
     description:
-      "After confirmation, follow queue movement, payments, and requests from your account.",
+      "Track queue movement, payments, and medical document requests from your account.",
   },
 ];
 
@@ -174,7 +174,7 @@ export function LandingPage() {
             </h1>
 
             <p className="mt-6 max-w-xl text-lg leading-relaxed text-ink-soft sm:text-xl">
-              A simpler way to request appointments, follow queue updates, and prepare for your hospital visit.
+              A simpler way to book appointments, follow queue updates, and prepare for your hospital visit.
             </p>
             {!user ? (
               <Link to="/signup" className="landing-cta mt-7 inline-flex items-center justify-center">
@@ -220,7 +220,7 @@ export function LandingPage() {
             <p className={eyebrow}>What you can do here</p>
             <h2 className={heading}>Patient services in one place.</h2>
             <p className={lede}>
-              e-OPD brings registration, appointment requests, queue updates, payment status,
+              e-OPD brings registration, appointment booking, queue updates, payment status,
               and medical requests into one patient portal.
             </p>
           </div>
@@ -256,7 +256,7 @@ export function LandingPage() {
             <h2 className={heading}>What happens after you register</h2>
             <p className={lede}>
               The process is designed so patients know the next step after every
-              appointment request.
+              appointment booking.
             </p>
           </div>
 

@@ -893,7 +893,7 @@ export function DoctorAppointmentsPage({
                         {[appointment.patient.contactNumber, appointment.patient.email].filter(Boolean).join(" · ")}
                       </p>
                     </div>
-                    <StatusBadge kind="appointment" status={appointment.status} />
+                    {appointment.status !== "CONFIRMED" ? <StatusBadge kind="appointment" status={appointment.status} /> : null}
                   </div>
                   <div className="mt-4 grid gap-4 text-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.5fr)]">
                     <div>
@@ -951,11 +951,11 @@ export function DoctorAppointmentsPage({
                       </p>
                     ) : null}
                   </div>
-                  <StatusBadge
+                  {appointment.status !== "CONFIRMED" ? <StatusBadge
                     kind="appointment"
                     size="md"
                     status={appointment.status}
-                  />
+                  /> : null}
                 </div>
               )}
 

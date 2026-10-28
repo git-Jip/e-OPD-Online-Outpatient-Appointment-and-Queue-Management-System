@@ -163,7 +163,9 @@ export async function enqueueThirdInLineSms(transaction, queueSessionId) {
     ? ` near room ${session.doctor.roomNumber}`
     : " near the clinic";
   const message = cleanMessageText(
-    `e-OPD: Queue #${queue.queueNumber}, you are now 3rd in line for Dr. ${doctor}. Please be ready${room}.`,
+    queue.appointment?.bookingPath === "APPOINTMENT"
+      ? `e-OPD: Your appointment with Dr. ${doctor} is approaching. Please be ready${room}.`
+      : `e-OPD: Queue #${queue.queueNumber}, you are now 3rd in line for Dr. ${doctor}. Please be ready${room}.`,
     320,
   );
 

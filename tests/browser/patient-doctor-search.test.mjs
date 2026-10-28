@@ -185,11 +185,20 @@ try {
   // Filtering must preserve the directory's existing profile navigation.
   await search.fill("amelia");
   await cards.getByRole("button").click();
-  await expect(page.getByRole("heading", { name: "Dr. Amelia Reyes", exact: true })).toBeVisible();
-  const about = page.getByRole("heading", { name: "About the doctor", exact: true });
-  await expect(about).toBeVisible();
-  const biography = about.locator("..").locator("p");
+  const doctorName = page.getByRole("heading", { name: "Dr. Amelia Reyes", exact: true });
+  await expect(doctorName).toBeVisible();
+  const doctorHeader = page.locator("header").filter({ has: doctorName });
+  const biography = doctorHeader.getByText(savedBio, { exact: true });
+  await expect(biography).toBeVisible();
+  await expect(page.getByText(savedBio, { exact: true })).toHaveCount(1);
+  await expect(page.getByRole("heading", { name: "About the doctor", exact: true })).toHaveCount(0);
+  await expect(doctorHeader.getByText(/^Accepts /)).toHaveCount(0);
+  await expect(doctorHeader.getByText("By schedule + By appointment", { exact: true })).toHaveCount(1);
+  await expect(doctorHeader.locator("dd").filter({ hasText: "By schedule + By appointment" })).toBeVisible();
   assert.equal(await biography.textContent(), savedBio, "The profile should display the doctor's saved text without interpreting markup.");
+  const namePosition = await doctorName.boundingBox();
+  const biographyPosition = await biography.boundingBox();
+  assert.ok(biographyPosition.y >= namePosition.y + namePosition.height, "The saved biography should appear beneath the doctor's name in the profile header.");
   assert.equal(await biography.evaluate(element => globalThis.getComputedStyle(element).whiteSpace), "pre-line", "The saved biography's line breaks should remain visible.");
   assert.equal(await biography.locator("img").count(), 0);
   assert.equal(await page.evaluate(() => globalThis.bioExecuted), undefined);
@@ -216,7 +225,7 @@ try {
   await expect(appointments.getByText(/2:00 PM.*5:00 PM/)).toBeVisible();
   await expect(appointments.getByText(/Registration opens/i)).toHaveCount(0);
   await expect(appointments).toContainText(/30.minute/);
-  await expect(appointments).toContainText(/confirmed when you book/i);
+  await expect(appointments).toContainText(/booked immediately/i);
   await expect(appointments).toContainText(futureStartLabel);
   assert.ok(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), "Separated patient schedules must fit a 320px screen.");
   await page.screenshot({ path: path.join(output, "profile-schedules-mobile.png"), fullPage: true, animations: "disabled" });
@@ -228,6 +237,10 @@ try {
     await search.fill(name);
     await cards.getByRole("button").click();
     await expect(page.getByRole("heading", { name: "About the doctor", exact: true })).toHaveCount(0);
+    const profileHeader = page.locator("header").filter({ has: page.getByRole("heading", { name: /^Dr\./ }) });
+    await expect(profileHeader).toBeVisible();
+    await expect(profileHeader.locator("p")).toHaveCount(0);
+    await expect(profileHeader.getByText("Consultation type", { exact: true })).toBeVisible();
     if (name === "gabriel") {
       await expect(page.getByRole("region", { name: "By schedule", exact: true })).toHaveCount(0);
       await expect(page.getByRole("region", { name: "By appointment", exact: true })).toContainText("Friday");
