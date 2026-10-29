@@ -56,6 +56,18 @@ assert.throws(
   /Only today's appointments can be checked in/,
 );
 
+for (const time of ["00:01", "08:00", "23:59"]) {
+  assert.doesNotThrow(() => assertAppointmentCanCheckIn(
+    appointment, new Date(`2026-09-25T${time}:00+08:00`), { allowFlexibleCall: true },
+  ));
+}
+assert.throws(() => assertAppointmentCanCheckIn(
+  appointment, new Date("2026-09-24T10:00:00+08:00"), { allowFlexibleCall: true },
+), /Only today's appointments/);
+assert.throws(() => assertAppointmentCanCheckIn(
+  appointment, new Date("2026-09-26T10:00:00+08:00"), { allowFlexibleCall: true },
+), /Only today's appointments/);
+
 assert.doesNotThrow(() =>
   assertAppointmentCanCheckIn(
     { ...appointment, bookingPath: "SCHEDULE" },

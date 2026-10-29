@@ -437,7 +437,7 @@ try {
       headers: secretaryHeaders,
       body: JSON.stringify({ status: "APPROVED" }),
     }),
-    /409: This patient is no longer waiting/,
+    /409: This priority request can only be reviewed before consultation/,
   );
   await prisma.priorityRequest.update({
     where: { id: priorityId },
@@ -756,7 +756,8 @@ try {
   const directlyCalled = await request(`/doctor/appointments/${onlineAppointment.id}/call`, {
     method: "POST", headers: secretaryHeaders,
   });
-  assert.equal(directlyCalled.appointment.queue.status, "CALLED");
+  assert.equal(directlyCalled.appointment.queue.status, "SERVING");
+  assert.equal(directlyCalled.appointment.status, "IN_CONSULTATION");
   assert.equal(directlyCalled.message, "Patient called.");
   const repeatedCall = await request(`/doctor/appointments/${onlineAppointment.id}/call`, {
     method: "POST", headers: secretaryHeaders,
@@ -772,6 +773,7 @@ try {
       startTime: "09:30",
       endTime: "10:00",
       source: "ONLINE",
+      bookingPath: "SCHEDULE",
       status: "CHECKED_IN",
       bookedById: walkInUserId,
     },
@@ -791,10 +793,10 @@ try {
     }),
     /409: Finish the current patient before calling another patient/,
   );
-  await request(`/doctor/queues/${waitingQueue.appointment.queue.id}/status`, {
+  const skipped = await request(`/doctor/queues/${waitingQueue.appointment.queue.id}/status`, {
     method: "PATCH",
     headers: secretaryHeaders,
-    body: JSON.stringify({ status: "CANCELLED" }),
+    body: JSON.stringify({ status: "SKIPPED" }),
   });
   await assert.rejects(
     request("/doctor/priority-requests", {
@@ -864,14 +866,16 @@ try {
     body: JSON.stringify({ status: "CANCELLED" }),
   });
 
-  const skipped = await request(
-    `/doctor/queues/${assignedQueue.id}/status`,
-    {
-      method: "PATCH",
-      headers: secretaryHeaders,
-      body: JSON.stringify({ status: "SKIPPED" }),
-    },
-  );
+  await assert.rejects(request(`/doctor/queues/${assignedQueue.id}/status`, {
+    method: "PATCH", headers: secretaryHeaders,
+    body: JSON.stringify({ status: "COMPLETED" }),
+  }), /409: The doctor finishes this appointment/);
+  const finished = await request(`/doctor/appointments/${onlineAppointment.id}/diagnosis`, {
+    method: "PATCH", headers: doctorHeaders,
+    body: JSON.stringify({ diagnosis: "Recovered after consultation", finishConsultation: true }),
+  });
+  assert.equal(finished.appointment.status, "COMPLETED");
+  assert.equal(finished.appointment.queue.status, "COMPLETED");
   assert.equal(skipped.queue.status, "SKIPPED");
 
   const skippedSession = await prisma.queueSession.findUniqueOrThrow({
@@ -885,7 +889,7 @@ try {
     body: JSON.stringify({ status: "PAUSED" }),
   });
   await assert.rejects(
-    request(`/doctor/queues/${assignedQueue.id}/status`, {
+    request(`/doctor/queues/${waitingQueue.appointment.queue.id}/status`, {
       method: "PATCH",
       headers: secretaryHeaders,
       body: JSON.stringify({ status: "CALLED" }),
@@ -916,7 +920,7 @@ try {
   assert.ok(autoClosedSession.closedAt);
 
   await assert.rejects(
-    request(`/doctor/queues/${assignedQueue.id}/status`, {
+    request(`/doctor/queues/${waitingQueue.appointment.queue.id}/status`, {
       method: "PATCH",
       headers: secretaryHeaders,
       body: JSON.stringify({ status: "CALLED" }),
@@ -936,7 +940,7 @@ try {
   );
 
   const skippedAppointment = await prisma.appointment.findUniqueOrThrow({
-    where: { id: onlineAppointment.id },
+    where: { id: waitingAppointment.id },
   });
   assert.equal(skippedAppointment.status, "NO_SHOW");
 

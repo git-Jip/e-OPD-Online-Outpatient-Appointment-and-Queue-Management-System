@@ -26,7 +26,7 @@ const serviceTemplates = [
   {
     group: "Appointments",
     code: "OPD_CONSULTATION",
-    name: "OPD consultation",
+    name: "By appointment consultation",
     description: "Standard outpatient appointment consultation fee.",
   },
   {
@@ -66,6 +66,8 @@ const serviceTemplates = [
     description: "Fee for request types that need manual classification.",
   },
 ];
+
+const consultationTemplates = serviceTemplates.filter((template) => template.group === "Appointments");
 
 function groupTemplates(templates) {
   return templates.reduce((groups, template) => {
@@ -130,6 +132,10 @@ export function SecretaryPriceRulesPage() {
 
   function updateForm(event) {
     const { checked, name, type, value } = event.target;
+    if (name === "category" && !editingId) {
+      setForm({ ...emptyForm, category: value });
+      return;
+    }
     setForm((current) => ({
       ...current,
       [name]: type === "checkbox" ? checked : value,
@@ -175,6 +181,12 @@ export function SecretaryPriceRulesPage() {
     setForm(emptyForm);
   }
 
+  function selectConsultation(event) {
+    const template = consultationTemplates.find((item) => item.code === event.target.value);
+    if (template) applyTemplate(template);
+    else setForm({ ...emptyForm, category: "APPOINTMENT" });
+  }
+
   async function submitRule(event) {
     event.preventDefault();
     const { category, ...formFields } = form;
@@ -182,9 +194,14 @@ export function SecretaryPriceRulesPage() {
       (rule) => rule.name.toLowerCase() === form.name.trim().toLowerCase()
         && (rule.category ?? categoryForCode(rule.code)) === category,
     )?.code;
-    const code = editingId
+    const code = editingId || form.code
       ? form.code
       : matchingExistingCode ?? codeForNewRate(category, form.name.trim());
+
+    if (category === "APPOINTMENT" && !consultationTemplates.some((template) => template.code === code)) {
+      setError("Choose by appointment or by schedule for this consultation price.");
+      return;
+    }
 
     if (!category || code.length < 2) {
       setError("Choose a rate type and enter a service name with letters or numbers.");
@@ -246,7 +263,8 @@ export function SecretaryPriceRulesPage() {
 
   const visibleTemplates = [
     ...serviceTemplates.filter(
-      (template) => !removedRules.some((rule) => rule.code === template.code),
+      (template) => template.group === "Appointments"
+        || !removedRules.some((rule) => rule.code === template.code),
     ),
     ...priceRules
       .filter((rule) => !serviceTemplates.some((template) => template.code === rule.code))
@@ -350,7 +368,7 @@ export function SecretaryPriceRulesPage() {
 
           <div className="mt-5 grid gap-4">
             <label className="text-sm font-semibold text-ink">
-              Code
+              Rate type
               <SearchableSelect
                 required
                 name="category"
@@ -360,15 +378,33 @@ export function SecretaryPriceRulesPage() {
                 className="aesthetic-input mt-1 disabled:opacity-60"
               >
                 <option value="">Select a type</option>
-                <option value="APPOINTMENT">Appointment</option>
+                <option value="APPOINTMENT">Consultation</option>
                 <option value="MEDICAL_REQUEST">Medical request</option>
               </SearchableSelect>
               <span className="mt-1 block text-xs font-normal text-ink-soft">
                 {editingCategoryLocked
                   ? "The type of an existing rate cannot be changed."
-                  : "A unique service code is created from the service name."}
+                  : "Choose a consultation fee or a medical request fee."}
               </span>
             </label>
+
+            {form.category === "APPOINTMENT" ? (
+              <label className="text-sm font-semibold text-ink">
+                Consultation type
+                <SearchableSelect
+                  required
+                  name="code"
+                  value={form.code}
+                  onChange={selectConsultation}
+                  disabled={Boolean(editingId)}
+                  className="aesthetic-input mt-1 disabled:opacity-60"
+                >
+                  <option value="">Select consultation type</option>
+                  <option value="OPD_CONSULTATION">By appointment</option>
+                  <option value="OPD_SCHEDULE_CONSULTATION">By schedule</option>
+                </SearchableSelect>
+              </label>
+            ) : null}
 
             <label className="text-sm font-semibold text-ink">
               Service name
@@ -378,7 +414,7 @@ export function SecretaryPriceRulesPage() {
                 value={form.name}
                 onChange={updateForm}
                 className="aesthetic-input mt-1"
-                placeholder="OPD consultation"
+                placeholder="Service name"
               />
             </label>
 

@@ -14,6 +14,7 @@ import {
   reconcilePatientSignupDraft,
 } from "../utils/patientSignupDraft.js";
 import { getUserHomePath } from "../utils/auth.js";
+import { getAuthSyncRetryAt } from "./authSyncCooldown.js";
 
 const AuthContext = createContext(null);
 const authModeKey = "eopd_supabase_auth_mode";
@@ -35,10 +36,14 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(isSupabaseConfigured);
   const [authError, setAuthError] = useState("");
+  const [authErrorCode, setAuthErrorCode] = useState("");
+  const [authErrorStatus, setAuthErrorStatus] = useState(0);
+  const [authRetryAt, setAuthRetryAt] = useState(0);
   const [signedIn, setSignedIn] = useState(false);
   const epoch = useRef(0);
   const sessionSync = useRef(null);
   const synchronizedAccessToken = useRef(null);
+  const syncCooldown = useRef(null);
 
   useEffect(() => {
     localStorage.removeItem(retiredTokenKey);
@@ -58,6 +63,10 @@ export function AuthProvider({ children }) {
     const { data } = await supabase.auth.getSession();
     if (!data.session) throw new Error("Your secure session is not ready. Please sign in again.");
     const accessToken = data.session.access_token;
+    if (syncCooldown.current?.accessToken === accessToken && syncCooldown.current.retryAt > Date.now()) {
+      throw syncCooldown.current.error;
+    }
+    syncCooldown.current = null;
     const key = `${accessToken}:${mode}`;
     if (sessionSync.current?.key === key) return sessionSync.current.promise;
     const flow = { key, promise: null };
@@ -118,7 +127,13 @@ export function AuthProvider({ children }) {
       sessionStorage.removeItem(termsAcceptedKey);
       synchronizedAccessToken.current = accessToken;
       return result;
-    })();
+    })().catch((error) => {
+      const retryAt = getAuthSyncRetryAt(error);
+      if (retryAt && sessionSync.current === flow) {
+        syncCooldown.current = { accessToken, retryAt, error };
+      }
+      throw error;
+    });
     flow.promise = promise;
     sessionSync.current = flow;
     try {
@@ -133,6 +148,9 @@ export function AuthProvider({ children }) {
     const currentEpoch = ++epoch.current;
     setLoading(true);
     setAuthError("");
+    setAuthErrorCode("");
+    setAuthErrorStatus(0);
+    setAuthRetryAt(0);
     try {
       const result = await synchronize(mode);
       if (epoch.current === currentEpoch) {
@@ -145,6 +163,9 @@ export function AuthProvider({ children }) {
         synchronizedAccessToken.current = null;
         setUser(null);
         setAuthError(getApiError(error));
+        setAuthErrorCode(error.response?.data?.details?.code ?? "");
+        setAuthErrorStatus(error.response?.status ?? error.status ?? 0);
+        setAuthRetryAt(syncCooldown.current?.error === error ? syncCooldown.current.retryAt : 0);
       }
       throw error;
     } finally {
@@ -170,14 +191,20 @@ export function AuthProvider({ children }) {
         epoch.current += 1;
         sessionSync.current = null;
         synchronizedAccessToken.current = null;
+        syncCooldown.current = null;
         setUser(null);
         setSignedIn(false);
         setLoading(false);
+        setAuthRetryAt(0);
+        setAuthErrorCode("");
+        setAuthErrorStatus(0);
       } else if (event === "SIGNED_IN" && session) {
         setSignedIn(true);
         window.setTimeout(() => {
           // Supabase also emits SIGNED_IN when an unchanged tab regains focus.
-          if (active && synchronizedAccessToken.current !== session.access_token) {
+          const coolingDown = syncCooldown.current?.accessToken === session.access_token &&
+            syncCooldown.current.retryAt > Date.now();
+          if (active && !coolingDown && synchronizedAccessToken.current !== session.access_token) {
             void completeSupabaseSession().catch(() => {});
           }
         }, 0);
@@ -194,7 +221,6 @@ export function AuthProvider({ children }) {
       void supabase?.auth.signOut({ scope: "local" });
     };
     const onMfaRequired = () => {
-      sessionSync.current = null;
       void completeSupabaseSession("sign-in").catch(() => {}).finally(() => {
         window.location.assign("/account/mfa-enrollment");
       });
@@ -230,7 +256,6 @@ export function AuthProvider({ children }) {
   }, []);
 
   const retryAuthSync = useCallback(async () => {
-    sessionSync.current = null;
     return completeSupabaseSession();
   }, [completeSupabaseSession]);
 
@@ -244,6 +269,10 @@ export function AuthProvider({ children }) {
     epoch.current += 1;
     sessionSync.current = null;
     synchronizedAccessToken.current = null;
+    syncCooldown.current = null;
+    setAuthRetryAt(0);
+    setAuthErrorCode("");
+    setAuthErrorStatus(0);
     setUser(null);
     setSignedIn(false);
     await supabase?.auth.signOut({ scope: "local" });
@@ -251,11 +280,11 @@ export function AuthProvider({ children }) {
   }, [signedIn]);
 
   const value = useMemo(() => ({
-    user, loading, authError,
+    user, loading, authError, authErrorCode, authErrorStatus, authRetryAt,
     authenticationConfigured: isSupabaseConfigured,
     supabaseSignedIn: signedIn,
     completeSupabaseSession, refreshUser, retryAuthSync, logout,
-  }), [user, loading, authError, signedIn, completeSupabaseSession,
+  }), [user, loading, authError, authErrorCode, authErrorStatus, authRetryAt, signedIn, completeSupabaseSession,
     refreshUser, retryAuthSync, logout]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

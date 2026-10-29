@@ -281,7 +281,8 @@ export function BookAppointmentPage({ directoryMode = false }) {
 
   const sameDayVisit = patientVisits.find((visit) =>
     visit.appointmentDate === appointmentDate &&
-    !["CANCELLED", "REJECTED"].includes(visit.status),
+    !["CANCELLED", "REJECTED"].includes(visit.status) &&
+    !(bookingPath === "APPOINTMENT" && visit.bookingPath === "APPOINTMENT" && visit.status === "COMPLETED"),
   );
   const visitCheckUnavailable = checkingPatientVisits || Boolean(patientVisitsError);
   const appointmentTimeOptions = useMemo(() => {

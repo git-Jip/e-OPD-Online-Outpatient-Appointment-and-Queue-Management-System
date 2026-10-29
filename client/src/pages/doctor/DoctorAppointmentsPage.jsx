@@ -61,6 +61,28 @@ function isNowServing(appointment) {
 /* Completed visits are read in bulk, so the history is paged. */
 const historyPerPage = 10;
 
+function HistoryPriority({ priority }) {
+  if (!priority) return <span className="text-xs text-ink-soft">No priority request</span>;
+  const category = {
+    PERSON_WITH_DISABILITY: "Person with disability",
+    SENIOR_CITIZEN: "Senior citizen",
+    PREGNANT: "Pregnant",
+  }[priority.category] ?? "Priority";
+  const decision = priority.status === "APPROVED"
+    ? "Approved"
+    : priority.status === "REJECTED" ? "Not approved" : "Not verified";
+  return (
+    <div className="min-w-0 space-y-1.5">
+      <p className="break-words text-sm font-medium text-ink">{category}</p>
+      <StatusBadge
+        kind={priority.status === "PENDING" ? "appointment" : "priority"}
+        status={priority.status === "PENDING" ? "EXPIRED" : priority.status}
+        label={decision}
+      />
+    </div>
+  );
+}
+
 function SecretaryHistoryGroup({
   appointments,
   emptyText,
@@ -80,17 +102,18 @@ function SecretaryHistoryGroup({
 
   return (
     <>
-      <div className="hidden grid-cols-[10rem_minmax(0,1fr)_minmax(0,1.3fr)_8rem] gap-4 border-y border-hairline bg-canvas-soft/80 px-5 py-3 text-xs font-semibold uppercase tracking-wide text-ink-soft md:grid">
+      <div className="hidden grid-cols-[8rem_minmax(0,1fr)_minmax(0,1.2fr)_minmax(10rem,1fr)_7rem] gap-4 border-y border-hairline bg-canvas-soft/80 px-5 py-3 text-xs font-semibold uppercase tracking-wide text-ink-soft lg:grid">
         <span>Visit</span>
         <span>Patient</span>
         <span>Visit details</span>
+        <span>Priority</span>
         <span className="text-right">Outcome</span>
       </div>
       <div className="divide-y divide-hairline">
         {rows.map((appointment) => (
           <div
             key={appointment.id}
-            className="grid gap-2 px-5 py-4 text-sm md:grid-cols-[10rem_minmax(0,1fr)_minmax(0,1.3fr)_8rem] md:items-center md:gap-4"
+            className="grid gap-2 px-5 py-4 text-sm lg:grid-cols-[8rem_minmax(0,1fr)_minmax(0,1.2fr)_minmax(10rem,1fr)_7rem] lg:items-center lg:gap-4"
           >
             <div className="text-ink">
               <p className="font-semibold">{appointment.appointmentDate}</p>
@@ -98,11 +121,11 @@ function SecretaryHistoryGroup({
                 {appointment.startTime}–{appointment.endTime}
               </p>
             </div>
-            <p className="min-w-0 font-semibold text-ink md:truncate">
+            <p className="min-w-0 font-semibold text-ink lg:truncate">
               {appointment.patient.name}
             </p>
             <div className="min-w-0 text-ink-soft">
-              <p className="md:truncate">
+              <p className="lg:truncate">
                 {appointment.diagnosis ||
                   appointment.cancellationReason ||
                   appointment.rejectionReason ||
@@ -110,7 +133,11 @@ function SecretaryHistoryGroup({
                   "No visit details recorded"}
               </p>
             </div>
-            <span className="md:justify-self-end">
+            <div className="min-w-0 border-t border-hairline pt-2 lg:border-0 lg:pt-0">
+              <p className="mb-1 text-xs font-semibold text-ink-soft lg:hidden">Priority</p>
+              <HistoryPriority priority={appointment.priority ?? appointment.queue?.priority} />
+            </div>
+            <span className="lg:justify-self-end">
               <StatusBadge kind="appointment" status={appointment.status} />
             </span>
           </div>
@@ -153,6 +180,7 @@ export function DoctorAppointmentsPage({
   const [reason, setReason] = useState("");
   const [diagnosisId, setDiagnosisId] = useState("");
   const [diagnosis, setDiagnosis] = useState("");
+  const [savingDiagnosisId, setSavingDiagnosisId] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [assigningAppointmentId, setAssigningAppointmentId] = useState("");
@@ -315,13 +343,16 @@ export function DoctorAppointmentsPage({
     }
 
     try {
-      await saveDoctorAppointmentDiagnosis(appointmentId, diagnosis);
-      setMessage("Diagnosis saved to the patient record.");
+      setSavingDiagnosisId(appointmentId);
+      await saveDoctorAppointmentDiagnosis(appointmentId, diagnosis, { finishConsultation: true });
+      setMessage("Diagnosis saved and consultation completed.");
       setDiagnosisId("");
       setDiagnosis("");
       await loadAppointments();
     } catch (requestError) {
       setError(getApiError(requestError));
+    } finally {
+      setSavingDiagnosisId("");
     }
   }
 
@@ -671,49 +702,22 @@ export function DoctorAppointmentsPage({
                     {showSecretaryViews ? (
                       <PriorityRequestSummary priority={appointment.priority} canView />
                     ) : null}
-                    {isServing && !appointment.diagnosis?.trim() ? (
-                      <p className="mt-1 text-xs font-semibold text-pending-700">
-                        Waiting for the doctor&apos;s diagnosis
+                    {isServing ? (
+                      <p className="mt-1 text-xs font-semibold text-ink-soft">
+                        The doctor will save the diagnosis and finish this visit.
                       </p>
                     ) : null}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 md:justify-end">
-                    {["WAITING", "SKIPPED"].includes(queue.status) ? (
+                    {["WAITING", "CALLED"].includes(queue.status) ? (
                       <button
                         type="button"
-                        onClick={() => handleQueueStatus(queue.id, "CALLED")}
-                        disabled={queueBusy}
+                        onClick={() => handleCallPatient(appointment.id)}
+                        disabled={queueBusy || assigningAppointmentId === appointment.id}
                         className="primary-action inline-flex h-10 items-center px-4 py-0 text-sm disabled:opacity-60"
                       >
-                        {busy("CALLED") ? "Updating..." : "Call patient"}
-                      </button>
-                    ) : null}
-                    {queue.status === "CALLED" ? (
-                      <button
-                        type="button"
-                        onClick={() => handleQueueStatus(queue.id, "SERVING")}
-                        disabled={queueBusy}
-                        className="inline-flex h-10 items-center rounded-full bg-success-700 px-4 text-sm font-semibold text-white disabled:opacity-60"
-                      >
-                        {busy("SERVING") ? "Updating..." : "Serve now"}
-                      </button>
-                    ) : null}
-                    {isServing ? (
-                      <button
-                        type="button"
-                        onClick={() => handleQueueStatus(queue.id, "COMPLETED")}
-                        disabled={
-                          !appointment.diagnosis?.trim() || queueBusy
-                        }
-                        title={
-                          appointment.diagnosis?.trim()
-                            ? "Mark the appointment completed"
-                            : "The doctor must record a diagnosis first"
-                        }
-                        className="inline-flex h-10 items-center rounded-full bg-success-700 px-4 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
-                      >
-                        {busy("COMPLETED") ? "Updating..." : "Complete"}
+                        {assigningAppointmentId === appointment.id ? "Calling..." : "Call patient"}
                       </button>
                     ) : null}
                     {["WAITING", "CALLED"].includes(queue.status) ? (
@@ -850,10 +854,7 @@ export function DoctorAppointmentsPage({
             const queueBusy = appointment.queue &&
               queueActionKey.startsWith(`${appointment.queue.id}:`);
             const canCallQueue =
-              runsQueueFromCard && ["WAITING", "SKIPPED"].includes(queueStatus);
-            const canServeQueue = runsQueueFromCard && queueStatus === "CALLED";
-            const canCompleteQueue =
-              runsQueueFromCard && queueStatus === "SERVING";
+              runsQueueFromCard && ["WAITING", "CALLED"].includes(queueStatus);
             const canSkipQueue =
               runsQueueFromCard && ["WAITING", "CALLED"].includes(queueStatus);
             const isWaitingForTurn =
@@ -949,20 +950,21 @@ export function DoctorAppointmentsPage({
                       Record diagnosis
                     </p>
                     <p className="mt-1 text-sm leading-6 text-success-700">
-                      Save the doctor&apos;s diagnosis for this OPD visit.
+                      Saving the diagnosis finishes this consultation and moves the visit to history.
                     </p>
-                    <DiagnosisInput value={diagnosis} onChange={(event) => setDiagnosis(event.target.value)} />
+                    <DiagnosisInput value={diagnosis} onChange={(event) => setDiagnosis(event.target.value)} disabled={savingDiagnosisId === appointment.id} />
                     <div className="mt-3 flex flex-wrap gap-2">
                       <button
                         type="button"
                         onClick={() => handleDiagnosis(appointment.id)}
-                        disabled={diagnosis.trim().length < 3}
+                        disabled={diagnosis.trim().length < 3 || savingDiagnosisId === appointment.id}
                         className="primary-action rounded-xl px-4 py-2 text-sm disabled:opacity-60"
                       >
-                        Save diagnosis
+                        {savingDiagnosisId === appointment.id ? "Saving..." : "Save diagnosis and finish"}
                       </button>
                       <button
                         type="button"
+                        disabled={savingDiagnosisId === appointment.id}
                         onClick={() => {
                           setDiagnosisId("");
                           setDiagnosis("");
@@ -1036,45 +1038,13 @@ export function DoctorAppointmentsPage({
                     {canCallQueue ? (
                       <button
                         type="button"
-                        onClick={() => handleQueueStatus(appointment.queue.id, "CALLED")}
-                        disabled={queueBusy}
+                        onClick={() => handleCallPatient(appointment.id)}
+                        disabled={queueBusy || assigningAppointmentId === appointment.id}
                         className="primary-action rounded-xl px-4 py-2 text-sm disabled:opacity-60"
                       >
-                        {queueActionKey === `${appointment.queue.id}:CALLED`
-                          ? "Updating..."
+                        {assigningAppointmentId === appointment.id
+                          ? "Calling..."
                           : "Call patient"}
-                      </button>
-                    ) : null}
-                    {canServeQueue ? (
-                      <button
-                        type="button"
-                        onClick={() => handleQueueStatus(appointment.queue.id, "SERVING")}
-                        disabled={queueBusy}
-                        className="rounded-xl bg-success-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
-                      >
-                        {queueActionKey === `${appointment.queue.id}:SERVING`
-                          ? "Updating..."
-                          : "Serve now"}
-                      </button>
-                    ) : null}
-                    {canCompleteQueue ? (
-                      <button
-                        type="button"
-                        onClick={() => handleQueueStatus(appointment.queue.id, "COMPLETED")}
-                        disabled={
-                          !appointment.diagnosis?.trim() ||
-                          queueBusy
-                        }
-                        title={
-                          appointment.diagnosis?.trim()
-                            ? "Mark the appointment completed"
-                            : "The doctor must record a diagnosis first"
-                        }
-                        className="rounded-xl bg-success-700 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
-                      >
-                        {queueActionKey === `${appointment.queue.id}:COMPLETED`
-                          ? "Updating..."
-                          : "Complete"}
                       </button>
                     ) : null}
                     {canSkipQueue ? (
@@ -1097,17 +1067,9 @@ export function DoctorAppointmentsPage({
                         className="primary-action rounded-xl px-4 py-2 text-sm disabled:opacity-60"
                       >
                         {assigningAppointmentId === appointment.id
-                          ? "Updating..."
+                          ? "Calling..."
                           : "Call patient"}
                       </button>
-                    ) : null}
-                    {showSecretaryViews &&
-                    !appointment.queue &&
-                    appointment.status === "CONFIRMED" &&
-                    callWindow.phase === "EARLY" ? (
-                      <p className="rounded-xl border border-pending-200 bg-pending-50 px-4 py-2 text-sm font-semibold text-pending-800">
-                        Call patient from {callWindow.opensAt}, once the patient is at the clinic.
-                      </p>
                     ) : null}
                     {showSecretaryViews &&
                     !appointment.queue &&

@@ -312,10 +312,10 @@ export async function cancelDoctorAppointment(appointmentId, reason) {
   return response.data.appointment;
 }
 
-export async function saveDoctorAppointmentDiagnosis(appointmentId, diagnosis) {
+export async function saveDoctorAppointmentDiagnosis(appointmentId, diagnosis, { finishConsultation = false } = {}) {
   const response = await api.patch(
     `/doctor/appointments/${appointmentId}/diagnosis`,
-    { diagnosis },
+    { diagnosis, ...(finishConsultation ? { finishConsultation: true } : {}) },
   );
   return response.data.appointment;
 }

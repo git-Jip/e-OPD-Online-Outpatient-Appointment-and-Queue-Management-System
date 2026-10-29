@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import console from "node:console";
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { chromium, expect } from "@playwright/test";
@@ -10,6 +11,7 @@ import { chromium, expect } from "@playwright/test";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const { createServer } = await import(pathToFileURL(path.join(root, "client/node_modules/vite/dist/node/index.js")));
 const { default: react } = await import(pathToFileURL(path.join(root, "client/node_modules/@vitejs/plugin-react/dist/index.js")));
+const { default: tailwindcss } = await import(pathToFileURL(path.join(root, "client/node_modules/@tailwindcss/vite/dist/index.mjs")));
 const entry = `
   import React from 'react'; import {createRoot} from 'react-dom/client';
   import {MemoryRouter} from 'react-router-dom';
@@ -17,7 +19,7 @@ const entry = `
   import {DoctorQueuePage} from '/src/pages/doctor/DoctorQueuePage.jsx';
   import {SecretaryAppointmentsPage} from '/src/pages/doctor-secretary/SecretaryAppointmentsPage.jsx';
   import {SecretaryQueuePage} from '/src/pages/doctor-secretary/SecretaryQueuePage.jsx';
-  import {api} from '/src/services/api.js';
+  import {api} from '/src/services/api.js'; import '/src/styles.css';
   api.defaults.baseURL=location.origin+'/api';
   createRoot(document.getElementById('root')).render(<MemoryRouter><main className="p-4">{
     location.pathname === '/secretary/queue' ? <SecretaryQueuePage/> :
@@ -46,7 +48,7 @@ const server = await createServer({
         res.end(await instance.transformIndexHtml(req.url, '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module" src="/doctor-fixture.jsx"></script></body></html>'));
       });
     },
-  }, react()],
+  }, react(), tailwindcss()],
   resolve: { dedupe: ["react", "react-dom"] },
   server: { host: "127.0.0.1", port: 0, fs: { allow: [root, await fs.realpath(path.join(root, "client/node_modules"))] } },
   optimizeDeps: { entries: [], include: ["react", "react-dom/client", "react-router-dom", "axios"] },
@@ -75,7 +77,23 @@ try {
     visit("history-schedule", "Nathan Bautista", "SCHEDULE", "COMPLETED", "COMPLETED", 5),
     visit("history-booked", "Isabella Ramos", "APPOINTMENT", "COMPLETED", "COMPLETED", 6),
   ];
+  const priority = (id, category, status) => ({ id: `priority-${id}`, category, status, canReview: false, document: null });
   history[1].diagnosis = "Acute bronchitis";
+  history[1].priority = priority("history-booked", "PERSON_WITH_DISABILITY", "APPROVED");
+  history[1].priority.document = { fileName: "historical-pwd-id.pdf", mimeType: "application/pdf", fileSize: 123 };
+  const previousDay = new Date(`${today}T00:00:00Z`);
+  previousDay.setUTCDate(previousDay.getUTCDate() - 1);
+  const pastDate = previousDay.toISOString().slice(0, 10);
+  const pastNames = ["Paula Dela Cruz", "Benito Aguilar", "Clarissa Flores", "Daniel Salazar", "Estela Romero", "Felipe Lim", "Gloria Medina", "Hector Tan", "Iris Valdez", "Javier Ong"];
+  for (const [index, name] of pastNames.entries()) {
+    const record = visit(`history-past-${index}`, name, "APPOINTMENT", "COMPLETED", "COMPLETED", 11 + index);
+    record.appointmentDate = pastDate;
+    history.push(record);
+  }
+  history[2].priority = priority("history-past-0", "SENIOR_CITIZEN", "REJECTED");
+  history[3].priority = priority("history-past-1", "PREGNANT", "PENDING");
+  history[4].priority = null;
+  history.at(-1).priority = priority("history-last-page", "PERSON_WITH_DISABILITY", "APPROVED");
   const otherOutcomes = [
     visit("history-cancelled", "Rafael Gomez", "APPOINTMENT", "CANCELLED", null, 7),
     visit("history-rejected", "Alyssa Cruz", "APPOINTMENT", "REJECTED", null, 8),
@@ -83,6 +101,11 @@ try {
     visit("history-expired", "Lena Santos", "APPOINTMENT", "EXPIRED", null, 10),
   ];
   otherOutcomes[0].cancellationReason = "Clinic unavailable";
+  otherOutcomes[0].priority = priority("cancelled", "PERSON_WITH_DISABILITY", "APPROVED");
+  otherOutcomes[1].priority = priority("rejected", "SENIOR_CITIZEN", "REJECTED");
+  otherOutcomes[2].priority = priority("no-show", "PREGNANT", "PENDING");
+  otherOutcomes[2].appointmentDate = pastDate;
+  otherOutcomes[3].priority = null;
   let failDiagnosis = false;
   let failCancellation = false;
   let showEmptyToday = false;
@@ -95,12 +118,16 @@ try {
       const id = new URL(request.url()).pathname.split("/").at(-2);
       const record = records.find(record => record.id === id);
       record.diagnosis = data.diagnosis;
+      if (data.finishConsultation) {
+        record.status = "COMPLETED";
+        record.queue.status = "COMPLETED";
+      }
       return route.fulfill({ json: { appointment: record } });
     }
     const params = new URL(request.url()).searchParams;
     appointmentReads.push(Object.fromEntries(params));
     let appointments = params.get("view") === "HISTORY"
-      ? history
+      ? [...history, ...records.filter(record => record.status === "COMPLETED")]
       : params.get("view") === "TODAY" || params.get("view") === "REQUESTS" || params.get("scope") === "ACTIVE"
         ? records
         : [...records, ...history, ...otherOutcomes];
@@ -109,6 +136,7 @@ try {
     if (params.get("scope") === "ACTIVE") appointments = appointments.filter(record => record.status !== "COMPLETED");
     if (params.get("scope") === "CLOSED") appointments = appointments.filter(record => ["COMPLETED", "CANCELLED", "REJECTED", "NO_SHOW", "EXPIRED"].includes(record.status));
     if (params.get("status")) appointments = appointments.filter(record => record.status === params.get("status"));
+    if (params.get("view") === "HISTORY") appointments.sort((left, right) => right.appointmentDate.localeCompare(left.appointmentDate) || right.startTime.localeCompare(left.startTime));
     return route.fulfill({ json: { appointments, summary: { total: appointments.length } } });
   });
   await page.route("**/api/doctor/appointment-cancellations", async route => {
@@ -121,11 +149,8 @@ try {
     return route.fulfill({ json: { cancelledAppointments } });
   });
   const base = `http://127.0.0.1:${server.httpServer.address().port}`;
-  const assets = await fs.readdir(path.join(root, "client/dist/assets"));
-  const css = await fs.readFile(path.join(root, "client/dist/assets", assets.find(name => name.startsWith("index-") && name.endsWith(".css"))), "utf8");
-  const open = async route => { await page.goto(base + route); await page.addStyleTag({ content: css }); };
-  const output = path.join(root, "test-results/doctor-polishing");
-  await fs.mkdir(output, { recursive: true });
+  const open = route => page.goto(base + route);
+  const output = await fs.mkdtemp(path.join(os.tmpdir(), "eopd-doctor-polishing-"));
   await open("/doctor/appointments");
   await expect(page.getByText("Lucas Castillo", { exact: true })).toBeVisible();
   const confirmedCard = page.locator("article").filter({ has: page.getByText("Mateo Santiago", { exact: true }) });
@@ -133,6 +158,7 @@ try {
   await expect(confirmedCard.getByText(/^confirmed$/i)).toHaveCount(0);
   await expect(confirmedCard.getByRole("button", { name: "Cancel appointment", exact: true })).toBeVisible();
   await expect(page.locator("article").filter({ has: page.getByText("Lucas Castillo", { exact: true }) }).getByText("Waiting", { exact: true })).toHaveCount(0);
+  await expect(page.locator("article").filter({ has: page.getByText("Lucas Castillo", { exact: true }) }).getByRole("button", { name: /diagnosis/i })).toHaveCount(0);
   await expect(page.getByText("Sofia Mendoza", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Gabriel Villanueva", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Other date", exact: true }).click();
@@ -146,6 +172,7 @@ try {
   await expect(page.getByLabel("Status", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Requests", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^(Serve now|Complete)$/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Other date", exact: true })).toBeVisible();
   await expect(page.getByLabel("History date", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Lucas Castillo", { exact: true })).toBeVisible();
@@ -166,6 +193,27 @@ try {
   await expect(page.getByLabel("History date", { exact: true })).toHaveValue("");
   await expect(page.getByText("Isabella Ramos", { exact: true })).toBeVisible();
   await expect(page.getByText("Acute bronchitis", { exact: true })).toBeVisible();
+  const completedHistory = page.getByRole("heading", { name: "Completed visits", exact: true }).locator("xpath=ancestor::section[1]");
+  const historyRow = name => page.getByText(name, { exact: true }).locator("..");
+  const expectHistoricalPriority = async (name, category, status) => {
+    await expect(historyRow(name).getByText(category, { exact: true })).toBeVisible();
+    await expect(historyRow(name).getByText(status, { exact: true })).toBeVisible();
+  };
+  await expect(completedHistory.getByText("Priority", { exact: true }).first()).toBeVisible();
+  await expectHistoricalPriority("Isabella Ramos", "Person with disability", "Approved");
+  await expect(historyRow("Isabella Ramos")).toContainText(today);
+  await expectHistoricalPriority("Paula Dela Cruz", "Senior citizen", "Not approved");
+  await expectHistoricalPriority("Benito Aguilar", "Pregnant", "Not verified");
+  await expect(historyRow("Benito Aguilar")).toContainText(pastDate);
+  await expect(historyRow("Clarissa Flores").getByText("No priority request", { exact: true })).toBeVisible();
+  await expect(completedHistory.getByText("Page 1 of 2", { exact: true })).toBeVisible();
+  await completedHistory.getByRole("button", { name: "Next page of history records", exact: true }).click();
+  await expect(completedHistory.getByText("Page 2 of 2", { exact: true })).toBeVisible();
+  await expectHistoricalPriority("Javier Ong", "Person with disability", "Approved");
+  await expect(page.getByText("Isabella Ramos", { exact: true })).toHaveCount(0);
+  await expect(completedHistory.getByText("Priority", { exact: true }).first()).toBeVisible();
+  await completedHistory.getByRole("button", { name: "Previous page of history records", exact: true }).click();
+  await expectHistoricalPriority("Isabella Ramos", "Person with disability", "Approved");
   await expect(page.getByText("Nathan Bautista", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Lucas Castillo", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Rafael Gomez", { exact: true })).not.toBeVisible();
@@ -173,9 +221,18 @@ try {
   for (const name of ["Rafael Gomez", "Alyssa Cruz", "Marco Reyes", "Lena Santos"]) {
     await expect(page.getByText(name, { exact: true })).toBeVisible();
   }
+  await expectHistoricalPriority("Rafael Gomez", "Person with disability", "Approved");
+  await expectHistoricalPriority("Alyssa Cruz", "Senior citizen", "Not approved");
+  await expectHistoricalPriority("Marco Reyes", "Pregnant", "Not verified");
+  await expect(historyRow("Lena Santos").getByText("No priority request", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /verify|approve|reject|review|view submitted ID|diagnosis|cancel appointment|call patient|serve now|^complete$/i })).toHaveCount(0);
   await page.screenshot({ path: path.join(output, "secretary-history.png"), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  await expectHistoricalPriority("Isabella Ramos", "Person with disability", "Approved");
+  await expectHistoricalPriority("Benito Aguilar", "Pregnant", "Not verified");
+  await expectHistoricalPriority("Marco Reyes", "Pregnant", "Not verified");
+  await expect(page.getByRole("button", { name: /verify|approve|reject|review|view submitted ID|diagnosis|cancel appointment|call patient|serve now|^complete$/i })).toHaveCount(0);
   await page.screenshot({ path: path.join(output, "secretary-history-mobile.png"), fullPage: true });
   await page.setViewportSize({ width: 1440, height: 1000 });
   await expect(page.getByText("Sofia Mendoza", { exact: true })).toHaveCount(0);
@@ -204,6 +261,8 @@ try {
   await servingRow.getByRole("button", { name: "Save diagnosis" }).click();
   await expect(servingRow.getByText("Diagnosis: Allergic rhinitis", { exact: true })).toBeVisible();
   assert.equal(writes.at(-1).diagnosis, "Allergic rhinitis");
+  assert.notEqual(writes.at(-1).finishConsultation, true, "Saving a by-schedule diagnosis must not complete that consultation.");
+  assert.equal(records[0].status, "IN_CONSULTATION");
   await servingRow.getByRole("button", { name: "Edit diagnosis" }).click();
   await expect(servingRow.getByRole("textbox", { name: "Diagnosis", exact: true })).toHaveValue("Allergic rhinitis");
   failDiagnosis = true;
@@ -249,13 +308,21 @@ try {
   const bookedRow = page.locator("article").filter({ has: page.getByText("Lucas Castillo", { exact: true }) });
   await bookedRow.getByRole("button", { name: "Record diagnosis", exact: true }).click();
   await bookedRow.getByRole("textbox", { name: "Diagnosis", exact: true }).fill("Acute viral syndrome");
-  await bookedRow.getByRole("button", { name: "Save diagnosis", exact: true }).click();
-  await expect(bookedRow.getByText("Diagnosis: Acute viral syndrome", { exact: true })).toBeVisible();
+  await bookedRow.getByRole("button", { name: "Save diagnosis and finish", exact: true }).click();
+  assert.deepEqual(writes.at(-1), { diagnosis: "Acute viral syndrome", finishConsultation: true });
+  await expect(bookedRow).toHaveCount(0);
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await expect(page.getByText("Lucas Castillo", { exact: true })).toBeVisible();
+  await expect(page.getByText("Acute viral syndrome", { exact: true })).toBeVisible();
 
   // The same shared appointments component must preserve the secretary's view.
   await open("/secretary/appointments");
+  await expect(page.getByText("Lucas Castillo", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^(Serve now|Complete)$/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "History", exact: true }).click();
   await expect(page.getByText("Lucas Castillo", { exact: true })).toBeVisible();
+  await expect(page.getByText("Acute viral syndrome", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /Record diagnosis|Edit diagnosis/ })).toHaveCount(0);
   assert.deepEqual(errors, []);
-  console.log("Doctor appointment split, queue diagnosis, cancellation, realtime refresh, and mobile checks passed.");
+  console.log(`Doctor appointment split, read-only history priority and pagination, queue diagnosis, cancellation, realtime refresh, and mobile checks passed. Screenshots: ${output}`);
 } finally { await browser.close(); await server.close(); }

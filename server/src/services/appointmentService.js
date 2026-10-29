@@ -231,6 +231,9 @@ export async function bookPatientAppointment(userId, input, file) {
                 patientId: patient.id,
                 appointmentDate,
                 status: { notIn: ["CANCELLED", "REJECTED"] },
+                ...(bookingPath === "APPOINTMENT" ? {
+                  OR: [{ bookingPath: { not: "APPOINTMENT" } }, { status: { not: "COMPLETED" } }],
+                } : {}),
               },
               select: { id: true },
             });

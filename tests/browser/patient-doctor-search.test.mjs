@@ -299,6 +299,43 @@ try {
   await expect(page.getByText(dailyLimit, { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Confirm schedule", exact: true })).toBeDisabled();
 
+  // A completed appointment releases the day for another appointment only.
+  await page.getByRole("button", { name: "Back to doctor", exact: true }).click();
+  patientVisits = [
+    { id: "completed-appointment", doctorId: "gabriel", appointmentDate: today, status: "COMPLETED", bookingPath: "APPOINTMENT" },
+    { id: "completed-same-doctor", doctorId: "amelia", appointmentDate: today, status: "COMPLETED", bookingPath: "APPOINTMENT" },
+  ];
+  await page.getByRole("button", { name: "Book an appointment", exact: true }).click();
+  await selectBookingDate(today);
+  await expect(page.getByText(dailyLimit, { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "8:30 AM", exact: true }).click();
+  await page.getByRole("button", { name: "Confirm schedule", exact: true }).click();
+  await expect(details).toBeVisible();
+  await details.getByLabel("What is the checkup for?").fill("Another appointment after a completed visit");
+  await expect(details.getByRole("button", { name: "Book appointment", exact: true })).toBeEnabled();
+  await details.getByRole("button", { name: "Back", exact: true }).click();
+  await page.getByRole("button", { name: "Back to doctor", exact: true }).click();
+  await page.getByRole("button", { name: "Join today's clinic list", exact: true }).click();
+  await expect(page.getByText(dailyLimit, { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue to visit details", exact: true })).toBeDisabled();
+
+  await page.getByRole("button", { name: "Back to doctor", exact: true }).click();
+  patientVisits = [{ id: "completed-clinic", doctorId: "gabriel", appointmentDate: today, status: "COMPLETED", bookingPath: "SCHEDULE" }];
+  await page.getByRole("button", { name: "Book an appointment", exact: true }).click();
+  await selectBookingDate(today);
+  await expect(page.getByText(dailyLimit, { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Confirm schedule", exact: true })).toBeDisabled();
+
+  await page.getByRole("button", { name: "Back to doctor", exact: true }).click();
+  patientVisits = [
+    { id: "completed-appointment", doctorId: "amelia", appointmentDate: today, status: "COMPLETED", bookingPath: "APPOINTMENT" },
+    { id: "active-other-doctor", doctorId: "gabriel", appointmentDate: today, status: "CONFIRMED", bookingPath: "APPOINTMENT" },
+  ];
+  await page.getByRole("button", { name: "Book an appointment", exact: true }).click();
+  await selectBookingDate(today);
+  await expect(page.getByText(dailyLimit, { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Confirm schedule", exact: true })).toBeDisabled();
+
   // A failed visit check blocks joining even when the doctor's clinic is open.
   await page.getByRole("button", { name: "Back to doctor", exact: true }).click();
   patientVisits = [];
@@ -314,7 +351,7 @@ try {
   assert.deepEqual(errors, []);
   assert.equal(requests.filter(request => request.method === "POST").length, 0,
     "Blocked booking flows must not submit a visit.");
-  console.log("PASS: doctor directory, biography, separate clinic methods, 320px layout, deferred visit fetch, cross-doctor daily limit for both methods, next-day booking, cancelled/rejected release, No show limit, and failed-check retry.");
+  console.log("PASS: doctor directory, biography, separate clinic methods, 320px layout, deferred visit fetch, cross-doctor daily limit, completed appointment rebooking, preserved clinic limit, mixed active/completed visits, next-day booking, cancelled/rejected release, No show limit, and failed-check retry.");
 } finally {
   await browser?.close();
   await server.close();

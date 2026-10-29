@@ -1053,6 +1053,15 @@ export async function recordDoctorAppointmentDiagnosis(
   appointmentId,
   input,
 ) {
+  if (input.finishConsultation) {
+    const actor = await prisma.user.findUnique({ where: { id: userId }, select: { role: { select: { code: true } } } });
+    if (actor?.role.code !== "DOCTOR") {
+      throw new AppError("Only the doctor can finish this consultation.", 403);
+    }
+    if (typeof input.diagnosis !== "string" || input.diagnosis.trim().length < 3 || input.diagnosis.trim().length > 1000) {
+      throw new AppError("Enter a diagnosis before finishing the consultation.", 400);
+    }
+  }
   const doctor = await getDoctorForUser(userId);
   const appointment = await prisma.appointment.findFirst({
     where: { id: appointmentId, doctorId: doctor.id },
@@ -1066,6 +1075,10 @@ export async function recordDoctorAppointmentDiagnosis(
     throw new AppError("Appointment not found.", 404);
   }
 
+  if (input.finishConsultation && appointment.bookingPath !== "APPOINTMENT") {
+    throw new AppError("This action finishes booked appointments only.", 409);
+  }
+
   if (
     appointment.status !== "IN_CONSULTATION" ||
     appointment.queue?.status !== "SERVING"
@@ -1076,18 +1089,48 @@ export async function recordDoctorAppointmentDiagnosis(
     );
   }
 
-  const updated = await prisma.$transaction(async (transaction) => {
+  const updated = await runSerializableTransaction(prisma, async (transaction) => {
+    const completedAt = input.finishConsultation ? new Date() : null;
+    if (input.finishConsultation) {
+      // Queue-first locking matches clinic closure and other consultation actions.
+      const finishedQueue = await transaction.queue.updateMany({
+        where: { id: appointment.queue.id, appointmentId: appointment.id, status: "SERVING", appointment: { is: { doctorId: doctor.id, status: "IN_CONSULTATION" } } },
+        data: { status: "COMPLETED", completedAt },
+      });
+      if (finishedQueue.count !== 1) {
+        throw new AppError("This consultation changed. Refresh the appointment list.", 409);
+      }
+    }
     const transition = await transaction.appointment.updateMany({
       where: {
         id: appointment.id,
         doctorId: doctor.id,
         status: "IN_CONSULTATION",
-        queue: { is: { status: "SERVING" } },
+        queue: { is: { status: input.finishConsultation ? "COMPLETED" : "SERVING" } },
       },
-      data: { diagnosis: input.diagnosis },
+      data: {
+        diagnosis: input.diagnosis.trim(),
+        ...(input.finishConsultation ? { status: "COMPLETED", completedAt } : {}),
+      },
     });
     if (transition.count !== 1) {
       throw new AppError("Diagnosis can only be recorded for the patient currently being served.", 409);
+    }
+    if (input.finishConsultation) {
+      await transaction.queueSession.updateMany({
+        where: { id: appointment.queue.queueSessionId, currentlyServingNumber: appointment.queue.queueNumber },
+        data: { currentlyServingNumber: null },
+      });
+      await ensureConsultationCharge(transaction, userId, appointment.id);
+      await transaction.notification.create({ data: {
+        userId: appointment.patient.userId, appointmentId: appointment.id, queueEntryId: appointment.queue.id,
+        type: "QUEUE_UPDATE", channel: "IN_APP", status: "SENT", sentAt: completedAt,
+        ...patientQueueStatusNotice({ ...appointment.queue, appointment }, "COMPLETED", doctor.roomNumber),
+      } });
+      await transaction.auditTrail.create({ data: {
+        actorUserId: userId, action: "QUEUE_STATUS_CHANGED", entityType: "QUEUE", entityId: appointment.queue.id,
+        newValues: { from: "SERVING", to: "COMPLETED", doctorId: doctor.id, appointmentId: appointment.id },
+      } });
     }
     const savedAppointment = await transaction.appointment.findUniqueOrThrow({
       where: { id: appointment.id },
@@ -1363,6 +1406,16 @@ export async function updateSecretaryQueueEntryStatus(
     throw new AppError("Queue entry not found.", 404);
   }
 
+  if (queue.appointment?.bookingPath === "APPOINTMENT") {
+    if (status === "COMPLETED") {
+      throw new AppError("The doctor finishes this appointment when saving the diagnosis.", 409);
+    }
+    if (status === "CALLED") {
+      const appointment = await assignSecretaryAppointmentToQueue(userId, queue.appointmentId, { callPatient: true });
+      return { id: appointment.queue.id, queueNumber: appointment.queue.queueNumber, status: appointment.queue.status };
+    }
+  }
+
   if (queue.queueSession.status === "CLOSED") {
     throw new AppError("A closed queue session cannot be changed.", 409);
   }
@@ -1616,11 +1669,18 @@ const priorityCategoryLabels = {
 
 const priorityClaimQueueStatuses = ["WAITING", "CALLED"];
 
-// Priority only changes queue order while the patient is still in line, so a
-// claim can be added or reviewed only for today's waiting or called entry.
+// Review eligibility before consultation: booked appointments need no queue
+// entry, while clinic-list priority still applies only to patients in line.
 function isPriorityClaimReviewable(request) {
+  if (request.status !== "PENDING") return false;
+  if (request.appointment) {
+    if (dateText(request.appointment.appointmentDate) !== getBusinessDateText() ||
+      !["CONFIRMED", "CHECKED_IN", "IN_QUEUE"].includes(request.appointment.status)) return false;
+    if (request.appointment.bookingPath === "APPOINTMENT" && !request.queue) {
+      return ["CONFIRMED", "CHECKED_IN"].includes(request.appointment.status);
+    }
+  }
   return (
-    request.status === "PENDING" &&
     Boolean(request.queue) &&
     dateText(request.queue.queueSession.queueDate) === getBusinessDateText() &&
     priorityClaimQueueStatuses.includes(request.queue.status)
@@ -1642,6 +1702,14 @@ function serializeSecretaryPriority(request) {
       name: fullName(request.patient),
       contactNumber: request.patient.contactNumber,
     },
+    appointment: request.appointment ? {
+      id: request.appointment.id,
+      appointmentDate: dateText(request.appointment.appointmentDate),
+      startTime: request.appointment.startTime,
+      endTime: request.appointment.endTime,
+      bookingPath: request.appointment.bookingPath,
+      status: request.appointment.status,
+    } : null,
     queue: request.queue
       ? {
           id: request.queue.id,
@@ -1699,20 +1767,20 @@ export async function createSecretaryPriorityRequest(userId, input) {
   return request;
 }
 
-export async function listSecretaryPriorityRequests(userId, query) {
+export async function listSecretaryPriorityRequests(userId, query = {}) {
   const doctor = await getDoctorForUser(userId);
+  const today = toDatabaseDate(getBusinessDateText());
   const requests = await prisma.priorityRequest.findMany({
     where: {
       status: query.status,
-      queue: {
-        queueSession: {
-          doctorId: doctor.id,
-          queueDate: query.date ? toDatabaseDate(query.date) : undefined,
-        },
-      },
+      OR: [
+        { appointment: { doctorId: doctor.id, appointmentDate: today } },
+        { appointmentId: null, queue: { queueSession: { doctorId: doctor.id, queueDate: today } } },
+      ],
     },
     include: {
       patient: true,
+      appointment: true,
       queue: {
         include: {
           queueSession: { include: { doctor: true } },
@@ -1743,37 +1811,45 @@ export async function verifySecretaryPriorityRequest(
   input,
 ) {
   const doctor = await getDoctorForUser(userId);
-  const existing = await prisma.priorityRequest.findFirst({
-    where: {
-      id: requestId,
-      queue: { queueSession: { doctorId: doctor.id } },
-    },
-    include: { patient: true, queue: { include: { queueSession: true } } },
-  });
-  if (!existing) {
-    throw new AppError("Priority request not found.", 404);
-  }
-  if (existing.status !== "PENDING") {
-    throw new AppError("This priority request has already been reviewed.", 409);
-  }
-  if (!isPriorityClaimReviewable(existing)) {
-    throw new AppError(
-      "This patient is no longer waiting, so the priority claim can no longer be reviewed.",
-      409,
-    );
-  }
+  const updated = await runSerializableTransaction(prisma, async (transaction) => {
+    const existing = await transaction.priorityRequest.findFirst({
+      where: { id: requestId, OR: [
+        { appointment: { doctorId: doctor.id } },
+        { appointmentId: null, queue: { queueSession: { doctorId: doctor.id } } },
+      ] },
+      include: { patient: true, appointment: true, queue: { include: { queueSession: true } } },
+    });
+    if (!existing) {
+      throw new AppError("Priority request not found.", 404);
+    }
+    if (existing.status !== "PENDING") {
+      throw new AppError("This priority request has already been reviewed.", 409);
+    }
+    // Match consultation/clinic closure lock order. A simultaneous call or
+    // completed review must never leave a second decision or notification.
+    if (existing.queueEntryId) await transaction.$queryRaw`
+      SELECT "id" FROM "QueueEntry" WHERE "id" = ${existing.queueEntryId}::uuid FOR UPDATE
+    `;
+    if (existing.appointmentId) await transaction.$queryRaw`
+      SELECT "id" FROM "Appointment" WHERE "id" = ${existing.appointmentId}::uuid FOR UPDATE
+    `;
+    if (!isPriorityClaimReviewable(existing)) {
+      throw new AppError(
+        "This priority request can only be reviewed before consultation on the visit date.",
+        409,
+      );
+    }
 
-  const isApproved = input.status === "APPROVED";
-  const categoryLabel = priorityCategoryLabels[existing.category];
-  const note = input.verificationNote?.trim() || null;
-  const title = isApproved ? "Priority approved" : "Priority not approved";
-  const message = isApproved
-    ? `Your ${categoryLabel} priority was verified. You are now placed ahead of regular waiting patients.`
-    : `Your ${categoryLabel} priority could not be verified${note ? `: ${note}` : "."}`;
+    const isApproved = input.status === "APPROVED";
+    const categoryLabel = priorityCategoryLabels[existing.category];
+    const note = input.verificationNote?.trim() || null;
+    const title = isApproved ? "Priority approved" : "Priority not approved";
+    const message = isApproved
+      ? `Your ${categoryLabel} priority was verified for this visit.`
+      : `Your ${categoryLabel} priority could not be verified${note ? `: ${note}` : "."}`;
 
-  const updated = await prisma.$transaction(async (transaction) => {
-    const request = await transaction.priorityRequest.update({
-      where: { id: requestId },
+    const decision = await transaction.priorityRequest.updateMany({
+      where: { id: requestId, status: "PENDING" },
       data: {
         status: input.status,
         verificationNote: note,
@@ -1781,6 +1857,7 @@ export async function verifySecretaryPriorityRequest(
         verifiedAt: new Date(),
       },
     });
+    if (decision.count !== 1) throw new AppError("This priority request has already been reviewed.", 409);
     await transaction.auditTrail.create({
       data: {
         actorUserId: userId,
@@ -1808,7 +1885,7 @@ export async function verifySecretaryPriorityRequest(
         sentAt: new Date(),
       },
     });
-    return request;
+    return transaction.priorityRequest.findUniqueOrThrow({ where: { id: requestId } });
   });
   void triggerSmsDispatch();
   return {
