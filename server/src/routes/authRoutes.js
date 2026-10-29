@@ -42,6 +42,21 @@ const authLimiter = rateLimit({
     details: { code: "AUTH_ATTEMPT_LIMIT" },
   },
 });
+// Synchronizing a verified session is not a new password attempt. Keep a
+// separate pre-authentication budget for failures without counting successful
+// account checks on reload, token refresh, or authenticator completion.
+export const sessionSyncLimiter = rateLimit({
+  ...attemptLimitOptions,
+  skipSuccessfulRequests: true,
+  handler(req, res, _next, options) {
+    const resetAt = req.rateLimit.resetTime?.getTime() ?? Date.now() + attemptLimitOptions.windowMs;
+    const retryAfterSeconds = Math.max(1, Math.ceil((resetAt - Date.now()) / 1000));
+    res.status(options.statusCode).json({
+      message: "Account access is temporarily busy. Please try again shortly.",
+      details: { code: "AUTH_SYNC_LIMIT", retryAfterSeconds },
+    });
+  },
+});
 const mfaRequestLimiter = rateLimit({
   ...attemptLimitOptions,
   message: {
@@ -60,7 +75,7 @@ if (isLegacyPasswordAuthEnabled()) {
   authRouter.post("/reset-password", authLimiter, updatePassword);
 }
 authRouter.post("/password-login", authLimiter, passwordLogin);
-authRouter.post("/supabase/sync", authLimiter, supabaseSync);
+authRouter.post("/supabase/sync", sessionSyncLimiter, supabaseSync);
 authRouter.post("/personnel/setup-password", authLimiter, authenticateMfaIdentity,
   setupInvitedPersonnelPassword);
 authRouter.get("/me", authenticate, currentUser);

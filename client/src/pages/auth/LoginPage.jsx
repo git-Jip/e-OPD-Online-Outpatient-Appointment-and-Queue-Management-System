@@ -10,7 +10,8 @@ import { signInWithPassword } from "../../services/passwordLoginService.js";
 
 export function LoginPage() {
   const navigate = useNavigate();
-  const { user, loading, authError, supabaseSignedIn, completeSupabaseSession,
+  const { user, loading, authError, authErrorCode, authErrorStatus, authRetryAt = 0,
+    supabaseSignedIn, completeSupabaseSession,
     retryAuthSync, logout, authenticationConfigured } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -25,16 +26,20 @@ export function LoginPage() {
   const currentFeedback = passwordFeedback[normalizedEmail];
   const blockedUntil = currentFeedback?.blockedUntil ?? 0;
   const secondsUntilRetry = Math.max(0, Math.ceil((blockedUntil - now) / 1000));
+  const secondsUntilSyncRetry = Math.max(0, Math.ceil((authRetryAt - now) / 1000));
+  const registrationRequired = authErrorCode === "PATIENT_REGISTRATION_REQUIRED" ||
+    (authErrorStatus === 403 && authError === "Create a patient account first or contact the hospital administrator.");
   const passwordBlocked = secondsUntilRetry > 0;
   const passwordMessage = currentFeedback?.code === "PASSWORD_LOGIN_BLOCKED"
     ? passwordBlocked ? currentFeedback.message : ""
     : currentFeedback?.message;
 
   useEffect(() => {
-    if (!blockedUntil) return;
+    if (!blockedUntil && !authRetryAt) return;
+    setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [blockedUntil]);
+  }, [blockedUntil, authRetryAt]);
 
   useEffect(() => {
     clearPatientSignupChoice();
@@ -104,12 +109,16 @@ export function LoginPage() {
   }
   if (supabaseSignedIn && authError) {
     return <div role="alert" className="space-y-3 rounded-xl border border-danger-200 bg-danger-50 p-5">
-      <p>Your account could not finish setup: {authError}</p>
+      <p>We couldn&apos;t sign you in. {authError}</p>
+      {secondsUntilSyncRetry > 0 ? <p role="status" className="text-sm text-ink-soft">
+        Try again in {Math.floor(secondsUntilSyncRetry / 60)}:{String(secondsUntilSyncRetry % 60).padStart(2, "0")}.
+      </p> : null}
       <div className="flex gap-3">
-        <button type="button" className="primary-action" onClick={() => void retryAuthSync().catch(() => {})}>Try again</button>
+        <button type="button" className="primary-action disabled:cursor-not-allowed disabled:opacity-50"
+          disabled={secondsUntilSyncRetry > 0} onClick={() => void retryAuthSync().catch(() => {})}>Try again</button>
         <button type="button" className="quiet-action" onClick={() => void logout()}>Sign out</button>
       </div>
-      <Link to="/signup" className="font-semibold text-accent-700">Finish patient registration</Link>
+      {registrationRequired ? <Link to="/signup" className="font-semibold text-accent-700">Finish patient registration</Link> : null}
     </div>;
   }
   return (

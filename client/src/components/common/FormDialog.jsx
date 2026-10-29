@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
 
 /* Modal shell for a form.
@@ -27,7 +27,9 @@ export function FormDialog({
   footer = null,
   scrollBody = false,
   maxWidthClassName = "max-w-xl",
+  closeDisabled = false,
 }) {
+  const titleId = useId();
   const dialogRef = useRef(null);
   const previouslyFocusedRef = useRef(null);
 
@@ -61,7 +63,7 @@ export function FormDialog({
   function handleKeyDown(event) {
     if (event.key === "Escape") {
       event.stopPropagation();
-      onClose();
+      if (!closeDisabled) onClose();
       return;
     }
 
@@ -91,7 +93,7 @@ export function FormDialog({
     <div
       role="presentation"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) {
+        if (!closeDisabled && event.target === event.currentTarget) {
           onClose();
         }
       }}
@@ -101,14 +103,14 @@ export function FormDialog({
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-labelledby="form-dialog-title"
+        aria-labelledby={titleId}
         onKeyDown={handleKeyDown}
         className={`my-auto w-full ${maxWidthClassName} rounded-2xl border border-hairline bg-white ${scrollBody ? "flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden" : ""}`}
       >
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-hairline p-5 sm:p-6">
           <div>
             <h2
-              id="form-dialog-title"
+              id={titleId}
               className="text-lg font-semibold tracking-tight text-ink"
             >
               {title}
@@ -120,6 +122,7 @@ export function FormDialog({
           <button
             type="button"
             onClick={onClose}
+            disabled={closeDisabled}
             aria-label="Close"
             className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-hairline text-ink-soft transition hover:bg-canvas-soft hover:text-ink"
           >

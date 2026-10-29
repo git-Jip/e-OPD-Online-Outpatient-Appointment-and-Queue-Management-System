@@ -94,7 +94,7 @@ try {
     })) });
   }
   const patients = [];
-  for (let index = 0; index < 11; index += 1) {
+  for (let index = 0; index < 15; index += 1) {
     const patient = await createUser(patientRole.id, `patient-${index}`, { patient: { create: {
       firstName: "Daily", lastName: "Patient", contactNumber: `095${stamp}`,
       addressLine: "Isolated daily-visit fixture", dateOfBirth: asDate("1990-01-01"),
@@ -128,13 +128,28 @@ try {
   await expectDailyLimit(patients[2], appointment(1, tomorrow, "11:00"));
   await bookPatientAppointment(patients[2].id, appointment(1, followingDay, "10:00"));
 
-  for (const [index, status] of ["COMPLETED", "NO_SHOW", "EXPIRED"].entries()) {
-    const patient = patients[index + 3];
-    await prisma.appointment.create({ data: {
-      patientId: patient.patient.id, doctorId: doctors[0].doctor.id,
+  async function historicalVisit(patient, status = "COMPLETED", bookingPath = "APPOINTMENT", doctorIndex = 0) {
+    return prisma.appointment.create({ data: {
+      patientId: patient.patient.id, doctorId: doctors[doctorIndex].doctor.id,
       appointmentDate: asDate(today), startTime: "07:00", endTime: "07:30",
-      source: "ONLINE", bookingPath: "APPOINTMENT", status, bookedById: patient.id,
+      source: "ONLINE", bookingPath, status, bookedById: patient.id,
+      ...(status === "COMPLETED" ? { completedAt: new Date(), diagnosis: "Completed consultation history" } : {}),
     } });
+  }
+
+  const completedAppointment = await historicalVisit(patients[3]);
+  await expectDailyLimit(patients[3], clinic(1));
+  const followUp = await bookPatientAppointment(patients[3].id, appointment(0, today, "14:30"));
+  assert.equal(followUp.status, "CONFIRMED", "A completed appointment must allow a later appointment with the same doctor.");
+  assert.deepEqual(await prisma.appointment.findUniqueOrThrow({ where: { id: completedAppointment.id } }), completedAppointment,
+    "Rebooking must preserve the completed consultation and its diagnosis.");
+  await expectDailyLimit(patients[3], appointment(1, today, "16:00"));
+  await bookPatientAppointment(patients[3].id, appointment(1, tomorrow, "12:00"));
+  checks += 1;
+
+  for (const [index, status] of ["NO_SHOW", "EXPIRED"].entries()) {
+    const patient = patients[index + 4];
+    await historicalVisit(patient, status);
     await expectDailyLimit(patient, appointment(1, today, "16:00"));
   }
   for (const [index, status] of ["CANCELLED", "REJECTED"].entries()) {
@@ -152,6 +167,9 @@ try {
 
   async function expectOneConcurrentVisit(patient, inputs) {
     const before = await snapshot();
+    const previousVisits = await prisma.appointment.count({
+      where: { patientId: patient.patient.id, appointmentDate: asDate(inputs[0].appointmentDate) },
+    });
     const results = await Promise.allSettled(inputs.map((input) => bookPatientAppointment(patient.id, input)));
     const successes = results.filter(({ status }) => status === "fulfilled");
     const failures = results.filter(({ status }) => status === "rejected");
@@ -168,7 +186,7 @@ try {
     assert.equal(after.priorityRequests, before.priorityRequests);
     assert.equal(after.numbers.reduce((sum, row) => sum + row.lastIssuedNumber, 0) -
       before.numbers.reduce((sum, row) => sum + row.lastIssuedNumber, 0), joinsQueue ? 1 : 0);
-    assert.equal(await prisma.appointment.count({ where: { patientId: patient.patient.id, appointmentDate: asDate(inputs[0].appointmentDate) } }), 1);
+    assert.equal(await prisma.appointment.count({ where: { patientId: patient.patient.id, appointmentDate: asDate(inputs[0].appointmentDate) } }), previousVisits + 1);
     checks += 1;
   }
   await expectOneConcurrentVisit(patients[8], [clinic(0), appointment(1, today, "17:00")]);
@@ -179,6 +197,24 @@ try {
   ]);
   assert.deepEqual(separateDates.map(({ appointmentDate }) => appointmentDate).sort(), [today, tomorrow].sort(),
     "Serializing one patient's bookings must still allow concurrent bookings on different dates.");
+
+  await historicalVisit(patients[11], "COMPLETED", "SCHEDULE");
+  await expectDailyLimit(patients[11], appointment(1, today, "18:30"));
+  await expectDailyLimit(patients[11], clinic(1));
+
+  await historicalVisit(patients[12]);
+  await historicalVisit(patients[12], "CONFIRMED", "APPOINTMENT", 1);
+  await expectDailyLimit(patients[12], appointment(0, today, "19:00"));
+
+  await historicalVisit(patients[13]);
+  await expectOneConcurrentVisit(patients[13], [appointment(0, today, "17:30"), appointment(1, today, "17:30")]);
+
+  await historicalVisit(patients[14]);
+  await historicalVisit(patients[14], "COMPLETED", "APPOINTMENT", 1);
+  const anotherDoctorFollowUp = await bookPatientAppointment(patients[14].id, appointment(1, today, "18:30"));
+  assert.equal(anotherDoctorFollowUp.status, "CONFIRMED", "Completed appointments must allow booking a later time with another doctor.");
+  assert.equal(await prisma.appointment.count({ where: { patientId: patients[14].patient.id, status: "COMPLETED" } }), 2);
+  checks += 1;
   console.log(`${checks} daily-visit limit checks passed across doctors, methods, dates, terminal states, and concurrent requests without extra queue or notification writes.`);
 } finally {
   if (userIds.length) {

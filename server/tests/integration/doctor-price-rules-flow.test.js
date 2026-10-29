@@ -8,7 +8,7 @@ import { ensureConsultationCharge } from "../../src/services/consultationBilling
 import { createPatientMedicalRequest } from "../../src/services/medicalRequestService.js";
 import { ensureSystemRoles } from "../../src/services/roleService.js";
 
-const stamp = Date.now().toString().slice(-8);
+const stamp = Date.now().toString().slice(-7);
 const password = "DoctorPrices123!";
 const emails = ["patient", "admin", "doctor-a", "doctor-b", "secretary-a", "secretary-b"]
   .map((label) => `doctor-prices-${label}-${stamp}@eopd.test`);
@@ -60,9 +60,9 @@ try {
       data: {
         ...common(email, "DOCTOR"),
         doctor: { create: {
-          firstName: "Price", lastName: `Doctor ${index + 1}`,
-          contactNumber: `0913${index}${stamp.slice(0, 7)}`,
-          licenseNumber: `PRICE-DOC-${index}-${stamp}`, specialization: "General Medicine",
+          firstName: "Price", lastName: `Doctor ${["Alpha", "Beta"][index]}`,
+          contactNumber: `0913${index}${stamp.slice(0, 6)}`,
+          licenseNumber: `PRICE-DOC-${index}-${stamp}`, specialization: "PEDIATRICIAN",
         } },
       }, include: { doctor: true },
     });
@@ -76,9 +76,9 @@ try {
         ...common(email, "DOCTOR_SECRETARY"),
         doctorSecretary: { create: {
           assignedDoctorId: doctors[index].id,
-          firstName: "Price", lastName: `Secretary ${index + 1}`,
+          firstName: "Price", lastName: `Secretary ${["Alpha", "Beta"][index]}`,
           employeeNumber: `PRICE-SEC-${index}-${stamp}`,
-          contactNumber: `0914${index}${stamp.slice(0, 7)}`,
+          contactNumber: `0914${index}${stamp.slice(0, 6)}`,
         } },
       },
     });
@@ -130,10 +130,10 @@ try {
     body: JSON.stringify({
       role: "DOCTOR", email: `doctor-prices-new-${stamp}@eopd.test`, password,
       firstName: "New", lastName: "Doctor", contactNumber: `0915${stamp}`,
-      licenseNumber: `PRICE-NEW-${stamp}`, specialization: "General Medicine",
+      licenseNumber: `PRICE-NEW-${stamp}`, specialization: "PEDIATRICIAN",
     }),
   });
-  assert.equal(newDoctor.status, 201);
+  assert.equal(newDoctor.status, 201, JSON.stringify(newDoctor.body));
   users.push(newDoctor.body.user.id);
   assert.equal(await prisma.doctorServicePriceRule.count({
     where: { doctorId: newDoctor.body.user.doctorProfileId, code: "OPD_CONSULTATION" },
@@ -153,10 +153,10 @@ try {
     body: JSON.stringify({
       role: "DOCTOR", firstName: "Promoted", lastName: "Doctor",
       contactNumber: `0917${stamp}`, licenseNumber: `PRICE-PROMOTE-${stamp}`,
-      specialization: "General Medicine",
+      specialization: "PEDIATRICIAN",
     }),
   });
-  assert.equal(assigned.status, 200);
+  assert.equal(assigned.status, 200, JSON.stringify(assigned.body));
   assert.equal(await prisma.doctorServicePriceRule.count({
     where: { doctorId: assigned.body.user.doctorProfileId, code: "OPD_CONSULTATION" },
   }), 1);
@@ -210,10 +210,31 @@ try {
     method: "PUT", headers: secretaryAHeaders,
     body: JSON.stringify({ amount: 999 }),
   })).status, 404);
-  assert.equal((await request(`/doctor/managed-price-rules/${consultationA.id}`, {
+  const renamedConsultation = await request(`/doctor/managed-price-rules/${consultationA.id}`, {
     method: "PUT", headers: secretaryAHeaders,
-    body: JSON.stringify({ amount: 650 }),
-  })).status, 200);
+    body: JSON.stringify({
+      code: "OPD_CONSULTATION", category: "APPOINTMENT",
+      name: "By appointment consultation", amount: 650,
+    }),
+  });
+  assert.equal(renamedConsultation.status, 200);
+  assert.equal(renamedConsultation.body.priceRule.code, "OPD_CONSULTATION");
+  assert.equal(renamedConsultation.body.priceRule.category, "APPOINTMENT");
+  assert.equal(renamedConsultation.body.priceRule.name, "By appointment consultation");
+  assert.equal((await request("/doctor/managed-price-rules", {
+    method: "POST", headers: secretaryAHeaders,
+    body: JSON.stringify({
+      code: "OPD_BY_APPOINTMENT_CONSULTATION", category: "APPOINTMENT",
+      name: "By appointment consultation", amount: 650, isActive: true,
+    }),
+  })).status, 400);
+  assert.equal((await request("/doctor/managed-price-rules", {
+    method: "POST", headers: secretaryAHeaders,
+    body: JSON.stringify({
+      code: "OPD_CONSULTATION", category: "APPOINTMENT",
+      name: "Duplicate appointment consultation", amount: 999, isActive: true,
+    }),
+  })).status, 409);
   assert.equal((await request(`/doctor/managed-price-rules/${certificateA.id}`, {
     method: "PUT", headers: secretaryAHeaders,
     body: JSON.stringify({ amount: 180 }),
@@ -246,6 +267,9 @@ try {
   const billed = await prisma.paymentRecord.findUniqueOrThrow({ where: { appointmentId: appointment.id } });
   assert.equal(Number(billed.amountDue), 650);
   assert.equal(billed.doctorServicePriceRuleId, consultationA.id);
+  assert.equal((await prisma.paymentLineItem.findFirstOrThrow({
+    where: { paymentId: billed.id, sortOrder: 0 },
+  })).label, "By appointment consultation");
   assert.equal((await request(`/doctor/managed-price-rules/${consultationA.id}`, {
     method: "PUT", headers: secretaryAHeaders,
     body: JSON.stringify({ amount: 700 }),
@@ -488,10 +512,15 @@ try {
   assert.equal(await prisma.paymentRecord.count({ where: { appointmentId: afterRemovalAppointment.id } }), 0);
   const consultationAddedAgain = await request("/doctor/managed-price-rules", {
     method: "POST", headers: secretaryAHeaders,
-    body: JSON.stringify({ code: "OPD_CONSULTATION", name: "OPD consultation", amount: 730, isActive: true }),
+    body: JSON.stringify({
+      code: "OPD_CONSULTATION", category: "APPOINTMENT",
+      name: "Updated appointment consultation", amount: 730, isActive: true,
+    }),
   });
   assert.equal(consultationAddedAgain.status, 201);
   assert.equal(consultationAddedAgain.body.priceRule.id, consultationA.id);
+  assert.equal(consultationAddedAgain.body.priceRule.code, "OPD_CONSULTATION");
+  assert.equal(consultationAddedAgain.body.priceRule.category, "APPOINTMENT");
   await prisma.$transaction((transaction) =>
     ensureConsultationCharge(transaction, patient.id, afterRemovalAppointment.id));
   const newBill = await prisma.paymentRecord.findUniqueOrThrow({
@@ -499,6 +528,9 @@ try {
   });
   assert.equal(Number(newBill.amountDue), 730);
   assert.equal(Number((await prisma.paymentRecord.findUniqueOrThrow({ where: { id: billed.id } })).amountDue), 650);
+  assert.equal((await prisma.paymentLineItem.findFirstOrThrow({
+    where: { paymentId: billed.id, sortOrder: 0 },
+  })).label, "By appointment consultation");
   await prisma.doctorSecretary.update({
     where: { userId: secretaries[0].id }, data: { assignedDoctorId: doctors[1].id },
   });

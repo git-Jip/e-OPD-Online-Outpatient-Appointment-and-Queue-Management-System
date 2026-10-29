@@ -220,6 +220,7 @@ export const doctorCancellationSchema = z.object({
 
 export const doctorAppointmentDiagnosisSchema = z.object({
   diagnosis: z.string().trim().min(3).max(1000),
+  finishConsultation: z.boolean().optional().default(false),
 });
 
 export const secretaryQueueStatusSchema = z.object({

@@ -208,7 +208,7 @@ export async function saveAppointmentDiagnosis(req, res) {
     id,
     input,
   );
-  res.json({ message: "Diagnosis saved to the patient record.", appointment });
+  res.json({ message: input.finishConsultation ? "Diagnosis saved and consultation completed." : "Diagnosis saved to the patient record.", appointment });
 }
 
 export async function getMedicalRequests(req, res) {

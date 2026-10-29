@@ -3,7 +3,12 @@ import { prisma } from "../../src/config/prisma.js";
 import { runSerializableTransaction } from "../../src/common/utils/transaction.js";
 import { ensureSystemRoles } from "../../src/services/roleService.js";
 import { callBookedAppointment } from "../../src/services/appointmentCallService.js";
-import { assignSecretaryAppointmentToQueue } from "../../src/services/doctorModuleService.js";
+import {
+  assignSecretaryAppointmentToQueue,
+  recordDoctorAppointmentDiagnosis,
+  updateSecretaryQueueEntryStatus,
+} from "../../src/services/doctorModuleService.js";
+import { doctorAppointmentDiagnosisSchema } from "../../src/common/validators/doctorModuleSchemas.js";
 import { listStaffAppointments } from "../../src/services/staffService.js";
 
 // Future fixtures keep the running application's clinic sweeper out of this test.
@@ -15,6 +20,7 @@ const appointmentIds = [];
 let doctor;
 let secretary;
 let patient;
+let foreignDoctorUser;
 const load = id => prisma.appointment.findUniqueOrThrow({ where: { id }, include: { patient: true, queue: true } });
 const call = (id, now = clock("09:45")) => runSerializableTransaction(prisma, async transaction => {
   const appointment = await transaction.appointment.findUniqueOrThrow({ where: { id }, include: { patient: true, queue: true } });
@@ -31,6 +37,16 @@ try {
   }, include: { doctor: true } });
   userIds.push(doctorUser.id);
   doctor = doctorUser.doctor;
+  foreignDoctorUser = await prisma.user.create({ data: {
+    email: `direct-call-foreign-doctor-${stamp}@eopd.test`, roleId: roles.DOCTOR,
+    termsAcceptedAt: new Date(), termsVersion: "1.0",
+    doctor: { create: { firstName: "Other", lastName: "Doctor", contactNumber: "09170000004", licenseNumber: `OTHER-CALL-${stamp}`, specialization: "General Medicine" } },
+  } });
+  userIds.push(foreignDoctorUser.id);
+  await prisma.doctorServicePriceRule.create({ data: {
+    doctorId: doctor.id, code: "OPD_CONSULTATION", name: "Booked consultation", amount: 650,
+    createdById: doctorUser.id, updatedById: doctorUser.id,
+  } });
   secretary = await prisma.user.create({ data: {
     email: `direct-call-secretary-${stamp}@eopd.test`, roleId: roles.DOCTOR_SECRETARY,
     termsAcceptedAt: new Date(), termsVersion: "1.0",
@@ -44,7 +60,7 @@ try {
   }, include: { patient: true } });
   userIds.push(patientUser.id);
   patient = patientUser.patient;
-  for (let index = 0; index < 6; index++) {
+  for (let index = 0; index < 7; index++) {
     const appointment = await prisma.appointment.create({ data: {
       doctorId: doctor.id, patientId: patient.id, bookedById: patientUser.id,
       appointmentDate: date, startTime: `10:0${index}`, endTime: "16:00",
@@ -55,14 +71,16 @@ try {
   await assert.rejects(assignSecretaryAppointmentToQueue(doctorUser.id, appointmentIds[0], { callPatient: true }), /Only the Secretary/);
   await assert.rejects(assignSecretaryAppointmentToQueue(secretary.id, "00000000-0000-4000-8000-000000000000", { callPatient: true }), /Appointment not found/);
   await assert.rejects(call(appointmentIds[5]), /Use the clinic queue/);
-  await assert.rejects(call(appointmentIds[0], clock("08:00")), /Check-in opens/);
+  await assert.rejects(call(appointmentIds[0], new Date("2098-04-13T10:00:00+08:00")), /appointment date/);
   await assert.rejects(call(appointmentIds[0], new Date("2098-04-15T10:00:00+08:00")), /appointment date/);
 
-  await call(appointmentIds[0], clock("10:45"));
+  await call(appointmentIds[0], clock("08:00"));
   let first = await load(appointmentIds[0]);
-  assert.equal(first.status, "IN_QUEUE");
-  assert.equal(first.queue.status, "CALLED");
-  assert.ok(first.checkedInAt && first.queue.calledAt);
+  assert.equal(first.status, "IN_CONSULTATION");
+  assert.equal(first.queue.status, "SERVING");
+  assert.ok(first.checkedInAt && first.queue.calledAt && first.queue.serviceStartedAt);
+  assert.equal(first.startTime, "10:00", "Calling early must retain the reserved appointment time.");
+  assert.equal(first.queue.serviceStartedAt.toISOString(), clock("08:00").toISOString());
   const sessionId = first.queue.queueSessionId;
   assert.equal((await prisma.queueSession.findUniqueOrThrow({ where: { id: sessionId } })).currentlyServingNumber, first.queue.queueNumber);
   await call(appointmentIds[0]);
@@ -72,7 +90,7 @@ try {
   assert.match(notices[0].message, /room 104/);
   assert.doesNotMatch(notices[0].message, /queue|waiting|number/i);
   const audit = await prisma.auditTrail.findFirst({ where: { actorUserId: secretary.id, entityId: first.queue.id } });
-  assert.equal(audit.newValues.to, "CALLED");
+  assert.equal(audit.newValues.to, "SERVING");
 
   const assertUntouched = async id => {
     const saved = await load(id);
@@ -84,7 +102,59 @@ try {
   await assert.rejects(call(appointmentIds[1]), /Finish the current patient/);
   await assertUntouched(appointmentIds[1]);
   assert.equal((await prisma.queueSession.findUniqueOrThrow({ where: { id: sessionId } })).lastIssuedNumber, 1, "A blocked call must roll back number allocation too.");
-  await prisma.queue.update({ where: { id: first.queue.id }, data: { status: "COMPLETED" } });
+  assert.equal(doctorAppointmentDiagnosisSchema.safeParse({ diagnosis: "   ", finishConsultation: true }).success, false);
+  assert.equal(doctorAppointmentDiagnosisSchema.parse({ diagnosis: "Valid diagnosis", finishConsultation: true }).finishConsultation, true);
+  assert.equal(doctorAppointmentDiagnosisSchema.parse({ diagnosis: "Valid diagnosis" }).finishConsultation, false);
+  await assert.rejects(recordDoctorAppointmentDiagnosis(doctorUser.id, first.id, { diagnosis: "   ", finishConsultation: true }), error => error.statusCode === 400);
+  await assert.rejects(recordDoctorAppointmentDiagnosis(foreignDoctorUser.id, first.id, { diagnosis: "Wrong owner", finishConsultation: true }), /Appointment not found/);
+  await assert.rejects(updateSecretaryQueueEntryStatus(secretary.id, first.queue.id, "COMPLETED"), error => error.statusCode === 409);
+  assert.equal((await load(first.id)).queue.status, "SERVING");
+  assert.equal(await prisma.paymentRecord.count({ where: { appointmentId: first.id } }), 0);
+
+  // A billing failure must roll back the diagnosis, completion, and serving pointer.
+  const originalTransaction = prisma.$transaction;
+  prisma.$transaction = function (operation, options) {
+    return originalTransaction.call(prisma, transaction => operation(new Proxy(transaction, {
+      get(target, property) {
+        if (property === "doctorServicePriceRule") return { findFirst: async () => { throw new Error("Simulated billing failure"); } };
+        return Reflect.get(target, property);
+      },
+    })), options);
+  };
+  try {
+    await assert.rejects(recordDoctorAppointmentDiagnosis(doctorUser.id, first.id, { diagnosis: "Must roll back", finishConsultation: true }), /Simulated billing failure/);
+  } finally {
+    prisma.$transaction = originalTransaction;
+  }
+  const rolledBack = await load(first.id);
+  assert.equal(rolledBack.status, "IN_CONSULTATION");
+  assert.equal(rolledBack.diagnosis, null);
+  assert.equal(rolledBack.completedAt, null);
+  assert.equal(rolledBack.queue.status, "SERVING");
+  assert.equal(rolledBack.queue.completedAt, null);
+  assert.equal((await prisma.queueSession.findUniqueOrThrow({ where: { id: sessionId } })).currentlyServingNumber, first.queue.queueNumber);
+  assert.equal(await prisma.paymentRecord.count({ where: { appointmentId: first.id } }), 0);
+  assert.equal(await prisma.notification.count({ where: { appointmentId: first.id, title: "Consultation completed" } }), 0);
+
+  const finished = await recordDoctorAppointmentDiagnosis(doctorUser.id, first.id, { diagnosis: "Acute viral syndrome", finishConsultation: true });
+  assert.equal(finished.status, "COMPLETED");
+  const saved = await load(first.id);
+  assert.equal(saved.diagnosis, "Acute viral syndrome");
+  assert.equal(saved.queue.status, "COMPLETED");
+  assert.ok(saved.completedAt && saved.queue.completedAt);
+  assert.equal((await prisma.queueSession.findUniqueOrThrow({ where: { id: sessionId } })).currentlyServingNumber, null);
+  const payment = await prisma.paymentRecord.findUniqueOrThrow({ where: { appointmentId: first.id }, include: { lineItems: true } });
+  assert.equal(payment.status, "UNPAID");
+  assert.equal(payment.isPosted, false);
+  assert.equal(Number(payment.amountDue), 650);
+  assert.equal(payment.lineItems.length, 1);
+  assert.equal(await prisma.notification.count({ where: { appointmentId: first.id, title: "Consultation completed" } }), 1);
+  assert.equal(await prisma.notification.count({ where: { appointmentId: first.id, title: "Consultation billing review" } }), 1);
+  assert.ok(await prisma.auditTrail.findFirst({ where: { actorUserId: doctorUser.id, action: "APPOINTMENT_DIAGNOSIS_RECORDED", entityId: first.id } }));
+  await assert.rejects(recordDoctorAppointmentDiagnosis(doctorUser.id, first.id, { diagnosis: "Must not overwrite history", finishConsultation: true }), error => error.statusCode === 409);
+  assert.equal(await prisma.paymentRecord.count({ where: { appointmentId: first.id } }), 1);
+  assert.equal(await prisma.notification.count({ where: { appointmentId: first.id, title: "Consultation completed" } }), 1);
+  assert.equal((await load(first.id)).diagnosis, "Acute viral syndrome");
   for (const status of ["PAUSED", "CLOSED"]) {
     await prisma.queueSession.update({ where: { id: sessionId }, data: { status, currentlyServingNumber: null } });
     await assert.rejects(call(appointmentIds[1]), /cannot accept new entries/);
@@ -97,32 +167,77 @@ try {
   assert.equal(raced.filter(result => result.status === "fulfilled").length, 1);
   const winner = await load(appointmentIds[raced[0].status === "fulfilled" ? 1 : 2]);
   await assertUntouched(appointmentIds[raced[0].status === "fulfilled" ? 2 : 1]);
-  assert.equal(await prisma.queue.count({ where: { queueSessionId: sessionId, status: "CALLED" } }), 1);
-  await prisma.queue.update({ where: { id: winner.queue.id }, data: { status: "COMPLETED" } });
-  await prisma.queueSession.update({ where: { id: sessionId }, data: { currentlyServingNumber: null } });
-  const repeated = await Promise.allSettled([call(appointmentIds[3]), call(appointmentIds[3])]);
+  assert.equal(winner.status, "IN_CONSULTATION");
+  assert.equal(await prisma.queue.count({ where: { queueSessionId: sessionId, status: "SERVING" } }), 1);
+  await recordDoctorAppointmentDiagnosis(doctorUser.id, winner.id, { diagnosis: "Race winner consultation", finishConsultation: true });
+  const repeated = await Promise.allSettled([call(appointmentIds[3], clock("11:00")), call(appointmentIds[3], clock("11:00"))]);
   assert.equal(repeated.filter(result => result.status === "fulfilled").length, 2);
   assert.equal(await prisma.queue.count({ where: { appointmentId: appointmentIds[3] } }), 1);
   assert.equal(await prisma.notification.count({ where: { appointmentId: appointmentIds[3] } }), 1);
   first = await load(appointmentIds[3]);
-  await prisma.queue.update({ where: { id: first.queue.id }, data: { status: "SERVING" } });
-  await prisma.appointment.update({ where: { id: first.id }, data: { status: "IN_CONSULTATION" } });
+  assert.equal(first.status, "IN_CONSULTATION");
+  assert.equal(first.queue.status, "SERVING");
   await assert.rejects(call(appointmentIds[4]), /Finish the current patient/);
   await assertUntouched(appointmentIds[4]);
   const staffPage = await listStaffAppointments({ date: "2098-04-14", doctorId: doctor.id, limit: 10 });
   assert.equal(staffPage.appointments.find(row => row.id === appointmentIds[0]).bookingPath, "APPOINTMENT");
   assert.equal(staffPage.appointments.find(row => row.id === appointmentIds[5]).bookingPath, "SCHEDULE");
-  await prisma.appointment.update({ where: { id: appointmentIds[4] }, data: { status: "CANCELLED" } });
-  await assert.rejects(call(appointmentIds[4]), /can no longer be called/);
-  console.log("Direct appointment call: atomic admission, one notice, retry/concurrency, clinic/window and role guards passed.");
+  await recordDoctorAppointmentDiagnosis(doctorUser.id, first.id, { diagnosis: "Repeated call consultation", finishConsultation: true });
+
+  // A previously called appointment must be promotable without a new queue entry.
+  const legacySession = await prisma.queueSession.update({ where: { id: sessionId }, data: { lastIssuedNumber: { increment: 1 } } });
+  const legacyQueue = await prisma.queue.create({ data: {
+    queueSessionId: sessionId, appointmentId: appointmentIds[4], patientId: patient.id,
+    queueNumber: legacySession.lastIssuedNumber, status: "CALLED", createdById: secretary.id,
+    calledAt: clock("09:30"),
+  } });
+  await prisma.appointment.update({ where: { id: appointmentIds[4] }, data: { status: "IN_QUEUE", checkedInAt: clock("09:30") } });
+  await prisma.queueSession.update({ where: { id: sessionId }, data: { currentlyServingNumber: legacyQueue.queueNumber } });
+  await call(appointmentIds[4]);
+  const recovered = await load(appointmentIds[4]);
+  assert.equal(recovered.queue.id, legacyQueue.id);
+  assert.equal(recovered.queue.status, "SERVING");
+  assert.equal(recovered.status, "IN_CONSULTATION");
+  assert.ok(recovered.queue.calledAt && recovered.queue.serviceStartedAt);
+  const recoveryNoticeCount = await prisma.notification.count({ where: { appointmentId: recovered.id } });
+  await call(recovered.id);
+  assert.equal(await prisma.queue.count({ where: { appointmentId: recovered.id } }), 1);
+  assert.equal(await prisma.notification.count({ where: { appointmentId: recovered.id } }), recoveryNoticeCount);
+  await recordDoctorAppointmentDiagnosis(doctorUser.id, recovered.id, { diagnosis: "Legacy called consultation", finishConsultation: true });
+
+  await prisma.appointment.update({ where: { id: appointmentIds[6] }, data: { status: "CANCELLED" } });
+  await assert.rejects(call(appointmentIds[6]), /can no longer be called/);
+  assert.equal((await load(appointmentIds[6])).queue, null);
+  assert.equal(await prisma.paymentRecord.count({ where: { appointmentId: appointmentIds[6] } }), 0);
+
+  // The ordinary by-schedule diagnosis save must remain an editable consultation.
+  const scheduleSession = await prisma.queueSession.update({ where: { id: sessionId }, data: { lastIssuedNumber: { increment: 1 } } });
+  const scheduleQueue = await prisma.queue.create({ data: {
+    queueSessionId: sessionId, appointmentId: appointmentIds[5], patientId: patient.id,
+    queueNumber: scheduleSession.lastIssuedNumber, status: "SERVING", createdById: secretary.id,
+    serviceStartedAt: clock("09:30"),
+  } });
+  await prisma.appointment.update({ where: { id: appointmentIds[5] }, data: { status: "IN_CONSULTATION" } });
+  await prisma.queueSession.update({ where: { id: sessionId }, data: { currentlyServingNumber: scheduleQueue.queueNumber } });
+  const scheduleSaved = await recordDoctorAppointmentDiagnosis(doctorUser.id, appointmentIds[5], { diagnosis: "Routine follow-up" });
+  assert.equal(scheduleSaved.status, "IN_CONSULTATION");
+  assert.equal((await load(appointmentIds[5])).queue.status, "SERVING");
+  await assert.rejects(recordDoctorAppointmentDiagnosis(doctorUser.id, appointmentIds[5], { diagnosis: "Must not finish schedule", finishConsultation: true }), error => error.statusCode === 409);
+  assert.equal((await load(appointmentIds[5])).diagnosis, "Routine follow-up");
+  assert.equal(await prisma.paymentRecord.count({ where: { appointmentId: appointmentIds[5] } }), 0);
+  console.log("Direct appointment call: automatic serving, atomic doctor finish/billing, rollback, legacy recovery, retries and schedule compatibility passed.");
 } finally {
   if (appointmentIds.length) {
     await prisma.notification.deleteMany({ where: { appointmentId: { in: appointmentIds } } });
     await prisma.priorityRequest.deleteMany({ where: { appointmentId: { in: appointmentIds } } });
+    await prisma.paymentRecord.deleteMany({ where: { appointmentId: { in: appointmentIds } } });
     await prisma.queue.deleteMany({ where: { appointmentId: { in: appointmentIds } } });
     await prisma.appointment.deleteMany({ where: { id: { in: appointmentIds } } });
   }
-  if (doctor) await prisma.queueSession.deleteMany({ where: { doctorId: doctor.id } });
+  if (doctor) {
+    await prisma.queueSession.deleteMany({ where: { doctorId: doctor.id } });
+    await prisma.doctorServicePriceRule.deleteMany({ where: { doctorId: doctor.id } });
+  }
   if (userIds.length) {
     await prisma.auditTrail.deleteMany({ where: { actorUserId: { in: userIds } } });
     await prisma.user.deleteMany({ where: { id: { in: userIds } } });
