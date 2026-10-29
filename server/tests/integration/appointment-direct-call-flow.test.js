@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { mock } from "node:test";
 import { prisma } from "../../src/config/prisma.js";
 import { runSerializableTransaction } from "../../src/common/utils/transaction.js";
 import { ensureSystemRoles } from "../../src/services/roleService.js";
@@ -26,6 +27,15 @@ const call = (id, now = clock("09:45")) => runSerializableTransaction(prisma, as
   const appointment = await transaction.appointment.findUniqueOrThrow({ where: { id }, include: { patient: true, queue: true } });
   await callBookedAppointment(transaction, secretary.id, appointment, doctor, now);
 }, { retryCodes: ["P2034", "P2002"] });
+mock.timers.enable({ apis: ["Date"], now: clock("09:45") });
+const serve = async (id, now = clock("09:46")) => {
+  mock.timers.setTime(now.getTime());
+  try {
+    return await updateSecretaryQueueEntryStatus(secretary.id, (await load(id)).queue.id, "SERVING");
+  } finally {
+    mock.timers.setTime(clock("09:45").getTime());
+  }
+};
 
 try {
   await ensureSystemRoles();
@@ -76,11 +86,12 @@ try {
 
   await call(appointmentIds[0], clock("08:00"));
   let first = await load(appointmentIds[0]);
-  assert.equal(first.status, "IN_CONSULTATION");
-  assert.equal(first.queue.status, "SERVING");
-  assert.ok(first.checkedInAt && first.queue.calledAt && first.queue.serviceStartedAt);
+  assert.equal(first.status, "IN_QUEUE");
+  assert.equal(first.queue.status, "CALLED");
+  assert.ok(first.checkedInAt && first.queue.calledAt);
+  assert.equal(first.queue.serviceStartedAt, null);
   assert.equal(first.startTime, "10:00", "Calling early must retain the reserved appointment time.");
-  assert.equal(first.queue.serviceStartedAt.toISOString(), clock("08:00").toISOString());
+  assert.equal(first.queue.calledAt.toISOString(), clock("08:00").toISOString());
   const sessionId = first.queue.queueSessionId;
   assert.equal((await prisma.queueSession.findUniqueOrThrow({ where: { id: sessionId } })).currentlyServingNumber, first.queue.queueNumber);
   await call(appointmentIds[0]);
@@ -90,7 +101,56 @@ try {
   assert.match(notices[0].message, /room 104/);
   assert.doesNotMatch(notices[0].message, /queue|waiting|number/i);
   const audit = await prisma.auditTrail.findFirst({ where: { actorUserId: secretary.id, entityId: first.queue.id } });
-  assert.equal(audit.newValues.to, "SERVING");
+  assert.equal(audit.newValues.to, "CALLED");
+  await assert.rejects(recordDoctorAppointmentDiagnosis(doctorUser.id, first.id, { diagnosis: "Not served yet", finishConsultation: true }), error => error.statusCode === 409);
+  await assert.rejects(recordDoctorAppointmentDiagnosis(secretary.id, first.id, { diagnosis: "Wrong role", finishConsultation: true }), error => error.statusCode === 403);
+  await assert.rejects(updateSecretaryQueueEntryStatus(doctorUser.id, first.queue.id, "SERVING"), error => error.statusCode === 403);
+  assert.equal((await load(first.id)).diagnosis, null);
+  assert.equal(await prisma.paymentRecord.count({ where: { appointmentId: first.id } }), 0);
+  for (const status of ["PAUSED", "CLOSED"]) {
+    await prisma.queueSession.update({ where: { id: sessionId }, data: { status } });
+    await assert.rejects(serve(first.id), /clinic must be open/i);
+    assert.equal((await load(first.id)).queue.serviceStartedAt, null);
+  }
+  await prisma.queueSession.update({ where: { id: sessionId }, data: { status: "OPEN" } });
+  for (const wrongDate of [new Date("2098-04-13T09:45:00+08:00"), new Date("2098-04-15T09:45:00+08:00")]) {
+    await assert.rejects(serve(first.id, wrongDate), /appointment date/);
+  }
+  await assert.rejects(serve(first.id, clock("16:01")), /Clinic hours have ended/);
+  assert.equal((await load(first.id)).queue.status, "CALLED");
+  assert.equal(await prisma.notification.count({ where: { appointmentId: first.id } }), 1);
+  const originalServeTransaction = prisma.$transaction;
+  prisma.$transaction = function (operation, options) {
+    return originalServeTransaction.call(prisma, transaction => operation(new Proxy(transaction, {
+      get(target, property) {
+        if (property === "notification") return { create: async () => { throw new Error("Simulated serve notification failure"); } };
+        return Reflect.get(target, property);
+      },
+    })), options);
+  };
+  try {
+    await assert.rejects(serve(first.id), /Simulated serve notification failure/);
+  } finally {
+    prisma.$transaction = originalServeTransaction;
+  }
+  const failedServe = await load(first.id);
+  assert.equal(failedServe.status, "IN_QUEUE");
+  assert.equal(failedServe.queue.status, "CALLED");
+  assert.equal(failedServe.queue.serviceStartedAt, null);
+  assert.equal(await prisma.notification.count({ where: { appointmentId: first.id } }), 1);
+  await serve(first.id, clock("08:05"));
+  first = await load(first.id);
+  assert.equal(first.status, "IN_CONSULTATION");
+  assert.equal(first.queue.status, "SERVING");
+  assert.equal(first.queue.serviceStartedAt.toISOString(), clock("08:05").toISOString());
+  assert.equal(first.queue.calledAt.toISOString(), clock("08:00").toISOString());
+  const serveNoticeCount = await prisma.notification.count({ where: { appointmentId: first.id } });
+  assert.equal(serveNoticeCount, 2);
+  assert.equal(await prisma.notification.count({ where: { appointmentId: first.id, title: "Consultation started" } }), 1);
+  await assert.rejects(serve(first.id), error => error.statusCode === 409);
+  await call(first.id);
+  assert.equal((await load(first.id)).queue.serviceStartedAt.toISOString(), clock("08:05").toISOString());
+  assert.equal(await prisma.notification.count({ where: { appointmentId: first.id } }), serveNoticeCount);
 
   const assertUntouched = async id => {
     const saved = await load(id);
@@ -167,24 +227,30 @@ try {
   assert.equal(raced.filter(result => result.status === "fulfilled").length, 1);
   const winner = await load(appointmentIds[raced[0].status === "fulfilled" ? 1 : 2]);
   await assertUntouched(appointmentIds[raced[0].status === "fulfilled" ? 2 : 1]);
-  assert.equal(winner.status, "IN_CONSULTATION");
-  assert.equal(await prisma.queue.count({ where: { queueSessionId: sessionId, status: "SERVING" } }), 1);
+  assert.equal(winner.status, "IN_QUEUE");
+  assert.equal(winner.queue.status, "CALLED");
+  assert.equal(await prisma.queue.count({ where: { queueSessionId: sessionId, status: "CALLED" } }), 1);
+  await serve(winner.id);
   await recordDoctorAppointmentDiagnosis(doctorUser.id, winner.id, { diagnosis: "Race winner consultation", finishConsultation: true });
   const repeated = await Promise.allSettled([call(appointmentIds[3], clock("11:00")), call(appointmentIds[3], clock("11:00"))]);
   assert.equal(repeated.filter(result => result.status === "fulfilled").length, 2);
   assert.equal(await prisma.queue.count({ where: { appointmentId: appointmentIds[3] } }), 1);
   assert.equal(await prisma.notification.count({ where: { appointmentId: appointmentIds[3] } }), 1);
   first = await load(appointmentIds[3]);
-  assert.equal(first.status, "IN_CONSULTATION");
-  assert.equal(first.queue.status, "SERVING");
+  assert.equal(first.status, "IN_QUEUE");
+  assert.equal(first.queue.status, "CALLED");
+  assert.equal(first.queue.serviceStartedAt, null);
   await assert.rejects(call(appointmentIds[4]), /Finish the current patient/);
   await assertUntouched(appointmentIds[4]);
   const staffPage = await listStaffAppointments({ date: "2098-04-14", doctorId: doctor.id, limit: 10 });
   assert.equal(staffPage.appointments.find(row => row.id === appointmentIds[0]).bookingPath, "APPOINTMENT");
   assert.equal(staffPage.appointments.find(row => row.id === appointmentIds[5]).bookingPath, "SCHEDULE");
+  const repeatedServe = await Promise.allSettled([serve(first.id), serve(first.id)]);
+  assert.equal(repeatedServe.filter(result => result.status === "fulfilled").length, 1);
+  assert.equal(await prisma.notification.count({ where: { appointmentId: first.id, title: "Consultation started" } }), 1);
   await recordDoctorAppointmentDiagnosis(doctorUser.id, first.id, { diagnosis: "Repeated call consultation", finishConsultation: true });
 
-  // A previously called appointment must be promotable without a new queue entry.
+  // A previously called appointment is served explicitly without a new queue entry.
   const legacySession = await prisma.queueSession.update({ where: { id: sessionId }, data: { lastIssuedNumber: { increment: 1 } } });
   const legacyQueue = await prisma.queue.create({ data: {
     queueSessionId: sessionId, appointmentId: appointmentIds[4], patientId: patient.id,
@@ -196,13 +262,15 @@ try {
   await call(appointmentIds[4]);
   const recovered = await load(appointmentIds[4]);
   assert.equal(recovered.queue.id, legacyQueue.id);
-  assert.equal(recovered.queue.status, "SERVING");
-  assert.equal(recovered.status, "IN_CONSULTATION");
-  assert.ok(recovered.queue.calledAt && recovered.queue.serviceStartedAt);
+  assert.equal(recovered.queue.status, "CALLED");
+  assert.equal(recovered.status, "IN_QUEUE");
+  assert.ok(recovered.queue.calledAt);
+  assert.equal(recovered.queue.serviceStartedAt, null);
   const recoveryNoticeCount = await prisma.notification.count({ where: { appointmentId: recovered.id } });
   await call(recovered.id);
   assert.equal(await prisma.queue.count({ where: { appointmentId: recovered.id } }), 1);
   assert.equal(await prisma.notification.count({ where: { appointmentId: recovered.id } }), recoveryNoticeCount);
+  await serve(recovered.id);
   await recordDoctorAppointmentDiagnosis(doctorUser.id, recovered.id, { diagnosis: "Legacy called consultation", finishConsultation: true });
 
   await prisma.appointment.update({ where: { id: appointmentIds[6] }, data: { status: "CANCELLED" } });
@@ -225,8 +293,9 @@ try {
   await assert.rejects(recordDoctorAppointmentDiagnosis(doctorUser.id, appointmentIds[5], { diagnosis: "Must not finish schedule", finishConsultation: true }), error => error.statusCode === 409);
   assert.equal((await load(appointmentIds[5])).diagnosis, "Routine follow-up");
   assert.equal(await prisma.paymentRecord.count({ where: { appointmentId: appointmentIds[5] } }), 0);
-  console.log("Direct appointment call: automatic serving, atomic doctor finish/billing, rollback, legacy recovery, retries and schedule compatibility passed.");
+  console.log("Appointment call then serve: explicit secretary transitions, doctor finish/billing, guards, rollback, legacy recovery, retries and schedule compatibility passed.");
 } finally {
+  mock.timers.reset();
   if (appointmentIds.length) {
     await prisma.notification.deleteMany({ where: { appointmentId: { in: appointmentIds } } });
     await prisma.priorityRequest.deleteMany({ where: { appointmentId: { in: appointmentIds } } });

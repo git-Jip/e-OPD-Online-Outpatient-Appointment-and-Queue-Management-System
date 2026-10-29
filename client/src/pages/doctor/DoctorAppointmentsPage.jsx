@@ -710,7 +710,7 @@ export function DoctorAppointmentsPage({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 md:justify-end">
-                    {["WAITING", "CALLED"].includes(queue.status) ? (
+                    {queue.status === "WAITING" ? (
                       <button
                         type="button"
                         onClick={() => handleCallPatient(appointment.id)}
@@ -720,11 +720,21 @@ export function DoctorAppointmentsPage({
                         {assigningAppointmentId === appointment.id ? "Calling..." : "Call patient"}
                       </button>
                     ) : null}
+                    {queue.status === "CALLED" ? (
+                      <button
+                        type="button"
+                        onClick={() => handleQueueStatus(queue.id, "SERVING")}
+                        disabled={queueBusy || assigningAppointmentId === appointment.id}
+                        className="primary-action inline-flex h-10 items-center px-4 py-0 text-sm disabled:opacity-60"
+                      >
+                        {busy("SERVING") ? "Starting..." : "Serve now"}
+                      </button>
+                    ) : null}
                     {["WAITING", "CALLED"].includes(queue.status) ? (
                       <button
                         type="button"
                         onClick={() => handleQueueStatus(queue.id, "SKIPPED")}
-                        disabled={queueBusy}
+                        disabled={queueBusy || assigningAppointmentId === appointment.id}
                         className="quiet-action h-10 px-4 py-0 text-sm disabled:opacity-60"
                       >
                         {busy("SKIPPED") ? "Updating..." : "Skip"}
@@ -854,7 +864,9 @@ export function DoctorAppointmentsPage({
             const queueBusy = appointment.queue &&
               queueActionKey.startsWith(`${appointment.queue.id}:`);
             const canCallQueue =
-              runsQueueFromCard && ["WAITING", "CALLED"].includes(queueStatus);
+              runsQueueFromCard && queueStatus === "WAITING" && callWindow.canCall;
+            const canServeQueue =
+              runsQueueFromCard && queueStatus === "CALLED" && callWindow.canCall;
             const canSkipQueue =
               runsQueueFromCard && ["WAITING", "CALLED"].includes(queueStatus);
             const isWaitingForTurn =
@@ -991,7 +1003,7 @@ export function DoctorAppointmentsPage({
                 )
               ) : isWaitingForTurn ? (
                 <p className="mt-4 text-sm font-semibold text-ink-soft">
-                  Diagnosis entry becomes available when this patient is Now serving.
+                  Diagnosis entry becomes available after the secretary starts the consultation.
                 </p>
               ) : cancellable.includes(appointment.status) ? (
                 cancelId === appointment.id ? (
@@ -1047,11 +1059,23 @@ export function DoctorAppointmentsPage({
                           : "Call patient"}
                       </button>
                     ) : null}
+                    {canServeQueue ? (
+                      <button
+                        type="button"
+                        onClick={() => handleQueueStatus(appointment.queue.id, "SERVING")}
+                        disabled={queueBusy || assigningAppointmentId === appointment.id}
+                        className="primary-action rounded-xl px-4 py-2 text-sm disabled:opacity-60"
+                      >
+                        {queueActionKey === `${appointment.queue.id}:SERVING`
+                          ? "Starting..."
+                          : "Serve now"}
+                      </button>
+                    ) : null}
                     {canSkipQueue ? (
                       <button
                         type="button"
                         onClick={() => handleQueueStatus(appointment.queue.id, "SKIPPED")}
-                        disabled={queueBusy}
+                        disabled={queueBusy || assigningAppointmentId === appointment.id}
                         className="quiet-action rounded-xl px-4 py-2 text-sm disabled:opacity-60"
                       >
                         {queueActionKey === `${appointment.queue.id}:SKIPPED`

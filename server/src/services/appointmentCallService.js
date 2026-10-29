@@ -13,11 +13,12 @@ export async function callBookedAppointment(transaction, userId, appointment, do
   if (appointment.appointmentDate.toISOString().slice(0, 10) !== getBusinessDateText(now)) {
     throw new AppError("Patients can only be called on their appointment date.", 409);
   }
-  if (appointment.queue?.status === "SERVING" && appointment.status === "IN_CONSULTATION") {
+  if ((appointment.queue?.status === "CALLED" && appointment.status === "IN_QUEUE") ||
+    (appointment.queue?.status === "SERVING" && appointment.status === "IN_CONSULTATION")) {
     return; // Repeated clicks must not call or notify a patient twice.
   }
   if (!(appointment.queue
-    ? ["WAITING", "CALLED"].includes(appointment.queue.status) && appointment.status === "IN_QUEUE"
+    ? appointment.queue.status === "WAITING" && appointment.status === "IN_QUEUE"
     : ["CONFIRMED", "CHECKED_IN"].includes(appointment.status))) {
     throw new AppError("This appointment can no longer be called.", 409);
   }
@@ -41,16 +42,16 @@ export async function callBookedAppointment(transaction, userId, appointment, do
   }
   const updated = await transaction.queue.updateMany({
     where: { id: queue.id, status: queue.status, queueSession: { is: { status: "OPEN" } } },
-    data: { status: "SERVING", calledAt: queue.calledAt ?? now, serviceStartedAt: now },
+    data: { status: "CALLED", calledAt: queue.calledAt ?? now, serviceStartedAt: null },
   });
   if (!updated.count) {
     throw new AppError("This appointment changed. Refresh the appointment list.", 409);
   }
-  const consultation = await transaction.appointment.updateMany({
-    where: { id: appointment.id, doctorId: doctor.id, status: "IN_QUEUE", queue: { is: { id: queue.id, status: "SERVING" } } },
-    data: { status: "IN_CONSULTATION" },
+  const calledAppointment = await transaction.appointment.updateMany({
+    where: { id: appointment.id, doctorId: doctor.id, status: "IN_QUEUE", queue: { is: { id: queue.id, status: "CALLED" } } },
+    data: { status: "IN_QUEUE" },
   });
-  if (!consultation.count) {
+  if (!calledAppointment.count) {
     throw new AppError("This appointment changed. Refresh the appointment list.", 409);
   }
   await transaction.queueSession.update({ where: { id: session.id }, data: { currentlyServingNumber: queue.queueNumber } });
@@ -61,6 +62,6 @@ export async function callBookedAppointment(transaction, userId, appointment, do
   } });
   await transaction.auditTrail.create({ data: {
     actorUserId: userId, action: "QUEUE_STATUS_CHANGED", entityType: "QUEUE", entityId: queue.id,
-    newValues: { appointmentId: appointment.id, from: queue.status, to: "SERVING", doctorId: doctor.id },
+    newValues: { appointmentId: appointment.id, from: queue.status, to: "CALLED", doctorId: doctor.id },
   } });
 }

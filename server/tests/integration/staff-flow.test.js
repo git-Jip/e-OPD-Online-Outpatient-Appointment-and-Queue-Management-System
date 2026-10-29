@@ -748,6 +748,10 @@ try {
     );
   }
 
+  await assert.rejects(request(`/doctor/queues/${assignedQueue.id}/status`, {
+    method: "PATCH", headers: secretaryHeaders,
+    body: JSON.stringify({ status: "SERVING" }),
+  }), /409: Call the patient before starting the consultation/);
   for (const headers of [authHeaders, doctorHeaders]) {
     await assert.rejects(request(`/doctor/appointments/${onlineAppointment.id}/call`, {
       method: "POST", headers,
@@ -756,14 +760,34 @@ try {
   const directlyCalled = await request(`/doctor/appointments/${onlineAppointment.id}/call`, {
     method: "POST", headers: secretaryHeaders,
   });
-  assert.equal(directlyCalled.appointment.queue.status, "SERVING");
-  assert.equal(directlyCalled.appointment.status, "IN_CONSULTATION");
+  assert.equal(directlyCalled.appointment.queue.status, "CALLED");
+  assert.equal(directlyCalled.appointment.status, "IN_QUEUE");
   assert.equal(directlyCalled.message, "Patient called.");
   const repeatedCall = await request(`/doctor/appointments/${onlineAppointment.id}/call`, {
     method: "POST", headers: secretaryHeaders,
   });
   assert.equal(repeatedCall.appointment.queue.id, assignedQueue.id);
   assert.equal(await prisma.notification.count({ where: { appointmentId: onlineAppointment.id, title: "Doctor ready" } }), 1);
+  const calledRecord = await prisma.queue.findUniqueOrThrow({ where: { id: assignedQueue.id } });
+  assert.equal(calledRecord.serviceStartedAt, null);
+  await assert.rejects(request(`/doctor/appointments/${onlineAppointment.id}/diagnosis`, {
+    method: "PATCH", headers: doctorHeaders,
+    body: JSON.stringify({ diagnosis: "Cannot finish before Serve now", finishConsultation: true }),
+  }), /409: Diagnosis can only be recorded for the patient currently being served/);
+  for (const headers of [authHeaders, doctorHeaders]) {
+    await assert.rejects(request(`/doctor/queues/${assignedQueue.id}/status`, {
+      method: "PATCH", headers,
+      body: JSON.stringify({ status: "SERVING" }),
+    }), /403:/);
+  }
+  const servedAppointment = await request(`/doctor/queues/${assignedQueue.id}/status`, {
+    method: "PATCH", headers: secretaryHeaders,
+    body: JSON.stringify({ status: "SERVING" }),
+  });
+  assert.equal(servedAppointment.queue.status, "SERVING");
+  const servedRecord = await prisma.appointment.findUniqueOrThrow({ where: { id: onlineAppointment.id }, include: { queue: true } });
+  assert.equal(servedRecord.status, "IN_CONSULTATION");
+  assert.ok(servedRecord.queue.serviceStartedAt);
 
   const waitingAppointment = await prisma.appointment.create({
     data: {
