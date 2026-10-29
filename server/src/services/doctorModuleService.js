@@ -1406,13 +1406,30 @@ export async function updateSecretaryQueueEntryStatus(
     throw new AppError("Queue entry not found.", 404);
   }
 
-  if (queue.appointment?.bookingPath === "APPOINTMENT") {
+  const isBookedAppointment = queue.appointment?.bookingPath === "APPOINTMENT";
+  if (isBookedAppointment) {
+    const actor = await prisma.user.findUnique({ where: { id: userId }, select: { role: { select: { code: true } } } });
+    if (actor?.role.code !== "DOCTOR_SECRETARY") {
+      throw new AppError("Only the Secretary can manage this appointment's clinic actions.", 403);
+    }
     if (status === "COMPLETED") {
       throw new AppError("The doctor finishes this appointment when saving the diagnosis.", 409);
     }
     if (status === "CALLED") {
       const appointment = await assignSecretaryAppointmentToQueue(userId, queue.appointmentId, { callPatient: true });
       return { id: appointment.queue.id, queueNumber: appointment.queue.queueNumber, status: appointment.queue.status };
+    }
+    if (status === "SERVING") {
+      const today = getBusinessDateText();
+      if (dateText(queue.appointment.appointmentDate) !== today || dateText(queue.queueSession.queueDate) !== today) {
+        throw new AppError("Patients can only be served on their appointment date.", 409);
+      }
+      if (queue.queueSession.status !== "OPEN") {
+        throw new AppError("The clinic must be open before starting a consultation.", 409);
+      }
+      if (queue.status !== "CALLED" || queue.appointment.status !== "IN_QUEUE") {
+        throw new AppError("Call the patient before starting the consultation.", 409);
+      }
     }
   }
 
@@ -1477,6 +1494,9 @@ export async function updateSecretaryQueueEntryStatus(
           const now = new Date();
           const today = getBusinessDateText(now);
           const clinicDate = dateText(queue.queueSession.queueDate);
+          if (isBookedAppointment && clinicDate !== today) {
+            throw new AppError("Patients can only be served on their appointment date.", 409);
+          }
           const clinicEndTime = clinicDate === today
             ? await resolveClinicEndTime({
                 doctorId: doctor.id,
@@ -1497,7 +1517,7 @@ export async function updateSecretaryQueueEntryStatus(
             status: queue.status,
             appointmentId: queue.appointmentId,
             queueSession: {
-              is: { status: status === "CALLED" ? "OPEN" : { not: "CLOSED" } },
+              is: { status: status === "CALLED" || (isBookedAppointment && status === "SERVING") ? "OPEN" : { not: "CLOSED" } },
             },
           },
           data: queueData,

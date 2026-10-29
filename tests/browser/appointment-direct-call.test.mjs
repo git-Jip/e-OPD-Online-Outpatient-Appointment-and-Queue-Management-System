@@ -67,6 +67,9 @@ try {
   const writes = [];
   const errors = [];
   let failCall = false;
+  let failServe = false;
+  let holdServe = false;
+  let releaseServe;
   let failDiagnosis = false;
   page.on("pageerror", error => errors.push(error.message));
   await page.route("**/api/**", async route => {
@@ -78,8 +81,8 @@ try {
       if (url.pathname.endsWith("/call")) {
         if (failCall) return route.fulfill({ status: 409, json: { message: "Finish the current patient before calling another patient." } });
         const row = [...records, legacy].find(row => row.id === segments.at(-2));
-        row.status = "IN_CONSULTATION";
-        row.queue = { id: `queue-${row.id}`, status: "SERVING", queueNumber: 981, lane: "APPOINTMENT", boardPosition: 1 };
+        row.status = "IN_QUEUE";
+        row.queue = { id: `queue-${row.id}`, status: "CALLED", queueNumber: 981, lane: "APPOINTMENT", boardPosition: 1, calledAt: `${today}T01:00:00Z`, serviceStartedAt: null };
         return route.fulfill({ json: { appointment: row, message: "Patient called." } });
       }
       if (url.pathname.endsWith("/diagnosis")) {
@@ -94,8 +97,11 @@ try {
         return route.fulfill({ json: { appointment: row } });
       }
       if (url.pathname.endsWith("/status")) {
+        if (failServe) return route.fulfill({ status: 409, json: { message: "The clinic must be open before starting a consultation." } });
+        if (holdServe) await new Promise(resolve => { releaseServe = resolve; });
         const row = [...records, legacy].find(row => row.queue?.id === segments.at(-2));
         row.queue.status = request.postDataJSON().status;
+        row.queue.serviceStartedAt = `${today}T01:05:00Z`;
         row.status = row.queue.status === "SERVING" ? "IN_CONSULTATION" : "IN_QUEUE";
         return route.fulfill({ json: { queue: row.queue } });
       }
@@ -130,11 +136,15 @@ try {
   await card("booked").getByRole("button", { name: "Call patient", exact: true }).click();
   const board = page.locator("section").filter({ has: page.getByRole("heading", { name: "Patients ready for consultation", exact: true }) }).last();
   const bookedRow = board.locator(".grid").filter({ has: page.getByRole("heading", { name: "Patient booked", exact: true }) }).first();
-  await expect(bookedRow.getByText("In consultation", { exact: true })).toBeVisible();
+  await expect(bookedRow.getByText("Called", { exact: true })).toBeVisible();
+  await expect(bookedRow.getByRole("button", { name: "Serve now", exact: true })).toBeVisible();
+  await expect(bookedRow.getByRole("button", { name: "Call patient", exact: true })).toHaveCount(0);
   await expect(bookedRow).toContainText("Booked time: 09:00–09:30");
   await expect(page.getByText("Patient called.", { exact: true })).toBeVisible();
   assert.ok(writes.every(write => write.path.endsWith("/call")), "A booked visit must call directly, without a separate admission request.");
-  await expect(page.getByRole("button", { name: /^(Serve now|Complete)$/ })).toHaveCount(0);
+  assert.equal(records[0].status, "IN_QUEUE");
+  assert.equal(records[0].queue.serviceStartedAt, null, "Calling must not start the consultation.");
+  await expect(page.getByRole("button", { name: "Complete", exact: true })).toHaveCount(0);
   await expect(page.getByText(/Queue #|Queue number|981/)).toHaveCount(0);
   await page.screenshot({ path: path.join(output, "secretary-desktop.png"), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -145,6 +155,32 @@ try {
   await expect(card("future").getByRole("button", { name: "Call patient", exact: true })).toHaveCount(0);
   await expect(card("future")).toContainText("Call patient on the appointment date");
   await expect(page.getByText(/Queue #|Queue number|981/)).toHaveCount(0);
+  await open("/doctor/appointments");
+  await expect(card("booked").getByText("Called", { exact: true })).toBeVisible();
+  await expect(card("booked").getByRole("button", { name: /diagnosis/i })).toHaveCount(0);
+  await expect(card("booked")).toContainText("after the secretary starts the consultation");
+  await expect(page.getByRole("button", { name: /^(Call patient|Serve now)$/ })).toHaveCount(0);
+  await open("/secretary/appointments");
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  failServe = true;
+  await bookedRow.getByRole("button", { name: "Serve now", exact: true }).click();
+  await expect(page.getByText("The clinic must be open before starting a consultation.", { exact: true })).toBeVisible();
+  await expect(bookedRow.getByText("Called", { exact: true })).toBeVisible();
+  assert.equal(records[0].queue.status, "CALLED");
+  assert.equal(records[0].queue.serviceStartedAt, null);
+  failServe = false;
+  holdServe = true;
+  await bookedRow.getByRole("button", { name: "Serve now", exact: true }).click();
+  await expect(bookedRow.getByRole("button", { name: "Starting...", exact: true })).toBeDisabled();
+  await expect(bookedRow.getByRole("button", { name: "Skip", exact: true })).toBeDisabled();
+  releaseServe();
+  holdServe = false;
+  await expect(bookedRow.getByText("In consultation", { exact: true })).toBeVisible();
+  await expect(bookedRow).toContainText("The doctor will save the diagnosis and finish this visit.");
+  await expect(bookedRow.getByRole("button", { name: /^(Call patient|Serve now|Complete)$/ })).toHaveCount(0);
+  assert.deepEqual(writes.at(-1), { path: "/api/doctor/queues/queue-booked/status", method: "PATCH", body: { status: "SERVING" } });
+  await expect(page.getByText(/Queue #|Queue number|981/)).toHaveCount(0);
+  await page.screenshot({ path: path.join(output, "secretary-serving.png"), fullPage: true });
   await open("/doctor/appointments");
   await expect(card("booked").getByText("In consultation", { exact: true })).toBeVisible();
   await expect(card("booked").getByRole("button", { name: "Record diagnosis", exact: true })).toBeVisible();
@@ -177,16 +213,17 @@ try {
   await expect(page.getByText("Patient booked", { exact: true })).toBeVisible();
   await expect(page.getByText("Acute viral syndrome", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /diagnosis/i })).toHaveCount(0);
-  // A visit called by an older client still uses the same single action.
+  // A previously called visit resumes with Serve now, without calling twice.
   legacy.queue.status = "CALLED";
   await open("/secretary/appointments");
   const legacyRow = page.locator(".grid").filter({ has: page.getByRole("heading", { name: "Patient legacy", exact: true }) }).last();
-  await legacyRow.getByRole("button", { name: "Call patient", exact: true }).click();
+  await expect(legacyRow.getByRole("button", { name: "Call patient", exact: true })).toHaveCount(0);
+  await legacyRow.getByRole("button", { name: "Serve now", exact: true }).click();
   await expect(legacyRow.getByText("In consultation", { exact: true })).toBeVisible();
-  assert.equal(writes.at(-1).path, "/api/doctor/appointments/legacy/call");
-  await expect(page.getByRole("button", { name: /^(Serve now|Complete)$/ })).toHaveCount(0);
+  assert.deepEqual(writes.at(-1), { path: "/api/doctor/queues/queue-legacy/status", method: "PATCH", body: { status: "SERVING" } });
+  await expect(page.getByRole("button", { name: "Complete", exact: true })).toHaveCount(0);
   assert.deepEqual(errors, []);
-  console.log(`PASS: call starts consultation immediately, legacy calls recover, doctor finishes with diagnosis, failures preserve input, history and SCHEDULE numbering remain correct. Screenshots: ${output}`);
+  console.log(`PASS: secretary calls then starts consultation, legacy called visits resume, doctor finishes with diagnosis, failed starts and diagnosis saves remain retryable, history and SCHEDULE numbering remain correct. Screenshots: ${output}`);
 } finally {
   await browser?.close();
   await server.close();
