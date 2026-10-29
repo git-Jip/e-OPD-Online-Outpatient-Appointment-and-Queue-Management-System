@@ -1,0 +1,152 @@
+/* global window, document */
+import assert from "node:assert/strict";
+import console from "node:console";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL, URL } from "node:url";
+import { chromium, expect } from "@playwright/test";
+
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const { createServer } = await import(pathToFileURL(path.join(root, "client/node_modules/vite/dist/node/index.js")));
+const { default: react } = await import(pathToFileURL(path.join(root, "client/node_modules/@vitejs/plugin-react/dist/index.js")));
+const { default: tailwindcss } = await import(pathToFileURL(path.join(root, "client/node_modules/@tailwindcss/vite/dist/index.mjs")));
+const entry = `
+  import React from 'react'; import {createRoot} from 'react-dom/client';
+  import {MemoryRouter} from 'react-router-dom';
+  import {DoctorAppointmentsPage} from '/src/pages/doctor/DoctorAppointmentsPage.jsx';
+  import {SecretaryAppointmentsPage} from '/src/pages/doctor-secretary/SecretaryAppointmentsPage.jsx';
+  import {StaffAppointmentsPage} from '/src/pages/opd-staff/StaffAppointmentsPage.jsx';
+  import {api} from '/src/services/api.js'; import '/src/styles.css';
+  api.defaults.baseURL=location.origin+'/api';
+  createRoot(document.getElementById('root')).render(<MemoryRouter><main className="mx-auto max-w-7xl p-4 sm:p-6">{
+    location.pathname.startsWith('/secretary') ? <SecretaryAppointmentsPage/> :
+    location.pathname.startsWith('/staff') ? <StaffAppointmentsPage/> : <DoctorAppointmentsPage/>
+  }</main></MemoryRouter>);
+`;
+const server = await createServer({
+  configFile: false, root: path.join(root, "client"), logLevel: "error",
+  cacheDir: path.join(root, "node_modules/.cache/appointment-call-browser"),
+  plugins: [{ name: "appointment-call-fixture", enforce: "pre",
+    resolveId(id) { if (id === "/fixture.jsx") return "/__appointment-call.jsx"; },
+    load(id) {
+      if (id === "/__appointment-call.jsx") return entry;
+      if (id.replaceAll("\\", "/").endsWith("/hooks/useRealtimeRefresh.js")) return `
+        import {useEffect} from 'react'; export function useRealtimeRefresh(callback){
+          useEffect(()=>{window.addEventListener('clinic:refresh',callback);return()=>window.removeEventListener('clinic:refresh',callback)},[callback]);
+        }`;
+    },
+    configureServer(instance) { instance.middlewares.use(async (req, res, next) => {
+      if (!["/secretary/appointments", "/doctor/appointments", "/staff/appointments"].includes(req.url)) return next();
+      res.setHeader("Content-Type", "text/html");
+      res.end(await instance.transformIndexHtml(req.url, '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module" src="/fixture.jsx"></script></body></html>'));
+    }); },
+  }, react(), tailwindcss()],
+  resolve: { dedupe: ["react", "react-dom"] },
+  server: { host: "127.0.0.1", port: 0, fs: { allow: [root, await fs.realpath(path.join(root, "client/node_modules"))] } },
+  optimizeDeps: { entries: [], include: ["react", "react-dom/client", "react-router-dom", "axios"] },
+});
+let browser;
+try {
+  await server.listen();
+  browser = await chromium.launch({ headless: true, channel: "chrome" });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "Asia/Manila" });
+  await page.clock.install({ time: new Date("2026-10-29T09:00:00+08:00") });
+  const today = "2026-10-29";
+  const doctor = { id: "doctor", name: "Dr. Reyes", specialization: "General Medicine", roomNumber: "104" };
+  const visit = (id, startTime, status = "CONFIRMED", queueStatus = null, bookingPath = "APPOINTMENT", date = today) => ({
+    id, startTime, endTime: `${startTime.slice(0, 2)}:30`, appointmentDate: date, status, bookingPath,
+    source: bookingPath === "APPOINTMENT" ? "WALK_IN" : "ONLINE", reasonForVisit: "Routine visit", diagnosis: "",
+    patient: { id: `patient-${id}`, name: `Patient ${id}`, contactNumber: "09171234567", email: null }, doctor,
+    queue: queueStatus ? { id: `queue-${id}`, status: queueStatus, queueNumber: 981, lane: bookingPath, boardPosition: 1 } : null,
+  });
+  const records = [visit("booked", "09:00"), visit("delayed", "08:00"), visit("early", "10:00"), visit("future", "09:00", "CONFIRMED", null, "APPOINTMENT", "2026-10-30")];
+  const legacy = visit("legacy", "08:30", "IN_QUEUE", "WAITING");
+  const clinic = visit("clinic", "09:00", "IN_QUEUE", "WAITING", "SCHEDULE");
+  clinic.queue.queueNumber = 77;
+  const writes = [];
+  const errors = [];
+  let failCall = false;
+  page.on("pageerror", error => errors.push(error.message));
+  await page.route("**/api/**", async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const segments = url.pathname.split("/");
+    if (request.method() !== "GET") {
+      writes.push({ path: url.pathname, method: request.method(), body: request.postData() ? request.postDataJSON() : null });
+      if (url.pathname.endsWith("/call")) {
+        if (failCall) return route.fulfill({ status: 409, json: { message: "Finish the current patient before calling another patient." } });
+        const row = records.find(row => row.id === segments.at(-2));
+        row.status = "IN_QUEUE";
+        row.queue = { id: `queue-${row.id}`, status: "CALLED", queueNumber: 981, lane: "APPOINTMENT", boardPosition: 1 };
+        return route.fulfill({ json: { appointment: row, message: "Patient called." } });
+      }
+      if (url.pathname.endsWith("/status")) {
+        const row = [...records, legacy].find(row => row.queue?.id === segments.at(-2));
+        row.queue.status = request.postDataJSON().status;
+        row.status = row.queue.status === "SERVING" ? "IN_CONSULTATION" : "IN_QUEUE";
+        return route.fulfill({ json: { queue: row.queue } });
+      }
+      return route.fulfill({ status: 405, json: { message: "Unexpected write." } });
+    }
+    if (url.pathname === "/api/staff/doctors") return route.fulfill({ json: { doctors: [doctor] } });
+    let appointments = [...records, legacy, clinic];
+    if (url.searchParams.get("view") === "TODAY") appointments = appointments.filter(row => row.appointmentDate === today);
+    if (url.searchParams.get("view") === "HISTORY") appointments = [];
+    return route.fulfill({ json: { appointments, summary: { total: appointments.length }, nextCursor: null } });
+  });
+  const base = `http://127.0.0.1:${server.httpServer.address().port}`;
+  const open = route => page.goto(base + route);
+  const card = name => page.locator("article").filter({ has: page.getByText(`Patient ${name}`, { exact: true }) });
+  const output = await fs.mkdtemp(path.join(os.tmpdir(), "eopd-appointment-call-"));
+  await open("/secretary/appointments");
+  await expect(card("booked").getByRole("button", { name: "Call patient", exact: true })).toBeVisible();
+  await expect(card("delayed").getByRole("button", { name: "Call patient", exact: true })).toBeVisible();
+  await expect(card("early").getByRole("button", { name: "Call patient", exact: true })).toHaveCount(0);
+  await expect(card("early")).toContainText("Call patient from 9:30 AM");
+  await expect(page.getByRole("button", { name: /Check in|Mark as waiting|Issue queue/ })).toHaveCount(0);
+  await expect(page.getByText(/Queue #|Queue number|981|IN QUEUE|CHECKED IN/)).toHaveCount(0);
+  await expect(page.getByText("Patient clinic", { exact: true })).toHaveCount(0);
+  failCall = true;
+  await card("booked").getByRole("button", { name: "Call patient", exact: true }).click();
+  await expect(page.getByText("Finish the current patient before calling another patient.", { exact: true })).toBeVisible();
+  await expect(card("booked").getByRole("button", { name: "Call patient", exact: true })).toBeVisible();
+  failCall = false;
+  await card("booked").getByRole("button", { name: "Call patient", exact: true }).click();
+  const board = page.locator("section").filter({ has: page.getByRole("heading", { name: "Patients ready for consultation", exact: true }) }).last();
+  const bookedRow = board.locator(".grid").filter({ has: page.getByRole("heading", { name: "Patient booked", exact: true }) }).first();
+  await expect(bookedRow.getByText("Called", { exact: true })).toBeVisible();
+  await expect(bookedRow).toContainText("Booked time: 09:00–09:30");
+  await expect(page.getByText("Patient called.", { exact: true })).toBeVisible();
+  assert.ok(writes.every(write => write.path.endsWith("/call")), "A booked visit must call directly, without a separate admission request.");
+  await bookedRow.getByRole("button", { name: "Serve now", exact: true }).click();
+  await expect(bookedRow.getByText("In consultation", { exact: true })).toBeVisible();
+  await expect(bookedRow.getByRole("button", { name: "Complete", exact: true })).toBeDisabled();
+  await expect(page.getByText(/Queue #|Queue number|981/)).toHaveCount(0);
+  await page.screenshot({ path: path.join(output, "secretary-desktop.png"), fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  await page.screenshot({ path: path.join(output, "secretary-mobile.png"), fullPage: true });
+  await page.getByRole("button", { name: "Other date", exact: true }).click();
+  await expect(card("future")).toBeVisible();
+  await expect(card("future").getByRole("button", { name: "Call patient", exact: true })).toHaveCount(0);
+  await expect(card("future")).toContainText("Call patient on the appointment date");
+  await expect(page.getByText(/Queue #|Queue number|981/)).toHaveCount(0);
+  await open("/doctor/appointments");
+  await expect(card("booked").getByText("In consultation", { exact: true })).toBeVisible();
+  await expect(card("booked").getByRole("button", { name: "Record diagnosis", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Call patient", exact: true })).toHaveCount(0);
+  await expect(page.getByText(/Queue #|Queue number|981/)).toHaveCount(0);
+  await open("/staff/appointments");
+  await expect(card("clinic")).toContainText("Queue #77");
+  await expect(card("booked")).toContainText("In consultation");
+  await expect(card("legacy").getByText("Waiting", { exact: true })).toHaveCount(0);
+  await expect(card("delayed")).toContainText("The secretary calls the patient");
+  await expect(page.getByText(/981/)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Mark as waiting|Check in|Call patient/ })).toHaveCount(0);
+  assert.deepEqual(errors, []);
+  console.log(`PASS: direct call, failure recovery, booked-time/date guards, stages, mobile and number-free appointments; SCHEDULE numbering preserved. Screenshots: ${output}`);
+} finally {
+  await browser?.close();
+  await server.close();
+}

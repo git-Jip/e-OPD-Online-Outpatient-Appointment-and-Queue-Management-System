@@ -535,7 +535,6 @@ export function PatientDashboard() {
   );
   const clinicQueues = queues.filter((queue) => queue.bookingPath === "SCHEDULE");
   const appointmentQueue = nextAppointment ? queues.find((queue) => queue.bookingPath === "APPOINTMENT" && queue.appointment?.id === nextAppointment.id) : undefined;
-  const showClinicQueue = clinicQueues.length > 0 || !nextAppointment;
 
   useEffect(() => {
     let active = true;
@@ -597,16 +596,16 @@ export function PatientDashboard() {
     <section className="space-y-7 pb-4">
       <PatientSummaryHeader firstName={firstName} />
 
-      <div className={`grid gap-6 ${showClinicQueue ? "xl:grid-cols-[minmax(0,1.25fr)_minmax(21rem,0.75fr)]" : "max-w-3xl"}`}>
-        {showClinicQueue ? <QueueMonitor
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(21rem,0.75fr)]">
+        <QueueMonitor
           queues={clinicQueues}
           error={error}
           loading={loadingQueue}
-        /> : null}
+        />
         <UpcomingAppointmentSummary
           appointment={nextAppointment}
           queue={appointmentQueue}
-          error={appointmentError || (!showClinicQueue ? error : "")}
+          error={appointmentError}
           loading={loadingAppointments}
         />
       </div>

@@ -42,10 +42,10 @@ export function WalkInRegistrationSuccess({
   return (
     <div aria-live="polite" className="mt-5 rounded-xl border border-success-200 bg-success-50 p-5">
       <p className="text-sm font-semibold text-success-700">
-        {bookedAppointment ? "Appointment confirmed" : "Queue number issued"}
+        {bookedAppointment ? "Appointment booked" : "Queue number issued"}
       </p>
       {bookedAppointment ? (
-        <p className="mt-2 text-sm text-success-900">The appointment is confirmed. A queue number will be issued after check-in.</p>
+        <p className="mt-2 text-sm text-success-900">The appointment is booked. The secretary will call the patient for consultation.</p>
       ) : (
         <p className="mt-1 text-4xl font-semibold tracking-tight text-success-900">
           {registration.queueNumber}

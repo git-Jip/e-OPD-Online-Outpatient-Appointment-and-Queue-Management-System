@@ -115,8 +115,8 @@ try {
   await expect(booked).toContainText("9:00 AM – 9:30 AM");
   await expect(booked).toContainText("Room 203");
   await expect(clinic).not.toContainText("Room null");
-  await expect(booked).toContainText("30 minutes before");
-  await expect(booked).toContainText("15 minutes after");
+  await expect(booked).toContainText("Please be at the clinic before your appointment time.");
+  await expect(booked).toContainText("The secretary will call you when the doctor is ready.");
   await expect(booked.getByText("Queue number", { exact: true })).toHaveCount(0);
 
   const output = await fs.mkdtemp(path.join(os.tmpdir(), "eopd-patient-visits-"));
@@ -136,7 +136,7 @@ try {
     assert.ok(geometry.pageWidth <= width + 1, `${name} should not scroll horizontally: ${JSON.stringify(geometry)}`);
     assert.deepEqual(geometry.overflow, [], `${name} cards and actions should stay inside the viewport.`);
     if (width < 640 && await activeTab.getAttribute("aria-pressed") === "true") {
-      const guidance = await booked.getByText(/30 minutes before.*15 minutes after/).boundingBox();
+      const guidance = await booked.getByText(/Please be at the clinic before your appointment time/).boundingBox();
       const cancellation = await booked.getByRole("button", { name: "Cancel appointment", exact: true }).boundingBox();
       assert.ok(guidance.width >= width / 2, "Check-in guidance must retain readable width on small screens.");
       assert.ok(cancellation.y >= guidance.y + guidance.height - 1, "Mobile cancellation should follow the check-in guidance.");
@@ -160,8 +160,8 @@ try {
   appointments[1].status = "IN_QUEUE";
   appointments[1].queue = { queueNumber: 981, status: "WAITING" };
   await page.reload();
-  await expect(booked.getByText("Waiting for consultation", { exact: true })).toBeVisible();
-  await expect(booked.getByText("Waiting", { exact: true })).toBeVisible();
+  await expect(booked.getByText("Before your visit", { exact: true })).toBeVisible();
+  await expect(booked.getByText("Waiting", { exact: true })).toHaveCount(0);
   await expect(booked).toContainText("9:00 AM – 9:30 AM");
   await expect(booked).not.toContainText("981");
   await expect(booked.getByText("Queue number", { exact: true })).toHaveCount(0);
@@ -185,7 +185,7 @@ try {
   appointments[1].queue = null;
   appointments[1].status = "CHECKED_IN";
   await page.reload();
-  await expect(booked.getByText("Waiting", { exact: true })).toBeVisible();
+  await expect(booked.getByText("Waiting", { exact: true })).toHaveCount(0);
   await expect(booked.getByRole("button", { name: "Cancel appointment", exact: true })).toBeVisible();
   await expect(booked.getByText("Checked in", { exact: true })).toHaveCount(0);
 

@@ -10,7 +10,7 @@ import { ensureSystemRoles } from "../../src/services/roleService.js";
 import { toDatabaseDate } from "../../src/services/doctorService.js";
 import { autoCloseEndedQueueSessions } from "../../src/services/queueSessionClosureService.js";
 
-const stamp = Date.now().toString().slice(-8);
+const stamp = Date.now().toString().slice(-7); // Four-digit mobile prefix + seven digits.
 const staffEmail = `staff-flow-${stamp}@eopd.test`;
 const doctorEmail = `staff-doctor-${stamp}@eopd.test`;
 const secretaryEmail = `staff-secretary-${stamp}@eopd.test`;
@@ -143,6 +143,12 @@ try {
     include: { doctor: true },
   });
   doctorUserId = doctorUser.id;
+  // Keep the fixture clinic open when this test runs after the morning visit.
+  await prisma.doctorSchedule.create({ data: {
+    doctorId: doctorUser.doctor.id, createdById: doctorUserId,
+    dayOfWeek: ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"][today.getUTCDay()],
+    startTime: "00:00", endTime: "23:59", effectiveFrom: today,
+  } });
   const doctorConsultationPriceRule = await prisma.doctorServicePriceRule.create({
     data: {
       doctorId: doctorUser.doctor.id,
@@ -640,6 +646,7 @@ try {
     },
   );
   assert.equal(checkedIn.appointment.status, "IN_QUEUE");
+  assert.equal(checkedIn.appointment.bookingPath, "APPOINTMENT");
   assert.equal(checkedIn.appointment.queue.queueNumber, 2);
 
   // Repeating the secretary action is idempotent and cannot issue a second number.
@@ -741,11 +748,21 @@ try {
     );
   }
 
-  await request(`/doctor/queues/${assignedQueue.id}/status`, {
-    method: "PATCH",
-    headers: secretaryHeaders,
-    body: JSON.stringify({ status: "CALLED" }),
+  for (const headers of [authHeaders, doctorHeaders]) {
+    await assert.rejects(request(`/doctor/appointments/${onlineAppointment.id}/call`, {
+      method: "POST", headers,
+    }), /403:/);
+  }
+  const directlyCalled = await request(`/doctor/appointments/${onlineAppointment.id}/call`, {
+    method: "POST", headers: secretaryHeaders,
   });
+  assert.equal(directlyCalled.appointment.queue.status, "CALLED");
+  assert.equal(directlyCalled.message, "Patient called.");
+  const repeatedCall = await request(`/doctor/appointments/${onlineAppointment.id}/call`, {
+    method: "POST", headers: secretaryHeaders,
+  });
+  assert.equal(repeatedCall.appointment.queue.id, assignedQueue.id);
+  assert.equal(await prisma.notification.count({ where: { appointmentId: onlineAppointment.id, title: "Doctor ready" } }), 1);
 
   const waitingAppointment = await prisma.appointment.create({
     data: {
@@ -772,7 +789,7 @@ try {
       headers: secretaryHeaders,
       body: JSON.stringify({ status: "CALLED" }),
     }),
-    /409: Finish queue number 2 before calling another patient/,
+    /409: Finish the current patient before calling another patient/,
   );
   await request(`/doctor/queues/${waitingQueue.appointment.queue.id}/status`, {
     method: "PATCH",
@@ -959,6 +976,7 @@ try {
     await prisma.appointment.deleteMany({
       where: { doctor: { userId: doctorUserId } },
     });
+    await prisma.doctorSchedule.deleteMany({ where: { doctor: { userId: doctorUserId } } });
   }
   if (consultationPriceRuleId) {
     if (consultationPriceRuleSnapshot) {

@@ -469,9 +469,17 @@ export async function assignAppointmentQueue(req, res) {
     id,
   );
   res.status(201).json({
-    message: `Patient checked in. Queue #${appointment.queue.queueNumber} was assigned and the patient was notified.`,
+    message: appointment.bookingPath === "APPOINTMENT"
+      ? "Patient registered for the appointment and notified."
+      : `Queue #${appointment.queue.queueNumber} was assigned and the patient was notified.`,
     appointment,
   });
+}
+
+export async function callAppointmentPatient(req, res) {
+  const { id } = doctorModuleIdSchema.parse(req.params);
+  const appointment = await assignSecretaryAppointmentToQueue(req.auth.userId, id, { callPatient: true });
+  res.json({ message: "Patient called.", appointment });
 }
 
 export async function cancelAppointment(req, res) {

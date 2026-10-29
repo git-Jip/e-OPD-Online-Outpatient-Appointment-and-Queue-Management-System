@@ -5,6 +5,7 @@ import {
   archivePatientRecord,
   autoAssignQueues,
   assignAppointmentQueue,
+  callAppointmentPatient,
   createSecretaryWalkIn,
   findWalkInPatients,
   callQueue,
@@ -224,6 +225,11 @@ doctorModuleRouter.post(
   "/appointments/:id/queue",
   authorizeRoles("DOCTOR_SECRETARY"),
   assignAppointmentQueue,
+);
+doctorModuleRouter.post(
+  "/appointments/:id/call",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  callAppointmentPatient,
 );
 doctorModuleRouter.post(
   "/walk-ins",

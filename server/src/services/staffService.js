@@ -47,6 +47,7 @@ function serializeAppointment(appointment) {
     startTime: appointment.startTime,
     endTime: appointment.endTime,
     source: appointment.source,
+    bookingPath: appointment.bookingPath,
     status: appointment.status,
     reasonForVisit: appointment.reasonForVisit,
     diagnosis: appointment.diagnosis,
@@ -775,7 +776,7 @@ export async function updateQueueEntryStatus(userId, queueId, status) {
           });
           if (activeEntry) {
             throw new AppError(
-              `Finish queue number ${activeEntry.queueNumber} before calling another patient.`,
+              "Finish the current patient before calling another patient.",
               409,
             );
           }

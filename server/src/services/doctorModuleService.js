@@ -28,6 +28,7 @@ import { getBusinessDateText, getBusinessTimeText } from "../common/utils/date.j
 import { toDatabaseDate } from "./doctorService.js";
 import { cancelActiveQueueEntry, patientQueueStatusNotice } from "./queueService.js";
 import { checkInAppointmentToQueue } from "./appointmentCheckInService.js";
+import { callBookedAppointment } from "./appointmentCallService.js";
 import { expirePastAppointments } from "./appointmentExpiryService.js";
 import { ensureConsultationCharge } from "./consultationBillingService.js";
 import { autoCloseEndedQueueSessions } from "./queueSessionClosureService.js";
@@ -1115,14 +1116,16 @@ export async function recordDoctorAppointmentDiagnosis(
   return serializeDoctorAppointment(updated);
 }
 
-export async function assignSecretaryAppointmentToQueue(userId, appointmentId) {
+export async function assignSecretaryAppointmentToQueue(userId, appointmentId, { callPatient = false } = {}) {
   const reviewer = await prisma.user.findUnique({
     where: { id: userId },
     select: { role: { select: { code: true } } },
   });
 
   if (reviewer?.role.code !== "DOCTOR_SECRETARY") {
-    throw new AppError("Only the Secretary can check in this patient.", 403);
+    throw new AppError(callPatient
+      ? "Only the Secretary can call this patient."
+      : "Only the Secretary can check in this patient.", 403);
   }
 
   const doctor = await getDoctorForUser(userId);
@@ -1141,6 +1144,14 @@ export async function assignSecretaryAppointmentToQueue(userId, appointmentId) {
 
         if (!appointment) {
           throw new AppError("Appointment not found.", 404);
+        }
+
+        if (callPatient) {
+          await callBookedAppointment(transaction, userId, appointment, doctor);
+          return transaction.appointment.findUniqueOrThrow({
+            where: { id: appointment.id },
+            include: { patient: { include: { user: true } }, queue: true },
+          });
         }
 
         if (appointment.status === "IN_QUEUE" && appointment.queue) {
@@ -1194,11 +1205,11 @@ export async function assignSecretaryAppointmentToQueue(userId, appointmentId) {
     );
   } catch (error) {
     if (error.code === "P2002") {
-      throw new AppError("This appointment already has a queue number.", 409);
+      throw new AppError("This appointment is already registered at the clinic.", 409);
     }
     if (isSerializationConflict(error)) {
       throw new AppError(
-        "This appointment changed while the patient was being checked in. Refresh the appointment list.",
+        "This appointment changed. Refresh the appointment list.",
         409,
       );
     }
@@ -1461,7 +1472,7 @@ export async function updateSecretaryQueueEntryStatus(
 
           if (activeEntry) {
             throw new AppError(
-              `Finish queue number ${activeEntry.queueNumber} before calling another patient.`,
+              "Finish the current patient before calling another patient.",
               409,
             );
           }
