@@ -92,6 +92,29 @@ const medicalRequestStatuses = {
   CANCELLED: { tone: "muted", icon: "dash" },
 };
 
+const accountStatuses = {
+  ACTIVE: { tone: "success", icon: "check" },
+  INACTIVE: { tone: "muted", icon: "dash" },
+  SUSPENDED: { tone: "danger", icon: "cross" },
+  ARCHIVED: { tone: "muted", icon: "dash" },
+  UNKNOWN: { tone: "neutral", icon: "dash" },
+};
+
+const backupStatuses = {
+  PENDING: { tone: "pending", icon: "clock" },
+  COMPLETED: { tone: "success", icon: "check" },
+  FAILED: { tone: "danger", icon: "cross" },
+  RESTORED: { tone: "success", icon: "checkDouble" },
+  UNKNOWN: { tone: "neutral", icon: "dash" },
+};
+
+const reportStatuses = {
+  GENERATING: { tone: "pending", icon: "clock" },
+  READY: { tone: "success", icon: "check" },
+  FAILED: { tone: "danger", icon: "cross" },
+  UNKNOWN: { tone: "neutral", icon: "dash" },
+};
+
 const statusSets = {
   appointment: { map: appointmentStatuses, fallback: "NO_SHOW" },
   queue: { map: queueStatuses, fallback: "WAITING" },
@@ -99,6 +122,9 @@ const statusSets = {
   payment: { map: paymentStatuses, fallback: "UNPAID" },
   patientPayment: { map: patientPaymentStatuses, fallback: "UNPAID" },
   medicalRequest: { map: medicalRequestStatuses, fallback: "CANCELLED" },
+  account: { map: accountStatuses, fallback: "UNKNOWN" },
+  backup: { map: backupStatuses, fallback: "UNKNOWN" },
+  report: { map: reportStatuses, fallback: "UNKNOWN" },
 };
 
 /**

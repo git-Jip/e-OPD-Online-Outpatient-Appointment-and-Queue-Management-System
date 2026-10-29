@@ -88,3 +88,12 @@ export function getAppointmentCheckInWindow(appointment, now = new Date()) {
 
   return { phase: "OPEN", canCheckIn: true };
 }
+
+// A direct call replaces the separate arrival action. A delayed consultation
+// stays callable; the server still checks clinic hours and the active patient.
+export function getAppointmentCallWindow(appointment, now = new Date()) {
+  const window = getAppointmentCheckInWindow(appointment, now);
+  return window.phase === "LATE"
+    ? { phase: "OPEN", canCall: true }
+    : { ...window, canCall: window.canCheckIn };
+}

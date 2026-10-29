@@ -89,6 +89,7 @@ export async function assignQueueEntry(
   userId,
   appointment,
   priorityCategory,
+  { notifyPatient = true } = {},
 ) {
   let session = await transaction.queueSession.upsert({
     where: {
@@ -154,7 +155,7 @@ export async function assignQueueEntry(
     });
   }
 
-  await transaction.notification.create({
+  if (notifyPatient) await transaction.notification.create({
     data: {
       userId: patient.userId,
       appointmentId: appointment.id,

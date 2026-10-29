@@ -1,21 +1,21 @@
 import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 import { useCallback, useEffect, useState } from "react";
 import { DiagnosisInput } from "../../components/common/DiagnosisInput.jsx";
-import { Link } from "react-router-dom";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import { PriorityRequestSummary } from "../../components/appointments/PriorityRequestSummary.jsx";
+import { AppointmentVisitStatus } from "../../components/appointments/AppointmentVisitState.jsx";
 import { getApiError } from "../../services/api.js";
 import {
-  assignSecretaryAppointmentQueue,
+  callSecretaryAppointmentPatient,
   cancelDoctorAppointment,
   getDoctorAppointments,
   saveDoctorAppointmentDiagnosis,
   updateSecretaryQueueStatus,
 } from "../../services/doctorModuleService.js";
 import {
-  getAppointmentCheckInWindow,
+  getAppointmentCallWindow,
   getHospitalDateText,
 } from "../../utils/appointmentCheckInWindow.js";
 import { Pager } from "../../components/common/Pager.jsx";
@@ -135,7 +135,7 @@ function SecretaryHistoryGroup({
 export function DoctorAppointmentsPage({
   headerEyebrow = "Doctor workspace",
   headerTitle = "Appointment monitoring",
-  headerDescription = "Review your patient list, queue status, and appointment state.",
+  headerDescription = "Review booked times, called patients, and consultations.",
   headerClassName = "doctor-hero-card",
   headerVariant = "hero",
   defaultDate = today,
@@ -260,16 +260,14 @@ export function DoctorAppointmentsPage({
     }
   }
 
-  async function handleAssignQueue(appointmentId) {
+  async function handleCallPatient(appointmentId) {
     setError("");
     setMessage("");
     setAssigningAppointmentId(appointmentId);
 
     try {
-      const appointment = await assignSecretaryAppointmentQueue(appointmentId);
-      setMessage(
-        `Patient checked in. Queue #${appointment.queue.queueNumber} was assigned and the patient was notified.`,
-      );
+      await callSecretaryAppointmentPatient(appointmentId);
+      setMessage("Patient called.");
       await loadAppointments();
     } catch (requestError) {
       setError(getApiError(requestError));
@@ -285,10 +283,13 @@ export function DoctorAppointmentsPage({
     setQueueActionKey(`${queueId}:${status}`);
 
     try {
-      const queue = await updateSecretaryQueueStatus(queueId, status);
-      setMessage(
-        `Queue number ${queue.queueNumber} marked ${status.toLowerCase().replaceAll("_", " ")}.`,
-      );
+      await updateSecretaryQueueStatus(queueId, status);
+      setMessage({
+        CALLED: "Patient called.",
+        SERVING: "Consultation started.",
+        COMPLETED: "Consultation completed.",
+        SKIPPED: "Patient marked as no-show.",
+      }[status] || "Appointment updated.");
       await loadAppointments();
     } catch (requestError) {
       setError(getApiError(requestError));
@@ -601,7 +602,7 @@ export function DoctorAppointmentsPage({
             )}
             {visibleStatuses.map((item) => (
               <option key={item} value={item}>
-                {item.replaceAll("_", " ")}
+                {({ CONFIRMED: "Booked", CHECKED_IN: "Registered at clinic", IN_QUEUE: "Registered or called", IN_CONSULTATION: "In consultation" })[item] || item.replaceAll("_", " ")}
               </option>
             ))}
           </SearchableSelect>
@@ -617,7 +618,7 @@ export function DoctorAppointmentsPage({
                 Appointment board
               </p>
               <h2 className="mt-1 text-xl font-semibold text-ink">
-                Booked patients in the line
+                Patients ready for consultation
               </h2>
             </div>
             <span className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
@@ -640,31 +641,16 @@ export function DoctorAppointmentsPage({
               return (
                 <div
                   key={appointment.id}
-                  className={`grid gap-4 px-5 py-4 md:grid-cols-[3rem_minmax(0,1fr)_auto] md:items-center ${
+                  className={`grid gap-4 px-5 py-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-center ${
                     isServing ? "bg-success-50/60" : ""
                   }`}
                 >
-                  <div
-                    className={`grid h-11 w-11 place-items-center rounded-lg border text-xl font-semibold ${
-                      isServing
-                        ? "border-success-200 bg-success-100 text-success-800"
-                        : "border-brand-100 bg-brand-50 text-brand-800"
-                    }`}
-                  >
-                    {queue.queueNumber}
-                  </div>
-
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="font-semibold text-ink">
                         {appointment.patient.name}
                       </h3>
-                      <StatusBadge kind="queue" status={queue.status} />
-                      {isServing ? (
-                        <span className="rounded-full border border-success-200 bg-success-50 px-2.5 py-1 text-xs font-semibold uppercase text-success-800">
-                          Now serving
-                        </span>
-                      ) : null}
+                      <AppointmentVisitStatus appointment={appointment} audience="personnel" />
                       {isNextUp ? (
                         <span className="rounded-full border border-brand-200 bg-brand-50 px-2.5 py-1 text-xs font-semibold uppercase text-brand-800">
                           Next up
@@ -672,7 +658,7 @@ export function DoctorAppointmentsPage({
                       ) : null}
                     </div>
                     <p className="mt-1 text-sm text-ink-soft">
-                      {appointment.startTime} - {appointment.endTime}
+                      Booked time: {appointment.startTime}–{appointment.endTime}
                       {appointment.patient.contactNumber
                         ? ` | ${appointment.patient.contactNumber}`
                         : ""}
@@ -844,7 +830,7 @@ export function DoctorAppointmentsPage({
               );
             }
 
-            const checkInWindow = getAppointmentCheckInWindow(
+            const callWindow = getAppointmentCallWindow(
               appointment,
               currentTime,
             );
@@ -852,7 +838,7 @@ export function DoctorAppointmentsPage({
               showSecretaryViews &&
               !appointment.queue &&
               queueAssignableStatuses.includes(appointment.status) &&
-              checkInWindow.canCheckIn;
+              callWindow.canCall;
             const canRecordDiagnosis =
               !showSecretaryViews && isNowServing(appointment);
             /* The booked patient's line is run from here now. Only a
@@ -893,7 +879,7 @@ export function DoctorAppointmentsPage({
                         {[appointment.patient.contactNumber, appointment.patient.email].filter(Boolean).join(" · ")}
                       </p>
                     </div>
-                    {appointment.status !== "CONFIRMED" ? <StatusBadge kind="appointment" status={appointment.status} /> : null}
+                    <AppointmentVisitStatus appointment={appointment} audience="personnel" />
                   </div>
                   <div className="mt-4 grid gap-4 text-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.5fr)]">
                     <div>
@@ -909,9 +895,6 @@ export function DoctorAppointmentsPage({
                       <p className="mt-1 text-ink">{appointment.reasonForVisit || "Not provided"}</p>
                     </div>
                   </div>
-                  {appointment.queue ? (
-                    <p className="mt-3 text-xs font-medium text-ink-soft">Queue #{appointment.queue.queueNumber}</p>
-                  ) : null}
                 </>
               ) : (
                 <div className="flex flex-wrap items-start justify-between gap-4">
@@ -931,9 +914,6 @@ export function DoctorAppointmentsPage({
                     </p>
                     <p className="mt-1 text-sm text-ink-soft">
                       {appointment.source.replaceAll("_", " ")}
-                      {appointment.queue
-                        ? ` | Queue #${appointment.queue.queueNumber} (${appointment.queue.status})`
-                        : ""}
                     </p>
                     {appointment.reasonForVisit ? (
                       <p className="mt-2 text-sm text-ink-soft">
@@ -951,11 +931,7 @@ export function DoctorAppointmentsPage({
                       </p>
                     ) : null}
                   </div>
-                  {appointment.status !== "CONFIRMED" ? <StatusBadge
-                    kind="appointment"
-                    size="md"
-                    status={appointment.status}
-                  /> : null}
+                  <AppointmentVisitStatus appointment={appointment} audience="personnel" />
                 </div>
               )}
 
@@ -1116,47 +1092,29 @@ export function DoctorAppointmentsPage({
                     {canAssignQueue ? (
                       <button
                         type="button"
-                        onClick={() => handleAssignQueue(appointment.id)}
+                        onClick={() => handleCallPatient(appointment.id)}
                         disabled={assigningAppointmentId === appointment.id}
                         className="primary-action rounded-xl px-4 py-2 text-sm disabled:opacity-60"
                       >
                         {assigningAppointmentId === appointment.id
-                          ? "Checking in..."
-                          : appointment.status === "CONFIRMED"
-                            ? "Check in and issue queue"
-                            : "Issue queue number"}
+                          ? "Updating..."
+                          : "Call patient"}
                       </button>
                     ) : null}
                     {showSecretaryViews &&
                     !appointment.queue &&
                     appointment.status === "CONFIRMED" &&
-                    checkInWindow.phase === "EARLY" ? (
+                    callWindow.phase === "EARLY" ? (
                       <p className="rounded-xl border border-pending-200 bg-pending-50 px-4 py-2 text-sm font-semibold text-pending-800">
-                        Check-in opens at {checkInWindow.opensAt}, 30 minutes before the appointment.
+                        Call patient from {callWindow.opensAt}, once the patient is at the clinic.
                       </p>
                     ) : null}
                     {showSecretaryViews &&
                     !appointment.queue &&
                     appointment.status === "CONFIRMED" &&
-                    checkInWindow.phase === "LATE" ? (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-sm font-semibold text-pending-800">
-                          The reserved check-in window ended at {checkInWindow.closesAt}. Register the patient as a walk-in for the next available position.
-                        </p>
-                        <Link
-                          to="/secretary/walk-ins"
-                          className="rounded-xl border border-pending-300 bg-pending-50 px-4 py-2 text-sm font-semibold text-pending-900"
-                        >
-                          Register walk-in
-                        </Link>
-                      </div>
-                    ) : null}
-                    {showSecretaryViews &&
-                    !appointment.queue &&
-                    appointment.status === "CONFIRMED" &&
-                    checkInWindow.phase === "OTHER_DATE" ? (
+                    callWindow.phase === "OTHER_DATE" ? (
                       <p className="rounded-xl border border-hairline bg-canvas-soft px-4 py-2 text-sm font-semibold text-ink-soft">
-                        Check-in is available on the appointment date.
+                        Call patient on the appointment date, once the patient is at the clinic.
                       </p>
                     ) : null}
                     <button

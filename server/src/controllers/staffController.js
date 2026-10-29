@@ -125,7 +125,9 @@ export async function processAppointment(req, res) {
   res.json({
     message:
       input.status === "CHECKED_IN"
-        ? `Patient checked in. Queue #${appointment.queue.queueNumber} was assigned.`
+        ? appointment.bookingPath === "APPOINTMENT"
+          ? "Patient registered for the appointment."
+          : `Patient registered. Queue #${appointment.queue.queueNumber} was assigned.`
         : "Appointment processed successfully.",
     appointment,
   });

@@ -71,7 +71,7 @@ try {
   await page.route("**/api/patient/appointments", route => route.fulfill({ json: { appointments } }));
   await page.route("**/api/patient/queue", route => route.fulfill({ json: { queues } }));
   const card = page.locator("section").filter({ has: page.getByRole("heading", { name: "Appointment", exact: true }) }).last();
-  const queue = page.locator("section").filter({ has: page.getByRole("heading", { name: "Your place in line", exact: true }) }).last();
+  const queue = page.locator("section").filter({ has: page.getByText("Live queue", { exact: true }) }).last();
   const open = () => page.goto(`http://127.0.0.1:${server.httpServer.address().port}/patient/dashboard`);
 
   // The reported case: a serving clinic visit belongs only in the live queue.
@@ -99,13 +99,30 @@ try {
   await expect(card.getByRole("link", { name: "Manage appointment" })).toHaveAttribute("href", "/patient/appointments");
   await expect(queue.getByText("Doctor clinic", { exact: true })).toBeVisible();
 
+  // A future appointment must not remove the live queue panel or its empty state.
+  appointments = [{ ...visit("future", "APPOINTMENT", "CONFIRMED", "2098-04-14", "09:00"), endTime: "09:30" }];
+  queues = [];
+  await open();
+  await expect(card.getByText("Doctor future", { exact: true })).toBeVisible();
+  await expect(card).toContainText("9:00 AM – 9:30 AM");
+  await expect(queue.getByText("Live queue", { exact: true })).toBeVisible();
+  await expect(queue.getByRole("heading", { name: "Queue status", exact: true })).toBeVisible();
+  await expect(queue.getByText("You are not in a live queue", { exact: true })).toBeVisible();
+  const queuePosition = await queue.boundingBox();
+  const appointmentPosition = await card.boundingBox();
+  assert.ok(Math.abs(queuePosition.y - appointmentPosition.y) <= 1, "Desktop queue and future appointment panels should share a row.");
+  assert.ok(queuePosition.x + queuePosition.width <= appointmentPosition.x, "The empty queue panel should sit beside the future appointment.");
+  const screenshots = await fs.mkdtemp(path.join(os.tmpdir(), "eopd-appointment-visit-"));
+  await page.screenshot({ path: path.join(screenshots, "future-appointment-empty-queue-desktop.png"), fullPage: true, animations: "disabled" });
+  queues = [clinicQueue];
+
   // Keep every existing active by-appointment status eligible.
   for (const status of ["PENDING", "CONFIRMED", "CHECKED_IN", "IN_QUEUE", "IN_CONSULTATION"]) {
     appointments = [clinic, visit(status, "APPOINTMENT", status, "2026-10-22")];
     await open();
     await expect(card.getByText(`Doctor ${status}`, { exact: true })).toBeVisible();
     const progress = card.getByRole("list", { name: "Appointment progress" });
-    const expectedStep = status === "IN_CONSULTATION" ? "Consultation" : ["CHECKED_IN", "IN_QUEUE"].includes(status) ? "Waiting" : "Booked";
+    const expectedStep = status === "IN_CONSULTATION" ? "Consultation" : "Booked";
     await expect(progress.getByRole("listitem")).toHaveCount(3);
     await expect(progress.locator('[aria-current="step"]')).toHaveText(expectedStep);
     await expect(card.getByText("Requested", { exact: true })).toHaveCount(0);
@@ -125,8 +142,11 @@ try {
   queues = [reservedQueue];
   await open();
   await expect(card.getByText("Doctor reserved", { exact: true })).toBeVisible();
-  await expect(card.getByText("Waiting for consultation", { exact: true })).toBeVisible();
-  await expect(card.locator('[aria-current="step"]')).toHaveText("Waiting");
+  await expect(card.getByText("Before your visit", { exact: true })).toBeVisible();
+  await expect(queue.getByText("Live queue", { exact: true })).toBeVisible();
+  await expect(queue.getByText("You are not in a live queue", { exact: true })).toBeVisible();
+  await expect(queue).not.toContainText("981");
+  await expect(card.locator('[aria-current="step"]')).toHaveText("Booked");
   await expect(card).toContainText("10:00 AM – 10:30 AM");
   for (const label of ["Your queue number", "People ahead", "Now serving", "Checked in", "Arrived"]) {
     await expect(page.getByText(label, { exact: true })).toHaveCount(0);
@@ -138,8 +158,12 @@ try {
   await expect(card.getByText("The doctor is ready", { exact: true })).toBeVisible();
   await expect(card.getByText("Please proceed to Room 102.", { exact: true })).toBeVisible();
   await expect(card.getByText("Your turn", { exact: true })).toBeVisible();
+  await expect(card.locator('[aria-current="step"]')).toHaveText("Called");
+  await expect(card.getByText("Waiting", { exact: true })).toHaveCount(0);
+  await expect(queue.getByText("Live queue", { exact: true })).toBeVisible();
+  await expect(queue.getByText("You are not in a live queue", { exact: true })).toBeVisible();
+  await expect(queue).not.toContainText("981");
   await expect(card).not.toContainText("981");
-  const screenshots = await fs.mkdtemp(path.join(os.tmpdir(), "eopd-appointment-visit-"));
   await page.screenshot({ path: path.join(screenshots, "called-desktop.png"), fullPage: true, animations: "disabled" });
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
@@ -198,7 +222,7 @@ try {
   await expect(card.getByText("No upcoming appointment", { exact: true })).toBeVisible();
   await expect(page.getByText("You are not in a live queue", { exact: true })).toBeVisible();
   assert.deepEqual(errors, []);
-  console.log("PASS: reserved appointments show Waiting/doctor-ready/consultation without numbers; clinic queues retain numbering, ordering, refresh and empty states.");
+  console.log("PASS: reserved appointments show Booked/Called/Consultation without numbers; clinic queues retain numbering, ordering, refresh and empty states.");
 } finally {
   await browser?.close();
   await server.close();

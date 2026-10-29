@@ -48,7 +48,7 @@ export function WalkInVisitDetails({
           </SearchableSelect>
           <span className="mt-1 block text-xs font-normal text-ink-soft">
             {visit.bookingPath === "APPOINTMENT"
-              ? "Choose a future appointment time. The appointment is confirmed immediately; a queue number is issued after check-in."
+              ? "Choose an available appointment time. The visit is booked immediately, and the secretary calls the patient for consultation."
               : "The patient joins today's clinic queue and receives a queue number now."}
           </span>
         </label>

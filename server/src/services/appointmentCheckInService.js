@@ -30,7 +30,7 @@ function minutesToTime(value) {
  * Same-day clinic-list and already-recorded check-ins are recovery paths and
  * do not use the reserved-time window.
  */
-export function assertAppointmentCanCheckIn(appointment, now = new Date()) {
+export function assertAppointmentCanCheckIn(appointment, now = new Date(), { allowDelayedCall = false } = {}) {
   if (dateText(appointment.appointmentDate) !== getBusinessDateText(now)) {
     throw new AppError("Only today's appointments can be checked in.", 409);
   }
@@ -54,7 +54,7 @@ export function assertAppointmentCanCheckIn(appointment, now = new Date()) {
     );
   }
 
-  if (currentMinutes > closesAt) {
+  if (currentMinutes > closesAt && !allowDelayedCall) {
     throw new AppError(
       "The 15-minute appointment check-in grace period has ended. Register the patient as a walk-in for the next available position.",
       409,
@@ -68,12 +68,13 @@ export async function checkInAppointmentToQueue(
   actorUserId,
   appointment,
   now = new Date(),
+  { notifyPatient = true, allowDelayedCall = false } = {},
 ) {
   if (!["CONFIRMED", "CHECKED_IN"].includes(appointment.status)) {
     throw new AppError("Only confirmed appointments can be checked in.", 409);
   }
 
-  assertAppointmentCanCheckIn(appointment, now);
+  assertAppointmentCanCheckIn(appointment, now, { allowDelayedCall });
   await restorePatient({ actorUserId }, appointment.patientId, {
     automatic: true,
     database: transaction,
@@ -104,5 +105,6 @@ export async function checkInAppointmentToQueue(
     actorUserId,
     { ...appointment, status: "CHECKED_IN", checkedInAt },
     null,
+    { notifyPatient },
   );
 }

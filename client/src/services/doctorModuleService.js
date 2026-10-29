@@ -299,6 +299,11 @@ export async function assignSecretaryAppointmentQueue(appointmentId) {
   return response.data.appointment;
 }
 
+export async function callSecretaryAppointmentPatient(appointmentId) {
+  const response = await api.post(`/doctor/appointments/${appointmentId}/call`);
+  return response.data.appointment;
+}
+
 export async function cancelDoctorAppointment(appointmentId, reason) {
   const response = await api.patch(
     `/doctor/appointments/${appointmentId}/cancel`,

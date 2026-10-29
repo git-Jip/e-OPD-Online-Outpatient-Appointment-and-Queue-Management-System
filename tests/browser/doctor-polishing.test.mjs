@@ -132,7 +132,7 @@ try {
   await expect(confirmedCard).toBeVisible();
   await expect(confirmedCard.getByText(/^confirmed$/i)).toHaveCount(0);
   await expect(confirmedCard.getByRole("button", { name: "Cancel appointment", exact: true })).toBeVisible();
-  await expect(page.locator("article").filter({ has: page.getByText("Lucas Castillo", { exact: true }) }).getByText("IN QUEUE", { exact: true })).toBeVisible();
+  await expect(page.locator("article").filter({ has: page.getByText("Lucas Castillo", { exact: true }) }).getByText("Waiting", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Sofia Mendoza", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Gabriel Villanueva", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Other date", exact: true }).click();
