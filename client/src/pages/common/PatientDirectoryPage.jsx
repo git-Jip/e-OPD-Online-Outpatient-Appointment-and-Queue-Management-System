@@ -6,7 +6,7 @@ import { api, getApiError } from "../../services/api.js";
 import { FormDialog } from "../../components/common/FormDialog.jsx";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog.jsx";
 import { PatientRecordModal } from "../../components/patient/PatientRecordModal.jsx";
-import { PatientNameItem, SecretaryPatientRow } from "../../components/patient/PatientDirectoryRow.jsx";
+import { PatientNameItem, PatientDirectoryTableRow } from "../../components/patient/PatientDirectoryRow.jsx";
 
 const archiveReason = "Archived from the patient directory.";
 
@@ -39,7 +39,7 @@ export function PatientDirectoryPage({
   const [selectedPatient, setSelectedPatient] = useState(null);
   const [search, setSearch] = useState("");
   const [submittedSearch, setSubmittedSearch] = useState("");
-  const isCompactHeader = mode === "secretary";
+  const isCompactHeader = mode === "secretary" || mode === "doctor";
   const [loading, setLoading] = useState(true);
   const [lastUpdated, setLastUpdated] = useState(null);
   const [error, setError] = useState("");
@@ -507,8 +507,8 @@ export function PatientDirectoryPage({
         {isCompactHeader ? (
           <div role="table" aria-label="Patient records" aria-busy={loading}>
             <div role="rowgroup">
-              <div role="row" className="grid grid-cols-[1.125rem_minmax(0,1fr)] items-center gap-4 bg-canvas-soft/70 px-5 py-3 text-xs font-medium text-ink-soft sm:px-6 xl:grid-cols-[1.125rem_minmax(0,1.4fr)_minmax(0,1fr)_7rem_9rem]">
-                <div role="columnheader">{canArchive ? <input ref={pageSelectionRef} type="checkbox" aria-label="Select all patients on this page" checked={pageAllSelected} onChange={togglePageSelection} disabled={loading || !patients.length || Boolean(workingPatientId)} className="h-4 w-4 accent-[var(--color-brand-700)]" /> : null}</div>
+              <div role="row" className={`grid items-center gap-4 bg-canvas-soft/70 px-5 py-3 text-xs font-medium text-ink-soft sm:px-6 ${canArchive ? "grid-cols-[1.125rem_minmax(0,1fr)] xl:grid-cols-[1.125rem_minmax(0,1.4fr)_minmax(0,1fr)_7rem_9rem]" : "grid-cols-1 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_7rem_9rem]"}`}>
+                {canArchive ? <div role="columnheader"><input ref={pageSelectionRef} type="checkbox" aria-label="Select all patients on this page" checked={pageAllSelected} onChange={togglePageSelection} disabled={loading || !patients.length || Boolean(workingPatientId)} className="h-4 w-4 accent-[var(--color-brand-700)]" /></div> : null}
                 <div role="columnheader">Patient</div>
                 <div role="columnheader" className="sr-only xl:not-sr-only">Contact</div>
                 <div role="columnheader" className="sr-only xl:not-sr-only">Completed visits</div>
@@ -522,10 +522,10 @@ export function PatientDirectoryPage({
                 <div role="row"><div role="cell" className="flex flex-col items-center px-6 py-12 text-center">
                   <span className="grid h-12 w-12 place-items-center rounded-2xl bg-canvas-soft text-ink-soft"><LineIcon name="users" className="h-6 w-6" /></span>
                   <p className="mt-4 text-sm font-medium text-ink">{submittedSearch ? "No matching patients" : view === "ARCHIVED" ? "No archived patient records" : "No completed consultations yet"}</p>
-                  <p className="mt-2 max-w-sm text-sm leading-6 text-ink-soft">{submittedSearch ? "Try another name, phone number, or email." : view === "ARCHIVED" ? "Archived patients will appear here when you need to restore a record." : "Patient records will appear after a consultation with your assigned doctor is completed."}</p>
+                  <p className="mt-2 max-w-sm text-sm leading-6 text-ink-soft">{submittedSearch ? "Try another name, phone number, or email." : view === "ARCHIVED" ? "Archived patient records will appear here." : "Patient records will appear after a completed consultation."}</p>
                 </div></div>
               ) : patients.map((patient) => (
-                <SecretaryPatientRow key={patient.id} patient={patient} archived={view === "ARCHIVED"} isSelected={selectedPatients.has(patient.id)} onClick={() => setSelectedPatient(patient)} leading={canArchive ? <input type="checkbox" aria-label={`Select ${patient.name}`} checked={selectedPatients.has(patient.id)} disabled={loading || Boolean(workingPatientId)} onChange={() => toggleSelection(patient)} className="h-4 w-4 accent-[var(--color-brand-700)]" /> : null} />
+                <PatientDirectoryTableRow key={patient.id} patient={patient} archived={view === "ARCHIVED"} isSelected={selectedPatients.has(patient.id)} onClick={() => setSelectedPatient(patient)} leading={canArchive ? <input type="checkbox" aria-label={`Select ${patient.name}`} checked={selectedPatients.has(patient.id)} disabled={loading || Boolean(workingPatientId)} onChange={() => toggleSelection(patient)} className="h-4 w-4 accent-[var(--color-brand-700)]" /> : null} />
               ))}
             </div>
           </div>

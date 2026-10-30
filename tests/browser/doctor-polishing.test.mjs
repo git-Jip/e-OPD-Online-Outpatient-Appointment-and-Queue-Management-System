@@ -61,8 +61,10 @@ try {
   const writes = [];
   page.on("pageerror", error => errors.push(error.message));
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  await page.clock.install({ time: new Date(`${today}T09:00:00+08:00`) });
   const visit = (id, name, bookingPath, status, queueStatus, number) => ({
     id, bookingPath, status, appointmentDate: today, startTime: "08:00", endTime: "08:30", source: "WALK_IN",
+    createdAt: new Date(Date.parse(`${today}T08:00:00+08:00`) - (number ?? 0) * 1000).toISOString(),
     patient: { name, contactNumber: "09178264111", email: null }, reasonForVisit: "Routine checkup", diagnosis: "",
     queue: queueStatus ? { id: `queue-${id}`, status: queueStatus, queueNumber: number, boardPosition: number, lane: bookingPath, session: { id: "session", status: "OPEN" } } : null,
   });
@@ -72,6 +74,7 @@ try {
     visit("booked", "Lucas Castillo", "APPOINTMENT", "IN_QUEUE", "WAITING", 3),
     visit("schedule-finished", "Amelia Navarro", "SCHEDULE", "COMPLETED", "COMPLETED", 4),
     visit("confirmed", "Mateo Santiago", "APPOINTMENT", "CONFIRMED", null),
+    visit("schedule-unassigned", "Beatrice Alexandra De Los Santos", "SCHEDULE", "CONFIRMED", null),
   ];
   const history = [
     visit("history-schedule", "Nathan Bautista", "SCHEDULE", "COMPLETED", "COMPLETED", 5),
@@ -88,6 +91,7 @@ try {
   for (const [index, name] of pastNames.entries()) {
     const record = visit(`history-past-${index}`, name, "APPOINTMENT", "COMPLETED", "COMPLETED", 11 + index);
     record.appointmentDate = pastDate;
+    record.createdAt = new Date(Date.parse(`${pastDate}T08:00:00+08:00`) - index * 1000).toISOString();
     history.push(record);
   }
   history[2].priority = priority("history-past-0", "SENIOR_CITIZEN", "REJECTED");
@@ -109,6 +113,14 @@ try {
   let failDiagnosis = false;
   let failCancellation = false;
   let showEmptyToday = false;
+  let queueMode = false;
+  let showEmptyQueue = true;
+  let failQueueRead = true;
+  const pastQueue = { ...visit("past-serving", "Paula Previous Aguilar", "SCHEDULE", "IN_CONSULTATION", "SERVING", 50), appointmentDate: pastDate, diagnosis: "Previously recorded diagnosis" };
+  const followingDay = new Date(`${today}T00:00:00Z`);
+  followingDay.setUTCDate(followingDay.getUTCDate() + 1);
+  const futureDate = followingDay.toISOString().slice(0, 10);
+  const futureQueue = { ...visit("future-unassigned", "Felix Future Santos", "SCHEDULE", "CONFIRMED", null), appointmentDate: futureDate };
   const appointmentReads = [];
   await page.route("**/api/doctor/appointments**", async route => {
     const request = route.request();
@@ -126,11 +138,13 @@ try {
     }
     const params = new URL(request.url()).searchParams;
     appointmentReads.push(Object.fromEntries(params));
+    if (queueMode && failQueueRead) return route.fulfill({ status: 503, json: { message: "Queue unavailable." } });
     let appointments = params.get("view") === "HISTORY"
       ? [...history, ...records.filter(record => record.status === "COMPLETED")]
       : params.get("view") === "TODAY" || params.get("view") === "REQUESTS" || params.get("scope") === "ACTIVE"
         ? records
         : [...records, ...history, ...otherOutcomes];
+    if (queueMode) appointments = showEmptyQueue ? [] : [...records].reverse().concat(pastQueue, futureQueue);
     if (showEmptyToday && params.get("view") === "TODAY") appointments = [];
     if (params.get("date")) appointments = appointments.filter(record => record.appointmentDate === params.get("date"));
     if (params.get("scope") === "ACTIVE") appointments = appointments.filter(record => record.status !== "COMPLETED");
@@ -143,8 +157,10 @@ try {
     const data = route.request().postDataJSON(); writes.push(data);
     if (failCancellation) return route.fulfill({ status: 409, json: { message: "Queue changed. Try again." } });
     let cancelledAppointments = 0;
-    for (const record of records) if (record.bookingPath === data.bookingPath && record.status === "IN_QUEUE") {
-      record.status = "CANCELLED"; record.queue.status = "CANCELLED"; cancelledAppointments += 1;
+    for (const record of records) if (record.bookingPath === data.bookingPath && record.appointmentDate === data.appointmentDate && ["PENDING", "CONFIRMED", "CHECKED_IN", "IN_QUEUE"].includes(record.status)) {
+      record.status = "CANCELLED";
+      if (record.queue) record.queue.status = "CANCELLED";
+      cancelledAppointments += 1;
     }
     return route.fulfill({ json: { cancelledAppointments } });
   });
@@ -247,13 +263,33 @@ try {
   await expect(page.getByRole("heading", { name: "Gabriel Villanueva", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Lucas Castillo", exact: true })).toHaveCount(0);
 
+  queueMode = true;
   await open("/doctor/queue");
+  await expect(page.getByRole("heading", { name: "Unable to load the queue", exact: true })).toBeVisible();
+  failQueueRead = false;
+  await page.getByRole("button", { name: "Try again", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Clinic queue", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "No patients in this queue", exact: true })).toBeVisible();
+  await expect(page.getByLabel("Queue date", { exact: true })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "View booked appointments", exact: true })).toHaveCount(0);
+  await expect(page.getByText(/^Updated |^Queue board$|^Active line$|^Awaiting check-in$/i)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Cancel remaining queue", exact: true })).toHaveCount(0);
+  await page.screenshot({ path: path.join(output, "doctor-queue-empty.png"), fullPage: true });
+  showEmptyQueue = false;
+  await page.evaluate(() => window.dispatchEvent(new window.Event("clinic:refresh")));
   const row = name => page.locator("article").filter({ has: page.getByRole("heading", { name, exact: true }) });
   const servingRow = row("Sofia Mendoza");
   await expect(servingRow.getByRole("button", { name: "Record diagnosis" })).toBeVisible();
   await expect(row("Gabriel Villanueva").getByRole("button", { name: /diagnosis/ })).toHaveCount(0);
   await expect(row("Amelia Navarro").getByRole("button", { name: /diagnosis/ })).toHaveCount(0);
   await expect(page.getByText("Lucas Castillo", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Sofia Mendoza", { exact: true })).toHaveCount(1);
+  await expect(page.getByText("Now serving", { exact: true })).toHaveCount(1);
+  await expect(page.locator("article h3")).toHaveText(["Beatrice Alexandra De Los Santos", "Sofia Mendoza", "Gabriel Villanueva", "Amelia Navarro"]);
+  await expect(row("Gabriel Villanueva").getByText("Next up", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Call patient|Serve now|^Complete$|Pause|Resume/ })).toHaveCount(0);
+  await page.screenshot({ path: path.join(output, "doctor-queue-active.png"), fullPage: true });
   await servingRow.getByRole("button", { name: "Record diagnosis" }).click();
   await servingRow.getByRole("textbox", { name: "Diagnosis", exact: true }).fill("Allergic rhinitis");
   await page.evaluate(() => window.dispatchEvent(new window.Event("clinic:refresh")));
@@ -290,7 +326,7 @@ try {
   assert.equal(records[2].status, "IN_QUEUE");
   assert.equal(records[3].status, "COMPLETED");
   assert.equal(records[4].status, "CONFIRMED");
-  await expect(page.getByRole("button", { name: "Cancel remaining queue", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Cancel remaining queue", exact: true })).toHaveCount(0);
 
   await page.screenshot({ path: path.join(output, "desktop.png"), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -298,10 +334,28 @@ try {
   await expect(servingRow.getByRole("textbox", { name: "Diagnosis", exact: true })).toBeVisible();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   await page.screenshot({ path: path.join(output, "mobile.png"), fullPage: true });
+  await page.setViewportSize({ width: 320, height: 844 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  await page.screenshot({ path: path.join(output, "doctor-queue-320.png"), fullPage: true });
   records[0].status = "COMPLETED"; records[0].queue.status = "COMPLETED";
   await page.evaluate(() => window.dispatchEvent(new window.Event("clinic:refresh")));
   await expect(servingRow.getByRole("textbox", { name: "Diagnosis", exact: true })).toHaveCount(0);
   await expect(servingRow.getByRole("button", { name: /diagnosis/ })).toHaveCount(0);
+
+  const writesBeforeHistory = writes.length;
+  await page.getByLabel("Queue date", { exact: true }).fill(pastDate);
+  await expect(row("Paula Previous Aguilar")).toBeVisible();
+  await expect(row("Paula Previous Aguilar")).toContainText("Previously recorded diagnosis");
+  await expect(page.getByText("Past queue · View only", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button")).toHaveCount(0);
+  await expect(page.getByLabel("Queue date", { exact: true })).toBeEnabled();
+  assert.equal(writes.length, writesBeforeHistory, "Past queue browsing cannot write diagnosis or cancel visits.");
+  await page.getByLabel("Queue date", { exact: true }).fill(futureDate);
+  await expect(row("Felix Future Santos")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Cancel remaining queue", exact: true })).toBeEnabled();
+  await page.getByLabel("Queue date", { exact: true }).fill(today);
+  await expect(servingRow).toBeVisible();
+  queueMode = false;
 
   records[2].status = "IN_CONSULTATION"; records[2].queue.status = "SERVING";
   await open("/doctor/appointments");

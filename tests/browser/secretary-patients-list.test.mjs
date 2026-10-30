@@ -225,14 +225,61 @@ try {
     await page.getByRole("checkbox", { name: `Select ${second.name}`, exact: true }).uncheck();
   }
 
-  // The shared directory must retain the doctor's existing read-only record flow.
+  // Doctor uses the same table and live search without secretary-only actions.
+  const writesBeforeDoctor = writes.length;
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(`${origin}/doctor/patients`);
   await expect(page.getByRole("heading", { name: "Patient records", exact: true })).toBeVisible();
-  await expect(page.getByRole("button").filter({ hasText: second.name }).first()).toBeVisible();
+  await expect(recordButton(second.name)).toBeVisible();
+  await expect(table).toBeVisible();
+  await expect(table.getByRole("columnheader")).toHaveCount(4);
+  await expect(table.getByRole("columnheader")).toHaveText(["Patient", "Contact", "Completed visits", "Latest visit"]);
   await expect(page.getByRole("checkbox")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^(?:Archive|Restore|Search|Refresh)(?:$| )/u })).toHaveCount(0);
+  await expect(table.getByText("New hospital patient", { exact: true })).toHaveCount(0);
+  await expect(table.getByText("COMPLETED", { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/patient records on this page|^Updated /u)).toHaveCount(0);
+  await expect(search.locator("..").locator("svg")).toHaveCount(1);
+  await recordButton(second.name).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: second.name, exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Completed consultation history", exact: true })).toBeVisible();
+  await expect(page.getByText("Recorded diagnosis 2", { exact: true }).last()).toBeVisible();
+  await expect(page.getByRole("button", { name: /Record diagnosis|Save diagnosis|Edit diagnosis|Archive patient|Restore patient/u })).toHaveCount(0);
+  await page.getByRole("button", { name: "Close patient record", exact: true }).click();
+  await nextPage.click();
+  await expect(page.getByText("Page 2", { exact: true })).toBeVisible();
+  await expect(recordButton(activePatients.at(-1).name)).toBeVisible();
+  await search.fill(second.email);
+  await expect(recordButton(second.name)).toBeVisible();
+  await expect(table.getByRole("row")).toHaveCount(2);
+  assert.equal(reads.at(-1).search, second.email);
+  assert.equal(reads.at(-1).cursor, undefined, "Doctor live search resets pagination.");
+  await page.getByRole("button", { name: "Clear search", exact: true }).click();
+  await expect(table.getByRole("row")).toHaveCount(11);
+  await page.getByRole("button", { name: "Archived", exact: true }).click();
+  await expect(recordButton(first.name)).toBeVisible();
+  await expect(table.getByRole("columnheader").last()).toHaveText("Archived on");
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^(?:Archive|Restore)(?:$| )/u })).toHaveCount(0);
+  await search.fill("No matching patient");
+  await expect(page.getByText("No matching patients", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Clear search", exact: true }).click();
+  await expect(recordButton(first.name)).toBeVisible();
+  await page.getByRole("button", { name: "Active", exact: true }).click();
+  await expect(recordButton(second.name)).toBeVisible();
+  await page.screenshot({ path: path.join(temporaryDirectory, "doctor-patients-desktop.png"), fullPage: true });
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(recordButton(second.name)).toBeVisible();
+    assert.equal(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), true, `Doctor ${width}px layout must not overflow.`);
+    await expect(page.getByRole("checkbox")).toHaveCount(0);
+    await page.screenshot({ path: path.join(temporaryDirectory, `doctor-patients-${width}.png`), fullPage: true });
+  }
+  assert.equal(writes.length, writesBeforeDoctor, "Doctor directory browsing stays read-only.");
   assert.deepEqual(errors, []);
   assert.deepEqual(unexpected, []);
-  process.stdout.write(`Secretary patients UI passed: name-opened records/history, no row archive/restore or redundant badges, one archive action beside live search without selection bar/count/clear control, checkbox selection, cursor/search resets, archive refusal/retry, restore, view-selection reset, doctor read-only behavior and 390/320px layouts. Screenshots: ${temporaryDirectory}\n`);
+  process.stdout.write(`Doctor/Secretary patient directories passed: shared table, live search, pagination, keyboard-opened records/history, doctor read-only permissions, secretary archive refusal/retry and restore, no redundant controls, and 390/320px layouts. Screenshots: ${temporaryDirectory}\n`);
 } finally {
   await browser?.close();
   await server.close();
