@@ -274,7 +274,7 @@ try {
       middleName: "Middle",
       lastName: "Patient",
       suffix: "",
-      contactNumber: `0917${stamp}`,
+      contactNumber: `091${stamp}`,
       addressLine: "Balayan, Batangas",
       city: "Balayan",
       province: "Batangas",
@@ -1166,14 +1166,14 @@ try {
         method: "POST",
         headers: authHeaders,
         body: JSON.stringify({
-          appointmentId: booking.appointment.id,
+          appointmentId: draftBillingAppointment.id,
           requestType: "MEDICAL_CERTIFICATE",
           purpose: "School requirement",
-          details: "This should not accept an old preferred release date.",
-          preferredDate: pastQueueDateText,
+          details: "This should not accept an unsupported delivery choice.",
+          deliveryMethod: "EMAIL",
         }),
       }),
-    /400: Preferred release date cannot be in the past\./,
+    /400:/,
   );
 
   await assert.rejects(
@@ -1194,15 +1194,16 @@ try {
     method: "POST",
     headers: authHeaders,
     body: JSON.stringify({
-      appointmentId: booking.appointment.id,
+      appointmentId: draftBillingAppointment.id,
       requestType: "MEDICAL_CERTIFICATE",
       purpose: "School requirement",
       details: "Please prepare a certificate for this OPD visit.",
-      preferredDate: appointmentDate,
+      deliveryMethod: "HOSPITAL_PICKUP",
     }),
   });
   assert.equal(medicalRequest.request.status, "PENDING");
-  assert.equal(medicalRequest.request.appointment.id, booking.appointment.id);
+  assert.equal(medicalRequest.request.deliveryMethod, "HOSPITAL_PICKUP");
+  assert.equal(medicalRequest.request.appointment.id, draftBillingAppointment.id);
   assert.equal(medicalRequest.request.priceRule.amount, 125);
   assert.equal(medicalRequest.request.payment.status, "UNPAID");
   assert.equal(medicalRequest.request.payment.isPosted, false);

@@ -93,6 +93,8 @@ function serializePayment(payment) {
       id: item.id,
       label: item.label,
       amount: Number(item.amount),
+      quantity: item.quantity ?? 1,
+      unitAmount: Number(item.amount) / (item.quantity ?? 1),
       sortOrder: item.sortOrder,
     })),
     appointment: payment.appointment
@@ -118,6 +120,8 @@ function serializePayment(payment) {
       ? {
           id: payment.medicalRequest.id,
           requestType: payment.medicalRequest.requestType,
+          deliveryMethod: payment.medicalRequest.deliveryMethod ?? "ONLINE",
+          createdAt: payment.medicalRequest.createdAt.toISOString(),
           serviceName: payment.lineItems?.find((item) => item.sortOrder === 0)?.label ?? null,
           status: payment.medicalRequest.status,
           preferredDate:
@@ -215,18 +219,44 @@ export async function listActiveServicePriceRules(options = {}) {
 }
 
 async function resolveBillingInput(input, doctorId, existing = null) {
-  const additionalLineItems = input.lineItems.map((item, index) => ({
-    label: item.label.trim(),
-    amount: item.amount,
-    sortOrder: index + 1,
-  }));
-  const additionalSubtotal = additionalLineItems.reduce(
-    (sum, item) => sum + item.amount,
-    0,
-  );
+  const selectedServiceIds = [...new Set(input.lineItems.map((item) => item.servicePriceRuleId).filter(Boolean))];
+  const selectedServices = selectedServiceIds.length
+    ? await prisma.doctorServicePriceRule.findMany({
+        where: { id: { in: selectedServiceIds }, doctorId, isActive: true, removedAt: null },
+        select: { id: true, name: true, amount: true },
+      })
+    : [];
+  if (selectedServices.length !== selectedServiceIds.length) {
+    throw new AppError("Select an active service for your assigned doctor.", 400);
+  }
+  const additionalLineItems = input.lineItems.map((item, index) => {
+    const rule = selectedServices.find((service) => service.id === item.servicePriceRuleId);
+    const quantity = item.quantity ?? 1;
+    const unitCents = Math.round(Number(rule?.amount ?? item.amount) * 100);
+    const totalCents = unitCents * quantity;
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 999 ||
+      !Number.isSafeInteger(totalCents) || unitCents <= 0 || totalCents > 100_000_000) {
+      throw new AppError("Enter a valid service quantity and amount.", 400);
+    }
+    return {
+      label: rule?.name ?? item.label.trim(),
+      amount: totalCents / 100,
+      quantity,
+      sortOrder: index + 1,
+    };
+  });
+  const additionalSubtotal = additionalLineItems.reduce((sum, item) => sum + Math.round(item.amount * 100), 0) / 100;
+  const discountCents = Math.round(input.totalDiscount * 100);
+  const totals = (subtotal) => {
+    const subtotalCents = Math.round(subtotal * 100);
+    if (subtotalCents > 100_000_000 || discountCents > subtotalCents) {
+      throw new AppError(discountCents > subtotalCents ? "Discount cannot exceed the subtotal." : "The subtotal cannot exceed PHP 1,000,000.", 400);
+    }
+    return { subtotal: subtotalCents / 100, totalDiscount: discountCents / 100, amountDue: (subtotalCents - discountCents) / 100 };
+  };
 
   if (!input.servicePriceRuleId) {
-    const baseAmount = input.subtotal - additionalSubtotal;
+    const baseAmount = (Math.round(input.subtotal * 100) - Math.round(additionalSubtotal * 100)) / 100;
     if (baseAmount < 0) {
       throw new AppError("Additional services cannot exceed the subtotal.", 400);
     }
@@ -234,9 +264,7 @@ async function resolveBillingInput(input, doctorId, existing = null) {
     return {
       servicePriceRuleId: null,
       doctorServicePriceRuleId: null,
-      subtotal: input.subtotal,
-      totalDiscount: input.totalDiscount,
-      amountDue: input.subtotal - input.totalDiscount,
+      ...totals(input.subtotal),
       lineItems: [
         ...(baseAmount > 0
           ? [{ label: "Manual charge", amount: baseAmount, sortOrder: 0 }]
@@ -261,16 +289,11 @@ async function resolveBillingInput(input, doctorId, existing = null) {
       .reduce((sum, item) => sum + Number(item.amount), 0);
     const baseAmount = Number(savedBaseItem?.amount ?? existing.subtotal) -
       (savedBaseItem ? 0 : savedAdditionalTotal);
-    const subtotal = baseAmount + additionalSubtotal;
-    if (input.totalDiscount > subtotal) {
-      throw new AppError("Discount cannot exceed the subtotal.", 400);
-    }
+    const subtotal = (Math.round(baseAmount * 100) + Math.round(additionalSubtotal * 100)) / 100;
     return {
       servicePriceRuleId: existing.servicePriceRuleId,
       doctorServicePriceRuleId: existing.doctorServicePriceRuleId,
-      subtotal,
-      totalDiscount: input.totalDiscount,
-      amountDue: subtotal - input.totalDiscount,
+      ...totals(subtotal),
       lineItems: [
         { label: savedBaseItem?.label ?? "Saved service charge", amount: baseAmount, sortOrder: 0 },
         ...additionalLineItems,
@@ -291,17 +314,12 @@ async function resolveBillingInput(input, doctorId, existing = null) {
     throw new AppError("Select an active service price rule.", 400);
   }
 
-  const subtotal = Number(rule.amount) + additionalSubtotal;
-  if (input.totalDiscount > subtotal) {
-    throw new AppError("Discount cannot exceed the subtotal.", 400);
-  }
+  const subtotal = (Math.round(Number(rule.amount) * 100) + Math.round(additionalSubtotal * 100)) / 100;
 
   return {
     servicePriceRuleId: null,
     doctorServicePriceRuleId: rule.id,
-    subtotal,
-    totalDiscount: input.totalDiscount,
-    amountDue: subtotal - input.totalDiscount,
+    ...totals(subtotal),
     lineItems: [
       { label: rule.name, amount: Number(rule.amount), sortOrder: 0 },
       ...additionalLineItems,
@@ -648,6 +666,9 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
   if (existing?.status === "VERIFIED") {
     throw new AppError("A verified payment cannot be edited.", 409);
   }
+  if (existing?.status === "REFUNDED") {
+    throw new AppError("A refunded bill cannot be edited.", 409);
+  }
   if (existing?.status === "PENDING_VERIFICATION") {
     throw new AppError(
       "A payment pending verification cannot be edited.",
@@ -705,7 +726,7 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
       const current = await transaction.paymentRecord.findUnique({
         where: { appointmentId },
       });
-      if (["VERIFIED", "PENDING_VERIFICATION"].includes(current?.status)) {
+      if (["VERIFIED", "PENDING_VERIFICATION", "REFUNDED"].includes(current?.status)) {
         throw new AppError("This payment changed while the bill was being posted. Refresh the payment list.", 409);
       }
       if (current?.gatewayOperationToken) {
@@ -805,12 +826,12 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
           status: "SENT",
           title: fullyDiscounted
             ? "Bill settled by full discount"
-            : onsitePaymentSubmitted ? "Onsite payment verified" : "Payment record updated",
+            : onsitePaymentSubmitted ? "Onsite payment verified" : current?.isPosted ? "Your bill was updated" : "Your bill is ready",
           message: fullyDiscounted
             ? "Your bill was fully discounted. No payment was received or required."
             : onsitePaymentSubmitted
               ? `Your onsite payment of PHP ${Number(input.amountPaid).toFixed(2)} was recorded and verified.`
-              : `Your current amount due is PHP ${amountDue.toFixed(2)}.`,
+              : `Your ${current?.isPosted ? "updated bill" : "bill"} is ready in Payments. The amount due is PHP ${amountDue.toFixed(2)}.`,
           sentAt: new Date(),
         },
       });
@@ -878,6 +899,9 @@ export async function recordSecretaryMedicalRequestPayment(
   if (existing?.status === "VERIFIED") {
     throw new AppError("A verified payment cannot be edited.", 409);
   }
+  if (existing?.status === "REFUNDED") {
+    throw new AppError("A refunded bill cannot be edited.", 409);
+  }
   if (existing?.status === "PENDING_VERIFICATION") {
     throw new AppError(
       "A payment pending verification cannot be edited.",
@@ -935,7 +959,7 @@ export async function recordSecretaryMedicalRequestPayment(
       const current = await transaction.paymentRecord.findUnique({
         where: { medicalRequestId },
       });
-      if (["VERIFIED", "PENDING_VERIFICATION"].includes(current?.status)) {
+      if (["VERIFIED", "PENDING_VERIFICATION", "REFUNDED"].includes(current?.status)) {
         throw new AppError("This payment changed while the bill was being posted. Refresh the payment list.", 409);
       }
       if (current?.gatewayOperationToken) {
@@ -1037,7 +1061,7 @@ export async function recordSecretaryMedicalRequestPayment(
           status: "SENT",
           title: fullyDiscounted
             ? "Medical request bill settled by full discount"
-            : onsitePaymentSubmitted ? "Medical request onsite payment verified" : "Medical request bill posted",
+            : onsitePaymentSubmitted ? "Medical request onsite payment verified" : current?.isPosted ? "Your bill was updated" : "Your bill is ready",
           message: fullyDiscounted
             ? "Your medical request bill was fully discounted. No payment was received or required."
             : onsitePaymentSubmitted

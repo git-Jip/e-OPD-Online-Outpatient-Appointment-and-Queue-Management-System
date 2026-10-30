@@ -369,20 +369,19 @@ export async function registerWalkInVisit({
         },
         select: { userId: true },
       });
-      if (secretaries.length > 0) {
-        await transaction.notification.createMany({
-          data: secretaries.map((secretary) => ({
-            userId: secretary.userId,
-            appointmentId: appointment.id,
-            type: "GENERAL",
-            channel: "IN_APP",
-            status: "SENT",
-            title: "New appointment",
-            message: `${patient.firstName} ${patient.lastName} booked an appointment for ${input.appointmentDate} at ${input.startTime}. View it on the Appointments page.`,
-            sentAt: requestedAt,
-          })),
-        });
-      }
+      const recipientIds = [...new Set([doctor.userId, ...secretaries.map((secretary) => secretary.userId)])];
+      await transaction.notification.createMany({
+        data: recipientIds.map((recipientId) => ({
+          userId: recipientId,
+          appointmentId: appointment.id,
+          type: "GENERAL",
+          channel: "IN_APP",
+          status: "SENT",
+          title: "New appointment",
+          message: `${patient.firstName} ${patient.lastName} booked an appointment for ${input.appointmentDate} at ${input.startTime}. View it on the Appointments page.`,
+          sentAt: requestedAt,
+        })),
+      });
     }
     return {
       appointmentId: appointment.id,

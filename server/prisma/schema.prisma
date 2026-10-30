@@ -134,6 +134,11 @@ enum MedicalRequestStatus {
   CANCELLED
 }
 
+enum MedicalRequestDeliveryMethod {
+  ONLINE
+  HOSPITAL_PICKUP
+}
+
 enum NotificationType {
   APPOINTMENT_CONFIRMATION
   APPOINTMENT_UPDATED
@@ -1122,6 +1127,7 @@ model MedicalRequest {
   reviewedBySecretaryId      String?              @db.Uuid
   releasedByDoctorId         String?              @db.Uuid
   requestType                MedicalRequestType
+  deliveryMethod             MedicalRequestDeliveryMethod @default(ONLINE)
   status                     MedicalRequestStatus @default(PENDING)
   purpose                    String               @db.VarChar(500)
   details                    String?              @db.VarChar(1000)
@@ -1282,6 +1288,7 @@ model PaymentLineItem {
   paymentId String        @db.Uuid
   label     String        @db.VarChar(150)
   amount    Decimal       @db.Decimal(10, 2)
+  quantity  Int           @default(1)
   sortOrder Int           @default(0)
   createdAt DateTime      @default(now())
   payment   PaymentRecord @relation(fields: [paymentId], references: [id], onDelete: Cascade)

@@ -22,7 +22,6 @@ import {
 } from "../../utils/appointmentCheckInWindow.js";
 
 const today = getHospitalDateText();
-const activeQueueStatuses = ["WAITING", "CALLED", "SERVING"];
 const queueReadyStatuses = ["CONFIRMED", "CHECKED_IN"];
 const legacyAutoAssignStatuses = ["CHECKED_IN"];
 const secondaryQueueActions = {
@@ -43,15 +42,6 @@ function priorityStateLabel(status) {
 
 function formatStatus(status) {
   return status.replaceAll("_", " ");
-}
-
-function QueueMetric({ label, value }) {
-  return (
-    <div className="flex items-center justify-between gap-3 border-b border-hairline px-4 py-3 last:border-b-0 sm:block sm:border-b-0 sm:border-r sm:last:border-r-0">
-      <p className="text-xs font-semibold uppercase text-ink-soft">{label}</p>
-      <p className="text-xl font-semibold text-ink sm:mt-1">{value}</p>
-    </div>
-  );
 }
 
 export function SecretaryQueuePage() {
@@ -276,12 +266,9 @@ export function SecretaryQueuePage() {
       .sort((left, right) => left.startTime.localeCompare(right.startTime)),
     [appointments],
   );
-  const waitingCount = queuedAppointments.filter((appointment) => appointment.queue.status === "WAITING").length;
-  const completedCount = queuedAppointments.filter((appointment) => appointment.queue.status === "COMPLETED").length;
   const servingAppointment = queuedAppointments.find((appointment) => appointment.queue.status === "SERVING");
   const servingPriority = servingAppointment?.queue.priority;
   const isServingPriorityApproved = servingPriority?.status === "APPROVED";
-  const activeQueue = queuedAppointments.filter((appointment) => activeQueueStatuses.includes(appointment.queue.status));
   const pendingPriorityCount = queuedAppointments.filter(
     (appointment) =>
       appointment.queue.priority?.status === "PENDING" &&
@@ -483,13 +470,6 @@ export function SecretaryQueuePage() {
 
       {error ? <div className="status-error">{error}</div> : null}
       {message ? <div className="status-success">{message}</div> : null}
-
-      <div className="surface-card mt-5 grid overflow-hidden sm:grid-cols-4">
-        <QueueMetric label="Active line" value={activeQueue.length} />
-        <QueueMetric label="Awaiting check-in" value={autoAssigning ? "..." : queueReadyAppointments.length} />
-        <QueueMetric label="Waiting" value={waitingCount} />
-        <QueueMetric label="Completed" value={completedCount} />
-      </div>
 
       <div className="surface-card mt-5">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-hairline px-5 py-4">

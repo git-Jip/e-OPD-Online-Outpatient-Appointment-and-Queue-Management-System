@@ -12,6 +12,7 @@ import {
   getAppointments,
   getMedicalRequestPriceRules,
   getMedicalRequests,
+  getMedicalRequestVisits,
   getPayments,
   getProfile,
   getQueue,
@@ -106,6 +107,7 @@ patientRouter.patch(
   payPayment,
 );
 patientRouter.get("/medical-request-price-rules", getMedicalRequestPriceRules);
+patientRouter.get("/medical-request-visits", getMedicalRequestVisits);
 patientRouter.get("/medical-requests", getMedicalRequests);
 patientRouter.post("/medical-requests", createMedicalRequest);
 patientRouter.get(

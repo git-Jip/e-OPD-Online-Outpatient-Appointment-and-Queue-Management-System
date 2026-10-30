@@ -7,6 +7,7 @@ import {
   useReverifiedAction,
 } from "../../hooks/useReverifiedAction.js";
 import { getApiError } from "../../services/api.js";
+import { medicalRequestDeliveryLabel } from "../../utils/medicalRequestDelivery.js";
 import {
   getDoctorMedicalRequests,
   releaseDoctorMedicalRequest,
@@ -392,8 +393,10 @@ export function DoctorMedicalRequestsPage() {
     setError("");
     setMessage("");
     try {
-      await releaseDoctorMedicalRequest(requestId);
-      setMessage("Document released to the patient.");
+      const releasedRequest = await releaseDoctorMedicalRequest(requestId);
+      setMessage(releasedRequest.deliveryMethod === "HOSPITAL_PICKUP"
+        ? "The document is ready to pick up at the hospital."
+        : "Document released to the patient.");
       await loadRequests();
     } catch (requestError) {
       setError(getApiError(requestError));
@@ -589,9 +592,9 @@ export function DoctorMedicalRequestsPage() {
                     </p>
                   </div>
                   <div>
-                    <p className="text-ink-soft">Preferred release</p>
+                    <p className="text-ink-soft">Delivery</p>
                     <p className="mt-1 font-medium text-ink">
-                      {request.preferredDate || "No date set"}
+                      {medicalRequestDeliveryLabel(request.deliveryMethod)}
                     </p>
                   </div>
                 </div>

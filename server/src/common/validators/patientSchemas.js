@@ -93,7 +93,7 @@ export const createMedicalRequestSchema = z.object({
   ]),
   purpose: z.string().trim().min(5).max(500),
   details: optionalText(1000),
-  preferredDate: z.string().date().optional().or(z.literal("")),
+  deliveryMethod: z.enum(["ONLINE", "HOSPITAL_PICKUP"]).default("ONLINE"),
 });
 
 export const cancelMedicalRequestSchema = z.object({

@@ -21,6 +21,8 @@ export const recordPaymentSchema = z
         z.object({
           label: z.string().trim().min(2).max(150),
           amount: z.coerce.number().positive().max(1_000_000),
+          quantity: z.coerce.number().int().min(1).max(999).default(1),
+          servicePriceRuleId: z.uuid().optional().or(z.literal("")),
         }),
       )
       .max(20)

@@ -15,6 +15,7 @@ import { checkStaffNotifications } from "../../src/services/staffNotificationSer
 import { app } from "../../src/app.js";
 import jwt from "jsonwebtoken";
 import { getSessionVersion } from "../../src/services/authService.js";
+import { listUserNotifications, markNotificationRead } from "../../src/services/notificationService.js";
 
 assert.equal(env.NODE_ENV, "test");
 assert.equal(Boolean(env.PHILSMS_API_TOKEN), false);
@@ -73,16 +74,31 @@ try {
     bookingPath: "APPOINTMENT", startTime: time, reasonForVisit: "Routine checkup" });
   const notices = (id, title) => prisma.notification.findMany({ where: { appointmentId: id, ...(title ? { title } : {}) } });
   let booked;
-  await check("booking confirms immediately, notifies only active assigned secretaries, and waits for arrival", async () => {
+  await check("booking confirms immediately and notifies its doctor and active assigned secretaries", async () => {
     booked = await bookPatientAppointment(patients[0].id, details("09:00"));
     assert.equal(booked.status, "CONFIRMED");
     assert.ok(booked.confirmedAt);
     assert.equal(booked.queue, null);
     assert.equal(await prisma.paymentRecord.count({ where: { appointmentId: booked.id } }), 0);
-    assert.deepEqual((await notices(booked.id, "New appointment")).map((n) => n.userId).sort(), secretaries.slice(0, 2).map((s) => s.id).sort());
+    assert.deepEqual((await notices(booked.id, "New appointment")).map((n) => n.userId).sort(), [doctors[0].id, ...secretaries.slice(0, 2).map((s) => s.id)].sort());
     const patientNotice = (await notices(booked.id, "Appointment booked"))[0];
     assert.equal(patientNotice.userId, patients[0].id);
     assert.doesNotMatch(patientNotice.message, /queue number/i);
+  });
+  await check("the doctor sees the unread booking in their notification bell and only its owner can read it", async () => {
+    const doctorNotices = await listUserNotifications(doctors[0].id, true);
+    assert.equal(doctorNotices.unreadCount, 1);
+    assert.equal(doctorNotices.notifications.length, 1);
+    const notice = doctorNotices.notifications[0];
+    assert.equal(notice.appointmentId, booked.id);
+    assert.equal(notice.title, "New appointment");
+    assert.match(notice.message, new RegExp(`${tomorrow} at 09:00`));
+    assert.match(notice.message, /Test Patient0/);
+    assert.equal((await listUserNotifications(doctors[1].id, true)).unreadCount, 0);
+    await assert.rejects(markNotificationRead(doctors[1].id, notice.id), /not found/);
+    assert.equal((await listUserNotifications(doctors[0].id, true)).unreadCount, 1);
+    assert.ok((await markNotificationRead(doctors[0].id, notice.id)).readAt);
+    assert.equal((await listUserNotifications(doctors[0].id, true)).unreadCount, 0);
   });
   await check("duplicate booking and unauthorized cancellation leave records and notices unchanged", async () => {
     const before = await notices(booked.id);
@@ -90,6 +106,43 @@ try {
     await assert.rejects(cancelPatientAppointment(patients[1].id, booked.id), /not found/);
     await assert.rejects(cancelDoctorAppointment(secretaries[4].id, booked.id), /not found/);
     assert.deepEqual(await notices(booked.id), before);
+  });
+  await check("the doctor is notified even when no assigned secretary is active", async () => {
+    await prisma.doctorSecretary.update({ where: { userId: secretaries[4].id }, data: { isActive: false } });
+    try {
+      const visit = await bookPatientAppointment(patients[5].id, { ...details("09:00"), doctorId: doctors[1].doctor.id });
+      assert.deepEqual((await notices(visit.id, "New appointment")).map((notice) => notice.userId), [doctors[1].id]);
+      assert.equal((await notices(visit.id, "Appointment booked")).length, 1);
+      await cancelPatientAppointment(patients[5].id, visit.id);
+    } finally {
+      await prisma.doctorSecretary.update({ where: { userId: secretaries[4].id }, data: { isActive: true } });
+    }
+  });
+  await check("a doctor-notification failure rolls back the entire booking", async () => {
+    const beforeAppointments = await prisma.appointment.count();
+    const beforeNotices = await prisma.notification.count();
+    const originalTransaction = prisma.$transaction;
+    prisma.$transaction = function (operation, options) {
+      return originalTransaction.call(prisma, (transaction) => operation(new Proxy(transaction, {
+        get(target, property) {
+          if (property !== "notification") return Reflect.get(target, property);
+          return new Proxy(target.notification, {
+            get(model, method) {
+              if (method === "createMany") return async () => { throw new Error("Simulated booking notification failure"); };
+              const value = Reflect.get(model, method);
+              return typeof value === "function" ? value.bind(model) : value;
+            },
+          });
+        },
+      })), options);
+    };
+    try {
+      await assert.rejects(bookPatientAppointment(patients[1].id, details("09:30")), /Simulated booking notification failure/);
+    } finally {
+      prisma.$transaction = originalTransaction;
+    }
+    assert.equal(await prisma.appointment.count(), beforeAppointments);
+    assert.equal(await prisma.notification.count(), beforeNotices);
   });
   server = app.listen(0, "127.0.0.1");
   await new Promise((resolve) => server.once("listening", resolve));
@@ -127,7 +180,8 @@ try {
     assert.equal(results.filter((result) => result.status === "fulfilled").length, 1);
     const winner = results.find((result) => result.status === "fulfilled").value;
     assert.equal(winner.status, "CONFIRMED");
-    assert.equal((await notices(winner.id)).length, 3);
+    assert.equal((await notices(winner.id)).length, 4);
+    assert.equal((await notices(winner.id, "New appointment")).filter((notice) => notice.userId === doctors[0].id).length, 1);
     assert.equal(await prisma.appointment.count({ where: { doctorId: doctors[0].doctor.id, appointmentDate: date, startTime: "10:00" } }), 1);
   });
   await check("counter appointment bookings also confirm without issuing a queue early", async () => {
@@ -138,7 +192,7 @@ try {
     assert.equal(visit.status, "CONFIRMED");
     assert.ok(visit.confirmedAt);
     assert.equal(visit.queue, null);
-    assert.equal((await notices(visit.id, "New appointment")).length, 2);
+    assert.deepEqual((await notices(visit.id, "New appointment")).map((notice) => notice.userId).sort(), [doctors[0].id, ...secretaries.slice(0, 2).map((secretary) => secretary.id)].sort());
     assert.doesNotMatch((await notices(visit.id, "Appointment booked"))[0].message, /queue number/i);
   });
   await check("pending backfill is idempotent and reversible without changing later cancellations", async () => {

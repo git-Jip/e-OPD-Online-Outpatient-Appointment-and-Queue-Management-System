@@ -327,7 +327,7 @@ export async function savePayment(req, res) {
   const { id } = doctorModuleIdSchema.parse(req.params);
   const input = recordPaymentSchema.parse(req.body);
   const payment = await recordSecretaryPayment(req.auth.userId, id, input);
-  res.status(201).json({ message: "Payment record saved.", payment });
+  res.status(201).json({ message: input.amountPaid > 0 ? "Payment recorded and verified." : "Charges saved.", payment });
 }
 
 export async function saveMedicalRequestPayment(req, res) {
@@ -338,7 +338,7 @@ export async function saveMedicalRequestPayment(req, res) {
     id,
     input,
   );
-  res.status(201).json({ message: "Payment record saved.", payment });
+  res.status(201).json({ message: input.amountPaid > 0 ? "Payment recorded and verified." : "Charges saved.", payment });
 }
 
 export async function reviewPayment(req, res) {

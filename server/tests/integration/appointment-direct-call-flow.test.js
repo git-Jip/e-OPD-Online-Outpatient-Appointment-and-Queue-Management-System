@@ -209,7 +209,7 @@ try {
   assert.equal(Number(payment.amountDue), 650);
   assert.equal(payment.lineItems.length, 1);
   assert.equal(await prisma.notification.count({ where: { appointmentId: first.id, title: "Consultation completed" } }), 1);
-  assert.equal(await prisma.notification.count({ where: { appointmentId: first.id, title: "Consultation billing review" } }), 1);
+  assert.equal(await prisma.notification.count({ where: { appointmentId: first.id, title: "Charges being prepared" } }), 1);
   assert.ok(await prisma.auditTrail.findFirst({ where: { actorUserId: doctorUser.id, action: "APPOINTMENT_DIAGNOSIS_RECORDED", entityId: first.id } }));
   await assert.rejects(recordDoctorAppointmentDiagnosis(doctorUser.id, first.id, { diagnosis: "Must not overwrite history", finishConsultation: true }), error => error.statusCode === 409);
   assert.equal(await prisma.paymentRecord.count({ where: { appointmentId: first.id } }), 1);

@@ -413,7 +413,7 @@ export async function bookPatientAppointment(userId, input, file) {
                 },
               });
 
-              // Notify the assigned secretary in the same booking transaction.
+              // Notify the doctor and assigned secretaries in the booking transaction.
               const secretaries = await transaction.doctorSecretary.findMany({
                 where: {
                   assignedDoctorId: input.doctorId,
@@ -423,24 +423,23 @@ export async function bookPatientAppointment(userId, input, file) {
                 select: { userId: true },
               });
 
-              if (secretaries.length > 0) {
-                const patientName = [patient.firstName, patient.lastName]
-                  .filter(Boolean)
-                  .join(" ");
+              const recipientIds = [...new Set([doctor.userId, ...secretaries.map((secretary) => secretary.userId)])];
+              const patientName = [patient.firstName, patient.lastName]
+                .filter(Boolean)
+                .join(" ");
 
-                await transaction.notification.createMany({
-                  data: secretaries.map((secretary) => ({
-                    userId: secretary.userId,
-                    appointmentId: createdAppointment.id,
-                    type: "GENERAL",
-                    channel: "IN_APP",
-                    status: "SENT",
-                    title: "New appointment",
-                    message: `${patientName} booked an appointment for ${input.appointmentDate} at ${bookingSlot.startTime}. View it on the Appointments page.`,
-                    sentAt: requestedAt,
-                  })),
-                });
-              }
+              await transaction.notification.createMany({
+                data: recipientIds.map((recipientId) => ({
+                  userId: recipientId,
+                  appointmentId: createdAppointment.id,
+                  type: "GENERAL",
+                  channel: "IN_APP",
+                  status: "SENT",
+                  title: "New appointment",
+                  message: `${patientName} booked an appointment for ${input.appointmentDate} at ${bookingSlot.startTime}. View it on the Appointments page.`,
+                  sentAt: requestedAt,
+                })),
+              });
             }
 
             return createdAppointment.id;

@@ -5,6 +5,7 @@ import { HospitalLogo } from "../components/common/HospitalLogo.jsx";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { useRealtimeRefresh } from "../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../services/api.js";
+import { medicalRequestDeliveryLabel } from "../utils/medicalRequestDelivery.js";
 import {
   getPatientSignupDraftForUser,
   getPatientSignupRecoveryDraftForUser,
@@ -445,6 +446,7 @@ function MailboxDocumentModal({
     : "No appointment attached";
   const isMedicalCertificate = request.requestType === "MEDICAL_CERTIFICATE";
   const isExpired = isExpiredMedicalCertificate(request);
+  const isHospitalPickup = request.deliveryMethod === "HOSPITAL_PICKUP";
 
   return (
     <div
@@ -504,7 +506,9 @@ function MailboxDocumentModal({
               >
                 {isExpired
                   ? "This medical certificate has expired."
-                  : "Your document is ready to download."}
+                  : isHospitalPickup
+                    ? "Your document is ready to pick up at the hospital."
+                    : "Your document is ready to download."}
               </p>
               <span
                 className={`rounded-full border bg-white px-2.5 py-1 text-xs font-semibold uppercase ${
@@ -516,6 +520,11 @@ function MailboxDocumentModal({
                 {isExpired ? "Expired" : "Released"}
               </span>
             </div>
+            {isHospitalPickup && !isExpired ? (
+              <p className="mt-1 text-sm leading-6 text-success-800">
+                Please visit the OPD to get your printed copy.
+              </p>
+            ) : null}
             {isExpired ? (
               <p className="mt-1 text-sm leading-6 text-pending-800">
                 You can still download it, but the receiving organization may
@@ -534,6 +543,10 @@ function MailboxDocumentModal({
           </div>
 
           <dl className="mt-5 grid gap-x-6 gap-y-4 sm:grid-cols-2">
+            <div>
+              <dt className="text-xs font-semibold uppercase tracking-wide text-ink-soft">How to get it</dt>
+              <dd className="mt-1 text-sm font-semibold text-ink">{medicalRequestDeliveryLabel(request.deliveryMethod)}</dd>
+            </div>
             <div>
               <dt className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
                 From
@@ -816,6 +829,9 @@ function PatientMailboxDropdown() {
                       <span className="mt-0.5 block truncate text-xs font-medium text-ink-soft">
                         {request.document.fileName}
                       </span>
+                      {request.deliveryMethod === "HOSPITAL_PICKUP" ? (
+                        <span className="mt-1 block text-xs font-semibold text-brand-700">Ready to pick up at the hospital</span>
+                      ) : null}
                       <span className="mt-1 flex items-center gap-2 text-xs text-ink-soft">
                         <span>
                           {formatMailboxDate(
