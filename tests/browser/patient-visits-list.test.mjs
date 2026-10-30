@@ -51,6 +51,10 @@ appointments[2].reasonForVisit = "Routine follow-up consultation";
 appointments[2].diagnosis = "Visit completed; continue the advised follow-up plan.";
 appointments[3].reasonForVisit = "Review of laboratory results";
 appointments[3].cancellationReason = "Unable to attend the scheduled time.";
+appointments[0].createdAt = "2026-10-27T01:00:00.000Z";
+appointments[1].createdAt = "2026-10-28T01:00:00.000Z";
+appointments[2].createdAt = "2026-10-25T01:00:00.000Z";
+appointments[3].createdAt = "2026-10-26T01:00:00.000Z";
 
 const server = await createServer({
   configFile: false,
@@ -114,6 +118,7 @@ try {
   await expect(booked).toContainText("Oct 29, 2026");
   await expect(booked).toContainText("9:00 AM – 9:30 AM");
   await expect(booked).toContainText("Room 203");
+  await expect(page.locator("article").first()).toContainText("Alexandra Catherine Mendoza de los Santos");
   await expect(clinic).not.toContainText("Room null");
   await expect(booked).toContainText("Please be at the clinic before your appointment time.");
   await expect(booked).toContainText("The secretary will call you when the doctor is ready.");
@@ -195,6 +200,8 @@ try {
   const past = page.locator("article");
   await expect(past.filter({ hasText: "By schedule · Clinic queue" })).toHaveCount(1);
   await expect(past.filter({ hasText: "By appointment · 9:00 AM – 9:30 AM" })).toHaveCount(1);
+  await expect(past.first()).toContainText("By appointment · 9:00 AM – 9:30 AM");
+  assert.ok(await past.first().innerText().then((text) => text.includes("Oct 26, 2026")), "Newest-created history must lead even when its visit date is older.");
   await expect(past.getByRole("button", { name: "Cancel appointment" })).toHaveCount(0);
   await checkResponsiveLayout(1440, "past-desktop");
   await checkResponsiveLayout(320, "past-small-mobile");

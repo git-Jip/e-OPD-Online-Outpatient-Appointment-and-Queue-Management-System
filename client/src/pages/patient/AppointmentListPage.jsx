@@ -42,20 +42,9 @@ function bookingPathLabel(appointment) {
   return appointment.bookingPath === "SCHEDULE" ? "By schedule" : "By appointment";
 }
 
-function appointmentVisitTime(appointment) {
-  return new Date(
-    `${appointment.appointmentDate}T${appointment.startTime || "00:00"}:00`,
-  ).getTime();
-}
-
-function pastAppointmentTime(appointment) {
-  return new Date(
-    appointment.completedAt ??
-      appointment.cancelledAt ??
-      appointment.reviewedAt ??
-      appointment.updatedAt ??
-      appointment.createdAt,
-  ).getTime();
+function newestAppointmentFirst(left, right) {
+  return String(right.createdAt ?? "").localeCompare(String(left.createdAt ?? "")) ||
+    String(right.id).localeCompare(String(left.id));
 }
 
 function formatAppointmentDate(value) {
@@ -260,14 +249,7 @@ export function AppointmentListPage() {
     () =>
       appointments
         .filter((appointment) => activeStatuses.includes(appointment.status))
-        .sort((left, right) => {
-          const scheduledDifference =
-            appointmentVisitTime(left) - appointmentVisitTime(right);
-          if (scheduledDifference !== 0) {
-            return scheduledDifference;
-          }
-          return new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime();
-        }),
+        .sort(newestAppointmentFirst),
     [appointments],
   );
 
@@ -275,14 +257,7 @@ export function AppointmentListPage() {
     () =>
       appointments
         .filter((appointment) => !activeStatuses.includes(appointment.status))
-        .sort((left, right) => {
-          const visitDifference =
-            appointmentVisitTime(right) - appointmentVisitTime(left);
-          if (visitDifference !== 0) {
-            return visitDifference;
-          }
-          return pastAppointmentTime(right) - pastAppointmentTime(left);
-        }),
+        .sort(newestAppointmentFirst),
     [appointments],
   );
 
@@ -461,7 +436,7 @@ export function AppointmentListPage() {
               className="quiet-action min-h-11"
             >
               {showAll
-                ? `Show only the ${activeTab === "ACTIVE" ? "next" : "latest"} ${previewCount}`
+                ? `Show only the latest ${previewCount}`
                 : `See all ${visibleAppointments.length} ${
                     activeTab === "ACTIVE" ? "visits" : "records"
                   }`}

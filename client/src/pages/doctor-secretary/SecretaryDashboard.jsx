@@ -18,6 +18,7 @@ const activeVisitStatuses = new Set([
   "PENDING", "CONFIRMED", "CHECKED_IN", "IN_QUEUE", "IN_CONSULTATION",
 ]);
 const queueStatuses = new Set(["WAITING", "CALLED", "SERVING"]);
+const medicalRequestStatuses = new Set(["PENDING", "IN_REVIEW", "READY_FOR_RELEASE"]);
 const dateFormatter = new Intl.DateTimeFormat("en-PH", {
   timeZone: "Asia/Manila", weekday: "long", month: "long", day: "numeric",
 });
@@ -219,7 +220,7 @@ export function SecretaryDashboard() {
         getDoctorAppointments({ scope: "ACTIVE" }),
         // All outcomes are needed to count completed visits as well as active bookings.
         getDoctorAppointments({ view: "TODAY" }),
-        getSecretaryMedicalRequests({ status: "PENDING" }),
+        getSecretaryMedicalRequests(),
         getSecretaryPriorityRequests({ status: "PENDING", date: today }),
         getSecretaryPayments(),
       ]);
@@ -260,7 +261,9 @@ export function SecretaryDashboard() {
     : null;
   const waitingCount = clinicVisits?.filter((visit) => visit.queue.status === "WAITING").length ?? null;
   const completedCount = todayVisits?.filter((visit) => visit.status === "COMPLETED").length ?? null;
-  const medicalCount = data?.medical.failed === false ? data.medical.value.summary?.total ?? data.medical.value.requests.length : null;
+  const medicalCount = data?.medical.failed === false
+    ? data.medical.value.requests.filter((request) => medicalRequestStatuses.has(request.status)).length
+    : null;
   // An old pending claim may no longer be actionable after its patient leaves the line.
   const priorityCount = data?.priority.failed === false
     ? data.priority.value.filter((request) => request.status === "PENDING" && request.canReview && request.queue?.queueDate === today).length
@@ -272,7 +275,7 @@ export function SecretaryDashboard() {
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   const tasks = [
     { key: "secretary-priority", label: "Priority reviews", icon: "shield", value: priorityCount, detail: "Waiting patients requesting priority", to: "/secretary/priorities" },
-    { key: "secretary-medical", label: "Medical requests", icon: "document", value: medicalCount, detail: "Documents awaiting your review", to: "/secretary/medical-requests" },
+    { key: "secretary-medical", label: "Medical requests", icon: "document", value: medicalCount, detail: "Patient documents being prepared", to: "/secretary/medical-requests" },
     { key: "secretary-billing", label: "Billing and payments", icon: "payment", value: paymentCount, detail: "Unposted bills and payments to verify", to: "/secretary/payments" },
   ];
 

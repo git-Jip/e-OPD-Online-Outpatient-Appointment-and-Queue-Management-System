@@ -127,7 +127,8 @@ async function inventory(client) {
     [medicalBucket],
   );
   const references = await client.query(
-    'SELECT "documentStoragePath" FROM public."MedicalRequest" WHERE "documentStoragePath" IS NOT NULL',
+    `SELECT "documentStoragePath" FROM public."MedicalRequest" WHERE "documentStoragePath" IS NOT NULL
+     UNION SELECT "documentStoragePath" FROM public."MedicalCertificateVersion"`,
   );
   const names = new Set(objects.rows.map((row) => row.name));
   for (const row of references.rows) {

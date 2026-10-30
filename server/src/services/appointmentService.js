@@ -121,8 +121,7 @@ export async function listPatientAppointments(userId) {
     include: { doctor: true, queue: true, priorityRequest: true },
     orderBy: [
       { createdAt: "desc" },
-      { appointmentDate: "desc" },
-      { startTime: "desc" },
+      { id: "desc" },
     ],
   });
 

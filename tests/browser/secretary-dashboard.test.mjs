@@ -118,7 +118,10 @@ try {
   const emptyMedical = { requests: [], summary: { total: 0 } };
   const baseline = {
     active: baselineActive, today: baselineToday,
-    medical: { requests: [{ id: "medical-one", status: "PENDING" }], summary: { total: 7 } },
+    medical: { requests: [
+      ...["PENDING", "IN_REVIEW", "READY_FOR_RELEASE", "PENDING", "IN_REVIEW", "READY_FOR_RELEASE", "PENDING"].map((status, index) => ({ id: `medical-${index}`, status })),
+      { id: "medical-released", status: "RELEASED" },
+    ], summary: { total: 8 } },
     priority: baselinePriority, payments: baselinePayments,
   };
   let state = baseline;
@@ -140,7 +143,8 @@ try {
     assert.ok(sources.includes(source), "Secretary dashboard should use only its five existing data sources.");
     if (source === "active") assert.equal(url.searchParams.has("view"), false);
     if (source === "today") assert.equal(url.searchParams.has("scope"), false);
-    if (["medical", "priority"].includes(source)) assert.equal(url.searchParams.get("status"), "PENDING");
+    if (source === "priority") assert.equal(url.searchParams.get("status"), "PENDING");
+    if (source === "medical") assert.equal(url.searchParams.has("status"), false);
     if (source === "priority") assert.equal(url.searchParams.get("date"), today);
     reads.push(source);
     const pending = gate;

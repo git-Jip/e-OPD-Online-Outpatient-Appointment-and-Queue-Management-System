@@ -104,7 +104,7 @@ export async function listDoctorPriceRules(userId) {
     prisma.doctor.findUnique({ where: { id: doctorId }, select: { firstName: true, middleName: true, lastName: true, suffix: true } }),
     prisma.doctorServicePriceRule.findMany({
       where: { doctorId },
-      orderBy: [{ isActive: "desc" }, { name: "asc" }],
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     }),
   ]);
   return {

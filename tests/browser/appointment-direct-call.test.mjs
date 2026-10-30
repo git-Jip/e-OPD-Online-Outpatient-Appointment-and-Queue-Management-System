@@ -61,6 +61,9 @@ try {
     queue: queueStatus ? { id: `queue-${id}`, status: queueStatus, queueNumber: 981, lane: bookingPath, boardPosition: 1 } : null,
   });
   const records = [visit("booked", "09:00"), visit("delayed", "08:00"), visit("early", "10:00"), visit("future", "09:00", "CONFIRMED", null, "APPOINTMENT", "2026-10-30")];
+  records[0].createdAt = `${today}T00:00:00Z`;
+  records[1].createdAt = `${today}T00:30:00Z`;
+  records[2].createdAt = `${today}T00:30:00Z`;
   const legacy = visit("legacy", "08:30", "IN_QUEUE", "WAITING");
   const clinic = visit("clinic", "09:00", "IN_QUEUE", "WAITING", "SCHEDULE");
   clinic.queue.queueNumber = 77;
@@ -123,6 +126,10 @@ try {
   await expect(card("booked").getByRole("button", { name: "Call patient", exact: true })).toBeVisible();
   await expect(card("delayed").getByRole("button", { name: "Call patient", exact: true })).toBeVisible();
   await expect(card("early").getByRole("button", { name: "Call patient", exact: true })).toBeVisible();
+  const appointmentCards = page.locator("article");
+  await expect(appointmentCards.nth(0)).toContainText("Patient early");
+  await expect(appointmentCards.nth(1)).toContainText("Patient delayed");
+  await expect(appointmentCards.nth(2)).toContainText("Patient booked");
   await expect(page.getByText(/Call patient from/)).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Check in|Mark as waiting|Issue queue/ })).toHaveCount(0);
   await expect(page.getByText(/Queue #|Queue number|981|IN QUEUE|CHECKED IN/)).toHaveCount(0);
@@ -156,6 +163,7 @@ try {
   await expect(card("future")).toContainText("Call patient on the appointment date");
   await expect(page.getByText(/Queue #|Queue number|981/)).toHaveCount(0);
   await open("/doctor/appointments");
+  await expect(page.locator("article").first()).toContainText("Patient early");
   await expect(card("booked").getByText("Called", { exact: true })).toBeVisible();
   await expect(card("booked").getByRole("button", { name: /diagnosis/i })).toHaveCount(0);
   await expect(card("booked")).toContainText("after the secretary starts the consultation");

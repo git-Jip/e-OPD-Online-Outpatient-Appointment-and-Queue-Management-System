@@ -801,30 +801,8 @@ function PaymentReceiptModal({ payment, onClose }) {
 }
 
 function comparePayments(left, right) {
-  const priority = {
-    PENDING_VERIFICATION: 0,
-    UNPAID: 1,
-    REJECTED: 2,
-    VERIFIED: 3,
-  };
-
-  const leftPriority = priority[left.status] ?? 4;
-  const rightPriority = priority[right.status] ?? 4;
-
-  if (leftPriority !== rightPriority) {
-    return leftPriority - rightPriority;
-  }
-
-  return String(
-    left.appointment?.startTime ?? left.medicalRequest?.createdAt ?? left.createdAt ?? "",
-  ).localeCompare(
-    String(
-      right.appointment?.startTime ??
-        right.medicalRequest?.createdAt ??
-        right.createdAt ??
-        "",
-    ),
-  );
+  return String(right.createdAt ?? "").localeCompare(String(left.createdAt ?? "")) ||
+    String(right.id).localeCompare(String(left.id));
 }
 
 export function PaymentWorkspacePage({

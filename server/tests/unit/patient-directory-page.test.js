@@ -19,7 +19,7 @@ test("patient paging validates the optional API parameters", () => {
 test("patient page cursor rejects malformed and unsupported tokens", () => {
   const id = randomUUID();
   assert.equal(decodePatientDirectoryCursor(encodePatientDirectoryCursor({ id })), id);
-  for (const token of ["not-base64", Buffer.from('{"version":2,"id":"x"}').toString("base64url")]) {
+  for (const token of ["not-base64", Buffer.from('{"version":2,"id":"x"}').toString("base64url"), Buffer.from(JSON.stringify({ version: 1, id })).toString("base64url")]) {
     assert.throws(() => decodePatientDirectoryCursor(token), (error) => error.statusCode === 400);
   }
 });
@@ -49,9 +49,8 @@ test("patient paging returns only ten rows and a cursor for the tenth", async ()
   assert.equal(decodePatientDirectoryCursor(result.nextCursor), found[9].id);
   assert.equal(capturedQuery.take, 11);
   assert.deepEqual(capturedQuery.orderBy, [
-    { lastName: "asc" },
-    { firstName: "asc" },
-    { id: "asc" },
+    { createdAt: "desc" },
+    { id: "desc" },
   ]);
   assert.deepEqual(capturedQuery.where, { appointments: { some: { doctorId: "doctor-1" } } });
 });

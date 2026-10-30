@@ -3,9 +3,9 @@ import { prisma } from "../../src/config/prisma.js";
 import { ensureSystemRoles } from "../../src/services/roleService.js";
 import { checkStaffNotifications } from "../../src/services/staffNotificationService.js";
 
-if (!new URL(process.env.DATABASE_URL).pathname.includes("_codex_verify_")) {
-  throw new Error("Staff notification tests require a disposable verification database.");
-}
+const databaseUrl = new URL(process.env.DATABASE_URL);
+assert.ok(["localhost", "127.0.0.1"].includes(databaseUrl.hostname));
+assert.match(databaseUrl.pathname, /^\/eopd_fixture_[a-f0-9]{16}_test$/, "Use the disposable integration test runner.");
 
 const stamp = Date.now();
 const startedAt = new Date(Date.now() - 1000);
@@ -15,6 +15,8 @@ let sourceNotificationId;
 let appointmentId;
 let paymentId;
 let medicalRequestId;
+let doctorCreatedRequestId;
+let doctorCreatedAuditId;
 let priorityRequestId;
 
 async function makeUser(roleId, label, profile) {
@@ -102,6 +104,19 @@ try {
     },
   });
   medicalRequestId = medicalRequest.id;
+  const doctorCreated = await prisma.medicalRequest.create({
+    data: {
+      patientId: patient.patient.id, appointmentId,
+      requestType: "MEDICAL_CERTIFICATE", purpose: "Doctor-created certificate", status: "IN_REVIEW",
+    },
+  });
+  doctorCreatedRequestId = doctorCreated.id;
+  doctorCreatedAuditId = (await prisma.auditTrail.create({
+    data: {
+      actorUserId: doctor.id, action: "MEDICAL_CERTIFICATE_CREATED_BY_DOCTOR",
+      entityType: "MEDICAL_REQUEST", entityId: doctorCreated.id,
+    },
+  })).id;
   const priorityRequest = await prisma.priorityRequest.create({
     data: { patientId: patient.patient.id, appointmentId, category: "SENIOR_CITIZEN" },
   });
@@ -133,6 +148,15 @@ try {
     "Doctor cancelled an appointment", "New medical request", "New priority request",
   ]));
   assert.equal(secretaryAlerts.length, 5);
+  const doctorAlerts = await prisma.notification.findMany({
+    where: { userId: doctor.id, deduplicationKey: { startsWith: "staff:" } },
+  });
+  assert.equal(doctorAlerts.length, 1);
+  assert.equal(doctorAlerts[0].title, "New medical request");
+  assert.equal(doctorAlerts[0].medicalRequestId, medicalRequestId);
+  assert.equal(await prisma.notification.count({ where: {
+    medicalRequestId: doctorCreatedRequestId, deduplicationKey: { startsWith: "staff:medical-request:" },
+  } }), 0, "A doctor-created certificate must not be described as a patient-submitted request.");
   assert.match(secretaryAlerts.find((alert) => alert.title === "Patient cancelled an appointment").message, /Alert Patient/);
   const opdAlerts = await prisma.notification.findMany({
     where: { userId: staff.id, deduplicationKey: { startsWith: "staff:" } },
@@ -141,12 +165,12 @@ try {
     "Doctor cancelled an appointment", "Patient record link request",
   ]));
   assert.equal(opdAlerts.length, 2);
-  for (const id of [unrelatedSecretary.id, inactiveStaff.id, admin.id, patient.id]) {
+  for (const id of [otherDoctor.id, unrelatedSecretary.id, inactiveStaff.id, admin.id, patient.id]) {
     assert.equal(await prisma.notification.count({
       where: { userId: id, deduplicationKey: { startsWith: "staff:" } },
     }), 0);
   }
-  console.log("Secretary and OPD alerts reach only the intended active roles once per event.");
+  console.log("Doctor, secretary and OPD alerts reach only the intended active roles once per event.");
 } finally {
   await prisma.notification.deleteMany({
     where: { deduplicationKey: { startsWith: "staff:" }, createdAt: { gte: startedAt } },
@@ -155,6 +179,8 @@ try {
   if (claimAuditId) await prisma.auditTrail.delete({ where: { id: claimAuditId } });
   if (priorityRequestId) await prisma.priorityRequest.delete({ where: { id: priorityRequestId } });
   if (medicalRequestId) await prisma.medicalRequest.delete({ where: { id: medicalRequestId } });
+  if (doctorCreatedAuditId) await prisma.auditTrail.delete({ where: { id: doctorCreatedAuditId } });
+  if (doctorCreatedRequestId) await prisma.medicalRequest.delete({ where: { id: doctorCreatedRequestId } });
   if (paymentId) await prisma.paymentRecord.delete({ where: { id: paymentId } });
   if (appointmentId) await prisma.appointment.delete({ where: { id: appointmentId } });
   for (const id of users.toReversed()) await prisma.user.delete({ where: { id } });

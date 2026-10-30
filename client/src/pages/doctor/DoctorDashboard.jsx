@@ -11,7 +11,7 @@ import { summarizeSecretaryQueue } from "../../utils/secretaryQueueSummary.js";
 const visitStatuses = new Set([
   "PENDING", "CONFIRMED", "CHECKED_IN", "IN_QUEUE", "IN_CONSULTATION", "COMPLETED",
 ]);
-const documentStatuses = new Set(["IN_REVIEW", "READY_FOR_RELEASE"]);
+const documentStatuses = new Set(["PENDING", "IN_REVIEW", "READY_FOR_RELEASE"]);
 const hospitalDateFormatter = new Intl.DateTimeFormat("en-PH", {
   timeZone: "Asia/Manila", weekday: "long", month: "long", day: "numeric",
 });
@@ -144,7 +144,7 @@ function MedicalDocuments({ requests, loading }) {
     <section aria-labelledby="doctor-documents-heading" className="min-w-0 overflow-hidden rounded-2xl border border-hairline bg-white">
       <div className="border-b border-hairline p-5">
         <h2 id="doctor-documents-heading" className="text-lg font-semibold tracking-tight text-ink">Medical documents</h2>
-        <p className="mt-1 text-sm leading-6 text-ink-soft">Requests being prepared or awaiting release.</p>
+        <p className="mt-1 text-sm leading-6 text-ink-soft">New requests, documents being prepared, and documents awaiting release.</p>
       </div>
       {requests === null ? (
         <EmptyState icon="document" title={loading ? "Loading documents…" : "Medical requests unavailable"} description={loading ? "Getting your medical request list." : "The dashboard will retry automatically."} />
@@ -154,11 +154,11 @@ function MedicalDocuments({ requests, loading }) {
             <li className="py-4" key={request.id}>
               <p className="text-sm font-semibold break-words text-ink">{request.patient?.name ?? "Patient"}</p>
               <p className="mt-1 text-xs leading-5 text-ink-soft">{request.priceRule?.name ?? request.requestType.toLowerCase().replaceAll("_", " ").replace(/^./, (letter) => letter.toUpperCase())}</p>
-              <StatusBadge className="mt-2" kind="medicalRequest" status={request.status} label={request.status === "READY_FOR_RELEASE" ? "Document prepared" : "In review"} />
+              <StatusBadge className="mt-2" kind="medicalRequest" status={request.status} label={request.status === "READY_FOR_RELEASE" ? "Document prepared" : undefined} />
             </li>
           ))}
         </ul>
-      ) : <EmptyState icon="document" title="No documents in progress" description="Approved medical requests will appear here." />}
+      ) : <EmptyState icon="document" title="No documents in progress" description="New patient requests will appear here for preparation." />}
       <Link className="flex min-h-14 items-center justify-between gap-3 border-t border-hairline px-5 py-4 text-sm font-semibold text-brand-800 transition hover:bg-canvas-soft" to="/doctor/medical-requests">View medical requests<span aria-hidden="true">→</span></Link>
     </section>
   );
@@ -210,7 +210,8 @@ export function DoctorDashboard() {
   const activePatients = visits?.filter((visit) => visit.status !== "COMPLETED" && visit.queue && (visit.queue.status === "SERVING" || visit.queue.session?.status !== "CLOSED")) ?? null;
   const waitingCount = activePatients?.filter((visit) => visit.queue.status === "WAITING").length ?? null;
   const completedCount = visits?.filter((visit) => visit.status === "COMPLETED").length ?? null;
-  const documents = overview.requests?.filter((request) => documentStatuses.has(request.status)).sort((left, right) => String(left.createdAt ?? "").localeCompare(String(right.createdAt ?? ""))) ?? null;
+  const documents = overview.requests?.filter((request) => documentStatuses.has(request.status)).sort((left, right) =>
+    String(right.createdAt ?? "").localeCompare(String(left.createdAt ?? "")) || String(right.id).localeCompare(String(left.id))) ?? null;
   const hour = Number(hospitalHourFormatter.format(overview.now));
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   const firstName = user?.firstName || user?.displayName?.replace(/^Dr\.?\s+/i, "").split(/\s+/)[0];

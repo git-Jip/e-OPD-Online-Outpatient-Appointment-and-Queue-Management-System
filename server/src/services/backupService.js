@@ -350,7 +350,7 @@ export async function createBackup(actor) {
 
 export async function listBackups() {
   const records = await prisma.backupRecord.findMany({
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: 100,
   });
   return records.map(serializeBackup);

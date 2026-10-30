@@ -107,14 +107,14 @@ export function SecretaryPriorityPage() {
   }, [loadRequests]);
   useRealtimeRefresh(loadRequests);
 
-  const pending = requests.filter((request) => request.status === "PENDING")
-    .sort((left, right) => Number(Boolean(right.canReview)) - Number(Boolean(left.canReview)));
+  const pending = requests.filter((request) => request.status === "PENDING");
   const reviewed = requests.filter((request) => request.status !== "PENDING");
   const normalizedSearch = search.trim().toLowerCase();
   const visibleRequests = (tab === "PENDING" ? pending : reviewed).filter((request) =>
     !normalizedSearch || `${request.patient.name} ${request.patient.contactNumber ?? ""}`
       .toLowerCase().includes(normalizedSearch),
-  );
+  ).sort((left, right) => String(right.requestedAt ?? "").localeCompare(String(left.requestedAt ?? "")) ||
+    String(right.id).localeCompare(String(left.id)));
   const selectedRequest = requests.find((request) => request.id === selectedId);
   const selectedVisit = selectedRequest ? visitContext(selectedRequest) : null;
   const canReview = selectedRequest?.status === "PENDING" && selectedRequest.canReview;

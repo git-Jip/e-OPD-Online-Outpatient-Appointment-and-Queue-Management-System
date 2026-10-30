@@ -223,8 +223,8 @@ export function DoctorAppointmentsPage({
             .filter((appointment) => closedStatuses.has(appointment.status))
             .sort(
               (left, right) =>
-                right.appointmentDate.localeCompare(left.appointmentDate) ||
-                right.startTime.localeCompare(left.startTime),
+                String(right.createdAt ?? "").localeCompare(String(left.createdAt ?? "")) ||
+                String(right.id).localeCompare(String(left.id)),
             )
         : isSecretaryTodayWorklist
           ? scoped.filter(
@@ -410,19 +410,13 @@ export function DoctorAppointmentsPage({
       )
     : appointments;
 
-  /* The patient in the room comes first. Sort is stable, so everyone else
-     keeps the order the server sent. History is left alone: it is read by
-     date, and nobody is in consultation in it. */
+  // The operational board retains service order; appointment records show new bookings first.
   const liveAppointments = isHistoryView
     ? appointments
-    : showSecretaryViews && view === "TODAY"
-      ? [...cardAppointments].sort((left, right) =>
-          left.startTime.localeCompare(right.startTime),
-        )
     : [...cardAppointments].sort(
         (left, right) =>
-          Number(right.status === "IN_CONSULTATION") -
-          Number(left.status === "IN_CONSULTATION"),
+          String(right.createdAt ?? "").localeCompare(String(left.createdAt ?? "")) ||
+          String(right.id).localeCompare(String(left.id)),
       );
   const listedAppointments = isHistoryView
     ? appointments.slice(

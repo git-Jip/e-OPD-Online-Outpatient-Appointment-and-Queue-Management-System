@@ -283,7 +283,7 @@ export async function listDuplicateFlags({ days = 90 } = {}) {
       action: "DUPLICATE_PATIENT_RECORD_SUSPECTED",
       createdAt: { gte: since },
     },
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: 100,
   });
 

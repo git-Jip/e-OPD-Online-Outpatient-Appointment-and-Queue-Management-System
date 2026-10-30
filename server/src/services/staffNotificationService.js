@@ -22,7 +22,7 @@ async function forEachRecent(model, where, select, handle, timeField = "createdA
   } while (cursor);
 }
 
-async function notifyRecipients(database, recipients, { key, title, message, appointmentId, medicalRequestId }) {
+async function notifyRecipients(database, recipients, { key, title, message, appointmentId, medicalRequestId }, { publish = true } = {}) {
   if (!recipients.length) return 0;
   const sentAt = new Date();
   const result = await database.notification.createMany({
@@ -36,8 +36,38 @@ async function notifyRecipients(database, recipients, { key, title, message, app
     })),
     skipDuplicates: true,
   });
-  if (result.count) publishDataChanged();
+  if (result.count && publish) publishDataChanged();
   return result.count;
+}
+
+export async function notifyMedicalRequestSubmitted(database, request, { publish = false } = {}) {
+  if (!request.appointment || request.isDoctorCreated) return 0;
+  const doctorId = request.appointment.doctorId;
+  const [doctor, secretaries] = await Promise.all([
+    database.doctor.findFirst({
+      where: {
+        id: doctorId,
+        user: { status: "ACTIVE", deletedAt: null, role: { code: "DOCTOR", isActive: true } },
+      },
+      select: { userId: true },
+    }),
+    database.doctorSecretary.findMany({
+      where: {
+        assignedDoctorId: doctorId,
+        isActive: true,
+        user: { status: "ACTIVE", deletedAt: null, role: { code: "DOCTOR_SECRETARY", isActive: true } },
+      },
+      select: { userId: true },
+    }),
+  ]);
+  const recipients = [...new Set([doctor?.userId, ...secretaries.map((secretary) => secretary.userId)].filter(Boolean))];
+  return notifyRecipients(database, recipients, {
+    key: `medical-request:${request.id}`,
+    title: "New medical request",
+    message: "A patient submitted a medical document request. Open Medical Requests to prepare the document.",
+    appointmentId: request.appointment.id,
+    medicalRequestId: request.id,
+  }, { publish });
 }
 
 export async function checkStaffNotifications(
@@ -127,15 +157,19 @@ export async function checkStaffNotifications(
   await forEachRecent(database.medicalRequest, {
     createdAt: { gte: since, lte: now }, appointmentId: { not: null },
   }, {
-    id: true, createdAt: true,
+    id: true, createdAt: true, isDoctorCreated: true,
     appointment: { select: { id: true, doctorId: true } },
   }, async (request) => {
-    if (!request.appointment) return;
-    created += await notifyRecipients(database, secretaryIdsFor(request.appointment.doctorId), {
-      key: `medical-request:${request.id}`, title: "New medical request",
-      message: "A patient submitted a medical document request. Review it in Medical Requests.",
-      appointmentId: request.appointment.id, medicalRequestId: request.id,
+    if (request.isDoctorCreated) return;
+    const doctorCreated = await database.auditTrail.findFirst({
+      where: {
+        entityType: "MEDICAL_REQUEST", entityId: request.id,
+        action: "MEDICAL_CERTIFICATE_CREATED_BY_DOCTOR",
+      },
+      select: { id: true },
     });
+    if (doctorCreated) return;
+    created += await notifyMedicalRequestSubmitted(database, request, { publish: true });
   });
 
   await forEachRecent(database.priorityRequest, {

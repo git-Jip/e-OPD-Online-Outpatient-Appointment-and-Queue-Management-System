@@ -1,7 +1,7 @@
 import path from "node:path";
 import { AppError } from "../common/utils/AppError.js";
 import { getBusinessDateText } from "../common/utils/date.js";
-import { runSerializableTransaction } from "../common/utils/transaction.js";
+import { lockUserForUpdate, runSerializableTransaction } from "../common/utils/transaction.js";
 import { prisma } from "../config/prisma.js";
 import {
   deleteMedicalRequestDocument,
@@ -9,8 +9,19 @@ import {
   storeMedicalRequestDocument,
 } from "./documentStorageService.js";
 import { getPatientForUser } from "./patientService.js";
+import { notifyMedicalRequestSubmitted } from "./staffNotificationService.js";
 
 const cancellableStatuses = ["PENDING", "IN_REVIEW"];
+
+function doctorRequestScope(doctorId) {
+  return { OR: [{ doctorId }, { doctorId: null, appointment: { doctorId } }] };
+}
+
+export function hasMedicalRequestOnlineAccount(patient) {
+  const user = patient?.user;
+  return Boolean(patient?.userId && user &&
+    (user.firebaseUid || user.passwordHash || user.accountOrigin !== "STAFF_REGISTERED"));
+}
 
 const medicalRequestPriceRuleCodes = {
   MEDICAL_CERTIFICATE: "REQUEST_MEDICAL_CERTIFICATE",
@@ -143,6 +154,7 @@ async function getActiveMedicalRequestPriceRuleMap(doctorId = null, database = p
 }
 
 function serializeMedicalRequest(request, priceRulesByRequestType = new Map()) {
+  const requestDoctor = request.doctor ?? request.appointment?.doctor;
   const currentPriceRule =
     priceRulesByRequestType instanceof Map
       ? priceRulesByRequestType.get(request.requestType)
@@ -202,6 +214,11 @@ function serializeMedicalRequest(request, priceRulesByRequestType = new Map()) {
     mailboxReadAt: request.mailboxReadAt?.toISOString() ?? null,
     payment: serializeMedicalRequestPayment(request.paymentRecord),
     document,
+    doctor: requestDoctor ? {
+      id: requestDoctor.id,
+      name: `Dr. ${[requestDoctor.firstName, requestDoctor.middleName, requestDoctor.lastName, requestDoctor.suffix].filter(Boolean).join(" ")}`,
+      specialization: requestDoctor.specialization,
+    } : null,
     cancellationReason: request.cancellationReason ?? "",
     cancelledAt: request.cancelledAt?.toISOString() ?? null,
     createdAt: request.createdAt.toISOString(),
@@ -266,6 +283,7 @@ function serializeMedicalRequest(request, priceRulesByRequestType = new Map()) {
 }
 
 const medicalRequestInclude = {
+  doctor: true,
   patient: {
     include: {
       user: true,
@@ -288,17 +306,9 @@ const medicalRequestInclude = {
   },
 };
 
-const allowedSecretaryTransitions = {
-  PENDING: ["IN_REVIEW", "REJECTED"],
-};
-
 function medicalRequestNotification(status, request) {
   const requestLabel = medicalRequestLabel(request);
   const messages = {
-    IN_REVIEW: {
-      title: "Medical request approved",
-      message: `Your ${requestLabel} request was approved by the Secretary and was sent to the doctor for preparation.`,
-    },
     READY_FOR_RELEASE: {
       title: "Medical request prepared",
       message: `Your ${requestLabel} is prepared. Wait for the secretary to post the final bill before payment.`,
@@ -421,7 +431,7 @@ export async function listPatientMedicalRequests(userId) {
   const requests = await prisma.medicalRequest.findMany({
       where: { patientId: patient.id },
       include: medicalRequestInclude,
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     });
   const doctorIds = [...new Set(requests.map((request) => request.appointment?.doctorId).filter(Boolean))];
   const priceMaps = new Map(await Promise.all([
@@ -478,7 +488,7 @@ export async function listMedicalRequestPriceRules(userId, appointmentId = null)
   if (doctorId) {
     const rules = await prisma.doctorServicePriceRule.findMany({
       where: { doctorId, category: "MEDICAL_REQUEST", isActive: true, removedAt: null },
-      orderBy: [{ name: "asc" }],
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     });
     return rules.map((rule) => {
       const requestType = medicalRequestTypeByCode[rule.code] ?? "OTHER";
@@ -497,12 +507,10 @@ export async function listSecretaryMedicalRequests(userId, query = {}) {
   const requests = await prisma.medicalRequest.findMany({
     where: {
       status: query.status,
-      appointment: {
-        doctorId: secretary.assignedDoctorId,
-      },
+      ...doctorRequestScope(secretary.assignedDoctorId),
     },
     include: medicalRequestInclude,
-    orderBy: [{ createdAt: "desc" }],
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
 
   const summary = requests.reduce(
@@ -525,10 +533,11 @@ export async function listDoctorMedicalRequests(userId, query = {}) {
   const requests = await prisma.medicalRequest.findMany({
     where: {
       status: query.status,
-      appointment: { doctorId: doctor.id },
+      ...doctorRequestScope(doctor.id),
+      isDoctorCreated: false,
     },
     include: medicalRequestInclude,
-    orderBy: [{ createdAt: "desc" }],
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
 
   const summary = requests.reduce(
@@ -610,6 +619,7 @@ export async function createPatientMedicalRequest(userId, input) {
       include: medicalRequestInclude,
     });
 
+    await notifyMedicalRequestSubmitted(transaction, request);
     return serializeMedicalRequest(request, priceRulesByRequestType);
   });
 }
@@ -620,52 +630,41 @@ export async function reviewSecretaryMedicalRequest(
   input,
 ) {
   const secretary = await getActiveSecretaryForUser(userId);
-  const existing = await prisma.medicalRequest.findFirst({
-    where: {
-      id: requestId,
-      appointment: {
-        doctorId: secretary.assignedDoctorId,
-      },
-    },
-    include: medicalRequestInclude,
-  });
-
-  if (!existing) {
-    throw new AppError("Medical request not found.", 404);
+  if (input.status !== "REJECTED") {
+    throw new AppError("Medical requests do not require approval.", 400);
   }
-
-  const allowedNextStatuses = allowedSecretaryTransitions[existing.status] ?? [];
-
-  if (!allowedNextStatuses.includes(input.status)) {
-    throw new AppError(
-      `Medical request cannot change from ${existing.status.toLowerCase().replaceAll("_", " ")} to ${input.status.toLowerCase().replaceAll("_", " ")}.`,
-      409,
-    );
+  const rejectionReason = input.rejectionReason?.trim() ?? "";
+  if (rejectionReason.length < 3 || rejectionReason.length > 500) {
+    throw new AppError("Provide a rejection reason.", 400);
   }
-
-  const now = new Date();
-  const data = {
-    status: input.status,
-  };
-
-  data.reviewedBySecretaryId = secretary.id;
-  data.reviewedAt = now;
-  data.approvedAt = input.status === "IN_REVIEW" ? now : null;
-
-  if (input.status === "REJECTED") {
-    data.rejectionReason = input.rejectionReason.trim();
-  }
-
-  const updated = await prisma.$transaction(async (transaction) => {
-    const request = await transaction.medicalRequest.update({
-      where: { id: existing.id },
-      data,
+  const updated = await runSerializableTransaction(prisma, async (transaction) => {
+    const existing = await transaction.medicalRequest.findFirst({
+      where: { id: requestId, ...doctorRequestScope(secretary.assignedDoctorId) },
       include: medicalRequestInclude,
     });
-    const notification = medicalRequestNotification(input.status, request);
+    if (!existing) throw new AppError("Medical request not found.", 404);
+    if (!cancellableStatuses.includes(existing.status) || existing.documentStoragePath ||
+        (existing.paymentRecord && (!["UNPAID", "REJECTED"].includes(existing.paymentRecord.status) || existing.paymentRecord.isPosted))) {
+      throw new AppError("Only requests that have not been prepared or billed can be rejected.", 409);
+    }
+    const now = new Date();
+    const updatedCount = await transaction.medicalRequest.updateMany({
+      where: { id: existing.id, status: existing.status, documentStoragePath: null },
+      data: {
+        status: "REJECTED",
+        rejectionReason,
+        reviewedBySecretaryId: secretary.id,
+        reviewedAt: now,
+      },
+    });
+    if (updatedCount.count !== 1) throw new AppError("This request changed. Refresh it and try again.", 409);
+    const request = await transaction.medicalRequest.findUniqueOrThrow({
+      where: { id: existing.id }, include: medicalRequestInclude,
+    });
+    const notification = medicalRequestNotification("REJECTED", request);
 
     if (notification) {
-      await transaction.notification.create({
+      if (hasMedicalRequestOnlineAccount(request.patient)) await transaction.notification.create({
         data: {
           userId: request.patient.userId,
           appointmentId: request.appointmentId,
@@ -700,9 +699,7 @@ export async function saveDoctorMedicalRequestDocument(
   const existing = await prisma.medicalRequest.findFirst({
     where: {
       id: requestId,
-      appointment: {
-        doctorId: doctor.id,
-      },
+      ...doctorRequestScope(doctor.id),
     },
     include: medicalRequestInclude,
   });
@@ -712,18 +709,10 @@ export async function saveDoctorMedicalRequestDocument(
     throw new AppError("Medical request not found.", 404);
   }
 
-  if (existing.status === "PENDING") {
-    await deleteMedicalRequestDocument(file.path);
-    throw new AppError(
-      "The Secretary must approve this request before document preparation.",
-      409,
-    );
-  }
-
   if (["RELEASED", "REJECTED", "CANCELLED"].includes(existing.status)) {
     await deleteMedicalRequestDocument(file.path);
     throw new AppError(
-      "Only in-review or ready medical requests can receive a document.",
+      "Only submitted or in-progress medical requests can receive a document.",
       409,
     );
   }
@@ -754,13 +743,27 @@ export async function saveDoctorMedicalRequestDocument(
 
   const now = new Date();
   const storedDocument = await storeMedicalRequestDocument(existing.id, file);
+  let updated;
 
   try {
-    const updated = await prisma.$transaction(async (transaction) => {
-      await transaction.medicalRequest.update({
-        where: { id: existing.id },
+    updated = await prisma.$transaction(async (transaction) => {
+      await lockUserForUpdate(transaction, userId);
+      if (existing.requestType === "MEDICAL_CERTIFICATE" && await transaction.medicalCertificate.findUnique({ where: { requestId: existing.id }, select: { id: true } })) {
+        throw new AppError("Open the certificate editor to prepare or replace this certificate.", 409);
+      }
+      const prepared = await transaction.medicalRequest.updateMany({
+        where: {
+          id: existing.id,
+          status: existing.status,
+          certificateRevision: existing.certificateRevision,
+          documentStoragePath: existing.documentStoragePath,
+          paymentRecord: existing.paymentRecord
+            ? { is: { id: existing.paymentRecord.id, status: existing.paymentRecord.status, isPosted: existing.paymentRecord.isPosted } }
+            : { is: null },
+        },
         data: {
           status: "READY_FOR_RELEASE",
+          certificateRevision: { increment: 1 },
           documentFileName:
             safeOriginalFileName(file.originalname) || file.filename,
           documentMimeType: file.mimetype,
@@ -771,6 +774,13 @@ export async function saveDoctorMedicalRequestDocument(
           ...certificateDates,
           rejectionReason: null,
         },
+      });
+      if (prepared.count !== 1) {
+        throw new AppError("This request changed before the document was saved. Refresh it and try again.", 409);
+      }
+      await transaction.medicalCertificate.updateMany({
+        where: { requestId: existing.id, status: { not: "ISSUED" } },
+        data: { status: "READY_FOR_RELEASE", documentStoragePath: storedDocument.storagePath, revision: { increment: 1 } },
       });
 
       if (!existing.paymentRecord) {
@@ -802,7 +812,7 @@ export async function saveDoctorMedicalRequestDocument(
         include: medicalRequestInclude,
       });
 
-      await transaction.notification.create({
+      if (hasMedicalRequestOnlineAccount(request.patient)) await transaction.notification.create({
         data: {
           userId: request.patient.userId,
           appointmentId: request.appointmentId,
@@ -818,14 +828,15 @@ export async function saveDoctorMedicalRequestDocument(
 
       return request;
     });
-
-    await deleteMedicalRequestDocument(existing.documentStoragePath);
-
-    return serializeMedicalRequest(updated);
   } catch (error) {
     await deleteMedicalRequestDocument(storedDocument.storagePath);
     throw error;
   }
+
+  if (!await prisma.medicalCertificateVersion.count({ where: { documentStoragePath: existing.documentStoragePath ?? "" } })) {
+    await deleteMedicalRequestDocument(existing.documentStoragePath);
+  }
+  return serializeMedicalRequest(updated);
 }
 
 export async function removeDoctorMedicalRequestDocument(userId, requestId) {
@@ -833,9 +844,7 @@ export async function removeDoctorMedicalRequestDocument(userId, requestId) {
   const existing = await prisma.medicalRequest.findFirst({
     where: {
       id: requestId,
-      appointment: {
-        doctorId: doctor.id,
-      },
+      ...doctorRequestScope(doctor.id),
     },
     include: medicalRequestInclude,
   });
@@ -869,10 +878,19 @@ export async function removeDoctorMedicalRequestDocument(userId, requestId) {
   const nextStatus =
     existing.status === "READY_FOR_RELEASE" ? "IN_REVIEW" : existing.status;
   const updated = await prisma.$transaction(async (transaction) => {
-    await transaction.medicalRequest.update({
-      where: { id: existing.id },
+    const removed = await transaction.medicalRequest.updateMany({
+      where: {
+        id: existing.id,
+        status: existing.status,
+        documentStoragePath: existing.documentStoragePath,
+        certificateRevision: existing.certificateRevision,
+        paymentRecord: existing.paymentRecord
+          ? { is: { id: existing.paymentRecord.id, status: existing.paymentRecord.status } }
+          : { is: null },
+      },
       data: {
         status: nextStatus,
+        certificateRevision: { increment: 1 },
         documentFileName: null,
         documentMimeType: null,
         documentFileSize: null,
@@ -883,10 +901,17 @@ export async function removeDoctorMedicalRequestDocument(userId, requestId) {
         documentValidUntil: null,
       },
     });
+    if (removed.count !== 1) {
+      throw new AppError("This request or its payment changed before removal. Refresh it and try again.", 409);
+    }
+    await transaction.medicalCertificate.updateMany({
+      where: { requestId: existing.id, status: { not: "ISSUED" } },
+      data: { status: "DRAFT", documentStoragePath: null, revision: { increment: 1 } },
+    });
 
     if (existing.paymentRecord) {
-      await transaction.paymentRecord.update({
-        where: { id: existing.paymentRecord.id },
+      const paymentReset = await transaction.paymentRecord.updateMany({
+        where: { id: existing.paymentRecord.id, status: existing.paymentRecord.status },
         data: {
           amountPaid: 0,
           method: "CASH",
@@ -901,6 +926,9 @@ export async function removeDoctorMedicalRequestDocument(userId, requestId) {
           rejectionReason: null,
         },
       });
+      if (paymentReset.count !== 1) {
+        throw new AppError("This payment changed before document removal. Refresh it and try again.", 409);
+      }
     }
 
     const request = await transaction.medicalRequest.findUniqueOrThrow({
@@ -908,7 +936,7 @@ export async function removeDoctorMedicalRequestDocument(userId, requestId) {
       include: medicalRequestInclude,
     });
 
-    if (existing.status === "READY_FOR_RELEASE") {
+    if (existing.status === "READY_FOR_RELEASE" && hasMedicalRequestOnlineAccount(request.patient)) {
       await transaction.notification.create({
         data: {
           userId: request.patient.userId,
@@ -928,7 +956,9 @@ export async function removeDoctorMedicalRequestDocument(userId, requestId) {
     return request;
   });
 
-  await deleteMedicalRequestDocument(existing.documentStoragePath);
+  if (!await prisma.medicalCertificateVersion.count({ where: { documentStoragePath: existing.documentStoragePath ?? "" } })) {
+    await deleteMedicalRequestDocument(existing.documentStoragePath);
+  }
 
   return serializeMedicalRequest(updated);
 }
@@ -938,7 +968,7 @@ export async function releaseDoctorMedicalRequest(userId, requestId) {
   const existing = await prisma.medicalRequest.findFirst({
     where: {
       id: requestId,
-      appointment: { doctorId: doctor.id },
+      ...doctorRequestScope(doctor.id),
     },
     include: medicalRequestInclude,
   });
@@ -961,21 +991,45 @@ export async function releaseDoctorMedicalRequest(userId, requestId) {
     );
   }
 
+  const linkedCertificate = await prisma.medicalCertificate.findUnique({ where: { requestId: existing.id }, select: { id: true } });
+  if (linkedCertificate) {
+    // Keep the legacy request release URL, with the same immutable-version guards.
+    const { releaseMedicalCertificate } = await import("./medicalCertificateService.js");
+    await releaseMedicalCertificate(userId, linkedCertificate.id);
+    return serializeMedicalRequest(await prisma.medicalRequest.findUniqueOrThrow({ where: { id: existing.id }, include: medicalRequestInclude }));
+  }
+
   const now = new Date();
   const updated = await prisma.$transaction(async (transaction) => {
-    const request = await transaction.medicalRequest.update({
-      where: { id: existing.id },
+    const released = await transaction.medicalRequest.updateMany({
+      where: {
+        id: existing.id,
+        status: "READY_FOR_RELEASE",
+        documentStoragePath: existing.documentStoragePath,
+        certificateRevision: existing.certificateRevision,
+        paymentRecord: { is: { status: "VERIFIED" } },
+      },
       data: {
         status: "RELEASED",
         releasedByDoctorId: doctor.id,
         releasedAt: now,
         mailboxReadAt: null,
       },
+    });
+    if (released.count !== 1) {
+      throw new AppError("This request or its payment changed before release. Refresh it and try again.", 409);
+    }
+    await transaction.medicalCertificate.updateMany({
+      where: { requestId: existing.id, status: "READY_FOR_RELEASE" },
+      data: { status: "ISSUED", issuedAt: now, revision: { increment: 1 } },
+    });
+    const request = await transaction.medicalRequest.findUniqueOrThrow({
+      where: { id: existing.id },
       include: medicalRequestInclude,
     });
     const notification = medicalRequestNotification("RELEASED", request);
 
-    await transaction.notification.create({
+    if (hasMedicalRequestOnlineAccount(request.patient)) await transaction.notification.create({
       data: {
         userId: request.patient.userId,
         appointmentId: request.appointmentId,

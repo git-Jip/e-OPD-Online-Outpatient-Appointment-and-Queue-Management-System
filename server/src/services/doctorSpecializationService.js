@@ -19,7 +19,7 @@ export async function listDoctorSpecializations(database = prisma) {
   if (!Array.isArray(config.value) || config.value.some((name) => typeof name !== "string")) {
     throw new AppError("The specialization list could not be loaded.", 503);
   }
-  return [...config.value].sort((left, right) => left.localeCompare(right));
+  return [...config.value];
 }
 
 async function storedSubSpecializations(database) {
@@ -90,7 +90,7 @@ export async function changeDoctorSubSpecialization(actor, parent, value, operat
     const exists = previous.includes(name);
     if (operation === "add" && exists) throw new AppError("This subspecialization already exists.", 409);
     if (operation === "remove" && !exists) throw new AppError("Subspecialization not found.", 404);
-    const names = operation === "add" ? [...previous, name] : previous.filter((item) => item !== name);
+    const names = operation === "add" ? [name, ...previous] : previous.filter((item) => item !== name);
     const subSpecializations = { ...stored, [specialization]: names };
     await transaction.systemConfig.upsert({
       where: { key: childConfigKey },
@@ -118,9 +118,8 @@ export async function changeDoctorSpecialization(actor, value, operation, databa
     const exists = previous.includes(name);
     if (operation === "add" && exists) throw new AppError("This specialization already exists.", 409);
     if (operation === "remove" && !exists) throw new AppError("Specialization not found.", 404);
-    const specializations = (operation === "add"
-      ? [...previous, name] : previous.filter((item) => item !== name))
-      .sort((left, right) => left.localeCompare(right));
+    const specializations = operation === "add"
+      ? [name, ...previous] : previous.filter((item) => item !== name);
     await transaction.systemConfig.upsert({
       where: { key: configKey },
       create: { key: configKey, value: specializations, updatedById: actor.actorUserId,

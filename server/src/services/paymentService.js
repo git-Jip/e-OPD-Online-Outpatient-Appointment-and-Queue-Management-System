@@ -961,6 +961,7 @@ async function applyPayMongoPayment(payment, event, auditAction) {
 function serializePatientPayment(payment) {
   const priceRule = payment.doctorServicePriceRule ?? payment.servicePriceRule;
   const billedBaseItem = payment.lineItems?.find((item) => item.sortOrder === 0);
+  const requestDoctor = payment.medicalRequest?.doctor ?? payment.medicalRequest?.appointment?.doctor;
   return {
     id: payment.id,
     servicePriceRule: priceRule
@@ -1023,14 +1024,12 @@ function serializePatientPayment(payment) {
           preferredDate:
             payment.medicalRequest.preferredDate?.toISOString().slice(0, 10) ??
             "",
-          doctor: payment.medicalRequest.appointment?.doctor
+          doctor: requestDoctor
             ? {
-                id: payment.medicalRequest.appointment.doctor.id,
-                name: fullName(payment.medicalRequest.appointment.doctor),
-                specialization:
-                  payment.medicalRequest.appointment.doctor.specialization,
-                roomNumber:
-                  payment.medicalRequest.appointment.doctor.roomNumber,
+                id: requestDoctor.id,
+                name: fullName(requestDoctor),
+                specialization: requestDoctor.specialization,
+                roomNumber: requestDoctor.roomNumber,
               }
             : null,
         }
@@ -1047,6 +1046,7 @@ const patientPaymentInclude = {
   medicalRequest: {
     include: {
       patient: { include: { user: true } },
+      doctor: true,
       appointment: { include: { doctor: true } },
     },
   },
@@ -1565,7 +1565,7 @@ export async function listPatientPayments(userId, query = {}) {
     const payments = await prisma.paymentRecord.findMany({
       where: scope,
       include: patientPaymentInclude,
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 100,
     });
     return payments.map(serializePatientPayment);

@@ -25,7 +25,7 @@ export async function listUserNotifications(userId, unreadOnly) {
         channel: "IN_APP",
         readAt: unreadOnly ? null : undefined,
       },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 100,
     }),
     prisma.notification.count({

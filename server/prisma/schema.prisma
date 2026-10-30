@@ -139,6 +139,12 @@ enum MedicalRequestDeliveryMethod {
   HOSPITAL_PICKUP
 }
 
+enum MedicalCertificateStatus {
+  DRAFT
+  READY_FOR_RELEASE
+  ISSUED
+}
+
 enum NotificationType {
   APPOINTMENT_CONFIRMATION
   APPOINTMENT_UPDATED
@@ -488,6 +494,7 @@ model Patient {
   queues                    Queue[]
   priorityRequests          PriorityRequest[]
   medicalRequests           MedicalRequest[]
+  medicalCertificates       MedicalCertificate[]
   recordClaims              PatientRecordClaim[] @relation("PatientRecordClaimTarget")
   accountPairings           PatientAccountPairing[]
   offlineReceipts           OfflineActionReceipt[] @relation("OfflineReceiptPatient")
@@ -524,6 +531,11 @@ model Doctor {
   secretaries                     DoctorSecretary[]
   medicalRequestsReleased         MedicalRequest[]    @relation("MedicalRequestReleasedByDoctor")
   medicalRequestDocumentsUploaded MedicalRequest[]    @relation("MedicalRequestDocumentUploadedByDoctor")
+  certificateVersions             MedicalCertificateVersion[]
+  medicalCertificates             MedicalCertificate[]
+  directMedicalRequests           MedicalRequest[] @relation("MedicalRequestDoctor")
+  certificateSignature            Json?
+  certificateSignatureRevision    Int @default(0)
   servicePriceRules               DoctorServicePriceRule[]
   offlineGrants                   OfflineAccessGrant[]
   lanScopes                       LanClinicScope[]
@@ -668,6 +680,7 @@ model Appointment {
   priorityRequest    PriorityRequest?
   paymentRecord      PaymentRecord?
   medicalRequests    MedicalRequest[]
+  medicalCertificates MedicalCertificate[]
   notifications      Notification[]
   accountPairings     PatientAccountPairing[] @relation("PairingRegistrationAppointment")
   offlineReceipts    OfflineActionReceipt[] @relation("OfflineReceiptAppointment")
@@ -1124,6 +1137,8 @@ model MedicalRequest {
   id                         String               @id @default(uuid()) @db.Uuid
   patientId                  String               @db.Uuid
   appointmentId              String?              @db.Uuid
+  doctorId                   String?              @db.Uuid
+  isDoctorCreated            Boolean              @default(false)
   reviewedBySecretaryId      String?              @db.Uuid
   releasedByDoctorId         String?              @db.Uuid
   requestType                MedicalRequestType
@@ -1132,6 +1147,8 @@ model MedicalRequest {
   purpose                    String               @db.VarChar(500)
   details                    String?              @db.VarChar(1000)
   preferredDate              DateTime?            @db.Date
+  certificateDraft           Json?
+  certificateRevision        Int                  @default(0)
   documentFileName           String?              @db.VarChar(255)
   documentMimeType           String?              @db.VarChar(100)
   documentFileSize           BigInt?
@@ -1156,12 +1173,60 @@ model MedicalRequest {
   documentUploadedByDoctor   Doctor?              @relation("MedicalRequestDocumentUploadedByDoctor", fields: [documentUploadedByDoctorId], references: [id], onDelete: SetNull)
   paymentRecord              PaymentRecord?
   notifications              Notification[]
+  certificateVersions        MedicalCertificateVersion[]
+  doctor                     Doctor? @relation("MedicalRequestDoctor", fields: [doctorId], references: [id], onDelete: Restrict)
+  certificate                MedicalCertificate?
 
   @@index([patientId, status, createdAt])
   @@index([appointmentId])
   @@index([reviewedBySecretaryId])
   @@index([releasedByDoctorId])
   @@index([documentUploadedByDoctorId])
+  @@index([doctorId, status])
+}
+
+model MedicalCertificate {
+  id                  String @id @default(uuid()) @db.Uuid
+  doctorId            String @db.Uuid
+  patientId           String @db.Uuid
+  appointmentId       String? @db.Uuid
+  requestId           String? @unique @db.Uuid
+  status              MedicalCertificateStatus @default(DRAFT)
+  purpose             String @db.VarChar(500)
+  deliveryMethod      MedicalRequestDeliveryMethod @default(ONLINE)
+  draft               Json?
+  revision            Int @default(0)
+  documentStoragePath String? @db.VarChar(500)
+  issuedAt            DateTime?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  doctor              Doctor @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  patient             Patient @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  appointment         Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  request             MedicalRequest? @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  versions            MedicalCertificateVersion[]
+
+  @@index([doctorId, status, updatedAt])
+  @@index([patientId])
+  @@index([appointmentId])
+}
+
+model MedicalCertificateVersion {
+  id                    String         @id @default(uuid()) @db.Uuid
+  requestId             String         @db.Uuid
+  certificateId         String?        @db.Uuid
+  certificateNumber     String         @unique @db.VarChar(60)
+  verificationTokenHash String         @unique @db.VarChar(64)
+  snapshot              Json
+  documentStoragePath   String         @db.VarChar(500)
+  generatedByDoctorId   String         @db.Uuid
+  createdAt             DateTime       @default(now())
+  request               MedicalRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  generatedByDoctor     Doctor         @relation(fields: [generatedByDoctorId], references: [id], onDelete: Restrict)
+  certificate           MedicalCertificate? @relation(fields: [certificateId], references: [id], onDelete: Restrict)
+
+  @@index([requestId, createdAt])
+  @@index([certificateId, createdAt])
 }
 
 model Notification {

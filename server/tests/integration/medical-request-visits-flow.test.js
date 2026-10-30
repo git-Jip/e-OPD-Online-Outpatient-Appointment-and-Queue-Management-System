@@ -7,6 +7,8 @@ import { env } from "../../src/config/env.js";
 import { prisma } from "../../src/config/prisma.js";
 import { getSessionVersion } from "../../src/services/authService.js";
 import { ensureSystemRoles } from "../../src/services/roleService.js";
+import { checkStaffNotifications } from "../../src/services/staffNotificationService.js";
+import { listUserNotifications } from "../../src/services/notificationService.js";
 import {
   createPatientMedicalRequest,
   listPatientMedicalRequestVisits,
@@ -63,6 +65,19 @@ async function visit(patient, doctor, bookingPath, date, time, extra = {}) {
   } });
 }
 
+async function createSecretary(name, doctor, profile = {}, user = {}) {
+  const role = await prisma.role.findUniqueOrThrow({ where: { code: "DOCTOR_SECRETARY" } });
+  return prisma.user.create({ data: {
+    email: `request-notices-${tag}-${name}@eopd.test`, roleId: role.id,
+    termsAcceptedAt: new Date(), termsVersion: "test",
+    ...user,
+    doctorSecretary: { create: {
+      firstName: "Notice", lastName: name, contactNumber: `SEC-${tag}-${name}`,
+      employeeNumber: `SEC-${tag}-${name}`, assignedDoctorId: doctor.doctor.id, ...profile,
+    } },
+  } });
+}
+
 try {
   await ensureSystemRoles();
   const [doctorA, doctorB, patient, single, empty, other] = await Promise.all([
@@ -77,6 +92,13 @@ try {
       createdById: doctor.id, updatedById: doctor.id,
     } }),
   ));
+  const [assignedSecretary, secondSecretary, inactiveSecretary, suspendedSecretary, deletedSecretary, unrelatedSecretary] = await Promise.all([
+    createSecretary("Assigned", doctorB), createSecretary("Second", doctorB),
+    createSecretary("Inactive", doctorB, { isActive: false }),
+    createSecretary("Suspended", doctorB, {}, { status: "SUSPENDED" }),
+    createSecretary("Deleted", doctorB, {}, { deletedAt: new Date() }),
+    createSecretary("Unrelated", doctorA),
+  ]);
   const old = await visit(patient, doctorA, "APPOINTMENT", "2026-10-28", "08:00");
   const earlierToday = await visit(patient, doctorA, "APPOINTMENT", "2026-10-30", "08:00");
   const latestAppointment = await visit(patient, doctorB, "APPOINTMENT", "2026-10-30", "10:00");
@@ -153,6 +175,60 @@ try {
     }
     assert.equal((await request("/patient/medical-requests", headers, input(latestAppointment.id, rateA.id))).status, 409);
   });
+  await check("new requests immediately notify only the doctor and active assigned secretaries once", async () => {
+    const item = deliveryRequests.find((entry) => entry.doctor.id === doctorB.id);
+    const notices = await prisma.notification.findMany({ where: { medicalRequestId: item.id, title: "New medical request" } });
+    assert.deepEqual(notices.map((notice) => notice.userId).sort(), [doctorB.id, assignedSecretary.id, secondSecretary.id].sort());
+    assert.ok(notices.every((notice) => notice.appointmentId === latestAppointment.id && notice.channel === "IN_APP" && notice.readAt === null));
+    assert.ok(notices.every((notice) => !/approval|approve/i.test(notice.message)));
+    for (const recipient of [doctorB, assignedSecretary, secondSecretary]) {
+      const inbox = await listUserNotifications(recipient.id, true);
+      assert.ok(inbox.notifications.some((notice) => notice.medicalRequestId === item.id));
+      assert.ok(inbox.unreadCount > 0);
+    }
+    const stored = await prisma.medicalRequest.findUniqueOrThrow({ where: { id: item.id } });
+    assert.equal(stored.status, "PENDING");
+    assert.equal(stored.approvedAt, null);
+    assert.equal(stored.reviewedBySecretaryId, null);
+    await checkStaffNotifications();
+    await checkStaffNotifications();
+    assert.equal(await prisma.notification.count({ where: { medicalRequestId: item.id, title: "New medical request" } }), 3);
+    assert.equal(await prisma.notification.count({ where: { medicalRequestId: item.id, userId: { in: [inactiveSecretary.id, suspendedSecretary.id, deletedSecretary.id, unrelatedSecretary.id, patient.id] } } }), 0);
+  });
+  await check("the doctor is notified even when no active secretary is assigned", async () => {
+    await prisma.doctorSecretary.updateMany({ where: { userId: { in: [assignedSecretary.id, secondSecretary.id] } }, data: { isActive: false } });
+    try {
+      const created = await createPatientMedicalRequest(patient.id, input(latestAppointment.id));
+      const notices = await prisma.notification.findMany({ where: { medicalRequestId: created.id } });
+      assert.deepEqual(notices.map((notice) => notice.userId), [doctorB.id]);
+    } finally {
+      await prisma.doctorSecretary.updateMany({ where: { userId: { in: [assignedSecretary.id, secondSecretary.id] } }, data: { isActive: true } });
+    }
+  });
+  await check("notification failure rolls back the request and draft bill", async () => {
+    const before = await Promise.all([prisma.medicalRequest.count(), prisma.paymentRecord.count(), prisma.notification.count()]);
+    const originalTransaction = prisma.$transaction;
+    prisma.$transaction = function (operation, options) {
+      return originalTransaction.call(prisma, (transaction) => operation(new Proxy(transaction, {
+        get(target, property) {
+          if (property !== "notification") return Reflect.get(target, property);
+          return new Proxy(target.notification, {
+            get(model, method) {
+              if (method === "createMany") return async () => { throw new Error("Simulated medical notification failure"); };
+              const value = Reflect.get(model, method);
+              return typeof value === "function" ? value.bind(model) : value;
+            },
+          });
+        },
+      })), options);
+    };
+    try {
+      await assert.rejects(createPatientMedicalRequest(patient.id, input(latestAppointment.id)), /Simulated medical notification failure/);
+    } finally {
+      prisma.$transaction = originalTransaction;
+    }
+    assert.deepEqual(await Promise.all([prisma.medicalRequest.count(), prisma.paymentRecord.count(), prisma.notification.count()]), before);
+  });
   await check("invalid delivery choices are rejected and older clients default to online without saving release dates", async () => {
     const count = await prisma.medicalRequest.count();
     assert.equal((await request("/patient/medical-requests", headers, { ...input(latestAppointment.id), deliveryMethod: "EMAIL" })).status, 400);
@@ -177,7 +253,7 @@ try {
       const released = await releaseDoctorMedicalRequest(item.doctor.id, item.id);
       assert.equal(released.status, "RELEASED");
       assert.equal(released.deliveryMethod, item.deliveryMethod);
-      const notice = await prisma.notification.findFirstOrThrow({ where: { medicalRequestId: item.id }, orderBy: { createdAt: "desc" } });
+      const notice = await prisma.notification.findFirstOrThrow({ where: { medicalRequestId: item.id, userId: patient.id }, orderBy: { createdAt: "desc" } });
       if (item.deliveryMethod === "HOSPITAL_PICKUP") {
         assert.match(notice.title, /ready to pick up/);
         assert.match(notice.message, /pick up at the hospital/);

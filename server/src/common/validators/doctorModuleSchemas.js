@@ -201,7 +201,7 @@ export const secretaryMedicalRequestQuerySchema = z.object({
 
 export const secretaryMedicalRequestReviewSchema = z
   .object({
-    status: z.enum(["IN_REVIEW", "REJECTED"]),
+    status: z.literal("REJECTED"),
     rejectionReason: optionalText(500),
   })
   .refine(

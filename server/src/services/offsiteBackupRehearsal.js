@@ -87,6 +87,16 @@ export async function rehearseLatestOffsiteSnapshot(maintenanceUrl) {
       const references = await restored.query(
         'SELECT "documentStoragePath" AS path FROM public."MedicalRequest" WHERE "documentStoragePath" IS NOT NULL',
       );
+      // Older snapshots predate certificate versions and remain recoverable.
+      const certificateTable = await restored.query(
+        `SELECT to_regclass('public."MedicalCertificateVersion"') AS name`,
+      );
+      if (certificateTable.rows[0].name) {
+        const versions = await restored.query(
+          'SELECT "documentStoragePath" AS path FROM public."MedicalCertificateVersion"',
+        );
+        references.rows.push(...versions.rows);
+      }
       const verifiedMedicalReferenceCount = validateRecoveredMedicalReferences(
         manifest,
         references.rows.map((row) => row.path),

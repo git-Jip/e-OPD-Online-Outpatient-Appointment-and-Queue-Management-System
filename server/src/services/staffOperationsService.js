@@ -17,6 +17,7 @@ import {
 import { getStaffForUser } from "./staffService.js";
 import { restorePatient } from "./patientArchiveService.js";
 import { renderReportPdf } from "./reportPdfService.js";
+import { hasMedicalRequestOnlineAccount } from "./medicalRequestService.js";
 
 function fullName(person) {
   return [
@@ -33,6 +34,10 @@ function dateText(date) {
   return date.toISOString().slice(0, 10);
 }
 
+function medicalRequestDoctorScope(doctorId) {
+  return { OR: [{ doctorId }, { doctorId: null, appointment: { doctorId } }] };
+}
+
 function serializePayment(payment) {
   const priceRule = payment.doctorServicePriceRule ?? payment.servicePriceRule;
   const billedBaseItem = payment.lineItems?.find((item) => item.sortOrder === 0);
@@ -45,6 +50,7 @@ function serializePayment(payment) {
     Boolean(payment.paymongoQrExpiresAt) &&
     payment.paymongoQrExpiresAt.getTime() > Date.now() &&
     ["awaiting_next_action", "processing"].includes(qrGatewayStatus);
+  const requestDoctor = payment.medicalRequest?.doctor ?? payment.medicalRequest?.appointment?.doctor;
 
   return {
     id: payment.id,
@@ -132,10 +138,10 @@ function serializePayment(payment) {
             name: fullName(payment.medicalRequest.patient),
             contactNumber: payment.medicalRequest.patient.contactNumber,
           },
-          doctor: payment.medicalRequest.appointment?.doctor
+          doctor: requestDoctor
             ? {
-                id: payment.medicalRequest.appointment.doctor.id,
-                name: fullName(payment.medicalRequest.appointment.doctor),
+                id: requestDoctor.id,
+                name: fullName(requestDoctor),
               }
             : null,
         }
@@ -153,6 +159,7 @@ const paymentInclude = {
   medicalRequest: {
     include: {
       patient: true,
+      doctor: true,
       appointment: { include: { doctor: true } },
     },
   },
@@ -211,7 +218,7 @@ export async function listActiveServicePriceRules(options = {}) {
         ? { code: { startsWith: "REQUEST_" } }
         : undefined,
     },
-    orderBy: { name: "asc" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: doctorId ? undefined : 200,
   });
 
@@ -342,12 +349,12 @@ export async function listPayments(userId, query) {
       ...(query.doctorId ? {
         OR: [
           { appointment: { doctorId: query.doctorId } },
-          { medicalRequest: { appointment: { doctorId: query.doctorId } } },
+          { medicalRequest: medicalRequestDoctorScope(query.doctorId) },
         ],
       } : {}),
     },
     include: paymentInclude,
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: 300,
   });
   return payments.map(serializePayment);
@@ -368,10 +375,14 @@ function secretaryPaymentSourceFilter(doctorId, query) {
   };
   const medicalRequestPaymentFilter = {
     medicalRequest: {
-      appointment: {
-        doctorId,
-        appointmentDate,
-      },
+      ...medicalRequestDoctorScope(doctorId),
+      ...(appointmentDate ? { AND: [{ OR: [
+        { appointment: { appointmentDate } },
+        { appointmentId: null, createdAt: {
+          gte: new Date(`${query.date}T00:00:00+08:00`),
+          lt: new Date(new Date(`${query.date}T00:00:00+08:00`).getTime() + 86400000),
+        } },
+      ] }] } : {}),
     },
   };
   return {
@@ -394,7 +405,7 @@ export async function listSecretaryPayments(userId, query) {
       ...sourceFilter,
     },
     include: paymentInclude,
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: 300,
   });
   return payments.map(serializePayment);
@@ -448,7 +459,7 @@ function secretaryCheckoutScope(doctorId) {
   return {
     OR: [
       { appointment: { doctorId } },
-      { medicalRequest: { appointment: { doctorId } } },
+      { medicalRequest: medicalRequestDoctorScope(doctorId) },
     ],
   };
 }
@@ -598,7 +609,7 @@ async function getScopedSecretaryPayment(userId, paymentId) {
         { appointment: { doctorId: secretary.assignedDoctorId } },
         {
           medicalRequest: {
-            appointment: { doctorId: secretary.assignedDoctorId },
+            ...medicalRequestDoctorScope(secretary.assignedDoctorId),
           },
         },
       ],
@@ -872,12 +883,10 @@ export async function recordSecretaryMedicalRequestPayment(
   const request = await prisma.medicalRequest.findFirst({
     where: {
       id: medicalRequestId,
-      appointment: {
-        doctorId: secretary.assignedDoctorId,
-      },
+      ...medicalRequestDoctorScope(secretary.assignedDoctorId),
     },
     include: {
-      patient: true,
+      patient: { include: { user: true } },
       appointment: { include: { doctor: true } },
     },
   });
@@ -1051,7 +1060,7 @@ export async function recordSecretaryMedicalRequestPayment(
         },
       });
 
-      await transaction.notification.create({
+      if (hasMedicalRequestOnlineAccount(request.patient)) await transaction.notification.create({
         data: {
           userId: request.patient.userId,
           appointmentId: request.appointmentId,
@@ -1181,7 +1190,7 @@ export async function verifySecretaryPayment(userId, paymentId, input) {
         { appointment: { doctorId: secretary.assignedDoctorId } },
         {
           medicalRequest: {
-            appointment: { doctorId: secretary.assignedDoctorId },
+            ...medicalRequestDoctorScope(secretary.assignedDoctorId),
           },
         },
       ],
@@ -1318,7 +1327,7 @@ async function buildReport(type, filters) {
     const payments = await prisma.paymentRecord.findMany({
       where: { createdAt: paymentRecordDateFilter(filters) },
       include: paymentInclude,
-      orderBy: { createdAt: "asc" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     });
     return {
       headers: [
@@ -1332,7 +1341,7 @@ async function buildReport(type, filters) {
       ],
       rows: payments.map((payment) => {
         const patient = payment.appointment?.patient ?? payment.medicalRequest?.patient;
-        const doctor = payment.appointment?.doctor ?? payment.medicalRequest?.appointment?.doctor;
+        const doctor = payment.appointment?.doctor ?? payment.medicalRequest?.doctor ?? payment.medicalRequest?.appointment?.doctor;
         return {
           date: getBusinessDateText(payment.createdAt),
           patient: patient ? fullName(patient) : "Unknown patient",

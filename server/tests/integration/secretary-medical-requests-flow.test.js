@@ -572,22 +572,13 @@ try {
     uploadMedicalDocument(visibleRequest.id, secretaryHeaders),
     /403: You do not have permission to access this page/,
   );
-  await assert.rejects(
-    uploadMedicalDocument(visibleRequest.id, doctorHeaders),
-    /409: The Secretary must approve this request before document preparation/,
-  );
-
-  const inReview = await request(
-    `/doctor/medical-requests/${visibleRequest.id}`,
-    {
-      method: "PATCH",
-      headers: secretaryHeaders,
-      body: JSON.stringify({ status: "IN_REVIEW" }),
-    },
-  );
-  assert.equal(inReview.request.status, "IN_REVIEW");
-  assert.equal(Boolean(inReview.request.approvedAt), true);
-  assert.equal(inReview.request.reviewedBySecretary.name, "Assigned Secretary");
+  await assert.rejects(request(`/doctor/medical-requests/${visibleRequest.id}`, {
+    method: "PATCH", headers: secretaryHeaders, body: JSON.stringify({ status: "IN_REVIEW" }),
+  }), /400: Please check the submitted information/);
+  const submittedRequest = await prisma.medicalRequest.findUniqueOrThrow({ where: { id: visibleRequest.id } });
+  assert.equal(submittedRequest.status, "PENDING");
+  assert.equal(submittedRequest.approvedAt, null);
+  assert.equal(submittedRequest.reviewedBySecretaryId, null);
 
   await assert.rejects(
     request(`/doctor/medical-requests/${visibleRequest.id}`, {
@@ -613,6 +604,8 @@ try {
 
   const ready = await uploadMedicalDocument(visibleRequest.id, doctorHeaders);
   assert.equal(ready.request.status, "READY_FOR_RELEASE");
+  assert.equal(ready.request.approvedAt, null);
+  assert.equal(ready.request.reviewedBySecretary, null);
   assert.equal(ready.request.document.fileName, "medical-certificate.pdf");
   assert.equal(ready.request.document.issuedDate, certificateIssueDate);
   assert.equal(ready.request.document.validUntil, null);

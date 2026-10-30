@@ -121,7 +121,7 @@ const staffClaimInclude = {
 export async function listMyRecordClaims(userId) {
   const claims = await prisma.patientRecordClaim.findMany({
     where: { claimantUserId: userId },
-    orderBy: { submittedAt: "desc" },
+    orderBy: [{ submittedAt: "desc" }, { id: "desc" }],
   });
 
   return claims.map(serializeClaimForPatient);
@@ -345,15 +345,13 @@ export async function dismissRecordClaim(context, targetPatientId) {
 /**
  * Lists record link requests for OPD staff review.
  * @param query - Status filter.
- * @returns Claims with both identities, oldest pending first.
+ * @returns Claims with both identities, newest submission first.
  */
 export async function listRecordClaims({ status = "PENDING" } = {}) {
   const claims = await prisma.patientRecordClaim.findMany({
     where: status === "ALL" ? {} : { status },
     include: staffClaimInclude,
-    // Pending work is a queue, so the longest wait comes first. Reviewed rows
-    // are history, where the most recent decision is the interesting one.
-    orderBy: { submittedAt: status === "PENDING" ? "asc" : "desc" },
+    orderBy: [{ submittedAt: "desc" }, { id: "desc" }],
     take: 100,
   });
 
@@ -368,7 +366,7 @@ export async function listPendingRecordClaimsForTarget(targetPatientId) {
   const claims = await prisma.patientRecordClaim.findMany({
     where: { targetPatientId, status: "PENDING" },
     include: staffClaimInclude,
-    orderBy: { submittedAt: "asc" },
+    orderBy: [{ submittedAt: "desc" }, { id: "desc" }],
   });
   return claims.map(serializeClaimForStaff);
 }
