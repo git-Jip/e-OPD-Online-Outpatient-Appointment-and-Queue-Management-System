@@ -216,7 +216,7 @@ try {
   await row("Fictional Ana Cruz").click();
   await expect(page.getByRole("button", { name: /Save charges|Prepare charges|Edit charges|Add service/ })).toHaveCount(0);
   await patientPage.reload();
-  await patientPage.getByRole("button", { name: "Payment history (1)", exact: true }).click();
+  await patientPage.getByRole("button", { name: "Payment history", exact: true }).click();
   await patientPage.getByRole("button", { name: /View receipt for/ }).click();
   await expect(patientPage.getByRole("dialog").getByText("2 × ₱200.00", { exact: true })).toBeVisible();
   await patientPage.screenshot({ path: path.join(output, "patient-receipt.png"), fullPage: true });

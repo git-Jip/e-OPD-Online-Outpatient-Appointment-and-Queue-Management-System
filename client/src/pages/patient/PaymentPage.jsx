@@ -1207,10 +1207,6 @@ export function PaymentPage() {
         <div className="inline-flex max-w-full gap-1 rounded-xl bg-canvas-muted p-1">
         {paymentViews.map((view) => {
           const selected = paymentView === view.value;
-          const count =
-            view.value === "HISTORY"
-              ? paymentCounts.history
-              : paymentCounts.current;
 
           return (
             <button
@@ -1218,7 +1214,6 @@ export function PaymentPage() {
               type="button"
               aria-pressed={selected}
               data-view-tab
-              aria-label={`${view.label} (${count})`}
               onClick={() => selectPaymentView(view.value)}
               className={`inline-flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 sm:px-4 ${
                 selected
@@ -1227,7 +1222,6 @@ export function PaymentPage() {
               }`}
             >
               {view.label}
-              <span aria-hidden="true" className={`min-w-6 rounded-md px-1.5 py-0.5 text-center text-xs ${selected ? "bg-brand-50 text-brand-800" : "bg-white/70 text-ink-soft"}`}>{count}</span>
             </button>
           );
         })}
@@ -1407,65 +1401,40 @@ export function PaymentPage() {
 
             return (
               <article key={payment.id} className="border-b border-hairline last:border-b-0">
-                <div className="grid gap-5 p-5 sm:p-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(15rem,0.8fr)] lg:items-center lg:gap-8">
-                  <button
-                    type="button"
-                    onClick={() => openBill(payment)}
-                    aria-haspopup="dialog"
-                    aria-label={`View bill breakdown for ${paymentTitle(payment)}`}
-                    className="-m-2 min-w-0 rounded-xl p-2 text-left transition hover:bg-brand-50/60 focus-visible:bg-brand-50/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
-                  >
+                <div className="grid gap-4 p-5 sm:p-6 lg:grid-cols-[minmax(0,1fr)_auto_auto] lg:items-center lg:gap-8">
+                  <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-brand-700">{paymentTypeLabel(payment)}</span>
+                      <span className="text-xs text-ink-soft">{paymentTypeLabel(payment)}</span>
                       <StatusBadge
                         kind="patientPayment"
                         label={displayStatus.label}
                         status={displayStatus.tone}
+                        className="normal-case"
                       />
                     </div>
-                    <h2 className="mt-3 break-words text-lg font-semibold tracking-tight text-ink">
+                    <h2 className="mt-2 break-words text-base font-semibold text-ink">
                       {isMedicalRequest
                         ? payment.medicalRequest.serviceName ?? formatStatus(payment.medicalRequest.requestType)
                         : doctor?.name ?? "OPD payment"}
                     </h2>
-                    <p className="mt-1.5 text-sm leading-6 text-ink-soft">
+                    <p className="mt-1 break-words text-sm leading-6 text-ink-soft">
                       {paymentContext(payment)}
                     </p>
-                    {payment.servicePriceRule ? (
-                      <p className="mt-1 text-sm font-semibold text-ink-soft">
-                        {payment.servicePriceRule.name}
-                      </p>
-                    ) : null}
                     {payment.rejectionReason ? (
                       <p className="mt-2 text-sm font-semibold text-danger-700">
                         {payment.rejectionReason}
                       </p>
                     ) : null}
-                  </button>
-
-                  <div className="rounded-xl border border-hairline bg-canvas-soft/70 p-4 lg:text-right">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">Amount due</p>
-                    <p className="mt-1 text-3xl font-semibold tracking-tight tabular-nums text-ink">{money(payment.amountDue)}</p>
-                  <dl className="mt-3 flex flex-wrap gap-x-5 gap-y-1 border-t border-hairline pt-3 text-xs lg:justify-end">
-                    <div className="inline-flex items-baseline gap-1">
-                      <dt className="inline text-ink-soft">Subtotal </dt>
-                      <dd className="inline font-medium tabular-nums text-ink">
-                        {money(payment.subtotal)}
-                      </dd>
-                    </div>
-                    <div className="inline-flex items-baseline gap-1">
-                      <dt className="inline text-ink-soft">Discount </dt>
-                      <dd className="inline font-medium tabular-nums text-ink">
-                        {money(payment.totalDiscount)}
-                      </dd>
-                    </div>
-                  </dl>
                   </div>
-                </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline px-5 py-4 sm:px-6">
-                    <button type="button" onClick={() => openBill(payment)} aria-haspopup="dialog" className="inline-flex min-h-10 items-center gap-2 text-sm font-semibold text-brand-700 hover:text-brand-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
-                      <LineIcon name="document" className="h-4 w-4" /> View bill
+                  <div className="flex items-baseline justify-between gap-3 lg:block lg:text-right">
+                    <p className="text-xs text-ink-soft">Amount due</p>
+                    <p className="text-2xl font-semibold tabular-nums text-ink lg:mt-1">{money(payment.amountDue)}</p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-end gap-4">
+                    <button type="button" onClick={() => openBill(payment)} aria-haspopup="dialog" aria-label={`View bill breakdown for ${paymentTitle(payment)}`} className="min-h-11 text-sm text-ink-soft underline underline-offset-4 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+                      View bill
                     </button>
                     {canPay ? (
                       <button
@@ -1475,16 +1444,9 @@ export function PaymentPage() {
                       >
                         Pay now
                       </button>
-                    ) : (
-                      <span className="text-sm font-semibold text-ink-soft">
-                        {payment.status === "VERIFIED"
-                          ? "Settled"
-                          : qrPaymentPending
-                            ? "Awaiting QR payment"
-                            : "Submitted"}
-                      </span>
-                    )}
+                    ) : null}
                   </div>
+                </div>
 
                 {payment.paidAt ? (
                   <div className="border-t border-hairline bg-canvas-soft px-5 py-3 text-sm font-semibold text-ink-soft">

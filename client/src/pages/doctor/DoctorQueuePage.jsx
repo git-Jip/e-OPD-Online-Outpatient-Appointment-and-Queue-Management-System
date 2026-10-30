@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog.jsx";
 import { DiagnosisInput } from "../../components/common/DiagnosisInput.jsx";
-import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
+import { LineIcon } from "../../components/navigation/LineIcon.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
 import {
@@ -19,13 +18,13 @@ import { formatStatusLabel } from "../../utils/statusTone.js";
 const priorityLabels = { PENDING: "Pending", APPROVED: "Priority", REJECTED: "Not approved" };
 const cancellableStatuses = new Set(["PENDING", "CONFIRMED", "CHECKED_IN", "IN_QUEUE"]);
 
-function QueuePatient({ appointment, nextQueueId, onDiagnosisSaved }) {
+function QueuePatient({ appointment, nextQueueId, onDiagnosisSaved, readOnly }) {
   const { queue, patient } = appointment;
   const [editing, setEditing] = useState(false);
   const [diagnosis, setDiagnosis] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const canRecordDiagnosis = appointment.status === "IN_CONSULTATION" && queue?.status === "SERVING";
+  const canRecordDiagnosis = !readOnly && appointment.status === "IN_CONSULTATION" && queue?.status === "SERVING";
   const savingRef = useRef(false);
 
   useEffect(() => {
@@ -38,7 +37,7 @@ function QueuePatient({ appointment, nextQueueId, onDiagnosisSaved }) {
 
   async function saveDiagnosis(event) {
     event.preventDefault();
-    if (!canRecordDiagnosis || diagnosis.trim().length < 3 || savingRef.current) return;
+    if (!canRecordDiagnosis || appointment.appointmentDate.slice(0, 10) < getHospitalDateText() || diagnosis.trim().length < 3 || savingRef.current) return;
     savingRef.current = true;
     setSaving(true);
     setError("");
@@ -59,18 +58,17 @@ function QueuePatient({ appointment, nextQueueId, onDiagnosisSaved }) {
       ? "border-accent-200 bg-accent-50 text-accent-700"
       : "border-brand-100 bg-brand-50 text-brand-800";
   return (
-    <article className={`grid grid-cols-[3rem_minmax(0,1fr)] items-start gap-4 px-5 py-4 ${queue ? "transition hover:bg-canvas-soft/70" : "bg-pending-50/30"}`}>
+    <article className={`grid grid-cols-[3rem_minmax(0,1fr)] gap-x-4 gap-y-3 px-5 py-5 transition sm:px-6 xl:grid-cols-[3rem_minmax(0,1fr)_auto] xl:items-center ${queue?.status === "SERVING" ? "bg-brand-50/60" : queue ? "hover:bg-canvas-soft/70" : "bg-pending-50/30"}`}>
       <div className={`grid h-11 w-11 place-items-center rounded-lg border text-xl font-semibold ${numberTone}`}>
         {queue?.queueNumber ?? "--"}
       </div>
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="break-words font-semibold text-ink">{patient.name}</h3>
-          {queue ? <StatusBadge kind="queue" status={queue.status} /> : (
+          {queue ? <StatusBadge kind="queue" status={queue.status} label={queue.status === "SERVING" && !readOnly ? "Now serving" : undefined} /> : (
             <StatusBadge kind="appointment" status={appointment.status} label={appointment.status === "CONFIRMED" ? "Awaiting arrival" : "Checked in"} />
           )}
-          {queue?.boardPosition ? <span className="text-xs font-semibold text-ink-soft">Line #{queue.boardPosition}</span> : null}
-          {queue && queue.id === nextQueueId ? <span className="rounded-full border border-brand-200 bg-brand-50 px-2.5 py-1 text-xs font-semibold uppercase text-brand-800">Next up</span> : null}
+          {!readOnly && queue && queue.id === nextQueueId ? <span className="rounded-full border border-brand-200 bg-brand-50 px-2.5 py-1 text-xs font-semibold uppercase text-brand-800">Next up</span> : null}
           {queue?.priority ? (
             <StatusBadge
               kind="priority"
@@ -79,15 +77,24 @@ function QueuePatient({ appointment, nextQueueId, onDiagnosisSaved }) {
             />
           ) : null}
         </div>
-        <p className="mt-1 break-words text-sm text-ink-soft">
-          {patient.contactNumber ? `${patient.contactNumber} | ` : ""}
-          {appointment.startTime} - {appointment.endTime}
-        </p>
-        {appointment.reasonForVisit ? <p className="mt-1 break-words text-sm text-ink-soft">{appointment.reasonForVisit}</p> : null}
-        {appointment.diagnosis ? <p className="mt-2 break-words text-sm text-ink"><span className="font-semibold">Diagnosis:</span> {appointment.diagnosis}</p> : null}
+        <p className="mt-2 break-words text-sm text-ink-soft">{patient.contactNumber || "No contact recorded"}</p>
+        <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-ink-soft">
+          <span>{appointment.startTime} - {appointment.endTime}</span>
+          {queue?.boardPosition ? <span>Position {queue.boardPosition}</span> : null}
+        </div>
+        {appointment.reasonForVisit ? <p className="mt-2 break-words text-sm text-ink-soft">{appointment.reasonForVisit}</p> : null}
+        {appointment.diagnosis ? <p className="mt-2 whitespace-pre-wrap break-words text-sm text-ink"><span className="font-semibold">Diagnosis:</span> {appointment.diagnosis}</p> : null}
         {error ? <p role="alert" className="status-error">{error}</p> : null}
-        {canRecordDiagnosis ? editing ? (
-          <form onSubmit={saveDiagnosis} className="mt-3 rounded-xl border border-hairline bg-canvas-soft p-4">
+      </div>
+      {canRecordDiagnosis && !editing ? (
+        <div className="col-start-2 flex min-w-0 flex-wrap items-center gap-2 xl:col-start-auto xl:justify-end">
+          <button type="button" onClick={() => { setDiagnosis(appointment.diagnosis ?? ""); setEditing(true); setError(""); }} disabled={saving} className="primary-action px-4 py-2 text-sm disabled:opacity-60">
+            {appointment.diagnosis ? "Edit diagnosis" : "Record diagnosis"}
+          </button>
+        </div>
+      ) : null}
+      {canRecordDiagnosis && editing ? (
+          <form onSubmit={saveDiagnosis} className="col-start-2 min-w-0 rounded-xl border border-hairline bg-white p-4 xl:col-span-2">
             <DiagnosisInput value={diagnosis} onChange={(event) => setDiagnosis(event.target.value)} disabled={saving} />
             <div className="mt-3 flex flex-wrap gap-2">
               <button type="submit" disabled={saving || diagnosis.trim().length < 3} className="primary-action px-4 py-2 text-sm disabled:opacity-60">
@@ -96,12 +103,7 @@ function QueuePatient({ appointment, nextQueueId, onDiagnosisSaved }) {
               <button type="button" onClick={() => { setEditing(false); setError(""); }} disabled={saving} className="quiet-action px-4 py-2 text-sm disabled:opacity-60">Cancel</button>
             </div>
           </form>
-        ) : (
-          <button type="button" onClick={() => { setDiagnosis(appointment.diagnosis ?? ""); setEditing(true); setError(""); }} disabled={saving} className="primary-action mt-3 px-4 py-2 text-sm disabled:opacity-60">
-            {appointment.diagnosis ? "Edit diagnosis" : "Record diagnosis"}
-          </button>
-        ) : null}
-      </div>
+      ) : null}
     </article>
   );
 }
@@ -116,19 +118,21 @@ export function DoctorQueuePage() {
   const [cancelling, setCancelling] = useState(false);
   const [cancellationError, setCancellationError] = useState("");
   const cancellingRef = useRef(false);
-  const [lastUpdatedAt, setLastUpdatedAt] = useState(null);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const [today, setToday] = useState(getHospitalDateText);
   const selectedDateRef = useRef(date);
   const mountedRef = useRef(false);
   const requestRef = useRef(0);
 
   const loadQueue = useCallback(async () => {
     if (!mountedRef.current || date !== selectedDateRef.current) return;
+    setToday(getHospitalDateText());
     const request = ++requestRef.current;
     try {
       const result = await getDoctorAppointments({ date });
       if (!mountedRef.current || request !== requestRef.current) return;
       setAppointments(result.appointments);
-      setLastUpdatedAt(new Date());
+      setHasLoaded(true);
       setError("");
     } catch (requestError) {
       if (mountedRef.current && request === requestRef.current) setError(getApiError(requestError));
@@ -150,23 +154,18 @@ export function DoctorQueuePage() {
   useRealtimeRefresh(loadQueue);
 
   const scheduleAppointments = appointments.filter((appointment) => appointment.bookingPath === "SCHEDULE");
-  const { queued, serving, nextWaiting } = summarizeSecretaryQueue(scheduleAppointments);
+  const { queued, nextWaiting } = summarizeSecretaryQueue(scheduleAppointments);
   const awaitingQueue = scheduleAppointments.filter((appointment) =>
     !appointment.queue && ["CONFIRMED", "CHECKED_IN"].includes(appointment.status),
   ).sort((left, right) => left.startTime.localeCompare(right.startTime));
   // Booked patients are monitored in Appointments, as on the secretary's board.
-  const scheduleQueue = queued;
   const remainingCount = scheduleAppointments.filter((appointment) => cancellableStatuses.has(appointment.status)).length;
   const queueSession = queued.find((appointment) => appointment.queue.session)?.queue.session;
-  const metrics = [
-    ["Active line", queued.filter((appointment) => ["WAITING", "CALLED", "SERVING"].includes(appointment.queue.status)).length],
-    ["Awaiting check-in", awaitingQueue.length],
-    ["Waiting", queued.filter((appointment) => appointment.queue.status === "WAITING").length],
-    ["Completed", queued.filter((appointment) => appointment.queue.status === "COMPLETED").length],
-  ];
+  const isPastDate = date < today;
+  const hasQueueRecords = queued.length > 0 || awaitingQueue.length > 0;
 
   async function cancelRemainingQueue() {
-    if (!cancelDate || cancellingRef.current) return;
+    if (!cancelDate || cancelDate < getHospitalDateText() || cancellingRef.current) return;
     cancellingRef.current = true;
     setCancelling(true);
     setCancellationError("");
@@ -189,12 +188,24 @@ export function DoctorQueuePage() {
 
   return (
     <section>
-      <PageHeader
-        title="Queue"
-        description="Monitor your clinic's by-schedule line. View booked patients in Appointments."
-        actions={<button type="button" onClick={loadQueue} disabled={loading} className="quiet-action px-4 py-2.5 text-sm disabled:opacity-50">Refresh</button>}
-        filters={
-          <label className="block min-w-56 text-sm font-semibold text-ink">
+      <div className="mb-8 flex flex-col gap-5 pt-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-start gap-4">
+          <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl border border-brand-100 bg-brand-50 text-brand-800">
+            <LineIcon name="queue" className="h-6 w-6" />
+          </span>
+          <div>
+            <h1 className="text-3xl font-semibold tracking-tight text-ink">Clinic queue</h1>
+            <p className="mt-2 text-sm leading-6 text-ink-soft">Same-day patients and walk-ins in your clinic.</p>
+          </div>
+        </div>
+      </div>
+
+      {error ? <div role="alert" className="status-error">{error}</div> : null}
+      {message ? <div role="status" className="status-success">{message}</div> : null}
+
+      <div className="rounded-xl border border-hairline bg-white" aria-busy={loading}>
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-hairline px-5 py-4 sm:px-6">
+          <label className="block w-full text-xs font-medium text-ink-soft sm:w-56">
             Queue date
             <input
               type="date"
@@ -208,101 +219,48 @@ export function DoctorQueuePage() {
                 setLoading(true);
                 setError("");
                 setMessage("");
-                setLastUpdatedAt(null);
+                setHasLoaded(false);
               }}
-              className="aesthetic-input mt-1.5 py-2.5"
+              className="aesthetic-input mt-1.5 w-full py-2.5 text-sm"
             />
           </label>
-        }
-        meta={lastUpdatedAt ? `Updated ${lastUpdatedAt.toLocaleTimeString()}` : null}
-      />
-
-      {error ? <div role="alert" className="status-error">{error}</div> : null}
-      {message ? <div role="status" className="status-success">{message}</div> : null}
-
-      <div className="surface-card mt-5 grid overflow-hidden sm:grid-cols-4">
-        {metrics.map(([label, value]) => (
-          <div key={label} className="flex items-center justify-between gap-3 border-b border-hairline px-4 py-3 last:border-b-0 sm:block sm:border-b-0 sm:border-r sm:last:border-r-0">
-            <p className="text-xs font-semibold uppercase text-ink-soft">{label}</p>
-            <p className="text-xl font-semibold text-ink sm:mt-1">{loading ? "..." : value}</p>
-          </div>
-        ))}
-      </div>
-
-      <div className="surface-card mt-5 overflow-hidden" aria-busy={loading}>
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-hairline px-5 py-4">
-          <div>
-            <p className="text-sm font-semibold text-accent-700">Queue board</p>
-            <h2 className="mt-1 text-xl font-semibold text-ink">{formatLongDate(date)}</h2>
-          </div>
-          <div className="flex flex-col items-start gap-1.5 sm:items-end">
-            <div className="flex flex-wrap items-center gap-3">
-              {queueSession ? (
-              <span className={`rounded-full border px-3 py-1 text-xs font-semibold uppercase ${queueSession.status === "OPEN" ? "border-success-200 bg-success-50 text-success-800" : "border-hairline bg-canvas-soft text-ink-soft"}`}>
-                {queueSession.status}
-              </span>
-              ) : null}
-              <button type="button" disabled={loading || cancelling || !remainingCount || date < getHospitalDateText()} onClick={() => { setCancellationError(""); setCancelDate(date); }} className="rounded-xl border border-danger-200 px-4 py-2 text-sm font-semibold text-danger-700 hover:bg-danger-50 disabled:opacity-50">
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
+            {isPastDate ? <span className="text-sm text-ink-soft">Past queue · View only</span> : null}
+            {queueSession ? (
+              <div className="flex flex-col gap-1.5 sm:items-end">
+                <span className={`w-fit rounded-full border px-3 py-1 text-xs font-semibold uppercase ${queueSession.status === "OPEN" ? "border-success-200 bg-success-50 text-success-800" : "border-hairline bg-canvas-soft text-ink-soft"}`}>{queueSession.status}</span>
+                {queueSession.status === "CLOSED" ? <p className="text-xs text-ink-soft">Closed after clinic hours.</p> : null}
+              </div>
+            ) : null}
+            {!isPastDate && !loading && remainingCount > 0 ? (
+              <button type="button" disabled={cancelling} onClick={() => { setCancellationError(""); setCancelDate(date); }} className="rounded-xl border border-danger-200 px-4 py-2.5 text-sm font-semibold text-danger-700 hover:bg-danger-50 disabled:opacity-50">
                 Cancel remaining queue
               </button>
-            </div>
-            {queueSession ? (
-              <p className="text-xs font-semibold text-ink-soft">
-                {queueSession.status === "CLOSED"
-                  ? "Closed automatically after clinic hours."
-                  : "Closes automatically after clinic hours when the active line is clear."}
-              </p>
             ) : null}
           </div>
         </div>
 
-        {loading ? <p className="patient-empty-state m-5">Loading queue...</p> : error && !lastUpdatedAt ? (
-          <p className="patient-empty-state m-5">The queue could not be loaded. Use Refresh to try again.</p>
+        {loading ? <p role="status" className="px-6 py-16 text-center text-sm text-ink-soft">Loading queue...</p> : error && !hasLoaded ? (
+          <div className="flex flex-col items-center px-6 py-16 text-center">
+            <h2 className="text-base font-semibold text-ink">Unable to load the queue</h2>
+            <p className="mt-2 text-sm text-ink-soft">Try again to see your patients.</p>
+            <button type="button" onClick={loadQueue} className="quiet-action mt-4 px-4 py-2.5 text-sm">Try again</button>
+          </div>
+        ) : !hasQueueRecords ? (
+          <div className="flex flex-col items-center px-6 py-16 text-center">
+            <span className="grid h-14 w-14 place-items-center rounded-2xl bg-canvas-soft text-ink-soft"><LineIcon name="queue" className="h-7 w-7" /></span>
+            <h2 className="mt-5 text-base font-semibold text-ink">No patients in this queue</h2>
+            <p className="mt-2 max-w-sm text-sm leading-6 text-ink-soft">Same-day patients and walk-ins will appear here after registration.</p>
+          </div>
         ) : (
-          <>
-            {serving ? (
-              <section aria-label="Now serving" className="flex flex-wrap items-center gap-4 border-b border-active-200 bg-active-50 px-5 py-3">
-                <p className="text-xs font-semibold uppercase text-active-800">Now serving</p>
-                <span className={`grid h-9 w-9 place-items-center rounded-lg border font-semibold ${serving.queue.priority?.status === "APPROVED" ? "border-accent-200 bg-accent-50 text-accent-700" : "border-active-200 bg-active-50 text-active-800"}`}>
-                  {serving.queue.queueNumber}
-                </span>
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="break-words font-semibold text-ink">{serving.patient.name}</p>
-                    {serving.queue.priority?.status === "APPROVED" ? (
-                      <StatusBadge kind="priority" status="APPROVED" label={`${formatStatusLabel(serving.queue.priority.category)} · Priority`} />
-                    ) : null}
-                  </div>
-                  <p className="text-xs text-ink-soft">{serving.startTime} - {serving.endTime}</p>
-                </div>
-              </section>
-            ) : null}
-            <div className="divide-y divide-hairline">
-              {awaitingQueue.length ? (
-                <section aria-label="Awaiting check-in" className="divide-y divide-hairline">
-                  {awaitingQueue.map((appointment) => <QueuePatient key={appointment.id} appointment={appointment} onDiagnosisSaved={loadQueue} />)}
-                </section>
-              ) : null}
-              <section aria-label="By schedule" className="min-w-0">
-                <div className="flex items-center justify-between gap-3 border-b border-hairline bg-canvas-soft px-5 py-2.5">
-                  <h3 className="text-sm font-medium text-ink-soft">By schedule</h3>
-                  <span className="text-xs font-semibold text-ink-soft">{scheduleQueue.length} {scheduleQueue.length === 1 ? "patient" : "patients"}</span>
-                </div>
-                {scheduleQueue.length ? (
-                  <div className="divide-y divide-hairline">
-                    {scheduleQueue.map((appointment) => <QueuePatient key={appointment.id} appointment={appointment} nextQueueId={nextWaiting?.queue.id} onDiagnosisSaved={loadQueue} />)}
-                  </div>
-                ) : <p className="px-5 py-4 text-sm font-semibold text-ink-soft">No same-day schedule patients in the line.</p>}
-              </section>
-              <div className="px-5 py-3">
-                <Link to="/doctor/appointments" className="text-sm font-semibold text-brand-800 underline underline-offset-4">View booked appointments</Link>
-              </div>
-            </div>
-          </>
+          <div className="divide-y divide-hairline">
+            {awaitingQueue.map((appointment) => <QueuePatient key={appointment.id} appointment={appointment} readOnly={isPastDate} onDiagnosisSaved={loadQueue} />)}
+            {queued.map((appointment) => <QueuePatient key={appointment.id} appointment={appointment} readOnly={isPastDate} nextQueueId={nextWaiting?.queue.id} onDiagnosisSaved={loadQueue} />)}
+          </div>
         )}
       </div>
       <ConfirmDialog
-        open={Boolean(cancelDate)}
+        open={Boolean(cancelDate) && !isPastDate}
         title="Cancel remaining queue?"
         description={`Cancel all remaining by-schedule patients for ${cancelDate ? formatLongDate(cancelDate) : "this date"}? The current consultation, completed visits, and by-appointment bookings will be kept.`}
         confirmLabel="Cancel remaining patients"

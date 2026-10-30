@@ -13,7 +13,7 @@ export function DoctorPatientsPage() {
       headerClassName="doctor-hero-card"
       eyebrow="Patient records"
       title="Patient records"
-      subtitle="Completed consultations under your care are shown here with the patient's checkup concern and recorded diagnosis."
+      subtitle="Completed consultations under your care."
       mode="doctor"
       loadPatients={loadCompletedPatients}
       showVisitHistory
