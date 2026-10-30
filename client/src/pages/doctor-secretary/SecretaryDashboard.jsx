@@ -275,7 +275,7 @@ export function SecretaryDashboard() {
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   const tasks = [
     { key: "secretary-priority", label: "Priority reviews", icon: "shield", value: priorityCount, detail: "Waiting patients requesting priority", to: "/secretary/priorities" },
-    { key: "secretary-medical", label: "Medical requests", icon: "document", value: medicalCount, detail: "Patient documents being prepared", to: "/secretary/medical-requests" },
+    { key: "secretary-medical", label: "Certificates & Requests", icon: "document", value: medicalCount, detail: "Patient documents being prepared", to: "/secretary/medical-requests" },
     { key: "secretary-billing", label: "Billing and payments", icon: "payment", value: paymentCount, detail: "Unposted bills and payments to verify", to: "/secretary/payments" },
   ];
 

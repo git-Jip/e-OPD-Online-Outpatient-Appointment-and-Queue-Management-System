@@ -1217,6 +1217,7 @@ export function PaymentPage() {
               key={view.value}
               type="button"
               aria-pressed={selected}
+              data-view-tab
               aria-label={`${view.label} (${count})`}
               onClick={() => selectPaymentView(view.value)}
               className={`inline-flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 sm:px-4 ${
@@ -1244,6 +1245,7 @@ export function PaymentPage() {
                   key={filter.value}
                   type="button"
                   aria-pressed={selected}
+                  data-view-tab
                   onClick={() => {
                     setActiveFilter(filter.value);
                     setPaymentPage(1);

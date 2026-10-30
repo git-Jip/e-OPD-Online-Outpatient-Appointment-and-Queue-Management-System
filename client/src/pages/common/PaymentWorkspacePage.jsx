@@ -59,6 +59,7 @@ const iconPaths = {
   qr: "M4 4h6v6H4V4Zm10 0h6v6h-6V4ZM4 14h6v6H4v-6Zm10 0h2v2h-2v-2Zm4 0h2v6h-2v-6Zm-4 4h2v2h-2v-2Z",
   refresh: "M20 6v5h-5M4 18v-5h5M18.2 9A7 7 0 0 0 6.3 6.8M5.8 15a7 7 0 0 0 11.9 2.2",
   review: "M9 5h6M9 13h6M9 17h4M8 3h8l1 3h2v14H5V6h2l1-3Z",
+  search: "m21 21-5.2-5.2M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z",
   trash: "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3",
   x: "M18 6 6 18M6 6l12 12",
 };
@@ -836,6 +837,7 @@ export function PaymentWorkspacePage({
   reconciliationPanel = null,
 }) {
   const isReadOnlyPaymentView = !canRecordPayments && !canVerifyPayments;
+  const isSecretaryWorkspace = recordMode === "CHARGE_ONLY";
   const [date, setDate] = useState(today);
   const [appointments, setAppointments] = useState([]);
   const [payments, setPayments] = useState([]);
@@ -873,6 +875,16 @@ export function PaymentWorkspacePage({
   const [qrSyncing, setQrSyncing] = useState(false);
   const [qrError, setQrError] = useState("");
   const [qrNow, setQrNow] = useState(Date.now());
+
+  useEffect(() => {
+    const next = searchDraft.trim();
+    if (!isSecretaryWorkspace || next === searchTerm) return undefined;
+    const timer = window.setTimeout(() => {
+      setHistoryPage(1);
+      setSearchTerm(next);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [isSecretaryWorkspace, searchDraft, searchTerm]);
 
   const loadData = useCallback(async ({ silent = false } = {}) => {
     const requestId = ++loadRequestId.current;
@@ -1470,7 +1482,7 @@ export function PaymentWorkspacePage({
   function searchPayments(event) {
     event.preventDefault();
     setHistoryPage(1);
-    setSearchTerm(searchDraft);
+    setSearchTerm(isSecretaryWorkspace ? searchDraft.trim() : searchDraft);
   }
 
   function selectPaymentView(nextView) {
@@ -1925,25 +1937,30 @@ export function PaymentWorkspacePage({
                       ))}
                     </SearchableSelect>
                   ) : (
-                    <input
-                      type="search"
-                      value={searchDraft}
-                      maxLength={getHistoryPage ? 100 : undefined}
-                      onChange={(event) => {
-                        setSearchDraft(event.target.value);
-                        setSearchTerm(event.target.value);
-                        setHistoryPage(1);
-                      }}
-                      className="aesthetic-input h-10 w-52 rounded-lg py-2 text-sm"
-                      placeholder={
-                        isReadOnlyPaymentView
-                          ? "Filter this list by patient name"
-                          : "Search patient name"
-                      }
-                      aria-label="Filter payments by patient name"
-                    />
+                    <div className="relative">
+                      {isSecretaryWorkspace ? <LineIcon name="search" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-soft" /> : null}
+                      <input
+                        type="search"
+                        value={searchDraft}
+                        maxLength={getHistoryPage ? 100 : undefined}
+                        onChange={(event) => {
+                          setSearchDraft(event.target.value);
+                          if (!isSecretaryWorkspace) {
+                            setSearchTerm(event.target.value);
+                            setHistoryPage(1);
+                          }
+                        }}
+                        className={`aesthetic-input h-10 w-52 rounded-lg py-2 text-sm ${isSecretaryWorkspace ? "pl-10" : ""}`}
+                        placeholder={
+                          isReadOnlyPaymentView
+                            ? "Filter this list by patient name"
+                            : "Search patient name"
+                        }
+                        aria-label="Filter payments by patient name"
+                      />
+                    </div>
                   )}
-                  {!isReadOnlyPaymentView ? (
+                  {!isReadOnlyPaymentView && !isSecretaryWorkspace ? (
                     <button
                       type="submit"
                       className="primary-action h-10 rounded-lg px-4 py-2 text-sm"
@@ -1966,6 +1983,7 @@ export function PaymentWorkspacePage({
                         key={view.value}
                         type="button"
                         aria-pressed={paymentView === view.value}
+                        data-view-tab
                         onClick={() => selectPaymentView(view.value)}
                         className={`h-10 rounded-lg border px-3 py-2 text-sm font-semibold ${
                           paymentView === view.value
@@ -1981,6 +1999,7 @@ export function PaymentWorkspacePage({
                   <button
                     type="button"
                     aria-pressed={paymentView === "HISTORY"}
+                    data-view-tab
                     onClick={() =>
                       selectPaymentView(
                         paymentView === "HISTORY" ? "WORKLIST" : "HISTORY",

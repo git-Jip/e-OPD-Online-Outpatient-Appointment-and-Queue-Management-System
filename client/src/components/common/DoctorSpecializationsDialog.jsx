@@ -51,7 +51,7 @@ export function DoctorSpecializationsDialog({ onClose, onChanged, initialSpecial
     onClose={() => { if (!busy) onClose(); }} scrollBody>
     <div className="mb-5 flex gap-1 rounded-xl bg-canvas-soft p-1" aria-label="Catalog section">
       {[['specializations', 'Specializations'], ['sub-specializations', 'Sub-specializations']].map(([key, label]) => (
-        <button key={key} type="button" aria-pressed={mode === key} disabled={busy}
+        <button key={key} type="button" aria-pressed={mode === key} data-view-tab disabled={busy}
           className={`min-w-0 flex-1 rounded-lg px-3 py-2 text-sm font-semibold transition ${mode === key ? 'bg-white text-accent-800 shadow-sm' : 'text-ink-soft hover:text-ink'}`}
           onClick={() => { setMode(key); setName(""); setError(""); }}>{label}</button>
       ))}

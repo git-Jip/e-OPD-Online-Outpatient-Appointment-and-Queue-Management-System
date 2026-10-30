@@ -177,7 +177,7 @@ try {
   };
   const taskLinks = {
     priority: attention.getByRole("link", { name: "Priority reviews", exact: true }),
-    medical: attention.getByRole("link", { name: "Medical requests", exact: true }),
+    medical: attention.getByRole("link", { name: "Certificates & Requests", exact: true }),
     payments: attention.getByRole("link", { name: "Billing and payments", exact: true }),
   };
   await expect(page.getByRole("heading", { level: 1, name: /Emmanuel/ })).toBeVisible();

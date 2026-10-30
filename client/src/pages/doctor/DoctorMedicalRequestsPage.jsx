@@ -334,7 +334,7 @@ export function DoctorMedicalRequestsPage() {
         <div className="mt-1 flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">
-              Medical certificates
+              Certificates &amp; Requests
             </h1>
             <p className="mt-2 max-w-3xl text-sm leading-6 text-(--hero-body)">
               Prepare and sign patient documents. The secretary handles payment and delivery.
@@ -394,9 +394,9 @@ export function DoctorMedicalRequestsPage() {
         </div>
       ) : null}
 
-      <div role="tablist" aria-label="Medical documents" className="flex gap-2 rounded-xl border border-hairline bg-white p-1.5">
-        <button type="button" role="tab" aria-selected={activeTab === "CERTIFICATES"} disabled={certificateBusy} onClick={() => setActiveTab("CERTIFICATES")} className={`flex-1 rounded-lg px-4 py-3 text-sm font-semibold ${activeTab === "CERTIFICATES" ? "bg-brand-50 text-brand-900" : "text-ink-soft hover:bg-canvas-soft"}`}>Certificates</button>
-        <button type="button" role="tab" aria-selected={activeTab === "REQUESTS"} disabled={certificateBusy} onClick={() => setActiveTab("REQUESTS")} className={`flex-1 rounded-lg px-4 py-3 text-sm font-semibold ${activeTab === "REQUESTS" ? "bg-brand-50 text-brand-900" : "text-ink-soft hover:bg-canvas-soft"}`}>Patient requests</button>
+      <div role="tablist" aria-label="Certificates & Requests" className="flex gap-2 rounded-xl border border-hairline bg-white p-1.5">
+        <button type="button" role="tab" aria-selected={activeTab === "CERTIFICATES"} data-view-tab disabled={certificateBusy} onClick={() => setActiveTab("CERTIFICATES")} className={`flex-1 rounded-lg px-4 py-3 text-sm font-semibold ${activeTab === "CERTIFICATES" ? "bg-brand-50 text-brand-900" : "text-ink-soft hover:bg-canvas-soft"}`}>Certificates</button>
+        <button type="button" role="tab" aria-selected={activeTab === "REQUESTS"} data-view-tab disabled={certificateBusy} onClick={() => setActiveTab("REQUESTS")} className={`flex-1 rounded-lg px-4 py-3 text-sm font-semibold ${activeTab === "REQUESTS" ? "bg-brand-50 text-brand-900" : "text-ink-soft hover:bg-canvas-soft"}`}>Patient requests</button>
       </div>
 
       <div hidden={activeTab !== "CERTIFICATES"} className="space-y-5">

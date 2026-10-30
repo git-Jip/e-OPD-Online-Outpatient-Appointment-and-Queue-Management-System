@@ -442,6 +442,7 @@ export function DoctorAppointmentsPage({
                     key={nextView}
                     type="button"
                     aria-pressed={view === nextView}
+                    data-view-tab
                     onClick={() => { setView(nextView); setDate(""); setStatus(""); }}
                     className={tabButtonClass(view === nextView)}
                   >
@@ -509,6 +510,8 @@ export function DoctorAppointmentsPage({
         <div className="mt-6 flex flex-wrap gap-2 rounded-xl border border-brand-100 bg-white p-2">
           <button
             type="button"
+            data-view-tab
+            aria-pressed={view === "TODAY"}
             onClick={() => {
               setView("TODAY");
               setStatus("");
@@ -523,6 +526,8 @@ export function DoctorAppointmentsPage({
           </button>
           <button
             type="button"
+            data-view-tab
+            aria-pressed={view === "HISTORY"}
             onClick={() => {
               setView("HISTORY");
               setStatus("COMPLETED");
@@ -540,6 +545,8 @@ export function DoctorAppointmentsPage({
         <div className="mt-6 flex flex-wrap gap-2 rounded-xl border border-brand-100 bg-white p-2">
           <button
             type="button"
+            data-view-tab
+            aria-pressed={view === "TODAY"}
             onClick={() => {
               setView("TODAY");
               setDate(today);
@@ -554,6 +561,8 @@ export function DoctorAppointmentsPage({
           </button>
           <button
             type="button"
+            data-view-tab
+            aria-pressed={view === "FILTERS"}
             onClick={() => setView("FILTERS")}
             className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
               view === "FILTERS"
@@ -565,6 +574,8 @@ export function DoctorAppointmentsPage({
           </button>
           <button
             type="button"
+            data-view-tab
+            aria-pressed={view === "HISTORY"}
             onClick={() => setView("HISTORY")}
             className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
               view === "HISTORY"

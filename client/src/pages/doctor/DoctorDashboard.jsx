@@ -143,7 +143,7 @@ function MedicalDocuments({ requests, loading }) {
   return (
     <section aria-labelledby="doctor-documents-heading" className="min-w-0 overflow-hidden rounded-2xl border border-hairline bg-white">
       <div className="border-b border-hairline p-5">
-        <h2 id="doctor-documents-heading" className="text-lg font-semibold tracking-tight text-ink">Medical documents</h2>
+        <h2 id="doctor-documents-heading" className="text-lg font-semibold tracking-tight text-ink">Certificates &amp; Requests</h2>
         <p className="mt-1 text-sm leading-6 text-ink-soft">New requests, documents being prepared, and documents awaiting release.</p>
       </div>
       {requests === null ? (
@@ -159,7 +159,7 @@ function MedicalDocuments({ requests, loading }) {
           ))}
         </ul>
       ) : <EmptyState icon="document" title="No documents in progress" description="New patient requests will appear here for preparation." />}
-      <Link className="flex min-h-14 items-center justify-between gap-3 border-t border-hairline px-5 py-4 text-sm font-semibold text-brand-800 transition hover:bg-canvas-soft" to="/doctor/medical-requests">View medical requests<span aria-hidden="true">→</span></Link>
+      <Link className="flex min-h-14 items-center justify-between gap-3 border-t border-hairline px-5 py-4 text-sm font-semibold text-brand-800 transition hover:bg-canvas-soft" to="/doctor/medical-requests">View certificates &amp; requests<span aria-hidden="true">→</span></Link>
     </section>
   );
 }

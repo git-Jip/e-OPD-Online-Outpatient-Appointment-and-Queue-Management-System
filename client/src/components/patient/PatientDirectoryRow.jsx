@@ -17,6 +17,48 @@ function PatientMeta({ children }) {
   );
 }
 
+export function SecretaryPatientRow({ patient, isSelected, onClick, leading, archived }) {
+  const date = archived ? patient.archive?.archivedAt : patient.latestAppointment?.appointmentDate;
+  const dateValue = date ? new Date(date.length === 10 ? `${date}T00:00:00+08:00` : date) : null;
+  const dateLabel = dateValue && !Number.isNaN(dateValue.getTime())
+    ? new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", month: "short", day: "numeric", year: "numeric" }).format(dateValue)
+    : "Not recorded";
+
+  return (
+    <div
+      role="row"
+      className={`grid grid-cols-[1.125rem_minmax(0,1fr)] gap-x-4 gap-y-3 border-t border-hairline px-5 py-5 transition sm:px-6 xl:grid-cols-[1.125rem_minmax(0,1.4fr)_minmax(0,1fr)_7rem_9rem] xl:items-center ${isSelected ? "bg-brand-50/60" : "bg-white hover:bg-canvas-soft/60"}`}
+    >
+      <div role="cell" className="flex min-h-10 items-center">{leading}</div>
+      <div role="cell" className="flex min-w-0 items-center gap-3">
+        <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-brand-50 text-xs font-semibold text-brand-800">
+          {getInitials(patient.name)}
+        </span>
+        <div className="min-w-0">
+          <button type="button" aria-label={`View record for ${patient.name}`} onClick={onClick} className="max-w-full break-words rounded text-left text-sm font-semibold leading-6 text-ink underline-offset-4 hover:text-brand-800 hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-700">
+            {patient.name}
+          </button>
+          {archived && patient.archive?.reason ? <p className="mt-1 break-words text-xs leading-5 text-ink-soft">{patient.archive.reason}</p> : null}
+        </div>
+      </div>
+      <div role="cell" className="col-start-2 min-w-0 xl:col-start-auto">
+        <p className="text-xs text-ink-soft xl:hidden">Contact</p>
+        <p className="mt-1 break-words text-sm text-ink xl:mt-0">{patient.contactNumber || "No contact recorded"}</p>
+        {patient.email ? <p className="mt-1 break-all text-xs leading-5 text-ink-soft">{patient.email}</p> : null}
+      </div>
+      <div role="cell" className="col-start-2 flex items-baseline gap-2 xl:col-start-auto xl:block">
+        <span className="text-sm font-medium tabular-nums text-ink">{patient.appointmentCount ?? 0}</span>
+        <span className="text-xs text-ink-soft xl:hidden">completed {patient.appointmentCount === 1 ? "visit" : "visits"}</span>
+      </div>
+      <div role="cell" className="col-start-2 min-w-0 xl:col-start-auto">
+        <p className="text-xs text-ink-soft xl:hidden">{archived ? "Archived on" : "Latest visit"}</p>
+        <p className="mt-1 text-sm text-ink xl:mt-0">{dateLabel}</p>
+        {archived ? <p className="mt-1 break-words text-xs text-ink-soft">By {patient.archive?.archivedByName ?? "a staff member"}</p> : null}
+      </div>
+    </div>
+  );
+}
+
 /* The row used to be one big <button>. It cannot stay that way once it hosts
    an archive control: a <button> inside a <button> is invalid HTML and the
    inner one is not independently reachable by keyboard. The container is now
