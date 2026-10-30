@@ -2,6 +2,8 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import morgan from "morgan";
+import rateLimit from "express-rate-limit";
+import { verifyCertificate } from "./controllers/medicalCertificateController.js";
 import { isAllowedOrigin } from "./config/allowedOrigin.js";
 import { env } from "./config/env.js";
 import { publishDataChanged } from "./realtime.js";
@@ -67,6 +69,7 @@ app.use("/api/clinic-outage", retiredOfflineRouter);
 
 app.use("/api/webhooks", payMongoWebhookRouter);
 app.use(express.json({ limit: "1mb" }));
+app.get("/api/certificates/verify/:token", rateLimit({ windowMs: 60000, limit: 60, standardHeaders: true, legacyHeaders: false }), verifyCertificate);
 
 app.use("/api/auth", authRouter);
 app.use("/api/dashboard", dashboardRouter);

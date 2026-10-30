@@ -2,14 +2,13 @@ import { z } from "zod";
 import { AppError } from "../common/utils/AppError.js";
 
 const cursorSchema = z.object({
-  version: z.literal(1),
+  version: z.literal(2),
   id: z.string().uuid(),
 }).strict();
 
 const orderBy = [
-  { lastName: "asc" },
-  { firstName: "asc" },
-  { id: "asc" },
+  { createdAt: "desc" },
+  { id: "desc" },
 ];
 
 function invalidCursor() {
@@ -17,7 +16,7 @@ function invalidCursor() {
 }
 
 export function encodePatientDirectoryCursor(patient) {
-  return Buffer.from(JSON.stringify({ version: 1, id: patient.id })).toString("base64url");
+  return Buffer.from(JSON.stringify({ version: 2, id: patient.id })).toString("base64url");
 }
 
 export function decodePatientDirectoryCursor(cursor) {
@@ -42,7 +41,7 @@ export async function findPatientDirectoryPage(database, {
     const cursorId = decodePatientDirectoryCursor(cursor);
     const previous = await database.patient.findFirst({
       where: { AND: [where, { id: cursorId }] },
-      select: { id: true, lastName: true, firstName: true },
+      select: { id: true, createdAt: true },
     });
     if (!previous) throw invalidCursor();
 
@@ -51,15 +50,10 @@ export async function findPatientDirectoryPage(database, {
         where,
         {
           OR: [
-            { lastName: { gt: previous.lastName } },
+            { createdAt: { lt: previous.createdAt } },
             {
-              lastName: previous.lastName,
-              firstName: { gt: previous.firstName },
-            },
-            {
-              lastName: previous.lastName,
-              firstName: previous.firstName,
-              id: { gt: previous.id },
+              createdAt: previous.createdAt,
+              id: { lt: previous.id },
             },
           ],
         },

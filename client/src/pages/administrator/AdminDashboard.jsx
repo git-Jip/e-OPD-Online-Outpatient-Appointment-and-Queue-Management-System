@@ -107,7 +107,7 @@ function RecentActivity({ logs, loading }) {
 }
 
 function BackupOverview({ backups, loading }) {
-  const recent = backups ? [...backups].sort((left, right) => right.createdAt.localeCompare(left.createdAt)) : [];
+  const recent = backups ? [...backups].sort((left, right) => right.createdAt.localeCompare(left.createdAt) || String(right.id).localeCompare(String(left.id))) : [];
   const latest = recent[0];
   const completed = recent.filter((backup) => successfulBackupStates.has(backup.status)).sort((left, right) =>
     (right.completedAt ?? right.createdAt).localeCompare(left.completedAt ?? left.createdAt))[0];
@@ -222,7 +222,7 @@ export function AdminDashboard() {
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   const firstName = user?.firstName || user?.displayName?.split(/\s+/)[0];
   const hasFailure = data && [data.accounts, data.active, data.suspended, data.archived, data.audit, data.backups].some((source) => source.failed);
-  const logs = data?.audit.failed === false ? [...data.audit.value.auditTrails].sort((left, right) => right.createdAt.localeCompare(left.createdAt)) : null;
+  const logs = data?.audit.failed === false ? [...data.audit.value.auditTrails].sort((left, right) => right.createdAt.localeCompare(left.createdAt) || String(right.id).localeCompare(String(left.id))) : null;
   const users = data?.accounts.failed === false ? data.accounts.value.users : null;
   const backups = data?.backups.failed === false ? data.backups.value : null;
 

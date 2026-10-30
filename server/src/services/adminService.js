@@ -1062,7 +1062,7 @@ export async function listAuditTrails(query) {
     include: {
       actor: { include: userInclude },
     },
-    orderBy: { createdAt: "desc" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: query.limit,
   });
 

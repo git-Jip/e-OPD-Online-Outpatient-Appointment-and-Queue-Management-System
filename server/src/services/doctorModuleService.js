@@ -132,6 +132,7 @@ function serializeException(exception) {
 function serializeDoctorAppointment(appointment) {
   return {
     id: appointment.id,
+    createdAt: appointment.createdAt?.toISOString() ?? null,
     appointmentDate: dateText(appointment.appointmentDate),
     startTime: appointment.startTime,
     endTime: appointment.endTime,
@@ -996,11 +997,7 @@ export async function listDoctorAppointments(userId, query) {
       queue: { include: { priorityRequest: true, queueSession: true } },
       priorityRequest: true,
     },
-    orderBy: isTodayView
-      ? [{ createdAt: "desc" }, { id: "desc" }]
-      : isHistoryView || query.scope === "CLOSED" || closedAppointmentStatuses.includes(query.status)
-        ? [{ appointmentDate: "desc" }, { startTime: "desc" }]
-        : [{ appointmentDate: "asc" }, { startTime: "asc" }],
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
 
   const summary = appointments.reduce(
@@ -1807,7 +1804,7 @@ export async function listSecretaryPriorityRequests(userId, query = {}) {
         },
       },
     },
-    orderBy: { requestedAt: "desc" },
+    orderBy: [{ requestedAt: "desc" }, { id: "desc" }],
     take: 200,
   });
   return requests.map(serializeSecretaryPriority);
@@ -2078,7 +2075,7 @@ export async function listDoctorPatients(userId, query) {
         },
       },
     },
-    orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: search ? 50 : 200,
   };
   const page = query.pageSize
@@ -2099,7 +2096,7 @@ export async function listDoctorPatients(userId, query) {
           status: "COMPLETED",
         },
         include: { queue: true },
-        orderBy: [{ appointmentDate: "desc" }, { startTime: "desc" }],
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       })
     : [];
   const completedByPatient = new Map();
@@ -2290,7 +2287,7 @@ export async function searchWalkInPatients(userId, query) {
         take: 1,
       },
     },
-    orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: 10,
   });
 

@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes } from "react-router-dom";
+import { CertificateVerificationPage } from "./pages/CertificateVerificationPage.jsx";
 import { AuthLayout } from "./layouts/AuthLayout.jsx";
 import { DashboardLayout } from "./layouts/DashboardLayout.jsx";
 import { LandingPage } from "./pages/LandingPage.jsx";
@@ -59,6 +60,7 @@ export function App() {
   return (
     <Routes>
       <Route path="/" element={<LandingPage />} />
+      <Route path="/verify-certificate/:token" element={<CertificateVerificationPage />} />
       <Route path="/terms" element={<TermsPage />} />
       <Route path="/privacy" element={<PrivacyPage />} />
       <Route path="/faq" element={<FaqPage />} />

@@ -84,8 +84,8 @@ const patientPaymentStatuses = {
 };
 
 const medicalRequestStatuses = {
-  PENDING: { tone: "pending", icon: "clock" },
-  IN_REVIEW: { tone: "info", icon: "eye" },
+  PENDING: { tone: "pending", icon: "clock", label: "Submitted" },
+  IN_REVIEW: { tone: "info", icon: "clock", label: "Being prepared" },
   READY_FOR_RELEASE: { tone: "success", icon: "check" },
   RELEASED: { tone: "success", icon: "checkDouble" },
   REJECTED: { tone: "danger", icon: "cross" },
@@ -155,7 +155,7 @@ export function statusPresentation(kind, status) {
     tone: entry.tone,
     icon: entry.icon,
     className: toneClasses[entry.tone],
-    label: formatStatusLabel(status),
+    label: entry.label ?? formatStatusLabel(status),
   };
 }
 

@@ -96,7 +96,7 @@ try {
   const baselineDocuments = [
     document("fourth", "Paolo Aquino", "READY_FOR_RELEASE", "28"),
     document("pending", "Quinn Mercado", "PENDING", "20"),
-    document("third", "Olivia Tan", "IN_REVIEW", "27"),
+    document("third", "Olivia Tan", "IN_REVIEW", "28"),
     document("released", "Rosa Dela Cruz", "RELEASED", "21"),
     document("first", "Mara Villanueva", "IN_REVIEW", "25"),
     document("rejected", "Simon Navarro", "REJECTED", "22"),
@@ -152,7 +152,7 @@ try {
   await expect(metric("Visits today")).toHaveText("10");
   await expect(metric("Waiting patients")).toHaveText("4");
   await expect(metric("Completed today")).toHaveText("2");
-  await expect(metric("Documents in progress")).toHaveText("4");
+  await expect(metric("Documents in progress")).toHaveText("5");
   await expect(page.getByRole("button", { name: /refresh/i })).toHaveCount(0);
   await expect(patients.getByText("Adrian Cruz", { exact: true })).toBeVisible();
   await expect(patients.getByText("Karla Bautista", { exact: true })).toHaveCount(0);
@@ -167,11 +167,11 @@ try {
   }
   const patientText = await patients.innerText();
   assert.ok(patientText.indexOf("Bianca Lim") < patientText.indexOf("Carlo Santos") && patientText.indexOf("Carlo Santos") < patientText.indexOf("Diana Reyes"), "Up next must follow board position instead of ticket number or API order.");
-  for (const name of ["Mara Villanueva", "Noel Castillo", "Olivia Tan"]) await expect(medicalDocuments.getByText(name, { exact: true })).toBeVisible();
-  for (const name of ["Paolo Aquino", "Quinn Mercado", "Rosa Dela Cruz", "Simon Navarro", "Tessa Santiago"]) await expect(medicalDocuments.getByText(name, { exact: true })).toHaveCount(0);
+  for (const name of ["Olivia Tan", "Paolo Aquino", "Noel Castillo"]) await expect(medicalDocuments.getByText(name, { exact: true })).toBeVisible();
+  for (const name of ["Quinn Mercado", "Mara Villanueva", "Rosa Dela Cruz", "Simon Navarro", "Tessa Santiago"]) await expect(medicalDocuments.getByText(name, { exact: true })).toHaveCount(0);
   const documentText = await medicalDocuments.innerText();
-  assert.ok(documentText.indexOf("Mara Villanueva") < documentText.indexOf("Noel Castillo") && documentText.indexOf("Noel Castillo") < documentText.indexOf("Olivia Tan"), "Document work should show the oldest pending work first.");
-  await expect(medicalDocuments.getByText("Document prepared", { exact: true })).toBeVisible();
+  assert.ok(documentText.indexOf("Olivia Tan") < documentText.indexOf("Paolo Aquino") && documentText.indexOf("Paolo Aquino") < documentText.indexOf("Noel Castillo"), "Documents show the newest created requests first with descending id ties, while the clinical board keeps its service order.");
+  await expect(medicalDocuments.getByText("Document prepared", { exact: true })).toHaveCount(2);
   await expect(medicalDocuments.getByRole("link", { name: "View medical requests", exact: true })).toHaveAttribute("href", "/doctor/medical-requests");
   await expect(page.getByRole("link", { name: /^Manage schedules\b/ })).toHaveAttribute("href", "/doctor/schedules");
   await expect(page.getByRole("link", { name: /^Patient records\b/ })).toHaveAttribute("href", "/doctor/patients");
@@ -219,9 +219,9 @@ try {
   await expect(metric("Visits today")).toHaveText("—");
   await expect(metric("Waiting patients")).toHaveText("—");
   await expect(metric("Completed today")).toHaveText("—");
-  await expect(metric("Documents in progress")).toHaveText("4");
+  await expect(metric("Documents in progress")).toHaveText("5");
   await expect(patients.getByText("Patient list unavailable", { exact: true })).toBeVisible();
-  await expect(medicalDocuments.getByText("Mara Villanueva", { exact: true })).toBeVisible();
+  await expect(medicalDocuments.getByText("Olivia Tan", { exact: true })).toBeVisible();
   await expect(page.getByRole("alert")).toBeVisible();
   await expect(page.getByRole("alert")).toContainText("retry automatically");
   await expect(page.getByText(/Refresh the dashboard|Please refresh/)).toHaveCount(0);

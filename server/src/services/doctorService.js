@@ -133,7 +133,7 @@ export async function listAvailableDoctors() {
         },
       },
     },
-    orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
   const consultationPriceRules = doctors.length > 0
     ? await prisma.doctorServicePriceRule.findMany({

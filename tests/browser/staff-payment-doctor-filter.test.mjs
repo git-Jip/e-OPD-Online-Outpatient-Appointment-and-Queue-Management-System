@@ -62,6 +62,7 @@ try {
   const retiredDoctor = { id: "55555555-5555-4555-8555-555555555555", name: "Eva Ramos" };
   const payment = (id, doctor, status, type = "APPOINTMENT") => ({
     id, status, method: "CASH", subtotal: 200, amountDue: 200,
+    createdAt: "2026-10-20T01:00:00.000Z",
     amountPaid: status === "VERIFIED" ? 200 : 0, totalDiscount: 0,
     paidAt: status === "VERIFIED" ? "2026-10-20T08:00:00.000Z" : null,
     ...(type === "MEDICAL_REQUEST" ? {
@@ -137,9 +138,13 @@ try {
   await expect(doctorFilter).toBeVisible();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   await page.screenshot({ path: path.join(output, "mobile.png"), fullPage: true });
+  records.push({ ...payment("Newest unpaid", doctors[0], "UNPAID"), createdAt: "2026-10-21T01:00:00.000Z" });
   await page.goto(`${baseUrl}/default/payments`);
   await expect(page.getByRole("searchbox", { name: "Filter payments by patient name" })).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Filter payments by doctor" })).toHaveCount(0);
+  await expect(page.getByText("Newest unpaid", { exact: true })).toBeVisible();
+  const worklistText = await page.locator("main").innerText();
+  assert.ok(worklistText.indexOf("Newest unpaid") < worklistText.indexOf("Bea pending") && worklistText.indexOf("Bea pending") < worklistText.indexOf("Alpha pending"), "Payment records use creation time and stable descending ids, not payment status or scheduled visit time.");
   await page.getByRole("searchbox").fill("Namesake");
   await page.getByRole("button", { name: "History (1)", exact: true }).click();
   await expect(page.getByText("Namesake appointment", { exact: true })).toBeVisible();

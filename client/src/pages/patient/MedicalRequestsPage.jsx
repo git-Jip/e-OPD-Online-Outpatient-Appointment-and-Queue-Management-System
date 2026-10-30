@@ -16,6 +16,7 @@ import {
 } from "../../services/patientService.js";
 import { money } from "../../utils/money.js";
 import { medicalRequestDeliveryLabel, medicalRequestDeliveryOptions } from "../../utils/medicalRequestDelivery.js";
+import { statusPresentation } from "../../utils/statusTone.js";
 import { clinicMethodLabel, formatClinicTime } from "../../utils/weeklySchedule.js";
 
 const initialForm = {
@@ -49,11 +50,11 @@ function requestName(request) {
 
 function requestStatusLabel(request) {
   if (request.status !== "READY_FOR_RELEASE" || !request.payment) {
-    return formatLabel(request.status);
+    return statusPresentation("medicalRequest", request.status).label;
   }
 
   if (!request.payment.isPosted) {
-    return "Billing review";
+    return "Charges being prepared";
   }
 
   const labels = {
@@ -93,7 +94,7 @@ function requestPrice(request) {
 
 function requestPaymentLabel(request) {
   if (!request.payment) return "No bill yet";
-  if (!request.payment.isPosted) return "Billing review";
+  if (!request.payment.isPosted) return "Charges being prepared";
 
   const labels = {
     UNPAID: "Payment required",
@@ -378,9 +379,10 @@ function MedicalRequestDetailsModal({
                     </div>
                   </dl>
                 ) : (
-                  <p className="mt-3 text-sm font-medium text-ink-soft">
-                    No appointment is linked to this request.
-                  </p>
+                  <div className="mt-3 text-sm">
+                    {request.doctor ? <><p className="font-semibold text-ink">{request.doctor.name}</p><p className="mt-1 text-ink-soft">{request.doctor.specialization}</p></> : null}
+                    <p className="mt-2 font-medium text-ink-soft">No visit is linked to this document.</p>
+                  </div>
                 )}
               </section>
             </div>
@@ -419,7 +421,7 @@ function MedicalRequestDetailsModal({
                   </dl>
                 ) : (
                   <p className="mt-4 border-t border-brand-100 pt-4 text-xs font-medium leading-5 text-ink-soft">
-                    The final bill will appear in Payments after clinic review and posting.
+                    Your bill will appear in Payments when the clinic has prepared your charges.
                   </p>
                 )}
               </section>
@@ -935,7 +937,7 @@ export function MedicalRequestsPage() {
             </fieldset>
 
             <div className="flex flex-col items-start justify-between gap-4 border-t border-hairline bg-canvas-muted/40 p-5 sm:flex-row sm:items-center sm:p-6">
-              <p className="max-w-sm text-xs leading-5 text-ink-soft">The clinic will review your request and let you know when your document is ready.</p>
+              <p className="max-w-sm text-xs leading-5 text-ink-soft">Your request goes straight to your doctor. We’ll let you know when your document is ready.</p>
               <button type="submit" disabled={submitting || visitsLoading || Boolean(visitsError) || priceRulesLoading || Boolean(priceRulesError) || !selectedAppointment || !selectedPriceRule} className="primary-action w-full shrink-0 sm:w-auto">
                 {submitting ? "Sending request…" : "Submit request"}
               </button>

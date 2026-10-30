@@ -96,7 +96,7 @@ authRouter.post("/sessions/revoke-all", authenticateMfaIdentity, async (req, res
 authRouter.get("/sessions", authenticate, async (req, res) => {
   const sessions = await prisma.userAuthSession.findMany({
     where: { userId: req.auth.userId, revokedAt: null, expiresAt: { gt: new Date() } },
-    orderBy: { lastSeenAt: "desc" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: { id: true, lastSeenAt: true, createdAt: true },
   });
   res.json({ sessions: sessions.map((session) => ({

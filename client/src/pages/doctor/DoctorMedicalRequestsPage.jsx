@@ -2,6 +2,8 @@ import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
+import { CertificateWorkspace } from "../../components/medical/CertificateWorkspace.jsx";
+import { CertificateRecords } from "../../components/medical/CertificateRecords.jsx";
 import {
   getSensitiveActionError,
   useReverifiedAction,
@@ -15,7 +17,7 @@ import {
   uploadDoctorMedicalRequestDocument,
 } from "../../services/doctorModuleService.js";
 
-const workStatuses = new Set(["IN_REVIEW", "READY_FOR_RELEASE"]);
+const workStatuses = new Set(["PENDING", "IN_REVIEW", "READY_FOR_RELEASE"]);
 const allowedDocumentTypes = new Set([
   "application/pdf",
   "image/jpeg",
@@ -34,22 +36,6 @@ function formatFileSize(size) {
   if (!size) return "";
   if (size < 1024 * 1024) return `${Math.ceil(size / 1024)} KB`;
   return `${(size / 1024 / 1024).toFixed(1)} MB`;
-}
-
-function getHospitalDateText(date = new Date()) {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat("en-US", {
-      timeZone: "Asia/Manila",
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    })
-      .formatToParts(date)
-      .filter((part) => part.type !== "literal")
-      .map((part) => [part.type, part.value]),
-  );
-
-  return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
 function formatDateOnly(value) {
@@ -80,10 +66,11 @@ export function DoctorMedicalRequestsPage() {
   const [view, setView] = useState("WORK");
   const [expandedRequestIds, setExpandedRequestIds] = useState(() => new Set());
   const [selectedFiles, setSelectedFiles] = useState({});
-  const [certificateIssueDates, setCertificateIssueDates] = useState({});
-  const [certificateValidUntilDates, setCertificateValidUntilDates] = useState(
-    {},
-  );
+  const [certificateBusy, setCertificateBusy] = useState(false);
+  const [activeTab, setActiveTab] = useState("CERTIFICATES");
+  const [certificateStatus, setCertificateStatus] = useState("DRAFT");
+  const [certificateRevision, setCertificateRevision] = useState(0);
+  const certificateWorkspaceRef = useRef(null);
   const [busyId, setBusyId] = useState("");
   const [uploadProgress, setUploadProgress] = useState(null);
   const [message, setMessage] = useState("");
@@ -117,13 +104,14 @@ export function DoctorMedicalRequestsPage() {
   }, [loadRequests]);
 
   useRealtimeRefresh(() => {
-    if (!busyId) loadRequests({ silent: true });
+    if (!busyId) { loadRequests({ silent: true }); setCertificateRevision((current) => current + 1); }
   });
 
   useEffect(() => {
     const intervalId = window.setInterval(() => {
       if (document.visibilityState === "visible" && !busyId) {
         loadRequests({ silent: true });
+        setCertificateRevision((current) => current + 1);
       }
     }, 10000);
     return () => window.clearInterval(intervalId);
@@ -251,6 +239,7 @@ export function DoctorMedicalRequestsPage() {
   }
 
   async function upload(request) {
+    if (request.requestType === "MEDICAL_CERTIFICATE") return;
     const requestId = request.id;
     if (uploadsInFlightRef.current.has(requestId)) return;
     const unresolved = unresolvedUploadsRef.current.get(requestId);
@@ -268,35 +257,6 @@ export function DoctorMedicalRequestsPage() {
       return;
     }
 
-    const today = getHospitalDateText();
-    const issueDate =
-      certificateIssueDates[requestId] ??
-      request.document?.issuedDate ??
-      today;
-    const validUntil =
-      certificateValidUntilDates[requestId] ??
-      request.document?.validUntil ??
-      "";
-
-    if (request.requestType === "MEDICAL_CERTIFICATE") {
-      if (!issueDate) {
-        setError("Enter the certificate issue date.");
-        return;
-      }
-      if (issueDate > today) {
-        setError("The certificate issue date cannot be in the future.");
-        return;
-      }
-      if (validUntil && validUntil < issueDate) {
-        setError("The valid until date cannot be earlier than the issue date.");
-        return;
-      }
-      if (validUntil && validUntil < today) {
-        setError("The valid until date cannot be in the past.");
-        return;
-      }
-    }
-
     uploadsInFlightRef.current.add(requestId);
     setBusyId(requestId);
     setUploadProgress(0);
@@ -307,9 +267,7 @@ export function DoctorMedicalRequestsPage() {
       await uploadDoctorMedicalRequestDocument(
         requestId,
         file,
-        request.requestType === "MEDICAL_CERTIFICATE"
-          ? { issueDate, validUntil }
-          : {},
+        {},
         (progress) => {
           setUploadProgress(progress);
         },
@@ -317,17 +275,7 @@ export function DoctorMedicalRequestsPage() {
       const input = fileInputRefs.current.get(requestId);
       if (input) input.value = "";
       setSelectedFiles((current) => ({ ...current, [requestId]: null }));
-      setCertificateIssueDates((current) => {
-        const next = { ...current };
-        delete next[requestId];
-        return next;
-      });
-      setCertificateValidUntilDates((current) => {
-        const next = { ...current };
-        delete next[requestId];
-        return next;
-      });
-      setMessage("Document prepared. The patient was notified to pay.");
+      setMessage("Document prepared.");
       const refreshed = await loadRequests({ showError: false });
       if (!refreshed) {
         setRefreshWarning(
@@ -368,16 +316,6 @@ export function DoctorMedicalRequestsPage() {
     setMessage("");
     try {
       await removeDocumentWithVerification(requestId);
-      setCertificateIssueDates((current) => {
-        const next = { ...current };
-        delete next[requestId];
-        return next;
-      });
-      setCertificateValidUntilDates((current) => {
-        const next = { ...current };
-        delete next[requestId];
-        return next;
-      });
       setMessage("Document removed. The request returned to preparation.");
       await loadRequests();
     } catch (requestError) {
@@ -414,26 +352,12 @@ export function DoctorMedicalRequestsPage() {
         <div className="mt-1 flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">
-              Medical request preparation
+              Medical certificates
             </h1>
             <p className="mt-2 max-w-3xl text-sm leading-6 text-(--hero-body)">
-              Prepare requests approved by your secretary, then release the
-              document after the secretary verifies payment.
+              Prepare signed certificates for registered patients and manage patient document requests.
             </p>
           </div>
-          <label className="min-w-56 text-sm text-ink-soft">
-            Show
-            <SearchableSelect
-              value={view}
-              onChange={(event) => setView(event.target.value)}
-              className="aesthetic-input mt-1 rounded-lg"
-            >
-              <option value="WORK">Needs action ({workCount})</option>
-              <option value="HISTORY">
-                Other requests ({Math.max(requests.length - workCount, 0)})
-              </option>
-            </SearchableSelect>
-          </label>
         </div>
       </div>
 
@@ -488,13 +412,66 @@ export function DoctorMedicalRequestsPage() {
         </div>
       ) : null}
 
+      <div role="tablist" aria-label="Medical documents" className="flex gap-2 rounded-xl border border-hairline bg-white p-1.5">
+        <button type="button" role="tab" aria-selected={activeTab === "CERTIFICATES"} disabled={certificateBusy} onClick={() => setActiveTab("CERTIFICATES")} className={`flex-1 rounded-lg px-4 py-3 text-sm font-semibold ${activeTab === "CERTIFICATES" ? "bg-brand-50 text-brand-900" : "text-ink-soft hover:bg-canvas-soft"}`}>Certificates</button>
+        <button type="button" role="tab" aria-selected={activeTab === "REQUESTS"} disabled={certificateBusy} onClick={() => setActiveTab("REQUESTS")} className={`flex-1 rounded-lg px-4 py-3 text-sm font-semibold ${activeTab === "REQUESTS" ? "bg-brand-50 text-brand-900" : "text-ink-soft hover:bg-canvas-soft"}`}>Patient requests</button>
+      </div>
+
+      <div hidden={activeTab !== "CERTIFICATES"} className="space-y-5">
+      <CertificateWorkspace
+        ref={certificateWorkspaceRef}
+        onBusyChange={setCertificateBusy}
+        onChanged={(status) => {
+          if (status) setCertificateStatus(status);
+          setCertificateRevision((current) => current + 1);
+          loadRequests({ silent: true, showError: false }).then((refreshed) => {
+            if (!refreshed) setRefreshWarning("The request list could not refresh. Check the latest request details.");
+          });
+        }}
+        onPrepared={() => {
+          setCertificateStatus("READY_FOR_RELEASE");
+          setMessage("Certificate ready for release.");
+          setCertificateRevision((current) => current + 1);
+          loadRequests({ silent: true, showError: false }).then((refreshed) => {
+            if (!refreshed) setRefreshWarning("The request list could not refresh. Check the latest request details.");
+          });
+        }}
+      />
+      <CertificateRecords
+        revision={certificateRevision}
+        status={certificateStatus}
+        onStatusChange={setCertificateStatus}
+        workspaceBusy={certificateBusy}
+        onResume={(record) => certificateWorkspaceRef.current?.openCertificate(record)}
+        onReleased={() => { setCertificateStatus("ISSUED"); setCertificateRevision((current) => current + 1); }}
+        onDeleted={(certificateId) => {
+          certificateWorkspaceRef.current?.discardDeletedCertificate(certificateId);
+          setCertificateRevision((current) => current + 1);
+          loadRequests({ silent: true, showError: false }).then((refreshed) => {
+            if (!refreshed) setRefreshWarning("The request list could not refresh. Check the latest request details.");
+          });
+        }}
+      />
+      </div>
+
+      <section hidden={activeTab !== "REQUESTS"} aria-label="Patient requests" className="space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div><h2 className="text-xl font-semibold tracking-tight text-ink">Patient requests</h2><p className="mt-1 text-sm text-ink-soft">Prepare certificates requested by patients and manage other document requests.</p></div>
+          <label className="min-w-56 text-sm text-ink-soft">
+            Show
+            <SearchableSelect value={view} onChange={(event) => setView(event.target.value)} className="aesthetic-input mt-1 rounded-lg">
+              <option value="WORK">Needs action ({workCount})</option>
+              <option value="HISTORY">Other requests ({Math.max(requests.length - workCount, 0)})</option>
+            </SearchableSelect>
+          </label>
+        </div>
       <div className="grid gap-3">
         {loading ? (
           <div className="patient-empty-state">Loading medical requests...</div>
         ) : visibleRequests.length === 0 ? (
           <div className="patient-empty-state">
             {view === "WORK"
-              ? "No approved medical requests need action."
+              ? "No medical requests need preparation."
               : "No other medical requests yet."}
           </div>
         ) : (
@@ -502,15 +479,8 @@ export function DoctorMedicalRequestsPage() {
             const selectedFile = selectedFiles[request.id];
             const isMedicalCertificate =
               request.requestType === "MEDICAL_CERTIFICATE";
-            const certificateIssueDate =
-              certificateIssueDates[request.id] ??
-              request.document?.issuedDate ??
-              getHospitalDateText();
-            const certificateValidUntil =
-              certificateValidUntilDates[request.id] ??
-              request.document?.validUntil ??
-              "";
             const canEditDocument = workStatuses.has(request.status);
+            const canUploadDocument = canEditDocument && !isMedicalCertificate;
             const canRelease =
               request.status === "READY_FOR_RELEASE" &&
               request.payment?.status === "VERIFIED";
@@ -533,7 +503,6 @@ export function DoctorMedicalRequestsPage() {
                       </p>
                       <StatusBadge
                         kind="medicalRequest"
-                        label={label(request.status)}
                         status={request.status}
                       />
                     </div>
@@ -546,7 +515,17 @@ export function DoctorMedicalRequestsPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 xl:justify-end">
-                    {canEditDocument ? (
+                    {isMedicalCertificate && (canEditDocument || request.document) ? (
+                      <button
+                        type="button"
+                        disabled={certificateBusy || busyId === request.id}
+                        onClick={() => { setActiveTab("CERTIFICATES"); certificateWorkspaceRef.current?.openRequest(request); }}
+                        className={canEditDocument ? "primary-action disabled:opacity-50" : "quiet-action px-3 py-2"}
+                      >
+                        {canEditDocument ? "Prepare certificate" : "View certificate"}
+                      </button>
+                    ) : null}
+                    {canUploadDocument ? (
                       <button
                         type="button"
                         onClick={() => showDetails(request.id)}
@@ -659,11 +638,9 @@ export function DoctorMedicalRequestsPage() {
                       </p>
                     ) : null}
 
-                    {canEditDocument ? (
+                    {canUploadDocument ? (
                       <div className="mt-4 border-t border-hairline pt-4">
-                        <div
-                          className={`grid gap-4 ${isMedicalCertificate ? "lg:grid-cols-[minmax(0,1fr)_16rem_16rem]" : ""}`}
-                        >
+                        <div className="grid gap-4">
                           <label className="block text-sm text-ink">
                             {request.document
                               ? "Replace document"
@@ -681,45 +658,6 @@ export function DoctorMedicalRequestsPage() {
                               className="mt-1.5 block w-full rounded-lg border border-hairline bg-canvas-soft px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-brand-700 file:px-3 file:py-2 file:text-white"
                             />
                           </label>
-                          {isMedicalCertificate ? (
-                            <>
-                              <label className="block text-sm text-ink">
-                                Certificate issue date
-                                <input
-                                  type="date"
-                                  required
-                                  max={getHospitalDateText()}
-                                  value={certificateIssueDate}
-                                  onChange={(event) =>
-                                    setCertificateIssueDates((current) => ({
-                                      ...current,
-                                      [request.id]: event.target.value,
-                                    }))
-                                  }
-                                  className="aesthetic-input mt-1.5 rounded-lg"
-                                />
-                              </label>
-                              <label className="block text-sm text-ink">
-                                Valid until (optional)
-                                <input
-                                  type="date"
-                                  min={certificateIssueDate}
-                                  value={certificateValidUntil}
-                                  onChange={(event) =>
-                                    setCertificateValidUntilDates((current) => ({
-                                      ...current,
-                                      [request.id]: event.target.value,
-                                    }))
-                                  }
-                                  className="aesthetic-input mt-1.5 rounded-lg"
-                                />
-                                <span className="mt-1 block text-xs text-ink-soft">
-                                  Leave blank when no specific validity period
-                                  applies.
-                                </span>
-                              </label>
-                            </>
-                          ) : null}
                         </div>
                         <p
                           className={`mt-2 text-xs font-semibold ${
@@ -774,6 +712,7 @@ export function DoctorMedicalRequestsPage() {
           })
         )}
       </div>
+      </section>
     </section>
   );
 }

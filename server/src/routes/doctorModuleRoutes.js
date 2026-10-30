@@ -1,4 +1,8 @@
 import { Router } from "express";
+import rateLimit from "express-rate-limit";
+import { certificateDocument, createCertificate, deleteCertificateDraft, finishCertificate, fromRequest, getCertificateEditor, getCertificateVisits, getCertificates, legacyCertificateEditor, legacyFinishCertificate, legacyPreviewCertificate, legacySaveCertificate, previewCertificate, previewUnsavedCertificate, releaseCertificate, saveCertificateDraft } from "../controllers/medicalCertificateController.js";
+import { getSignature, removeSignature, saveSignature } from "../controllers/doctorSignatureController.js";
+import { uploadDoctorSignature } from "../middleware/doctorSignatureUpload.js";
 import {
   addUnavailability,
   addPriorityRequest,
@@ -69,6 +73,10 @@ doctorModuleRouter.use(
 );
 doctorModuleRouter.get("/profile", getProfile);
 doctorModuleRouter.put("/profile", requireProfileReverification, updateProfile);
+
+doctorModuleRouter.get("/profile/signature", authorizeRoles("DOCTOR"), getSignature);
+doctorModuleRouter.put("/profile/signature", authorizeRoles("DOCTOR"), uploadDoctorSignature, saveSignature);
+doctorModuleRouter.delete("/profile/signature", authorizeRoles("DOCTOR"), removeSignature);
 doctorModuleRouter.get("/schedules", getSchedules);
 doctorModuleRouter.post("/schedules", createSchedule);
 doctorModuleRouter.post("/schedules/batch", createScheduleBatch);
@@ -104,6 +112,25 @@ doctorModuleRouter.get(
   "/medical-requests",
   getMedicalRequests,
 );
+
+const certificateLimit = rateLimit({ windowMs: 60000, limit: 30, standardHeaders: true, legacyHeaders: false });
+doctorModuleRouter.get("/certificates/visits", authorizeRoles("DOCTOR"), getCertificateVisits);
+doctorModuleRouter.get("/certificates/patients", authorizeRoles("DOCTOR"), getCertificateVisits);
+doctorModuleRouter.get("/certificates", authorizeRoles("DOCTOR"), getCertificates);
+doctorModuleRouter.post("/certificates", authorizeRoles("DOCTOR"), certificateLimit, createCertificate);
+doctorModuleRouter.post("/certificates/preview", authorizeRoles("DOCTOR"), certificateLimit, previewUnsavedCertificate);
+doctorModuleRouter.post("/certificates/from-request/:id", authorizeRoles("DOCTOR"), certificateLimit, fromRequest);
+doctorModuleRouter.get("/certificates/:id", authorizeRoles("DOCTOR"), getCertificateEditor);
+doctorModuleRouter.put("/certificates/:id", authorizeRoles("DOCTOR"), certificateLimit, saveCertificateDraft);
+doctorModuleRouter.delete("/certificates/:id", authorizeRoles("DOCTOR"), certificateLimit, deleteCertificateDraft);
+doctorModuleRouter.post("/certificates/:id/preview", authorizeRoles("DOCTOR"), certificateLimit, previewCertificate);
+doctorModuleRouter.post("/certificates/:id/finalize", authorizeRoles("DOCTOR"), certificateLimit, finishCertificate);
+doctorModuleRouter.patch("/certificates/:id/release", authorizeRoles("DOCTOR"), certificateLimit, releaseCertificate);
+doctorModuleRouter.get("/certificates/:id/document", authorizeRoles("DOCTOR"), certificateDocument);
+doctorModuleRouter.get("/medical-requests/:id/certificate", authorizeRoles("DOCTOR"), legacyCertificateEditor);
+doctorModuleRouter.put("/medical-requests/:id/certificate", authorizeRoles("DOCTOR"), certificateLimit, legacySaveCertificate);
+doctorModuleRouter.post("/medical-requests/:id/certificate/preview", authorizeRoles("DOCTOR"), certificateLimit, legacyPreviewCertificate);
+doctorModuleRouter.post("/medical-requests/:id/certificate/finalize", authorizeRoles("DOCTOR"), certificateLimit, legacyFinishCertificate);
 doctorModuleRouter.patch(
   "/medical-requests/:id",
   authorizeRoles("DOCTOR_SECRETARY"),

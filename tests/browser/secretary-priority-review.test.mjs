@@ -62,7 +62,7 @@ try {
       queue: { id: "queue-schedule", queueNumber: 17, queueDate: today, status: "WAITING", doctor: { id: "doctor-one", name: "Dr. Fictional Cruz" } },
       patient: { id: "patient-schedule", name: "Beatriz Reyes", contactNumber: "09172223333" },
     }),
-    fixture("ended", "Carmen Garcia", { canReview: false, requestedAt: undefined,
+    fixture("ended", "Carmen Garcia", { canReview: false, requestedAt: `${today}T03:00:00Z`,
       appointment: { id: "appointment-ended", appointmentDate: today, startTime: "08:00", endTime: "08:30", bookingPath: "APPOINTMENT", status: "COMPLETED" },
     }),
     fixture("approved", "Diana Ramos", { status: "APPROVED", canReview: false, verifiedAt: `${today}T02:00:00Z`, verificationNote: "ID checked at the clinic." }),
@@ -138,8 +138,9 @@ try {
   await expect(page.getByText("Request date", { exact: true }).first()).toBeVisible();
   await expectRequestDate("Alicia Santos", rolloverRequest, "Apr 14, 2098");
   await expectRequestDate("Beatriz Reyes", previousDayRequest, "Apr 13, 2098");
-  await expect(row("Carmen Garcia").getByText("—", { exact: true })).toBeVisible();
-  await expect(row("Carmen Garcia").locator("time")).not.toHaveAttribute("datetime");
+  await expectRequestDate("Carmen Garcia", `${today}T03:00:00Z`, "Apr 14, 2098");
+  const pendingRowsText = await page.locator("main").innerText();
+  assert.ok(pendingRowsText.indexOf("Carmen Garcia") < pendingRowsText.indexOf("Alicia Santos") && pendingRowsText.indexOf("Alicia Santos") < pendingRowsText.indexOf("Beatriz Reyes"), "Priority claims show newest requests first without moving older actionable claims above them.");
   await expect(row("Alicia Santos")).toContainText(/By appointment/i);
   await expect(row("Beatriz Reyes")).toContainText(/By schedule/i);
   await expect(row("Beatriz Reyes")).toContainText(/17/);
@@ -225,7 +226,7 @@ try {
   await pendingTab().click();
   await expect(row("Carmen Garcia")).toBeVisible();
   await expect(row("Carmen Garcia").getByText("Request date", { exact: true })).toBeVisible();
-  await expect(row("Carmen Garcia").getByText("—", { exact: true })).toBeVisible();
+  await expectRequestDate("Carmen Garcia", `${today}T03:00:00Z`, "Apr 14, 2098");
   await page.screenshot({ path: path.join(temporary, "mobile-pending.png"), fullPage: true });
   assert.deepEqual(pageErrors, []);
   assert.ok(listQueries.length >= 2);

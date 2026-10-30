@@ -63,3 +63,17 @@ test("capacity estimate includes every medical file and rejects unknown sizes", 
     /size is unavailable/,
   );
 });
+
+test("recovery rejects a missing retained certificate even when the current document exists", () => {
+  const manifest = {
+    medicalBucket: "e-opd-medical-requests",
+    medicalFiles: [{ objectPath: "request/current.pdf" }],
+  };
+  const references = [
+    "supabase://e-opd-medical-requests/request/current.pdf",
+    "supabase://e-opd-medical-requests/request/previous-certificate.pdf",
+  ];
+  assert.throws(() => validateRecoveredMedicalReferences(manifest, references), /missing from the backup/);
+  manifest.medicalFiles.push({ objectPath: "request/previous-certificate.pdf" });
+  assert.equal(validateRecoveredMedicalReferences(manifest, references), 2);
+});

@@ -233,7 +233,7 @@ export async function updateStaffProfile(userId, input) {
 export async function listStaffDoctors() {
   const doctors = await prisma.doctor.findMany({
     where: { user: { status: "ACTIVE" } },
-    orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
   return doctors.map((doctor) => ({
     id: doctor.id,
@@ -281,7 +281,7 @@ export async function searchPatients(search, view = "ACTIVE", paging = {}) {
       },
       _count: { select: { appointments: true } },
     },
-    orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: trimmedSearch ? 20 : 200,
   };
   const page = paging.pageSize
@@ -301,7 +301,7 @@ export async function searchPatients(search, view = "ACTIVE", paging = {}) {
           status: "COMPLETED",
         },
         include: { doctor: true, queue: true },
-        orderBy: [{ appointmentDate: "desc" }, { startTime: "desc" }],
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       })
     : [];
   const completedByPatient = new Map();
@@ -418,15 +418,7 @@ export async function listStaffAppointments(query) {
   const appointments = await prisma.appointment.findMany({
     where,
     include,
-    orderBy:
-      query.status === "COMPLETED"
-        ? [
-            { appointmentDate: "desc" },
-            { completedAt: "desc" },
-            { startTime: "desc" },
-            { id: "desc" },
-          ]
-        : [{ appointmentDate: "desc" }, { startTime: "asc" }, { id: "asc" }],
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     cursor: query.cursor ? { id: query.cursor } : undefined,
     skip: query.cursor ? 1 : 0,
     take: query.limit + 1,
@@ -956,7 +948,7 @@ export async function listPriorityRequests(query) {
         },
       },
     },
-    orderBy: { requestedAt: "desc" },
+    orderBy: [{ requestedAt: "desc" }, { id: "desc" }],
     take: 200,
   });
   return requests.map(serializePriority);
