@@ -35,6 +35,7 @@ import {
   getPatientMedicalRequestDocument,
   listMedicalRequestPriceRules,
   listPatientMedicalRequests,
+  listPatientMedicalRequestVisits,
   markPatientMedicalRequestRead,
 } from "../services/medicalRequestService.js";
 import {
@@ -157,6 +158,11 @@ export async function syncOnlinePayment(req, res) {
 export async function getMedicalRequests(req, res) {
   const requests = await listPatientMedicalRequests(req.auth.userId);
   res.json({ requests });
+}
+
+export async function getMedicalRequestVisits(req, res) {
+  const visits = await listPatientMedicalRequestVisits(req.auth.userId);
+  res.json({ visits });
 }
 
 export async function getMedicalRequestPriceRules(req, res) {

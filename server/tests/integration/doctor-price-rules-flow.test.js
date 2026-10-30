@@ -290,7 +290,7 @@ try {
   const legacyAppointment = await prisma.appointment.create({
     data: {
       patientId: patient.patient.id, doctorId: doctors[0].id,
-      appointmentDate: new Date("2026-10-19T00:00:00.000Z"),
+      appointmentDate: new Date("2026-10-18T00:00:00.000Z"),
       startTime: "10:00", endTime: "10:30", bookingPath: "APPOINTMENT",
       source: "ONLINE", status: "COMPLETED", bookedById: patient.id,
       completedAt: new Date(),
@@ -433,9 +433,18 @@ try {
   const linkedRequest = await createPatientMedicalRequest(patient.id, {
     appointmentId: appointment.id, requestType: "MEDICAL_CERTIFICATE", purpose: "Local test",
   });
-  const doctorlessRequest = await createPatientMedicalRequest(patient.id, {
+  await assert.rejects(createPatientMedicalRequest(patient.id, {
     requestType: "MEDICAL_CERTIFICATE", purpose: "Local fallback test",
-  });
+  }), /Choose a completed visit/);
+  // Existing doctorless requests retain their legacy billing snapshot.
+  const fallbackRule = await prisma.servicePriceRule.findUniqueOrThrow({ where: { code: "REQUEST_MEDICAL_CERTIFICATE" } });
+  const doctorlessRequest = await prisma.medicalRequest.create({ data: {
+    patientId: patient.patient.id, requestType: "MEDICAL_CERTIFICATE", purpose: "Legacy fallback request",
+    paymentRecord: { create: {
+      servicePriceRuleId: fallbackRule.id, subtotal: fallbackCertificateAmount, totalDiscount: 0,
+      amountDue: fallbackCertificateAmount, amountPaid: 0, method: "CASH", status: "UNPAID", isPosted: false,
+    } },
+  } });
   const linkedBill = await prisma.paymentRecord.findUniqueOrThrow({ where: { medicalRequestId: linkedRequest.id } });
   const fallbackBill = await prisma.paymentRecord.findUniqueOrThrow({ where: { medicalRequestId: doctorlessRequest.id } });
   assert.equal(Number(linkedBill.amountDue), 180);

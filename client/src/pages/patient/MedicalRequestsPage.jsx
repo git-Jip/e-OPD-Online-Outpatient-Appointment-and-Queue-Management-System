@@ -1,22 +1,22 @@
 import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { FormField } from "../../components/common/FormField.jsx";
+import { LineIcon } from "../../components/navigation/LineIcon.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import { getApiError } from "../../services/api.js";
 import {
   cancelMedicalRequest,
   createMedicalRequest,
-  getAppointments,
+  getMedicalRequestVisits,
   getMedicalRequestPriceRules,
   getMedicalRequests,
 } from "../../services/patientService.js";
-import { getLocalDateText } from "../../utils/date.js";
 import { money } from "../../utils/money.js";
-
-const today = getLocalDateText();
+import { medicalRequestDeliveryLabel, medicalRequestDeliveryOptions } from "../../utils/medicalRequestDelivery.js";
+import { clinicMethodLabel, formatClinicTime } from "../../utils/weeklySchedule.js";
 
 const initialForm = {
   appointmentId: "",
@@ -25,7 +25,7 @@ const initialForm = {
   otherRequestDetails: "",
   purpose: "",
   details: "",
-  preferredDate: "",
+  deliveryMethod: "ONLINE",
 };
 
 const cancellableStatuses = ["PENDING", "IN_REVIEW"];
@@ -70,19 +70,17 @@ function displayDate(value) {
     return "";
   }
 
-  return new Date(value).toLocaleDateString("en-PH", {
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00Z`) : new Date(value);
+  return date.toLocaleDateString("en-PH", {
     month: "short",
     day: "numeric",
     year: "numeric",
+    ...(/^\d{4}-\d{2}-\d{2}$/.test(value) ? { timeZone: "UTC" } : {}),
   });
 }
 
-function appointmentReference(appointment) {
-  const visitOrder =
-    appointment.bookingPath === "SCHEDULE"
-      ? "Clinic queue"
-      : appointment.startTime;
-  return `${appointment.appointmentDate} ${visitOrder} with ${appointment.doctor.name}`;
+function visitDoctorName(name) {
+  return /^Dr\.?\s/i.test(name) ? name : `Dr. ${name}`;
 }
 
 function requestPrice(request) {
@@ -156,12 +154,10 @@ function MedicalRequestRow({ request, onOpen }) {
 
       <div className="pl-14 lg:pl-0">
         <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
-          Preferred release
+          How to get it
         </p>
         <p className="mt-1 text-sm font-semibold text-ink">
-          {request.preferredDate
-            ? displayDate(request.preferredDate)
-            : "No preference"}
+          {medicalRequestDeliveryLabel(request.deliveryMethod)}
         </p>
       </div>
 
@@ -322,12 +318,10 @@ function MedicalRequestDetailsModal({
                   </div>
                   <div>
                     <dt className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
-                      Preferred release
+                      How to get it
                     </dt>
                     <dd className="mt-1 text-sm font-semibold text-ink">
-                      {request.preferredDate
-                        ? displayDate(request.preferredDate)
-                        : "No preferred date"}
+                      {medicalRequestDeliveryLabel(request.deliveryMethod)}
                     </dd>
                   </div>
                   <div className="sm:col-span-2">
@@ -522,7 +516,13 @@ export function MedicalRequestsPage() {
   const [form, setForm] = useState(initialForm);
   const [requests, setRequests] = useState([]);
   const [appointments, setAppointments] = useState([]);
+  const [visitsLoading, setVisitsLoading] = useState(true);
+  const [visitsError, setVisitsError] = useState("");
+  const visitsLoadId = useRef(0);
+  const submitBusy = useRef(false);
   const [priceRules, setPriceRules] = useState([]);
+  const [priceRuleVisitId, setPriceRuleVisitId] = useState("");
+  const [priceRulesError, setPriceRulesError] = useState("");
   const [priceRulesLoading, setPriceRulesLoading] = useState(false);
   const [priceRuleRefreshKey, setPriceRuleRefreshKey] = useState(0);
   const [activeStatus, setActiveStatus] = useState("ALL");
@@ -539,15 +539,39 @@ export function MedicalRequestsPage() {
       .catch((requestError) => setError(getApiError(requestError)));
   }, []);
 
+  const loadVisits = useCallback(async () => {
+    const loadId = ++visitsLoadId.current;
+    setVisitsLoading(true);
+    setVisitsError("");
+    try {
+      const visits = await getMedicalRequestVisits();
+      if (loadId !== visitsLoadId.current) return;
+      setAppointments(visits);
+      setForm((current) => {
+        if (visits.some((visit) => visit.id === current.appointmentId)) return current;
+        return {
+          ...current,
+          appointmentId: visits.length === 1 ? visits[0].id : "",
+          priceRuleId: "",
+          requestType: "",
+          otherRequestDetails: "",
+        };
+      });
+    } catch (requestError) {
+      if (loadId === visitsLoadId.current) setVisitsError(getApiError(requestError));
+    } finally {
+      if (loadId === visitsLoadId.current) setVisitsLoading(false);
+    }
+  }, []);
+
   const loadData = useCallback(() => {
     loadRequests();
-    getAppointments()
-      .then(setAppointments)
-      .catch((requestError) => setError(getApiError(requestError)));
-  }, [loadRequests]);
+    loadVisits();
+  }, [loadRequests, loadVisits]);
 
   useEffect(() => {
     loadData();
+    return () => { visitsLoadId.current += 1; };
   }, [loadData]);
 
   useRealtimeRefresh(() => {
@@ -558,6 +582,8 @@ export function MedicalRequestsPage() {
   useEffect(() => {
     let current = true;
     setPriceRules([]);
+    setPriceRuleVisitId("");
+    setPriceRulesError("");
     setPriceRulesLoading(Boolean(form.appointmentId));
     if (!form.appointmentId) return () => { current = false; };
 
@@ -566,6 +592,7 @@ export function MedicalRequestsPage() {
       .then((rules) => {
         if (!current) return;
         setPriceRules(rules);
+        setPriceRuleVisitId(appointmentId);
         const available = rules.filter((entry) => entry.priceRule);
         setForm((previous) => {
           if (previous.appointmentId !== appointmentId) return previous;
@@ -583,13 +610,16 @@ export function MedicalRequestsPage() {
       })
       .catch((requestError) => {
         if (!current) return;
-        setError(getApiError(requestError));
+        setPriceRulesError(getApiError(requestError));
         setPriceRulesLoading(false);
+        if (requestError.response?.status === 409) loadVisits();
       });
     return () => { current = false; };
-  }, [form.appointmentId, priceRuleRefreshKey]);
+  }, [form.appointmentId, priceRuleRefreshKey, loadVisits]);
 
-  const availableRequestTypes = priceRules.filter((entry) => entry.priceRule);
+  const availableRequestTypes = priceRuleVisitId === form.appointmentId
+    ? priceRules.filter((entry) => entry.priceRule)
+    : [];
   const selectedRequestType = availableRequestTypes.find(
     (entry) => entry.priceRule.id === form.priceRuleId,
   );
@@ -600,7 +630,7 @@ export function MedicalRequestsPage() {
   );
   const selectedPriceText = selectedPriceRule
     ? money(selectedPriceRule.amount)
-    : "Unavailable";
+    : "—";
   const trackableRequests = useMemo(
     () =>
       requests.filter(
@@ -676,6 +706,8 @@ export function MedicalRequestsPage() {
 
   async function submitRequest(event) {
     event.preventDefault();
+    if (submitBusy.current) return;
+    submitBusy.current = true;
     setError("");
     setMessage("");
     setSubmitting(true);
@@ -684,18 +716,18 @@ export function MedicalRequestsPage() {
       const { otherRequestDetails, ...requestPayload } = form;
       const trimmedOtherDetails = otherRequestDetails.trim();
 
-      if (priceRulesLoading || !selectedPriceRule) {
-        setError("Select an available request type for this appointment.");
+      if (visitsLoading || visitsError || !selectedAppointment) {
+        setError("Choose one of your recent completed visits to continue.");
+        return;
+      }
+
+      if (priceRulesLoading || !selectedPriceRule || priceRulesError) {
+        setError("Select an available document for this visit.");
         return;
       }
 
       if (needsOtherDetails && trimmedOtherDetails.length < 2) {
         setError("Please specify the other medical request.");
-        return;
-      }
-
-      if (form.preferredDate && form.preferredDate < today) {
-        setError("Preferred release date cannot be in the past.");
         return;
       }
 
@@ -711,12 +743,18 @@ export function MedicalRequestsPage() {
                 .join("\n")
             : requestPayload.details,
       });
-      setForm(initialForm);
-      setMessage("Medical request submitted successfully.");
+      setForm({ ...initialForm, appointmentId: form.appointmentId, deliveryMethod: form.deliveryMethod });
+      setPriceRuleRefreshKey((current) => current + 1);
+      setMessage("Your request has been sent. You can follow its progress below.");
       loadRequests();
     } catch (requestError) {
       setError(getApiError(requestError));
+      if (requestError.response?.status === 409) {
+        loadVisits();
+        setPriceRuleRefreshKey((current) => current + 1);
+      }
     } finally {
+      submitBusy.current = false;
       setSubmitting(false);
     }
   }
@@ -742,190 +780,197 @@ export function MedicalRequestsPage() {
 
   return (
     <section className="mx-auto w-full max-w-[90rem]">
-      <div className="patient-hero-card">
-        <p className="text-sm font-semibold text-accent-700">
-          Patient documents
-        </p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink">
-          Medical requests
-        </h1>
-        <p className="mt-2 max-w-3xl text-sm leading-6 text-ink-soft sm:text-base">
-          Request available OPD documents for secretary review.
-        </p>
-      </div>
-
-      {message ? <div className="status-success">{message}</div> : null}
-      {error ? <div className="status-error">{error}</div> : null}
-
-      <div className="mt-6 grid gap-5 2xl:grid-cols-[minmax(0,2fr)_minmax(20rem,0.85fr)]">
-        <form
-          id="medical-request-form"
-          onSubmit={submitRequest}
-          className="surface-card p-5 sm:p-6"
-        >
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <p className="text-sm font-semibold text-accent-700">
-                New request
-              </p>
-              <h2 className="mt-1 text-xl font-semibold tracking-tight text-ink">
-                Request details
-              </h2>
-            </div>
-            <span className="rounded-full border border-info-200 bg-info-50 px-3 py-1 text-xs font-semibold uppercase text-info-800">
-              Doctor approval
-            </span>
-          </div>
-
-          <div className="mt-5 grid gap-4 lg:grid-cols-2">
-            <label className="block text-[0.9375rem] font-semibold text-ink">
-              Request type
-              <SearchableSelect
-                name="priceRuleId"
-                value={form.priceRuleId}
-                onChange={updateField}
-                disabled={!form.appointmentId || priceRulesLoading || availableRequestTypes.length === 0}
-                className="aesthetic-input mt-1.5 border-hairline focus:border-brand-deep-500 focus:ring-brand-deep-100"
-                required
-              >
-                <option value="">
-                  {!form.appointmentId
-                    ? "Select an appointment first"
-                    : priceRulesLoading
-                      ? "Loading request types..."
-                      : availableRequestTypes.length === 0
-                        ? "No request types available"
-                        : "Select request type"}
-                </option>
-                {availableRequestTypes.map((entry) => (
-                  <option key={entry.priceRule.id} value={entry.priceRule.id}>
-                    {entry.priceRule.name}
-                  </option>
-                ))}
-              </SearchableSelect>
-            </label>
-
-            <label className="block text-[0.9375rem] font-semibold text-ink">
-              Related appointment
-              <SearchableSelect
-                name="appointmentId"
-                value={form.appointmentId}
-                onChange={updateField}
-                className="aesthetic-input mt-1.5 border-hairline focus:border-brand-deep-500 focus:ring-brand-deep-100"
-                required
-              >
-                <option value="">Select appointment</option>
-                {appointments.map((appointment) => (
-                  <option key={appointment.id} value={appointment.id}>
-                    {appointmentReference(appointment)}
-                  </option>
-                ))}
-              </SearchableSelect>
-            </label>
-          </div>
-
-          {needsOtherDetails ? (
-            <FormField
-              label="Please specify"
-              name="otherRequestDetails"
-              placeholder="Example: vaccination record, referral form"
-              required
-              minLength="2"
-              maxLength="200"
-              value={form.otherRequestDetails}
-              onChange={updateField}
-              className="mt-4 [&>span]:text-[0.9375rem]"
-            />
-          ) : null}
-
-          <div className="mt-4 grid gap-4 lg:grid-cols-2">
-            <FormField
-              label="Purpose"
-              name="purpose"
-              placeholder="Example: school requirement"
-              required
-              minLength="5"
-              maxLength="500"
-              value={form.purpose}
-              onChange={updateField}
-              className="[&>span]:text-[0.9375rem]"
-            />
-            <FormField
-              label="Preferred release date"
-              name="preferredDate"
-              type="date"
-              min={today}
-              value={form.preferredDate}
-              onChange={updateField}
-              className="[&>span]:text-[0.9375rem]"
-            />
-          </div>
-
-          <label className="mt-4 block text-[0.9375rem] font-semibold text-ink">
-            Additional details
-            <textarea
-              name="details"
-              rows="4"
-              maxLength={needsOtherDetails ? "760" : "1000"}
-              value={form.details}
-              onChange={updateField}
-              placeholder="Add supporting details for the doctor and secretary, if needed."
-              className="aesthetic-input mt-1.5 border-hairline focus:border-brand-deep-500 focus:ring-brand-deep-100"
-            />
-          </label>
-
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-5">
-            <p className="text-sm font-semibold text-ink-soft">
-              Displayed price is based on the active clinic price rule.
-            </p>
-            <button
-              type="submit"
-              disabled={submitting || priceRulesLoading || !selectedPriceRule}
-              className="primary-action w-full sm:w-auto"
-            >
-              {submitting ? "Submitting..." : "Submit request"}
-            </button>
-          </div>
-        </form>
-
-        <aside className="surface-card p-5 sm:p-6 2xl:sticky 2xl:top-24 2xl:self-start">
-          <p className="text-sm font-semibold text-accent-700">
-            Request summary
+      <div className="patient-hero-card flex items-center justify-between gap-5">
+        <div>
+          <p className="text-sm font-semibold text-accent-700">Patient documents</p>
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink">Medical requests</h1>
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-ink-soft sm:text-base">
+            Request a document from your most recent completed appointment or clinic visit.
           </p>
-          <div className="mt-4 grid gap-px overflow-hidden rounded-xl border border-hairline bg-canvas-muted sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-1">
-            <div className="bg-white p-4">
-              <p className="text-[0.9375rem] font-semibold text-ink-soft">Document</p>
-              <p className="mt-1 text-lg font-semibold text-ink">
-                {selectedPriceRule?.name ?? "Medical document"}
-              </p>
-            </div>
-            <div className="bg-white p-4">
-              <p className="text-[0.9375rem] font-semibold text-ink-soft">Price</p>
-              <p className="mt-1 text-3xl font-semibold text-ink">
-                {selectedPriceText}
-              </p>
-            </div>
-            <div className="bg-white p-4">
-              <p className="text-[0.9375rem] font-semibold text-ink-soft">
-                Appointment
-              </p>
-              <p className="mt-1 text-base font-semibold leading-6 text-ink">
-                {selectedAppointment
-                  ? appointmentReference(selectedAppointment)
-                  : "Select an appointment"}
-              </p>
-            </div>
-            <div className="bg-white p-4">
-              <p className="text-[0.9375rem] font-semibold text-ink-soft">
-                Preferred release
-              </p>
-              <p className="mt-1 text-base font-semibold text-ink">
-                {form.preferredDate || "No date selected"}
-              </p>
-            </div>
-          </div>
-        </aside>
+        </div>
+        <span className="hidden h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-brand-100 bg-white text-brand-700 sm:flex">
+          <LineIcon name="document" className="h-7 w-7" />
+        </span>
       </div>
+
+      {message ? <div className="status-success" role="status">{message}</div> : null}
+      {error ? <div className="status-error" role="alert">{error}</div> : null}
+
+      {visitsLoading && appointments.length === 0 ? (
+        <div className="surface-card mt-6 flex min-h-60 items-center justify-center gap-3 p-6 text-sm text-ink-soft" role="status">
+          <span aria-hidden="true" className="h-5 w-5 animate-spin rounded-full border-2 border-hairline border-t-brand-700 motion-reduce:animate-none" />
+          Loading your recent visits…
+        </div>
+      ) : visitsError ? (
+        <div className="surface-card mt-6 p-6 sm:p-8">
+          <h2 className="text-lg font-semibold text-ink">We couldn’t load your recent visits</h2>
+          <p className="mt-2 text-sm text-ink-soft" role="alert">{visitsError}</p>
+          <button type="button" onClick={loadVisits} className="secondary-action mt-5">Try again</button>
+        </div>
+      ) : appointments.length === 0 ? (
+        <div className="surface-card mt-6 flex flex-col items-center px-6 py-12 text-center sm:py-16">
+          <span className="grid h-14 w-14 place-items-center rounded-2xl bg-canvas-muted text-ink-soft">
+            <LineIcon name="clipboard" className="h-6 w-6" />
+          </span>
+          <h2 className="mt-5 text-xl font-semibold text-ink">No completed visits yet</h2>
+          <p className="mt-2 max-w-md text-sm leading-6 text-ink-soft">
+            After your consultation, your latest appointment and clinic visit will appear here so you can request a document.
+          </p>
+          <Link to="/patient/doctors" className="primary-action mt-6">Find a doctor</Link>
+        </div>
+      ) : (
+        <div className="mt-6 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
+          <form id="medical-request-form" onSubmit={submitRequest} className="surface-card min-w-0 overflow-hidden">
+            <fieldset disabled={submitting || visitsLoading} className="min-w-0 border-b border-hairline p-5 sm:p-6">
+              <legend className="sr-only">Choose a completed visit</legend>
+              <div className="flex items-start gap-3">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand-50 text-sm font-semibold text-brand-800">1</span>
+                <div>
+                  <h2 className="text-lg font-semibold text-ink">Choose your visit</h2>
+                  <p className="mt-1 text-sm leading-6 text-ink-soft">Your latest completed visit of each type is available below.</p>
+                </div>
+              </div>
+              <div className={`mt-5 grid gap-3 ${appointments.length > 1 ? "md:grid-cols-2" : ""}`}>
+                {appointments.map((visit) => {
+                  const selected = form.appointmentId === visit.id;
+                  const method = clinicMethodLabel(visit.bookingPath);
+                  return (
+                    <label key={visit.id} className={`relative flex min-w-0 cursor-pointer flex-col rounded-xl border p-4 transition focus-within:ring-2 focus-within:ring-brand-600 focus-within:ring-offset-2 ${selected ? "border-brand-700 bg-brand-50/70 shadow-sm" : "border-hairline bg-white hover:border-brand-300 hover:bg-brand-50/30"}`}>
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="flex min-w-0 items-center gap-2 text-sm font-semibold text-ink">
+                          <LineIcon name={visit.bookingPath === "SCHEDULE" ? "queue" : "calendar"} className="h-4 w-4 shrink-0 text-brand-700" />
+                          {method}
+                        </span>
+                        <input
+                          type="radio"
+                          name="appointmentId"
+                          value={visit.id}
+                          checked={selected}
+                          onChange={updateField}
+                          aria-label={`${method} visit on ${displayDate(visit.appointmentDate)}`}
+                          required
+                          className="h-4 w-4 shrink-0 accent-brand-700"
+                        />
+                      </div>
+                      <span className="mt-5 text-base font-semibold text-ink">{displayDate(visit.appointmentDate)}</span>
+                      <span className="mt-1 break-words text-sm font-semibold leading-6 text-ink">{visitDoctorName(visit.doctor.name)}</span>
+                      <span className="mt-0.5 text-xs leading-5 text-ink-soft">{visit.doctor.specialization}</span>
+                      {visit.bookingPath === "APPOINTMENT" ? (
+                        <span className="mt-3 text-xs text-ink-soft">{formatClinicTime(visit.startTime)} – {formatClinicTime(visit.endTime)}</span>
+                      ) : null}
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
+
+            <fieldset disabled={!selectedAppointment || submitting || visitsLoading} className="min-w-0 p-5 sm:p-6">
+              <legend className="sr-only">Document details</legend>
+              <div className="mb-5 flex items-start gap-3">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand-50 text-sm font-semibold text-brand-800">2</span>
+                <div>
+                  <h2 className="text-lg font-semibold text-ink">Document details</h2>
+                  <p className="mt-1 text-sm leading-6 text-ink-soft">
+                    {selectedAppointment ? "Choose a document and tell us what you need it for." : "Select a visit above to see the available documents."}
+                  </p>
+                </div>
+              </div>
+
+              <label className="block text-sm font-semibold text-ink">
+                Request type
+                <SearchableSelect
+                  name="priceRuleId"
+                  value={form.priceRuleId}
+                  onChange={updateField}
+                  disabled={!selectedAppointment || submitting || priceRulesLoading || availableRequestTypes.length === 0}
+                  className="aesthetic-input mt-1.5 border-hairline focus:border-brand-deep-500 focus:ring-brand-deep-100"
+                  required
+                >
+                  <option value="">
+                    {!selectedAppointment ? "Choose a visit first" : priceRulesLoading ? "Loading documents…" : availableRequestTypes.length === 0 ? "No documents available" : "Select a document"}
+                  </option>
+                  {availableRequestTypes.map((entry) => (
+                    <option key={entry.priceRule.id} value={entry.priceRule.id}>{entry.priceRule.name}</option>
+                  ))}
+                </SearchableSelect>
+              </label>
+              {priceRulesError ? (
+                <div className="mt-3 rounded-lg border border-danger-200 bg-danger-50 p-3 text-sm">
+                  <p role="alert" className="text-danger-800">{priceRulesError}</p>
+                  <button type="button" onClick={() => setPriceRuleRefreshKey((current) => current + 1)} className="mt-2 font-semibold text-danger-800 underline underline-offset-4">Reload document types</button>
+                </div>
+              ) : selectedAppointment && !priceRulesLoading && priceRuleVisitId === form.appointmentId && availableRequestTypes.length === 0 ? (
+                <p className="mt-3 text-sm leading-6 text-ink-soft">Documents are not available for this doctor yet. Please contact the clinic for help.</p>
+              ) : null}
+
+              {needsOtherDetails ? (
+                <FormField label="Please specify" name="otherRequestDetails" placeholder="Example: vaccination record, referral form" required minLength="2" maxLength="200" value={form.otherRequestDetails} onChange={updateField} className="mt-4" />
+              ) : null}
+
+              <div className="mt-4">
+                <FormField label="Purpose" name="purpose" placeholder="Example: school or work requirement" required minLength="5" maxLength="500" value={form.purpose} onChange={updateField} />
+              </div>
+              <fieldset className="mt-5 min-w-0">
+                <legend className="text-sm font-semibold text-ink">How would you like to get your document?</legend>
+                <div className="mt-3 grid gap-3 md:grid-cols-2">
+                  {medicalRequestDeliveryOptions.map((option) => {
+                    const selected = form.deliveryMethod === option.value;
+                    return (
+                      <label key={option.value} className={`flex min-w-0 cursor-pointer items-start gap-3 rounded-xl border p-4 transition focus-within:ring-2 focus-within:ring-brand-600 focus-within:ring-offset-2 ${selected ? "border-brand-700 bg-brand-50/70" : "border-hairline bg-white hover:border-brand-300"}`}>
+                        <LineIcon name={option.icon} className="mt-0.5 h-5 w-5 shrink-0 text-brand-700" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-sm font-semibold leading-6 text-ink">{option.label}</span>
+                          <span className="mt-1 block text-xs leading-5 text-ink-soft">{option.description}</span>
+                        </span>
+                        <input type="radio" name="deliveryMethod" value={option.value} checked={selected} onChange={updateField} aria-label={option.label} required className="mt-1 h-4 w-4 shrink-0 accent-brand-700" />
+                      </label>
+                    );
+                  })}
+                </div>
+              </fieldset>
+              <label className="mt-4 block text-sm font-semibold text-ink">
+                Additional details (optional)
+                <textarea name="details" rows="3" maxLength={needsOtherDetails ? "760" : "1000"} value={form.details} onChange={updateField} placeholder="Anything else the clinic should know about your request." className="aesthetic-input mt-1.5 border-hairline focus:border-brand-deep-500 focus:ring-brand-deep-100" />
+              </label>
+            </fieldset>
+
+            <div className="flex flex-col items-start justify-between gap-4 border-t border-hairline bg-canvas-muted/40 p-5 sm:flex-row sm:items-center sm:p-6">
+              <p className="max-w-sm text-xs leading-5 text-ink-soft">The clinic will review your request and let you know when your document is ready.</p>
+              <button type="submit" disabled={submitting || visitsLoading || Boolean(visitsError) || priceRulesLoading || Boolean(priceRulesError) || !selectedAppointment || !selectedPriceRule} className="primary-action w-full shrink-0 sm:w-auto">
+                {submitting ? "Sending request…" : "Submit request"}
+              </button>
+            </div>
+          </form>
+
+          <aside aria-label="Request summary" className="surface-card min-w-0 overflow-hidden xl:sticky xl:top-24">
+            <div className="flex items-center gap-3 border-b border-hairline p-5 sm:p-6">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-700"><LineIcon name="document" /></span>
+              <h2 className="font-semibold text-ink">Your request</h2>
+            </div>
+            <div className="p-5 sm:p-6">
+              <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">Document fee</p>
+              <p className="mt-2 text-3xl font-semibold tracking-tight text-ink">{priceRulesLoading ? "…" : selectedPriceText}</p>
+              <p className="mt-2 break-words text-sm leading-6 text-ink-soft">{selectedPriceRule?.name ?? "Choose a visit and document to see the fee."}</p>
+              <dl className="mt-5 space-y-5 border-t border-hairline pt-5 text-sm">
+                <div>
+                  <dt className="text-xs font-semibold uppercase tracking-wide text-ink-soft">Related visit</dt>
+                  <dd className="mt-2 break-words font-semibold leading-6 text-ink">
+                    {selectedAppointment ? <>{visitDoctorName(selectedAppointment.doctor.name)}<span className="mt-1 block text-xs font-normal text-ink-soft">{displayDate(selectedAppointment.appointmentDate)} · {clinicMethodLabel(selectedAppointment.bookingPath)}</span></> : "No visit selected"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-semibold uppercase tracking-wide text-ink-soft">How to get it</dt>
+                  <dd className="mt-2 text-ink">{medicalRequestDeliveryLabel(form.deliveryMethod)}</dd>
+                </div>
+              </dl>
+            </div>
+            <p className="border-t border-hairline bg-canvas-muted/40 px-5 py-4 text-xs leading-5 text-ink-soft sm:px-6">
+              We’ll let you know when your document is ready.
+            </p>
+          </aside>
+        </div>
+      )}
+
 
       {trackableRequests.length > 0 ? (
         <section className="mt-8 overflow-hidden rounded-xl border border-brand-100 bg-white">

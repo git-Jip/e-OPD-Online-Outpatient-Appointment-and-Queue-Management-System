@@ -76,9 +76,9 @@ export async function ensureConsultationCharge(
       type: "APPOINTMENT_UPDATED",
       channel: "IN_APP",
       status: "SENT",
-      title: "Consultation billing review",
+      title: "Charges being prepared",
       message:
-        "Your consultation is completed. The secretary is reviewing the final bill before payment.",
+        "Your consultation is complete. We will let you know when your bill is ready.",
       sentAt: new Date(),
     },
   });

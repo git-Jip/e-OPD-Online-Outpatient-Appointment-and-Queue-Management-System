@@ -992,6 +992,8 @@ function serializePatientPayment(payment) {
       id: item.id,
       label: item.label,
       amount: Number(item.amount),
+      quantity: item.quantity ?? 1,
+      unitAmount: Number(item.amount) / (item.quantity ?? 1),
       sortOrder: item.sortOrder,
     })),
     appointment: payment.appointment
@@ -1014,6 +1016,8 @@ function serializePatientPayment(payment) {
       ? {
           id: payment.medicalRequest.id,
           requestType: payment.medicalRequest.requestType,
+          deliveryMethod: payment.medicalRequest.deliveryMethod ?? "ONLINE",
+          createdAt: payment.medicalRequest.createdAt.toISOString(),
           serviceName: payment.lineItems?.find((item) => item.sortOrder === 0)?.label ?? null,
           status: payment.medicalRequest.status,
           preferredDate:

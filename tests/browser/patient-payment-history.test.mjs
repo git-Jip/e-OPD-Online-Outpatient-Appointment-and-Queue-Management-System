@@ -2,6 +2,7 @@
 // Run from the repository root: node tests/browser/patient-payment-history.test.mjs
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
@@ -11,12 +12,14 @@ import { nativeSelect, selectDropdown } from "../helpers/searchableSelect.js";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const { createServer } = await import(pathToFileURL(path.join(root, "client/node_modules/vite/dist/node/index.js")));
 const { default: react } = await import(pathToFileURL(path.join(root, "client/node_modules/@vitejs/plugin-react/dist/index.js")));
+const { default: tailwindcss } = await import(pathToFileURL(path.join(root, "client/node_modules/@tailwindcss/vite/dist/index.mjs")));
 const entry = `
   import React from 'react';
   import {createRoot} from 'react-dom/client';
   import {BrowserRouter} from 'react-router-dom';
   import {PaymentPage} from '/src/pages/patient/PaymentPage.jsx';
   import {api} from '/src/services/api.js';
+  import '/src/styles.css';
   api.defaults.baseURL=location.origin+'/api';
   createRoot(document.getElementById('root')).render(<BrowserRouter><main className="p-4"><PaymentPage/></main></BrowserRouter>);
 `;
@@ -36,7 +39,7 @@ const server = await createServer({
         res.end(await instance.transformIndexHtml(req.url, '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module" src="/payment-fixture.jsx"></script></body></html>'));
       });
     },
-  }, react()],
+  }, react(), tailwindcss()],
   resolve: { dedupe: ["react", "react-dom"] },
   server: { host: "127.0.0.1", port: 0, fs: { allow: [root, await fs.realpath(path.join(root, "client/node_modules"))] } },
   optimizeDeps: { entries: [], include: ["react", "react-dom/client", "react-router-dom", "axios"] },
@@ -59,7 +62,8 @@ try {
     ...(index < 12 ? { medicalRequest: { requestType: "MEDICAL_CERTIFICATE", serviceName: "Medical certificate", doctor } }
       : { appointment: { bookingPath: "APPOINTMENT", doctor, appointmentDate: "2026-09-25" } }),
   }));
-  const current = { ...history[24], id: "current", status: "UNPAID", amountPaid: 0 };
+  const current = { ...history[24], id: "current", status: "UNPAID", amountPaid: 0, paidAt: null, verifiedAt: null };
+  let currentRecords = [current];
   await context.route("**/api/patient/payments?**", async (route) => {
     const params = new URL(route.request().url()).searchParams;
     queries.push(Object.fromEntries(params));
@@ -67,7 +71,8 @@ try {
       holdCashResponse = false;
       await new Promise((resolve) => { releaseCashResponse = resolve; });
     }
-    let rows = params.get("view") === "HISTORY" ? history : [current];
+    let rows = params.get("view") === "HISTORY" ? history : currentRecords;
+    if (params.get("view") !== "HISTORY" && params.get("filter") === "PENDING_VERIFICATION") rows = [];
     if (params.get("view") === "HISTORY") {
       const type = params.get("type");
       const method = params.get("method");
@@ -80,13 +85,41 @@ try {
     await route.fulfill({ json: {
       payments: rows.slice((pageNumber - 1) * 10, pageNumber * 10),
       pageInfo: { page: pageNumber, pageCount: Math.max(1, Math.ceil(rows.length / 10)), total: rows.length },
-      counts: { current: 1, history: 25 }, summary: { balance: 200, pending: 0 },
+      counts: { current: currentRecords.length, history: 25 }, summary: { balance: 200, pending: 0 },
     } });
   });
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/patient/payments`);
-  const assets = await fs.readdir(path.join(root, "client/dist/assets"));
-  await page.addStyleTag({ content: await fs.readFile(path.join(root, "client/dist/assets", assets.find((name) => name.startsWith("index-") && name.endsWith(".css"))), "utf8") });
+  const screenshotDirectory = process.env.EOPD_TEST_SCREENSHOT_DIR || await fs.mkdtemp(path.join(os.tmpdir(), "eopd-patient-payments-"));
+  await fs.mkdir(screenshotDirectory, { recursive: true });
   await expect(page.getByRole("button", { name: "Current (1)", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Current (1)", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("Under review", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Next page of payments" })).toHaveCount(0);
+  await expect(page.getByText("Amount due", { exact: true })).toBeVisible();
+  await page.screenshot({ path: path.join(screenshotDirectory, "payment-current-desktop.png"), fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), true);
+  await page.screenshot({ path: path.join(screenshotDirectory, "payment-current-mobile.png"), fullPage: true });
+  await page.setViewportSize({ width: 1360, height: 1000 });
+  await page.getByRole("button", { name: "Pending", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "No bills match this filter" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Next page of payments" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Show all bills", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Pay now", exact: true })).toBeVisible();
+  currentRecords = [];
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "No bills to pay", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "All", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Next page of payments" })).toHaveCount(0);
+  await page.screenshot({ path: path.join(screenshotDirectory, "payment-empty-desktop.png"), fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), true);
+  await page.screenshot({ path: path.join(screenshotDirectory, "payment-empty-mobile.png"), fullPage: true });
+  await page.getByRole("button", { name: "View payment history", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Payment history (25)", exact: true })).toHaveAttribute("aria-pressed", "true");
+  currentRecords = [current];
+  await page.setViewportSize({ width: 1360, height: 1000 });
+  await page.reload();
   await expect(page.getByRole("region", { name: "Payment history filters" })).toHaveCount(0);
   await page.getByRole("button", { name: "Payment history (25)", exact: true }).click();
   const filters = page.getByRole("region", { name: "Payment history filters" });
@@ -115,7 +148,7 @@ try {
   await expect(page.getByRole("dialog", { name: "Payment receipt" })).toBeVisible();
   await page.getByRole("button", { name: "Close payment receipt", exact: true }).click();
   await page.getByRole("button", { name: "Current (1)", exact: true }).click();
-  await expect(page.getByText("Page 1 of 1", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Next page of payments" })).toHaveCount(0);
   assert.equal(queries.at(-1).method, undefined);
   assert.equal(queries.at(-1).type, undefined);
   await page.getByRole("button", { name: "Payment history (25)", exact: true }).click();
@@ -159,7 +192,6 @@ try {
   await expect(status).toHaveText("12 of 25 records");
   await selectDropdown(filters.getByLabel("Payment method"), "ALL");
   await expect(status).toHaveText("25 of 25 records");
-  const screenshotDirectory = process.env.EOPD_TEST_SCREENSHOT_DIR;
   if (screenshotDirectory) {
     await fs.mkdir(screenshotDirectory, { recursive: true });
     await page.screenshot({ path: path.join(screenshotDirectory, "payment-history-desktop.png"), fullPage: true });
@@ -172,7 +204,7 @@ try {
   assert.equal(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), true);
   if (screenshotDirectory) await page.screenshot({ path: path.join(screenshotDirectory, "payment-history-mobile.png"), fullPage: true });
   assert.deepEqual(errors, []);
-  process.stdout.write("Payment history browser checks passed: automatic filters, pagination reset, receipts, tab isolation, empty results, date validation, stale response protection, desktop and mobile.\n");
+  process.stdout.write(`Payment browser checks passed: summary removal, current bills, empty states, automatic filters, pagination reset, receipts, tab isolation, date validation, stale response protection, desktop and mobile. Screenshots: ${screenshotDirectory}\n`);
 } finally {
   await browser.close();
   await server.close();

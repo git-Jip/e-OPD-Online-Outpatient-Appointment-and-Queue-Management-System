@@ -21,6 +21,7 @@
     "test:patient-daily-limit": "tsx tests/run-integration-test.js tests/integration/patient-daily-visit-limit-flow.test.js --disable-sms",
     "test:sms": "tsx tests/run-integration-test.js tests/integration/sms-notifications-flow.test.js",
     "test:patient": "tsx tests/run-integration-test.js tests/integration/patient-flow.test.js",
+    "test:medical-request-visits": "node tests/run-disposable-integration-test.js tests/integration/medical-request-visits-flow.test.js",
     "test:doctor": "tsx tests/run-integration-test.js tests/integration/doctor-flow.test.js",
     "test:secretary": "tsx tests/run-integration-test.js tests/integration/secretary-medical-requests-flow.test.js",
     "test:payment-qr": "tsx tests/run-integration-test.js tests/integration/secretary-payment-qr-flow.test.js",

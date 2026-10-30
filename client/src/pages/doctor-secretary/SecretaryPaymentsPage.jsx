@@ -298,7 +298,7 @@ export function SecretaryPaymentsPage() {
       autoRefreshMs={10000}
       headerEyebrow="Secretary billing"
       headerTitle="Payments"
-      headerDescription="Review bills, record received payments, and resolve exceptional online payments for the assigned doctor."
+      headerDescription="Prepare patient charges, record received payments, and resolve exceptional online payments for the assigned doctor."
       reconciliationPanel={<CheckoutReconciliationPanel />}
     />
   );

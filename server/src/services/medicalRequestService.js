@@ -122,9 +122,9 @@ function serializeMedicalRequestPayment(payment) {
   };
 }
 
-async function getActiveMedicalRequestPriceRuleMap(doctorId = null) {
+async function getActiveMedicalRequestPriceRuleMap(doctorId = null, database = prisma) {
   const codeEntries = Object.entries(medicalRequestPriceRuleCodes);
-  const rules = await (doctorId ? prisma.doctorServicePriceRule : prisma.servicePriceRule).findMany({
+  const rules = await (doctorId ? database.doctorServicePriceRule : database.servicePriceRule).findMany({
     where: {
       ...(doctorId ? { doctorId, category: "MEDICAL_REQUEST" } : {}),
       isActive: true,
@@ -189,6 +189,7 @@ function serializeMedicalRequest(request, priceRulesByRequestType = new Map()) {
   return {
     id: request.id,
     requestType: request.requestType,
+    deliveryMethod: request.deliveryMethod ?? "ONLINE",
     status: request.status,
     priceRule: priceRule ?? null,
     purpose: request.purpose,
@@ -303,8 +304,12 @@ function medicalRequestNotification(status, request) {
       message: `Your ${requestLabel} is prepared. Wait for the secretary to post the final bill before payment.`,
     },
     RELEASED: {
-      title: "Medical request released",
-      message: `Your ${requestLabel} request has been released.`,
+      title: request.deliveryMethod === "HOSPITAL_PICKUP"
+        ? "Your document is ready to pick up"
+        : "Your document is ready online",
+      message: request.deliveryMethod === "HOSPITAL_PICKUP"
+        ? `Your ${requestLabel} is ready to pick up at the hospital. Please visit the OPD to collect it.`
+        : `Your ${requestLabel} is ready. Sign in to e-OPD to download your copy.`,
     },
     REJECTED: {
       title: "Medical request rejected",
@@ -349,6 +354,66 @@ function safeOriginalFileName(fileName) {
     .replace(/[^\w .()-]/g, "")
     .trim()
     .slice(0, 255);
+}
+
+const medicalRequestVisitOrder = [
+  { appointmentDate: "desc" },
+  { startTime: "desc" },
+  { completedAt: { sort: "desc", nulls: "last" } },
+  { id: "desc" },
+];
+
+async function eligibleMedicalRequestVisits(patientId, database = prisma) {
+  const visits = [];
+  for (const bookingPath of ["APPOINTMENT", "SCHEDULE"]) {
+    const visit = await database.appointment.findFirst({
+      where: {
+        patientId,
+        bookingPath,
+        status: "COMPLETED",
+        appointmentDate: { lte: new Date(`${getBusinessDateText()}T00:00:00.000Z`) },
+      },
+      include: { doctor: true },
+      orderBy: medicalRequestVisitOrder,
+    });
+    if (visit) visits.push(visit);
+  }
+  return visits;
+}
+
+async function requireMedicalRequestVisit(patientId, appointmentId, database = prisma) {
+  if (!appointmentId) {
+    throw new AppError("Choose a completed visit for your medical request.", 400);
+  }
+  const visits = await eligibleMedicalRequestVisits(patientId, database);
+  const visit = visits.find((item) => item.id === appointmentId);
+  if (!visit) {
+    throw new AppError(
+      "Choose your latest completed appointment or clinic visit. Refresh the visits and try again.",
+      409,
+    );
+  }
+  return visit;
+}
+
+export async function listPatientMedicalRequestVisits(userId) {
+  const patient = await getPatientForUser(userId);
+  const visits = await eligibleMedicalRequestVisits(patient.id);
+  return visits.map((visit) => ({
+    id: visit.id,
+    appointmentDate: visit.appointmentDate.toISOString().slice(0, 10),
+    startTime: visit.startTime,
+    endTime: visit.endTime,
+    bookingPath: visit.bookingPath,
+    status: visit.status,
+    completedAt: visit.completedAt?.toISOString() ?? null,
+    doctor: {
+      id: visit.doctor.id,
+      name: [visit.doctor.firstName, visit.doctor.middleName, visit.doctor.lastName, visit.doctor.suffix].filter(Boolean).join(" "),
+      specialization: visit.doctor.specialization,
+      roomNumber: visit.doctor.roomNumber,
+    },
+  }));
 }
 
 export async function listPatientMedicalRequests(userId) {
@@ -407,11 +472,7 @@ export async function listMedicalRequestPriceRules(userId, appointmentId = null)
   let doctorId = null;
   if (appointmentId) {
     const patient = await getPatientForUser(userId);
-    const appointment = await prisma.appointment.findFirst({
-      where: { id: appointmentId, patientId: patient.id },
-      select: { doctorId: true },
-    });
-    if (!appointment) throw new AppError("Appointment not found for this patient.", 404);
+    const appointment = await requireMedicalRequestVisit(patient.id, appointmentId);
     doctorId = appointment.doctorId;
   }
   if (doctorId) {
@@ -487,89 +548,70 @@ export async function listDoctorMedicalRequests(userId, query = {}) {
 
 export async function createPatientMedicalRequest(userId, input) {
   const patient = await getPatientForUser(userId);
-  const appointmentId = input.appointmentId || null;
-  let doctorId = null;
 
-  if (input.preferredDate && input.preferredDate < getBusinessDateText()) {
-    throw new AppError("Preferred release date cannot be in the past.", 400);
-  }
+  return runSerializableTransaction(prisma, async (transaction) => {
+    const appointment = await requireMedicalRequestVisit(patient.id, input.appointmentId, transaction);
+    const appointmentId = appointment.id;
+    const doctorId = appointment.doctorId;
+    const priceRulesByRequestType = await getActiveMedicalRequestPriceRuleMap(doctorId, transaction);
+    let priceRule = priceRulesByRequestType.get(input.requestType);
+    if (input.priceRuleId) {
+      const selectedRule = await transaction.doctorServicePriceRule.findFirst({
+        where: {
+          id: input.priceRuleId,
+          doctorId,
+          category: "MEDICAL_REQUEST",
+          isActive: true,
+          removedAt: null,
+        },
+      });
+      const selectedRequestType = selectedRule
+        ? medicalRequestTypeByCode[selectedRule.code] ?? "OTHER"
+        : null;
+      if (!selectedRule || selectedRequestType !== input.requestType) {
+        throw new AppError("This medical request rate is not available for the selected doctor.", 409);
+      }
+      priceRule = serializeMedicalRequestPriceRule(selectedRule, selectedRequestType);
+    }
+    if (!priceRule) {
+      throw new AppError("An active price is not configured for this doctor and request.", 409);
+    }
 
-  if (appointmentId) {
-    const appointment = await prisma.appointment.findFirst({
-      where: {
-        id: appointmentId,
+    const request = await transaction.medicalRequest.create({
+      data: {
         patientId: patient.id,
-      },
-      select: { id: true, doctorId: true },
-    });
-
-    if (!appointment) {
-      throw new AppError("Appointment not found for this patient.", 404);
-    }
-    doctorId = appointment.doctorId;
-  }
-
-  const priceRulesByRequestType = await getActiveMedicalRequestPriceRuleMap(doctorId);
-  let priceRule = priceRulesByRequestType.get(input.requestType);
-  if (input.priceRuleId) {
-    if (!doctorId) throw new AppError("Select an appointment before choosing this service.", 400);
-    const selectedRule = await prisma.doctorServicePriceRule.findFirst({
-      where: {
-        id: input.priceRuleId,
-        doctorId,
-        category: "MEDICAL_REQUEST",
-        isActive: true,
-        removedAt: null,
-      },
-    });
-    const selectedRequestType = selectedRule
-      ? medicalRequestTypeByCode[selectedRule.code] ?? "OTHER"
-      : null;
-    if (!selectedRule || selectedRequestType !== input.requestType) {
-      throw new AppError("This medical request rate is not available for the selected doctor.", 409);
-    }
-    priceRule = serializeMedicalRequestPriceRule(selectedRule, selectedRequestType);
-  }
-  if (doctorId && !priceRule) {
-    throw new AppError("An active price is not configured for this doctor and request.", 409);
-  }
-
-  const request = await prisma.medicalRequest.create({
-    data: {
-      patientId: patient.id,
-      appointmentId,
-      requestType: input.requestType,
-      purpose: input.purpose,
-      details: input.details || null,
-      preferredDate: input.preferredDate ? new Date(input.preferredDate) : null,
-      paymentRecord: {
-        create: {
-          servicePriceRuleId: doctorId ? null : priceRule?.id ?? null,
-          doctorServicePriceRuleId: doctorId ? priceRule?.id ?? null : null,
-          subtotal: priceRule?.amount ?? 0,
-          totalDiscount: 0,
-          amountDue: priceRule?.amount ?? 0,
-          amountPaid: 0,
-          method: "CASH",
-          status: "UNPAID",
-          recordedById: null,
-          isPosted: false,
-          lineItems: priceRule
-            ? {
-                create: {
-                  label: priceRule.name,
-                  amount: priceRule.amount,
-                  sortOrder: 0,
-                },
-              }
-            : undefined,
+        appointmentId,
+        requestType: input.requestType,
+        purpose: input.purpose,
+        details: input.details || null,
+        deliveryMethod: input.deliveryMethod ?? "ONLINE",
+        paymentRecord: {
+          create: {
+            servicePriceRuleId: null,
+            doctorServicePriceRuleId: priceRule.id,
+            subtotal: priceRule.amount,
+            totalDiscount: 0,
+            amountDue: priceRule.amount,
+            amountPaid: 0,
+            method: "CASH",
+            status: "UNPAID",
+            recordedById: null,
+            isPosted: false,
+            lineItems: {
+              create: {
+                label: priceRule.name,
+                amount: priceRule.amount,
+                sortOrder: 0,
+              },
+            },
+          },
         },
       },
-    },
-    include: medicalRequestInclude,
-  });
+      include: medicalRequestInclude,
+    });
 
-  return serializeMedicalRequest(request, priceRulesByRequestType);
+    return serializeMedicalRequest(request, priceRulesByRequestType);
+  });
 }
 
 export async function reviewSecretaryMedicalRequest(

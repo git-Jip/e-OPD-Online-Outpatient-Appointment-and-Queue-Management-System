@@ -4,6 +4,7 @@ import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
+import { medicalRequestDeliveryLabel } from "../../utils/medicalRequestDelivery.js";
 import {
   getSecretaryMedicalRequests,
   reviewSecretaryMedicalRequest,
@@ -123,7 +124,7 @@ export function SecretaryMedicalRequestsPage() {
 
             <dl className="mt-4 grid gap-4 border-y border-hairline py-4 text-sm md:grid-cols-3">
               <div><dt className="text-ink-soft">Purpose</dt><dd className="mt-1 text-ink">{request.purpose}</dd></div>
-              <div><dt className="text-ink-soft">Preferred release</dt><dd className="mt-1 text-ink">{request.preferredDate || "No date set"}</dd></div>
+              <div><dt className="text-ink-soft">Delivery</dt><dd className="mt-1 font-semibold text-ink">{medicalRequestDeliveryLabel(request.deliveryMethod)}</dd></div>
               <div><dt className="text-ink-soft">Appointment</dt><dd className="mt-1 text-ink">{request.appointment ? `${request.appointment.appointmentDate} | ${request.appointment.startTime}${request.appointment.endTime ? ` - ${request.appointment.endTime}` : ""}` : "No appointment"}</dd></div>
             </dl>
 

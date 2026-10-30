@@ -6,7 +6,9 @@ import { PaymentMethodSelector } from "../../components/common/PaymentMethodSele
 import { Pager } from "../../components/common/Pager.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
+import { LineIcon } from "../../components/navigation/LineIcon.jsx";
 import { getApiError } from "../../services/api.js";
+import { formatClinicTime } from "../../utils/weeklySchedule.js";
 import {
   createPayMongoCheckout as createOnlineCheckout,
   getPatientPayments,
@@ -155,6 +157,20 @@ function paymentLineItems(payment) {
   return Array.isArray(payment.lineItems) ? payment.lineItems : [];
 }
 
+function PaymentLineDescription({ item }) {
+  const quantity = Number(item.quantity ?? 1);
+  return (
+    <span className="min-w-0 break-words font-medium text-ink">
+      {item.label}
+      {quantity > 1 ? (
+        <span className="mt-1 block text-xs font-normal text-ink-soft">
+          {quantity} × {money(item.unitAmount ?? Number(item.amount) / quantity)}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 function visiblePaymentProvider(provider) {
   return provider === "PayMongo" ? "" : provider;
 }
@@ -196,7 +212,7 @@ function paymentDoctorName(payment) {
 
 function paymentContext(payment) {
   if (payment.medicalRequest) {
-    return `${paymentDoctorName(payment)} | Document request`;
+    return `${paymentDoctorName(payment)} · Document request`;
   }
 
   const appointment = payment.appointment;
@@ -205,15 +221,23 @@ function paymentContext(payment) {
       ? "Clinic queue"
       : [appointment?.startTime, appointment?.endTime]
           .filter(Boolean)
-          .join(" - ");
+          .map(formatClinicTime)
+          .join(" – ");
+
+  const visitDate = appointment?.appointmentDate
+    ? new Date(`${appointment.appointmentDate}T00:00:00Z`)
+    : null;
+  const dateLabel = visitDate && !Number.isNaN(visitDate.getTime())
+    ? visitDate.toLocaleDateString("en-PH", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" })
+    : appointment?.appointmentDate;
 
   return [
     appointment?.doctor?.specialization ?? "OPD consultation",
-    appointment?.appointmentDate,
+    dateLabel,
     visitTime,
   ]
     .filter(Boolean)
-    .join(" | ");
+    .join(" · ");
 }
 
 function receiptLineItems(payment) {
@@ -518,9 +542,7 @@ function PaymentReceiptModal({ payment, onClose }) {
                       key={item.id ?? `${item.label}-${item.sortOrder}`}
                       className="grid grid-cols-[minmax(0,1fr)_auto] gap-4 px-4 py-3 text-sm"
                     >
-                      <span className="min-w-0 break-words font-medium text-ink">
-                        {item.label}
-                      </span>
+                      <PaymentLineDescription item={item} />
                       <span className="font-semibold tabular-nums text-ink">
                         {money(item.amount)}
                       </span>
@@ -709,9 +731,7 @@ function BillBreakdownModal({
                   key={item.id ?? `${item.label}-${item.sortOrder}`}
                   className="grid grid-cols-[minmax(0,1fr)_auto] gap-4 px-4 py-3 text-sm"
                 >
-                  <span className="min-w-0 break-words font-medium text-ink">
-                    {item.label}
-                  </span>
+                  <PaymentLineDescription item={item} />
                   <span className="font-semibold tabular-nums text-ink">
                     {money(item.amount)}
                   </span>
@@ -768,17 +788,6 @@ function BillBreakdownModal({
   );
 }
 
-function SummaryItem({ label, value }) {
-  return (
-    <div>
-      <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">
-        {label}
-      </p>
-      <p className="mt-1 text-xl font-semibold text-ink">{value}</p>
-    </div>
-  );
-}
-
 export function PaymentPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [payments, setPayments] = useState([]);
@@ -786,7 +795,6 @@ export function PaymentPage() {
   const [paymentPageCount, setPaymentPageCount] = useState(1);
   const [paymentTotal, setPaymentTotal] = useState(0);
   const [paymentCounts, setPaymentCounts] = useState({ current: 0, history: 0 });
-  const [summary, setSummary] = useState({ balance: 0, pending: 0 });
   const paymentRequestRef = useRef(0);
   const [paymentView, setPaymentView] = useState("CURRENT");
   const [selectedReceiptPayment, setSelectedReceiptPayment] = useState(null);
@@ -831,7 +839,6 @@ export function PaymentPage() {
       setPaymentPageCount(result.pageInfo.pageCount);
       setPaymentTotal(result.pageInfo.total);
       setPaymentCounts(result.counts);
-      setSummary(result.summary);
       if (paymentPage > result.pageInfo.pageCount) {
         setPaymentPage(result.pageInfo.pageCount);
       }
@@ -1144,19 +1151,45 @@ export function PaymentPage() {
     setLoading(true);
   }
 
+  function selectPaymentView(nextView) {
+    if (paymentView === nextView) return;
+    setPaymentView(nextView);
+    setPaymentPage(1);
+    setLoading(true);
+    setBreakdownPaymentId("");
+    setSelectedReceiptPayment(null);
+  }
+
+  function clearCurrentFilter() {
+    setActiveFilter("ALL");
+    setPaymentPage(1);
+    setLoading(true);
+  }
+
+  function clearHistoryFilters() {
+    setHistoryFilters(emptyHistoryFilters);
+    setPaymentPage(1);
+    setLoading(true);
+  }
+
   return (
-    <section className="mx-auto max-w-6xl">
+    <section className="mx-auto max-w-6xl space-y-5">
       <div className="patient-hero-card">
-        <div>
+        <div className="flex items-start gap-4 sm:items-center">
+          <span className="hidden h-14 w-14 shrink-0 place-items-center rounded-2xl border border-brand-100 bg-white text-brand-700 sm:grid">
+            <LineIcon name="payment" className="h-6 w-6" />
+          </span>
+          <div>
           <p className="text-sm font-semibold text-accent-700">
-            Patient billing
+            Patient services
           </p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink">
             Payments
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-ink-soft sm:text-base">
-            Review current OPD bills, submit payments, and view verified payment history.
+            View your bills, choose how to pay, and find your receipts.
           </p>
+          </div>
         </div>
       </div>
 
@@ -1169,7 +1202,9 @@ export function PaymentPage() {
       {checkoutReturnError ? (
         <div className="status-error">{checkoutReturnError}</div>
       ) : null}
-      <div className="mt-6 flex flex-wrap gap-2">
+      <div className="overflow-hidden rounded-2xl border border-hairline bg-white">
+      <nav aria-label="Payment views" className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5">
+        <div className="inline-flex max-w-full gap-1 rounded-xl bg-canvas-muted p-1">
         {paymentViews.map((view) => {
           const selected = paymentView === view.value;
           const count =
@@ -1181,55 +1216,44 @@ export function PaymentPage() {
             <button
               key={view.value}
               type="button"
-              onClick={() => {
-                setPaymentView(view.value);
-                setPaymentPage(1);
-                setLoading(true);
-                setBreakdownPaymentId("");
-                setSelectedReceiptPayment(null);
-              }}
-              className={`rounded-xl border px-4 py-2 text-sm font-semibold transition ${
+              aria-pressed={selected}
+              aria-label={`${view.label} (${count})`}
+              onClick={() => selectPaymentView(view.value)}
+              className={`inline-flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 sm:px-4 ${
                 selected
-                  ? "border-brand-600 bg-accent-cta text-white"
-                  : "border-hairline bg-white text-ink-soft hover:border-accent-400 hover:text-accent-700"
+                  ? "bg-white text-brand-800 shadow-sm"
+                  : "text-ink-soft hover:text-ink"
               }`}
             >
-              {view.label} ({count})
+              {view.label}
+              <span aria-hidden="true" className={`min-w-6 rounded-md px-1.5 py-0.5 text-center text-xs ${selected ? "bg-brand-50 text-brand-800" : "bg-white/70 text-ink-soft"}`}>{count}</span>
             </button>
           );
         })}
-      </div>
+        </div>
+        <p className="text-xs text-ink-soft">{paymentView === "HISTORY" ? "Your payment records and receipts" : "Bills ready for payment"}</p>
+      </nav>
 
-      {paymentView === "CURRENT" ? (
-        <>
-          <div className="mt-5 rounded-xl border border-brand-100 bg-white p-4">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="rounded-xl border border-pending-100 bg-pending-50/70 p-4">
-                <SummaryItem label="To pay" value={money(summary.balance)} />
-              </div>
-              <div className="rounded-xl border border-info-100 bg-info-50/70 p-4">
-                <SummaryItem label="Under review" value={money(summary.pending)} />
-              </div>
-            </div>
-          </div>
-
-          <div className="mt-5 flex flex-wrap gap-2">
+      {paymentView === "CURRENT" && (paymentCounts.current > 0 || activeFilter !== "ALL") ? (
+          <div aria-label="Filter current bills" className="flex flex-wrap items-center gap-2 border-t border-hairline bg-canvas-soft/60 px-4 py-3 sm:px-5">
+            <span className="mr-2 text-xs font-semibold text-ink-soft">Show</span>
             {filters.map((filter) => {
               const selected = activeFilter === filter.value;
               return (
                 <button
                   key={filter.value}
                   type="button"
+                  aria-pressed={selected}
                   onClick={() => {
                     setActiveFilter(filter.value);
                     setPaymentPage(1);
                     setLoading(true);
                     setBreakdownPaymentId("");
                   }}
-                  className={`rounded-xl border px-4 py-2 text-sm font-semibold transition ${
+                  className={`min-h-9 rounded-lg border px-3 py-1.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
                     selected
-                      ? "border-brand-600 bg-accent-cta text-white"
-                      : "border-hairline bg-white text-ink-soft hover:border-accent-400 hover:text-accent-700"
+                      ? "border-brand-200 bg-brand-50 text-brand-800"
+                      : "border-transparent text-ink-soft hover:border-hairline hover:bg-white hover:text-ink"
                   }`}
                 >
                   {filter.label}
@@ -1237,11 +1261,10 @@ export function PaymentPage() {
               );
             })}
           </div>
-        </>
       ) : null}
 
       {paymentView === "HISTORY" ? (
-        <section className="mt-5 rounded-xl border border-brand-100 bg-white p-4 sm:p-5" aria-label="Payment history filters">
+        <section className="border-t border-hairline bg-canvas-soft/60 p-4 sm:p-5" aria-label="Payment history filters">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-ink">Filter payment history</h2>
             <p role="status" className="text-xs font-medium text-ink-soft">
@@ -1302,19 +1325,42 @@ export function PaymentPage() {
           ) : null}
         </section>
       ) : null}
+      </div>
 
-      <div hidden={invalidHistoryDateRange} className="mt-5 overflow-hidden rounded-xl border border-brand-100 bg-white">
+      <div hidden={invalidHistoryDateRange} className="overflow-hidden rounded-2xl border border-hairline bg-white">
         {loading ? (
-          <div className="p-6 text-sm font-semibold text-ink-soft">
-            Loading payments...
+          <div role="status" className="flex min-h-64 flex-col items-center justify-center gap-3 p-6 text-sm text-ink-soft">
+            <span aria-hidden="true" className="h-7 w-7 animate-spin rounded-full border-2 border-brand-100 border-t-brand-700 motion-reduce:animate-none" />
+            Loading payments…
           </div>
         ) : visiblePayments.length === 0 ? (
-          <div className="patient-empty-state m-5">
-            {paymentView === "HISTORY"
-              ? hasHistoryFilters
-                ? "No payments match these filters. Try another date, type, or payment method."
-                : "No verified payment records yet."
-              : "No active payment records match this view."}
+          <div className="flex min-h-80 flex-col items-center justify-center px-6 py-12 text-center">
+            <span className="grid h-16 w-16 place-items-center rounded-2xl border border-brand-100 bg-brand-50 text-brand-700">
+              <LineIcon name={paymentView === "HISTORY" ? "document" : "payment"} className="h-7 w-7" />
+            </span>
+            <h2 className="mt-5 text-lg font-semibold tracking-tight text-ink">
+              {error ? "Unable to load payments" : paymentView === "HISTORY"
+                ? hasHistoryFilters ? "No matching payments" : "No payment history yet"
+                : activeFilter !== "ALL" ? "No bills match this filter" : "No bills to pay"}
+            </h2>
+            <p className="mt-2 max-w-md text-sm leading-6 text-ink-soft">
+              {error ? "Please try again to view your payment records." : paymentView === "HISTORY"
+                ? hasHistoryFilters
+                  ? "No payments match these filters. Try another date, type, or payment method."
+                  : "Your receipts will appear here once your payments are complete."
+                : activeFilter !== "ALL"
+                  ? "Choose another filter or view all your current bills."
+                  : "Any bills ready for payment will appear here. You can find your previous payments in Payment history."}
+            </p>
+            {error ? (
+              <button type="button" onClick={() => { setLoading(true); loadPayments(); }} className="quiet-action mt-5">Try again</button>
+            ) : paymentView === "HISTORY" && hasHistoryFilters ? (
+              <button type="button" onClick={clearHistoryFilters} className="quiet-action mt-5">Clear filters</button>
+            ) : paymentView === "CURRENT" && activeFilter !== "ALL" ? (
+              <button type="button" onClick={clearCurrentFilter} className="quiet-action mt-5">Show all bills</button>
+            ) : paymentView === "CURRENT" && paymentCounts.history > 0 ? (
+              <button type="button" onClick={() => selectPaymentView("HISTORY")} className="quiet-action mt-5 inline-flex items-center gap-2">View payment history <span aria-hidden="true">→</span></button>
+            ) : null}
           </div>
         ) : paymentView === "HISTORY" ? (
           <>
@@ -1358,38 +1404,30 @@ export function PaymentPage() {
             );
 
             return (
-              <article
-                key={payment.id}
-                className="border-b border-hairline last:border-b-0"
-              >
-                <div className="grid gap-4 p-5 lg:grid-cols-[1.4fr_0.8fr_auto] lg:items-center">
+              <article key={payment.id} className="border-b border-hairline last:border-b-0">
+                <div className="grid gap-5 p-5 sm:p-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(15rem,0.8fr)] lg:items-center lg:gap-8">
                   <button
                     type="button"
                     onClick={() => openBill(payment)}
                     aria-haspopup="dialog"
                     aria-label={`View bill breakdown for ${paymentTitle(payment)}`}
-                    className="-m-2 rounded-xl p-2 text-left transition hover:bg-brand-50/60 focus-visible:bg-brand-50/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                    className="-m-2 min-w-0 rounded-xl p-2 text-left transition hover:bg-brand-50/60 focus-visible:bg-brand-50/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
                   >
                     <div className="flex flex-wrap items-center gap-2">
+                      <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-brand-700">{paymentTypeLabel(payment)}</span>
                       <StatusBadge
                         kind="patientPayment"
                         label={displayStatus.label}
                         status={displayStatus.tone}
                       />
                     </div>
-                    <h2 className="mt-3 font-semibold text-ink">
+                    <h2 className="mt-3 break-words text-lg font-semibold tracking-tight text-ink">
                       {isMedicalRequest
                         ? payment.medicalRequest.serviceName ?? formatStatus(payment.medicalRequest.requestType)
                         : doctor?.name ?? "OPD payment"}
                     </h2>
-                    <p className="mt-1 text-sm text-ink-soft">
-                      {isMedicalRequest
-                        ? `${doctor?.name ?? "Assigned doctor"} | Document request`
-                        : `${doctor?.specialization ?? "OPD consultation"} | ${payment.appointment?.appointmentDate ?? ""} | ${
-                            payment.appointment?.bookingPath === "SCHEDULE"
-                              ? "Clinic queue"
-                              : `${payment.appointment?.startTime ?? ""}-${payment.appointment?.endTime ?? ""}`
-                          }`}
+                    <p className="mt-1.5 text-sm leading-6 text-ink-soft">
+                      {paymentContext(payment)}
                     </p>
                     {payment.servicePriceRule ? (
                       <p className="mt-1 text-sm font-semibold text-ink-soft">
@@ -1403,39 +1441,35 @@ export function PaymentPage() {
                     ) : null}
                   </button>
 
-                  <dl className="grid grid-cols-3 gap-3 text-sm lg:text-right">
-                    <div>
-                      <dt className="font-semibold text-ink-soft">Subtotal</dt>
-                      <dd className="mt-1 font-semibold text-ink">
+                  <div className="rounded-xl border border-hairline bg-canvas-soft/70 p-4 lg:text-right">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">Amount due</p>
+                    <p className="mt-1 text-3xl font-semibold tracking-tight tabular-nums text-ink">{money(payment.amountDue)}</p>
+                  <dl className="mt-3 flex flex-wrap gap-x-5 gap-y-1 border-t border-hairline pt-3 text-xs lg:justify-end">
+                    <div className="inline-flex items-baseline gap-1">
+                      <dt className="inline text-ink-soft">Subtotal </dt>
+                      <dd className="inline font-medium tabular-nums text-ink">
                         {money(payment.subtotal)}
                       </dd>
                     </div>
-                    <div>
-                      <dt className="font-semibold text-ink-soft">Discount</dt>
-                      <dd className="mt-1 font-semibold text-ink">
+                    <div className="inline-flex items-baseline gap-1">
+                      <dt className="inline text-ink-soft">Discount </dt>
+                      <dd className="inline font-medium tabular-nums text-ink">
                         {money(payment.totalDiscount)}
                       </dd>
                     </div>
-                    <div>
-                      <dt className="font-semibold text-ink-soft">
-                        {paymentView === "HISTORY" ? payment.method === "FULL_DISCOUNT" ? "Received" : "Paid" : "Due"}
-                      </dt>
-                      <dd className="mt-1 font-semibold text-ink">
-                        {money(
-                          paymentView === "HISTORY"
-                            ? payment.amountPaid
-                            : payment.amountDue,
-                        )}
-                      </dd>
-                    </div>
                   </dl>
+                  </div>
+                </div>
 
-                  <div className="flex justify-start lg:justify-end">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline px-5 py-4 sm:px-6">
+                    <button type="button" onClick={() => openBill(payment)} aria-haspopup="dialog" className="inline-flex min-h-10 items-center gap-2 text-sm font-semibold text-brand-700 hover:text-brand-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
+                      <LineIcon name="document" className="h-4 w-4" /> View bill
+                    </button>
                     {canPay ? (
                       <button
                         type="button"
                         onClick={() => openBill(payment)}
-                        className="primary-action"
+                        className="primary-action min-w-28 text-sm"
                       >
                         Pay now
                       </button>
@@ -1449,7 +1483,6 @@ export function PaymentPage() {
                       </span>
                     )}
                   </div>
-                </div>
 
                 {payment.paidAt ? (
                   <div className="border-t border-hairline bg-canvas-soft px-5 py-3 text-sm font-semibold text-ink-soft">
@@ -1468,7 +1501,7 @@ export function PaymentPage() {
         )}
       </div>
 
-      {!invalidHistoryDateRange ? (
+      {!invalidHistoryDateRange && !loading && paymentTotal > 0 && paymentPageCount > 1 ? (
         <Pager
         className="mt-3"
         itemName="payments"

@@ -9,6 +9,7 @@ import { Pager } from "../../components/common/Pager.jsx";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import { isPaymentForReview } from "../../utils/payments.js";
 import { getLocalDateText } from "../../utils/date.js";
+import { medicalRequestDeliveryLabel } from "../../utils/medicalRequestDelivery.js";
 
 const today = getLocalDateText();
 
@@ -34,7 +35,7 @@ const defaultWorklistPaymentStatuses = [
   "PENDING_VERIFICATION",
   "REJECTED",
 ];
-const emptyAdditionalService = { label: "", amount: "" };
+const emptyAdditionalService = { label: "", amount: "", quantity: "1" };
 
 const statusLabels = {
   PENDING_VERIFICATION: "For review",
@@ -220,11 +221,9 @@ function paymentVisitLabel(payment) {
 
   if (payment.medicalRequest) {
     const requestType = payment.medicalRequest.serviceName ?? formatStatus(payment.medicalRequest.requestType);
-    const preferredDate = payment.medicalRequest.preferredDate
-      ? `Preferred ${payment.medicalRequest.preferredDate}`
-      : "No preferred date";
+    const deliveryMethod = medicalRequestDeliveryLabel(payment.medicalRequest.deliveryMethod);
 
-    return `${requestType} | ${preferredDate}`;
+    return `${requestType} | ${deliveryMethod}`;
   }
 
   return "Visit details unavailable";
@@ -255,7 +254,8 @@ function paymentChargeFormValues(payment) {
     .filter((item) => item.sortOrder > 0)
     .map((item) => ({
       label: item.label,
-      amount: String(item.amount),
+      amount: String(item.unitAmount ?? Number(item.amount) / (item.quantity ?? 1)),
+      quantity: String(item.quantity ?? 1),
     }));
 
   return {
@@ -277,59 +277,14 @@ function additionalServicesMatch(left, right) {
     left.every(
       (service, index) =>
         service.label === right[index]?.label &&
-        service.amount === right[index]?.amount,
+        service.amount === right[index]?.amount &&
+        service.quantity === right[index]?.quantity,
     )
   );
 }
 
 function FieldLabel({ children }) {
   return <span className="text-sm text-ink">{children}</span>;
-}
-
-function SummaryRail({ summary }) {
-  const items = [
-    {
-      label: "For review",
-      value: summary.review,
-      helper: "Needs review",
-      icon: "review",
-    },
-    {
-      label: "Collected",
-      value: money(summary.collected, true),
-      helper: "Amount paid",
-      icon: "money",
-    },
-    {
-      label: "Verified",
-      value: money(summary.verified, true),
-      helper: "Confirmed payments",
-      icon: "check",
-    },
-    {
-      label: "Open balance",
-      value: money(summary.balance, true),
-      helper: "Remaining due",
-      icon: "money",
-    },
-  ];
-
-  return (
-    <div className="grid gap-px overflow-hidden rounded-lg border border-hairline bg-hairline sm:grid-cols-2 xl:grid-cols-4">
-      {items.map((item) => (
-        <div key={item.label} className="bg-white p-4">
-          <div className="flex items-center gap-2 text-xs uppercase tracking-wide text-ink-soft">
-            <LineIcon name={item.icon} className="h-4 w-4" />
-            <span>{item.label}</span>
-          </div>
-          <p className="mt-2 truncate text-lg tabular-nums text-ink">
-            {item.value}
-          </p>
-          <p className="mt-1 text-xs text-ink-soft">{item.helper}</p>
-        </div>
-      ))}
-    </div>
-  );
 }
 
 function historyPaymentDateText(payment) {
@@ -363,8 +318,8 @@ function PaymentRow({
         : payment.onsitePaymentRequestedAt
         ? "Pay onsite selected"
         : payment.isPosted
-          ? "Posted for patient payment"
-          : "For billing review"
+          ? "Ready for payment"
+          : "Charges to prepare"
       : payment.paidAt
         ? `Paid ${money(amountPaid)}`
         : paymentTypeLabel(payment);
@@ -784,9 +739,10 @@ function PaymentReceiptModal({ payment, onClose }) {
                       key={item.id ?? `${item.label}-${item.sortOrder}`}
                       className="grid grid-cols-[minmax(0,1fr)_auto] gap-4 px-4 py-3 text-sm"
                     >
-                      <span className="min-w-0 break-words font-medium text-ink">
-                        {item.label}
-                      </span>
+                      <div className="min-w-0 break-words font-medium text-ink">
+                        <span>{item.label}</span>
+                        {Number(item.quantity) > 1 ? <p className="mt-1 text-xs font-normal text-ink-soft">{item.quantity} × {money(item.unitAmount ?? Number(item.amount) / item.quantity)}</p> : null}
+                      </div>
                       <span className="font-semibold tabular-nums text-ink">
                         {money(item.amount)}
                       </span>
@@ -860,11 +816,12 @@ function comparePayments(left, right) {
   }
 
   return String(
-    left.appointment?.startTime ?? left.medicalRequest?.preferredDate ?? "",
+    left.appointment?.startTime ?? left.medicalRequest?.createdAt ?? left.createdAt ?? "",
   ).localeCompare(
     String(
       right.appointment?.startTime ??
-        right.medicalRequest?.preferredDate ??
+        right.medicalRequest?.createdAt ??
+        right.createdAt ??
         "",
     ),
   );
@@ -912,6 +869,8 @@ export function PaymentWorkspacePage({
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const savingPaymentRef = useRef(false);
+  const [chargeError, setChargeError] = useState("");
   const [loading, setLoading] = useState(true);
   const [lastUpdated, setLastUpdated] = useState(null);
   const [rejectingPaymentId, setRejectingPaymentId] = useState("");
@@ -1370,14 +1329,14 @@ export function PaymentWorkspacePage({
   const additionalServicesTotal = useMemo(
     () =>
       form.additionalServices.reduce(
-        (total, service) => total + Number(service.amount || 0),
+        (total, service) => total + Math.round(Number(service.amount || 0) * 100) * Number(service.quantity || 0),
         0,
-      ),
+      ) / 100,
     [form.additionalServices],
   );
-  const computedSubtotal = Number(form.subtotal || 0) + additionalServicesTotal;
+  const computedSubtotal = (Math.round(Number(form.subtotal || 0) * 100) + Math.round(additionalServicesTotal * 100)) / 100;
   const computedDue = Math.max(
-    computedSubtotal - Number(form.totalDiscount || 0),
+    (Math.round(computedSubtotal * 100) - Math.round(Number(form.totalDiscount || 0) * 100)) / 100,
     0,
   );
 
@@ -1499,6 +1458,7 @@ export function PaymentWorkspacePage({
   }
 
   function addAdditionalService() {
+    if (savingPaymentRef.current || form.additionalServices.length >= 20) return;
     setForm((current) => ({
       ...current,
       additionalServices: [
@@ -1509,6 +1469,7 @@ export function PaymentWorkspacePage({
   }
 
   function removeAdditionalService(index) {
+    if (savingPaymentRef.current) return;
     setForm((current) => ({
       ...current,
       additionalServices: current.additionalServices.filter(
@@ -1518,11 +1479,13 @@ export function PaymentWorkspacePage({
   }
 
   function updateAdditionalService(index, field, value) {
+    if (savingPaymentRef.current) return;
     setForm((current) => ({
       ...current,
-      additionalServices: current.additionalServices.map((service, serviceIndex) =>
-        serviceIndex === index ? { ...service, [field]: value } : service,
-      ),
+      additionalServices: current.additionalServices.map((service, serviceIndex) => {
+        if (serviceIndex !== index) return service;
+        return { ...service, [field]: value };
+      }),
     }));
   }
 
@@ -1579,19 +1542,23 @@ export function PaymentWorkspacePage({
   }
 
   function openChargeEditor() {
+    setChargeError("");
+    setError("");
     setChargeEditorOpen(true);
     setOnsitePaymentOpen(false);
     setForm(getSelectedChargeForm());
   }
 
   function closeChargeEditor() {
+    if (savingPaymentRef.current) return;
+    setChargeError("");
     setChargeEditorOpen(false);
     resetSelectedChargeForm();
   }
 
   function openOnsitePayment() {
     if (!selectedPaymentIsPosted) {
-      setError("Post the bill before recording a received payment.");
+      setError("Save charges before recording a received payment.");
       return;
     }
 
@@ -1706,7 +1673,10 @@ export function PaymentWorkspacePage({
 
   async function submitPayment(event) {
     event.preventDefault();
+    if (savingPaymentRef.current) return;
+    savingPaymentRef.current = true;
     setSaving(true);
+    setChargeError("");
     setError("");
     setMessage("");
     const wasPostedBeforeSave = Boolean(selectedReviewPayment?.isPosted);
@@ -1716,8 +1686,14 @@ export function PaymentWorkspacePage({
         .map((service) => ({
           label: service.label.trim(),
           amount: Number(service.amount),
-        }))
-        .filter((service) => service.label && service.amount > 0);
+          quantity: Number(service.quantity ?? 1),
+        }));
+      if (additionalServices.some((service) => service.label.length < 2 || !Number.isFinite(service.amount) || service.amount <= 0 || !Number.isInteger(service.quantity) || service.quantity < 1 || service.quantity > 999)) {
+        throw Object.assign(new Error("Enter a service name, a valid unit price, and a quantity from 1 to 999 for each service."), { code: "INVALID_CHARGES" });
+      }
+      if (!Number.isFinite(computedSubtotal) || computedSubtotal > 1_000_000 || Number(form.totalDiscount) > computedSubtotal) {
+        throw Object.assign(new Error("Check the total charges and discount before saving."), { code: "INVALID_CHARGES" });
+      }
 
       const paymentPayload = {
         ...form,
@@ -1733,21 +1709,24 @@ export function PaymentWorkspacePage({
         lineItems: additionalServices,
       };
 
+      let savedPayment;
       if (selectedReviewPayment?.medicalRequest?.id) {
-        await saveMedicalRequestPaymentRecord(
+        savedPayment = await saveMedicalRequestPaymentRecord(
           selectedReviewPayment.medicalRequest.id,
           paymentPayload,
         );
       } else {
-        await savePaymentRecord(form.appointmentId, paymentPayload);
+        savedPayment = await savePaymentRecord(form.appointmentId, paymentPayload);
       }
       setMessage(
         isChargeOnly
-          ? form.paidOnsite
+          ? savedPayment?.status === "VERIFIED" && savedPayment.method === "FULL_DISCOUNT"
+            ? "Charges saved. The bill is fully discounted; no payment is due."
+            : form.paidOnsite
             ? "Payment recorded and verified. It is now in History."
             : wasPostedBeforeSave
-              ? "Bill updated. The patient can pay the updated balance."
-              : "Bill posted. The patient can now pay from the Payments page."
+              ? "Charges updated. The patient can pay the updated balance."
+              : "Charges saved. The patient can now pay from the Payments page."
           : "Payment record saved.",
       );
       setForm((current) => ({
@@ -1760,8 +1739,11 @@ export function PaymentWorkspacePage({
       setBillBreakdownOpen(false);
       await loadData();
     } catch (requestError) {
-      setError(getApiError(requestError));
+      const message = requestError.code === "INVALID_CHARGES" ? requestError.message : getApiError(requestError);
+      if (chargeEditorOpen) setChargeError(message);
+      else setError(message);
     } finally {
+      savingPaymentRef.current = false;
       setSaving(false);
     }
   }
@@ -2038,9 +2020,6 @@ export function PaymentWorkspacePage({
               </div>
             </div>
 
-            {paymentView === "WORKLIST" && !isReadOnlyPaymentView ? (
-              <SummaryRail summary={summary} />
-            ) : null}
           </div>
 
           <div className="hidden grid-cols-[minmax(0,1.5fr)_0.8fr_auto] gap-4 border-b border-hairline bg-canvas-soft px-5 py-3 text-xs uppercase tracking-wide text-ink-soft lg:grid">
@@ -2123,14 +2102,14 @@ export function PaymentWorkspacePage({
                 {paymentView === "HISTORY"
                   ? "Receipt and breakdown"
                   : isChargeOnly
-                    ? "Charge review"
+                    ? "Charges"
                     : "New receipt"}
               </h2>
               <p className="mt-2 text-sm leading-6 text-ink-soft">
                 {paymentView === "HISTORY"
                   ? "Select a verified transaction to view its read-only receipt and itemized charges."
                   : isChargeOnly
-                    ? "Select a patient from the payment worklist to review and adjust the final charge."
+                    ? "Select a visit, add any services or discounts, then save the final charges."
                     : "Select the visit, enter the charge, then save the payment record."}
               </p>
             </div>
@@ -2167,7 +2146,7 @@ export function PaymentWorkspacePage({
                       <p className="text-xs uppercase tracking-wide text-ink-soft">
                         {paymentView === "HISTORY"
                           ? "Payment receipt"
-                          : "Patient review"}
+                          : "Patient charges"}
                       </p>
                       <p className="mt-1 truncate text-sm font-semibold text-ink">
                         {selectedPatientName}
@@ -2234,8 +2213,8 @@ export function PaymentWorkspacePage({
                       {selectedReviewPayment.status === "UNPAID" &&
                       !selectedReviewPayment.isPosted ? (
                         <p className="mt-3 rounded-lg border border-pending-100 bg-pending-50 px-3 py-2 text-sm font-semibold text-pending-800">
-                          Review and post this bill so it appears in the
-                          patient&apos;s Payments page.
+                          Add any services or discounts, then save charges to
+                          make the bill available to the patient.
                         </p>
                       ) : selectedReviewPayment.status === "UNPAID" &&
                         selectedPaymentHasActiveQr ? (
@@ -2253,7 +2232,7 @@ export function PaymentWorkspacePage({
                       ) : selectedReviewPayment.status === "UNPAID" &&
                         selectedReviewPayment.isPosted ? (
                         <p className="mt-3 rounded-lg border border-brand-100 bg-brand-50 px-3 py-2 text-sm font-semibold text-brand-800">
-                          Bill posted. The patient can now pay online or choose
+                          Charges saved. The patient can pay online or choose
                           Pay onsite, or you can present a payment QR.
                         </p>
                       ) : null}
@@ -2311,9 +2290,10 @@ export function PaymentWorkspacePage({
                                   key={item.id ?? `${item.label}-${item.sortOrder}`}
                                   className="flex items-center justify-between gap-3"
                                 >
-                                  <span className="min-w-0 truncate text-ink-soft">
-                                    {item.label}
-                                  </span>
+                                  <div className="min-w-0 break-words text-ink-soft">
+                                    <span>{item.label}</span>
+                                    {Number(item.quantity) > 1 ? <p className="mt-1 text-xs">{item.quantity} × {money(item.unitAmount ?? Number(item.amount) / item.quantity)}</p> : null}
+                                  </div>
                                   <span className="shrink-0 font-semibold tabular-nums text-ink">
                                     {money(item.amount)}
                                   </span>
@@ -2393,8 +2373,8 @@ export function PaymentWorkspacePage({
                         className="rounded-lg border border-brand-200 bg-white px-3 py-2 text-sm font-semibold text-brand-700 hover:bg-brand-50"
                       >
                         {selectedPaymentIsPosted
-                          ? "Edit bill"
-                          : "Review and post bill"}
+                          ? "Edit charges"
+                          : "Prepare charges"}
                       </button>
                       {selectedPaymentIsPosted ? (
                         generatePaymentQr ? (
@@ -2505,7 +2485,7 @@ export function PaymentWorkspacePage({
                 <p className="text-sm text-ink-soft">
                   {paymentView === "HISTORY"
                     ? "Select a transaction to view its receipt and itemized breakdown."
-                    : "Select a patient visit to review and adjust the charge."}
+                    : "Select a patient visit to prepare its charges."}
                 </p>
               )}
             </div>
@@ -2516,13 +2496,14 @@ export function PaymentWorkspacePage({
               <form
                 aria-modal="true"
                 role="dialog"
+                aria-label={selectedPaymentIsPosted ? "Edit charges" : "Prepare charges"}
                 onSubmit={submitPayment}
                 className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl border border-hairline bg-white"
               >
                 <div className="flex items-start justify-between gap-4 border-b border-hairline p-5">
                   <div>
                     <p className="text-sm font-semibold text-brand-700">
-                      {selectedPaymentIsPosted ? "Edit bill" : "Post bill"}
+                      {selectedPaymentIsPosted ? "Edit charges" : "Prepare charges"}
                     </p>
                     <h3 className="mt-1 text-lg font-semibold text-ink">
                       {selectedPatientName}
@@ -2531,15 +2512,17 @@ export function PaymentWorkspacePage({
                   <button
                     type="button"
                     onClick={closeChargeEditor}
+                    disabled={saving}
                     className="grid h-9 w-9 place-items-center rounded-lg border border-hairline bg-white text-ink-soft hover:bg-canvas-soft"
-                    aria-label="Close edit bill"
+                    aria-label="Close charges"
                     title="Close"
                   >
                     <LineIcon name="x" className="h-4 w-4" />
                   </button>
                 </div>
 
-                <div className="space-y-5 p-5">
+                <fieldset disabled={saving} className="min-w-0 space-y-5 p-5">
+                  {chargeError ? <p role="alert" className="rounded-lg border border-danger-200 bg-danger-50 px-3 py-2 text-sm text-danger-700">{chargeError}</p> : null}
                   {selectedPaymentHasActiveQr ? (
                     <p className="rounded-lg border border-info-100 bg-info-50 px-3 py-2 text-sm font-semibold text-info-800">
                       Saving bill changes will cancel the active payment QR. A
@@ -2581,10 +2564,11 @@ export function PaymentWorkspacePage({
                       </label>
 
                       <label>
-                        <FieldLabel>Subtotal</FieldLabel>
+                        <FieldLabel>Base amount</FieldLabel>
                         <input
                           required
                           min="0"
+                          max="1000000"
                           step="0.01"
                           type="number"
                           name="subtotal"
@@ -2600,6 +2584,7 @@ export function PaymentWorkspacePage({
                         <input
                           required
                           min="0"
+                          max={computedSubtotal}
                           step="0.01"
                           type="number"
                           name="totalDiscount"
@@ -2618,22 +2603,23 @@ export function PaymentWorkspacePage({
                           Additional services
                         </p>
                         <p className="mt-1 text-sm text-ink-soft">
-                          Add billable services or adjustments when needed.
+                          Enter the service name, unit price, and quantity.
                         </p>
                       </div>
                       <button
                         type="button"
                         onClick={addAdditionalService}
+                        disabled={form.additionalServices.length >= 20}
                         className="quiet-action inline-flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-sm"
                       >
                         <LineIcon name="plus" className="h-4 w-4" />
-                        Add
+                        Add service
                       </button>
                     </div>
 
                     {form.additionalServices.length > 0 ? (
                       <div className="mt-3 space-y-3">
-                        <AdditionalServiceRows services={form.additionalServices} onChange={updateAdditionalService} onRemove={removeAdditionalService} removeIcon={<LineIcon name="trash" className="h-4 w-4" />} />
+                        <AdditionalServiceRows services={form.additionalServices} onChange={updateAdditionalService} onRemove={removeAdditionalService} quantityEnabled disabled={saving} removeIcon={<LineIcon name="trash" className="h-4 w-4" />} />
                       </div>
                     ) : (
                       <p className="mt-3 rounded-lg border border-hairline bg-white px-3 py-2 text-sm text-ink-soft">
@@ -2659,8 +2645,8 @@ export function PaymentWorkspacePage({
 
                   {!selectedPaymentIsPosted ? (
                     <p className="rounded-lg border border-brand-100 bg-brand-50 px-3 py-2 text-sm font-semibold text-brand-800">
-                      Posting makes this bill visible in the patient&apos;s
-                      Payments page without marking it paid.
+                      Save charges once to make the final bill available in the
+                      patient&apos;s Payments page. Payment is recorded separately.
                     </p>
                   ) : null}
 
@@ -2678,12 +2664,10 @@ export function PaymentWorkspacePage({
                     >
                       {saving
                         ? "Saving..."
-                        : selectedPaymentIsPosted
-                          ? "Save bill changes"
-                          : "Post bill to patient"}
+                        : "Save charges"}
                     </button>
                   </div>
-                </div>
+                </fieldset>
               </form>
             </ModalLayer>
           ) : null}
