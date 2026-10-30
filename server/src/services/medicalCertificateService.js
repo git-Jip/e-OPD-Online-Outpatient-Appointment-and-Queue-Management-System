@@ -11,7 +11,7 @@ import { lockUserForUpdate, runSerializableTransaction } from "../common/utils/t
 import { buildPatientSearchWhere } from "../common/utils/patientSearch.js";
 import { deleteMedicalRequestDocument, getMedicalRequestDocument, medicalRequestDocumentDirectory, storeMedicalRequestDocument } from "./documentStorageService.js";
 import { renderMedicalCertificatePdf } from "./medicalCertificatePdfService.js";
-import { hasMedicalRequestOnlineAccount } from "./medicalRequestService.js";
+import { hasMedicalRequestOnlineAccount, releaseDoctorMedicalRequest } from "./medicalRequestService.js";
 
 const point = z.tuple([z.number().finite().min(0).max(600), z.number().finite().min(0).max(160)]);
 const draftSchema = z.object({
@@ -202,7 +202,7 @@ export async function finishMedicalCertificate(userId, id, input) {
   const draft = parseDraft(input.draft, true); const revision = revisionOf(input); const c = await owned(userId, id); writable(c);
   if (revision !== c.revision) throw new AppError("This certificate changed. Reopen it to load the latest draft.", 409);
   const signature = signatureOf(c.doctor);
-  if (!signature) throw new AppError("Upload your signature in your doctor profile before signing a certificate.", 409);
+  if (!signature) throw new AppError("Draw and save your signature before signing a certificate.", 409);
   if (!c.doctor.licenseNumber?.trim()) throw new AppError("Your license number must be recorded before signing a certificate.", 409);
   if (draft.template === "PATIENT_SCOPE_V1" && !c.doctor.specialization?.trim()) throw new AppError("Add your specialization to your doctor profile before signing a certificate.", 409);
   const snapshot = snapshotOf(contextOf(c), draft, signature);
@@ -231,25 +231,16 @@ export async function finishMedicalCertificate(userId, id, input) {
       }
       await db.medicalCertificateVersion.create({ data: { certificateId: id, requestId, certificateNumber, verificationTokenHash: hash(token), snapshot, documentStoragePath: stored.storagePath, generatedByDoctorId: c.doctorId } });
       const secretaries = await db.doctorSecretary.findMany({ where: { assignedDoctorId: c.doctorId, isActive: true, user: { status: "ACTIVE", deletedAt: null, role: { code: "DOCTOR_SECRETARY", isActive: true } } }, select: { userId: true } });
-      await db.notification.createMany({ data: secretaries.map(s => ({ userId: s.userId, medicalRequestId: requestId, appointmentId: c.appointmentId, type: "GENERAL", channel: "IN_APP", status: "SENT", title: "Medical certificate ready for billing", message: "A signed certificate is ready. Open Payments to prepare its bill.", sentAt: new Date(), deduplicationKey: `certificate:prepared:${id}:${revision}:${s.userId}` })), skipDuplicates: true });
+      await db.notification.createMany({ data: secretaries.map(s => ({ userId: s.userId, medicalRequestId: requestId, appointmentId: c.appointmentId, type: "GENERAL", channel: "IN_APP", status: "SENT", title: "Medical certificate prepared", message: "A signed certificate is ready. Open Medical requests to handle payment and delivery.", sentAt: new Date(), deduplicationKey: `certificate:prepared:${id}:${revision}:${s.userId}` })), skipDuplicates: true });
       await db.auditTrail.create({ data: { actorUserId: userId, action: "MEDICAL_CERTIFICATE_GENERATED", entityType: "MEDICAL_CERTIFICATE", entityId: id, newValues: { certificateNumber } } });
     });
   } catch (error) { await deleteMedicalRequestDocument(stored?.storagePath ?? filePath); throw error; }
   return { certificateId: id, status: "READY_FOR_RELEASE", certificate: { id, certificateNumber, verificationUrl } };
 }
 export async function releaseMedicalCertificate(userId, id) {
-  await runSerializableTransaction(prisma, async db => {
-    const c = await owned(userId, id, db);
-    if (c.status !== "READY_FOR_RELEASE" || !c.documentStoragePath || c.request?.status !== "READY_FOR_RELEASE" || c.request.documentStoragePath !== c.documentStoragePath) throw new AppError("Only a prepared certificate can be released.", 409);
-    if (c.versions.length && !c.versions.some(v => v.documentStoragePath === c.documentStoragePath && v.generatedByDoctorId === c.doctorId && v.requestId === c.requestId)) throw new AppError("The signed certificate version does not match this document. Prepare it again before release.", 409);
-    if (c.request.paymentRecord?.status !== "VERIFIED") throw new AppError("Payment must be verified before release.", 409);
-    const now = new Date();
-    const saved = await db.medicalCertificate.updateMany({ where: { id, status: "READY_FOR_RELEASE", revision: c.revision }, data: { status: "ISSUED", issuedAt: now, revision: { increment: 1 } } });
-    if (saved.count !== 1) throw new AppError("This certificate changed. Refresh it before release.", 409);
-    await db.medicalRequest.update({ where: { id: c.requestId }, data: { status: "RELEASED", releasedAt: now, releasedByDoctorId: c.doctorId, mailboxReadAt: null } });
-    if (hasMedicalRequestOnlineAccount(c.patient)) await db.notification.create({ data: { userId: c.patient.userId, appointmentId: c.appointmentId, medicalRequestId: c.requestId, type: "GENERAL", channel: "IN_APP", status: "SENT", title: c.deliveryMethod === "ONLINE" ? "Your certificate is ready online" : "Your certificate is ready to pick up", message: c.deliveryMethod === "ONLINE" ? "Your medical certificate is ready. Open Medical Requests to download it." : "Your medical certificate is ready to pick up at the hospital.", sentAt: now } });
-    await db.auditTrail.create({ data: { actorUserId: userId, action: "MEDICAL_CERTIFICATE_RELEASED", entityType: "MEDICAL_CERTIFICATE", entityId: id } });
-  });
+  const c = await owned(userId, id);
+  if (!c.requestId) throw new AppError("Only a prepared certificate can be released.", 409);
+  await releaseDoctorMedicalRequest(userId, c.requestId);
   return { certificate: row(await owned(userId, id)) };
 }
 export async function getMedicalCertificateDocument(userId, id) {

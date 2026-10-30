@@ -641,7 +641,7 @@ function PatientMailboxDropdown() {
   const [error, setError] = useState("");
 
   const documents = requests.filter(
-    (request) => request.document && request.status === "RELEASED",
+    (request) => request.document && request.status === "RELEASED" && request.deliveryMethod === "ONLINE",
   );
   const unreadDocuments = documents.filter((request) => !request.mailboxReadAt);
 

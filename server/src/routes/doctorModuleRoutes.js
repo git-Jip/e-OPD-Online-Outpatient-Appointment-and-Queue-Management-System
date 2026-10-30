@@ -22,6 +22,8 @@ import {
   generatePaymentQr,
   getAppointments,
   getMedicalRequests,
+  fulfillMedicalRequest,
+  downloadMedicalRequestDocument,
   getPayments,
   getPaymentHistory,
   getCheckoutExceptions,
@@ -152,6 +154,17 @@ doctorModuleRouter.patch(
   "/medical-requests/:id/release",
   authorizeRoles("DOCTOR"),
   releaseMedicalRequest,
+);
+doctorModuleRouter.patch(
+  "/medical-requests/:id/fulfill",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  certificateLimit,
+  fulfillMedicalRequest,
+);
+doctorModuleRouter.get(
+  "/medical-requests/:id/document",
+  authorizeRoles("DOCTOR_SECRETARY"),
+  downloadMedicalRequestDocument,
 );
 doctorModuleRouter.get(
   "/payments",

@@ -259,11 +259,6 @@ try {
         editor.versions.push({ id: `version-${id}`, certificateNumber: record.certificateNumber, createdAt: "2026-10-30T02:00:00Z" });
         return route.fulfill({ status: 201, json: { certificate: { id, certificateNumber: record.certificateNumber } } });
       }
-      if (action === "release") {
-        assert.equal(record.payment.status, "VERIFIED");
-        record.status = editor.status = "ISSUED"; record.issuedAt = "2026-10-30T03:00:00Z"; editor.context.canEdit = false;
-        return route.fulfill({ json: { certificate: record } });
-      }
     }
     unexpected.push(`${method} ${url.pathname}`);
     return route.fulfill({ status: 404, json: { message: "Unexpected certificate fixture request" } });
@@ -303,7 +298,7 @@ try {
   await expect(workspace.getByRole("textbox", { name: "Purpose", exact: true })).toHaveCount(0);
   await expect(workspace.getByRole("textbox", { name: /^Recommendations/ })).toHaveCount(0);
   await expect(workspace.getByRole("combobox", { name: "Related consultation (optional)", exact: true })).toHaveCount(0);
-  await expect(workspace.getByRole("radio", { name: "Send it online", exact: true })).toHaveCount(0);
+  await expect(workspace.getByRole("radio", { name: "Send it online", exact: true })).toBeChecked();
   await expect(workspace.getByLabel("Issue date", { exact: true })).toHaveCount(0);
   await expect(workspace.getByLabel("Valid until (optional)", { exact: true })).toHaveCount(0);
   await expect(workspace.getByRole("textbox", { name: "Doctor's specialization", exact: true })).toHaveValue("INTERNAL MEDICINE · GASTRO");
@@ -471,13 +466,13 @@ try {
   await expect(page.getByRole("tab", { name: "Patient requests", exact: true })).toBeDisabled();
   assert.equal(writes.filter((write) => write.action === "finalize").length, 1);
   finalizeGate.release();
-  await expect(workspace.getByText("Certificate ready for release.", { exact: true })).toBeVisible();
+  await expect(workspace.getByText("Certificate prepared. The secretary will handle payment and delivery.", { exact: true })).toBeVisible();
   await expect(confirm).not.toBeChecked();
-  await records.getByRole("tab", { name: /^Ready for release 1$/ }).click();
+  await records.getByRole("tab", { name: /^With secretary 1$/ }).click();
   const readyRow = records.getByRole("row").filter({ hasText: "Amelia Garcia" });
   await expect(readyRow.getByRole("button", { name: "Delete draft", exact: true })).toHaveCount(0);
-  await expect(readyRow.getByText("Awaiting payment verification", { exact: true })).toBeVisible();
-  await expect(readyRow.getByRole("button", { name: "Release", exact: true })).toBeDisabled();
+  await expect(readyRow.getByText("Secretary handles payment and delivery", { exact: true })).toBeVisible();
+  await expect(readyRow.getByRole("button", { name: "Release", exact: true })).toHaveCount(0);
   await readyRow.getByRole("button", { name: "View PDF", exact: true }).click();
   const documentDialog = page.getByRole("dialog");
   await expect(documentDialog.getByTitle("Certificate record PDF")).toHaveAttribute("src", /^blob:/);
@@ -490,10 +485,16 @@ try {
   await page.clock.fastForward(1100);
   rows.get("certificate-1").payment.status = "VERIFIED";
   await records.getByRole("tab", { name: /^Drafts 0$/ }).click();
-  await records.getByRole("tab", { name: /^Ready for release 1$/ }).click();
-  await readyRow.getByRole("button", { name: "Release", exact: true }).click();
-  await expect(records.getByRole("status")).toHaveText("Certificate issued.");
-  await records.getByRole("tab", { name: /^Issued 1$/ }).click();
+  await records.getByRole("tab", { name: /^With secretary 1$/ }).click();
+  await expect(readyRow.getByText("Payment verified. Secretary handles delivery.", { exact: true })).toBeVisible();
+  await expect(readyRow.getByRole("button", { name: "Release", exact: true })).toHaveCount(0);
+  // Delivery happens in the secretary's workspace; the doctor's copy updates on refresh.
+  rows.get("certificate-1").status = editors.get("certificate-1").status = "ISSUED";
+  rows.get("certificate-1").issuedAt = "2026-10-30T03:00:00Z";
+  editors.get("certificate-1").context.canEdit = false;
+  await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("certificate-fixture-refresh")));
+  await records.getByRole("tab", { name: /^Sent \/ completed 1$/ }).click();
+  assert.equal(writes.filter((write) => write.action === "release").length, 0);
   const issuedRow = records.getByRole("row").filter({ hasText: "Amelia Garcia" });
   await expect(issuedRow.getByRole("button", { name: "Delete draft", exact: true })).toHaveCount(0);
   await issuedRow.getByRole("button", { name: "View details", exact: true }).click();
@@ -608,7 +609,7 @@ try {
   profileSignature = { ...changedSignature, revision: signatureRevision + 1 };
   assert.equal(editors.get("certificate-1").draft.signatureImage.dataUrl, issuedSignatureDataUrl, "Changing the signature saved for future certificates cannot alter the issued snapshot.");
   await page.goto(`${baseUrl}/doctor/medical-requests`);
-  await records.getByRole("tab", { name: /^Issued 1$/ }).click();
+  await records.getByRole("tab", { name: /^Sent \/ completed 1$/ }).click();
   await records.getByRole("row").filter({ hasText: "Amelia Garcia" }).getByRole("button", { name: "View details", exact: true }).click();
   await expect(signatureImage).toHaveAttribute("src", issuedSignatureDataUrl);
   await expect(statement).toBeDisabled();
@@ -675,7 +676,7 @@ try {
   assert.ok(rows.has("delete-history"), "A draft with a generated version must remain protected.");
   assert.deepEqual(unexpected, []); assert.deepEqual(errors, []);
   assert.ok(reads.includes("/api/doctor/certificates/patients"));
-  process.stdout.write(`Certificate records browser checks passed: ordinary certificate form without paper decoration, keyboard patient autocomplete, focused PDF preview dialog, automatic doctor specialty and delivery, registered patients and walk-ins without linked visits, certificate-only signature drawing/save/reuse without profile controls, empty/dot/undo/clear validation and failed/pending-save preservation, separate patient-request tab, private draft records and pure previews, CAS and retry recovery, signature/review gates, ready/payment/issue workflow, PDF view/download cleanup, read-only issued copies, and desktop/mobile fit. Screenshots: ${temporaryDirectory}\n`);
+  process.stdout.write(`Certificate records browser checks passed: ordinary certificate form without paper decoration, keyboard patient autocomplete, focused PDF preview dialog, automatic doctor specialty and selectable delivery, registered patients and walk-ins without linked visits, certificate-only signature drawing/save/reuse without profile controls, empty/dot/undo/clear validation and failed/pending-save preservation, separate patient-request tab, private draft records and pure previews, CAS and retry recovery, signature/review gates, secretary delivery handoff, PDF view/download cleanup, read-only issued copies, and desktop/mobile fit. Screenshots: ${temporaryDirectory}\n`);
 } finally {
   await browser?.close();
   await server.close();

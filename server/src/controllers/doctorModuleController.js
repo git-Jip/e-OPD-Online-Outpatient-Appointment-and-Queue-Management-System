@@ -70,6 +70,8 @@ import {
 import {
   listDoctorMedicalRequests,
   listSecretaryMedicalRequests,
+  fulfillSecretaryMedicalRequest,
+  getSecretaryMedicalRequestDocument,
   releaseDoctorMedicalRequest,
   removeDoctorMedicalRequestDocument,
   reviewSecretaryMedicalRequest,
@@ -261,6 +263,21 @@ export async function releaseMedicalRequest(req, res) {
   const { id } = doctorModuleIdSchema.parse(req.params);
   const request = await releaseDoctorMedicalRequest(req.auth.userId, id);
   res.json({ message: "Medical request released to the patient.", request });
+}
+
+export async function fulfillMedicalRequest(req, res) {
+  const { id } = doctorModuleIdSchema.parse(req.params);
+  const request = await fulfillSecretaryMedicalRequest(req.auth.userId, id, req.body);
+  res.json({ message: request.deliveryMethod === "ONLINE" ? "Document sent to the patient." : "Medical request completed.", request });
+}
+
+export async function downloadMedicalRequestDocument(req, res) {
+  const { id } = doctorModuleIdSchema.parse(req.params);
+  const document = await getSecretaryMedicalRequestDocument(req.auth.userId, id);
+  res.set("Cache-Control", "private, no-store");
+  res.type(document.mimeType);
+  res.attachment(document.fileName);
+  res.send(document.body);
 }
 
 export async function getPayments(req, res) {

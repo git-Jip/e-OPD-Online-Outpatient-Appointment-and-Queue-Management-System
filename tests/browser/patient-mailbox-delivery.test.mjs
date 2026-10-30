@@ -1,0 +1,160 @@
+// Runs the real dashboard mailbox with fictional responses; never contacts the app API.
+// Run from the repository root: node tests/browser/patient-mailbox-delivery.test.mjs
+import assert from "node:assert/strict";
+import console from "node:console";
+import { Buffer } from "node:buffer";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL, URL } from "node:url";
+import { chromium, expect } from "@playwright/test";
+
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const { createServer } = await import(pathToFileURL(path.join(root, "client/node_modules/vite/dist/node/index.js")));
+const { default: react } = await import(pathToFileURL(path.join(root, "client/node_modules/@vitejs/plugin-react/dist/index.js")));
+const { default: tailwindcss } = await import(pathToFileURL(path.join(root, "client/node_modules/@tailwindcss/vite/dist/index.mjs")));
+const cacheDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "eopd-mailbox-delivery-"));
+const entry = `
+  import React from 'react';
+  import {createRoot} from 'react-dom/client';
+  import {MemoryRouter} from 'react-router-dom';
+  import {DashboardLayout} from '/src/layouts/DashboardLayout.jsx';
+  import {api} from '/src/services/api.js';
+  import '/src/styles.css';
+  api.defaults.baseURL=location.origin+'/api';
+  createRoot(document.getElementById('root')).render(<MemoryRouter initialEntries={['/patient/dashboard']}><DashboardLayout/></MemoryRouter>);
+`;
+const server = await createServer({
+  configFile: false, root: path.join(root, "client"), cacheDir: cacheDirectory, logLevel: "error",
+  plugins: [{
+    name: "isolated-patient-mailbox", enforce: "pre",
+    resolveId(id) { if (id === "/mailbox-fixture.jsx") return "/__mailbox-fixture.jsx"; },
+    load(id) {
+      if (id === "/__mailbox-fixture.jsx") return entry;
+      const normalized = id.replaceAll("\\", "/");
+      if (normalized.endsWith("/contexts/AuthContext.jsx")) return `export function useAuth(){return {user:{id:'fictional-patient',role:'PATIENT',displayName:'Maya Patient',firstName:'Maya',lastName:'Patient',profileComplete:true},logout:async()=>{}}}`;
+      if (normalized.endsWith("/hooks/useRealtimeRefresh.js")) return "export function useRealtimeRefresh(){}";
+    },
+    configureServer(instance) {
+      instance.middlewares.use(async (req, res, next) => {
+        if (req.url !== "/patient/dashboard") return next();
+        res.setHeader("Content-Type", "text/html");
+        res.end(await instance.transformIndexHtml(req.url, '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module" src="/mailbox-fixture.jsx"></script></body></html>'));
+      });
+    },
+  }, react(), tailwindcss()],
+  resolve: { dedupe: ["react", "react-dom"] },
+  server: { host: "127.0.0.1", port: 0, fs: { allow: [root, cacheDirectory, await fs.realpath(path.join(root, "client/node_modules"))] } },
+  optimizeDeps: { entries: [], include: ["react", "react-dom/client", "react-router-dom", "axios"] },
+});
+
+let browser;
+try {
+  await server.listen();
+  browser = await chromium.launch({ headless: true, channel: "chrome" });
+  const page = await browser.newPage({ viewport: { width: 1360, height: 1000 }, timezoneId: "Asia/Manila", acceptDownloads: true });
+  const errors = [];
+  const unexpected = [];
+  const readIds = [];
+  const downloadIds = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+
+  const fixture = (id, deliveryMethod, { status = "RELEASED", read = false } = {}) => ({
+    id, requestType: "MEDICAL_CERTIFICATE", deliveryMethod, status,
+    purpose: "School requirement", releasedAt: "2026-10-30T02:00:00Z",
+    mailboxReadAt: read ? "2026-10-30T02:05:00Z" : null,
+    document: { fileName: `${id}.pdf`, fileSize: 99, mimeType: "application/pdf", issuedDate: "2026-10-30", validUntil: null,
+      uploadedAt: "2026-10-30T01:00:00Z", uploadedByDoctor: { id: "fictional-doctor", name: "Elena Doctor" } },
+    patient: { name: "Maya Patient" }, appointment: null,
+  });
+  let requests = [
+    fixture("pickup-unread", "HOSPITAL_PICKUP"), fixture("online-unread", "ONLINE"),
+    fixture("pickup-second", "HOSPITAL_PICKUP"), fixture("online-read", "ONLINE", { read: true }),
+    fixture("online-not-sent", "ONLINE", { status: "READY_FOR_RELEASE" }),
+  ];
+  await page.route("**/api/**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (request.method() === "GET" && url.pathname === "/api/notifications") {
+      return route.fulfill({ json: { notifications: [], unreadCount: 0 } });
+    }
+    if (request.method() === "GET" && url.pathname === "/api/patient/medical-requests") {
+      return route.fulfill({ json: { requests } });
+    }
+    const readMatch = url.pathname.match(/^\/api\/patient\/medical-requests\/([^/]+)\/read$/);
+    if (request.method() === "PATCH" && readMatch) {
+      const id = readMatch[1];
+      readIds.push(id);
+      const index = requests.findIndex((record) => record.id === id && record.deliveryMethod === "ONLINE" && record.status === "RELEASED");
+      if (index < 0) return route.fulfill({ status: 404, json: { message: "Document not found." } });
+      requests[index] = { ...requests[index], mailboxReadAt: "2026-10-30T03:00:00Z" };
+      return route.fulfill({ json: { request: requests[index] } });
+    }
+    const downloadMatch = url.pathname.match(/^\/api\/patient\/medical-requests\/([^/]+)\/document$/);
+    if (request.method() === "GET" && downloadMatch) {
+      const id = downloadMatch[1];
+      downloadIds.push(id);
+      if (!requests.some((record) => record.id === id && record.deliveryMethod === "ONLINE" && record.status === "RELEASED")) {
+        return route.fulfill({ status: 404, json: { message: "Document not found." } });
+      }
+      return route.fulfill({ contentType: "application/pdf", body: Buffer.from("%PDF-1.4\nFictional mailbox document\n%%EOF") });
+    }
+    unexpected.push(`${request.method()} ${url.pathname}`);
+    return route.fulfill({ status: 500, json: { message: "Unexpected fixture request." } });
+  });
+  const open = () => page.goto(`http://127.0.0.1:${server.httpServer.address().port}/patient/dashboard`);
+  const mailbox = page.getByRole("button", { name: "Mailbox", exact: true });
+
+  await open();
+  await expect(mailbox).toHaveText("1");
+  await mailbox.click();
+  await expect(page.getByText("1 unread • 2 total", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button").filter({ hasText: "online-unread.pdf" })).toBeVisible();
+  await expect(page.getByRole("button").filter({ hasText: "online-read.pdf" })).toBeVisible();
+  for (const excluded of ["pickup-unread.pdf", "pickup-second.pdf", "online-not-sent.pdf"]) {
+    await expect(page.getByText(excluded, { exact: true })).toHaveCount(0);
+  }
+  await expect(page.getByLabel("Unread", { exact: true })).toHaveCount(1);
+
+  await page.getByRole("button").filter({ hasText: "online-unread.pdf" }).click();
+  const dialog = page.getByRole("dialog", { name: "Medical Certificate", exact: true });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("online-unread.pdf");
+  await expect(dialog).toContainText("Your document is ready to download.");
+  await expect.poll(() => readIds).toEqual(["online-unread"]);
+  const downloadEvent = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Download document", exact: true }).click();
+  const downloaded = await downloadEvent;
+  assert.equal(downloaded.suggestedFilename(), "online-unread.pdf");
+  assert.deepEqual(downloadIds, ["online-unread"]);
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(mailbox).toHaveText("");
+  await mailbox.click();
+  await expect(page.getByText("2 documents • All read", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Unread", { exact: true })).toHaveCount(0);
+
+  requests = [fixture("onsite-only", "HOSPITAL_PICKUP")];
+  await open();
+  await expect(mailbox).toHaveText("");
+  await mailbox.click();
+  await expect(page.getByText("Your mailbox is empty.", { exact: true })).toBeVisible();
+  await expect(page.getByText("No released documents", { exact: true })).toBeVisible();
+  await expect(page.getByText("onsite-only.pdf", { exact: true })).toHaveCount(0);
+
+  requests = [fixture("mobile-online", "ONLINE"), fixture("mobile-onsite", "HOSPITAL_PICKUP")];
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open();
+  await expect(mailbox).toHaveText("1");
+  await mailbox.click();
+  await expect(page.getByText("1 unread • 1 total", { exact: true })).toBeVisible();
+  await expect(page.getByText("mobile-online.pdf", { exact: true })).toBeVisible();
+  await expect(page.getByText("mobile-onsite.pdf", { exact: true })).toHaveCount(0);
+  assert.deepEqual(readIds, ["online-unread"]);
+  assert.deepEqual(downloadIds, ["online-unread"]);
+  assert.deepEqual(unexpected, []);
+  assert.deepEqual(errors, []);
+  console.log("PASS online-only mailbox counts, entries, read and download actions; pickup-only empty state; mobile mailbox.");
+} finally {
+  if (browser) await browser.close();
+  await server.close();
+}

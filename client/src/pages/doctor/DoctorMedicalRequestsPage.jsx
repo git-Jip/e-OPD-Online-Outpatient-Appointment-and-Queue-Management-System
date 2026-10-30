@@ -12,7 +12,6 @@ import { getApiError } from "../../services/api.js";
 import { medicalRequestDeliveryLabel } from "../../utils/medicalRequestDelivery.js";
 import {
   getDoctorMedicalRequests,
-  releaseDoctorMedicalRequest,
   removeDoctorMedicalRequestDocument,
   uploadDoctorMedicalRequestDocument,
 } from "../../services/doctorModuleService.js";
@@ -325,23 +324,6 @@ export function DoctorMedicalRequestsPage() {
     }
   }
 
-  async function release(requestId) {
-    setBusyId(requestId);
-    setUploadProgress(null);
-    setError("");
-    setMessage("");
-    try {
-      const releasedRequest = await releaseDoctorMedicalRequest(requestId);
-      setMessage(releasedRequest.deliveryMethod === "HOSPITAL_PICKUP"
-        ? "The document is ready to pick up at the hospital."
-        : "Document released to the patient.");
-      await loadRequests();
-    } catch (requestError) {
-      setError(getApiError(requestError));
-    } finally {
-      setBusyId("");
-    }
-  }
 
   return (
     <section className="space-y-5">
@@ -355,7 +337,7 @@ export function DoctorMedicalRequestsPage() {
               Medical certificates
             </h1>
             <p className="mt-2 max-w-3xl text-sm leading-6 text-(--hero-body)">
-              Prepare signed certificates for registered patients and manage patient document requests.
+              Prepare and sign patient documents. The secretary handles payment and delivery.
             </p>
           </div>
         </div>
@@ -430,7 +412,7 @@ export function DoctorMedicalRequestsPage() {
         }}
         onPrepared={() => {
           setCertificateStatus("READY_FOR_RELEASE");
-          setMessage("Certificate ready for release.");
+          setMessage("Certificate prepared. The secretary will handle payment and delivery.");
           setCertificateRevision((current) => current + 1);
           loadRequests({ silent: true, showError: false }).then((refreshed) => {
             if (!refreshed) setRefreshWarning("The request list could not refresh. Check the latest request details.");
@@ -443,7 +425,6 @@ export function DoctorMedicalRequestsPage() {
         onStatusChange={setCertificateStatus}
         workspaceBusy={certificateBusy}
         onResume={(record) => certificateWorkspaceRef.current?.openCertificate(record)}
-        onReleased={() => { setCertificateStatus("ISSUED"); setCertificateRevision((current) => current + 1); }}
         onDeleted={(certificateId) => {
           certificateWorkspaceRef.current?.discardDeletedCertificate(certificateId);
           setCertificateRevision((current) => current + 1);
@@ -481,9 +462,6 @@ export function DoctorMedicalRequestsPage() {
               request.requestType === "MEDICAL_CERTIFICATE";
             const canEditDocument = workStatuses.has(request.status);
             const canUploadDocument = canEditDocument && !isMedicalCertificate;
-            const canRelease =
-              request.status === "READY_FOR_RELEASE" &&
-              request.payment?.status === "VERIFIED";
             const isExpanded = expandedRequestIds.has(request.id);
             const documentLabel = request.document
               ? "Document prepared"
@@ -504,6 +482,7 @@ export function DoctorMedicalRequestsPage() {
                       <StatusBadge
                         kind="medicalRequest"
                         status={request.status}
+                        label={request.status === "RELEASED" ? request.deliveryMethod === "HOSPITAL_PICKUP" ? "Completed" : "Sent to patient" : request.status === "READY_FOR_RELEASE" ? "With secretary" : undefined}
                       />
                     </div>
                     <h2 className="mt-2 truncate text-lg font-medium text-ink">
@@ -534,16 +513,7 @@ export function DoctorMedicalRequestsPage() {
                         {request.document ? "Replace document" : "Upload document"}
                       </button>
                     ) : null}
-                    {canRelease ? (
-                      <button
-                        type="button"
-                        disabled={busyId === request.id}
-                        onClick={() => release(request.id)}
-                        className="rounded-lg bg-success-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
-                      >
-                        {busyId === request.id ? "Working..." : "Release"}
-                      </button>
-                    ) : null}
+
                     <button
                       type="button"
                       onClick={() => toggleDetails(request.id)}
@@ -577,6 +547,8 @@ export function DoctorMedicalRequestsPage() {
                     </p>
                   </div>
                 </div>
+
+                {request.status === "READY_FOR_RELEASE" ? <p className="mt-4 rounded-lg bg-canvas-soft p-3 text-sm text-ink-soft">The secretary verifies this document's payment, then sends it online or completes the hospital handover.</p> : null}
 
                 {isExpanded ? (
                   <div className="mt-4 border-t border-hairline pt-4">
@@ -630,13 +602,7 @@ export function DoctorMedicalRequestsPage() {
                       </div>
                     ) : null}
 
-                    {request.payment &&
-                    !canRelease &&
-                    request.status === "READY_FOR_RELEASE" ? (
-                      <p className="mt-4 border-t border-hairline pt-4 text-sm text-pending-700">
-                        Waiting for patient payment and secretary verification.
-                      </p>
-                    ) : null}
+
 
                     {canUploadDocument ? (
                       <div className="mt-4 border-t border-hairline pt-4">

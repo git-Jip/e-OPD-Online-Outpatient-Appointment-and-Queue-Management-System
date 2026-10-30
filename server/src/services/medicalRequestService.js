@@ -1,4 +1,5 @@
 import path from "node:path";
+import { z } from "zod";
 import { AppError } from "../common/utils/AppError.js";
 import { getBusinessDateText } from "../common/utils/date.js";
 import { lockUserForUpdate, runSerializableTransaction } from "../common/utils/transaction.js";
@@ -211,6 +212,8 @@ function serializeMedicalRequest(request, priceRulesByRequestType = new Map()) {
     reviewedAt: request.reviewedAt?.toISOString() ?? null,
     approvedAt: request.approvedAt?.toISOString() ?? null,
     releasedAt: request.releasedAt?.toISOString() ?? null,
+    completedAt: request.completedAt?.toISOString() ?? null,
+    completedById: request.completedById ?? null,
     mailboxReadAt: request.mailboxReadAt?.toISOString() ?? null,
     payment: serializeMedicalRequestPayment(request.paymentRecord),
     document,
@@ -236,6 +239,7 @@ function serializeMedicalRequest(request, priceRulesByRequestType = new Map()) {
             .join(" "),
           contactNumber: request.patient.contactNumber,
           email: request.patient.user?.email ?? "",
+          hasOnlineAccount: hasMedicalRequestOnlineAccount(request.patient),
         }
       : null,
     appointment: request.appointment
@@ -286,7 +290,7 @@ const medicalRequestInclude = {
   doctor: true,
   patient: {
     include: {
-      user: true,
+      user: { include: { role: true } },
     },
   },
   appointment: {
@@ -315,10 +319,10 @@ function medicalRequestNotification(status, request) {
     },
     RELEASED: {
       title: request.deliveryMethod === "HOSPITAL_PICKUP"
-        ? "Your document is ready to pick up"
+        ? "Medical request completed"
         : "Your document is ready online",
       message: request.deliveryMethod === "HOSPITAL_PICKUP"
-        ? `Your ${requestLabel} is ready to pick up at the hospital. Please visit the OPD to collect it.`
+        ? `Your ${requestLabel} was handed to you at the hospital. Your request is completed.`
         : `Your ${requestLabel} is ready. Sign in to e-OPD to download your copy.`,
     },
     REJECTED: {
@@ -335,9 +339,9 @@ function medicalRequestLabel(request) {
     request.requestType.toLowerCase().replaceAll("_", " ");
 }
 
-async function getActiveSecretaryForUser(userId) {
-  const secretary = await prisma.doctorSecretary.findUnique({
-    where: { userId },
+async function getActiveSecretaryForUser(userId, database = prisma) {
+  const secretary = await database.doctorSecretary.findFirst({
+    where: { userId, isActive: true, user: { status: "ACTIVE", deletedAt: null, role: { code: "DOCTOR_SECRETARY", isActive: true } } },
     include: { assignedDoctor: true },
   });
 
@@ -348,8 +352,8 @@ async function getActiveSecretaryForUser(userId) {
   return secretary;
 }
 
-async function getActiveDoctorForUser(userId) {
-  const doctor = await prisma.doctor.findUnique({ where: { userId } });
+async function getActiveDoctorForUser(userId, database = prisma) {
+  const doctor = await database.doctor.findFirst({ where: { userId, user: { status: "ACTIVE", deletedAt: null, role: { code: "DOCTOR", isActive: true } } } });
 
   if (!doctor) {
     throw new AppError("Doctor profile not found.", 404);
@@ -459,6 +463,7 @@ export async function markPatientMedicalRequestRead(userId, requestId) {
 
   if (
     existing.status !== "RELEASED" ||
+    existing.deliveryMethod !== "ONLINE" ||
     !existing.documentStoragePath ||
     !existing.documentFileName
   ) {
@@ -963,90 +968,109 @@ export async function removeDoctorMedicalRequestDocument(userId, requestId) {
   return serializeMedicalRequest(updated);
 }
 
-export async function releaseDoctorMedicalRequest(userId, requestId) {
-  const doctor = await getActiveDoctorForUser(userId);
-  const existing = await prisma.medicalRequest.findFirst({
-    where: {
-      id: requestId,
-      ...doctorRequestScope(doctor.id),
-    },
-    include: medicalRequestInclude,
+const fulfillmentSchema = z.object({ action: z.enum(["SEND_ONLINE", "COMPLETE_PICKUP"]) });
+
+async function scopedFulfillmentRequest(database, userId, requestId, actorRole) {
+  const actor = actorRole === "DOCTOR_SECRETARY"
+    ? await getActiveSecretaryForUser(userId, database)
+    : await getActiveDoctorForUser(userId, database);
+  const doctorId = actorRole === "DOCTOR_SECRETARY" ? actor.assignedDoctorId : actor.id;
+  const request = await database.medicalRequest.findFirst({
+    where: { id: requestId, ...doctorRequestScope(doctorId) }, include: medicalRequestInclude,
   });
+  if (!request) throw new AppError("Medical request not found.", 404);
+  return { request, doctorId };
+}
 
-  if (!existing) {
-    throw new AppError("Medical request not found.", 404);
+async function preparedFulfillmentDocument(database, request, doctorId) {
+  if (!request.documentStoragePath || !request.documentFileName || !["READY_FOR_RELEASE", "RELEASED"].includes(request.status)) {
+    throw new AppError("The doctor must prepare this document before delivery.", 409);
   }
-
-  if (existing.status !== "READY_FOR_RELEASE" || !existing.documentStoragePath) {
-    throw new AppError(
-      "Only prepared medical requests can be released.",
-      409,
-    );
+  if (request.paymentRecord?.medicalRequestId !== request.id || request.paymentRecord?.status !== "VERIFIED") {
+    throw new AppError("Payment for this medical request must be verified before delivery. A consultation payment does not pay for the certificate.", 409);
   }
-
-  if (existing.paymentRecord?.status !== "VERIFIED") {
-    throw new AppError(
-      "The medical request payment must be verified before release.",
-      409,
-    );
+  const certificate = await database.medicalCertificate.findUnique({ where: { requestId: request.id } });
+  if (certificate && (certificate.doctorId !== doctorId || certificate.patientId !== request.patientId ||
+    certificate.documentStoragePath !== request.documentStoragePath ||
+    certificate.status !== (request.status === "RELEASED" ? "ISSUED" : "READY_FOR_RELEASE"))) {
+    throw new AppError("The prepared certificate changed. Ask the doctor to prepare it again.", 409);
   }
-
-  const linkedCertificate = await prisma.medicalCertificate.findUnique({ where: { requestId: existing.id }, select: { id: true } });
-  if (linkedCertificate) {
-    // Keep the legacy request release URL, with the same immutable-version guards.
-    const { releaseMedicalCertificate } = await import("./medicalCertificateService.js");
-    await releaseMedicalCertificate(userId, linkedCertificate.id);
-    return serializeMedicalRequest(await prisma.medicalRequest.findUniqueOrThrow({ where: { id: existing.id }, include: medicalRequestInclude }));
+  const versions = await database.medicalCertificateVersion.findMany({ where: { requestId: request.id },
+    select: { documentStoragePath: true, generatedByDoctorId: true, certificateId: true } });
+  // Uploaded legacy documents have no generated version. Generated PDFs must
+  // still match the exact immutable version signed by this request's doctor.
+  if (versions.length && !versions.some(version => version.documentStoragePath === request.documentStoragePath &&
+    version.generatedByDoctorId === doctorId && (!certificate || version.certificateId === certificate.id))) {
+    throw new AppError("The signed certificate version does not match this document. Ask the doctor to prepare it again.", 409);
   }
+  return certificate;
+}
 
-  const now = new Date();
-  const updated = await prisma.$transaction(async (transaction) => {
-    const released = await transaction.medicalRequest.updateMany({
-      where: {
-        id: existing.id,
-        status: "READY_FOR_RELEASE",
-        documentStoragePath: existing.documentStoragePath,
-        certificateRevision: existing.certificateRevision,
-        paymentRecord: { is: { status: "VERIFIED" } },
-      },
-      data: {
-        status: "RELEASED",
-        releasedByDoctorId: doctor.id,
-        releasedAt: now,
-        mailboxReadAt: null,
-      },
-    });
-    if (released.count !== 1) {
-      throw new AppError("This request or its payment changed before release. Refresh it and try again.", 409);
+async function completePreparedMedicalRequest(userId, requestId, actorRole, input) {
+  const updated = await runSerializableTransaction(prisma, async database => {
+    await lockUserForUpdate(database, userId);
+    const { request, doctorId } = await scopedFulfillmentRequest(database, userId, requestId, actorRole);
+    const action = input?.action ?? (request.deliveryMethod === "HOSPITAL_PICKUP" ? "COMPLETE_PICKUP" : "SEND_ONLINE");
+    if ((action === "SEND_ONLINE") !== (request.deliveryMethod === "ONLINE")) {
+      throw new AppError("Choose the delivery action that matches this request.", 409);
     }
-    await transaction.medicalCertificate.updateMany({
-      where: { requestId: existing.id, status: "READY_FOR_RELEASE" },
-      data: { status: "ISSUED", issuedAt: now, revision: { increment: 1 } },
+    const account = request.patient.user;
+    if (action === "SEND_ONLINE" && (!hasMedicalRequestOnlineAccount(request.patient) || account.status !== "ACTIVE" ||
+      account.deletedAt || account.role?.code !== "PATIENT" || !account.role.isActive)) {
+      throw new AppError("This patient has no active online account. The doctor must choose hospital pickup before preparing the certificate.", 409);
+    }
+    const certificate = await preparedFulfillmentDocument(database, request, doctorId);
+    // A retry after a successful handover/send must not issue it or notify again.
+    if (request.status === "RELEASED") return request;
+    const now = new Date();
+    const saved = await database.medicalRequest.updateMany({
+      where: { id: request.id, status: "READY_FOR_RELEASE", documentStoragePath: request.documentStoragePath,
+        certificateRevision: request.certificateRevision, deliveryMethod: request.deliveryMethod,
+        paymentRecord: { is: { id: request.paymentRecord.id, status: "VERIFIED" } } },
+      data: { status: "RELEASED", completedAt: now, completedById: userId, releasedAt: now,
+        releasedByDoctorId: actorRole === "DOCTOR" ? doctorId : null, mailboxReadAt: null },
     });
-    const request = await transaction.medicalRequest.findUniqueOrThrow({
-      where: { id: existing.id },
-      include: medicalRequestInclude,
-    });
+    if (saved.count !== 1) throw new AppError("This request or its payment changed. Refresh it before completing delivery.", 409);
+    if (certificate) {
+      const issued = await database.medicalCertificate.updateMany({
+        where: { id: certificate.id, status: "READY_FOR_RELEASE", revision: certificate.revision, documentStoragePath: request.documentStoragePath },
+        data: { status: "ISSUED", issuedAt: now, revision: { increment: 1 } },
+      });
+      if (issued.count !== 1) throw new AppError("This certificate changed. Refresh it before completing delivery.", 409);
+    }
     const notification = medicalRequestNotification("RELEASED", request);
-
-    if (hasMedicalRequestOnlineAccount(request.patient)) await transaction.notification.create({
-      data: {
-        userId: request.patient.userId,
-        appointmentId: request.appointmentId,
-        medicalRequestId: request.id,
-        type: "GENERAL",
-        channel: "IN_APP",
-        status: "SENT",
-        title: notification.title,
-        message: notification.message,
-        sentAt: now,
-      },
-    });
-
-    return request;
+    if (hasMedicalRequestOnlineAccount(request.patient)) await database.notification.create({ data: {
+      userId: request.patient.userId, appointmentId: request.appointmentId, medicalRequestId: request.id,
+      type: "GENERAL", channel: "IN_APP", status: "SENT", title: notification.title, message: notification.message, sentAt: now,
+    } });
+    await database.auditTrail.create({ data: {
+      actorUserId: userId, action: "MEDICAL_REQUEST_FULFILLED", entityType: "MEDICAL_REQUEST", entityId: request.id,
+      oldValues: { status: request.status },
+      newValues: { action, deliveryMethod: request.deliveryMethod, paymentRecordId: request.paymentRecord.id, certificateId: certificate?.id ?? null },
+    } });
+    return database.medicalRequest.findUniqueOrThrow({ where: { id: request.id }, include: medicalRequestInclude });
   });
-
   return serializeMedicalRequest(updated);
+}
+
+export async function fulfillSecretaryMedicalRequest(userId, requestId, input) {
+  return completePreparedMedicalRequest(userId, requestId, "DOCTOR_SECRETARY", fulfillmentSchema.parse(input));
+}
+
+// Older doctor release links retain their ownership and payment checks while
+// sharing the same delivery and immutable-document guards as secretary actions.
+export async function releaseDoctorMedicalRequest(userId, requestId) {
+  return completePreparedMedicalRequest(userId, requestId, "DOCTOR");
+}
+
+export async function getSecretaryMedicalRequestDocument(userId, requestId) {
+  const request = await runSerializableTransaction(prisma, async database => {
+    const scoped = await scopedFulfillmentRequest(database, userId, requestId, "DOCTOR_SECRETARY");
+    await preparedFulfillmentDocument(database, scoped.request, scoped.doctorId);
+    return scoped.request;
+  });
+  const document = await getMedicalRequestDocument(request.documentStoragePath);
+  return { body: document.body, fileName: request.documentFileName, mimeType: request.documentMimeType ?? "application/octet-stream" };
 }
 
 export async function getPatientMedicalRequestDocument(userId, requestId) {
@@ -1055,6 +1079,7 @@ export async function getPatientMedicalRequestDocument(userId, requestId) {
     where: {
       id: requestId,
       patientId: patient.id,
+      deliveryMethod: "ONLINE",
       status: {
         in: ["RELEASED"],
       },
