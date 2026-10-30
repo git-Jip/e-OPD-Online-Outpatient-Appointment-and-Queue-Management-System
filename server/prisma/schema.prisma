@@ -331,6 +331,7 @@ model User {
   notifications             Notification[]
   paymentsRecorded          PaymentRecord[]      @relation("PaymentRecordedBy")
   paymentsVerified          PaymentRecord[]      @relation("PaymentVerifiedBy")
+  medicalRequestsCompleted  MedicalRequest[]     @relation("MedicalRequestCompletedBy")
   checkoutExceptionsReviewed PaymentCheckoutSession[] @relation("CheckoutExceptionReviewedBy")
   servicePriceRulesCreated  ServicePriceRule[]   @relation("ServicePriceRuleCreatedBy")
   servicePriceRulesUpdated  ServicePriceRule[]   @relation("ServicePriceRuleUpdatedBy")
@@ -1141,6 +1142,7 @@ model MedicalRequest {
   isDoctorCreated            Boolean              @default(false)
   reviewedBySecretaryId      String?              @db.Uuid
   releasedByDoctorId         String?              @db.Uuid
+  completedById              String?              @db.Uuid
   requestType                MedicalRequestType
   deliveryMethod             MedicalRequestDeliveryMethod @default(ONLINE)
   status                     MedicalRequestStatus @default(PENDING)
@@ -1161,6 +1163,7 @@ model MedicalRequest {
   reviewedAt                 DateTime?
   approvedAt                 DateTime?
   releasedAt                 DateTime?
+  completedAt                DateTime?
   mailboxReadAt              DateTime?
   cancellationReason         String?              @db.VarChar(500)
   cancelledAt                DateTime?
@@ -1170,6 +1173,7 @@ model MedicalRequest {
   appointment                Appointment?         @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
   reviewedBySecretary        DoctorSecretary?     @relation("MedicalRequestReviewedBySecretary", fields: [reviewedBySecretaryId], references: [id], onDelete: SetNull)
   releasedByDoctor           Doctor?              @relation("MedicalRequestReleasedByDoctor", fields: [releasedByDoctorId], references: [id], onDelete: SetNull)
+  completedBy                User?                @relation("MedicalRequestCompletedBy", fields: [completedById], references: [id], onDelete: SetNull)
   documentUploadedByDoctor   Doctor?              @relation("MedicalRequestDocumentUploadedByDoctor", fields: [documentUploadedByDoctorId], references: [id], onDelete: SetNull)
   paymentRecord              PaymentRecord?
   notifications              Notification[]
@@ -1181,6 +1185,7 @@ model MedicalRequest {
   @@index([appointmentId])
   @@index([reviewedBySecretaryId])
   @@index([releasedByDoctorId])
+  @@index([completedById])
   @@index([documentUploadedByDoctorId])
   @@index([doctorId, status])
 }

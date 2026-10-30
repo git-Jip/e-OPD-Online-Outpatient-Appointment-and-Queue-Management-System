@@ -103,6 +103,21 @@ export async function reviewSecretaryMedicalRequest(requestId, details) {
   return response.data.request;
 }
 
+export async function fulfillSecretaryMedicalRequest(requestId, action) {
+  const response = await api.patch(
+    `/doctor/medical-requests/${encodeURIComponent(requestId)}/fulfill`,
+    { action },
+  );
+  return response.data.request;
+}
+
+export async function getSecretaryMedicalRequestDocument(requestId) {
+  const response = await api.get(`/doctor/medical-requests/${encodeURIComponent(requestId)}/document`, {
+    responseType: "blob",
+  });
+  return response.data;
+}
+
 export async function uploadDoctorMedicalRequestDocument(
   requestId,
   file,

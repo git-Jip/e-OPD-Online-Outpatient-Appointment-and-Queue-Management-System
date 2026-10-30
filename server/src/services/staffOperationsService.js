@@ -1074,7 +1074,7 @@ export async function recordSecretaryMedicalRequestPayment(
           message: fullyDiscounted
             ? "Your medical request bill was fully discounted. No payment was received or required."
             : onsitePaymentSubmitted
-              ? `Your onsite medical request payment of PHP ${Number(input.amountPaid).toFixed(2)} was recorded and verified. Your doctor can now release the prepared document.`
+              ? `Your onsite medical request payment of PHP ${Number(input.amountPaid).toFixed(2)} was recorded and verified. The secretary can now send your prepared copy or give it to you at the hospital.`
               : `Your medical request amount due is PHP ${amountDue.toFixed(2)}.`,
           sentAt: new Date(),
         },
@@ -1156,7 +1156,7 @@ async function verifyPaymentRecord(userId, payment, input) {
         message:
           input.status === "VERIFIED"
             ? payment.medicalRequestId
-              ? "Your medical request payment has been verified. The document can now be released by your doctor."
+              ? "Your medical request payment has been verified. The secretary can now send your prepared copy or give it to you at the hospital."
               : "Your OPD payment has been verified."
             : `Payment verification was rejected: ${input.rejectionReason}`,
         sentAt: new Date(),

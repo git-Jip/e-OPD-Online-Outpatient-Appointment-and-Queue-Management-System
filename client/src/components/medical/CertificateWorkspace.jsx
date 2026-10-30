@@ -244,7 +244,7 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
       } else {
         await finalizeMedicalCertificate(source.id, draft, source.editor.revision);
         if (!mountedRef.current) return;
-        setDirty(false); setConfirmed(false); setPreviewIsCurrent(false); setMessage("Certificate ready for release."); onPrepared?.();
+        setDirty(false); setConfirmed(false); setPreviewIsCurrent(false); setMessage("Certificate prepared. The secretary will handle payment and delivery."); onPrepared?.();
         const result = await getMedicalCertificate(source.id);
         if (mountedRef.current) acceptEditor(result);
       }
@@ -253,7 +253,7 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
   }
 
   const certificateNumber = data?.versions?.[0]?.certificateNumber;
-  const documentStatus = data?.status === "ISSUED" ? "Issued · Read-only" : data?.status === "READY_FOR_RELEASE" ? "Ready for release" : dirty ? "Unsaved changes" : "Draft";
+  const documentStatus = data?.status === "ISSUED" ? actualDelivery === "HOSPITAL_PICKUP" ? "Completed - Read-only" : "Sent to patient - Read-only" : data?.status === "READY_FOR_RELEASE" ? "With secretary" : dirty ? "Unsaved changes" : "Draft";
   const automaticField = "aesthetic-input mt-1.5 rounded-lg bg-canvas-soft/60 text-sm text-ink-soft";
 
   return <section ref={rootRef} aria-label="Certificate workspace" className="scroll-mt-6 overflow-hidden rounded-2xl border border-hairline bg-white">
@@ -282,6 +282,14 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
           <label className="block text-sm font-medium text-ink">Doctor<input readOnly value={context.doctorName || "Loading doctor details..."} className={automaticField} /></label>
           <label className="block text-sm font-medium text-ink">Doctor's specialization<input aria-label="Doctor's specialization" readOnly value={specialty || "Not recorded in your profile"} className={automaticField} /></label>
         </div>
+        {!certificateId ? <fieldset disabled={Boolean(busy) || !patient} className="space-y-2">
+          <legend className="text-sm font-medium text-ink">How will the patient receive it?</legend>
+          <div className="grid gap-3 sm:grid-cols-2">{medicalRequestDeliveryOptions.map((option) => <label key={option.value} className={`flex items-start gap-3 rounded-xl border p-3 text-sm ${actualDelivery === option.value ? "border-brand-500 bg-brand-50" : "border-hairline bg-white"} ${pickupRequired && option.value === "ONLINE" ? "opacity-50" : ""}`}>
+            <input type="radio" name="certificateDelivery" value={option.value} aria-label={option.label} checked={actualDelivery === option.value} disabled={pickupRequired && option.value === "ONLINE"} onChange={() => { setDeliveryMethod(option.value); setIdempotencyKey(crypto.randomUUID()); edited(); }} className="mt-1 accent-brand-700" />
+            <span><span className="block font-medium text-ink">{option.label}</span><span className="mt-1 block text-xs leading-5 text-ink-soft">{option.description}</span></span>
+          </label>)}</div>
+          {pickupRequired ? <p className="text-xs leading-5 text-ink-soft">This patient has no connected account, so the printed document must be handed over at the hospital.</p> : null}
+        </fieldset> : <p className="text-sm text-ink-soft">Delivery: <span className="font-medium text-ink">{medicalRequestDeliveryOptions.find((option) => option.value === actualDelivery)?.label ?? actualDelivery}</span></p>}
       </section>
       <section aria-label="Certificate details" className="border-t border-hairline pt-5">
         <label className="block text-sm font-medium text-ink">Scope / remarks<textarea value={draft.statement} onChange={(event) => updateDraft("statement", event.target.value)} disabled={disabled} maxLength={2000} minLength={10} rows={6} className="aesthetic-input mt-1.5 w-full rounded-lg text-sm font-normal leading-6 disabled:bg-canvas-soft disabled:opacity-80" placeholder="Enter the medical findings, scope, or advice you confirm for this patient. Use a new line for each point." /><span className="mt-1.5 block text-right text-xs font-normal text-ink-soft">{draft.statement.length}/2,000 characters</span></label>
@@ -294,7 +302,7 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
         {canEdit && (drawingSignature || !signatureImage?.dataUrl) ? <div className="mt-4"><SignaturePad key={signaturePadVersion} disabled={Boolean(busy)} saving={busy === "signature-save"} onSave={saveSignature} onDirtyChange={setSignatureDirty} onCancel={signatureImage?.dataUrl ? () => { setDrawingSignature(false); setSignatureDirty(false); } : undefined} /></div> : <div className="mt-4 w-full max-w-sm rounded-lg border border-hairline bg-white p-3">{signatureImage?.dataUrl ? <img src={signatureImage.dataUrl} alt="Doctor certificate signature" className="h-28 w-full object-contain" /> : <p className="text-sm text-ink-soft">No saved signature.</p>}</div>}
         <div className="mt-4 flex flex-wrap items-end justify-between gap-3 text-sm"><div><p className="break-words font-medium text-ink">{context.doctorName || "Loading doctor details..."}</p><p className="mt-1 text-xs text-ink-soft">PRC License No. {context.licenseNumber || "Not recorded"}</p></div>{canEdit ? <button type="button" disabled={Boolean(busy) || drawingSignature || signatureDirty} onClick={refreshSignature} className="text-xs font-semibold text-brand-700 underline underline-offset-2 disabled:opacity-50">Refresh signature</button> : null}</div>
       </section>
-      <p className="text-xs leading-5 text-ink-soft">{actualDelivery === "HOSPITAL_PICKUP" ? "Collect at the hospital after payment and release." : "Available in the patient's account after payment and release."}</p>
+      <p className="text-xs leading-5 text-ink-soft">{actualDelivery === "HOSPITAL_PICKUP" ? "The secretary handles payment, printing, and hospital handover." : "The secretary verifies payment and sends the document to the patient's account."}</p>
       {!canEdit ? <p className="text-sm text-ink-soft">Issued certificates are read-only and keep their original details and signature.</p> : null}
       {certificateNumber ? <p className="break-all text-xs text-ink-soft">Certificate reference: {certificateNumber}</p> : null}
         {preservedDetails ? <details className="rounded-xl border border-hairline bg-white p-4 text-sm"><summary className="cursor-pointer font-medium text-ink">Existing certificate details</summary><dl className="mt-4 space-y-3 text-ink-soft"><div><dt className="text-xs">Purpose</dt><dd className="mt-1 whitespace-pre-wrap break-words text-ink">{purpose || "Medical certificate"}</dd></div>{context.consultationDate ? <div><dt className="text-xs">Linked consultation</dt><dd className="mt-1 text-ink">{displayCertificateDate(context.consultationDate)}</dd></div> : null}{draft.recommendations ? <div><dt className="text-xs">Saved recommendations</dt><dd className="mt-1 whitespace-pre-wrap break-words text-ink">{draft.recommendations}</dd></div> : null}{draft.validUntil ? <div><dt className="text-xs">Valid until</dt><dd className="mt-1 text-ink">{displayCertificateDate(draft.validUntil)}</dd></div> : null}<div><dt className="text-xs">Delivery</dt><dd className="mt-1 text-ink">{medicalRequestDeliveryOptions.find((option) => option.value === actualDelivery)?.label || actualDelivery}</dd></div></dl><p className="mt-4 text-xs leading-5 text-ink-soft">These saved details are preserved when you update the scope or remarks.</p></details> : null}

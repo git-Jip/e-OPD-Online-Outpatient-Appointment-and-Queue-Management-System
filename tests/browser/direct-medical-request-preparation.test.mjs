@@ -132,7 +132,7 @@ try {
   await article("Lina Cruz").locator('input[type="file"]').setInputFiles({ name: "abstract.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\nFictional abstract\n") });
   await article("Lina Cruz").getByRole("button", { name: "Upload and notify patient", exact: true }).click();
   await expect.poll(() => writes.length).toBe(1);
-  await expect(article("Lina Cruz").getByText("Document prepared", { exact: true })).toBeVisible();
+  await expect(article("Lina Cruz").getByText("With secretary", { exact: true })).toBeVisible();
   assert.equal(writes[0].method, "POST", "Doctor prepares a submitted request without approval first.");
   await expect(article("Lina Cruz").locator("button").filter({ hasText: /^Replace document$/ })).toBeEnabled();
   await page.setViewportSize({ width: 390, height: 844 });
