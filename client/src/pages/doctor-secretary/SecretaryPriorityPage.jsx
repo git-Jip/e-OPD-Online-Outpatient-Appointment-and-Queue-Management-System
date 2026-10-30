@@ -176,8 +176,8 @@ export function SecretaryPriorityPage() {
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-hairline px-5 py-4 sm:px-6">
           <div role="tablist" aria-label="Priority claims" className="inline-flex gap-1 rounded-xl bg-canvas-muted p-1">
             {[
-              { value: "PENDING", label: "Pending", count: pending.length },
-              { value: "REVIEWED", label: "Reviewed", count: reviewed.length },
+              { value: "PENDING", label: "Pending" },
+              { value: "REVIEWED", label: "Reviewed" },
             ].map((item) => (
               <button
                 key={item.value}
@@ -185,6 +185,7 @@ export function SecretaryPriorityPage() {
                 role="tab"
                 type="button"
                 aria-selected={tab === item.value}
+                data-view-tab
                 aria-controls="priority-claims-panel"
                 tabIndex={tab === item.value ? 0 : -1}
                 onClick={() => setTab(item.value)}
@@ -198,7 +199,6 @@ export function SecretaryPriorityPage() {
                 className={`flex min-h-10 items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${tab === item.value ? "bg-white text-brand-800 shadow-sm" : "text-ink-soft hover:text-ink"}`}
               >
                 {item.label}
-                <span className={`min-w-5 rounded-md px-1.5 py-0.5 text-center text-xs ${tab === item.value ? "bg-brand-50 text-brand-800" : "bg-white/70 text-ink-soft"}`}>{loading ? "–" : item.count}</span>
               </button>
             ))}
           </div>
@@ -277,11 +277,6 @@ export function SecretaryPriorityPage() {
             </>
           )}
         </div>
-      </div>
-
-      <div className="flex items-start gap-3 px-1 text-sm leading-6 text-ink-soft">
-        <LineIcon name="shield" className="mt-0.5 h-5 w-5 shrink-0 text-brand-700" />
-        <p>Verify the patient’s physical ID or maternal record at the clinic before approving. A supporting upload is optional.</p>
       </div>
 
       <FormDialog

@@ -6,6 +6,20 @@
   padding-right: 2.5rem;
 }
 
+/* Only view tabs opt in; selected records, navigation and form toggles keep
+   their own styles. Unlayered so a page's utility hover cannot erase selection. */
+button[data-view-tab][aria-selected="true"],
+button[data-view-tab][aria-pressed="true"] {
+  background-color: var(--color-brand-800);
+  border-color: var(--color-brand-800);
+  color: white;
+}
+
+button[data-view-tab]:focus-visible {
+  outline: 2px solid var(--color-brand-600);
+  outline-offset: 2px;
+}
+
 /* The colour system.
  *
  * Every colour the interface uses is named here for what it MEANS, not for what

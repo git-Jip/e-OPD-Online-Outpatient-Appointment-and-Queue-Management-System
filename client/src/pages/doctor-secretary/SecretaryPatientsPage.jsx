@@ -15,8 +15,8 @@ export function SecretaryPatientsPage() {
   return (
     <PatientDirectoryPage
       headerClassName="secretary-hero-card"
-      title="Doctor's patients"
-      subtitle="Patients with completed consultations under your assigned doctor are shown here."
+      title="Patient records"
+      subtitle="Completed consultations with your assigned doctor."
       mode="secretary"
       loadPatients={loadCompletedPatients}
       archivePatient={archiveDoctorPatient}

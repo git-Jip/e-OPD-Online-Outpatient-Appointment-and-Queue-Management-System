@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { Pager } from "../../components/common/Pager.jsx";
+import { LineIcon } from "../../components/navigation/LineIcon.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { api, getApiError } from "../../services/api.js";
 import { FormDialog } from "../../components/common/FormDialog.jsx";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog.jsx";
 import { PatientRecordModal } from "../../components/patient/PatientRecordModal.jsx";
-import { PatientNameItem } from "../../components/patient/PatientDirectoryRow.jsx";
+import { PatientNameItem, SecretaryPatientRow } from "../../components/patient/PatientDirectoryRow.jsx";
 
 const archiveReason = "Archived from the patient directory.";
 
@@ -58,6 +58,7 @@ export function PatientDirectoryPage({
   const [workingPatientId, setWorkingPatientId] = useState("");
   const activeRef = useRef(false);
   const requestRef = useRef(0);
+  const pageSelectionRef = useRef(null);
 
   const refreshPatients = useCallback(async () => {
     const request = ++requestRef.current;
@@ -104,12 +105,26 @@ export function PatientDirectoryPage({
     }
   }, [loadPatients, submittedSearch, view, pageIndex, pageCursors]);
 
-  function resetPagesAndSelection() {
+  const resetPagesAndSelection = useCallback(() => {
     setPageIndex(0);
     setPageCursors([null]);
     setNextCursor(null);
     setSelectedPatients(new Map());
-  }
+  }, []);
+
+  useEffect(() => {
+    const next = search.trim();
+    if (!isCompactHeader || next === submittedSearch) return;
+    const timer = window.setTimeout(() => {
+      requestRef.current += 1;
+      setPatients([]);
+      setSelectedPatient(null);
+      setLoading(true);
+      resetPagesAndSelection();
+      setSubmittedSearch(next);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [isCompactHeader, search, submittedSearch, resetPagesAndSelection]);
 
   function nextPage() {
     if (!nextCursor) return;
@@ -140,6 +155,11 @@ export function PatientDirectoryPage({
   }
 
   const pageAllSelected = patients.length > 0 && patients.every((patient) => selectedPatients.has(patient.id));
+  const pagePartSelected = !pageAllSelected && patients.some((patient) => selectedPatients.has(patient.id));
+
+  useEffect(() => {
+    if (pageSelectionRef.current) pageSelectionRef.current.indeterminate = pagePartSelected;
+  }, [pagePartSelected, loading, view]);
 
   function togglePageSelection() {
     setSelectedPatients((current) => {
@@ -316,13 +336,20 @@ export function PatientDirectoryPage({
   }
 
   const searchForm = (
-    <form onSubmit={submitSearch} className="flex w-full flex-col gap-3 sm:flex-row">
+    <form onSubmit={submitSearch} className={isCompactHeader ? "flex w-full min-w-0 gap-2 xl:max-w-2xl" : "flex w-full flex-col gap-2 sm:flex-row"}>
       <div className="relative min-w-0 flex-1">
+        {isCompactHeader ? (
+          <svg aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-soft" viewBox="0 0 24 24" fill="none">
+            <circle cx="10.5" cy="10.5" r="6.5" stroke="currentColor" strokeWidth="1.8" />
+            <path d="m16 16 4.5 4.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+          </svg>
+        ) : null}
         <input
+          aria-label="Search patients"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          className="aesthetic-input w-full pr-12"
-          placeholder="Search by name, contact number, or email"
+          className={`aesthetic-input w-full min-w-0 pr-12 ${isCompactHeader ? "pl-10" : ""}`}
+          placeholder={isCompactHeader ? "Search name, phone, or email" : "Search by name, contact number, or email"}
         />
         {search || submittedSearch ? (
           <button
@@ -357,9 +384,14 @@ export function PatientDirectoryPage({
           </button>
         ) : null}
       </div>
-      <button type="submit" className="primary-action px-6">
-        Search
-      </button>
+      {!isCompactHeader ? <button type="submit" className="primary-action px-6">Search</button> : null}
+      {isCompactHeader && canArchive ? (
+        <button type="button" aria-label={view === "ARCHIVED" ? "Restore selected" : "Archive"} className="quiet-action inline-flex shrink-0 items-center justify-center gap-2 px-3 py-2.5 text-sm disabled:cursor-not-allowed disabled:opacity-50" disabled={loading || !selectedPatients.size || Boolean(workingPatientId)} onClick={() => view === "ARCHIVED" ? setRestoreTargets([...selectedPatients.values()]) : openArchiveDialog([...selectedPatients.values()])}>
+          <LineIcon name="archive" className="h-4 w-4" />
+          <span className="sm:hidden">{view === "ARCHIVED" ? "Restore" : "Archive"}</span>
+          <span className="hidden sm:inline">{view === "ARCHIVED" ? "Restore selected" : "Archive"}</span>
+        </button>
+      ) : null}
     </form>
   );
 
@@ -388,7 +420,7 @@ export function PatientDirectoryPage({
       : `${patients.length} patient records on this page`;
 
   const viewFilter = (
-    <div className="flex flex-wrap gap-2" role="group" aria-label="Patient view">
+    <div className={isCompactHeader ? "flex w-fit shrink-0 gap-1 rounded-xl bg-canvas-soft p-1" : "flex flex-wrap gap-2"} role="group" aria-label="Patient view">
       {[
         { label: "Active", value: "ACTIVE" },
         { label: "Archived", value: "ARCHIVED" },
@@ -397,12 +429,11 @@ export function PatientDirectoryPage({
           key={option.value}
           type="button"
           aria-pressed={view === option.value}
+          data-view-tab
           onClick={() => changeView(option.value)}
-          className={`rounded-full border px-4 py-2 text-sm font-semibold transition ${
-            view === option.value
-              ? "border-accent-cta bg-accent-cta text-white"
-              : "border-hairline bg-white text-ink-soft hover:bg-canvas-soft"
-          }`}
+          className={isCompactHeader
+            ? `rounded-lg px-4 py-2.5 text-sm font-medium transition ${view === option.value ? "bg-white text-brand-900 shadow-sm" : "text-ink-soft hover:text-ink"}`
+            : `rounded-full border px-4 py-2 text-sm font-semibold transition ${view === option.value ? "border-accent-cta bg-accent-cta text-white" : "border-hairline bg-white text-ink-soft hover:bg-canvas-soft"}`}
         >
           {option.label}
         </button>
@@ -413,24 +444,16 @@ export function PatientDirectoryPage({
   return (
     <section>
       {isCompactHeader ? (
-        <PageHeader
-          title={title}
-          description={subtitle}
-          actions={refreshButton}
-          filters={
-            <div className="flex w-full flex-col gap-3">
-              {searchForm}
-              {viewFilter}
+        <div className="mb-8 flex flex-col gap-5 pt-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 items-start gap-4">
+            <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl border border-brand-100 bg-brand-50 text-brand-800"><LineIcon name="users" className="h-6 w-6" /></span>
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.12em] text-brand-800">Patient directory</p>
+              <h1 className="mt-1 text-3xl font-semibold tracking-tight">{title}</h1>
+              <p className="mt-2 text-sm leading-6 text-ink-soft">{subtitle}</p>
             </div>
-          }
-          meta={
-            <>
-              <span>{recordCountText}</span>
-              <span aria-hidden="true">·</span>
-              <span>{updatedText}</span>
-            </>
-          }
-        />
+          </div>
+        </div>
       ) : (
         <div className={headerClassName}>
           <p className="text-sm font-semibold text-(--hero-eyebrow)">
@@ -464,7 +487,13 @@ export function PatientDirectoryPage({
       )}
 
       <div className="mt-4 overflow-hidden rounded-xl border border-hairline bg-white">
-        {canArchive && patients.length > 0 ? (
+        {isCompactHeader ? (
+          <div className="flex flex-col gap-4 border-b border-hairline p-5 sm:px-6 xl:flex-row xl:items-center xl:justify-between">
+            {viewFilter}
+            {searchForm}
+          </div>
+        ) : null}
+        {!isCompactHeader && canArchive && patients.length > 0 ? (
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline bg-canvas-soft/70 px-5 py-3">
             <label className="flex items-center gap-3 text-sm font-medium text-ink-soft">
               <input type="checkbox" checked={pageAllSelected} onChange={togglePageSelection} disabled={loading || Boolean(workingPatientId)} className="h-4 w-4 accent-[var(--color-accent-cta)]" />
@@ -475,7 +504,32 @@ export function PatientDirectoryPage({
             </button>
           </div>
         ) : null}
-        {!loading && patients.length === 0 ? (
+        {isCompactHeader ? (
+          <div role="table" aria-label="Patient records" aria-busy={loading}>
+            <div role="rowgroup">
+              <div role="row" className="grid grid-cols-[1.125rem_minmax(0,1fr)] items-center gap-4 bg-canvas-soft/70 px-5 py-3 text-xs font-medium text-ink-soft sm:px-6 xl:grid-cols-[1.125rem_minmax(0,1.4fr)_minmax(0,1fr)_7rem_9rem]">
+                <div role="columnheader">{canArchive ? <input ref={pageSelectionRef} type="checkbox" aria-label="Select all patients on this page" checked={pageAllSelected} onChange={togglePageSelection} disabled={loading || !patients.length || Boolean(workingPatientId)} className="h-4 w-4 accent-[var(--color-brand-700)]" /> : null}</div>
+                <div role="columnheader">Patient</div>
+                <div role="columnheader" className="sr-only xl:not-sr-only">Contact</div>
+                <div role="columnheader" className="sr-only xl:not-sr-only">Completed visits</div>
+                <div role="columnheader" className="sr-only xl:not-sr-only">{view === "ARCHIVED" ? "Archived on" : "Latest visit"}</div>
+              </div>
+            </div>
+            <div role="rowgroup">
+              {loading ? (
+                <div role="row"><div role="cell" className="px-6 py-12 text-center text-sm text-ink-soft">Loading patient records...</div></div>
+              ) : !patients.length ? (
+                <div role="row"><div role="cell" className="flex flex-col items-center px-6 py-12 text-center">
+                  <span className="grid h-12 w-12 place-items-center rounded-2xl bg-canvas-soft text-ink-soft"><LineIcon name="users" className="h-6 w-6" /></span>
+                  <p className="mt-4 text-sm font-medium text-ink">{submittedSearch ? "No matching patients" : view === "ARCHIVED" ? "No archived patient records" : "No completed consultations yet"}</p>
+                  <p className="mt-2 max-w-sm text-sm leading-6 text-ink-soft">{submittedSearch ? "Try another name, phone number, or email." : view === "ARCHIVED" ? "Archived patients will appear here when you need to restore a record." : "Patient records will appear after a consultation with your assigned doctor is completed."}</p>
+                </div></div>
+              ) : patients.map((patient) => (
+                <SecretaryPatientRow key={patient.id} patient={patient} archived={view === "ARCHIVED"} isSelected={selectedPatients.has(patient.id)} onClick={() => setSelectedPatient(patient)} leading={canArchive ? <input type="checkbox" aria-label={`Select ${patient.name}`} checked={selectedPatients.has(patient.id)} disabled={loading || Boolean(workingPatientId)} onChange={() => toggleSelection(patient)} className="h-4 w-4 accent-[var(--color-brand-700)]" /> : null} />
+              ))}
+            </div>
+          </div>
+        ) : !loading && patients.length === 0 ? (
           <div className="p-8 text-center text-ink-soft">
             {view === "ARCHIVED"
               ? "No archived patients."

@@ -785,7 +785,7 @@ export function MedicalRequestsPage() {
       <div className="patient-hero-card flex items-center justify-between gap-5">
         <div>
           <p className="text-sm font-semibold text-accent-700">Patient documents</p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink">Medical requests</h1>
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink">Certificates &amp; Requests</h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-ink-soft sm:text-base">
             Request a document from your most recent completed appointment or clinic visit.
           </p>
@@ -996,6 +996,7 @@ export function MedicalRequestsPage() {
                     key={filter.value}
                     type="button"
                     aria-pressed={selected}
+                    data-view-tab
                     onClick={() => {
                       setActiveStatus(filter.value);
                       setSelectedRequestId("");

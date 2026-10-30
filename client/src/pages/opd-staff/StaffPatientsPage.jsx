@@ -14,7 +14,7 @@ export function StaffPatientsPage() {
     <section>
       <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="OPD patient information view">
         {[{ id: "directory", label: "Patient directory" }, { id: "duplicates", label: "Record Links" }].map((item) => (
-          <button key={item.id} type="button" aria-pressed={view === item.id} onClick={() => setView(item.id)} className={`rounded-lg px-4 py-2 text-sm font-semibold ${view === item.id ? "bg-accent-cta text-white" : "border border-hairline bg-white text-ink"}`}>{item.label}</button>
+          <button key={item.id} type="button" aria-pressed={view === item.id} data-view-tab onClick={() => setView(item.id)} className={`rounded-lg px-4 py-2 text-sm font-semibold ${view === item.id ? "bg-accent-cta text-white" : "border border-hairline bg-white text-ink"}`}>{item.label}</button>
         ))}
       </div>
       {view === "directory" ? (

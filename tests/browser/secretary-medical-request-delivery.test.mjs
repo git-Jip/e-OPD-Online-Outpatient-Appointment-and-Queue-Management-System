@@ -7,7 +7,6 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { chromium, expect } from "@playwright/test";
-import { selectDropdown } from "../helpers/searchableSelect.js";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const { createServer } = await import(pathToFileURL(path.join(root, "client/node_modules/vite/dist/node/index.js")));
@@ -33,7 +32,14 @@ const server = await createServer({
     resolveId(id) { if (id === "/direct-medical-requests.jsx") return "/__direct-medical-requests.jsx"; },
     load(id) {
       if (id === "/__direct-medical-requests.jsx") return entry;
-      if (id.replaceAll("\\", "/").endsWith("/hooks/useRealtimeRefresh.js")) return "export function useRealtimeRefresh(){}";
+      if (id.replaceAll("\\", "/").endsWith("/hooks/useRealtimeRefresh.js")) return `
+        import {useEffect,useRef} from 'react';
+        export function useRealtimeRefresh(callback){
+          const current=useRef(callback);current.current=callback;
+          useEffect(()=>{const refresh=()=>current.current();window.addEventListener('delivery-fixture-refresh',refresh);
+            return()=>window.removeEventListener('delivery-fixture-refresh',refresh);},[]);
+        }
+      `;
     },
     configureServer(instance) {
       instance.middlewares.use(async (req, res, next) => {
@@ -78,6 +84,7 @@ try {
   let savedCertificate;
   const requests = [fixture("pickup", "Tomas Pickup", "HOSPITAL_PICKUP", "VERIFIED", false), fixture("online", "Amelia Online", "ONLINE"),
     fixture("unpaid", "Jefferson Unpaid", "HOSPITAL_PICKUP", "UNPAID"), fixture("unlinked", "Counter Online", "ONLINE", "VERIFIED", false)];
+  requests[2].purpose = "Employment document";
   let failCompletion = true;
   let releaseSend;
   const sendGate = new Promise((resolve) => { releaseSend = resolve; });
@@ -128,11 +135,39 @@ try {
   const pickup = card("Tomas Pickup");
   const online = card("Amelia Online");
   const unpaid = card("Jefferson Unpaid");
+  const search = page.getByRole("searchbox", { name: "Search requests", exact: true });
+  await expect(page.getByRole("tab", { name: /^Active requests/u })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tab", { name: /^Active requests/u }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("tab", { name: /^History/u })).toBeFocused();
+  await expect(page.getByRole("tabpanel")).toContainText("No request history yet");
+  await page.keyboard.press("Home");
+  await expect(page.getByRole("tab", { name: /^Active requests/u })).toBeFocused();
+  await expect(page.getByRole("article")).toHaveCount(4);
+  await page.screenshot({ path: path.join(cacheDirectory, "delivery-worklist-desktop.png"), fullPage: true });
+  await search.fill("JEFFERSON");
+  await expect(unpaid).toBeVisible();
+  await expect(page.getByRole("article")).toHaveCount(1);
+  await search.fill("online@eopd.test");
+  await expect(online).toBeVisible();
+  await expect(page.getByRole("article")).toHaveCount(1);
+  await search.fill("Employment document");
+  await expect(unpaid).toBeVisible();
+  await expect(page.getByRole("article")).toHaveCount(1);
+  await search.fill("09171234567");
+  await expect(page.getByRole("article")).toHaveCount(4);
+  await search.fill("No matching patient");
+  await expect(page.getByRole("article")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "No matching requests", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Clear search", exact: true }).click();
+  await expect(search).toHaveValue("");
+  await expect(page.getByRole("article")).toHaveCount(4);
+  assert.deepEqual(actions, [], "Searching must never perform a delivery action.");
   await expect(pickup.getByRole("button", { name: "Print certificate", exact: true })).toBeVisible();
   await expect(pickup.getByRole("button", { name: "Mark as completed", exact: true })).toBeVisible();
   await expect(unpaid.getByRole("button", { name: /Print|Mark as completed|Send to patient/u })).toHaveCount(0);
   await expect(unpaid.getByRole("link", { name: "Open payments", exact: true })).toHaveAttribute("href", "/secretary/payments");
-  await expect(unpaid).toContainText("Verify the payment for this document before sending or printing it.");
+  await expect(unpaid.getByText("Ready for delivery", { exact: true })).toHaveCount(0);
   await expect(card("Counter Online").getByRole("button", { name: "Send to patient", exact: true })).toBeDisabled();
   await pickup.getByRole("button", { name: "Print certificate", exact: true }).click();
   const preview = page.getByRole("dialog", { name: "Print certificate", exact: true });
@@ -157,19 +192,19 @@ try {
   await expect(confirmation).toHaveCount(0);
   await expect(pickup).toHaveCount(0);
   await expect(page.getByRole("status")).toHaveText("Medical request completed.");
-  await selectDropdown(page.getByRole("combobox", { name: "Show", exact: true }), "HISTORY");
+  await page.getByRole("tab", { name: /^History/u }).click();
   await expect(pickup).toContainText("Completed");
   await expect(pickup.getByRole("button", { name: "Print certificate", exact: true })).toBeVisible();
   await expect(pickup.getByRole("button", { name: "Mark as completed", exact: true })).toHaveCount(0);
   await expect(pickup.getByText(/Collected/u)).toHaveCount(0);
-  await selectDropdown(page.getByRole("combobox", { name: "Show", exact: true }), "WORK");
+  await page.getByRole("tab", { name: /^Active requests/u }).click();
   await online.getByRole("button", { name: "Send to patient", exact: true }).click();
   await expect(online.getByRole("button", { name: "Sending...", exact: true })).toBeDisabled();
   releaseSend();
   await expect(online).toHaveCount(0);
   await expect(page.getByRole("status")).toHaveText("Document sent to the patient.");
   assert.deepEqual(actions.map((item) => item.action), ["COMPLETE_PICKUP", "COMPLETE_PICKUP", "SEND_ONLINE"]);
-  await selectDropdown(page.getByRole("combobox", { name: "Show", exact: true }), "HISTORY");
+  await page.getByRole("tab", { name: /^History/u }).click();
   await expect(online).toContainText("Sent to patient");
   await expect(online.getByRole("button", { name: "View copy", exact: true })).toBeVisible();
   await expect(online.getByRole("button", { name: "Send to patient", exact: true })).toHaveCount(0);
@@ -192,6 +227,86 @@ try {
   assert.equal(savedCertificate.draft.statement, "This patient prefers a printed certificate at the hospital.");
   await expect(workspace.getByRole("radio")).toHaveCount(0);
   await expect(workspace.getByText("Pick it up at the hospital", { exact: true })).toBeVisible();
+
+  // A response larger than one page exercises the real worklist slicing without
+  // adding records or making delivery actions against an application database.
+  const extraHistory = Array.from({ length: 21 }, (_, index) => ({
+    ...fixture(`history-${index + 1}`, `Archived Patient ${String(index + 1).padStart(2, "0")}`, "HOSPITAL_PICKUP"),
+    status: "RELEASED", createdAt: new Date(Date.parse("2026-10-30T04:00:00Z") - index * 60000).toISOString(),
+    completedAt: "2026-10-30T05:00:00Z",
+  }));
+  const extraActive = Array.from({ length: 12 }, (_, index) => fixture(
+    `active-${index + 1}`, `Active Patient ${String(index + 1).padStart(2, "0")}`, "HOSPITAL_PICKUP",
+  ));
+  requests.unshift(...extraHistory, ...extraActive);
+  await page.setViewportSize({ width: 1360, height: 1000 });
+  await page.goto(`${baseUrl}/secretary/medical-requests`);
+  const previousPage = page.getByRole("button", { name: "Previous page of requests", exact: true });
+  const nextPage = page.getByRole("button", { name: "Next page of requests", exact: true });
+  const patientNames = () => page.getByRole("article").getByRole("heading").allTextContents();
+  await expect(page.getByRole("heading", { name: "Certificates & Requests", exact: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Active requests", exact: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "History", exact: true })).toBeVisible();
+  await expect(page.getByText("Page 1 of 2", { exact: true })).toBeVisible();
+  await expect(page.getByRole("article")).toHaveCount(10);
+  assert.deepEqual(await patientNames(), extraActive.slice(0, 10).map((item) => item.patient.name));
+  await expect(previousPage).toBeDisabled(); await expect(nextPage).toBeEnabled();
+  await nextPage.click();
+  await expect(page.getByText("Page 2 of 2", { exact: true })).toBeVisible();
+  await expect(page.getByRole("article")).toHaveCount(4);
+  await expect(nextPage).toBeDisabled();
+  await search.fill("Active Patient 01");
+  await expect(page.getByText("Page 1 of 1", { exact: true })).toBeVisible();
+  assert.deepEqual(await patientNames(), ["Active Patient 01"]);
+  await search.fill("");
+  await expect(page.getByText("Page 1 of 2", { exact: true })).toBeVisible();
+  await nextPage.click();
+  await page.getByRole("tab", { name: "History", exact: true }).click();
+  await expect(page.getByText("Page 1 of 3", { exact: true })).toBeVisible();
+  await expect(page.getByRole("article")).toHaveCount(10);
+  assert.deepEqual(await patientNames(), extraHistory.slice(0, 10).map((item) => item.patient.name));
+  await nextPage.click();
+  await expect(page.getByText("Page 2 of 3", { exact: true })).toBeVisible();
+  assert.deepEqual(await patientNames(), extraHistory.slice(10, 20).map((item) => item.patient.name));
+  await nextPage.click();
+  await expect(page.getByText("Page 3 of 3", { exact: true })).toBeVisible();
+  assert.deepEqual(await patientNames(), ["Archived Patient 21", "Tomas Pickup", "Amelia Online"]);
+  await expect(nextPage).toBeDisabled();
+  await search.fill("Archived Patient 01");
+  await expect(page.getByText("Page 1 of 1", { exact: true })).toBeVisible();
+  assert.deepEqual(await patientNames(), ["Archived Patient 01"]);
+  await search.fill("");
+  await expect(page.getByText("Page 1 of 3", { exact: true })).toBeVisible();
+  await page.screenshot({ path: path.join(cacheDirectory, "request-pagination-desktop.png"), fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await nextPage.click();
+  await expect(page.getByText("Page 2 of 3", { exact: true })).toBeVisible();
+  await expect(page.getByRole("article")).toHaveCount(10);
+  assert.equal(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), true);
+  await page.screenshot({ path: path.join(cacheDirectory, "request-pagination-mobile.png"), fullPage: true });
+  await previousPage.click();
+  await expect(page.getByText("Page 1 of 3", { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 1360, height: 1000 });
+  await nextPage.click(); await nextPage.click();
+  for (let index = requests.length - 1; index >= 0; index--) {
+    if (requests[index].id.startsWith("history-") && Number(requests[index].id.split("-")[1]) > 10) requests.splice(index, 1);
+  }
+  await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("delivery-fixture-refresh")));
+  await expect(page.getByText("Page 2 of 2", { exact: true })).toBeVisible();
+  assert.deepEqual(await patientNames(), ["Tomas Pickup", "Amelia Online"]);
+  await previousPage.click();
+  await expect(page.getByText("Page 1 of 2", { exact: true })).toBeVisible();
+  await nextPage.click();
+  for (let index = requests.length - 1; index >= 0; index--) {
+    if (requests[index].id.startsWith("history-")) requests.splice(index, 1);
+  }
+  await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("delivery-fixture-refresh")));
+  await expect(page.getByText("Page 1 of 1", { exact: true })).toBeVisible();
+  await expect(previousPage).toBeDisabled(); await expect(nextPage).toBeDisabled();
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), true);
+  await page.screenshot({ path: path.join(cacheDirectory, "request-pagination-single-page-mobile.png"), fullPage: true });
+  assert.deepEqual(actions.map((item) => item.action), ["COMPLETE_PICKUP", "COMPLETE_PICKUP", "SEND_ONLINE"], "Paging and searching cannot change request delivery.");
   assert.deepEqual(errors, []); assert.deepEqual(unexpected, []);
-  process.stdout.write(`Secretary delivery UI passed: own-bill payment gate, print-only GET, explicit handover confirmation and failed-retry retention, pickup Completed history, online SEND_ONLINE, account gate, busy locks and object URL cleanup. Screenshots: ${cacheDirectory}\n`);
+  process.stdout.write(`Secretary delivery UI passed: patient/contact/document-purpose search and empty results, active/history tabs, ten-record pagination and preserved order, search/tab resets and shrinking-list page clamp, own-bill payment gate, print-only GET, explicit handover confirmation and failed-retry retention, pickup Completed history, online SEND_ONLINE, account gate, busy locks and object URL cleanup. Screenshots: ${cacheDirectory}\n`);
 } finally { await browser?.close(); await server.close(); }

@@ -28,7 +28,7 @@ const quickActions = [
     tone: "bg-brand-50 text-brand-700 ring-brand-100",
   },
   {
-    title: "Medical requests",
+    title: "Certificates & Requests",
     description: "Request and collect approved outpatient documents.",
     href: "/patient/medical-requests",
     icon: "document",

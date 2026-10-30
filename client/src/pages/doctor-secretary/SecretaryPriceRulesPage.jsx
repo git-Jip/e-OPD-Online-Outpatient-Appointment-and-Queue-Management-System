@@ -36,31 +36,31 @@ const serviceTemplates = [
     description: "Standard consultation fee for by-schedule consultations.",
   },
   {
-    group: "Medical requests",
+    group: "Certificates & Requests",
     code: "REQUEST_MEDICAL_CERTIFICATE",
     name: "Medical certificate",
     description: "Fee for preparing a medical certificate request.",
   },
   {
-    group: "Medical requests",
+    group: "Certificates & Requests",
     code: "REQUEST_MEDICAL_ABSTRACT",
     name: "Medical abstract",
     description: "Fee for preparing a medical abstract request.",
   },
   {
-    group: "Medical requests",
+    group: "Certificates & Requests",
     code: "REQUEST_PRESCRIPTION_COPY",
     name: "Prescription copy",
     description: "Fee for releasing a prescription copy request.",
   },
   {
-    group: "Medical requests",
+    group: "Certificates & Requests",
     code: "REQUEST_LABORATORY_REQUEST",
     name: "Laboratory request",
     description: "Fee for preparing a laboratory request document.",
   },
   {
-    group: "Medical requests",
+    group: "Certificates & Requests",
     code: "REQUEST_OTHER",
     name: "Other medical request",
     description: "Fee for request types that need manual classification.",
@@ -271,7 +271,7 @@ export function SecretaryPriceRulesPage() {
       .map((rule) => ({
         ...rule,
         group: (rule.category ?? categoryForCode(rule.code)) === "MEDICAL_REQUEST"
-          ? "Medical requests"
+          ? "Certificates & Requests"
           : (rule.category ?? categoryForCode(rule.code)) === "APPOINTMENT"
             ? "Appointments"
             : "Other rates",

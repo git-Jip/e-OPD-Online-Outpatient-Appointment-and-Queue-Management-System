@@ -1,8 +1,8 @@
 import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
+import { LineIcon } from "../../components/navigation/LineIcon.jsx";
 import { getApiError } from "../../services/api.js";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import {
@@ -15,13 +15,11 @@ import {
   updateSecretaryQueueStatus,
   verifySecretaryPriorityRequest,
 } from "../../services/doctorModuleService.js";
-import { formatLongDate } from "../../utils/date.js";
 import {
   getAppointmentCheckInWindow,
   getHospitalDateText,
 } from "../../utils/appointmentCheckInWindow.js";
 
-const today = getHospitalDateText();
 const queueReadyStatuses = ["CONFIRMED", "CHECKED_IN"];
 const legacyAutoAssignStatuses = ["CHECKED_IN"];
 const secondaryQueueActions = {
@@ -46,8 +44,7 @@ function formatStatus(status) {
 
 export function SecretaryQueuePage() {
   const [appointments, setAppointments] = useState([]);
-  const [date, setDate] = useState(today);
-  const [lastUpdatedAt, setLastUpdatedAt] = useState(null);
+  const [date, setDate] = useState(getHospitalDateText);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -61,6 +58,8 @@ export function SecretaryQueuePage() {
   const [verificationNotes, setVerificationNotes] = useState({});
   const [verifyingRequestId, setVerifyingRequestId] = useState("");
   const [currentTime, setCurrentTime] = useState(() => new Date());
+  const today = getHospitalDateText(currentTime);
+  const isPastDate = date < today;
   const autoAssigningRef = useRef(false);
 
   const loadQueue = useCallback(async () => {
@@ -101,15 +100,15 @@ export function SecretaryQueuePage() {
         setAppointments(result.appointments);
       }
 
-      setLastUpdatedAt(new Date());
     } catch (requestError) {
       setError(getApiError(requestError));
     } finally {
       setLoading(false);
     }
-  }, [date]);
+  }, [date, today]);
 
   async function callPatient(queueId) {
+    if (date < getHospitalDateText()) return;
     setError("");
     setMessage("");
     setCallingQueueId(queueId);
@@ -125,6 +124,7 @@ export function SecretaryQueuePage() {
   }
 
   async function changeQueueStatus(queueId, status) {
+    if (date < getHospitalDateText()) return;
     setError("");
     setMessage("");
     setUpdatingQueueAction(`${queueId}:${status}`);
@@ -140,6 +140,7 @@ export function SecretaryQueuePage() {
   }
 
   async function changeSession(sessionId, status) {
+    if (date < getHospitalDateText()) return;
     setError("");
     setMessage("");
     setUpdatingSession(true);
@@ -155,6 +156,7 @@ export function SecretaryQueuePage() {
   }
 
   async function requestPriority(queueId) {
+    if (date < getHospitalDateText()) return;
     setError("");
     setMessage("");
     const category = prioritySelections[queueId] ?? "SENIOR_CITIZEN";
@@ -168,6 +170,7 @@ export function SecretaryQueuePage() {
   }
 
   async function reviewPriority(requestId, decision) {
+    if (date < getHospitalDateText()) return;
     setError("");
     setMessage("");
     setVerifyingRequestId(requestId);
@@ -195,6 +198,7 @@ export function SecretaryQueuePage() {
   }
 
   async function notifyPatient(queueId, noticeType) {
+    if (date < getHospitalDateText()) return;
     setError("");
     setMessage("");
     setNotifyingQueueId(`${queueId}:${noticeType}`);
@@ -216,6 +220,7 @@ export function SecretaryQueuePage() {
   }
 
   async function assignQueue(appointmentId) {
+    if (date < getHospitalDateText()) return;
     setError("");
     setMessage("");
     setAssigningAppointmentId(appointmentId);
@@ -266,9 +271,6 @@ export function SecretaryQueuePage() {
       .sort((left, right) => left.startTime.localeCompare(right.startTime)),
     [appointments],
   );
-  const servingAppointment = queuedAppointments.find((appointment) => appointment.queue.status === "SERVING");
-  const servingPriority = servingAppointment?.queue.priority;
-  const isServingPriorityApproved = servingPriority?.status === "APPROVED";
   const pendingPriorityCount = queuedAppointments.filter(
     (appointment) =>
       appointment.queue.priority?.status === "PENDING" &&
@@ -289,7 +291,6 @@ export function SecretaryQueuePage() {
     const queueStatus = appointment.queue.status;
     const canNotify = ["WAITING", "SKIPPED", "CALLED"].includes(queueStatus);
     const activePosition = appointment.queue.boardPosition;
-    const isThirdInLine = queueStatus === "WAITING" && activePosition === 3;
     const priorityClaim = appointment.queue.priority;
     const isApprovedPriority = priorityClaim?.status === "APPROVED";
     const canAddPriority = !priorityClaim && ["WAITING", "CALLED"].includes(queueStatus);
@@ -300,32 +301,27 @@ export function SecretaryQueuePage() {
       ["WAITING", "CALLED"].includes(queueStatus) &&
       date === today;
     const secondaryActions = secondaryQueueActions[queueStatus] ?? [];
-    const hasMoreActions = canAddPriority || canReviewPriority || secondaryActions.length > 0;
+    const hasMoreActions = canNotify || canAddPriority || canReviewPriority || secondaryActions.length > 0;
 
     return (
-      <article key={appointment.id} className="grid gap-4 px-5 py-4 transition hover:bg-canvas-soft/70 md:grid-cols-[3rem_minmax(0,1fr)_auto] md:items-center">
+      <article key={appointment.id} className={`grid grid-cols-[3rem_minmax(0,1fr)] gap-x-4 gap-y-3 px-5 py-5 transition sm:px-6 xl:grid-cols-[3rem_minmax(0,1fr)_auto] xl:items-center ${queueStatus === "SERVING" ? "bg-brand-50/60" : "hover:bg-canvas-soft/70"}`}>
         <div className={`grid h-11 w-11 place-items-center rounded-lg border text-xl font-semibold ${isApprovedPriority ? "border-accent-200 bg-accent-50 text-accent-700" : "border-brand-100 bg-brand-50 text-brand-800"}`}>{appointment.queue.queueNumber}</div>
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="font-semibold text-ink">{appointment.patient.name}</h3>
-            <StatusBadge kind="queue" status={queueStatus} />
-            {activePosition ? <span className="text-xs font-semibold text-ink-soft">Line #{activePosition}</span> : null}
+            <h3 className="break-words font-semibold text-ink">{appointment.patient.name}</h3>
+            <StatusBadge kind="queue" status={queueStatus} label={queueStatus === "SERVING" ? "Now serving" : undefined} />
             {queueId === nextUpQueueId ? <span className="rounded-full border border-brand-200 bg-brand-50 px-2.5 py-1 text-xs font-semibold uppercase text-brand-800">Next up</span> : null}
             {priorityClaim ? <StatusBadge kind="priority" label={`${formatStatus(priorityClaim.category)} \u00b7 ${priorityStateLabel(priorityClaim.status)}`} status={priorityClaim.status} /> : null}
           </div>
-          <p className="mt-1 text-sm text-ink-soft">{appointment.patient.contactNumber} | {appointment.startTime} - {appointment.endTime}</p>
-          {appointment.reasonForVisit ? <p className="mt-1 truncate text-sm text-ink-soft">{appointment.reasonForVisit}</p> : null}
+          <p className="mt-2 break-words text-sm text-ink-soft">{appointment.patient.contactNumber || "No contact recorded"}</p>
+          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-ink-soft">
+            <span>{appointment.startTime} - {appointment.endTime}</span>
+            {activePosition ? <span>Position {activePosition}</span> : null}
+          </div>
+          {appointment.reasonForVisit ? <p className="mt-2 break-words text-sm text-ink-soft">{appointment.reasonForVisit}</p> : null}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 md:max-w-md md:justify-end">
-          {isThirdInLine ? (
-            <span className="text-xs font-semibold text-ink-soft">Third-in-line SMS is automatic</span>
-          ) : null}
-          {canNotify ? (
-            <button type="button" onClick={() => notifyPatient(queueId, "TURN")} disabled={notifyingQueueId === `${queueId}:TURN`} className="quiet-action px-3 py-2 text-sm disabled:opacity-50">
-              {notifyingQueueId === `${queueId}:TURN` ? "Notifying..." : "Notify patient"}
-            </button>
-          ) : null}
+        {!isPastDate ? <div className="col-start-2 flex min-w-0 flex-wrap items-center gap-2 xl:col-start-auto xl:max-w-sm xl:justify-end">
           {["WAITING", "SKIPPED"].includes(queueStatus) ? (
             <button type="button" onClick={() => callPatient(queueId)} disabled={callingQueueId === queueId} className="primary-action px-3 py-2 text-sm disabled:opacity-50">
               {callingQueueId === queueId ? "Updating..." : "Call patient"}
@@ -363,7 +359,12 @@ export function SecretaryQueuePage() {
           {hasMoreActions ? (
             <details className="w-full sm:relative sm:w-auto">
               <summary className="quiet-action inline-flex cursor-pointer list-none px-3 py-2 text-sm">More</summary>
-              <div className="mt-2 w-full rounded-lg border border-hairline bg-white p-3 sm:absolute sm:right-0 sm:z-20 sm:w-64">
+              <div className="mt-2 w-full rounded-lg border border-hairline bg-white p-3 shadow-sm sm:absolute sm:right-0 sm:z-20 sm:w-64">
+                {canNotify ? (
+                  <button type="button" onClick={() => notifyPatient(queueId, "TURN")} disabled={notifyingQueueId === `${queueId}:TURN`} className="mb-2 block w-full rounded-lg border border-hairline px-3 py-2 text-left text-sm font-semibold text-ink disabled:opacity-50">
+                    {notifyingQueueId === `${queueId}:TURN` ? "Notifying..." : "Notify patient"}
+                  </button>
+                ) : null}
                 {secondaryActions.map((action) => (
                   <button
                     key={action}
@@ -423,100 +424,81 @@ export function SecretaryQueuePage() {
               </div>
             </details>
           ) : null}
-        </div>
+        </div> : null}
       </article>
     );
   }
 
   return (
     <section>
-      <PageHeader
-        title="Queue"
-        description="Call same-day schedule patients and walk-ins for the assigned doctor."
-        actions={
-          <Link to="/secretary/walk-ins" className="primary-action px-4 py-2.5 text-sm">
-            Register walk-in
-          </Link>
-        }
-        filters={
-          <label className="block min-w-56 text-sm font-semibold text-ink">
+      <div className="mb-8 flex flex-col gap-5 pt-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-start gap-4">
+          <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl border border-brand-100 bg-brand-50 text-brand-800">
+            <LineIcon name="queue" className="h-6 w-6" />
+          </span>
+          <div>
+            <h1 className="text-3xl font-semibold tracking-tight text-ink">Clinic queue</h1>
+            <p className="mt-2 text-sm leading-6 text-ink-soft">Same-day patients and walk-ins for your assigned doctor.</p>
+          </div>
+        </div>
+        {!isPastDate ? <Link to="/secretary/walk-ins" className="primary-action inline-flex shrink-0 items-center gap-2 self-start px-4 py-2.5 text-sm sm:self-center">
+          <LineIcon name="userPlus" className="h-4 w-4" />
+          Register walk-in
+        </Link> : null}
+      </div>
+
+      {error ? <div className="status-error">{error}</div> : null}
+      {message ? <div className="status-success">{message}</div> : null}
+
+      <div className="rounded-xl border border-hairline bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-hairline px-5 py-4 sm:px-6">
+          <label className="block w-full text-xs font-medium text-ink-soft sm:w-56">
             Queue date
             <input
               type="date"
               value={date}
               onChange={(event) => {
+                if (!event.target.value) return;
                 setDate(event.target.value);
                 setLoading(true);
-                setLastUpdatedAt(null);
               }}
-              className="aesthetic-input mt-1.5 py-2.5"
+              className="aesthetic-input mt-1.5 w-full py-2.5 text-sm"
             />
           </label>
-        }
-        meta={
-          pendingPriorityCount > 0 || lastUpdatedAt ? (
-            <>
-              {pendingPriorityCount > 0 ? (
-                <span className="font-semibold text-pending-800">
-                  {pendingPriorityCount} priority{" "}
-                  {pendingPriorityCount === 1 ? "claim" : "claims"} to verify
-                </span>
-              ) : null}
-              {lastUpdatedAt ? <span>Updated {lastUpdatedAt.toLocaleTimeString()}</span> : null}
-            </>
-          ) : null
-        }
-      />
-
-      {error ? <div className="status-error">{error}</div> : null}
-      {message ? <div className="status-success">{message}</div> : null}
-
-      <div className="surface-card mt-5">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-hairline px-5 py-4">
-          <div>
-            <p className="text-sm font-semibold text-accent-700">Queue board</p>
-            <h2 className="mt-1 text-xl font-semibold text-ink">{formatLongDate(date)}</h2>
-          </div>
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
+            {isPastDate ? <span className="text-sm text-ink-soft">Past queue · View only</span> : null}
+            {date === today && pendingPriorityCount > 0 ? (
+              <Link to="/secretary/priorities" className="inline-flex items-center gap-2 text-sm font-medium text-brand-800 underline-offset-4 hover:underline">
+                <LineIcon name="shield" className="h-4 w-4" />Review priority claims
+              </Link>
+            ) : null}
           {queueSession ? (
-            <div className="flex flex-col items-end gap-1.5">
+            <div className="flex flex-col gap-1.5 sm:items-end">
               <div className="flex items-center gap-2">
                 <span className={`rounded-full border px-3 py-1 text-xs font-semibold uppercase ${queueSession.status === "OPEN" ? "border-success-200 bg-success-50 text-success-800" : "border-hairline bg-canvas-soft text-ink-soft"}`}>
                   {queueSession.status}
                 </span>
-                {queueSession.status === "OPEN" ? (
+                {!isPastDate && queueSession.status === "OPEN" ? (
                   <button type="button" disabled={updatingSession} onClick={() => changeSession(queueSession.id, "PAUSED")} className="quiet-action px-3 py-2 text-xs disabled:opacity-50">Pause</button>
                 ) : null}
-                {queueSession.status === "PAUSED" ? (
+                {!isPastDate && queueSession.status === "PAUSED" ? (
                   <button type="button" disabled={updatingSession} onClick={() => changeSession(queueSession.id, "OPEN")} className="quiet-action px-3 py-2 text-xs disabled:opacity-50">Resume</button>
                 ) : null}
               </div>
-              <p className="text-xs font-semibold text-ink-soft">
-                {queueSession.status === "CLOSED"
-                  ? "Closed automatically after clinic hours."
-                  : "Closes automatically after clinic hours when the active line is clear."}
-              </p>
+              {queueSession.status === "CLOSED" ? <p className="text-xs text-ink-soft">Closed after clinic hours.</p> : null}
             </div>
           ) : null}
+          </div>
         </div>
 
-        {servingAppointment ? (
-          <div className="flex flex-wrap items-center gap-4 border-b border-success-100 bg-success-50/60 px-5 py-3">
-            <span className="text-xs font-semibold uppercase text-success-700">Now serving</span>
-            <span className={`grid h-9 w-9 place-items-center rounded-lg font-semibold ${isServingPriorityApproved ? "border border-accent-200 bg-accent-50 text-accent-700" : "bg-success-700 text-white"}`}>{servingAppointment.queue.queueNumber}</span>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="font-semibold text-ink">{servingAppointment.patient.name}</p>
-                {isServingPriorityApproved ? <StatusBadge kind="priority" label={`${formatStatus(servingPriority.category)} · Priority`} status="APPROVED" /> : null}
-              </div>
-              <p className="text-xs text-ink-soft">{servingAppointment.startTime} - {servingAppointment.endTime}</p>
-            </div>
-          </div>
-        ) : null}
-
         {loading ? (
-          <div className="patient-empty-state m-5">Loading queue...</div>
+          <p role="status" className="px-6 py-16 text-center text-sm text-ink-soft">Loading queue...</p>
         ) : !hasQueueBoardRecords ? (
-          <div className="patient-empty-state m-5">No same-day schedule patients or walk-ins for this date.</div>
+          <div className="flex flex-col items-center px-6 py-16 text-center">
+            <span className="grid h-14 w-14 place-items-center rounded-2xl bg-canvas-soft text-ink-soft"><LineIcon name="queue" className="h-7 w-7" /></span>
+            <h2 className="mt-5 text-base font-semibold text-ink">No patients in this queue</h2>
+            <p className="mt-2 max-w-sm text-sm leading-6 text-ink-soft">Same-day patients and walk-ins will appear here after registration.</p>
+          </div>
         ) : (
           <div className="divide-y divide-hairline">
             {queueReadyAppointments.map((appointment) => {
@@ -526,19 +508,19 @@ export function SecretaryQueuePage() {
               );
 
               return (
-              <article key={appointment.id} className="grid gap-4 bg-pending-50/30 px-5 py-4 md:grid-cols-[3rem_minmax(0,1fr)_auto] md:items-center">
+              <article key={appointment.id} className="grid grid-cols-[3rem_minmax(0,1fr)] gap-x-4 gap-y-3 bg-pending-50/30 px-5 py-5 sm:px-6 xl:grid-cols-[3rem_minmax(0,1fr)_auto] xl:items-center">
                 <div className="grid h-11 w-11 place-items-center rounded-lg border border-pending-200 bg-white font-semibold text-pending-800">--</div>
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="font-semibold text-ink">{appointment.patient.name}</h3>
+                    <h3 className="break-words font-semibold text-ink">{appointment.patient.name}</h3>
                     <span className="rounded-full border border-pending-200 bg-pending-50 px-2.5 py-1 text-xs font-semibold uppercase text-pending-800">
                       {appointment.status === "CONFIRMED" ? "Awaiting arrival" : "Checked in"}
                     </span>
                   </div>
-                  <p className="mt-1 text-sm text-ink-soft">{appointment.patient.contactNumber} | {appointment.startTime} - {appointment.endTime}</p>
-                  {appointment.reasonForVisit ? <p className="mt-1 truncate text-sm text-ink-soft">{appointment.reasonForVisit}</p> : null}
+                  <p className="mt-2 break-words text-sm text-ink-soft">{appointment.patient.contactNumber} | {appointment.startTime} - {appointment.endTime}</p>
+                  {appointment.reasonForVisit ? <p className="mt-1 break-words text-sm text-ink-soft">{appointment.reasonForVisit}</p> : null}
                 </div>
-                <div className="flex flex-wrap items-center gap-2 md:max-w-md md:justify-end">
+                {!isPastDate ? <div className="col-start-2 flex min-w-0 flex-wrap items-center gap-2 xl:col-start-auto xl:max-w-sm xl:justify-end">
                   {checkInWindow.canCheckIn ? (
                     <button
                       type="button"
@@ -563,9 +545,6 @@ export function SecretaryQueuePage() {
                       <p className="text-sm font-semibold text-pending-800">
                         The reserved check-in window ended at {checkInWindow.closesAt}. Register the patient as a walk-in for the next available position.
                       </p>
-                      <Link to="/secretary/walk-ins" className="rounded-lg border border-pending-300 bg-pending-50 px-3 py-2 text-sm font-semibold text-pending-900">
-                        Register walk-in
-                      </Link>
                     </div>
                   ) : null}
                   {checkInWindow.phase === "OTHER_DATE" ? (
@@ -573,24 +552,12 @@ export function SecretaryQueuePage() {
                       Check-in is available on the appointment date.
                     </p>
                   ) : null}
-                </div>
+                </div> : null}
               </article>
               );
             })}
 
-            <section>
-              <div className="flex items-center justify-between gap-3 border-b border-hairline bg-canvas-soft px-5 py-2.5">
-                <p className="text-sm font-medium text-ink-soft">By schedule</p>
-                <span className="text-xs font-semibold text-ink-soft">
-                  {queuedAppointments.length} {queuedAppointments.length === 1 ? "patient" : "patients"}
-                </span>
-              </div>
-              {queuedAppointments.length === 0 ? (
-                <p className="px-5 py-4 text-sm font-semibold text-ink-soft">No same-day schedule patients in the line.</p>
-              ) : (
-                <div className="divide-y divide-hairline">{queuedAppointments.map(renderQueueRow)}</div>
-              )}
-            </section>
+            {queuedAppointments.map(renderQueueRow)}
           </div>
         )}
       </div>

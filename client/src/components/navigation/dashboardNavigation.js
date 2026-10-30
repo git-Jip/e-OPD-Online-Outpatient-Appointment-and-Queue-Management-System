@@ -11,7 +11,7 @@ export const roleNavigation = {
     { label: "Dashboard", tabLabel: "Home", to: "/patient/dashboard", icon: "dashboard" },
     { label: "Doctors", to: "/patient/doctors", icon: "users" },
     { label: "My visits", tabLabel: "Visits", to: "/patient/appointments", icon: "calendar" },
-    { label: "Medical requests", tabLabel: "Docs", to: "/patient/medical-requests", icon: "document" },
+    { label: "Certificates & Requests", tabLabel: "Docs", to: "/patient/medical-requests", icon: "document" },
     { label: "Payments", tabLabel: "Pay", to: "/patient/payments", icon: "payment" },
   ],
   DOCTOR: [
@@ -20,7 +20,7 @@ export const roleNavigation = {
     { label: "Appointments", tabLabel: "Visits", to: "/doctor/appointments", icon: "clipboard" },
     { label: "Queue", to: "/doctor/queue", icon: "queue" },
     { label: "Patients", to: "/doctor/patients", icon: "users" },
-    { label: "Medical requests", tabLabel: "Docs", to: "/doctor/medical-requests", icon: "document" },
+    { label: "Certificates & Requests", tabLabel: "Docs", to: "/doctor/medical-requests", icon: "document" },
   ],
   DOCTOR_SECRETARY: [
     { label: "Dashboard", tabLabel: "Home", to: "/secretary/dashboard", icon: "dashboard" },
@@ -29,7 +29,7 @@ export const roleNavigation = {
     { label: "Queue", to: "/secretary/queue", icon: "queue" },
     { label: "Priority", to: "/secretary/priorities", icon: "shield" },
     { label: "Patients", to: "/secretary/patients", icon: "users" },
-    { label: "Medical requests", to: "/secretary/medical-requests", icon: "document" },
+    { label: "Certificates & Requests", to: "/secretary/medical-requests", icon: "document" },
     { label: "Payments", to: "/secretary/payments", icon: "payment" },
     { label: "Price rules", tabLabel: "Prices", to: "/secretary/price-rules", icon: "payment" },
     { label: "Walk-ins", to: "/secretary/walk-ins", icon: "userPlus" },

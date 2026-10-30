@@ -343,6 +343,7 @@ export function AppointmentListPage() {
               key={tab.value}
               type="button"
               aria-pressed={selected}
+              data-view-tab
               aria-label={`${tab.label} (${count})`}
               onClick={() => {
                 setActiveTab(tab.value);

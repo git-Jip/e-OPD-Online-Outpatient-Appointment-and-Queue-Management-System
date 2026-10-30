@@ -158,6 +158,8 @@ export function StaffAppointmentsPage() {
       <div className="mt-6 flex flex-wrap gap-2 rounded-xl border border-brand-100 bg-white p-2">
         <button
           type="button"
+          data-view-tab
+          aria-pressed={view === "WORKLIST"}
           onClick={() => changeView("WORKLIST")}
           className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
             view === "WORKLIST"
@@ -169,6 +171,8 @@ export function StaffAppointmentsPage() {
         </button>
         <button
           type="button"
+          data-view-tab
+          aria-pressed={view === "HISTORY"}
           onClick={() => changeView("HISTORY")}
           className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
             view === "HISTORY"

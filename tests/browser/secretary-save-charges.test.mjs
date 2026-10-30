@@ -66,6 +66,7 @@ try {
   let holdSave = false;
   let releaseSave;
   const writes = [];
+  const historyQueries = [];
   const pageInfo = rows => ({ page: 1, pageCount: 1, total: rows.length });
   await context.route("**/api/**", async route => {
     const request = route.request();
@@ -75,8 +76,13 @@ try {
       if (url.pathname === "/api/doctor/price-rules") return route.fulfill({ json: { priceRules: rates } });
       if (url.pathname === "/api/doctor/appointments") return route.fulfill({ json: { appointments: bills.map(bill => bill.appointment), summary: { total: bills.length } } });
       if (url.pathname === "/api/doctor/payments/history") {
-        const rows = bills.filter(bill => bill.status === "VERIFIED");
-        return route.fulfill({ json: { payments: rows, pageInfo: pageInfo(rows) } });
+        const filters = Object.fromEntries(url.searchParams);
+        historyQueries.push(filters);
+        const rows = bills.filter(bill => bill.status === "VERIFIED" &&
+          bill.appointment.patient.name.toLowerCase().includes((filters.search ?? "").toLowerCase()));
+        const historyPage = Number(filters.page ?? 1);
+        const pageSize = Number(filters.pageSize ?? 10);
+        return route.fulfill({ json: { payments: rows.slice((historyPage - 1) * pageSize, historyPage * pageSize), pageInfo: { page: historyPage, pageCount: Math.max(1, Math.ceil(rows.length / pageSize)), total: rows.length } } });
       }
       if (url.pathname === "/api/doctor/payments") return route.fulfill({ json: { payments: bills } });
       if (url.pathname === "/api/patient/payments") {
@@ -120,6 +126,20 @@ try {
   await patientPage.goto(`${base}/patient/payments`);
   await expect(patientPage.getByRole("heading", { name: "No bills to pay", exact: true })).toBeVisible();
   await page.goto(`${base}/secretary/payments`);
+  const search = page.getByRole("searchbox", { name: "Filter payments by patient name", exact: true });
+  await expect(page.getByRole("button", { name: "Search", exact: true })).toHaveCount(0);
+  await expect(search.locator("..").locator("svg")).toHaveCount(1);
+  assert.ok(await search.evaluate(input => Number.parseFloat(window.getComputedStyle(input).paddingLeft) >= 40), "Search text must leave room for its magnifier.");
+  await search.fill("Ben");
+  await expect(row("Fictional Ana Cruz")).toHaveCount(0);
+  await expect(row("Fictional Ben Reyes")).toBeVisible();
+  await search.fill("Ana");
+  await search.press("Enter");
+  await expect(row("Fictional Ana Cruz")).toBeVisible();
+  await expect(row("Fictional Ben Reyes")).toHaveCount(0);
+  await search.fill("");
+  await expect(row("Fictional Ben Reyes")).toBeVisible();
+  assert.equal(writes.length, 0, "Filtering payments must never save a bill.");
   await row("Fictional Ana Cruz").click();
   await expect(page.getByRole("button", { name: /Review and post bill|Post bill to patient|^Post bill$/ })).toHaveCount(0);
   await page.getByRole("button", { name: "Prepare charges", exact: true }).click();
@@ -207,8 +227,27 @@ try {
   await page.getByRole("dialog", { name: "Edit charges", exact: true }).getByRole("button", { name: "Save charges", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByText("Charges saved. The bill is fully discounted; no payment is due.", { exact: true })).toBeVisible();
+
+  // Live history search must query the entire history, including later pages.
+  for (let index = 1; index <= 22; index += 1) {
+    const bill = fixture(`history-${index}`, `Archived Fictional Patient ${String(index).padStart(2, "0")}`);
+    bills.push({ ...bill, status: "VERIFIED", isPosted: true, amountPaid: 500, paidAt: "2026-10-30T02:00:00Z", verifiedAt: "2026-10-30T02:00:00Z" });
+  }
+  await page.reload();
+  await page.getByRole("button", { name: "History (24)", exact: true }).click();
+  await page.getByRole("button", { name: "Next page of payment history", exact: true }).click();
+  await expect(page.getByText("Page 2 of 3", { exact: true })).toBeVisible();
+  const writesBeforeSearch = writes.length;
+  await search.fill("Archived Fictional Patient 22");
+  await expect(row("Archived Fictional Patient 22")).toBeVisible();
+  assert.equal(historyQueries.at(-1).page, "1", "A changed search starts on the first history page.");
+  assert.equal(historyQueries.at(-1).search, "Archived Fictional Patient 22");
+  await expect(page.getByRole("button", { name: "Next page of payment history", exact: true })).toHaveCount(0);
+  await search.fill("");
+  await expect(page.getByText("Page 1 of 3", { exact: true })).toBeVisible();
+  assert.equal(writes.length, writesBeforeSearch, "History filtering must not change a payment.");
   assert.deepEqual(errors, []);
-  console.log(`PASS: one Save charges action, manual services without a redundant selector, quantities, failure preservation, busy guards, patient visibility and itemization, saved snapshots, no extras, paid lock and mobile fit. Screenshots: ${output}`);
+  console.log(`PASS: icon-only search without Search button, live worklist/history filtering and first-page reset, one Save charges action, manual services without a redundant selector, quantities, failure preservation, busy guards, patient visibility and itemization, saved snapshots, no extras, paid lock and mobile fit. Screenshots: ${output}`);
 } finally {
   await browser?.close();
   await server.close();

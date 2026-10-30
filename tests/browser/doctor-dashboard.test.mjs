@@ -137,7 +137,7 @@ try {
   const metrics = page.locator('dl[aria-label="Clinic overview"]');
   const metric = label => metrics.locator("dt").filter({ hasText: new RegExp(`^${label}$`) }).locator("xpath=following-sibling::dd[1]");
   const patients = page.getByRole("region", { name: "Today’s patients", exact: true });
-  const medicalDocuments = page.getByRole("region", { name: "Medical documents", exact: true });
+  const medicalDocuments = page.getByRole("region", { name: "Certificates & Requests", exact: true });
   const nextResponses = () => Promise.all(["/api/doctor/appointments", "/api/doctor/medical-requests"].map(pathname =>
     page.waitForResponse(response => new URL(response.url()).pathname === pathname && response.request().method() === "GET")
       .then(response => response.finished()),
@@ -172,7 +172,7 @@ try {
   const documentText = await medicalDocuments.innerText();
   assert.ok(documentText.indexOf("Olivia Tan") < documentText.indexOf("Paolo Aquino") && documentText.indexOf("Paolo Aquino") < documentText.indexOf("Noel Castillo"), "Documents show the newest created requests first with descending id ties, while the clinical board keeps its service order.");
   await expect(medicalDocuments.getByText("Document prepared", { exact: true })).toHaveCount(2);
-  await expect(medicalDocuments.getByRole("link", { name: "View medical requests", exact: true })).toHaveAttribute("href", "/doctor/medical-requests");
+  await expect(medicalDocuments.getByRole("link", { name: "View certificates & requests", exact: true })).toHaveAttribute("href", "/doctor/medical-requests");
   await expect(page.getByRole("link", { name: /^Manage schedules\b/ })).toHaveAttribute("href", "/doctor/schedules");
   await expect(page.getByRole("link", { name: /^Patient records\b/ })).toHaveAttribute("href", "/doctor/patients");
   await expect(page.getByRole("link", { name: "View appointments", exact: true })).toHaveAttribute("href", "/doctor/appointments");
