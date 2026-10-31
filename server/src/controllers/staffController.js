@@ -12,6 +12,7 @@ import {
   queueSessionStatusSchema,
   queueStatusSchema,
   staffAppointmentQuerySchema,
+  staffDoctorQuerySchema,
   staffIdSchema,
   staffProfileSchema,
   verifyPrioritySchema,
@@ -67,8 +68,9 @@ export async function updateProfile(req, res) {
   res.json({ message: "Profile updated successfully.", profile });
 }
 
-export async function getDoctors(_req, res) {
-  const doctors = await listStaffDoctors();
+export async function getDoctors(req, res) {
+  const query = staffDoctorQuerySchema.parse(req.query);
+  const doctors = await listStaffDoctors(query);
   res.json({ doctors });
 }
 

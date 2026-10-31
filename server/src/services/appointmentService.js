@@ -332,6 +332,7 @@ export async function bookPatientAppointment(userId, input, file) {
                 appointmentDate,
                 ...(bookingPath === "APPOINTMENT"
                   ? {
+                      NOT: { AND: [{ source: "WALK_IN" }, { bookingPath: "SCHEDULE" }] },
                       startTime: { lt: bookingSlot.endTime },
                       endTime: { gt: bookingSlot.startTime },
                     }

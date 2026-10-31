@@ -10,8 +10,8 @@ export async function updateStaffProfile(profile) {
   return response.data.profile;
 }
 
-export async function getStaffDoctors() {
-  const response = await api.get("/staff/doctors");
+export async function getStaffDoctors(query = {}) {
+  const response = await api.get("/staff/doctors", { params: query });
   return response.data.doctors;
 }
 

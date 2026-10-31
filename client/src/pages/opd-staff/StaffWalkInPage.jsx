@@ -10,7 +10,7 @@ export function StaffWalkInPage() {
     <WalkInRegistrationPage
       headerClassName="staff-hero-card"
       headerVariant="workspace"
-      headerDescription="Find or register a patient, then choose their doctor and visit details."
+      headerDescription="Choose an available clinic, then find or register the patient."
       liveSearch
       registerWalkInVisit={registerWalkIn}
       searchPatients={searchStaffPatients}

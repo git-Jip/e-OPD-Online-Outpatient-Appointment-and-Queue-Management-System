@@ -42,68 +42,377 @@ try {
   await server.listen();
   browser = await chromium.launch({ headless: true, channel: "chrome" });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "Asia/Singapore" });
-  const errors = [], writes = [], unexpected = [];
+  const errors = [], writes = [], unexpected = [], availabilityRequests = [], doctorQueries = [], monthlyRequests = [];
+  let allDoctorsUnavailable = false, delayNextDoctorList = null, delayNextMonth = null, registrationDate;
   page.on("pageerror", error => errors.push(error.message));
   const patient = { id: "patient-existing", name: "Ana Rivera Example", contactNumber: "09171230001", dateOfBirth: "2000-01-02", isInvitationEligible: true };
   const doctorId = "11111111-1111-4111-8111-111111111111";
+  const secondDoctorId = "22222222-2222-4222-8222-222222222222";
+  const thirdDoctorId = "33333333-3333-4333-8333-333333333333";
   const choose = async (label, value) => {
     const input = page.getByRole("combobox", { name: label, exact: true });
     await input.click();
     await page.locator(`[role="option"][data-value="${value}"]`).click();
   };
+  const chooseAppointmentDate = async (date) => {
+    await page.getByRole("button", { name: "Visit date", exact: true }).click();
+    const calendar = page.getByRole("dialog", { name: "Choose appointment date", exact: true });
+    for (let index = 0; index < 12 && !(await calendar.locator(`[data-date="${date}"]`).count()); index += 1) {
+      await calendar.getByRole("button", { name: "Next month", exact: true }).click();
+    }
+    await expect(calendar.locator(`[data-date="${date}"]`)).toBeEnabled();
+    await calendar.locator(`[data-date="${date}"]`).click();
+    await expect(calendar).toHaveCount(0);
+  };
+  const nextDate = (date, offset) => {
+    const result = new Date(`${date}T12:00:00Z`);
+    result.setUTCDate(result.getUTCDate() + offset);
+    return result.toISOString().slice(0, 10);
+  };
+  const delayDoctors = () => {
+    let release, started;
+    const wait = new Promise(resolve => { release = resolve; });
+    const begun = new Promise(resolve => { started = resolve; });
+    delayNextDoctorList = { wait, started };
+    return { release, begun };
+  };
+  const assertPreservedPatient = async () => {
+    await expect(page.getByLabel("First name", { exact: true })).toHaveValue("Dana");
+    await expect(page.getByLabel("Middle name (optional)", { exact: true })).toHaveValue("Rivera");
+    await expect(page.getByLabel("Patient email (optional)", { exact: true })).toHaveValue("dana@example.test");
+  };
+  const assertScheduleControls = async () => {
+    await expect(page.getByLabel("Start time", { exact: true })).toHaveCount(0);
+    await expect(page.getByLabel("End time", { exact: true })).toHaveCount(0);
+    await expect(page.locator('input[name="startTime"], input[name="endTime"]')).toHaveCount(0);
+    await expect(page.getByRole("combobox", { name: "Available appointment time", exact: true })).toHaveCount(0);
+  };
+  const assertSchedulePayload = input => {
+    assert.equal(input.bookingPath, "SCHEDULE");
+    assert.equal(input.doctorId, secondDoctorId, "Queue registration must use the chosen second doctor.");
+    assert.equal(Object.hasOwn(input, "startTime"), false, "Schedule visits must omit appointment start times.");
+    assert.equal(Object.hasOwn(input, "endTime"), false, "Schedule visits must omit appointment end times.");
+  };
+  const assertNaturalPanels = async () => {
+    for (const name of ["Patient information", "Visit details"]) {
+      const heights = await page.getByRole("region", { name, exact: true }).evaluate(element => {
+        const originalStyle = element.getAttribute("style");
+        const actual = element.getBoundingClientRect().height;
+        element.style.alignSelf = "start";
+        const natural = element.getBoundingClientRect().height;
+        if (originalStyle === null) element.removeAttribute("style");
+        else element.setAttribute("style", originalStyle);
+        return { actual, natural };
+      });
+      assert.ok(Math.abs(heights.actual - heights.natural) < 1, `${name} must keep its natural height rather than stretch to its sibling.`);
+    }
+  };
+  const fillNewPatient = async (firstName, middleName) => {
+    for (const [label, value] of [["First name", firstName], ["Middle name (optional)", middleName], ["Last name", "Example"], ["Contact number", "09171230003"], ["Date of birth", "2000-01-02"], ["Address", "123 Test Street"]]) await page.getByLabel(label, { exact: true }).fill(value);
+  };
   await page.route("**/api/**", async route => {
     const url = new URL(route.request().url());
-    if (url.pathname === "/api/staff/doctors") return route.fulfill({ json: { doctors: [{ id: doctorId, name: "Dr. Mira Example", specialization: "Internal medicine" }] } });
+    if (url.pathname === "/api/staff/doctors") {
+      const query = Object.fromEntries(url.searchParams);
+      doctorQueries.push(query);
+      const doctors = [
+        { id: doctorId, name: "Dr. Mira Example", specialization: "Internal medicine" },
+        { id: secondDoctorId, name: "Dr. Luis Example", specialization: "Family medicine" },
+        { id: thirdDoctorId, name: "Dr. Nina Example", specialization: "Pediatrics" },
+      ].map(item => ({ ...item, acceptsAppointments: item.id !== doctorId, walkInAvailability: {
+        available: !allDoctorsUnavailable && item.id !== doctorId,
+        reason: item.id === doctorId
+          ? query.bookingPath === "APPOINTMENT" ? "This doctor does not offer by-appointment visits." : "No clinic today"
+          : allDoctorsUnavailable ? "No appointment hours are set on this date. Choose another date." : null,
+        windows: allDoctorsUnavailable || item.id === doctorId ? [] : [{ startTime: "08:00", endTime: "16:00" }],
+        appointmentTimes: allDoctorsUnavailable || item.id === doctorId || query.bookingPath !== "APPOINTMENT" ? [] : [{ startTime: "14:00", endTime: "14:30" }],
+      } }));
+      const pendingDelay = delayNextDoctorList;
+      delayNextDoctorList = null;
+      if (pendingDelay) {
+        pendingDelay.started(query);
+        await pendingDelay.wait;
+      }
+      return route.fulfill({ json: { doctors } });
+    }
     if (url.pathname === "/api/staff/patients") return route.fulfill({ json: { patients: [patient] } });
     if (url.pathname.endsWith("/pending-record-claims")) return route.fulfill({ json: { claims: [] } });
-    if (url.pathname.endsWith("/availability")) return route.fulfill({ json: { hasClinicSchedule: true, appointmentTimes: [{ startTime: "14:00", endTime: "14:30" }] } });
+    if (url.pathname.endsWith("/monthly-availability")) {
+      monthlyRequests.push(url.pathname);
+      const month = url.searchParams.get("month");
+      const daysInMonth = new Date(`${month}-01T12:00:00Z`);
+      daysInMonth.setUTCMonth(daysInMonth.getUTCMonth() + 1, 0);
+      const days = Array.from({ length: daysInMonth.getUTCDate() }, (_, index) => {
+        const date = `${month}-${String(index + 1).padStart(2, "0")}`;
+        const available = !allDoctorsUnavailable && [registrationDate, nextDate(registrationDate, 1)].includes(date);
+        return { date, methods: date === nextDate(registrationDate, 3) ? ["SCHEDULE"] : ["APPOINTMENT"], appointmentTimes: available ? [{ startTime: "14:00", endTime: "14:30" }] : [] };
+      });
+      const pendingDelay = delayNextMonth;
+      delayNextMonth = null;
+      if (pendingDelay) { pendingDelay.started(); await pendingDelay.wait; }
+      return route.fulfill({ json: { month, days } });
+    }
+    if (url.pathname.endsWith("/availability")) {
+      availabilityRequests.push(url.pathname);
+      return route.fulfill({ json: { hasClinicSchedule: true, appointmentTimes: [{ startTime: "14:00", endTime: "14:30" }] } });
+    }
     if (url.pathname === "/api/staff/walk-ins" && route.request().method() === "POST") {
       const input = route.request().postDataJSON(); writes.push(input);
       if (input.newPatient && !input.confirmedNewPerson) return route.fulfill({ status: 409, json: { message: "Possible duplicate", details: { code: "WALK_IN_DUPLICATE_CANDIDATES", candidates: [{ patientId: patient.id, name: patient.name, dateOfBirth: patient.dateOfBirth, contactNumberSuffix: "0001" }] } } });
-      return route.fulfill({ json: { bookingPath: input.bookingPath, patientId: patient.id, queueNumber: 18, invitationSent: input.invitePatient } });
+      return route.fulfill({ json: {
+        bookingPath: input.bookingPath, patientId: patient.id, queueNumber: 18, invitationSent: input.invitePatient,
+        accountConnectionEligible: true,
+        ...(input.newPatient ? { registrationHandoff: { proof: "fictional-registration-proof", expiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString() } } : {}),
+      } });
     }
     unexpected.push(url.pathname); return route.fulfill({ status: 500, json: { message: "Unexpected fixture request" } });
   });
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/staff/walk-ins`);
   await expect(page.getByRole("heading", { name: "Walk-in registration", exact: true })).toBeVisible();
+  registrationDate = await page.getByLabel("Visit date", { exact: true }).inputValue();
   await expect(page.getByRole("button", { name: "Search", exact: true })).toHaveCount(0);
+  await assertScheduleControls();
   const submit = page.getByRole("button", { name: "Register and issue queue number", exact: true });
   await expect(submit).toBeDisabled();
   const search = page.getByRole("combobox", { name: "Find a patient", exact: true });
+  const doctor = page.getByRole("combobox", { name: "Doctor", exact: true });
+  const specialization = page.getByRole("combobox", { name: "Specialization", exact: true });
+  await expect(doctor).toBeEnabled();
+  await expect(doctor).toHaveAttribute("data-value", "");
+  await expect(search).toBeDisabled();
+  await expect(page.getByRole("button", { name: "New patient", exact: true })).toBeDisabled();
+  const clinicBox = await page.getByRole("region", { name: "Choose clinic", exact: true }).boundingBox();
+  const patientBox = await page.getByRole("region", { name: "Patient information", exact: true }).boundingBox();
+  assert.ok(clinicBox && patientBox && clinicBox.y + clinicBox.height <= patientBox.y, "Clinic selection must precede patient entry.");
+  await doctor.fill("Mira");
+  const unavailableDoctor = page.getByRole("option", { name: /Dr\. Mira Example.*No clinic today/u });
+  await expect(unavailableDoctor).toHaveAttribute("aria-disabled", "true");
+  await unavailableDoctor.click({ force: true });
+  await expect(doctor).toHaveAttribute("data-value", "");
+  await expect(search).toBeDisabled();
+  await doctor.press("Escape");
+  await specialization.fill("Family");
+  await expect(page.getByRole("option", { name: "Family medicine", exact: true })).toBeVisible();
+  await expect(page.getByRole("option", { name: "Pediatrics", exact: true })).toHaveCount(0);
+  await page.getByRole("option", { name: "Family medicine", exact: true }).click();
+  await doctor.fill("Luis");
+  await expect(page.getByRole("option", { name: /Dr\. Mira Example/u })).toHaveCount(0);
+  await page.getByRole("option", { name: /Dr\. Luis Example/u }).click();
+  await expect(doctor).toHaveAttribute("data-value", secondDoctorId);
+  await expect(search).toBeEnabled();
   await search.fill("Ana"); await search.press("Enter"); assert.equal(writes.length, 0);
   await expect(page.getByRole("option", { name: /Ana Rivera Example/u })).toBeVisible();
   await search.press("ArrowDown"); await search.press("Enter");
   await expect(page.getByText("Selected patient", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Connect an online account", exact: true })).toBeVisible();
   assert.equal(writes.length, 0, "Selecting a patient must not register a visit.");
-  await page.getByLabel("Checkup concern", { exact: true }).fill("Follow-up consultation");
-  await submit.click(); await expect(page.getByText("Queue number issued", { exact: true })).toBeVisible();
-  assert.equal(writes[0].existingPatientId, patient.id); assert.equal(writes[0].doctorId, doctorId);
-  assert.equal(writes[0].invitePatient, false); assert.equal(writes[0].bookingPath, "SCHEDULE");
-  await page.getByRole("button", { name: "Register another walk-in", exact: true }).click();
-  await page.getByRole("button", { name: "New patient", exact: true }).click();
-  for (const [label, value] of [["First name", "Dana"], ["Last name", "Example"], ["Contact number", "09171230003"], ["Date of birth", "2000-01-02"], ["Address", "123 Test Street"]]) await page.getByLabel(label, { exact: true }).fill(value);
-  await page.getByLabel("Patient email (optional)", { exact: true }).fill("dana@example.test");
   await choose("Visit type", "APPOINTMENT");
+  const bookAppointment = page.getByRole("button", { name: "Book appointment", exact: true });
+  await expect(bookAppointment).toBeDisabled();
+  await expect(page.getByRole("combobox", { name: "Available appointment time", exact: true })).toBeEnabled();
+  let releaseMonth, monthStarted;
+  const monthWait = new Promise(resolve => { releaseMonth = resolve; });
+  const monthBegun = new Promise(resolve => { monthStarted = resolve; });
+  delayNextMonth = { wait: monthWait, started: monthStarted };
+  await page.getByRole("button", { name: "Visit date", exact: true }).click();
+  await monthBegun;
+  const calendar = page.getByRole("dialog", { name: "Choose appointment date", exact: true });
+  await expect(calendar.getByText("Checking appointment dates...", { exact: true })).toBeVisible();
+  assert.equal(await calendar.locator("[data-date]:enabled").count(), 0, "Dates stay disabled until availability returns.");
+  releaseMonth();
+  await expect(calendar.locator(`[data-date="${registrationDate}"]`)).toBeEnabled();
+  const disabledDate = await calendar.locator("[data-date]:disabled").first().getAttribute("data-date");
+  await calendar.locator(`[data-date="${disabledDate}"]`).click({ force: true });
+  await expect(calendar).toBeVisible();
+  await expect(page.locator('input[type="hidden"][name="appointmentDate"]')).toHaveValue(registrationDate);
+  await calendar.press("Escape");
+  await expect(page.getByRole("button", { name: "Visit date", exact: true })).toBeFocused();
+  await choose("Available appointment time", "14:00");
+  await expect(bookAppointment).toBeEnabled();
+  await choose("Visit type", "SCHEDULE");
+  await assertScheduleControls();
+  await page.getByLabel("Checkup concern", { exact: true }).fill("Follow-up consultation");
+  await submit.click();
+  await expect(page.getByRole("status").filter({ hasText: "Patient registered successfully. Queue number: 18." })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Choose clinic", exact: true })).toBeVisible();
+  await expect(page.getByText("Queue number issued", { exact: true })).toHaveCount(0);
+  assert.equal(writes[0].existingPatientId, patient.id);
+  assert.equal(writes[0].invitePatient, false); assertSchedulePayload(writes[0]);
+  await expect(page.getByRole("heading", { name: "Patient information", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Register another walk-in", exact: true })).toHaveCount(0);
+  await expect(search).toHaveValue("");
+  await choose("Doctor", secondDoctorId);
+  await page.getByRole("button", { name: "New patient", exact: true }).click();
+  await fillNewPatient("Dana", "Rivera");
+  await expect(page.getByLabel("Middle name (optional)", { exact: true })).not.toHaveAttribute("required", "");
+  await page.getByLabel("Patient email (optional)", { exact: true }).fill("dana@example.test");
+  await choose("Specialization", "");
+  await choose("Doctor", thirdDoctorId);
+  await assertPreservedPatient();
+  await choose("Specialization", "Family medicine");
+  await expect(doctor).toHaveAttribute("data-value", "");
+  await expect(page.getByLabel("First name", { exact: true })).toBeDisabled();
+  await expect(submit).toBeDisabled();
+  await assertPreservedPatient();
+  await choose("Doctor", secondDoctorId);
+  await expect(page.getByLabel("First name", { exact: true })).toBeEnabled();
+  await assertPreservedPatient();
+
+  const firstName = page.getByLabel("First name", { exact: true });
+  await expect(submit).toBeEnabled();
+  await firstName.focus();
+  const writesBeforeRefresh = writes.length;
+  const sameQueryRefresh = delayDoctors();
+  await page.evaluate(() => window.dispatchEvent(new window.Event("focus")));
+  const refreshQuery = await sameQueryRefresh.begun;
+  assert.equal(refreshQuery.bookingPath, "SCHEDULE");
+  assert.equal(refreshQuery.date, await page.getByLabel("Visit date", { exact: true }).inputValue());
+  await expect(firstName).toBeEnabled();
+  await expect(firstName).toBeFocused();
+  await expect(submit).toBeDisabled();
+  await firstName.press("End");
+  await page.keyboard.type("h");
+  await expect(firstName).toHaveValue("Danah");
+  await expect(firstName).toBeFocused();
+  await page.keyboard.press("Backspace");
+  await expect(firstName).toHaveValue("Dana");
+  sameQueryRefresh.release();
+  await expect(submit).toBeEnabled();
+  await expect(firstName).toBeFocused();
+  await assertPreservedPatient();
+  assert.equal(writes.length, writesBeforeRefresh, "Refreshing clinic availability while typing must not submit or duplicate a registration.");
+
+  allDoctorsUnavailable = true;
+  const pendingDoctors = delayDoctors();
+  await choose("Visit type", "APPOINTMENT");
+  await pendingDoctors.begun;
+  await expect(page.getByLabel("First name", { exact: true })).toBeDisabled();
+  await assertPreservedPatient();
+  pendingDoctors.release();
+  await expect(page.getByText("No appointment hours are set on this date. Choose another date.", { exact: true })).toBeVisible();
+  await choose("Doctor", "");
+  await expect(page.getByText("No appointment times are available on this date. Select a doctor and choose another date.", { exact: true })).toBeVisible();
+  await expect(doctor).toHaveAttribute("data-value", "");
+  await expect(page.getByLabel("First name", { exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Visit date", exact: true })).toBeDisabled();
+  await assertPreservedPatient();
+  await choose("Specialization", "");
+  await doctor.click();
+  await expect(page.locator(`[role="option"][data-value="${doctorId}"]`)).toHaveAttribute("aria-disabled", "true");
+  const appointmentDoctor = page.locator(`[role="option"][data-value="${secondDoctorId}"]`);
+  await expect(appointmentDoctor).not.toHaveAttribute("aria-disabled", "true");
+  await appointmentDoctor.click();
+  await expect(doctor).toHaveAttribute("data-value", secondDoctorId);
+  await expect(page.getByRole("combobox", { name: "Available appointment time", exact: true })).toBeDisabled();
+  await expect(bookAppointment).toBeDisabled();
+  await assertPreservedPatient();
+  allDoctorsUnavailable = false;
+  const appointmentDate = nextDate(registrationDate, 1);
+  await chooseAppointmentDate(appointmentDate);
+  await page.getByRole("button", { name: "Visit date", exact: true }).click();
+  const appointmentCalendar = page.getByRole("dialog", { name: "Choose appointment date", exact: true });
+  await expect(appointmentCalendar.locator(`[data-date="${appointmentDate}"]`)).toBeEnabled();
+  for (const date of [nextDate(registrationDate, 2), nextDate(registrationDate, 3)]) {
+    if (date.slice(0, 7) === appointmentDate.slice(0, 7)) {
+      await expect(appointmentCalendar.locator(`[data-date="${date}"]`)).toBeDisabled();
+    }
+  }
+  await page.screenshot({ path: path.join(temporaryDirectory, "walkin-calendar-desktop.png"), fullPage: true });
+  await page.setViewportSize({ width: 320, height: 844 });
+  const calendarBounds = await appointmentCalendar.boundingBox();
+  assert.ok(calendarBounds && calendarBounds.x >= 0 && calendarBounds.x + calendarBounds.width <= 320, "The appointment calendar must fit the mobile viewport.");
+  await page.screenshot({ path: path.join(temporaryDirectory, "walkin-calendar-mobile.png"), fullPage: true });
+  await appointmentCalendar.press("Escape");
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await choose("Doctor", secondDoctorId);
+  await expect(page.getByLabel("First name", { exact: true })).toBeDisabled();
+  await assertPreservedPatient();
+  assert.equal(doctorQueries.at(-1).date, appointmentDate, "Changing the clinic date must refresh doctor eligibility.");
+  await expect(bookAppointment).toBeDisabled();
   await expect(page.getByRole("combobox", { name: "Available appointment time", exact: false })).toBeEnabled();
   await choose(/^Available appointment time/u, "14:00");
-  await page.getByRole("button", { name: "Book appointment", exact: true }).click();
+  await expect(page.getByLabel("First name", { exact: true })).toBeEnabled();
+  await assertPreservedPatient();
+  await assertNaturalPanels();
+  await page.screenshot({ path: path.join(temporaryDirectory, "walkin-desktop.png"), fullPage: true });
+  await page.setViewportSize({ width: 320, height: 844 });
+  assert.ok(await page.evaluate(() => window.document.documentElement.scrollWidth <= window.innerWidth), "New-patient fields and appointment controls must fit 320px.");
+  await page.screenshot({ path: path.join(temporaryDirectory, "walkin-mobile.png"), fullPage: true });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await bookAppointment.click();
   await expect(page.getByRole("heading", { name: "This patient may already be registered", exact: true })).toBeVisible();
   await expect(page.getByLabel("First name", { exact: true })).toHaveValue("Dana");
+  await expect(page.getByLabel("Middle name (optional)", { exact: true })).toHaveValue("Rivera");
   await expect(page.getByLabel("Patient email (optional)", { exact: true })).toHaveValue("dana@example.test");
   await page.getByRole("button", { name: /This is a different person/u }).click();
-  await expect(page.getByText("Appointment booked", { exact: true })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Appointment booked successfully." })).toBeVisible();
+  await expect(page.getByText("Appointment booked", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Patient account setup", exact: true })).toBeVisible();
+  await expect(page.getByText("Dana Rivera Example", { exact: true })).toBeVisible();
   assert.equal(writes[2].confirmedNewPerson, true); assert.equal(writes[2].inviteEmail, "dana@example.test");
+  assert.equal(writes[1].newPatient.middleName, "Rivera"); assert.equal(writes[2].newPatient.middleName, "Rivera");
+  assert.equal(writes[2].doctorId, secondDoctorId); assert.equal(writes[2].invitePatient, true);
+  assert.equal(writes[2].appointmentDate, appointmentDate);
   assert.equal(writes[2].bookingPath, "APPOINTMENT"); assert.equal(writes[2].startTime, "14:00"); assert.equal(writes[2].endTime, "14:30");
+  await expect(page.getByText(/Supabase accepted the invitation request/u)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Give this patient their account code", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Register another walk-in", exact: true }).click();
+  await choose("Doctor", secondDoctorId);
+  await fillNewPatient("Lina", "");
+  await expect(page.getByLabel("Patient email (optional)", { exact: true })).toHaveValue("");
+  await assertScheduleControls();
+  await choose("Visit type", "APPOINTMENT");
+  await expect(bookAppointment).toBeDisabled();
+  await expect(page.getByRole("combobox", { name: "Available appointment time", exact: true })).toBeEnabled();
+  await choose("Available appointment time", "14:00");
+  await choose("Visit type", "SCHEDULE");
+  await assertScheduleControls();
+  await submit.click();
+  await expect(page.getByRole("heading", { name: "This patient may already be registered", exact: true })).toBeVisible();
+  await expect(page.getByLabel("Middle name (optional)", { exact: true })).toHaveValue("");
+  await page.getByRole("button", { name: /This is a different person/u }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Patient registered successfully. Queue number: 18." })).toBeVisible();
+  await expect(page.getByText("Queue number issued", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Patient information", exact: true })).toBeVisible();
+  await expect(page.getByLabel("First name", { exact: true })).toHaveValue("");
+  await expect(page.getByLabel("Middle name (optional)", { exact: true })).toHaveValue("");
+  await expect(page.getByLabel("Patient email (optional)", { exact: true })).toHaveValue("");
+  await expect(page.getByRole("button", { name: "Issue five-minute code", exact: true })).toHaveCount(0);
+  for (const input of writes.slice(3)) {
+    assertSchedulePayload(input);
+    assert.equal(input.newPatient.middleName, "", "Middle name must remain optional.");
+    assert.equal(input.invitePatient, false);
+    assert.equal(Object.hasOwn(input, "inviteEmail"), false);
+  }
+  assert.equal(writes[4].confirmedNewPerson, true);
+  await expect(page.getByRole("button", { name: "Register another walk-in", exact: true })).toHaveCount(0);
+  await choose("Doctor", secondDoctorId);
   await page.getByRole("button", { name: "Existing patient", exact: true }).click();
-  await page.screenshot({ path: path.join(temporaryDirectory, "walkin-desktop.png"), fullPage: true });
-  const patientPanel = await page.getByRole("region", { name: "Patient information", exact: true }).boundingBox();
-  const visitPanel = await page.getByRole("region", { name: "Visit details", exact: true }).boundingBox();
-  assert.ok(patientPanel.height < visitPanel.height, "Patient panel should not stretch into an empty column.");
+  await assertNaturalPanels();
   await page.setViewportSize({ width: 320, height: 844 });
   assert.ok(await page.evaluate(() => window.document.documentElement.scrollWidth <= window.innerWidth));
-  await page.screenshot({ path: path.join(temporaryDirectory, "walkin-mobile.png"), fullPage: true });
+  await assertScheduleControls();
+  await page.screenshot({ path: path.join(temporaryDirectory, "walkin-schedule-mobile.png"), fullPage: true });
+  assert.equal(writes.length, 5);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await choose("Visit type", "APPOINTMENT");
+  await choose("Available appointment time", "14:00");
+  await search.fill("Ana");
+  await expect(page.getByRole("option", { name: /Ana Rivera Example/u })).toBeVisible();
+  await search.press("ArrowDown"); await search.press("Enter");
+  await bookAppointment.click();
+  await expect(page.getByRole("status").filter({ hasText: "Appointment booked successfully." })).toBeVisible();
+  await expect(page.getByText("Appointment booked", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Open appointments", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Choose clinic", exact: true })).toBeVisible();
+  await expect(search).toHaveValue("");
+  assert.equal(writes.length, 6);
+  assert.equal(writes[5].bookingPath, "APPOINTMENT");
+  assert.equal(writes[5].existingPatientId, patient.id);
+  assert.equal(writes[5].invitePatient, false);
+  assert.ok(availabilityRequests.every(url => url.includes(secondDoctorId)), "Appointment availability must follow the selected second doctor.");
+  assert.ok(monthlyRequests.length > 0 && monthlyRequests.every(url => url.includes(secondDoctorId)), "Calendar dates must come from the selected doctor's monthly availability.");
+  assert.ok(doctorQueries.length > 1 && doctorQueries.every(query => /^\d{4}-\d{2}-\d{2}$/u.test(query.date) && ["SCHEDULE", "APPOINTMENT"].includes(query.bookingPath)), "Clinic eligibility must be requested for the selected date and visit type.");
   assert.deepEqual(errors, []); assert.deepEqual(unexpected, []);
-  process.stdout.write(`Staff walk-in passed: live selection, no accidental submit, new patient, invitation, duplicate safeguards, appointment slots and mobile layout. Screenshots: ${temporaryDirectory}\n`);
+  process.stdout.write(`Staff walk-in passed: clinic-first gating, no automatic doctor selection, unavailable doctors, searchable specialization/doctor choices, appointment calendar loading and disabled dates, month navigation, uninterrupted typing during same-query refresh with submission blocked, loading and unavailable-state input preservation, optional middle name and success display, direct selected-doctor queue registration, omitted schedule times after appointment toggles, required appointment slots, blank middle name, invitation, duplicate safeguards, natural panel heights and 320px calendar layout. Screenshots: ${temporaryDirectory}\n`);
 } finally { await browser?.close(); await server.close(); }

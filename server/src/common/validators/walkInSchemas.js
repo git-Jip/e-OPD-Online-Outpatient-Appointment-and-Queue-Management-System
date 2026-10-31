@@ -45,8 +45,8 @@ export const walkInVisitBaseSchema = z.object({
   newPatient: newWalkInPatientSchema.optional(),
   appointmentDate: z.string().date(),
   bookingPath: z.enum(["SCHEDULE", "APPOINTMENT"]).default("SCHEDULE"),
-  startTime: timeSchema,
-  endTime: timeSchema,
+  startTime: timeSchema.optional().or(z.literal("")),
+  endTime: timeSchema.optional().or(z.literal("")),
   reasonForVisit: optionalText(500),
   priorityCategory: z
     .enum(["SENIOR_CITIZEN", "PERSON_WITH_DISABILITY", "PREGNANT"])
@@ -67,10 +67,22 @@ export function withWalkInRefinements(schema) {
         message: "Select an existing patient or enter a new patient.",
       },
     )
-    .refine((input) => input.endTime > input.startTime, {
-      path: ["endTime"],
-      message: "End time must be later than start time.",
+    .refine((input) => input.bookingPath !== "APPOINTMENT" || Boolean(input.startTime), {
+      path: ["startTime"],
+      message: "Choose an appointment start time.",
     })
+    .refine((input) => input.bookingPath !== "APPOINTMENT" || Boolean(input.endTime), {
+      path: ["endTime"],
+      message: "Choose an appointment end time.",
+    })
+    .refine(
+      (input) => input.bookingPath !== "APPOINTMENT" || !input.startTime ||
+        !input.endTime || input.endTime > input.startTime,
+      {
+        path: ["endTime"],
+        message: "End time must be later than start time.",
+      },
+    )
     .refine((input) => !input.confirmedNewPerson || Boolean(input.newPatient), {
       path: ["confirmedNewPerson"],
       message:

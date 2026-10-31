@@ -13,7 +13,7 @@ import {
 import { expirePastAppointments } from "./appointmentExpiryService.js";
 import { getBusinessDateText, getBusinessTimeText } from "../common/utils/date.js";
 import { resolveClinicEndTime } from "./clinicEndTimeService.js";
-import { toDatabaseDate } from "./doctorService.js";
+import { getDoctorAvailability, getDoctorScheduleWindows, toDatabaseDate } from "./doctorService.js";
 import { patientQueueStatusNotice } from "./queueService.js";
 import { registerWalkInVisit } from "./walkInService.js";
 import { isInvitationEligibleUser } from "./patientInvitationService.js";
@@ -228,17 +228,93 @@ export async function updateStaffProfile(userId, input) {
   return getStaffProfileForUser(userId);
 }
 
-export async function listStaffDoctors() {
+export async function listStaffDoctors(query = {}) {
+  const today = getBusinessDateText();
+  const appointmentSelection = query.bookingPath === "APPOINTMENT";
   const doctors = await prisma.doctor.findMany({
     where: { user: { status: "ACTIVE" } },
+    ...(appointmentSelection ? { include: {
+      schedules: {
+        where: {
+          isActive: true,
+          bookingMethod: { in: ["APPOINTMENT", "BOTH"] },
+          OR: [{ effectiveUntil: null }, { effectiveUntil: { gte: toDatabaseDate(today) } }],
+        },
+        select: { id: true },
+      },
+      scheduleExceptions: {
+        where: {
+          type: "AVAILABLE_OVERRIDE", exceptionDate: { gte: toDatabaseDate(today) },
+          startTime: { not: null }, endTime: { not: null },
+        },
+        select: { id: true },
+      },
+    } } : {}),
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
-  return doctors.map((doctor) => ({
+  const summaries = doctors.map((doctor) => ({
     id: doctor.id,
     name: fullName(doctor),
     specialization: doctor.specialization,
     roomNumber: doctor.roomNumber,
     isAcceptingAppointments: doctor.isAcceptingAppointments,
+    ...(appointmentSelection ? {
+      acceptsAppointments: doctor.isAcceptingAppointments &&
+        (doctor.schedules.length > 0 || doctor.scheduleExceptions.length > 0),
+    } : {}),
+  }));
+  if (!query.date || !query.bookingPath || summaries.length === 0) return summaries;
+
+  const now = new Date();
+  const currentTime = getBusinessTimeText(now);
+  const unavailable = (reason, windows = []) => ({
+    available: false, reason, windows, appointmentTimes: [],
+  });
+  const invalidDateReason = query.bookingPath === "SCHEDULE" && query.date !== today
+    ? "By-schedule registration is available today only."
+    : query.date < today ? "Appointments cannot be booked in the past." : null;
+  if (invalidDateReason) {
+    return summaries.map((doctor) => ({ ...doctor, walkInAvailability: unavailable(invalidDateReason) }));
+  }
+
+  const sessions = query.bookingPath === "SCHEDULE"
+    ? await prisma.queueSession.findMany({
+      where: { doctorId: { in: summaries.map((doctor) => doctor.id) }, queueDate: toDatabaseDate(query.date) },
+      select: { doctorId: true, status: true },
+    })
+    : [];
+  const queueStatuses = new Map(sessions.map((session) => [session.doctorId, session.status]));
+  return Promise.all(summaries.map(async (doctor) => {
+    let walkInAvailability;
+    if (query.bookingPath === "SCHEDULE") {
+      const dayWindows = await getDoctorScheduleWindows(doctor.id, query.date);
+      const windows = dayWindows.filter((window) => window.endTime > currentTime);
+      const queueStatus = queueStatuses.get(doctor.id);
+      walkInAvailability = !dayWindows.length
+        ? unavailable("No clinic on this date.")
+        : !windows.length ? unavailable("Clinic hours have ended.")
+          : queueStatus === "PAUSED" || queueStatus === "CLOSED"
+            ? unavailable(`The clinic queue is ${queueStatus.toLowerCase()}.`, windows)
+            : { available: true, reason: null, windows, appointmentTimes: [] };
+    } else if (!doctor.isAcceptingAppointments) {
+      walkInAvailability = unavailable("The doctor is not accepting appointments.");
+    } else if (!doctor.acceptsAppointments) {
+      walkInAvailability = unavailable("This doctor does not offer by-appointment visits.");
+    } else {
+      try {
+        const availability = await getDoctorAvailability(doctor.id, query.date);
+        const windows = availability.appointmentWindows.map(({ startTime, endTime }) => ({ startTime, endTime }));
+        walkInAvailability = availability.appointmentTimes.length
+          ? { available: true, reason: null, windows, appointmentTimes: availability.appointmentTimes }
+          : unavailable(windows.length
+            ? "No appointment times remain on this date. Choose another date."
+            : "No appointment hours are set on this date. Choose another date.", windows);
+      } catch (error) {
+        if (!(error instanceof AppError) || error.statusCode !== 404) throw error;
+        walkInAvailability = unavailable("The doctor is unavailable for appointments.");
+      }
+    }
+    return { ...doctor, walkInAvailability };
   }));
 }
 

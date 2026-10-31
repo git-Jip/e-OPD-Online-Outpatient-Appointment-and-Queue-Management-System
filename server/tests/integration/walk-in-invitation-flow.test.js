@@ -14,6 +14,7 @@ const [{ app }, { prisma }, { toDatabaseDate }, invitation, { ensureSystemRoles 
   ]);
 const { attemptPatientInvitation, sendPatientInvitation } = invitation;
 const { issueAccountPairing } = pairing;
+const { seedWalkInClinicSchedule } = await import("./support/patient-directory-archive-fixtures.js");
 
 const stamp = randomUUID().slice(0, 8);
 const password = "WalkInInvite123!";
@@ -55,6 +56,7 @@ function newPatient(index) {
   return {
     newPatient: {
       firstName: "Invitation",
+      middleName: "Grace",
       lastName: `Patient${index}${stamp}`,
       contactNumber: `0917${String(index).padStart(2, "0")}${stamp.slice(0, 6).replace(/[^0-9]/g, "0")}`,
       addressLine: "Balayan, Batangas",
@@ -119,6 +121,7 @@ async function main() {
   });
   userIds.push(doctor.id);
   doctorId = doctor.doctor.id;
+  await seedWalkInClinicSchedule({ doctorId, clinicDate: getBusinessDateText(), createdById: doctor.id });
   const secretary = await prisma.user.create({
     data: {
       email: `invite-secretary-${stamp}@eopd.test`,
@@ -293,6 +296,7 @@ async function main() {
     include: { patient: { include: { user: true } } },
   });
   assert.equal(optedIn.patientId, shell.patientId);
+  assert.equal(shell.patient.middleName, "Grace");
   userIds.push(shell.patient.userId);
   const otherShells = await prisma.appointment.findMany({
     where: { id: { in: [baseline.appointmentId, optedOut.appointmentId] } },
@@ -346,6 +350,15 @@ async function main() {
     );
   }
 
+  // The existing-record path is an independent later visit. Retire this
+  // fixture's original queue entry instead of inventing another arrival slot
+  // within the same server minute and colliding with the visit uniqueness key.
+  await prisma.$transaction([
+    prisma.queue.updateMany({ where: { appointmentId: optedIn.appointmentId }, data: { status: "CANCELLED" } }),
+    prisma.appointment.update({ where: { id: optedIn.appointmentId }, data: {
+      status: "CANCELLED", cancelledAt: new Date(), cancelledById: staff.id,
+    } }),
+  ]);
   for (const [patientId, time, reason] of [
     [shell.patientId, "09:30", "not-configured"],
     [legacy.patient.id, "10:00", "ineligible"],
@@ -390,8 +403,7 @@ async function main() {
   assert.deepEqual(requestPayload, {
     emailAddress: invitationEmail,
     notify: true,
-    expiresInDays: 7,
-    redirectUrl: "http://localhost:5173/signup",
+    redirectUrl: "http://localhost:5173/auth/complete?mode=invitation",
   });
   const rejected = await sendPatientInvitation({
     email: invitationEmail,
@@ -450,6 +462,7 @@ main()
       await prisma.queue.deleteMany({ where: { queueSession: { doctorId } } });
       await prisma.queueSession.deleteMany({ where: { doctorId } });
       await prisma.appointment.deleteMany({ where: { doctorId } });
+      await prisma.doctorSchedule.deleteMany({ where: { doctorId } });
     }
     await prisma.user.deleteMany({ where: { id: { in: userIds } } });
     await prisma.$disconnect();
