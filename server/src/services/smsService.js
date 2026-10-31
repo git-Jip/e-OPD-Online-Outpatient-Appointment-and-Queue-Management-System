@@ -133,7 +133,7 @@ async function findThirdInLineCandidate(transaction, queueSessionId) {
   });
 
   // Third place must be counted on the same order the secretary board shows.
-  const queue = orderQueueBoard(activeQueues)[2];
+  const queue = orderQueueBoard(activeQueues, session)[2];
   if (!queue || queue.status !== "WAITING") return null;
   return { queue, session };
 }

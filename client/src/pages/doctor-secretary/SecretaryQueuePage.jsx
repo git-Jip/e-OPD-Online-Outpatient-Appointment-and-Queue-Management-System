@@ -181,7 +181,7 @@ export function SecretaryQueuePage() {
       });
       setMessage(
         decision === "APPROVED"
-          ? "Priority approved. The patient now waits ahead of regular patients."
+          ? "Priority approved. The patient will follow the priority rotation."
           : "Priority was not approved. Queue order is unchanged.",
       );
       setVerificationNotes((current) => {

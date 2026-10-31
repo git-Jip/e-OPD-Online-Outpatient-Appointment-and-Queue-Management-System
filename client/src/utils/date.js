@@ -11,6 +11,15 @@ export function getLocalDateText(date = new Date()) {
   return `${year}-${month}-${day}`;
 }
 
+// Match the API's clinic date even when the browser uses another time zone.
+export function getHospitalDateText(date = new Date()) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(date).filter(part => part.type !== "literal")
+    .map(part => [part.type, part.value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
 export function formatLongDate(value) {
   if (!value) {
     return "";

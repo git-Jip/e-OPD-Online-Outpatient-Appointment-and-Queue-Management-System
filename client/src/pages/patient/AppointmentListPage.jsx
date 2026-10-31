@@ -22,7 +22,7 @@ const activeStatuses = [
 const cancellableStatuses = ["PENDING", "CONFIRMED", "CHECKED_IN", "IN_QUEUE"];
 const appointmentTabs = [
   { label: "Active", value: "ACTIVE" },
-  { label: "Past", value: "PAST" },
+  { label: "History", value: "PAST" },
 ];
 
 function appointmentTimeLabel(appointment) {
@@ -73,6 +73,15 @@ function VisitDate({ value }) {
   );
 }
 
+function VisitQueueNumber({ number }) {
+  return (
+    <div role="group" aria-label={`Queue number ${number}`} className="min-w-16 shrink-0 rounded-lg border border-hairline bg-canvas-soft px-2 py-2 text-center">
+      <span className="block text-[11px] font-medium leading-4 text-ink-soft">Queue no.</span>
+      <span className="mt-1 block text-2xl font-semibold leading-none tracking-tight text-ink tabular-nums">{number}</span>
+    </div>
+  );
+}
+
 function ActiveVisitCard({ appointment, cancellingId, cancelId, onCancel, onKeep, onConfirm }) {
   const isClinicQueue = appointment.bookingPath === "SCHEDULE";
   const canCancel = cancellableStatuses.includes(appointment.status) && !["CALLED", "SERVING"].includes(appointment.queue?.status);
@@ -81,75 +90,72 @@ function ActiveVisitCard({ appointment, cancellingId, cancelId, onCancel, onKeep
 
   return (
     <article className="min-w-0 overflow-hidden rounded-2xl border border-hairline bg-white">
-      <div className="p-4 sm:p-6">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-          <p className="flex items-center gap-2 text-sm font-semibold text-ink-soft">
+      <div className={isClinicQueue ? "p-4 sm:px-5" : "p-4 sm:p-6"}>
+        <div className={`flex flex-wrap items-center justify-between gap-2 ${isClinicQueue ? "mb-3" : "mb-5"}`}>
+          <p className={`flex items-center gap-2 font-medium text-ink-soft ${isClinicQueue ? "text-xs" : "text-sm"}`}>
             <LineIcon name={isClinicQueue ? "queue" : "calendar"} className="h-4 w-4 shrink-0" />
             {isClinicQueue ? isToday ? "Today's clinic queue" : "Clinic queue visit" : isToday ? "Today's appointment" : "Upcoming appointment"}
           </p>
-          {isClinicQueue ? <StatusBadge kind="appointment" size="md" status={appointment.status} /> : <AppointmentVisitStatus appointment={appointment} />}
+          {isClinicQueue ? <StatusBadge kind="appointment" status={appointment.status} /> : <AppointmentVisitStatus appointment={appointment} />}
         </div>
 
-        <div className="flex items-start gap-5">
-          <VisitDate value={appointment.appointmentDate} />
+        <div className={`flex items-start ${isClinicQueue ? "gap-3" : "gap-5"}`}>
+          {isClinicQueue && appointment.queue
+            ? <VisitQueueNumber number={appointment.queue.queueNumber} />
+            : <VisitDate value={appointment.appointmentDate} />}
           <div className="min-w-0 flex-1">
-            <h2 className="break-words text-lg font-semibold leading-snug tracking-tight text-ink sm:text-xl">
+            <h2 className={`break-words font-semibold leading-snug tracking-tight text-ink ${isClinicQueue ? "text-base sm:text-lg" : "text-lg sm:text-xl"}`}>
               {appointment.doctor.name}
             </h2>
-            <p className="mt-1 break-words text-sm text-ink-soft">
+            <p className={`break-words text-ink-soft ${isClinicQueue ? "mt-0.5 text-xs leading-5" : "mt-1 text-sm"}`}>
               {appointment.doctor.specialization}
               {appointment.doctor.roomNumber ? <span> · Room {appointment.doctor.roomNumber}</span> : null}
             </p>
-            <p className="mt-3 text-sm font-semibold leading-6 text-ink">
-              {formatAppointmentDate(appointment.appointmentDate)} · {appointmentTimeLabel(appointment)}
+            <p className={isClinicQueue ? "mt-1 text-xs leading-5 text-ink-soft" : "mt-3 text-sm font-semibold leading-6 text-ink"}>
+              {formatAppointmentDate(appointment.appointmentDate)} · {isClinicQueue ? bookingPathLabel(appointment) : appointmentTimeLabel(appointment)}
             </p>
-            <span className="mt-2 inline-flex rounded-md bg-canvas-soft px-2 py-1 text-xs font-medium text-ink-soft">
+            {!isClinicQueue ? <span className="mt-2 inline-flex rounded-md bg-canvas-soft px-2 py-1 text-xs font-medium text-ink-soft">
               {bookingPathLabel(appointment)}
-            </span>
+            </span> : null}
           </div>
         </div>
 
         {appointment.reasonForVisit ? (
-          <div className="mt-5 grid min-w-0 gap-1 border-t border-hairline pt-4 sm:grid-cols-[6.25rem_minmax(0,1fr)] sm:gap-3">
+          <div className={`grid min-w-0 gap-1 border-t border-hairline sm:grid-cols-[6.25rem_minmax(0,1fr)] sm:gap-3 ${isClinicQueue ? "mt-3 pt-2" : "mt-5 pt-4"}`}>
             <p className="text-xs font-medium leading-6 text-ink-soft">Reason for visit</p>
             <p className="break-words text-sm leading-6 text-ink">{appointment.reasonForVisit}</p>
           </div>
         ) : null}
         <div className="min-w-0 break-words">
-          <PriorityRequestSummary priority={appointment.priority} />
+          {!isClinicQueue ? <PriorityRequestSummary priority={appointment.priority} /> : null}
           {appointment.diagnosis ? <p className="mt-3 rounded-lg bg-success-50 px-3 py-2 text-sm leading-6 text-success-800">Diagnosis: {appointment.diagnosis}</p> : null}
           {appointment.rejectionReason ? <p className="mt-3 text-sm text-danger-700">Rejection: {appointment.rejectionReason}</p> : null}
           {appointment.cancellationReason ? <p className="mt-3 text-sm text-danger-700">Cancellation: {appointment.cancellationReason}</p> : null}
         </div>
+        {isClinicQueue && (appointment.priority || (canCancel && cancelId !== appointment.id)) ? (
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            {appointment.priority ? (
+              <div className="min-w-0 max-w-full break-words [&>div]:mt-0">
+                <PriorityRequestSummary priority={appointment.priority} />
+              </div>
+            ) : null}
+            {canCancel && cancelId !== appointment.id ? <button type="button" onClick={onCancel} className="ml-auto min-h-11 shrink-0 rounded-lg px-3 py-2 text-sm font-medium text-danger-700 transition hover:bg-danger-50">
+              Leave queue
+            </button> : null}
+          </div>
+        ) : null}
       </div>
 
-      {appointment.queue || !isClinicQueue || canCancel ? (
+      {!isClinicQueue ? (
         <div className="flex flex-col items-start gap-x-6 gap-y-4 border-t border-hairline bg-canvas-soft/50 px-4 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-6">
-          {isClinicQueue && appointment.queue ? (
-            <div className="flex min-w-0 items-center gap-3">
-              <span className="flex h-12 min-w-12 shrink-0 items-center justify-center rounded-xl border border-hairline bg-white px-2 text-2xl font-semibold tabular-nums text-ink">
-                {appointment.queue.queueNumber}
-              </span>
-              <div>
-                <p className="text-sm font-semibold text-ink">Queue number</p>
-                <p className="mt-0.5 text-xs leading-5 text-ink-soft">Follow your turn on the dashboard.</p>
-              </div>
-            </div>
-          ) : !isClinicQueue ? (
-            <div className="flex w-full min-w-0 items-start gap-3 sm:w-auto sm:max-w-xl sm:flex-[1_1_19rem]">
-              <LineIcon name="clipboard" className="mt-0.5 h-5 w-5 shrink-0 text-ink-soft" />
-              <AppointmentVisitGuidance appointment={appointment} />
-            </div>
-          ) : null}
+          <div className="flex w-full min-w-0 items-start gap-3 sm:w-auto sm:max-w-xl sm:flex-[1_1_19rem]">
+            <LineIcon name="clipboard" className="mt-0.5 h-5 w-5 shrink-0 text-ink-soft" />
+            <AppointmentVisitGuidance appointment={appointment} />
+          </div>
           <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
-            {isClinicQueue && appointment.queue ? (
-              <Link to="/patient/dashboard" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-hairline bg-white px-4 py-2 text-sm font-semibold text-ink transition hover:bg-canvas-muted">
-                Open live queue <span aria-hidden="true">→</span>
-              </Link>
-            ) : null}
             {canCancel && cancelId !== appointment.id ? (
               <button type="button" onClick={onCancel} className="min-h-11 rounded-xl px-3 py-2 text-sm font-medium text-danger-700 transition hover:bg-danger-50">
-                {isClinicQueue ? "Leave queue" : "Cancel appointment"}
+                Cancel appointment
               </button>
             ) : null}
           </div>
@@ -330,13 +336,9 @@ export function AppointmentListPage() {
       {message ? <div role="status" className="status-success">{message}</div> : null}
       {error ? <div role="alert" className="status-error">{error}</div> : null}
 
-      <div role="group" aria-label="Visit views" className="mt-5 flex gap-6 border-b border-hairline">
+      <div role="group" aria-label="Visit views" className="mt-5 inline-flex max-w-full gap-1 rounded-xl border border-hairline bg-canvas-soft p-1">
         {appointmentTabs.map((tab) => {
           const selected = activeTab === tab.value;
-          const count =
-            tab.value === "ACTIVE"
-              ? activeAppointments.length
-              : pastAppointments.length;
 
           return (
             <button
@@ -344,22 +346,18 @@ export function AppointmentListPage() {
               type="button"
               aria-pressed={selected}
               data-view-tab
-              aria-label={`${tab.label} (${count})`}
               onClick={() => {
                 setActiveTab(tab.value);
                 setCancelId("");
                 setShowAll(false);
               }}
-              className={`-mb-px inline-flex min-h-12 items-center gap-2.5 border-b-2 px-1 py-3 text-sm font-semibold transition ${
+              className={`inline-flex min-h-11 min-w-24 items-center justify-center rounded-lg px-5 py-2.5 text-sm font-semibold transition ${
                 selected
-                  ? "border-brand-700 text-brand-800"
-                  : "border-transparent text-ink-soft hover:border-hairline hover:text-ink"
+                  ? "bg-brand-800 text-white shadow-sm"
+                  : "text-ink-soft hover:text-ink"
               }`}
             >
               {tab.label}
-              <span aria-hidden="true" className={`rounded-md px-2 py-0.5 text-xs tabular-nums ${selected ? "bg-brand-100 text-brand-900" : "bg-canvas-soft text-ink-soft"}`}>
-                {count}
-              </span>
             </button>
           );
         })}
@@ -390,7 +388,7 @@ export function AppointmentListPage() {
             <p className="font-semibold text-ink">
               {activeTab === "ACTIVE"
                 ? "No active visits"
-                : "No past visits"}
+                : "No visit history yet"}
             </p>
             <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-ink-soft">
               {activeTab === "ACTIVE"

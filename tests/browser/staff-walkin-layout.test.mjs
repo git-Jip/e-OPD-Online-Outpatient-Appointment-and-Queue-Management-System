@@ -41,7 +41,9 @@ let browser;
 try {
   await server.listen();
   browser = await chromium.launch({ headless: true, channel: "chrome" });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "Asia/Singapore" });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "America/Los_Angeles" });
+  // The browser is still on October 31 while the hospital has entered Sunday.
+  await page.clock.install({ time: new Date("2026-11-01T00:01:00+08:00") });
   const errors = [], writes = [], unexpected = [], availabilityRequests = [], doctorQueries = [], monthlyRequests = [];
   let allDoctorsUnavailable = false, delayNextDoctorList = null, delayNextMonth = null, registrationDate;
   page.on("pageerror", error => errors.push(error.message));
@@ -86,6 +88,9 @@ try {
     await expect(page.getByLabel("End time", { exact: true })).toHaveCount(0);
     await expect(page.locator('input[name="startTime"], input[name="endTime"]')).toHaveCount(0);
     await expect(page.getByRole("combobox", { name: "Available appointment time", exact: true })).toHaveCount(0);
+    await expect(page.getByLabel("Visit date", { exact: true })).toHaveAttribute("readonly", "");
+    await expect(page.getByLabel("Visit date", { exact: true })).toHaveValue(/^Today · /u);
+    await expect(page.locator('input[type="date"][name="appointmentDate"]')).toHaveCount(0);
   };
   const assertSchedulePayload = input => {
     assert.equal(input.bookingPath, "SCHEDULE");
@@ -144,7 +149,7 @@ try {
       daysInMonth.setUTCMonth(daysInMonth.getUTCMonth() + 1, 0);
       const days = Array.from({ length: daysInMonth.getUTCDate() }, (_, index) => {
         const date = `${month}-${String(index + 1).padStart(2, "0")}`;
-        const available = !allDoctorsUnavailable && [registrationDate, nextDate(registrationDate, 1)].includes(date);
+        const available = !allDoctorsUnavailable && [registrationDate, nextDate(registrationDate, 1), nextDate(registrationDate, 4)].includes(date);
         return { date, methods: date === nextDate(registrationDate, 3) ? ["SCHEDULE"] : ["APPOINTMENT"], appointmentTimes: available ? [{ startTime: "14:00", endTime: "14:30" }] : [] };
       });
       const pendingDelay = delayNextMonth;
@@ -169,7 +174,8 @@ try {
   });
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/staff/walk-ins`);
   await expect(page.getByRole("heading", { name: "Walk-in registration", exact: true })).toBeVisible();
-  registrationDate = await page.getByLabel("Visit date", { exact: true }).inputValue();
+  registrationDate = await page.locator('input[type="hidden"][name="appointmentDate"]').inputValue();
+  assert.equal(registrationDate, "2026-11-01", "Schedule registration must start on the hospital date, regardless of browser timezone.");
   await expect(page.getByRole("button", { name: "Search", exact: true })).toHaveCount(0);
   await assertScheduleControls();
   const submit = page.getByRole("button", { name: "Register and issue queue number", exact: true });
@@ -266,7 +272,7 @@ try {
   await page.evaluate(() => window.dispatchEvent(new window.Event("focus")));
   const refreshQuery = await sameQueryRefresh.begun;
   assert.equal(refreshQuery.bookingPath, "SCHEDULE");
-  assert.equal(refreshQuery.date, await page.getByLabel("Visit date", { exact: true }).inputValue());
+  assert.equal(refreshQuery.date, await page.locator('input[type="hidden"][name="appointmentDate"]').inputValue());
   await expect(firstName).toBeEnabled();
   await expect(firstName).toBeFocused();
   await expect(submit).toBeDisabled();
@@ -312,6 +318,18 @@ try {
   await page.getByRole("button", { name: "Visit date", exact: true }).click();
   const appointmentCalendar = page.getByRole("dialog", { name: "Choose appointment date", exact: true });
   await expect(appointmentCalendar.locator(`[data-date="${appointmentDate}"]`)).toBeEnabled();
+  for (const month of ["2026-12", "2027-01"]) {
+    await appointmentCalendar.getByRole("button", { name: "Next month", exact: true }).click();
+    await expect(appointmentCalendar.locator(`[data-date="${month}-01"]`)).toBeVisible();
+    await expect(appointmentCalendar.getByText("No appointment openings this month. Check the next month.", { exact: true })).toBeVisible();
+    await expect(page.locator('input[type="hidden"][name="appointmentDate"]')).toHaveValue(appointmentDate);
+  }
+  for (const month of ["2026-12", "2026-11"]) {
+    await appointmentCalendar.getByRole("button", { name: "Previous month", exact: true }).click();
+    await expect(appointmentCalendar.locator(`[data-date="${month}-01"]`)).toBeVisible();
+  }
+  await expect(appointmentCalendar.locator(`[data-date="${appointmentDate}"]`)).toBeEnabled();
+  await expect(page.locator('input[type="hidden"][name="appointmentDate"]')).toHaveValue(appointmentDate);
   for (const date of [nextDate(registrationDate, 2), nextDate(registrationDate, 3)]) {
     if (date.slice(0, 7) === appointmentDate.slice(0, 7)) {
       await expect(appointmentCalendar.locator(`[data-date="${date}"]`)).toBeDisabled();
@@ -410,9 +428,40 @@ try {
   assert.equal(writes[5].bookingPath, "APPOINTMENT");
   assert.equal(writes[5].existingPatientId, patient.id);
   assert.equal(writes[5].invitePatient, false);
+
+  // Advancing the hospital day must preserve an intentionally selected future
+  // appointment; returning to Schedule selects today without losing the patient.
+  await choose("Doctor", secondDoctorId);
+  await page.getByRole("button", { name: "New patient", exact: true }).click();
+  await fillNewPatient("Dana", "Rivera");
+  await page.getByLabel("Patient email (optional)", { exact: true }).fill("dana@example.test");
+  await choose("Visit type", "APPOINTMENT");
+  const futureAppointmentDate = nextDate(registrationDate, 4);
+  await chooseAppointmentDate(futureAppointmentDate);
+  await choose("Available appointment time", "14:00");
+  await page.clock.fastForward(24 * 60 * 60 * 1000);
+  await page.evaluate(() => window.dispatchEvent(new window.Event("focus")));
+  await expect(page.locator('input[type="hidden"][name="appointmentDate"]')).toHaveValue(futureAppointmentDate);
+  await expect(page.getByRole("combobox", { name: "Available appointment time", exact: true })).toHaveAttribute("data-value", "14:00");
+  await assertPreservedPatient();
+  await choose("Visit type", "SCHEDULE");
+  await expect(page.locator('input[type="hidden"][name="appointmentDate"]')).toHaveValue("2026-11-02");
+  await assertScheduleControls();
+  await assertPreservedPatient();
+  await page.clock.fastForward(24 * 60 * 60 * 1000);
+  await expect(page.locator('input[type="hidden"][name="appointmentDate"]')).toHaveValue("2026-11-03");
+  await expect.poll(() => doctorQueries.at(-1).date).toBe("2026-11-03");
+  await assertPreservedPatient();
+  // A suspended tab may resume after its midnight timer was delayed.
+  await page.clock.setSystemTime(new Date("2026-11-04T00:01:00+08:00"));
+  await page.evaluate(() => window.dispatchEvent(new window.Event("focus")));
+  await expect(page.locator('input[type="hidden"][name="appointmentDate"]')).toHaveValue("2026-11-04");
+  await expect.poll(() => doctorQueries.at(-1).date).toBe("2026-11-04");
+  await assertPreservedPatient();
+  assert.equal(writes.length, 6, "Date changes and calendar navigation must not register another patient.");
   assert.ok(availabilityRequests.every(url => url.includes(secondDoctorId)), "Appointment availability must follow the selected second doctor.");
   assert.ok(monthlyRequests.length > 0 && monthlyRequests.every(url => url.includes(secondDoctorId)), "Calendar dates must come from the selected doctor's monthly availability.");
   assert.ok(doctorQueries.length > 1 && doctorQueries.every(query => /^\d{4}-\d{2}-\d{2}$/u.test(query.date) && ["SCHEDULE", "APPOINTMENT"].includes(query.bookingPath)), "Clinic eligibility must be requested for the selected date and visit type.");
   assert.deepEqual(errors, []); assert.deepEqual(unexpected, []);
-  process.stdout.write(`Staff walk-in passed: clinic-first gating, no automatic doctor selection, unavailable doctors, searchable specialization/doctor choices, appointment calendar loading and disabled dates, month navigation, uninterrupted typing during same-query refresh with submission blocked, loading and unavailable-state input preservation, optional middle name and success display, direct selected-doctor queue registration, omitted schedule times after appointment toggles, required appointment slots, blank middle name, invitation, duplicate safeguards, natural panel heights and 320px calendar layout. Screenshots: ${temporaryDirectory}\n`);
+  process.stdout.write(`Staff walk-in passed: hospital-date initialization despite browser timezone, automatic midnight and resumed-tab rollover, future appointment preservation, schedule-only Today display, clinic-first gating, no automatic doctor selection, unavailable doctors, searchable specialization/doctor choices, appointment calendar loading and disabled dates, multiple-month/year navigation without changing selection, uninterrupted typing during same-query refresh with submission blocked, loading and unavailable-state input preservation, optional middle name and success display, direct selected-doctor queue registration, omitted schedule times after appointment toggles, required appointment slots, blank middle name, invitation, duplicate safeguards, natural panel heights and 320px calendar layout. Screenshots: ${temporaryDirectory}\n`);
 } finally { await browser?.close(); await server.close(); }

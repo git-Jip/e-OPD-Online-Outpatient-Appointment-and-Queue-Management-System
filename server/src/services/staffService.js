@@ -2,9 +2,10 @@ import { prisma } from "../config/prisma.js";
 import { AppError } from "../common/utils/AppError.js";
 import {
   isSerializationConflict,
+  runSerializableTransaction,
 } from "../common/utils/transaction.js";
 import { buildPatientSearchWhere } from "../common/utils/patientSearch.js";
-import { orderQueueBoard } from "./queueOrderService.js";
+import { orderQueueBoard, priorityRotationForCall, saveApprovedPriorityPlacement } from "./queueOrderService.js";
 import {
   listArchivedPatientIds,
   listArchivedPatients,
@@ -574,7 +575,7 @@ export async function listQueueSessions(query) {
     // Ordered before serialization so staff see the same lanes, interleaving
     // and positions as the secretary board. The previous local sort ignored
     // queue status entirely, so a completed entry could outrank a waiting one.
-    entries: orderQueueBoard(session.queues).map((queue) => ({
+    entries: orderQueueBoard(session.queues, session).map((queue) => ({
       ...serializeQueue(queue),
       lane: queue.lane,
       boardPosition: queue.boardPosition,
@@ -721,7 +722,10 @@ export async function updateQueueEntryStatus(userId, queueId, status) {
         if (["CALLED", "SERVING"].includes(status)) {
           await transaction.queueSession.update({
             where: { id: queue.queueSessionId },
-            data: { currentlyServingNumber: queue.queueNumber },
+            data: {
+              currentlyServingNumber: queue.queueNumber,
+              ...(status === "CALLED" ? await priorityRotationForCall(transaction, queue) : {}),
+            },
           });
         } else if (
           ["COMPLETED", "SKIPPED", "CANCELLED"].includes(status) &&
@@ -887,20 +891,18 @@ export async function verifyPriorityRequest(
   input,
 ) {
   await getStaffForUser(userId);
-  const existing = await prisma.priorityRequest.findUnique({
-    where: { id: requestId },
-    include: { queue: { include: { queueSession: true } } },
-  });
-  if (!existing) {
-    throw new AppError("Priority request not found.", 404);
-  }
-  if (existing.status !== "PENDING") {
-    throw new AppError("This priority request has already been reviewed.", 409);
-  }
-
-  const updated = await prisma.$transaction(async (transaction) => {
-    const request = await transaction.priorityRequest.update({
+  const updated = await runSerializableTransaction(prisma, async (transaction) => {
+    const existing = await transaction.priorityRequest.findUnique({
       where: { id: requestId },
+      include: { queue: { include: { appointment: true } } },
+    });
+    if (!existing) throw new AppError("Priority request not found.", 404);
+    if (existing.status !== "PENDING") throw new AppError("This priority request has already been reviewed.", 409);
+    if (existing.queueEntryId) await transaction.$queryRaw`
+      SELECT "id" FROM "QueueEntry" WHERE "id" = ${existing.queueEntryId}::uuid FOR UPDATE
+    `;
+    const decision = await transaction.priorityRequest.updateMany({
+      where: { id: requestId, status: "PENDING" },
       data: {
         status: input.status,
         verificationNote: input.verificationNote || null,
@@ -908,7 +910,9 @@ export async function verifyPriorityRequest(
         verifiedAt: new Date(),
       },
     });
-    return request;
+    if (decision.count !== 1) throw new AppError("This priority request has already been reviewed.", 409);
+    if (input.status === "APPROVED") await saveApprovedPriorityPlacement(transaction, existing.queue);
+    return transaction.priorityRequest.findUniqueOrThrow({ where: { id: requestId } });
   });
   void triggerSmsDispatch();
   await logStaffAction(
@@ -917,7 +921,7 @@ export async function verifyPriorityRequest(
     "PRIORITY_REQUEST",
     requestId,
     {
-      category: existing.category,
+      category: updated.category,
       status: input.status,
       note: input.verificationNote || null,
     },

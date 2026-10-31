@@ -4,15 +4,13 @@ import { LineIcon } from "../../components/navigation/LineIcon.jsx";
 import { usePatientSearch } from "../../hooks/usePatientSearch.js";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { useWalkInClinicSelection } from "../../hooks/useWalkInClinicSelection.js";
+import { useHospitalDate } from "../../hooks/useHospitalDate.js";
 import { getApiError } from "../../services/api.js";
 import { getDoctorAvailability } from "../../services/patientService.js";
-import { getLocalDateText } from "../../utils/date.js";
 import { WalkInPatientInformation } from "./WalkInPatientInformation.jsx";
 import { WalkInRegistrationSuccess } from "./WalkInRegistrationSuccess.jsx";
 import { WalkInVisitDetails } from "./WalkInVisitDetails.jsx";
 import { WalkInClinicSelection } from "./WalkInClinicSelection.jsx";
-
-const today = getLocalDateText();
 
 /* Mirrors the minimum the search endpoint enforces, so the guidance and the
    server agree. */
@@ -32,7 +30,6 @@ const emptyPatient = {
 const emptyVisit = {
   doctorId: "",
   bookingPath: "SCHEDULE",
-  appointmentDate: today,
   startTime: "",
   endTime: "",
   reasonForVisit: "",
@@ -59,12 +56,18 @@ export function WalkInRegistrationPage({
   allowPatientInvitation = false,
   allowPatientConnection = false,
 }) {
+  const today = useHospitalDate();
   const [mode, setMode] = useState("existing");
   const [patientSearch, setPatientSearch] = useState("");
   const [patients, setPatients] = useState([]);
   const [selectedPatientId, setSelectedPatientId] = useState("");
   const [newPatient, setNewPatient] = useState(emptyPatient);
-  const [visit, setVisit] = useState(emptyVisit);
+  const [visitInput, setVisit] = useState(() => ({ ...emptyVisit, appointmentDate: today }));
+  // Schedule registrations always join today's queue. Derive the date so a
+  // midnight rollover never sends yesterday's date or clears patient details.
+  const visit = visitInput.bookingPath === "SCHEDULE"
+    ? { ...visitInput, appointmentDate: today }
+    : visitInput;
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
@@ -249,7 +252,8 @@ export function WalkInRegistrationPage({
         return {
           ...current,
           bookingPath: value,
-          appointmentDate: value === "SCHEDULE" ? today : current.appointmentDate,
+          appointmentDate: value === "SCHEDULE" || current.appointmentDate < today
+            ? today : current.appointmentDate,
           startTime: "",
           endTime: "",
         };
@@ -334,6 +338,7 @@ export function WalkInRegistrationPage({
       setNewPatient(emptyPatient);
       setVisit((current) => ({
         ...emptyVisit,
+        appointmentDate: today,
         doctorId: current.doctorId,
       }));
     } catch (requestError) {

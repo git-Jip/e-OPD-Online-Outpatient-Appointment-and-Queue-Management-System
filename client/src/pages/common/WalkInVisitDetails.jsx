@@ -1,4 +1,5 @@
 import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
+import { formatLongDate } from "../../utils/date.js";
 export function WalkInVisitDetails({
   doctorSelectable,
   doctors,
@@ -60,7 +61,10 @@ export function WalkInVisitDetails({
         </label>
         <label className="text-sm font-medium text-ink">
           Visit date
-          <input required type="date" min={today} max={visit.bookingPath === "SCHEDULE" ? today : undefined} name="appointmentDate" value={visit.appointmentDate} onChange={updateVisit} className="aesthetic-input mt-2" />
+          {visit.bookingPath === "SCHEDULE" ? <>
+            <input readOnly type="text" value={`Today · ${formatLongDate(today)}`} className="aesthetic-input mt-2 bg-canvas-soft" />
+            <input type="hidden" name="appointmentDate" value={today} />
+          </> : <input required type="date" min={today} name="appointmentDate" value={visit.appointmentDate} onChange={updateVisit} className="aesthetic-input mt-2" />}
         </label>
         </> : null}
         <label className="text-sm font-medium text-ink">
