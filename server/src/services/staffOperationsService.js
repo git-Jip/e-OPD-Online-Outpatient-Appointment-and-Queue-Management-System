@@ -17,6 +17,7 @@ import {
 import { getStaffForUser } from "./staffService.js";
 import { restorePatient } from "./patientArchiveService.js";
 import { renderReportPdf } from "./reportPdfService.js";
+import { renderReportXlsx } from "./reportXlsxService.js";
 import { hasMedicalRequestOnlineAccount } from "./medicalRequestService.js";
 
 function fullName(person) {
@@ -334,25 +335,72 @@ async function resolveBillingInput(input, doctorId, existing = null) {
   };
 }
 
+function paymentChannelFilter(channel) {
+  return {
+    CASH: { method: "CASH" },
+    ONLINE: { OR: [
+      { method: "ONLINE" },
+      // Gateway card/wallet payments retain their actual method after settlement.
+      // A manually recorded onsite card/wallet payment is not an online payment.
+      { method: { in: ["CARD", "E_WALLET"] }, OR: [
+        { paymongoPaymentId: { not: null } },
+        { paymongoCheckoutSessionId: { not: null } },
+        { paymongoPaymentIntentId: { not: null } },
+      ] },
+    ] },
+  }[channel];
+}
+
 export async function listPayments(userId, query) {
   await getStaffForUser(userId);
+  const channelFilter = paymentChannelFilter(query.channel);
   const sourceFilter = {
     APPOINTMENT: { appointment: { bookingPath: "APPOINTMENT" } },
     CONSULTATION: { appointmentId: { not: null } },
     SCHEDULE: { appointment: { bookingPath: "SCHEDULE" } },
     MEDICAL_REQUEST: { medicalRequestId: { not: null } },
   }[query.type];
-  const payments = await prisma.paymentRecord.findMany({
-    where: {
-      status: query.status,
+  const scope = {
       ...sourceFilter,
+      ...(channelFilter ? { AND: [channelFilter] } : {}),
       ...(query.doctorId ? {
         OR: [
           { appointment: { doctorId: query.doctorId } },
           { medicalRequest: medicalRequestDoctorScope(query.doctorId) },
         ],
       } : {}),
-    },
+  };
+  if (query.page) {
+    const pageSize = query.pageSize ?? 10;
+    const historyWhere = { ...scope, status: "VERIFIED" };
+    const worklistWhere = { ...scope, status: "PENDING_VERIFICATION" };
+    const where = query.view === "ALL"
+      ? { ...scope, status: { in: ["VERIFIED", "PENDING_VERIFICATION"] } }
+      : query.view === "WORKLIST" ? worklistWhere : historyWhere;
+    const result = await prisma.$transaction(async (transaction) => {
+      // Keep historical doctors selectable even when their records are on another page.
+      const doctors = await transaction.doctor.findMany({
+        select: { id: true, firstName: true, middleName: true, lastName: true, suffix: true },
+        orderBy: [{ lastName: "asc" }, { firstName: "asc" }, { id: "asc" }],
+      });
+      const history = await transaction.paymentRecord.count({ where: historyWhere });
+      const worklist = await transaction.paymentRecord.count({ where: worklistWhere });
+      const total = query.view === "ALL" ? history + worklist : query.view === "WORKLIST" ? worklist : history;
+      const pageCount = Math.max(1, Math.ceil(total / pageSize));
+      const page = Math.min(query.page, pageCount);
+      const payments = await transaction.paymentRecord.findMany({
+        where,
+        include: paymentInclude,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      });
+      return { payments, pageInfo: { page, pageSize, pageCount, total }, counts: { history, worklist }, doctors: doctors.map(doctor => ({ id: doctor.id, name: fullName(doctor) })) };
+    }, { isolationLevel: "RepeatableRead" });
+    return { ...result, payments: result.payments.map(serializePayment) };
+  }
+  const payments = await prisma.paymentRecord.findMany({
+    where: { ...scope, status: query.status },
     include: paymentInclude,
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: 300,
@@ -1207,22 +1255,6 @@ function exportDirectory() {
   return path.resolve(process.cwd(), env.EXPORT_DIRECTORY);
 }
 
-function csvEscape(value) {
-  if (value === null || value === undefined) return "";
-  const text = String(value);
-  return /[",\r\n]/u.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
-}
-
-function toCsv(headers, rows) {
-  const lines = [
-    headers.map((header) => csvEscape(header.label)).join(","),
-    ...rows.map((row) =>
-      headers.map((header) => csvEscape(row[header.key])).join(","),
-    ),
-  ];
-  return `${lines.join("\r\n")}\r\n`;
-}
-
 function appointmentDateFilter(filters) {
   if (!filters.dateFrom && !filters.dateTo) return undefined;
   return {
@@ -1325,7 +1357,7 @@ async function buildReport(type, filters) {
 
   if (type === "PAYMENTS") {
     const payments = await prisma.paymentRecord.findMany({
-      where: { createdAt: paymentRecordDateFilter(filters) },
+      where: { createdAt: paymentRecordDateFilter(filters), ...paymentChannelFilter(filters.channel) },
       include: paymentInclude,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     });
@@ -1392,14 +1424,17 @@ function serializeReport(report) {
     errorMessage: report.errorMessage,
     createdAt: report.createdAt.toISOString(),
     generatedAt: report.generatedAt?.toISOString() ?? null,
+    archivedAt: report.archivedAt?.toISOString() ?? null,
   };
 }
 
 export async function listReports(userId, query) {
   await getStaffForUser(userId);
+  const archivedAt = query.view === "ARCHIVED" ? { not: null } : null;
   const reports = await prisma.report.findMany({
     where: {
       generatedById: userId,
+      archivedAt,
       type: query.type,
       format: query.format,
     },
@@ -1411,7 +1446,7 @@ export async function listReports(userId, query) {
   const page = reports.slice(0, query.limit);
   const summary = query.summary === "true"
     ? { readyCount: await prisma.report.count({
-        where: { generatedById: userId, status: "READY" },
+        where: { generatedById: userId, archivedAt, status: "READY" },
       }) }
     : null;
   return {
@@ -1426,8 +1461,12 @@ export async function createReport(userId, input) {
   const filters = {
     dateFrom: input.dateFrom || null,
     dateTo: input.dateTo || null,
+    ...(input.type === "PAYMENTS" ? { channel: input.channel ?? "ALL" } : {}),
   };
-  const format = input.format ?? "CSV";
+  const format = input.format ?? "XLSX";
+  if (!["XLSX", "PDF"].includes(format)) {
+    throw new AppError("Choose Excel or PDF for new reports.", 400);
+  }
   const record = await prisma.report.create({
     data: {
       type: input.type,
@@ -1441,13 +1480,16 @@ export async function createReport(userId, input) {
     const exportData = await buildReport(input.type, filters);
     const directory = exportDirectory();
     await fs.mkdir(directory, { recursive: true });
-    const stamp = new Date().toISOString().replace(/[:.]/gu, "-");
-    const extension = format === "PDF" ? "pdf" : "csv";
-    const fileName = `${input.type.toLowerCase()}-${stamp}.${extension}`;
+    const generatedAt = new Date();
+    const stamp = generatedAt.toISOString().replace(/[:.]/gu, "-");
+    const extension = format === "PDF" ? "pdf" : "xlsx";
+    const channelSuffix = filters.channel && filters.channel !== "ALL" ? `-${filters.channel.toLowerCase()}` : "";
+    const fileName = `${input.type.toLowerCase()}${channelSuffix}-${stamp}.${extension}`;
     const storagePath = path.join(directory, fileName);
     if (format === "PDF") {
       await renderReportPdf({
         type: input.type,
+        channel: filters.channel,
         headers: exportData.headers,
         rows: exportData.rows,
         dateFrom: filters.dateFrom,
@@ -1456,11 +1498,17 @@ export async function createReport(userId, input) {
         storagePath,
       });
     } else {
-      await fs.writeFile(
+      await renderReportXlsx({
+        type: input.type,
+        channel: filters.channel,
+        headers: exportData.headers,
+        rows: exportData.rows,
+        dateFrom: filters.dateFrom,
+        dateTo: filters.dateTo,
+        generatedBy: { name: fullName(staff), position: staff.position },
+        generatedAt,
         storagePath,
-        toCsv(exportData.headers, exportData.rows),
-        "utf8",
-      );
+      });
     }
     const updated = await prisma.report.update({
       where: { id: record.id },
@@ -1468,13 +1516,14 @@ export async function createReport(userId, input) {
         status: "READY",
         fileName,
         storagePath,
-        generatedAt: new Date(),
+        generatedAt,
       },
     });
     await writeAudit(userId, "REPORT_GENERATED", "REPORT", record.id, {
       type: input.type,
       format,
       rows: exportData.rows.length,
+      ...(input.type === "PAYMENTS" ? { channel: filters.channel } : {}),
     });
     return serializeReport(updated);
   } catch (error) {
@@ -1489,6 +1538,140 @@ export async function createReport(userId, input) {
   }
 }
 
+async function getOwnedReportForMutation(database, userId, reportId) {
+  // Serialize mutations of the same owned export, including repeated requests.
+  await database.$queryRaw`
+    SELECT "id" FROM "ReportExport"
+    WHERE "id" = ${reportId}::uuid AND "generatedById" = ${userId}::uuid
+    FOR UPDATE
+  `;
+  const report = await database.report.findFirst({
+    where: { id: reportId, generatedById: userId },
+  });
+  if (!report) {
+    throw new AppError("Report not found.", 404);
+  }
+  if (report.status === "GENERATING") {
+    throw new AppError("Wait for this report to finish generating before changing it.", 409);
+  }
+  return report;
+}
+
+function reportAuditValues(report) {
+  return {
+    id: report.id,
+    type: report.type,
+    format: report.format,
+    fileName: report.fileName,
+  };
+}
+
+async function changeReportArchive(userId, reportId, archive) {
+  await getStaffForUser(userId);
+  return prisma.$transaction(async (transaction) => {
+    const report = await getOwnedReportForMutation(transaction, userId, reportId);
+    if (Boolean(report.archivedAt) === archive) {
+      return serializeReport(report);
+    }
+    const updated = await transaction.report.update({
+      where: { id: report.id },
+      data: { archivedAt: archive ? new Date() : null },
+    });
+    await writeAudit(userId, archive ? "REPORT_ARCHIVED" : "REPORT_RESTORED", "REPORT", report.id, {
+      ...reportAuditValues(report),
+      archivedAt: updated.archivedAt?.toISOString() ?? null,
+    }, transaction);
+    return serializeReport(updated);
+  });
+}
+
+export async function archiveReport(userId, reportId) {
+  return changeReportArchive(userId, reportId, true);
+}
+
+export async function restoreReport(userId, reportId) {
+  return changeReportArchive(userId, reportId, false);
+}
+
+function isWithinDirectory(directory, candidate) {
+  const relative = path.relative(directory, candidate);
+  return Boolean(relative) && relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+}
+
+async function resolveManagedReportPath(report) {
+  const directory = exportDirectory();
+  const resolvedPath = path.resolve(report.storagePath);
+  if (!isWithinDirectory(directory, resolvedPath) ||
+      (report.fileName && path.basename(resolvedPath) !== report.fileName)) {
+    throw new AppError("The report path is invalid.", 400);
+  }
+
+  try {
+    // Check canonical parents as well as the stored path: a linked directory
+    // must not make a path inside exports resolve outside managed storage.
+    const canonicalDirectory = await fs.realpath(directory);
+    const canonicalParent = await fs.realpath(path.dirname(resolvedPath));
+    if (!isWithinDirectory(canonicalDirectory, path.join(canonicalParent, path.basename(resolvedPath)))) {
+      throw new AppError("The report path is invalid.", 400);
+    }
+    const file = await fs.lstat(resolvedPath);
+    if (!file.isFile() || file.isSymbolicLink()) {
+      throw new AppError("The report path is invalid.", 400);
+    }
+  } catch (error) {
+    // Missing files still allow report deletion; downloads check existence below.
+    if (error.code !== "ENOENT") throw error;
+  }
+  return resolvedPath;
+}
+
+export async function deleteReport(userId, reportId) {
+  await getStaffForUser(userId);
+  let removedFile = false;
+  try {
+    await prisma.$transaction(async (transaction) => {
+      const report = await getOwnedReportForMutation(transaction, userId, reportId);
+      if (report.storagePath) {
+        // Serialize deletion across legacy rows sharing one file. The next
+        // reference count must observe any preceding deletion after it commits.
+        await transaction.$queryRaw`
+          SELECT pg_advisory_xact_lock(hashtext(${report.storagePath}))::text
+        `;
+      }
+      // Historical exports may share a filename. Preserve a file still referenced
+      // by another report, even when that report belongs to another staff member.
+      const sharedFile = report.storagePath && await transaction.report.count({
+        where: { id: { not: report.id }, storagePath: report.storagePath },
+      });
+      const storagePath = report.storagePath && !sharedFile
+        ? await resolveManagedReportPath(report)
+        : null;
+
+      await writeAudit(userId, "REPORT_DELETED", "REPORT", report.id, reportAuditValues(report), transaction);
+      await transaction.report.delete({ where: { id: report.id } });
+      if (storagePath) {
+        try {
+          // Keep unlink last: audit/database errors before this point retain the
+          // file; file errors roll back both the record deletion and its audit.
+          await fs.unlink(storagePath);
+          removedFile = true;
+        } catch (error) {
+          if (error.code !== "ENOENT") {
+            throw new AppError("The report file could not be removed. The report was retained; try deleting it again.", 503);
+          }
+        }
+      }
+    });
+  } catch (error) {
+    if (removedFile) {
+      // Filesystem changes cannot roll back with PostgreSQL. If commit fails,
+      // retain a visible error and let a retry clear the row despite ENOENT.
+      throw new AppError("The report file was removed, but deleting its record could not finish. Retry deleting this report.", 503);
+    }
+    throw error;
+  }
+}
+
 export async function getReportDownload(userId, reportId) {
   await getStaffForUser(userId);
   const report = await prisma.report.findFirst({
@@ -1497,11 +1680,7 @@ export async function getReportDownload(userId, reportId) {
   if (!report?.storagePath || !report.fileName) {
     throw new AppError("Completed report not found.", 404);
   }
-  const directory = exportDirectory();
-  const resolvedPath = path.resolve(report.storagePath);
-  if (!resolvedPath.startsWith(`${directory}${path.sep}`)) {
-    throw new AppError("The report path is invalid.", 400);
-  }
+  const resolvedPath = await resolveManagedReportPath(report);
   try {
     await fs.access(resolvedPath);
   } catch {

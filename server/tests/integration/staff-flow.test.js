@@ -576,7 +576,7 @@ try {
       headers: authHeaders,
       body: JSON.stringify({ status: "CONFIRMED" }),
     }),
-    /400:/,
+    /403: OPD staff can only view appointments/,
   );
   await prisma.appointment.update({ where: { id: onlineAppointment.id }, data: { status: "CONFIRMED", confirmedAt: new Date() } });
   const confirmed = await prisma.appointment.findUniqueOrThrow({ where: { id: onlineAppointment.id }, include: { queue: true } });
@@ -620,7 +620,7 @@ try {
       headers: authHeaders,
       body: JSON.stringify({ status: "CHECKED_IN" }),
     }),
-    /409: The doctor's queue is paused and cannot accept new entries/,
+    /403: OPD staff can only view appointments/,
   );
   const checkInRolledBack = await prisma.appointment.findUniqueOrThrow({
     where: { id: onlineAppointment.id },
@@ -637,14 +637,18 @@ try {
   await prisma.queue.delete({ where: { id: sessionKeeperQueue.id } });
   await prisma.appointment.delete({ where: { id: sessionKeeper.id } });
 
-  const checkedIn = await request(
-    `/staff/appointments/${onlineAppointment.id}`,
-    {
+  await assert.rejects(
+    request(`/staff/appointments/${onlineAppointment.id}`, {
       method: "PATCH",
       headers: authHeaders,
       body: JSON.stringify({ status: "CHECKED_IN" }),
-    },
+    }),
+    /403: OPD staff can only view appointments/,
   );
+  const checkedIn = await request(`/doctor/appointments/${onlineAppointment.id}/queue`, {
+    method: "POST",
+    headers: secretaryHeaders,
+  });
   assert.equal(checkedIn.appointment.status, "IN_QUEUE");
   assert.equal(checkedIn.appointment.bookingPath, "APPOINTMENT");
   assert.equal(checkedIn.appointment.queue.queueNumber, 2);
@@ -667,7 +671,7 @@ try {
       entityId: onlineAppointment.id,
     },
   });
-  assert.ok(staffCheckInAudit);
+  assert.equal(staffCheckInAudit, null);
 
   const occupiedTimes = new Set(
     (
@@ -722,30 +726,18 @@ try {
   assert.equal(
     concurrentTransitions.filter((result) => result.status === "fulfilled")
       .length,
-    1,
+    0,
+    "Neither staff cancellation nor staff check-in may change the appointment",
   );
   const savedConcurrentTransition =
     await prisma.appointment.findUniqueOrThrow({
       where: { id: concurrentCheckInAppointment.id },
       include: { queue: true },
     });
-  assert.ok(["CANCELLED", "IN_QUEUE"].includes(savedConcurrentTransition.status));
-  assert.equal(
-    savedConcurrentTransition.status === "CANCELLED" &&
-      ["WAITING", "CALLED", "SERVING"].includes(
-        savedConcurrentTransition.queue?.status,
-      ),
-    false,
-  );
-  if (savedConcurrentTransition.status === "IN_QUEUE") {
-    await request(
-      `/doctor/queues/${savedConcurrentTransition.queue.id}/status`,
-      {
-        method: "PATCH",
-        headers: secretaryHeaders,
-        body: JSON.stringify({ status: "CANCELLED" }),
-      },
-    );
+  assert.equal(savedConcurrentTransition.status, "CONFIRMED");
+  assert.equal(savedConcurrentTransition.queue, null);
+  for (const result of concurrentTransitions) {
+    assert.match(result.reason.message, /403: OPD staff can only view appointments/);
   }
 
   await assert.rejects(request(`/doctor/queues/${assignedQueue.id}/status`, {

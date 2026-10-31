@@ -7,8 +7,8 @@ import { cellText, columnWidths, wrapCellLines } from "./reportPdfLayout.js";
 /* Renders an operations report as a printable PDF.
  *
  * The caller owns the data: buildReport() in staffOperationsService.js already
- * produces the { headers, rows } shape that toCsv() consumes, and this module
- * takes the same pair so the two formats can never disagree about columns.
+ * produces the same { headers, rows } shape as the Excel export, so the two
+ * formats can never disagree about columns.
  *
  * Every page carries the hospital lockup and the report's identity at the top,
  * and the name of the staff member who generated it at the bottom. Report pages
@@ -45,7 +45,10 @@ const REPORT_TITLES = {
   PATIENT_VISITS: "Completed Patient Visits Report",
 };
 
-function reportTitle(type) {
+function reportTitle(type, channel) {
+  if (type === "PAYMENTS" && ["CASH", "ONLINE"].includes(channel)) {
+    return `${channel === "CASH" ? "Cash" : "Online"} Payments Report`;
+  }
   return REPORT_TITLES[type] ?? `${type.replaceAll("_", " ")} Report`;
 }
 
@@ -60,6 +63,7 @@ function dateRangeText(dateFrom, dateTo) {
 
 export async function renderReportPdf({
   type,
+  channel,
   headers,
   rows,
   dateFrom,
@@ -68,7 +72,7 @@ export async function renderReportPdf({
   storagePath,
   logoPath = LOGO_PATH,
 }) {
-  const title = reportTitle(type);
+  const title = reportTitle(type, channel);
   const author = generatedBy.position
     ? `${generatedBy.name} - ${generatedBy.position}`
     : generatedBy.name;

@@ -4,6 +4,7 @@ import { StaffAccountConnection } from "../../components/patient/StaffAccountCon
 import { StaffPossibleDuplicates } from "./StaffPossibleDuplicates.jsx";
 import {
   archiveStaffPatient,
+  getStaffDoctors,
   getStaffPatients,
   restoreStaffPatient,
 } from "../../services/staffService.js";
@@ -12,9 +13,9 @@ export function StaffPatientsPage() {
   const [view, setView] = useState("directory");
   return (
     <section>
-      <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="OPD patient information view">
+      <div className="mb-6 flex w-fit flex-wrap gap-1 rounded-xl bg-canvas-soft p-1" role="group" aria-label="OPD patient information view">
         {[{ id: "directory", label: "Patient directory" }, { id: "duplicates", label: "Record Links" }].map((item) => (
-          <button key={item.id} type="button" aria-pressed={view === item.id} data-view-tab onClick={() => setView(item.id)} className={`rounded-lg px-4 py-2 text-sm font-semibold ${view === item.id ? "bg-accent-cta text-white" : "border border-hairline bg-white text-ink"}`}>{item.label}</button>
+          <button key={item.id} type="button" aria-pressed={view === item.id} data-view-tab onClick={() => setView(item.id)} className={`rounded-lg px-4 py-2.5 text-sm font-medium ${view === item.id ? "bg-white text-brand-900 shadow-sm" : "text-ink-soft hover:text-ink"}`}>{item.label}</button>
         ))}
       </div>
       {view === "directory" ? (
@@ -25,6 +26,7 @@ export function StaffPatientsPage() {
           mode="staff"
           layout="rows"
           loadPatients={getStaffPatients}
+          loadDoctors={getStaffDoctors}
           archivePatient={archiveStaffPatient}
           restorePatient={restoreStaffPatient}
           showVisitHistory

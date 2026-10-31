@@ -69,6 +69,7 @@ try {
   clinic.queue.queueNumber = 77;
   const writes = [];
   const errors = [];
+  const staffQueries = [];
   let failCall = false;
   let failServe = false;
   let holdServe = false;
@@ -111,6 +112,18 @@ try {
       return route.fulfill({ status: 405, json: { message: "Unexpected write." } });
     }
     if (url.pathname === "/api/staff/doctors") return route.fulfill({ json: { doctors: [doctor] } });
+    if (url.pathname === "/api/staff/appointments") {
+      staffQueries.push(Object.fromEntries(url.searchParams));
+      const completed = { ...visit("staff-history", "08:00", "COMPLETED", null, "APPOINTMENT", "2026-10-28"), diagnosis: "Recorded consultation diagnosis" };
+      let rows = [...records, legacy, clinic, visit("staff-registration", "09:00", "CONFIRMED", null, "SCHEDULE"), completed];
+      for (const key of ["status", "appointmentDate"]) {
+        const value = url.searchParams.get(key === "appointmentDate" ? "date" : key);
+        if (value) rows = rows.filter(row => row[key] === value);
+      }
+      const patient = url.searchParams.get("patient");
+      if (patient) rows = rows.filter(row => row.patient.name.toLowerCase().includes(patient.toLowerCase()));
+      return route.fulfill({ json: { appointments: rows, nextCursor: null } });
+    }
     let appointments = [...records, legacy, clinic];
     if (url.searchParams.get("view") === "TODAY") appointments = appointments.filter(row => row.appointmentDate === today);
     const closed = ["COMPLETED", "CANCELLED", "REJECTED", "NO_SHOW", "EXPIRED"];
@@ -196,12 +209,38 @@ try {
   await expect(page.getByRole("button", { name: "Call patient", exact: true })).toHaveCount(0);
   await expect(page.getByText(/Queue #|Queue number|981/)).toHaveCount(0);
   await open("/staff/appointments");
+  const writesBeforeStaffViewing = writes.length;
+  await expect(page.getByRole("heading", { name: "Appointments", exact: true })).toBeVisible();
   await expect(card("clinic")).toContainText("Queue #77");
   await expect(card("booked")).toContainText("In consultation");
   await expect(card("legacy").getByText("Waiting", { exact: true })).toHaveCount(0);
-  await expect(card("delayed")).toContainText("The secretary calls the patient");
+  await expect(card("staff-registration")).toBeVisible();
   await expect(page.getByText(/981/)).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /Mark as waiting|Check in|Call patient/ })).toHaveCount(0);
+  await expect(page.locator("article").getByRole("button")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Cancel|Register patient|Mark as waiting|Check in|Call patient|Serve now/ })).toHaveCount(0);
+  await page.getByLabel("Patient", { exact: true }).fill("Patient delayed");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(page.locator("article")).toHaveCount(1);
+  await expect(card("delayed")).toBeVisible();
+  await expect.poll(() => staffQueries.at(-1)?.patient).toBe("Patient delayed");
+  await page.getByLabel("Patient", { exact: true }).fill("");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await page.getByLabel("Appointment date", { exact: true }).fill("2026-10-30");
+  await expect(card("future")).toBeVisible();
+  await expect(page.locator("article").getByRole("button")).toHaveCount(0);
+  await page.getByRole("button", { name: "Completed consultation history", exact: true }).click();
+  await expect(page.getByText("Patient staff-history", { exact: true })).toBeVisible();
+  await expect(page.getByText("Recorded consultation diagnosis", { exact: true })).toBeVisible();
+  assert.equal(staffQueries.at(-1).status, "COMPLETED");
+  await page.getByRole("button", { name: "Appointment worklist", exact: true }).click();
+  await expect(card("staff-registration")).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new window.Event("clinic:refresh")));
+  await expect(page.locator("article").getByRole("button")).toHaveCount(0);
+  await page.setViewportSize({ width: 320, height: 800 });
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  await page.screenshot({ path: path.join(output, "staff-appointments-read-only-mobile.png"), fullPage: true });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  assert.equal(writes.length, writesBeforeStaffViewing, "Staff viewing and filtering must not issue writes");
   await open("/doctor/appointments");
   await card("booked").getByRole("button", { name: "Record diagnosis", exact: true }).click();
   const diagnosis = card("booked").getByRole("textbox", { name: "Diagnosis", exact: true });

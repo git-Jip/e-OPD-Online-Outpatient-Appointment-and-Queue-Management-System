@@ -811,6 +811,7 @@ export function PaymentWorkspacePage({
   getPaymentRecords,
   getDoctors = null,
   getHistoryPage = null,
+  getPaymentPage = null,
   generatePaymentQr = null,
   getPaymentQrStatus = null,
   saveMedicalRequestPaymentRecord = emptyListLoader,
@@ -819,6 +820,8 @@ export function PaymentWorkspacePage({
   getPriceRules = emptyListLoader,
   canRecordPayments = true,
   canVerifyPayments = true,
+  combinePaymentViews = false,
+  showPaymentMethodFilter = false,
   recordMode = "PAYMENT",
   billableStatuses = defaultBillableStatuses,
   headerEyebrow = "OPD billing",
@@ -856,8 +859,9 @@ export function PaymentWorkspacePage({
   const [rejectingPaymentId, setRejectingPaymentId] = useState("");
   const [rejectionReason, setRejectionReason] = useState("");
   const [activePaymentType, setActivePaymentType] = useState("ALL");
+  const [paymentChannel, setPaymentChannel] = useState("ALL");
   const [paymentView, setPaymentView] = useState(
-    isReadOnlyPaymentView ? "HISTORY" : "WORKLIST",
+    isReadOnlyPaymentView ? (combinePaymentViews ? "ALL" : "HISTORY") : "WORKLIST",
   );
   const [selectedPaymentId, setSelectedPaymentId] = useState("");
   const [chargeEditorOpen, setChargeEditorOpen] = useState(false);
@@ -869,6 +873,7 @@ export function PaymentWorkspacePage({
   const [historyPage, setHistoryPage] = useState(1);
   const [historyTotal, setHistoryTotal] = useState(null);
   const [historyPageCount, setHistoryPageCount] = useState(1);
+  const [pagedViewCounts, setPagedViewCounts] = useState(null);
   const loadRequestId = useRef(0);
   const [qrDialog, setQrDialog] = useState(null);
   const [qrLoading, setQrLoading] = useState(false);
@@ -895,26 +900,31 @@ export function PaymentWorkspacePage({
 
     try {
       const isPagedHistory = Boolean(getHistoryPage && paymentView === "HISTORY");
+      const isPagedList = isPagedHistory || Boolean(getPaymentPage);
       const historyFilters = {
-        page: isPagedHistory ? historyPage : 1,
-        pageSize: isPagedHistory ? historyPageSize : 1,
+        page: isPagedList ? historyPage : 1,
+        pageSize: isPagedList ? historyPageSize : 1,
         type: activePaymentType,
         search: historySearchTerm,
+        ...(showPaymentMethodFilter && paymentChannel !== "ALL" ? { channel: paymentChannel } : {}),
       };
       const [appointmentsForDate, paymentsForDate, activePriceRules, historyResult, availableDoctors] =
         await Promise.all([
           canRecordPayments
             ? getAppointmentsForBilling({ date })
             : emptyListLoader(),
-          isPagedHistory
+          isPagedList
             ? emptyListLoader()
             : getPaymentRecords({
                 ...(filterPaymentsByDate && date ? { date } : {}),
                 ...(activePaymentType === "ALL" ? {} : { type: activePaymentType }),
                 ...(getDoctors && doctorId ? { doctorId } : {}),
+                ...(showPaymentMethodFilter && paymentChannel !== "ALL" ? { channel: paymentChannel } : {}),
               }),
           canRecordPayments ? getPriceRules() : emptyListLoader(),
-          getHistoryPage
+          getPaymentPage
+            ? getPaymentPage({ ...historyFilters, view: paymentView, ...(doctorId ? { doctorId } : {}) })
+            : getHistoryPage
             ? isPagedHistory
               ? getHistoryPage(historyFilters)
               : getHistoryPage(historyFilters).catch(() => null)
@@ -922,11 +932,12 @@ export function PaymentWorkspacePage({
           getDoctors ? getDoctors() : emptyListLoader(),
         ]);
       if (requestId !== loadRequestId.current) return;
-      if (isPagedHistory && historyPage > historyResult.pageInfo.pageCount) {
+      if (isPagedList && historyPage > historyResult.pageInfo.pageCount) {
         setHistoryPage(historyResult.pageInfo.pageCount);
+        setSelectedPaymentId("");
         return;
       }
-      const paymentRecords = asList(isPagedHistory ? historyResult.payments : paymentsForDate);
+      const paymentRecords = asList(isPagedList ? historyResult.payments : paymentsForDate);
       const billable = asList(appointmentsForDate).filter(
         (appointment) =>
           appointment.status !== "CANCELLED" &&
@@ -936,19 +947,22 @@ export function PaymentWorkspacePage({
 
       setAppointments(billable);
       setPayments(paymentRecords);
-      setDoctors(asList(availableDoctors));
+      setDoctors([...asList(historyResult?.doctors), ...asList(availableDoctors)]);
       setHistoryTotal(historyResult?.pageInfo.total ?? null);
       setHistoryPageCount(historyResult?.pageInfo.pageCount ?? 1);
+      setPagedViewCounts(historyResult?.counts ?? null);
       setPriceRules(asList(activePriceRules));
       setLastUpdated(new Date());
       const selectedPaymentStillVisible = paymentRecords.some(
         (payment) =>
           payment.id === selectedPaymentId &&
-          (paymentView === "HISTORY"
+          (paymentView === "ALL"
+            ? historyPaymentStatuses.includes(payment.status) || worklistPaymentStatuses.includes(payment.status)
+            : paymentView === "HISTORY"
             ? historyPaymentStatuses.includes(payment.status)
             : worklistPaymentStatuses.includes(payment.status)),
       );
-      if (recordMode === "CHARGE_ONLY" && !selectedPaymentStillVisible) {
+      if ((recordMode === "CHARGE_ONLY" || getPaymentPage) && !selectedPaymentStillVisible) {
         setSelectedPaymentId("");
         setChargeEditorOpen(false);
         setOnsitePaymentOpen(false);
@@ -981,6 +995,8 @@ export function PaymentWorkspacePage({
     filterPaymentsByDate,
     billableStatuses,
     activePaymentType,
+    paymentChannel,
+    showPaymentMethodFilter,
     canRecordPayments,
     date,
     doctorId,
@@ -988,6 +1004,7 @@ export function PaymentWorkspacePage({
     getAppointmentsForBilling,
     getPaymentRecords,
     getHistoryPage,
+    getPaymentPage,
     getPriceRules,
     historyPage,
     historyPaymentStatuses,
@@ -1069,6 +1086,7 @@ export function PaymentWorkspacePage({
   );
   const viewCounts = useMemo(
     () => {
+      if (getPaymentPage && pagedViewCounts) return pagedViewCounts;
       const counts = countablePayments.reduce(
         (counts, payment) => ({
           history:
@@ -1085,30 +1103,33 @@ export function PaymentWorkspacePage({
         history: getHistoryPage && historyTotal !== null ? historyTotal : counts.history,
       };
     },
-    [countablePayments, getHistoryPage, historyPaymentStatuses, historyTotal, worklistPaymentStatuses],
+    [countablePayments, getHistoryPage, getPaymentPage, pagedViewCounts, historyPaymentStatuses, historyTotal, worklistPaymentStatuses],
   );
 
   const filteredPayments = useMemo(
     () => {
       const visible = matchingPayments
         .filter((payment) =>
-          paymentView === "HISTORY"
+          paymentView === "ALL"
+            ? historyPaymentStatuses.includes(payment.status) || worklistPaymentStatuses.includes(payment.status)
+            : paymentView === "HISTORY"
             ? historyPaymentStatuses.includes(payment.status)
             : worklistPaymentStatuses.includes(payment.status),
         );
-      return getHistoryPage && paymentView === "HISTORY"
+      return getPaymentPage || (getHistoryPage && paymentView === "HISTORY")
         ? visible
         : visible.sort(comparePayments);
     },
     [
       getHistoryPage,
+      getPaymentPage,
       historyPaymentStatuses,
       matchingPayments,
       paymentView,
       worklistPaymentStatuses,
     ],
   );
-  const visibleRecordCount = getHistoryPage && paymentView === "HISTORY"
+  const visibleRecordCount = getPaymentPage || (getHistoryPage && paymentView === "HISTORY")
     ? historyTotal ?? filteredPayments.length
     : filteredPayments.length;
 
@@ -1120,7 +1141,7 @@ export function PaymentWorkspacePage({
     [form.appointmentId, payments, selectedPaymentId],
   );
   const selectedReceiptPayment =
-    paymentView === "HISTORY" &&
+    (paymentView === "HISTORY" || paymentView === "ALL") &&
     selectedReviewPayment &&
     historyPaymentStatuses.includes(selectedReviewPayment.status)
       ? selectedReviewPayment
@@ -1785,7 +1806,7 @@ export function PaymentWorkspacePage({
                   : `${summary.review} for review`}
               </span>
               <span aria-hidden="true">·</span>
-              <span>{paymentView === "HISTORY" ? "History" : "Worklist"} view</span>
+              <span>{paymentView === "ALL" ? "All payment records" : `${paymentView === "HISTORY" ? "History" : "Worklist"} view`}</span>
               <span aria-hidden="true">·</span>
               <span>{visibleRecordCount} records</span>
             </>
@@ -1846,7 +1867,7 @@ export function PaymentWorkspacePage({
           </span>
           <span className="h-1 w-1 rounded-full bg-hairline" />
           <span>
-            {paymentView === "HISTORY" ? "History" : "Worklist"} view
+            {paymentView === "ALL" ? "All payment records" : `${paymentView === "HISTORY" ? "History" : "Worklist"} view`}
           </span>
           <span className="h-1 w-1 rounded-full bg-hairline" />
           <span>{visibleRecordCount} records</span>
@@ -1871,7 +1892,7 @@ export function PaymentWorkspacePage({
               <div>
                 <p className="text-sm font-medium text-ink-soft">
                   {isReadOnlyPaymentView
-                    ? paymentView === "HISTORY"
+                    ? paymentView === "HISTORY" || paymentView === "ALL"
                       ? "Payment records"
                       : "Secretary review"
                     : paymentView === "HISTORY"
@@ -1880,7 +1901,9 @@ export function PaymentWorkspacePage({
                 </p>
                 <h2 className="mt-1 text-xl font-medium tracking-tight text-ink">
                   {isReadOnlyPaymentView
-                    ? paymentView === "HISTORY"
+                    ? paymentView === "ALL"
+                      ? "All payment records"
+                      : paymentView === "HISTORY"
                       ? "Verified payments"
                       : "Awaiting secretary review"
                     : paymentView === "HISTORY"
@@ -1916,6 +1939,21 @@ export function PaymentWorkspacePage({
                       </option>
                     ))}
                   </SearchableSelect>
+                  {showPaymentMethodFilter ? (
+                    <SearchableSelect
+                      aria-label="Payment method"
+                      value={paymentChannel}
+                      onChange={(event) => {
+                        setPaymentChannel(event.target.value);
+                        selectHistoryPage(1);
+                      }}
+                      className="aesthetic-input h-10 w-44 rounded-lg py-2 text-sm"
+                    >
+                      <option value="ALL">All payment methods</option>
+                      <option value="CASH">Cash</option>
+                      <option value="ONLINE">Online</option>
+                    </SearchableSelect>
+                  ) : null}
                   {getDoctors ? (
                     <SearchableSelect
                       aria-label="Filter payments by doctor"
@@ -1969,7 +2007,7 @@ export function PaymentWorkspacePage({
                     </button>
                   ) : null}
                 </form>
-                {isReadOnlyPaymentView ? (
+                {paymentView === "ALL" ? null : isReadOnlyPaymentView ? (
                   <div
                     role="group"
                     aria-label="Payment record views"
@@ -2042,8 +2080,10 @@ export function PaymentWorkspacePage({
               </p>
               <p className="mt-1 text-sm text-ink-soft">
                 {isReadOnlyPaymentView &&
-                (searchTerm || doctorId || activePaymentType !== "ALL")
-                  ? "No records match these filters in this view."
+                (searchTerm || doctorId || activePaymentType !== "ALL" || paymentChannel !== "ALL")
+                  ? "No records match these filters."
+                  : paymentView === "ALL"
+                  ? "Verified payments and payments awaiting secretary review will appear here."
                   : isReadOnlyPaymentView && paymentView === "WORKLIST"
                   ? "Secretaries handle payment review; OPD staff can monitor items here."
                   : paymentView === "HISTORY"
@@ -2058,9 +2098,9 @@ export function PaymentWorkspacePage({
               <PaymentRow
                 key={payment.id}
                 payment={payment}
-                isHistory={paymentView === "HISTORY"}
+                isHistory={paymentView === "HISTORY" || (paymentView === "ALL" && historyPaymentStatuses.includes(payment.status))}
                 canSelect={
-                  paymentView === "HISTORY"
+                  paymentView === "HISTORY" || paymentView === "ALL"
                     ? historyPaymentStatuses.includes(payment.status)
                     : isChargeOnly &&
                       ["UNPAID", "PENDING_VERIFICATION", "REJECTED"].includes(
@@ -2072,7 +2112,7 @@ export function PaymentWorkspacePage({
               />
             ))
           )}
-          {getHistoryPage && paymentView === "HISTORY" && historyTotal > historyPageSize ? (
+          {(getPaymentPage ? historyTotal > 0 : getHistoryPage && paymentView === "HISTORY" && historyTotal > historyPageSize) ? (
             <Pager
               page={historyPage}
               pageCount={historyPageCount}
@@ -2080,7 +2120,7 @@ export function PaymentWorkspacePage({
               hasNext={historyPage < historyPageCount && !loading}
               onPrevious={() => selectHistoryPage(historyPage - 1)}
               onNext={() => selectHistoryPage(historyPage + 1)}
-              itemName="payment history"
+              itemName={getPaymentPage ? "payment records" : "payment history"}
               className="border-t border-hairline px-5 py-4"
             />
           ) : null}

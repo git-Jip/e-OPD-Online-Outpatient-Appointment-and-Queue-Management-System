@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
+import { LineIcon } from "../../components/navigation/LineIcon.jsx";
 import { usePatientSearch } from "../../hooks/usePatientSearch.js";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
@@ -377,7 +378,16 @@ export function WalkInRegistrationPage({
 
   return (
     <section>
-      {headerVariant === "compact" ? (
+      {headerVariant === "workspace" ? (
+        <header className="mb-8 flex items-start gap-4">
+          <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl border border-brand-100 bg-brand-50 text-brand-800"><LineIcon name="userPlus" className="h-6 w-6" /></span>
+          <div className="min-w-0">
+            <p className="text-xs font-medium uppercase tracking-wider text-brand-800">Patient registration</p>
+            <h1 className="mt-1 text-2xl font-semibold tracking-tight text-ink sm:text-3xl">{headerTitle}</h1>
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-ink-soft">{headerDescription}</p>
+          </div>
+        </header>
+      ) : headerVariant === "compact" ? (
         <PageHeader
           title={headerTitle}
           description={headerDescription}
@@ -479,7 +489,7 @@ export function WalkInRegistrationPage({
         </div>
       ) : null}
 
-      {!lastRegistered ? <form onSubmit={submitWalkIn} className="mt-6 grid gap-6 lg:grid-cols-2">
+      {!lastRegistered ? <form onSubmit={submitWalkIn} className="mt-6 grid items-start gap-6 lg:grid-cols-2">
         <WalkInPatientInformation
           allowNewPatient={allowNewPatient}
           mode={mode}
