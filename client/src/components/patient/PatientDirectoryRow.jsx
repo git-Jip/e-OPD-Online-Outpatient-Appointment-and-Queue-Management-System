@@ -17,12 +17,12 @@ function PatientMeta({ children }) {
   );
 }
 
-export function PatientDirectoryTableRow({ patient, isSelected, onClick, leading, archived }) {
+export function PatientDirectoryTableRow({ patient, mode, isSelected, onClick, leading, archived }) {
   const date = archived ? patient.archive?.archivedAt : patient.latestAppointment?.appointmentDate;
   const dateValue = date ? new Date(date.length === 10 ? `${date}T00:00:00+08:00` : date) : null;
   const dateLabel = dateValue && !Number.isNaN(dateValue.getTime())
     ? new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", month: "short", day: "numeric", year: "numeric" }).format(dateValue)
-    : "Not recorded";
+    : mode === "staff" ? "No visits yet" : "Not recorded";
   const detailColumn = leading ? "col-start-2 xl:col-start-auto" : "";
 
   return (
@@ -39,6 +39,11 @@ export function PatientDirectoryTableRow({ patient, isSelected, onClick, leading
           <button type="button" aria-label={`View record for ${patient.name}`} onClick={onClick} className="max-w-full break-words rounded text-left text-sm font-semibold leading-6 text-ink underline-offset-4 hover:text-brand-800 hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-700">
             {patient.name}
           </button>
+          {mode === "staff" ? (
+            <p className="mt-1 text-xs leading-5 text-ink-soft">
+              {formatPatientType(patient)}{patient.hasOnlineAccount === false ? " · Counter record" : ""}
+            </p>
+          ) : null}
           {archived && patient.archive?.reason ? <p className="mt-1 break-words text-xs leading-5 text-ink-soft">{patient.archive.reason}</p> : null}
         </div>
       </div>
@@ -49,11 +54,12 @@ export function PatientDirectoryTableRow({ patient, isSelected, onClick, leading
       </div>
       <div role="cell" className={`flex items-baseline gap-2 xl:block ${detailColumn}`}>
         <span className="text-sm font-medium tabular-nums text-ink">{patient.appointmentCount ?? 0}</span>
-        <span className="text-xs text-ink-soft xl:hidden">completed {patient.appointmentCount === 1 ? "visit" : "visits"}</span>
+        <span className="text-xs text-ink-soft xl:hidden">{mode === "staff" ? "OPD" : "completed"} {patient.appointmentCount === 1 ? "visit" : "visits"}</span>
       </div>
       <div role="cell" className={`min-w-0 ${detailColumn}`}>
         <p className="text-xs text-ink-soft xl:hidden">{archived ? "Archived on" : "Latest visit"}</p>
         <p className="mt-1 text-sm text-ink xl:mt-0">{dateLabel}</p>
+        {mode === "staff" && !archived && patient.latestAppointment ? <p className="mt-1 text-xs text-ink-soft">{formatStatus(patient.latestAppointment.status)}</p> : null}
         {archived ? <p className="mt-1 break-words text-xs text-ink-soft">By {patient.archive?.archivedByName ?? "a staff member"}</p> : null}
       </div>
     </div>

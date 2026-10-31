@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
+import ExcelJS from "exceljs";
 import { hash } from "bcryptjs";
 import { app } from "../../src/app.js";
 import { getBusinessDateText } from "../../src/common/utils/date.js";
@@ -466,7 +467,7 @@ try {
     headers: staffHeaders,
     body: JSON.stringify({
       type: "PAYMENTS",
-      format: "CSV",
+      format: "XLSX",
       dateFrom: dateText,
       dateTo: dateText,
     }),
@@ -482,18 +483,21 @@ try {
     `${baseUrl}/staff/reports/${reportId}/download`,
     { headers: staffHeaders },
   );
-  const csv = await download.text();
-  assert.equal(download.status, 200, csv);
-  assert.match(csv, /Amount Due/u);
-  assert.match(csv, /Operations Patient/u);
+  assert.equal(download.status, 200);
+  assert.match(download.headers.get("content-type"), /spreadsheetml\.sheet/u);
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(Buffer.from(await download.arrayBuffer()));
+  const sheetText = JSON.stringify(workbook.getWorksheet("Report").getSheetValues());
+  assert.match(sheetText, /Amount Due/u);
+  assert.match(sheetText, /Operations Patient/u);
 
   /* Generates a report and remembers it so the finally block can remove both
-     the row and the file it wrote. Returns the downloaded body as text. */
-  async function generateReportCsv(type, filters = {}) {
+     the row and the file it wrote. Returns the downloaded worksheet. */
+  async function generateReportExcel(type, filters = {}) {
     const response = await request("/staff/reports", {
       method: "POST",
       headers: staffHeaders,
-      body: JSON.stringify({ type, format: "CSV", ...filters }),
+      body: JSON.stringify({ type, format: "XLSX", ...filters }),
     });
     assert.equal(response.report.status, "READY");
     const record = await prisma.report.findUniqueOrThrow({
@@ -504,9 +508,10 @@ try {
       `${baseUrl}/staff/reports/${response.report.id}/download`,
       { headers: staffHeaders },
     );
-    const body = await file.text();
-    assert.equal(file.status, 200, body);
-    return body;
+    assert.equal(file.status, 200);
+    const exported = new ExcelJS.Workbook();
+    await exported.xlsx.load(Buffer.from(await file.arrayBuffer()));
+    return exported.getWorksheet("Report");
   }
 
   const reportMedicalRequest = await prisma.medicalRequest.create({
@@ -528,30 +533,30 @@ try {
       createdAt: new Date(`${dateText}T12:00:00+08:00`),
     },
   });
-  const todayPaymentsCsv = await generateReportCsv("PAYMENTS", {
+  const todayPaymentsExcel = await generateReportExcel("PAYMENTS", {
     dateFrom: dateText,
     dateTo: dateText,
   });
-  assert.match(todayPaymentsCsv, /Record Date/u);
-  assert.match(todayPaymentsCsv, /123\.45/u);
+  assert.match(JSON.stringify(todayPaymentsExcel.getSheetValues()), /Record Date/u);
+  assert.match(JSON.stringify(todayPaymentsExcel.getSheetValues()), /123\.45/u);
   const yesterday = getBusinessDateText(
     new Date(new Date(`${dateText}T12:00:00+08:00`).getTime() - 24 * 60 * 60 * 1000),
   );
-  const yesterdayPaymentsCsv = await generateReportCsv("PAYMENTS", {
+  const yesterdayPaymentsExcel = await generateReportExcel("PAYMENTS", {
     dateFrom: yesterday,
     dateTo: yesterday,
   });
-  assert.doesNotMatch(yesterdayPaymentsCsv, /123\.45/u);
+  assert.doesNotMatch(JSON.stringify(yesterdayPaymentsExcel.getSheetValues()), /123\.45/u);
 
-  /* The header line is the contract these two assertions guard: completed
+  /* The table header is the contract these two assertions guard: completed
      visits carry a diagnosis and no status, appointments are untouched. */
-  const visitsCsv = await generateReportCsv("PATIENT_VISITS");
-  const visitsHeader = visitsCsv.split("\r\n")[0];
+  const visitsExcel = await generateReportExcel("PATIENT_VISITS");
+  const visitsHeader = JSON.stringify(visitsExcel.getRow(10).values);
   assert.match(visitsHeader, /Diagnosis/u);
   assert.doesNotMatch(visitsHeader, /Status/u);
 
-  const appointmentsCsv = await generateReportCsv("APPOINTMENTS");
-  const appointmentsHeader = appointmentsCsv.split("\r\n")[0];
+  const appointmentsExcel = await generateReportExcel("APPOINTMENTS");
+  const appointmentsHeader = JSON.stringify(appointmentsExcel.getRow(10).values);
   assert.match(appointmentsHeader, /Status/u);
   assert.doesNotMatch(appointmentsHeader, /Diagnosis/u);
 
@@ -610,7 +615,7 @@ try {
   );
 
   console.log(
-    "Notification inbox, payment report data, and CSV reports are correct.",
+    "Notification inbox, payment report data, and Excel reports are correct.",
   );
 } finally {
   if (server) await new Promise((resolve) => server.close(resolve));

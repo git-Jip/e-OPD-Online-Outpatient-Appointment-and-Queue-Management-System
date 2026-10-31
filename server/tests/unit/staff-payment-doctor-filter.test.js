@@ -11,7 +11,7 @@ const { listPayments } = await import("../../src/services/staffOperationsService
 const doctorId = "11111111-1111-4111-8111-111111111111";
 const doctorScope = [
   { appointment: { doctorId } },
-  { medicalRequest: { appointment: { doctorId } } },
+  { medicalRequest: { OR: [{ doctorId }, { doctorId: null, appointment: { doctorId } }] } },
 ];
 
 function mockMethod(t, model, name, implementation) {

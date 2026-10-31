@@ -9,19 +9,22 @@ import {
   verifyPaymentSchema,
 } from "../common/validators/operationsSchemas.js";
 import {
+  archiveReport,
   createReport,
+  deleteReport,
   getReportDownload,
   listPayments,
   listActiveServicePriceRules,
   listReports,
   recordPayment,
+  restoreReport,
   verifyPayment,
 } from "../services/staffOperationsService.js";
 
 export async function getPayments(req, res) {
   const query = paymentQuerySchema.parse(req.query);
   const payments = await listPayments(req.auth.userId, query);
-  res.json({ payments });
+  res.json(query.page ? payments : { payments });
 }
 
 export async function getActivePriceRules(_req, res) {
@@ -55,10 +58,32 @@ export async function generateReport(req, res) {
   res.status(201).json({ message: "Report generated successfully.", report });
 }
 
+export async function archiveGeneratedReport(req, res) {
+  const { id } = operationIdSchema.parse(req.params);
+  const report = await archiveReport(req.auth.userId, id);
+  res.json({ message: "Report archived.", report });
+}
+
+export async function restoreGeneratedReport(req, res) {
+  const { id } = operationIdSchema.parse(req.params);
+  const report = await restoreReport(req.auth.userId, id);
+  res.json({ message: "Report restored.", report });
+}
+
+export async function deleteGeneratedReport(req, res) {
+  const { id } = operationIdSchema.parse(req.params);
+  await deleteReport(req.auth.userId, id);
+  res.json({ message: "Report deleted." });
+}
+
 export async function downloadReport(req, res) {
   const { id } = operationIdSchema.parse(req.params);
   const report = await getReportDownload(req.auth.userId, id);
   res.attachment(report.fileName);
-  res.type(report.format === "PDF" ? "application/pdf" : "text/csv");
+  res.type({
+    PDF: "application/pdf",
+    XLSX: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    CSV: "text/csv",
+  }[report.format]);
   await pipeline(createReadStream(report.storagePath), res);
 }

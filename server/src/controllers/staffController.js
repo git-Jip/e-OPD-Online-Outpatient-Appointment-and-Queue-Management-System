@@ -8,7 +8,6 @@ import {
   recordClaimQuerySchema,
   rejectRecordClaimSchema,
   priorityQuerySchema,
-  processAppointmentSchema,
   queueQuerySchema,
   queueSessionStatusSchema,
   queueStatusSchema,
@@ -26,7 +25,6 @@ import {
   listStaffAppointments,
   listStaffDoctors,
   getStaffProfileForUser,
-  processStaffAppointment,
   registerWalkIn,
   searchPatients,
   updateQueueEntryStatus,
@@ -75,8 +73,8 @@ export async function getDoctors(_req, res) {
 }
 
 export async function findPatients(req, res) {
-  const { search, view, pageSize, cursor } = patientSearchSchema.parse(req.query);
-  const result = await searchPatients(search, view, { pageSize, cursor });
+  const { search, doctorId, view, pageSize, cursor } = patientSearchSchema.parse(req.query);
+  const result = await searchPatients(search, view, { doctorId, pageSize, cursor });
   res.json(pageSize ? result : { patients: result });
 }
 
@@ -114,23 +112,9 @@ export async function getAppointments(req, res) {
   res.json(page);
 }
 
-export async function processAppointment(req, res) {
-  const { id } = staffIdSchema.parse(req.params);
-  const input = processAppointmentSchema.parse(req.body);
-  const appointment = await processStaffAppointment(
-    req.auth.userId,
-    id,
-    input,
-  );
-  res.json({
-    message:
-      input.status === "CHECKED_IN"
-        ? appointment.bookingPath === "APPOINTMENT"
-          ? "Patient registered for the appointment."
-          : `Patient registered. Queue #${appointment.queue.queueNumber} was assigned.`
-        : "Appointment processed successfully.",
-    appointment,
-  });
+// Keep an explicit denial for older clients that still show appointment actions.
+export async function processAppointment() {
+  throw new AppError("OPD staff can only view appointments.", 403);
 }
 
 export async function getQueues(req, res) {

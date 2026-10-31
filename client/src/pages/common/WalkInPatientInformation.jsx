@@ -1,6 +1,7 @@
 import { NewWalkInPatientFields } from "../../components/patient/NewWalkInPatientFields.jsx";
 import { formatLongDate } from "../../utils/date.js";
 import { StaffAccountConnection } from "../../components/patient/StaffAccountConnection.jsx";
+import { LineIcon } from "../../components/navigation/LineIcon.jsx";
 
 /* Staff receive the full contact number; the secretary endpoint returns only
    the last four digits. */
@@ -115,30 +116,35 @@ export function WalkInPatientInformation({
   }
 
   return (
-    <div className="rounded-2xl border border-hairline bg-white p-5">
-      <h2 className="text-lg font-semibold text-ink-soft">
-        Patient information
-      </h2>
+    <section className="min-w-0 rounded-2xl border border-hairline bg-white p-5 sm:p-6" aria-label="Patient information">
+      <div className="flex items-center gap-3">
+        <span aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand-50 text-sm font-semibold text-brand-800">1</span>
+        <h2 className="text-lg font-semibold text-ink">Patient information</h2>
+      </div>
       {allowNewPatient ? (
-        <div className="mt-4 flex gap-2">
+        <div className="mt-5 flex w-fit max-w-full flex-wrap gap-1 rounded-xl bg-canvas-soft p-1" role="group" aria-label="Patient registration type">
           <button
             type="button"
+            aria-pressed={mode === "existing"}
+            data-view-tab
             onClick={() => onModeChange("existing")}
-            className={`rounded-xl px-4 py-2 text-sm font-semibold ${
+            className={`rounded-lg px-3 py-2.5 text-sm font-medium ${
               mode === "existing"
-                ? "bg-accent-cta text-white"
-                : "bg-canvas-muted text-ink-soft"
+                ? "bg-white text-brand-900 shadow-sm"
+                : "text-ink-soft hover:text-ink"
             }`}
           >
             Existing patient
           </button>
           <button
             type="button"
+            aria-pressed={mode === "new"}
+            data-view-tab
             onClick={() => onModeChange("new")}
-            className={`rounded-xl px-4 py-2 text-sm font-semibold ${
+            className={`rounded-lg px-3 py-2.5 text-sm font-medium ${
               mode === "new"
-                ? "bg-accent-cta text-white"
-                : "bg-canvas-muted text-ink-soft"
+                ? "bg-white text-brand-900 shadow-sm"
+                : "text-ink-soft hover:text-ink"
             }`}
           >
             New patient
@@ -156,12 +162,13 @@ export function WalkInPatientInformation({
           {liveSearch ? (
             <div ref={comboRef} className="relative">
               {selectedPatient ? (
-                <div className="flex items-start justify-between gap-3 rounded-xl border border-brand-500 bg-brand-50 p-3">
-                  <span>
-                    <span className="block font-semibold text-ink-soft">
+                <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-brand-100 bg-brand-50/60 p-4">
+                  <span className="min-w-0 flex-1 basis-40">
+                    <span className="mb-1 block text-xs font-medium text-brand-800">Selected patient</span>
+                    <span className="block break-words font-semibold text-ink">
                       {selectedPatient.name}
                     </span>
-                    <span className="text-sm text-ink-soft">
+                    <span className="mt-1 block text-sm leading-6 text-ink-soft">
                       {patientContactLabel(selectedPatient)}
                       {" | "}
                       {formatLongDate(selectedPatient.dateOfBirth)}
@@ -180,7 +187,11 @@ export function WalkInPatientInformation({
                 </div>
               ) : (
                 <>
+                  <label className="mb-2 block text-sm font-medium text-ink" htmlFor="walk-in-patient-search">Find a patient</label>
+                  <div className="relative">
+                  <svg aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-soft" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.8"><circle cx="10.5" cy="10.5" r="6.5" /><path strokeLinecap="round" d="m16 16 4.5 4.5" /></svg>
                   <input
+                    id="walk-in-patient-search"
                     type="text"
                     role="combobox"
                     aria-expanded={showPanel}
@@ -201,8 +212,9 @@ export function WalkInPatientInformation({
                     }}
                     onFocus={() => setComboOpen(true)}
                     onKeyDown={handleComboKeyDown}
-                    className="aesthetic-input"
+                    className="aesthetic-input pl-10"
                   />
+                  </div>
 
                   {/* Unmounted when closed rather than hidden: an
                       opacity-hidden panel stays in the accessibility tree
@@ -211,9 +223,9 @@ export function WalkInPatientInformation({
                     <ul
                       id="walk-in-patient-options"
                       role="listbox"
-                      className="absolute inset-x-0 z-50 mt-1 max-h-72 overflow-y-auto rounded-xl border border-hairline bg-white py-1"
+                      className="absolute inset-x-0 z-50 mt-1 max-h-72 overflow-y-auto rounded-xl border border-hairline bg-white py-1 shadow-lg"
                     >
-                      {live.status === "too-short" ? (
+                      {live.status === "too-short" || live.status === "idle" ? (
                         <li className="px-3 py-2 text-sm text-ink-soft">
                           Type at least {minimumSearchLength} characters to
                           search.
@@ -269,6 +281,12 @@ export function WalkInPatientInformation({
               <p aria-atomic="true" aria-live="polite" className="sr-only">
                 {announcement}
               </p>
+              {!selectedPatient && !patientSearch ? (
+                <div className="mt-5 flex items-start gap-3 rounded-xl bg-canvas-soft p-4">
+                  <LineIcon name="users" className="mt-0.5 h-5 w-5 shrink-0 text-ink-soft" />
+                  <p className="text-sm leading-6 text-ink-soft">Search by name or contact number to use the patient's existing record.{allowNewPatient ? " Choose New patient if they have not registered before." : ""}</p>
+                </div>
+              ) : null}
             </div>
           ) : (
             <>
@@ -340,7 +358,7 @@ export function WalkInPatientInformation({
         <NewWalkInPatientFields newPatient={newPatient} updatePatient={updatePatient} today={today} />
       )}
       {offerPatientInvitation ? (
-        <div className="mt-5 rounded-xl border border-hairline bg-canvas-soft p-4">
+        <div className="mt-6 border-t border-hairline pt-5">
           <label htmlFor="walk-in-invite-email" className="text-sm font-medium text-ink">
             Patient email (optional)
           </label>
@@ -355,8 +373,8 @@ export function WalkInPatientInformation({
             onChange={updateVisit}
             className="aesthetic-input mt-1"
           />
-          <p id="walk-in-invite-email-help" className="mt-2 text-sm text-ink-soft">
-            If the patient agrees to an online account, enter their email. Registering the visit requests an invitation; leave this blank if they decline or have no email. They sign up privately with a password or Google.
+          <p id="walk-in-invite-email-help" className="mt-2 text-xs leading-5 text-ink-soft">
+            Enter an email only if the patient wants an online account. An invitation is sent after registration, and the patient creates their own password or uses Google. Leave blank otherwise.
           </p>
         </div>
       ) : null}
@@ -367,6 +385,6 @@ export function WalkInPatientInformation({
           patientName={selectedPatient.name}
         />
       ) : null}
-    </div>
+    </section>
   );
 }

@@ -4,13 +4,16 @@ import { nativeSelect, selectDropdown } from "../helpers/searchableSelect.js";
 import assert from "node:assert/strict";
 import console from "node:console";
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { chromium, expect } from "@playwright/test";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
+const output = await fs.mkdtemp(path.join(os.tmpdir(), "eopd-staff-payment-pages-"));
 const { createServer } = await import(pathToFileURL(path.join(root, "client/node_modules/vite/dist/node/index.js")));
 const { default: react } = await import(pathToFileURL(path.join(root, "client/node_modules/@vitejs/plugin-react/dist/index.js")));
+const { default: tailwindcss } = await import(pathToFileURL(path.join(root, "client/node_modules/@tailwindcss/vite/dist/index.mjs")));
 const entry = `
   import React from 'react';
   import {createRoot} from 'react-dom/client';
@@ -18,6 +21,7 @@ const entry = `
   import {PaymentWorkspacePage} from '/src/pages/common/PaymentWorkspacePage.jsx';
   import {getStaffPayments} from '/src/services/staffService.js';
   import {api} from '/src/services/api.js';
+  import '/src/styles.css';
   api.defaults.baseURL=location.origin+'/api';
   createRoot(document.getElementById('root')).render(<main className="p-4">{
     location.pathname === '/staff/payments' ? <StaffPaymentsPage/> :
@@ -40,7 +44,7 @@ const server = await createServer({
         res.end(await instance.transformIndexHtml(req.url, '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module" src="/payment-fixture.jsx"></script></body></html>'));
       });
     },
-  }, react()],
+  }, react(), tailwindcss()],
   resolve: { dedupe: ["react", "react-dom"] },
   server: { host: "127.0.0.1", port: 0, fs: { allow: [root, await fs.realpath(path.join(root, "client/node_modules"))] } },
   optimizeDeps: { entries: [], include: ["react", "react-dom/client", "axios"] },
@@ -87,9 +91,23 @@ try {
       const doctor = record.appointment?.doctor ?? record.medicalRequest?.doctor;
       const type = record.medicalRequest ? "MEDICAL_REQUEST" : record.appointment.bookingPath;
       return (!params.get("doctorId") || doctor.id === params.get("doctorId"))
-        && (!params.get("type") || type === params.get("type"));
+        && (!params.get("type") || params.get("type") === "ALL" || type === params.get("type"))
+        && (!params.get("channel") || params.get("channel") === "ALL"
+          || (params.get("channel") === "CASH" && record.method === "CASH")
+          || (params.get("channel") === "ONLINE" && (record.method === "ONLINE"
+            || (["CARD", "E_WALLET"].includes(record.method)
+              && (record.paymongoPaymentId || record.paymongoCheckoutSessionId || record.paymongoPaymentIntentId)))));
     });
-    return route.fulfill({ json: { payments } });
+    if (!params.get("page")) return route.fulfill({ json: { payments } });
+    const counts = { history: payments.filter(record => record.status === "VERIFIED").length, worklist: payments.filter(record => record.status === "PENDING_VERIFICATION").length };
+    const view = params.get("view");
+    const rows = payments.filter(record => view === "ALL"
+      ? ["VERIFIED", "PENDING_VERIFICATION"].includes(record.status)
+      : record.status === (view === "WORKLIST" ? "PENDING_VERIFICATION" : "VERIFIED"))
+      .sort((left, right) => right.createdAt.localeCompare(left.createdAt) || right.id.localeCompare(left.id));
+    const pageSize = Number(params.get("pageSize") || 10), pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
+    const page = Math.min(Number(params.get("page")), pageCount);
+    return route.fulfill({ json: { payments: rows.slice((page - 1) * pageSize, page * pageSize), counts, doctors: [...doctors, retiredDoctor], pageInfo: { page, pageSize, pageCount, total: rows.length } } });
   });
   const baseUrl = `http://127.0.0.1:${server.httpServer.address().port}`;
   await page.goto(`${baseUrl}/staff/payments`);
@@ -98,50 +116,124 @@ try {
   await page.addStyleTag({ content: css });
   const doctorFilter = page.getByRole("combobox", { name: "Filter payments by doctor" });
   const typeFilter = page.getByRole("combobox", { name: "Payment type", exact: true });
+  const methodFilter = page.getByRole("combobox", { name: "Payment method", exact: true });
+  await expect(methodFilter).toBeVisible();
   await expect(doctorFilter).toBeVisible();
   await expect(nativeSelect(doctorFilter).locator("option")).toHaveCount(6);
   await expect(page.getByRole("searchbox")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Verified records (4)", exact: true })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Payment record views" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Verified records|Awaiting secretary review/u })).toHaveCount(0);
+  await expect(page.locator("article")).toHaveCount(6);
   await selectDropdown(doctorFilter, doctors[0].id);
-  await expect(page.getByRole("button", { name: "Verified records (2)", exact: true })).toBeVisible();
+  await expect(page.locator("article")).toHaveCount(3);
   await expect(page.getByText("Alpha appointment", { exact: true })).toBeVisible();
   await expect(page.getByText("Alpha request", { exact: true })).toBeVisible();
   await expect(page.getByText("Namesake appointment", { exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "Awaiting secretary review (1)", exact: true }).click();
   await expect(page.getByText("Alpha pending", { exact: true })).toBeVisible();
+  await page.getByText("Alpha pending", { exact: true }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByText("Alpha appointment", { exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Payment receipt", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Close payment receipt", exact: true }).click();
   await expect(nativeSelect(doctorFilter)).toHaveValue(doctors[0].id);
-  await page.getByRole("button", { name: "Verified records (2)", exact: true }).click();
   await selectDropdown(typeFilter, "MEDICAL_REQUEST");
-  await expect(page.getByRole("button", { name: "Verified records (1)", exact: true })).toBeVisible();
+  await expect(page.locator("article")).toHaveCount(1);
   await expect(page.getByText("Alpha request", { exact: true })).toBeVisible();
   assert.equal(queries.at(-1).doctorId, doctors[0].id);
   assert.equal(queries.at(-1).type, "MEDICAL_REQUEST");
   await selectDropdown(doctorFilter, doctors[3].id);
-  await expect(page.getByText("No records match these filters in this view.")).toBeVisible();
+  await expect(page.getByText("No records match these filters.")).toBeVisible();
   await selectDropdown(typeFilter, "ALL");
   await selectDropdown(doctorFilter, "");
   await expect(nativeSelect(doctorFilter).getByRole("option", { name: retiredDoctor.name, includeHidden: true })).toHaveCount(1);
   await selectDropdown(doctorFilter, retiredDoctor.id);
   await expect(page.getByText("Former doctor appointment", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Awaiting secretary review (0)", exact: true }).click();
-  await expect(page.getByText("No records match these filters in this view.")).toBeVisible();
   await expect(nativeSelect(doctorFilter)).toHaveValue(retiredDoctor.id);
   await selectDropdown(doctorFilter, "");
-  await expect(page.getByRole("button", { name: "Verified records (4)", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Verified records (4)", exact: true }).click();
+  await expect(page.locator("article")).toHaveCount(6);
   await selectDropdown(doctorFilter, doctors[0].id);
   await expect(page.getByText("Alpha appointment", { exact: true })).toBeVisible();
-  const output = path.join(root, "test-results/staff-payment-doctor-filter");
-  await fs.mkdir(output, { recursive: true });
   await page.screenshot({ path: path.join(output, "desktop.png"), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(doctorFilter).toBeVisible();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   await page.screenshot({ path: path.join(output, "mobile.png"), fullPage: true });
+  // Verified and pending records share one read-only list; filters reset pagination.
+  for (let index = 1; index <= 21; index += 1) records.push({ ...payment(`Paged history ${String(index).padStart(2, "0")}`, doctors[2], "VERIFIED"), createdAt: "2026-10-22T01:00:00.000Z" });
+  for (let index = 1; index <= 12; index += 1) records.push(payment(`Paged review ${index}`, doctors[2], "PENDING_VERIFICATION"));
+  await selectDropdown(doctorFilter, "");
+  await expect(page.getByText("Page 1 of 4", { exact: true })).toBeVisible();
+  await expect(page.locator("article")).toHaveCount(10);
+  await page.getByText("Paged history 21", { exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Payment receipt", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Close payment receipt", exact: true }).click();
+  const next = page.getByRole("button", { name: "Next page of payment records", exact: true });
+  const previous = page.getByRole("button", { name: "Previous page of payment records", exact: true });
+  await expect(previous).toBeDisabled(); await next.click();
+  await expect(page.getByText("Page 2 of 4", { exact: true })).toBeVisible();
+  await expect(nativeSelect(doctorFilter).getByRole("option", { name: retiredDoctor.name, includeHidden: true })).toHaveCount(1);
+  assert.equal(queries.at(-1).page, "2"); assert.equal(queries.at(-1).pageSize, "10");
+  await next.click(); await expect(page.getByText("Page 3 of 4", { exact: true })).toBeVisible();
+  await next.click(); await expect(page.getByText("Page 4 of 4", { exact: true })).toBeVisible(); await expect(next).toBeDisabled();
+  await selectDropdown(doctorFilter, doctors[0].id);
+  await expect(page.getByText("Page 1 of 1", { exact: true })).toBeVisible();
+  assert.equal(queries.at(-1).page, "1");
+  await selectDropdown(doctorFilter, "");
+  await expect(page.getByText("Page 1 of 4", { exact: true })).toBeVisible(); await next.click();
+  await expect(page.getByText("Page 2 of 4", { exact: true })).toBeVisible();
+  await page.screenshot({ path: path.join(output, "paginated-mobile.png"), fullPage: true });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.screenshot({ path: path.join(output, "paginated-desktop.png"), fullPage: true });
+  assert.equal(queries.at(-1).view, "ALL");
+  await selectDropdown(typeFilter, "SCHEDULE"); await expect(page.getByText("Page 1 of 1", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Verify|Record payment|Prepare charges/u })).toHaveCount(0);
+  // A gateway card/wallet remains Online, while onsite card/wallet and full discounts stay in All.
+  const methodRecord = (id, doctor, method, status = "VERIFIED", type = "APPOINTMENT", gateway = {}) => ({
+    ...payment(id, doctor, status, type), method, createdAt: "2026-10-23T01:00:00.000Z", ...gateway,
+  });
+  records.push(
+    methodRecord("Online certificate", doctors[0], "ONLINE", "VERIFIED", "MEDICAL_REQUEST"),
+    methodRecord("Online card", doctors[0], "CARD", "VERIFIED", "APPOINTMENT", { paymongoPaymentId: "pay_fixture" }),
+    methodRecord("Online wallet", doctors[2], "E_WALLET", "PENDING_VERIFICATION", "SCHEDULE", { paymongoPaymentIntentId: "pi_fixture" }),
+    methodRecord("Onsite card", doctors[0], "CARD"),
+    methodRecord("Onsite wallet", doctors[0], "E_WALLET"),
+    methodRecord("Full discount", doctors[0], "FULL_DISCOUNT"),
+  );
+  await selectDropdown(typeFilter, "ALL");
+  await expect(page.getByText("Page 1 of 5", { exact: true })).toBeVisible();
+  await selectDropdown(methodFilter, "CASH");
+  await expect(page.getByText("Page 1 of 4", { exact: true })).toBeVisible();
+  await expect(page.getByText("Online card", { exact: true })).toHaveCount(0);
+  await next.click(); await expect(page.getByText("Page 2 of 4", { exact: true })).toBeVisible();
+  await selectDropdown(methodFilter, "ONLINE");
+  await expect(page.getByText("Page 1 of 1", { exact: true })).toBeVisible();
+  await expect(page.locator("article")).toHaveCount(3);
+  for (const name of ["Online card", "Online wallet", "Online certificate"]) await expect(page.getByText(name, { exact: true })).toBeVisible();
+  for (const name of ["Onsite card", "Onsite wallet", "Full discount"]) await expect(page.getByText(name, { exact: true })).toHaveCount(0);
+  assert.equal(queries.at(-1).channel, "ONLINE");
+  assert.equal(queries.at(-1).page, "1");
+  await selectDropdown(doctorFilter, doctors[0].id);
+  await expect(page.locator("article")).toHaveCount(2);
+  await selectDropdown(typeFilter, "MEDICAL_REQUEST");
+  await expect(page.locator("article")).toHaveCount(1);
+  await expect(page.getByText("Online certificate", { exact: true })).toBeVisible();
+  assert.equal(queries.at(-1).channel, "ONLINE"); assert.equal(queries.at(-1).doctorId, doctors[0].id); assert.equal(queries.at(-1).type, "MEDICAL_REQUEST");
+  await selectDropdown(doctorFilter, doctors[3].id);
+  await expect(page.getByText("No records match these filters.")).toBeVisible();
+  await selectDropdown(doctorFilter, ""); await selectDropdown(typeFilter, "ALL");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(methodFilter).toBeVisible();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  await page.screenshot({ path: path.join(output, "method-filter-mobile.png"), fullPage: true });
+  await selectDropdown(methodFilter, "ALL");
+  await expect(page.getByText("Page 1 of 5", { exact: true })).toBeVisible();
+  await expect(page.getByText("Full discount", { exact: true })).toBeVisible();
   records.push({ ...payment("Newest unpaid", doctors[0], "UNPAID"), createdAt: "2026-10-21T01:00:00.000Z" });
   await page.goto(`${baseUrl}/default/payments`);
   await expect(page.getByRole("searchbox", { name: "Filter payments by patient name" })).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Filter payments by doctor" })).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Payment method", exact: true })).toHaveCount(0);
   await expect(page.getByText("Newest unpaid", { exact: true })).toBeVisible();
   const worklistText = await page.locator("main").innerText();
   assert.ok(worklistText.indexOf("Newest unpaid") < worklistText.indexOf("Bea pending") && worklistText.indexOf("Bea pending") < worklistText.indexOf("Alpha pending"), "Payment records use creation time and stable descending ids, not payment status or scheduled visit time.");
@@ -150,7 +242,7 @@ try {
   await expect(page.getByText("Namesake appointment", { exact: true })).toBeVisible();
   await expect(page.getByText("Alpha appointment", { exact: true })).toHaveCount(0);
   assert.deepEqual(errors, []);
-  console.log("Staff doctor filtering, combined filters, both views, counts, reset, mobile layout, and default patient search passed.");
+  console.log(`Staff combined records passed: no view tabs, verified receipts, pending read-only, doctor/type filters, pagination, reset, mobile layout and default patient search. Screenshots: ${output}`);
 } finally {
   await browser.close();
   await server.close();

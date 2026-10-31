@@ -2,7 +2,6 @@ import { prisma } from "../config/prisma.js";
 import { AppError } from "../common/utils/AppError.js";
 import {
   isSerializationConflict,
-  runSerializableTransaction,
 } from "../common/utils/transaction.js";
 import { buildPatientSearchWhere } from "../common/utils/patientSearch.js";
 import { orderQueueBoard } from "./queueOrderService.js";
@@ -15,8 +14,7 @@ import { expirePastAppointments } from "./appointmentExpiryService.js";
 import { getBusinessDateText, getBusinessTimeText } from "../common/utils/date.js";
 import { resolveClinicEndTime } from "./clinicEndTimeService.js";
 import { toDatabaseDate } from "./doctorService.js";
-import { cancelActiveQueueEntry, patientQueueStatusNotice } from "./queueService.js";
-import { checkInAppointmentToQueue } from "./appointmentCheckInService.js";
+import { patientQueueStatusNotice } from "./queueService.js";
 import { registerWalkInVisit } from "./walkInService.js";
 import { isInvitationEligibleUser } from "./patientInvitationService.js";
 import { ensureConsultationCharge } from "./consultationBillingService.js";
@@ -271,6 +269,7 @@ export async function searchPatients(search, view = "ACTIVE", paging = {}) {
       user: { role: { code: "PATIENT" } },
       ...archiveScope,
       ...buildPatientSearchWhere(trimmedSearch, { includeEmail: true }),
+      ...(paging.doctorId ? { appointments: { some: { doctorId: paging.doctorId } } } : {}),
     },
     include: {
       user: { include: { role: true } },
@@ -460,154 +459,6 @@ export async function listStaffAppointments(query) {
     nextCursor: appointments.length > query.limit ? page.at(-1)?.id ?? null : null,
     ...(summary ? { summary } : {}),
   };
-}
-
-export async function processStaffAppointment(
-  userId,
-  appointmentId,
-  input,
-) {
-  await getStaffForUser(userId);
-  await expirePastAppointments({ appointmentId });
-  const allowed = {
-    PENDING: ["CANCELLED"],
-    CONFIRMED: ["CHECKED_IN", "CANCELLED"],
-    CHECKED_IN: ["CANCELLED"],
-  };
-  const changedAt = new Date();
-  let updated;
-  try {
-    updated = await runSerializableTransaction(
-      prisma,
-      async (transaction) => {
-        const appointment = await transaction.appointment.findUnique({
-          where: { id: appointmentId },
-          include: {
-            patient: true,
-            doctor: true,
-            queue: true,
-            priorityRequest: true,
-          },
-        });
-        if (!appointment) {
-          throw new AppError("Appointment not found.", 404);
-        }
-
-        // A repeated check-in returns the number already issued and does not
-        // create a second queue entry, notice, or audit record.
-        if (
-          input.status === "CHECKED_IN" &&
-          appointment.status === "IN_QUEUE" &&
-          appointment.queue
-        ) {
-          return appointment;
-        }
-
-        if (!(allowed[appointment.status] ?? []).includes(input.status)) {
-          throw new AppError(
-            `A ${appointment.status.toLowerCase().replaceAll("_", " ")} appointment cannot be changed to ${input.status.toLowerCase().replaceAll("_", " ")}.`,
-            409,
-          );
-        }
-
-        let queue = null;
-        if (input.status === "CHECKED_IN") {
-          queue = await checkInAppointmentToQueue(
-            transaction,
-            userId,
-            appointment,
-            changedAt,
-          );
-        } else {
-          const transition = await transaction.appointment.updateMany({
-            where: {
-              id: appointmentId,
-              status: appointment.status,
-            },
-            data: {
-              status: "CANCELLED",
-              cancelledAt: changedAt,
-              cancelledById: userId,
-              cancellationReason: input.cancellationReason,
-            },
-          });
-          if (transition.count !== 1) {
-            throw new AppError(
-              "This appointment changed while it was being updated. Refresh the appointment list.",
-              409,
-            );
-          }
-          await cancelActiveQueueEntry(transaction, appointment.queue);
-        }
-
-        // Queue assignment already creates the patient's single check-in notice.
-        if (!queue) {
-          await transaction.notification.create({
-            data: {
-              userId: appointment.patient.userId,
-              appointmentId,
-              queueEntryId: appointment.queue?.id ?? null,
-              type: "APPOINTMENT_CANCELLED",
-              channel: "IN_APP",
-              status: "SENT",
-              title: "Appointment updated",
-              message: "Your appointment status is now cancelled.",
-              sentAt: changedAt,
-            },
-          });
-        }
-
-        const savedAppointment =
-          await transaction.appointment.findUniqueOrThrow({
-            where: { id: appointmentId },
-            include: {
-              patient: true,
-              doctor: true,
-              queue: true,
-              priorityRequest: true,
-            },
-          });
-
-        await transaction.auditTrail.create({
-          data: {
-            actorUserId: userId,
-            action:
-              input.status === "CHECKED_IN"
-                ? "APPOINTMENT_CHECKED_IN"
-                : "APPOINTMENT_PROCESSED",
-            entityType: "APPOINTMENT",
-            entityId: appointmentId,
-            newValues: {
-              from: appointment.status,
-              to: savedAppointment.status,
-              ...(savedAppointment.queue
-                ? { queueNumber: savedAppointment.queue.queueNumber }
-                : {}),
-            },
-          },
-        });
-
-        return savedAppointment;
-      },
-      {
-        retryCodes:
-          input.status === "CHECKED_IN" ? ["P2034", "P2002"] : ["P2034"],
-      },
-    );
-  } catch (error) {
-    if (error.code === "P2002") {
-      throw new AppError("This appointment is already checked in.", 409);
-    }
-    if (isSerializationConflict(error)) {
-      throw new AppError(
-        "This appointment changed while it was being updated. Refresh the appointment list.",
-        409,
-      );
-    }
-    throw error;
-  }
-  void triggerSmsDispatch();
-  return serializeAppointment(updated);
 }
 
 export async function listQueueSessions(query) {

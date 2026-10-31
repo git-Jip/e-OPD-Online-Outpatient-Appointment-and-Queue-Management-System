@@ -74,6 +74,10 @@ export const recordPaymentSchema = z
   });
 
 export const paymentQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).optional(),
+  pageSize: z.coerce.number().int().min(1).max(50).optional(),
+  view: z.enum(["ALL", "HISTORY", "WORKLIST"]).optional(),
+  channel: z.enum(["ALL", "CASH", "ONLINE"]).optional(),
   doctorId: z.uuid().optional(),
   status: z
     .enum([
@@ -126,7 +130,8 @@ export const createReportSchema = z
       "DOCTOR_SCHEDULES",
       "PATIENT_VISITS",
     ]),
-    format: z.enum(["CSV", "PDF"]).default("CSV"),
+    format: z.enum(["XLSX", "PDF"]).default("XLSX"),
+    channel: z.enum(["ALL", "CASH", "ONLINE"]).optional(),
     dateFrom: z.iso.date().optional().or(z.literal("")),
     dateTo: z.iso.date().optional().or(z.literal("")),
   })
@@ -137,9 +142,14 @@ export const createReportSchema = z
       path: ["dateTo"],
       message: "End date cannot be earlier than start date.",
     },
+  )
+  .refine(
+    (input) => input.type === "PAYMENTS" || !input.channel || input.channel === "ALL",
+    { path: ["channel"], message: "Payment method applies only to payment reports." },
   );
 
 export const reportQuerySchema = z.object({
+  view: z.enum(["ACTIVE", "ARCHIVED"]).default("ACTIVE"),
   type: z.enum([
     "APPOINTMENTS",
     "QUEUE",
@@ -147,7 +157,7 @@ export const reportQuerySchema = z.object({
     "DOCTOR_SCHEDULES",
     "PATIENT_VISITS",
   ]).optional(),
-  format: z.enum(["CSV", "PDF"]).optional(),
+  format: z.enum(["CSV", "XLSX", "PDF"]).optional(),
   cursor: z.uuid().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(100),
   summary: z.enum(["true"]).optional(),

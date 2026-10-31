@@ -15,9 +15,10 @@ export async function getStaffDoctors() {
   return response.data.doctors;
 }
 
-export async function searchStaffPatients(search) {
+export async function searchStaffPatients(search, { signal } = {}) {
   const response = await api.get("/staff/patients", {
     params: { search },
+    signal,
   });
   return response.data.patients;
 }
@@ -58,17 +59,14 @@ export async function getStaffAppointmentsPage(filters = {}) {
   return response.data;
 }
 
-export async function processStaffAppointment(appointmentId, details) {
-  const response = await api.patch(
-    `/staff/appointments/${appointmentId}`,
-    details,
-  );
-  return response.data.appointment;
-}
-
 export async function getStaffPayments(filters = {}) {
   const response = await api.get("/staff/payments", { params: filters });
   return response.data.payments;
+}
+
+export async function getStaffPaymentsPage(filters = {}) {
+  const response = await api.get("/staff/payments", { params: filters });
+  return response.data;
 }
 
 export async function verifyStaffPayment(paymentId, details) {

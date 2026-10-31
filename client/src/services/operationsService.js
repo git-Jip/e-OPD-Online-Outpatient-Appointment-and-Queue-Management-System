@@ -32,6 +32,21 @@ export async function generateReport(details) {
   return response.data.report;
 }
 
+export async function archiveReport(reportId) {
+  const response = await api.post(`/staff/reports/${reportId}/archive`);
+  return response.data.report;
+}
+
+export async function restoreReport(reportId) {
+  const response = await api.post(`/staff/reports/${reportId}/restore`);
+  return response.data.report;
+}
+
+export async function deleteReport(reportId) {
+  const response = await api.delete(`/staff/reports/${reportId}`);
+  return response.data;
+}
+
 export async function downloadReport(report) {
   const response = await api.get(`/staff/reports/${report.id}/download`, {
     responseType: "blob",

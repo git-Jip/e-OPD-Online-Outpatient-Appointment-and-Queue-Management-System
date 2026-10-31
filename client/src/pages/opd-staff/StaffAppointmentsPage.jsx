@@ -1,6 +1,5 @@
 import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import { Pager } from "../../components/common/Pager.jsx";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import { AppointmentVisitStatus } from "../../components/appointments/AppointmentVisitState.jsx";
@@ -9,12 +8,8 @@ import { getApiError } from "../../services/api.js";
 import {
   getStaffAppointmentsPage,
   getStaffDoctors,
-  processStaffAppointment,
 } from "../../services/staffService.js";
-import {
-  getAppointmentCheckInWindow,
-  getHospitalDateText,
-} from "../../utils/appointmentCheckInWindow.js";
+import { getHospitalDateText } from "../../utils/appointmentCheckInWindow.js";
 
 const today = getHospitalDateText();
 
@@ -33,9 +28,7 @@ export function StaffAppointmentsPage() {
     doctorId: "",
     status: "",
   });
-  const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [currentTime, setCurrentTime] = useState(() => new Date());
   const [loading, setLoading] = useState(true);
   const [cursor, setCursor] = useState(null);
   const [cursorHistory, setCursorHistory] = useState([]);
@@ -88,38 +81,7 @@ export function StaffAppointmentsPage() {
     loadAppointments();
   }, [loadAppointments]);
 
-  useEffect(() => {
-    const timer = window.setInterval(() => setCurrentTime(new Date()), 30000);
-    return () => window.clearInterval(timer);
-  }, []);
-
   useRealtimeRefresh(loadAppointments);
-
-  async function process(appointmentId, status) {
-    let cancellationReason = "";
-    if (status === "CANCELLED") {
-      cancellationReason =
-        window.prompt("Enter the cancellation reason:") ?? "";
-      if (cancellationReason.trim().length < 3) return;
-    }
-    setError("");
-    try {
-      const appointment = await processStaffAppointment(appointmentId, {
-        status,
-        cancellationReason,
-      });
-      setMessage(
-        status === "CHECKED_IN"
-          ? appointment.bookingPath === "SCHEDULE"
-            ? `Patient is waiting. Queue #${appointment.queue.queueNumber} was assigned.`
-            : "Patient marked as waiting."
-          : `Appointment marked ${status.toLowerCase().replaceAll("_", " ")}.`,
-      );
-      await loadAppointments();
-    } catch (requestError) {
-      setError(getApiError(requestError));
-    }
-  }
 
   const specializations = useMemo(
     () =>
@@ -146,13 +108,12 @@ export function StaffAppointmentsPage() {
           OPD staff
         </p>
         <h1 className="mt-2 text-3xl font-semibold tracking-tight">
-          Appointment processing
+          Appointments
         </h1>
         <p className="mt-2 text-(--hero-body)">
           Review booked visits and completed consultations across the OPD.
         </p>
       </div>
-      {message ? <div className="status-success">{message}</div> : null}
       {error ? <div className="status-error">{error}</div> : null}
 
       <div className="mt-6 flex flex-wrap gap-2 rounded-xl border border-brand-100 bg-white p-2">
@@ -276,8 +237,6 @@ export function StaffAppointmentsPage() {
         ) : appointments.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-hairline bg-white p-8 text-center text-ink-soft">No appointments match these filters.</div>
         ) : appointments.map((appointment) => {
-          /* A completed visit is a record to scan, not to act on, so it is one
-           * line; the worklist keeps the card, which carries the actions. */
           if (view === "HISTORY") {
             return (
               <div
@@ -304,11 +263,6 @@ export function StaffAppointmentsPage() {
             );
           }
 
-          const checkInWindow = getAppointmentCheckInWindow(
-            appointment,
-            currentTime,
-          );
-
           return (
           <article key={appointment.id} className="rounded-2xl border border-hairline bg-white p-5">
             <div className="flex flex-wrap items-start justify-between gap-4">
@@ -323,33 +277,6 @@ export function StaffAppointmentsPage() {
               {appointment.bookingPath === "SCHEDULE"
                 ? <StatusBadge kind="appointment" status={appointment.status} />
                 : <AppointmentVisitStatus appointment={appointment} audience="personnel" />}
-            </div>
-            <div className="mt-4 flex flex-wrap gap-2">
-              {appointment.bookingPath === "SCHEDULE" && appointment.status === "CONFIRMED" && !appointment.queue && checkInWindow.canCheckIn ? <button type="button" onClick={() => process(appointment.id, "CHECKED_IN")} className="rounded-lg bg-brand-700 px-3 py-2 text-sm font-semibold text-white">Register patient</button> : null}
-              {appointment.bookingPath === "SCHEDULE" && appointment.status === "CONFIRMED" && checkInWindow.phase === "EARLY" ? (
-                <p className="rounded-lg border border-pending-200 bg-pending-50 px-3 py-2 text-sm font-semibold text-pending-800">
-                  Registration opens at {checkInWindow.opensAt}, once the patient is at the clinic.
-                </p>
-              ) : null}
-              {appointment.bookingPath === "SCHEDULE" && appointment.status === "CONFIRMED" && checkInWindow.phase === "LATE" ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="text-sm font-semibold text-pending-800">
-                    The appointment arrival period ended at {checkInWindow.closesAt}. Register the patient as a walk-in for the next available position.
-                  </p>
-                  <Link to="/staff/walk-ins" className="rounded-lg border border-pending-300 bg-pending-50 px-3 py-2 text-sm font-semibold text-pending-900">
-                    Register walk-in
-                  </Link>
-                </div>
-              ) : null}
-              {appointment.bookingPath === "SCHEDULE" && appointment.status === "CONFIRMED" && checkInWindow.phase === "OTHER_DATE" ? (
-                <p className="rounded-lg border border-hairline bg-canvas-soft px-3 py-2 text-sm font-semibold text-ink-soft">
-                  Register on the visit date, once the patient is at the clinic.
-                </p>
-              ) : null}
-              {appointment.bookingPath === "APPOINTMENT" && appointment.status === "CONFIRMED" ? (
-                <p className="text-sm text-ink-soft">The secretary calls the patient for the booked visit.</p>
-              ) : null}
-              {["CONFIRMED", "CHECKED_IN"].includes(appointment.status) ? <button type="button" onClick={() => process(appointment.id, "CANCELLED")} className="rounded-lg border border-danger-300 px-3 py-2 text-sm font-semibold text-danger-600">Cancel</button> : null}
             </div>
           </article>
           );

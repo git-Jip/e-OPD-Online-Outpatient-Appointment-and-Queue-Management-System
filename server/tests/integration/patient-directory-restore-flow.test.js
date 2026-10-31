@@ -66,6 +66,7 @@ async function main() {
   }));
   const staffHeaders = await authHeaders(staffEmail);
   const doctorHeaders = await authHeaders(doctorEmail);
+  const secretaryHeaders = await authHeaders(secretaryEmail);
 
   // The permission has to exist and reach both roles after ensureSystemRoles().
   for (const roleCode of ["OPD_STAFF", "DOCTOR_SECRETARY"]) {
@@ -394,10 +395,14 @@ async function main() {
     null,
     "failed restore audit leaves the patient archived",
   );
-  await request(`/staff/appointments/${confirmedVisit.id}`, {
-    method: "PATCH",
-    headers: staffHeaders,
+  await assert.rejects(request(`/staff/appointments/${confirmedVisit.id}`, {
+    method: "PATCH", headers: staffHeaders,
     body: JSON.stringify({ status: "CHECKED_IN" }),
+  }), /403: OPD staff can only view appointments/);
+  assert.equal((await prisma.appointment.findUniqueOrThrow({ where: { id: confirmedVisit.id } })).status, "CONFIRMED");
+  await request(`/doctor/appointments/${confirmedVisit.id}/queue`, {
+    method: "POST",
+    headers: secretaryHeaders,
   });
   const checkedIn = await prisma.appointment.findUniqueOrThrow({
     where: { id: confirmedVisit.id },

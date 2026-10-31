@@ -18,10 +18,13 @@ import {
   updateProfile,
 } from "../controllers/staffController.js";
 import {
+  archiveGeneratedReport,
+  deleteGeneratedReport,
   downloadReport,
   generateReport,
   getPayments,
   getReports,
+  restoreGeneratedReport,
 } from "../controllers/staffOperationsController.js";
 import {
   authenticate,
@@ -103,6 +106,9 @@ staffRouter.patch("/appointments/:id", processAppointment);
 staffRouter.get("/payments", getPayments);
 staffRouter.get("/reports", getReports);
 staffRouter.post("/reports", generateReport);
+staffRouter.post("/reports/:id/archive", archiveGeneratedReport);
+staffRouter.post("/reports/:id/restore", restoreGeneratedReport);
+staffRouter.delete("/reports/:id", deleteGeneratedReport);
 staffRouter.get("/reports/:id/download", downloadReport);
 
 /* Record link review sits behind its own permission. Approving one hands a
