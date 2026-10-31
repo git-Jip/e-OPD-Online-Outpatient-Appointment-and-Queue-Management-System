@@ -132,7 +132,8 @@ function registrationFixture(t, options = {}) {
         },
         update: async ({ where, data }) => {
           assert.equal(where.id, "selected-doctor-session");
-          state.lastIssuedNumber += data.lastIssuedNumber.increment;
+          if (data.lastIssuedNumber) state.lastIssuedNumber += data.lastIssuedNumber.increment;
+          if (data.scheduleQueueOrder?.push) state.scheduleQueueOrder = [...(state.scheduleQueueOrder ?? []), data.scheduleQueueOrder.push];
           return { id: where.id, lastIssuedNumber: state.lastIssuedNumber };
         },
       },
@@ -195,6 +196,7 @@ test("new patient middle name is persisted and registration immediately enters t
   assert.equal(state.queues[0].patientId, "new-patient");
   assert.equal(state.queues[0].appointmentId, state.appointments[0].id);
   assert.equal(response.queueNumber, 18);
+  assert.deepEqual(state.scheduleQueueOrder, [state.queues[0].id]);
   assert.equal(response.invitationSent, false);
   assert.equal(fixture.calls.audits[0].newValues.doctorId, doctorId);
 });

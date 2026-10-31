@@ -159,7 +159,7 @@ try {
   await page.screenshot({ path: path.join(temporaryDirectory, "secretary-appointment-tabs.png"), fullPage: true });
 
   await page.goto(`${origin}/patient/appointments`);
-  await checkViews(page.getByRole("button", { name: "Active (0)", exact: true }), page.getByRole("button", { name: "Past (0)", exact: true }));
+  await checkViews(page.getByRole("button", { name: "Active", exact: true }), page.getByRole("button", { name: "History", exact: true }));
 
   // The real certificate list uses aria-selected and disables view changes during a document operation.
   await page.goto(`${origin}/doctor/certificates`);

@@ -12,7 +12,7 @@ import {
   buildPatientSearchWhere,
   patientSearchTokens,
 } from "../common/utils/patientSearch.js";
-import { orderQueueBoard, queueLaneOf } from "./queueOrderService.js";
+import { orderQueueBoard, priorityRotationForCall, queueLaneOf, saveApprovedPriorityPlacement } from "./queueOrderService.js";
 import {
   listArchivedPatientIds,
   listArchivedPatients,
@@ -1013,12 +1013,17 @@ export async function listDoctorAppointments(userId, query) {
    * the client renders the order instead of recomputing it. The secretary board
    * used to keep its own copy of this sort, which is exactly how the four
    * implementations drifted apart. */
+  const sessionEntries = new Map();
+  for (const appointment of appointments) {
+    if (!appointment.queue) continue;
+    const sessionId = appointment.queue.queueSessionId;
+    if (!sessionEntries.has(sessionId)) sessionEntries.set(sessionId, []);
+    sessionEntries.get(sessionId).push({ ...appointment.queue, appointment });
+  }
   const boardByQueueId = new Map(
-    orderQueueBoard(
-      appointments
-        .filter((appointment) => appointment.queue)
-        .map((appointment) => ({ ...appointment.queue, appointment })),
-    ).map((entry) => [entry.id, entry]),
+    [...sessionEntries.values()].flatMap((entries) =>
+      orderQueueBoard(entries, entries[0].queueSession).map((entry) => [entry.id, entry]),
+    ),
   );
 
   return {
@@ -1568,7 +1573,10 @@ export async function updateSecretaryQueueEntryStatus(
         if (["CALLED", "SERVING"].includes(status)) {
           await transaction.queueSession.update({
             where: { id: queue.queueSessionId },
-            data: { currentlyServingNumber: queue.queueNumber },
+            data: {
+              currentlyServingNumber: queue.queueNumber,
+              ...(status === "CALLED" ? await priorityRotationForCall(transaction, queue) : {}),
+            },
           });
         } else if (
           ["COMPLETED", "SKIPPED", "CANCELLED"].includes(status) &&
@@ -1875,6 +1883,9 @@ export async function verifySecretaryPriorityRequest(
       },
     });
     if (decision.count !== 1) throw new AppError("This priority request has already been reviewed.", 409);
+    if (isApproved) {
+      await saveApprovedPriorityPlacement(transaction, existing.queue ? { ...existing.queue, appointment: existing.appointment } : null);
+    }
     await transaction.auditTrail.create({
       data: {
         actorUserId: userId,

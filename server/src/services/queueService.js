@@ -3,7 +3,7 @@ import { AppError } from "../common/utils/AppError.js";
 import { getBusinessDateText } from "../common/utils/date.js";
 import { getPatientForUser } from "./patientService.js";
 import { expirePastAppointments } from "./appointmentExpiryService.js";
-import { orderQueueBoard, queueLaneOf } from "./queueOrderService.js";
+import { orderQueueBoard, queueLaneOf, saveApprovedPriorityPlacement } from "./queueOrderService.js";
 
 const activeQueueStatuses = ["WAITING", "CALLED", "SERVING"];
 
@@ -128,6 +128,13 @@ export async function assignQueueEntry(
     },
   });
 
+  if (queueLaneOf(appointment) === "SCHEDULE") {
+    await transaction.queueSession.update({
+      where: { id: session.id },
+      data: { scheduleQueueOrder: { push: queue.id } },
+    });
+  }
+
   await transaction.appointment.update({
     where: { id: appointment.id },
     data: {
@@ -144,6 +151,9 @@ export async function assignQueueEntry(
   const appointmentClaim = await transaction.priorityRequest.findUnique({ where: { appointmentId: appointment.id } });
   if (appointmentClaim) {
     await transaction.priorityRequest.update({ where: { id: appointmentClaim.id }, data: { queueEntryId: queue.id } });
+    if (appointmentClaim.status === "APPROVED") {
+      await saveApprovedPriorityPlacement(transaction, { ...queue, appointment });
+    }
   } else if (priorityCategory) {
     await transaction.priorityRequest.create({
       data: {
@@ -234,7 +244,7 @@ export async function getPatientQueues(userId) {
         // lane order the secretary board shows, so the two never disagree.
         peopleAhead = Math.max(
           0,
-          orderQueueBoard(waitingQueues).findIndex(
+          orderQueueBoard(waitingQueues, queue.queueSession).findIndex(
             (other) => other.id === queue.id,
           ),
         );

@@ -701,6 +701,8 @@ model QueueSession {
   status                 QueueSessionStatus @default(OPEN)
   lastIssuedNumber       Int                @default(0)
   currentlyServingNumber Int?
+  regularCallsSincePriority Int             @default(0)
+  scheduleQueueOrder      String[]           @default([]) @db.Uuid
   openedById             String             @db.Uuid
   closedById             String?            @db.Uuid
   openedAt               DateTime           @default(now())

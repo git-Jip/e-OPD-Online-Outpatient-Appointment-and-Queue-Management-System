@@ -1,6 +1,7 @@
 import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 import { formatClinicTime } from "../../utils/weeklySchedule.js";
 import { AppointmentDatePicker } from "../../components/appointments/AppointmentDatePicker.jsx";
+import { formatLongDate } from "../../utils/date.js";
 
 export function WalkInClinicSelection({
   specialization,
@@ -89,7 +90,8 @@ export function WalkInClinicSelection({
             <AppointmentDatePicker doctorId={visit.doctorId} value={visit.appointmentDate} minDate={today} onChange={updateVisit} disabled={!selectedDoctor?.acceptsAppointments || checkingAvailability || Boolean(availabilityError)} />
           </> : <label>
             Visit date
-            <input required type="date" min={today} max={today} name="appointmentDate" value={visit.appointmentDate} onChange={updateVisit} className="aesthetic-input mt-2" />
+            <input readOnly type="text" value={`Today · ${formatLongDate(today)}`} className="aesthetic-input mt-2 bg-canvas-soft" />
+            <input type="hidden" name="appointmentDate" value={today} />
           </label>}
         </div>
         {isAppointment ? (

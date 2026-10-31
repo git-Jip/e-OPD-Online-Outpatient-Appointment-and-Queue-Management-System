@@ -19,11 +19,6 @@ export const QUEUE_LANES = {
 const activeStatusRank = { SERVING: 0, CALLED: 1 };
 const WAITING = "WAITING";
 
-// Every third slot of the by-schedule lane belongs to a verified priority
-// patient. Priority no longer clears the whole line ahead of it: it interleaves,
-// so regular patients keep moving even when several claims are approved.
-const PRIORITY_SLOT_INTERVAL = 3;
-
 /* The booking path determines both the queue lane and consultation price.
  * Existing walk-ins are marked SCHEDULE by the walk-in routing migration. */
 export function queueLaneOf(appointment) {
@@ -50,23 +45,22 @@ function byStartTimeThenNumber(left, right) {
   );
 }
 
-// regular 1, regular 2, priority 1, regular 3, regular 4, priority 2, ...
-function interleavePriority(entries) {
-  const priority = entries.filter(hasApprovedPriority);
-  const regular = entries.filter((entry) => !hasApprovedPriority(entry));
-  const ordered = [];
-
-  while (priority.length > 0 || regular.length > 0) {
-    const isPrioritySlot = (ordered.length + 1) % PRIORITY_SLOT_INTERVAL === 0;
-    // On a priority slot with nobody to promote, fall through to the next
-    // regular patient; once regulars run out, the rest of the priority entries
-    // follow in order rather than leaving gaps.
-    const takePriority = isPrioritySlot
-      ? priority.length > 0
-      : regular.length === 0;
-    ordered.push(takePriority ? priority.shift() : regular.shift());
+// Called only when a pending claim is approved, over the saved waiting order.
+// Earlier approved patients are anchors: never cross them or move this patient
+// backward. A priority already near the front may precede two regular turns.
+export function placeApprovedPriority(entries, queueId, { regularCallsSincePriority = 0 } = {}) {
+  const currentIndex = entries.findIndex(entry => entry.id === queueId);
+  const patient = entries[currentIndex];
+  if (!patient || patient.status !== WAITING || !hasApprovedPriority(patient) ||
+    queueLaneOf(patient.appointment) !== QUEUE_LANES.SCHEDULE) return [...entries];
+  let nextPriorityIndex = Math.max(0, 2 - regularCallsSincePriority);
+  for (let index = 0; index < currentIndex; index++) {
+    if (hasApprovedPriority(entries[index])) nextPriorityIndex = index + 3;
   }
-
+  const targetIndex = Math.min(currentIndex, nextPriorityIndex);
+  const ordered = [...entries];
+  ordered.splice(currentIndex, 1);
+  ordered.splice(targetIndex, 0, patient);
   return ordered;
 }
 
@@ -110,7 +104,7 @@ function withLane(entry, boardPosition) {
 /* Returns every entry in serving order, each tagged with its lane and its
  * global boardPosition. Finished entries keep their place at the end and carry
  * a null position, because they are no longer in line. */
-export function orderQueueBoard(entries) {
+export function orderQueueBoard(entries, { scheduleQueueOrder = [] } = {}) {
   const active = entries
     .filter((entry) => entry.status in activeStatusRank)
     .sort(
@@ -127,16 +121,19 @@ export function orderQueueBoard(entries) {
     )
     .sort((left, right) => left.queueNumber - right.queueNumber);
 
+  const savedPositions = new Map(scheduleQueueOrder.map((id, index) => [id, index]));
   const lane = (name) =>
     waiting
       .filter((entry) => queueLaneOf(entry.appointment) === name)
-      .sort(byStartTimeThenNumber);
+      .sort(name === QUEUE_LANES.APPOINTMENT ? byStartTimeThenNumber : (left, right) =>
+        (savedPositions.get(left.id) ?? Infinity) - (savedPositions.get(right.id) ?? Infinity) ||
+        left.queueNumber - right.queueNumber);
 
   const inLine = [
     ...active,
     ...mergeLanes(
       lane(QUEUE_LANES.APPOINTMENT),
-      interleavePriority(lane(QUEUE_LANES.SCHEDULE)),
+      lane(QUEUE_LANES.SCHEDULE),
     ),
   ];
 
