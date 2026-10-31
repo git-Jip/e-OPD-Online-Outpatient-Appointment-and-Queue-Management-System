@@ -7,6 +7,10 @@ export function NewWalkInPatientFields({ newPatient, updatePatient, today }) {
             <input required name="firstName" value={newPatient.firstName} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
           </label>
           <label className="text-sm font-medium text-ink">
+            Middle name (optional)
+            <input name="middleName" value={newPatient.middleName} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
+          </label>
+          <label className="text-sm font-medium text-ink">
             Last name
             <input required name="lastName" value={newPatient.lastName} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
           </label>
@@ -29,14 +33,6 @@ export function NewWalkInPatientFields({ newPatient, updatePatient, today }) {
           <label className="text-sm font-medium text-ink sm:col-span-2">
             Address
             <input required name="addressLine" value={newPatient.addressLine} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
-          </label>
-          <label className="text-sm font-medium text-ink">
-            City
-            <input name="city" value={newPatient.city} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
-          </label>
-          <label className="text-sm font-medium text-ink">
-            Province
-            <input name="province" value={newPatient.province} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
           </label>
         </div>
   );

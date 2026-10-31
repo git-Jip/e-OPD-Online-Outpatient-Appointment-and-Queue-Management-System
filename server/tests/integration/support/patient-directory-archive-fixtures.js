@@ -114,6 +114,27 @@ export async function seedPersonnel({
   return { createdUserIds, doctorId };
 }
 
+/* Explicit success fixture for counter registrations. Restrict it to this date
+ * so suites that seed their own appointment windows keep their availability. */
+export async function seedWalkInClinicSchedule({ doctorId, clinicDate, createdById }) {
+  const date = new Date(`${clinicDate}T00:00:00.000Z`);
+  const dayOfWeek = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"][date.getUTCDay()];
+  const creatorId = createdById ?? (await prisma.doctor.findUniqueOrThrow({
+    where: { id: doctorId }, select: { userId: true },
+  })).userId;
+  return prisma.doctorSchedule.upsert({
+    where: { doctorId_dayOfWeek_startTime_effectiveFrom: {
+      doctorId, dayOfWeek, startTime: "00:00", effectiveFrom: date,
+    } },
+    create: {
+      doctorId, createdById: creatorId, dayOfWeek,
+      startTime: "00:00", endTime: "23:59", bookingMethod: "SCHEDULE",
+      effectiveFrom: date, effectiveUntil: date,
+    },
+    update: {},
+  });
+}
+
 export async function cleanUpFixtures({ prefix, createdUserIds, doctorId }) {
   /* Both clauses are scoped to the fixtures this suite made.
    *
@@ -214,7 +235,10 @@ export function createClient(baseUrl, password) {
    here so the two do not drift apart, and so neither file grows past the
    500-line limit. */
 export function createDirectoryHelpers({ request, doctorId, today }) {
+  let clinicSchedule;
   async function registerWalkIn(headers, firstName, lastName, contactNumber) {
+    clinicSchedule ??= seedWalkInClinicSchedule({ doctorId, clinicDate: today });
+    await clinicSchedule;
     const walkIn = await request("/staff/walk-ins", {
       method: "POST",
       headers,
@@ -228,8 +252,6 @@ export function createDirectoryHelpers({ request, doctorId, today }) {
           dateOfBirth: "1975-05-05",
         },
         appointmentDate: today,
-        startTime: "09:00",
-        endTime: "09:30",
       }),
     });
 

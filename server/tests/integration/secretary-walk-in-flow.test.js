@@ -107,6 +107,30 @@ async function main() {
     include: { patient: true },
   });
 
+  // Queue registrations use server arrival time, so independent successful
+  // visits need distinct patients rather than invented consultation slots.
+  const [injectedPatientUser, reusedPatientUser] = await Promise.all(
+    ["injected", "reused"].map((label, index) => prisma.user.create({
+      data: {
+        email: `secretary-walkin-${label}-${stamp}@eopd.test`,
+        passwordHash,
+        roleId: patientRole.id,
+        termsAcceptedAt: new Date(),
+        termsVersion: "1.0",
+        patient: {
+          create: {
+            firstName: label === "injected" ? "Injected" : "Reused",
+            lastName: "Patient",
+            contactNumber: `092${8 + index}${stamp}`,
+            addressLine: "Balayan, Batangas",
+            dateOfBirth: new Date("1992-03-03T00:00:00.000Z"),
+          },
+        },
+      },
+      include: { patient: true },
+    })),
+  );
+
   const doctorUser = await prisma.user.create({
     data: {
       email: doctorEmail,
@@ -193,6 +217,8 @@ async function main() {
   createdUserIds = [
     patientUser.id,
     outsidePatientUser.id,
+    injectedPatientUser.id,
+    reusedPatientUser.id,
     doctorUser.id,
     otherDoctorUser.id,
     secretaryUser.id,
@@ -246,6 +272,50 @@ async function main() {
     "a secretary request must not create a patient shell",
   );
 
+  // An active doctor with no schedule for today cannot accept a clinic-list
+  // registration, even when staff submit valid new-patient details.
+  const staffNewPatient = { ...newPatientPayload("2"), middleName: "Maria" };
+  const scheduleAdmissionState = () => Promise.all([
+    prisma.user.count(),
+    prisma.appointment.count({ where: { doctorId } }),
+    prisma.queue.count({ where: { queueSession: { doctorId } } }),
+    prisma.queueSession.findMany({
+      where: { doctorId },
+      select: { id: true, lastIssuedNumber: true },
+      orderBy: { id: "asc" },
+    }),
+  ]);
+  const beforeUnscheduledRegistration = await scheduleAdmissionState();
+  await assert.rejects(
+    request("/staff/walk-ins", {
+      method: "POST",
+      headers: staffHeaders,
+      body: JSON.stringify({
+        doctorId,
+        newPatient: staffNewPatient,
+        bookingPath: "SCHEDULE",
+        appointmentDate: today,
+      }),
+    }),
+    /409:/,
+  );
+  assert.deepEqual(
+    await scheduleAdmissionState(),
+    beforeUnscheduledRegistration,
+    "a missing schedule must not create a patient, visit, queue, or consume a queue number",
+  );
+  await prisma.doctorSchedule.create({
+    data: {
+      doctorId,
+      createdById: doctorUser.id,
+      dayOfWeek: ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"][new Date(`${today}T00:00:00.000Z`).getUTCDay()],
+      startTime: "00:00",
+      endTime: "23:59",
+      bookingMethod: "SCHEDULE",
+      effectiveFrom: new Date(`${today}T00:00:00.000Z`),
+    },
+  });
+
   // 2. Happy path: an existing registered patient joins the assigned queue.
   const firstWalkIn = await request("/doctor/walk-ins", {
     method: "POST",
@@ -253,8 +323,6 @@ async function main() {
     body: JSON.stringify({
       existingPatientId: patientUser.patient.id,
       appointmentDate: today,
-      startTime: "08:00",
-      endTime: "08:30",
       reasonForVisit: "Fever",
       priorityCategory: "SENIOR_CITIZEN",
     }),
@@ -268,6 +336,9 @@ async function main() {
   assert.equal(firstAppointment.doctorId, doctorId);
   assert.equal(firstAppointment.status, "IN_QUEUE");
   assert.equal(firstAppointment.source, "WALK_IN");
+  assert.equal(firstAppointment.bookingPath, "SCHEDULE");
+  assert.equal(firstAppointment.endTime, "23:59", "the visit uses the configured clinic closing time");
+  assert.ok(firstAppointment.startTime < firstAppointment.endTime);
   assert.equal(firstAppointment.bookedById, secretaryUserId);
   assert.equal(firstAppointment.queue.priorityRequest.status, "PENDING");
 
@@ -278,12 +349,11 @@ async function main() {
     headers: secretaryHeaders,
     body: JSON.stringify({
       doctorId: otherDoctorId,
-      existingPatientId: patientUser.patient.id,
+      existingPatientId: injectedPatientUser.patient.id,
       appointmentDate: today,
-      startTime: "09:00",
-      endTime: "09:30",
     }),
   });
+  assert.equal(injected.queueNumber, 2);
   const injectedAppointment = await prisma.appointment.findUniqueOrThrow({
     where: { id: injected.appointmentId },
   });
@@ -307,14 +377,34 @@ async function main() {
     method: "POST",
     headers: secretaryHeaders,
     body: JSON.stringify({
-      existingPatientId: patientUser.patient.id,
+      existingPatientId: reusedPatientUser.patient.id,
       appointmentDate: today,
-      startTime: "10:00",
-      endTime: "10:30",
     }),
   });
   assert.equal(existingWalkIn.queueNumber, 3);
   assert.equal(await prisma.user.count(), usersBefore);
+
+  const allowedStaffWalkIn = await request("/staff/walk-ins", {
+    method: "POST",
+    headers: staffHeaders,
+    body: JSON.stringify({
+      doctorId,
+      newPatient: staffNewPatient,
+      bookingPath: "SCHEDULE",
+      appointmentDate: today,
+    }),
+  });
+  const allowedStaffAppointment = await prisma.appointment.findUniqueOrThrow({
+    where: { id: allowedStaffWalkIn.appointmentId },
+    include: { patient: true, queue: { include: { queueSession: true } } },
+  });
+  createdUserIds.push(allowedStaffAppointment.patient.userId);
+  assert.equal(allowedStaffWalkIn.queueNumber, 4);
+  assert.equal(allowedStaffAppointment.doctorId, doctorId);
+  assert.equal(allowedStaffAppointment.status, "IN_QUEUE");
+  assert.equal(allowedStaffAppointment.patient.middleName, "Maria");
+  assert.equal(allowedStaffAppointment.queue.queueSession.doctorId, doctorId);
+  assert.equal(allowedStaffAppointment.endTime, "23:59");
 
   // Future appointments are available to both counter roles, but remain
   // pending and outside the queue until the visit day and check-in.
@@ -484,34 +574,53 @@ async function main() {
     /400:.*past/,
   );
 
-  // 6. A paused session rejects new entries. The secretary is the one who
-  //    pauses, so pause-then-register is a realistic sequence.
+  // 6. Non-open sessions reject registration without retaining the visit or
+  //    consuming a queue number. The outside patient remains outside scope.
   const session = await prisma.queueSession.findFirstOrThrow({
     where: { doctorId },
   });
-  await request(`/doctor/queue-sessions/${session.id}/status`, {
-    method: "PATCH",
-    headers: secretaryHeaders,
-    body: JSON.stringify({ status: "PAUSED" }),
-  });
-  await assert.rejects(
-    request("/doctor/walk-ins", {
-      method: "POST",
-      headers: secretaryHeaders,
-      body: JSON.stringify({
-        existingPatientId: outsidePatientUser.patient.id,
-        appointmentDate: today,
-        startTime: "12:00",
-        endTime: "12:30",
+  for (const status of ["PAUSED", "CLOSED"]) {
+    if (status === "PAUSED") {
+      await request(`/doctor/queue-sessions/${session.id}/status`, {
+        method: "PATCH",
+        headers: secretaryHeaders,
+        body: JSON.stringify({ status }),
+      });
+    } else {
+      // Closing is terminal through the public status API. Seed this state
+      // directly on the disposable fixture to exercise closed-queue admission.
+      await prisma.queueSession.update({ where: { id: session.id }, data: { status } });
+    }
+    const [usersBeforeBlocked, visitsBeforeBlocked, sessionBeforeBlocked] = await Promise.all([
+      prisma.user.count(),
+      prisma.appointment.count({ where: { doctorId } }),
+      prisma.queueSession.findUniqueOrThrow({ where: { id: session.id } }),
+    ]);
+    await assert.rejects(
+      request("/doctor/walk-ins", {
+        method: "POST",
+        headers: secretaryHeaders,
+        body: JSON.stringify({
+          existingPatientId: outsidePatientUser.patient.id,
+          appointmentDate: today,
+        }),
       }),
-    }),
-    /409:/,
-  );
-  await request(`/doctor/queue-sessions/${session.id}/status`, {
-    method: "PATCH",
-    headers: secretaryHeaders,
-    body: JSON.stringify({ status: "OPEN" }),
-  });
+      new RegExp(`409:.*${status.toLowerCase()}`),
+    );
+    assert.equal(await prisma.user.count(), usersBeforeBlocked);
+    assert.equal(await prisma.appointment.count({ where: { doctorId } }), visitsBeforeBlocked);
+    const sessionAfterBlocked = await prisma.queueSession.findUniqueOrThrow({ where: { id: session.id } });
+    assert.equal(sessionAfterBlocked.lastIssuedNumber, sessionBeforeBlocked.lastIssuedNumber);
+    if (status === "PAUSED") {
+      await request(`/doctor/queue-sessions/${session.id}/status`, {
+        method: "PATCH",
+        headers: secretaryHeaders,
+        body: JSON.stringify({ status: "OPEN" }),
+      });
+    } else {
+      await prisma.queueSession.update({ where: { id: session.id }, data: { status: "OPEN" } });
+    }
+  }
 
   // 7 + 8. Role denials. Case 8 pins the secretary-only decision so nobody
   //        silently drops the per-route guard later.

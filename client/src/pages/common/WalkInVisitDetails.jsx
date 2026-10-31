@@ -14,14 +14,17 @@ export function WalkInVisitDetails({
   saving,
   mode,
   selectedPatientId,
+  clinicFirst = false,
+  clinicReady = true,
 }) {
   return (
     <section className="min-w-0 rounded-2xl border border-hairline bg-white p-5 sm:p-6" aria-label="Visit details">
       <div className="flex items-center gap-3">
-        <span aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand-50 text-sm font-semibold text-brand-800">2</span>
+        <span aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand-50 text-sm font-semibold text-brand-800">{clinicFirst ? "3" : "2"}</span>
         <h2 className="text-lg font-semibold text-ink">Visit details</h2>
       </div>
       <div className="mt-5 grid gap-5 sm:grid-cols-2">
+        {!clinicFirst ? <>
         {doctorSelectable ? (
           <label className="text-sm font-medium text-ink sm:col-span-2">
             Doctor
@@ -59,6 +62,7 @@ export function WalkInVisitDetails({
           Visit date
           <input required type="date" min={today} max={visit.bookingPath === "SCHEDULE" ? today : undefined} name="appointmentDate" value={visit.appointmentDate} onChange={updateVisit} className="aesthetic-input mt-2" />
         </label>
+        </> : null}
         <label className="text-sm font-medium text-ink">
           Priority claim
           <SearchableSelect aria-label="Priority claim" name="priorityCategory" value={visit.priorityCategory} onChange={updateVisit} className="aesthetic-input mt-2">
@@ -68,7 +72,7 @@ export function WalkInVisitDetails({
             <option value="PREGNANT">Pregnant</option>
           </SearchableSelect>
         </label>
-        {visit.bookingPath === "APPOINTMENT" ? (
+        {!clinicFirst && visit.bookingPath === "APPOINTMENT" ? (
           <label className="text-sm font-medium text-ink sm:col-span-2">
             Available appointment time
             <SearchableSelect aria-label="Available appointment time" required value={visit.startTime} onChange={selectAppointmentTime} disabled={checkingAppointmentTimes || appointmentTimes.length === 0} className="aesthetic-input mt-2 disabled:opacity-60">
@@ -85,18 +89,7 @@ export function WalkInVisitDetails({
                 : appointmentTimesError || appointmentTimeHint}
             </span>
           </label>
-        ) : (
-          <>
-            <label className="text-sm font-medium text-ink">
-              Start time
-              <input required type="time" name="startTime" value={visit.startTime} onChange={updateVisit} className="aesthetic-input mt-2" />
-            </label>
-            <label className="text-sm font-medium text-ink">
-              End time
-              <input required type="time" name="endTime" value={visit.endTime} onChange={updateVisit} className="aesthetic-input mt-2" />
-            </label>
-          </>
-        )}
+        ) : null}
         <label className="text-sm font-medium text-ink sm:col-span-2">
           Checkup concern
           <textarea rows="3" name="reasonForVisit" value={visit.reasonForVisit} onChange={updateVisit} className="aesthetic-input mt-2 resize-y" placeholder="Reason for today's visit" />
@@ -114,6 +107,7 @@ export function WalkInVisitDetails({
         type="submit"
         disabled={
           saving ||
+          !clinicReady ||
           (visit.bookingPath === "APPOINTMENT" && (!visit.startTime || checkingAppointmentTimes || Boolean(appointmentTimesError))) ||
           (doctorSelectable && !visit.doctorId) ||
           (mode === "existing" && !selectedPatientId)

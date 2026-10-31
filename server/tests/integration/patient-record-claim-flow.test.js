@@ -12,6 +12,7 @@ import { completeAccountPairing } from "../../src/services/patientAccountConnect
 import { submitRecordClaim } from "../../src/services/patientRecordClaimService.js";
 import { ensureSystemRoles } from "../../src/services/roleService.js";
 import { medicalRequestDocumentDirectory } from "../../src/services/documentStorageService.js";
+import { seedWalkInClinicSchedule } from "./support/patient-directory-archive-fixtures.js";
 
 /* The scenario this whole feature exists for: somebody is registered at the OPD
    counter, then later discovers the portal and signs up. Without a link they
@@ -160,6 +161,7 @@ async function main() {
   });
   createdUserIds.push(doctorUser.id);
   doctorId = doctorUser.doctor.id;
+  await seedWalkInClinicSchedule({ doctorId, clinicDate: today, createdById: doctorUser.id });
 
   const staffUser = await prisma.user.create({
     data: {
@@ -816,6 +818,7 @@ main()
       });
       await prisma.queueSession.deleteMany({ where: { doctorId } });
       await prisma.appointment.deleteMany({ where: { doctorId } });
+      await prisma.doctorSchedule.deleteMany({ where: { doctorId } });
     }
 
     await prisma.user.deleteMany({ where: { id: { in: userIds } } });

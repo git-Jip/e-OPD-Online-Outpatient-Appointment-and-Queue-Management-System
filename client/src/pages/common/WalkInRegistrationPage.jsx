@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { LineIcon } from "../../components/navigation/LineIcon.jsx";
 import { usePatientSearch } from "../../hooks/usePatientSearch.js";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
+import { useWalkInClinicSelection } from "../../hooks/useWalkInClinicSelection.js";
 import { getApiError } from "../../services/api.js";
 import { getDoctorAvailability } from "../../services/patientService.js";
 import { getLocalDateText } from "../../utils/date.js";
 import { WalkInPatientInformation } from "./WalkInPatientInformation.jsx";
 import { WalkInRegistrationSuccess } from "./WalkInRegistrationSuccess.jsx";
 import { WalkInVisitDetails } from "./WalkInVisitDetails.jsx";
+import { WalkInClinicSelection } from "./WalkInClinicSelection.jsx";
 
 const today = getLocalDateText();
 
@@ -24,8 +26,6 @@ const emptyPatient = {
   contactNumber: "",
   gender: "",
   addressLine: "",
-  city: "Balayan",
-  province: "Batangas",
   postalCode: "",
   dateOfBirth: "",
 };
@@ -33,8 +33,8 @@ const emptyVisit = {
   doctorId: "",
   bookingPath: "SCHEDULE",
   appointmentDate: today,
-  startTime: "08:00",
-  endTime: "08:30",
+  startTime: "",
+  endTime: "",
   reasonForVisit: "",
   priorityCategory: "",
   inviteEmail: "",
@@ -60,7 +60,6 @@ export function WalkInRegistrationPage({
   allowPatientConnection = false,
 }) {
   const [mode, setMode] = useState("existing");
-  const [doctors, setDoctors] = useState([]);
   const [patientSearch, setPatientSearch] = useState("");
   const [patients, setPatients] = useState([]);
   const [selectedPatientId, setSelectedPatientId] = useState("");
@@ -68,7 +67,9 @@ export function WalkInRegistrationPage({
   const [visit, setVisit] = useState(emptyVisit);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [lastRegistered, setLastRegistered] = useState(null);
+  const [registrationNotice, setRegistrationNotice] = useState("");
   const [searchHint, setSearchHint] = useState("");
   const [selectedPatient, setSelectedPatient] = useState(null);
   const [comboOpen, setComboOpen] = useState(false);
@@ -83,37 +84,14 @@ export function WalkInRegistrationPage({
   const comboRef = useRef(null);
   const lastAnnouncedRef = useRef("");
 
-  const loadDoctors = useCallback(() => {
-    if (!loadDoctorList) {
-      return;
-    }
-
-    return loadDoctorList()
-      .then((data) => {
-        setDoctors(data);
-        if (data[0]) {
-          setVisit((current) => ({
-            ...current,
-            doctorId: current.doctorId || data[0].id,
-          }));
-        }
-      })
-      .catch((requestError) => setError(getApiError(requestError)));
-  }, [loadDoctorList]);
-
-  useEffect(() => {
-    loadDoctors();
-  }, [loadDoctors]);
-
-  /* Deliberately no search replay here. The socket fires on every
-     data:changed event system-wide, which would be a second uncoordinated
-     writer racing the debounced keystroke effect -- and a patient's identity
-     does not change mid-lookup, so it bought nothing. */
-  useRealtimeRefresh(loadDoctors);
+  const clinicFirst = doctorSelectable && Boolean(loadDoctorList);
+  const clinic = useWalkInClinicSelection({ enabled: clinicFirst, loadDoctors: loadDoctorList, visit, setVisit });
+  const { doctors } = clinic;
+  useRealtimeRefresh(clinic.reload);
 
   const visitDoctorId = doctorSelectable ? visit.doctorId : fixedDoctorId;
   useEffect(() => {
-    if (visit.bookingPath !== "APPOINTMENT" || !visitDoctorId) {
+    if (clinicFirst || visit.bookingPath !== "APPOINTMENT" || !visitDoctorId) {
       setAppointmentTimes([]);
       setCheckingAppointmentTimes(false);
       setAppointmentTimesError("");
@@ -137,7 +115,7 @@ export function WalkInRegistrationPage({
         } else if (availability.appointmentWindows?.length) {
           setAppointmentTimeHint("No appointment times remain on this date. Choose another date.");
         } else {
-          setAppointmentTimeHint("No appointment hours are set for this doctor on this date. Choose another date, or ask the doctor to use Both in Schedules.");
+          setAppointmentTimeHint("No appointment hours are set for this doctor on this date. Choose another date.");
         }
       })
       .catch((requestError) => {
@@ -147,11 +125,13 @@ export function WalkInRegistrationPage({
         if (active) setCheckingAppointmentTimes(false);
       });
     return () => { active = false; };
-  }, [visit.bookingPath, visit.appointmentDate, visitDoctorId]);
+  }, [clinicFirst, visit.bookingPath, visit.appointmentDate, visitDoctorId]);
+
+  const availableAppointmentTimes = clinicFirst ? clinic.appointmentTimes : appointmentTimes;
 
   const live = usePatientSearch(patientSearch, {
     search: searchPatients,
-    enabled: liveSearch && mode === "existing" && !selectedPatient,
+    enabled: liveSearch && mode === "existing" && !selectedPatient && clinic.patientEntryReady,
     minimumLength: MINIMUM_SEARCH_LENGTH,
   });
 
@@ -263,14 +243,15 @@ export function WalkInRegistrationPage({
 
   function updateVisit(event) {
     const { name, value } = event.target;
+    if (["doctorId", "bookingPath", "appointmentDate"].includes(name)) setError("");
     setVisit((current) => {
       if (name === "bookingPath") {
         return {
           ...current,
           bookingPath: value,
           appointmentDate: value === "SCHEDULE" ? today : current.appointmentDate,
-          startTime: value === "APPOINTMENT" ? "" : "08:00",
-          endTime: value === "APPOINTMENT" ? "" : "08:30",
+          startTime: "",
+          endTime: "",
         };
       }
       if (current.bookingPath === "APPOINTMENT" &&
@@ -282,7 +263,7 @@ export function WalkInRegistrationPage({
   }
 
   function selectAppointmentTime(event) {
-    const slot = appointmentTimes.find((item) => item.startTime === event.target.value);
+    const slot = availableAppointmentTimes.find((item) => item.startTime === event.target.value);
     setVisit((current) => ({
       ...current,
       startTime: slot?.startTime ?? "",
@@ -292,20 +273,28 @@ export function WalkInRegistrationPage({
 
   async function submitWalkIn(event, { confirmedNewPerson = false } = {}) {
     event?.preventDefault();
+    if (clinicFirst && !clinic.clinicReady) {
+      setError("Choose an available clinic and visit time before registering the patient.");
+      return;
+    }
+    if (savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     setError("");
+    setRegistrationNotice("");
     try {
       const patientLabel =
         mode === "existing"
           ? (selectedPatient?.name ??
             patients.find((item) => item.id === selectedPatientId)?.name ??
             "")
-          : [newPatient.firstName, newPatient.lastName].filter(Boolean).join(" ");
-      const { inviteEmail, ...visitDetails } = visit;
+          : [newPatient.firstName, newPatient.middleName, newPatient.lastName].filter(Boolean).join(" ");
+      const { inviteEmail, startTime, endTime, ...visitDetails } = visit;
       const agreedEmail = inviteEmail.trim();
       const invitationRequested = offerPatientInvitation && Boolean(agreedEmail);
       const result = await registerWalkInVisit({
         ...visitDetails,
+        ...(visit.bookingPath === "APPOINTMENT" ? { startTime, endTime } : {}),
         existingPatientId: mode === "existing" ? selectedPatientId : "",
         ...(mode === "new" ? { newPatient, confirmedNewPerson } : {}),
         ...(allowPatientInvitation ? {
@@ -313,12 +302,13 @@ export function WalkInRegistrationPage({
           ...(invitationRequested ? { inviteEmail: agreedEmail } : {}),
         } : {}),
       });
-      setLastRegistered({
+      setLastRegistered(invitationRequested ? {
         bookingPath: result.bookingPath,
         queueNumber: result.queueNumber,
         patientName: patientLabel,
         patientId: result.patientId,
         accountConnectionEligible: result.accountConnectionEligible,
+        invitationRequested,
         newPatient: mode === "new",
         registrationHandoff: mode === "new" ? result.registrationHandoff ?? null : null,
         registrationHandoffUnavailable: mode === "new" && Boolean(result.registrationHandoffUnavailable),
@@ -331,7 +321,10 @@ export function WalkInRegistrationPage({
                 ? "The visit is registered. This record is not eligible for an invitation."
                 : "The visit is registered. The invitation could not be confirmed. Ask the patient to check their inbox before trying again."
           : null,
-      });
+      } : null);
+      setRegistrationNotice(result.bookingPath === "APPOINTMENT"
+        ? "Appointment booked successfully."
+        : `Patient registered successfully. Queue number: ${result.queueNumber}.`);
       setDuplicateCandidates([]);
       setSelectedPatientId("");
       setSelectedPatient(null);
@@ -356,6 +349,7 @@ export function WalkInRegistrationPage({
 
       setError(getApiError(requestError));
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
@@ -405,8 +399,8 @@ export function WalkInRegistrationPage({
         </div>
       )}
 
-      {/* Deliberately in the normal flow, not the status-success toast: that
-          class auto-dismisses after 4.5s and takes the queue number with it. */}
+      {registrationNotice ? <div role="status" className="status-success">{registrationNotice}</div> : null}
+      {/* Keep account setup visible until staff finish or leave the handoff. */}
       {lastRegistered ? (
         <WalkInRegistrationSuccess
           registration={lastRegistered}
@@ -490,7 +484,31 @@ export function WalkInRegistrationPage({
       ) : null}
 
       {!lastRegistered ? <form onSubmit={submitWalkIn} className="mt-6 grid items-start gap-6 lg:grid-cols-2">
+        {clinicFirst ? <div className="lg:col-span-2">
+          <WalkInClinicSelection
+            specialization={clinic.specialization}
+            specializations={clinic.specializations}
+            onSpecializationChange={clinic.changeSpecialization}
+            doctorSelectable={doctorSelectable}
+            doctors={doctors}
+            visit={visit}
+            updateVisit={updateVisit}
+            fixedDoctorName={fixedDoctorName}
+            today={today}
+            checkingAvailability={clinic.checkingAvailability}
+            availabilityError={clinic.availabilityError}
+            selectedDoctor={clinic.selectedDoctor}
+            clinicReady={clinic.clinicReady}
+            selectAppointmentTime={selectAppointmentTime}
+            appointmentTimes={availableAppointmentTimes}
+            onRetry={clinic.reload}
+          />
+        </div> : null}
+        <fieldset disabled={saving || !clinic.patientEntryReady} className="min-w-0 border-0 p-0">
+          {clinicFirst && !clinic.patientEntryReady ? <p className="mb-3 text-sm text-ink-soft">Choose an available clinic above to enter patient information.</p> : null}
+          <div inert={!clinic.patientEntryReady || saving} className={!clinic.patientEntryReady ? "opacity-60" : undefined}>
         <WalkInPatientInformation
+          clinicFirst={clinicFirst}
           allowNewPatient={allowNewPatient}
           mode={mode}
           onModeChange={changeMode}
@@ -524,8 +542,12 @@ export function WalkInRegistrationPage({
           offerPatientInvitation={offerPatientInvitation}
           allowPatientConnection={allowPatientConnection}
         />
+          </div>
+        </fieldset>
 
         <WalkInVisitDetails
+          clinicFirst={clinicFirst}
+          clinicReady={clinic.clinicReady}
           doctorSelectable={doctorSelectable}
           doctors={doctors}
           visit={visit}

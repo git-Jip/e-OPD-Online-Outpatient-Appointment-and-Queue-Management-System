@@ -19,6 +19,7 @@ export function WalkInRegistrationSuccess({
   const [leaving, setLeaving] = useState(false);
   const [unconfirmedLeave, setUnconfirmedLeave] = useState(null);
   const bookedAppointment = registration.bookingPath === "APPOINTMENT";
+  const showAccountSetup = allowPatientConnection && registration.invitationRequested;
 
   function finishLeaving(destination) {
     if (destination === "queue") navigate(bookedAppointment ? pendingLinkTo : queueLinkTo);
@@ -39,28 +40,20 @@ export function WalkInRegistrationSuccess({
     }
   }
 
+  if (!registration.invitationRequested) return null;
+
   return (
-    <div aria-live="polite" className="mt-5 rounded-xl border border-success-200 bg-success-50 p-5">
-      <p className="text-sm font-semibold text-success-700">
-        {bookedAppointment ? "Appointment booked" : "Queue number issued"}
-      </p>
-      {bookedAppointment ? (
-        <p className="mt-2 text-sm text-success-900">The appointment is booked. The secretary will call the patient for consultation.</p>
-      ) : (
-        <p className="mt-1 text-4xl font-semibold tracking-tight text-success-900">
-          {registration.queueNumber}
-        </p>
-      )}
-      <p className="mt-2 text-sm font-semibold leading-6 text-success-900">
+    <section className="section-card mt-5" aria-label="Patient account setup">
+      <h2 className="text-lg font-semibold text-ink">Patient account setup</h2>
+      <p className="mt-2 text-sm font-medium leading-6 text-ink">
         {registration.patientName}
         {doctorSelectable ? null : ` · ${fixedDoctorName}`}
       </p>
       {registration.invitationFeedback ? (
         <p className="mt-3 text-sm text-ink-soft">{registration.invitationFeedback}</p>
       ) : null}
-      {allowPatientConnection && registration.patientId && registration.newPatient ? (
-        <div className="mt-5 border-t border-success-200 pt-5">
-          <h2 className="text-lg font-semibold text-ink">Patient information</h2>
+      {showAccountSetup && registration.patientId && registration.newPatient ? (
+        <div className="mt-5 border-t border-hairline pt-5">
           {registration.registrationHandoff ? (
             <NewRegistrationAccountHandoff
               ref={handoffRef}
@@ -78,9 +71,8 @@ export function WalkInRegistrationSuccess({
           )}
         </div>
       ) : null}
-      {allowPatientConnection && !registration.newPatient && registration.accountConnectionEligible && registration.patientId ? (
-        <div className="mt-5 border-t border-success-200 pt-5">
-          <h2 className="text-lg font-semibold text-ink">Patient information</h2>
+      {showAccountSetup && !registration.newPatient && registration.accountConnectionEligible && registration.patientId ? (
+        <div className="mt-5 border-t border-hairline pt-5">
           <StaffAccountConnection
             key={registration.patientId}
             patientId={registration.patientId}
@@ -98,6 +90,6 @@ export function WalkInRegistrationSuccess({
         {(bookedAppointment ? pendingLinkTo : queueLinkTo) ? <button type="button" onClick={() => leave("queue")} disabled={leaving} className="primary-action px-4 py-2.5 text-sm disabled:opacity-60">{bookedAppointment ? "Open appointments" : "Open the queue"}</button> : null}
         <button type="button" onClick={() => leave("dismiss")} disabled={leaving} className="quiet-action px-4 py-2.5 text-sm disabled:opacity-60">Register another walk-in</button>
       </div>
-    </div>
+    </section>
   );
 }

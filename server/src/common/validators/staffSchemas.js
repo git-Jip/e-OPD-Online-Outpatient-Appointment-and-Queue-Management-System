@@ -8,6 +8,14 @@ import {
 const optionalText = (maximum) =>
   z.string().trim().max(maximum).optional().or(z.literal(""));
 
+export const staffDoctorQuerySchema = z.object({
+  date: z.string().date().optional(),
+  bookingPath: z.enum(["SCHEDULE", "APPOINTMENT"]).optional(),
+}).refine((query) => Boolean(query.date) === Boolean(query.bookingPath), {
+  path: ["date"],
+  message: "Choose both a date and a booking method.",
+});
+
 export const patientSearchSchema = z.object({
   search: z.string().trim().max(100).optional().or(z.literal("")),
   doctorId: z.string().uuid().optional().or(z.literal("")),

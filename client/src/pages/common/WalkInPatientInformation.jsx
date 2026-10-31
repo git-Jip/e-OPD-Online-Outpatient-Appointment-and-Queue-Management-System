@@ -48,6 +48,7 @@ export function WalkInPatientInformation({
   updateVisit,
   offerPatientInvitation,
   allowPatientConnection,
+  clinicFirst = false,
 }) {
   function handleComboKeyDown(event) {
     if (event.key === "Escape") {
@@ -118,7 +119,7 @@ export function WalkInPatientInformation({
   return (
     <section className="min-w-0 rounded-2xl border border-hairline bg-white p-5 sm:p-6" aria-label="Patient information">
       <div className="flex items-center gap-3">
-        <span aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand-50 text-sm font-semibold text-brand-800">1</span>
+        <span aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand-50 text-sm font-semibold text-brand-800">{clinicFirst ? "2" : "1"}</span>
         <h2 className="text-lg font-semibold text-ink">Patient information</h2>
       </div>
       {allowNewPatient ? (

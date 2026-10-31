@@ -4,7 +4,7 @@ import { env } from "../config/env.js";
 import { AppError } from "../common/utils/AppError.js";
 import { restorePatient } from "./patientArchiveService.js";
 import { getBusinessDateText, getBusinessTimeText } from "../common/utils/date.js";
-import { getDoctorAppointmentWindows, toDatabaseDate } from "./doctorService.js";
+import { getDoctorAppointmentWindows, getDoctorScheduleWindows, toDatabaseDate } from "./doctorService.js";
 import { assignQueueEntry } from "./queueService.js";
 import { fullAppointmentSlot, terminalAppointmentStatuses } from "./appointmentIntervals.js";
 import { isSerializationConflict, runSerializableTransaction } from "../common/utils/transaction.js";
@@ -240,7 +240,11 @@ export async function registerWalkInVisit({
   }
 
   const register = async (transaction) => {
+    let visitTimes;
     if (bookingPath === "APPOINTMENT") {
+      if (!input.startTime || !input.endTime || input.endTime <= input.startTime) {
+        throw new AppError("Choose a complete appointment time slot.", 400);
+      }
       if (input.appointmentDate === today && input.startTime <= getBusinessTimeText()) {
         throw new AppError("Choose a future appointment time.", 400);
       }
@@ -273,6 +277,7 @@ export async function registerWalkInVisit({
         where: {
           doctorId: doctor.id,
           appointmentDate,
+          NOT: { AND: [{ source: "WALK_IN" }, { bookingPath: "SCHEDULE" }] },
           startTime: { lt: input.endTime },
           endTime: { gt: input.startTime },
           status: { notIn: terminalAppointmentStatuses },
@@ -281,6 +286,37 @@ export async function registerWalkInVisit({
       if (unavailable || occupied) {
         throw new AppError("The selected appointment slot is no longer available.", 409);
       }
+      visitTimes = { startTime: input.startTime, endTime: input.endTime };
+    } else {
+      const registrationTime = new Date();
+      if (input.appointmentDate !== getBusinessDateText(registrationTime)) {
+        throw new AppError("Walk-in visits must use today's date.", 400);
+      }
+      const startTime = getBusinessTimeText(registrationTime);
+      if (startTime === "23:59") {
+        throw new AppError("Today's walk-in registration has ended.", 409);
+      }
+      const windows = await getDoctorScheduleWindows(
+        doctor.id,
+        input.appointmentDate,
+        transaction,
+      );
+      if (!windows.length) {
+        throw new AppError("The doctor has no by-schedule clinic hours available on this date.", 409);
+      }
+      const clinicEndTime = windows.map((window) => window.endTime)
+        .filter((endTime) => endTime > startTime)
+        .sort((left, right) => right.localeCompare(left))[0];
+      if (!clinicEndTime) {
+        throw new AppError("The doctor's clinic hours have ended for today.", 409);
+      }
+      // Staff admit directly to an OPEN queue, without reserving a time slot.
+      // Keep the arrival and remaining clinic day as metadata; supplied times
+      // from older clients must not carry a stale appointment slot into this path.
+      visitTimes = {
+        startTime,
+        endTime: clinicEndTime,
+      };
     }
 
     const patient = input.existingPatientId
@@ -309,8 +345,7 @@ export async function registerWalkInVisit({
           patientId: patient.id,
           doctorId: doctor.id,
           appointmentDate,
-          startTime: input.startTime,
-          endTime: input.endTime,
+          ...visitTimes,
           reasonForVisit: input.reasonForVisit || null,
           source: "WALK_IN",
           bookingPath,

@@ -24,12 +24,14 @@ const entry = `
   import {api} from '/src/services/api.js';
   api.defaults.baseURL=location.origin+'/api';
   const existing=location.pathname.endsWith('/existing');
+  const parameters=new URLSearchParams(location.search);
   const registration={
     bookingPath:'SCHEDULE', queueNumber:'F001',
     patientId:existing?'fictional-existing-patient':'fictional-new-patient',
     patientName:'Fictional Patient', newPatient:!existing,
     accountConnectionEligible:true,
-    registrationHandoff:existing?null:{proof:${JSON.stringify(proof)},expiresAt:${JSON.stringify(handoffExpiry)}}
+    invitationRequested:!parameters.has('noEmail'),
+    registrationHandoff:existing||parameters.has('noHandoff')?null:{proof:${JSON.stringify(proof)},expiresAt:${JSON.stringify(handoffExpiry)}}
   };
   const content=location.pathname.endsWith('/patient')?<PatientCounterConnection/>:
     <WalkInRegistrationSuccess registration={registration} allowPatientConnection
@@ -67,6 +69,7 @@ try {
   const context = await browser.newContext({ viewport: { width: 1360, height: 1000 }, timezoneId: "Asia/Manila" });
   const errors = [];
   const requests = [];
+  const allRequests = [];
   const unexpected = [];
   let connected = false;
   const newPairing = () => ({ id: "fictional-new-pairing", targetPatientId: "fictional-new-patient", status: connected ? "CONSUMED" : "ISSUED", expiresAt: expiry });
@@ -76,6 +79,7 @@ try {
     const request = route.request();
     const pathname = new URL(request.url()).pathname;
     const method = request.method();
+    allRequests.push(`${method} ${pathname}`);
     if (method === "POST") requests.push({ pathname, body: request.postDataJSON() });
     if (method === "POST" && pathname === "/api/staff/patients/fictional-new-patient/account-pairings") {
       return route.fulfill({ json: { pairing: newPairing(), code: newCode } });
@@ -103,9 +107,21 @@ try {
     return route.abort();
   });
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
+  const withoutEmail = await context.newPage();
+  for (const variant of ["new?noEmail", "new?noEmail&noHandoff", "existing?noEmail"]) {
+    const requestCount = allRequests.length;
+    await withoutEmail.goto(`${origin}/connection-fixture/${variant}`);
+    await expect(withoutEmail.getByText("Queue number issued", { exact: true })).toHaveCount(0);
+    await expect(withoutEmail.getByRole("heading", { name: "Patient information", exact: true })).toHaveCount(0);
+    await expect(withoutEmail.getByRole("button", { name: "Issue five-minute code", exact: true })).toHaveCount(0);
+    await expect(withoutEmail.getByRole("button", { name: "Register another walk-in", exact: true })).toHaveCount(0);
+    assert.equal(allRequests.length, requestCount, "Registration without account setup must not load or issue account codes.");
+  }
+  await withoutEmail.close();
   const staff = await context.newPage();
   await staff.goto(`${origin}/connection-fixture/new`);
-  await expect(staff.getByText("Queue number issued", { exact: true })).toBeVisible();
+  await expect(staff.getByRole("heading", { name: "Patient account setup", exact: true })).toBeVisible();
+  await expect(staff.getByText("Queue number issued", { exact: true })).toHaveCount(0);
   await expect(staff.getByRole("heading", { name: "Give this patient their account code" })).toBeVisible();
   await expect(staff.getByLabel("One-time counter code", { exact: true })).toHaveCount(0);
   await staff.getByRole("button", { name: "Issue five-minute code", exact: true }).click();
@@ -145,7 +161,7 @@ try {
   });
   assert.deepEqual(unexpected, []);
   assert.deepEqual(errors, []);
-  process.stdout.write("Patient connection code browser checks passed: new-registration issuance, unchanged grouped code, patient code acceptance, consumed-code hiding, and existing-record physical-ID gate and display.\n");
+  process.stdout.write("Patient connection code browser checks passed: account panels hidden without an email, new-registration issuance, unchanged grouped code, patient code acceptance, consumed-code hiding, and existing-record physical-ID gate and display.\n");
 } finally {
   await browser.close();
   await server.close();
