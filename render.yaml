@@ -75,6 +75,10 @@ services:
     autoDeployTrigger: 'off'
     buildCommand: npm ci --include=dev && npm run build:render
     staticPublishPath: dist
+    headers:
+      - path: /*
+        name: Cache-Control
+        value: no-cache, max-age=0, must-revalidate
     routes:
       - type: rewrite
         source: /*

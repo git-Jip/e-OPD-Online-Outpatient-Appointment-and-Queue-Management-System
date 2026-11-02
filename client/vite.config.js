@@ -72,6 +72,9 @@ export default defineConfig(({ mode }) => {
       tailwindcss(),
       VitePWA({
         registerType: "prompt",
+        // PwaExperience owns registration so updating one tab cannot reload
+        // another tab's unfinished work or an unattended queue display.
+        injectRegister: false,
         includeAssets: [
           "favicon.svg",
           "apple-touch-icon.png",
@@ -114,6 +117,7 @@ export default defineConfig(({ mode }) => {
           ],
         },
         workbox: {
+          clientsClaim: true,
           cleanupOutdatedCaches: true,
           globPatterns: ["**/*.{js,css,html,webp}"],
           navigateFallback: "index.html",

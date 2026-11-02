@@ -2,7 +2,7 @@ import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
   testDir: "./tests/e2e",
-  testIgnore: /connection-required\.spec\.js/,
+  testIgnore: /(?:connection-required|pwa-install|pwa-updates)\.spec\.js/,
   fullyParallel: false,
   reporter: "list",
   use: {

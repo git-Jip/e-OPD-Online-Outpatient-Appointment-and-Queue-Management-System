@@ -1,4 +1,5 @@
 import axios from "axios";
+import { beginPwaWrite, finishPwaWrite } from "./pwaActivity.js";
 
 export const sessionExpiredEvent = "eopd:session-expired";
 export const personnelMfaRequiredEvent = "eopd:personnel-mfa-required";
@@ -18,18 +19,25 @@ export const api = axios.create({
 });
 
 api.interceptors.request.use(async (config) => {
-  const token = await accessTokenProvider?.();
+  beginPwaWrite(config);
+  try {
+    const token = await accessTokenProvider?.();
 
-  if (token && !config.headers.Authorization) {
-    config.headers.Authorization = `Bearer ${token}`;
+    if (token && !config.headers.Authorization) {
+      config.headers.Authorization = `Bearer ${token}`;
+    }
+
+    return config;
+  } catch (error) {
+    finishPwaWrite(config);
+    throw error;
   }
-
-  return config;
 });
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => { finishPwaWrite(response.config); return response; },
   (error) => {
+    finishPwaWrite(error.config);
     const requestUrl = error.config?.url ?? "";
     const publicAuthPaths = [
       "/auth/signup",
@@ -80,6 +88,7 @@ export function isExpiredSessionError(error) {
 }
 
 export function getApiError(error) {
+  if (error.code === "EOPD_CONNECTION_REQUIRED") return error.message;
   if (error.code === "MFA_MODE_MISMATCH") {
     return error.message;
   }

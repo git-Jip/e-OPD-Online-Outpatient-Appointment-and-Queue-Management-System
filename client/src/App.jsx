@@ -2,7 +2,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { CertificateVerificationPage } from "./pages/CertificateVerificationPage.jsx";
 import { AuthLayout } from "./layouts/AuthLayout.jsx";
 import { DashboardLayout } from "./layouts/DashboardLayout.jsx";
-import { LandingPage } from "./pages/LandingPage.jsx";
+import { PwaStartPage } from "./pages/PwaStartPage.jsx";
 import { PaymentReturnPage } from "./pages/PaymentReturnPage.jsx";
 import { NotificationPage } from "./pages/NotificationPage.jsx";
 import { AdminArchivePage } from "./pages/administrator/AdminArchivePage.jsx";
@@ -61,7 +61,7 @@ import { QueueDisplayPage } from "./pages/doctor-secretary/QueueDisplayPage.jsx"
 export function App() {
   return (
     <Routes>
-      <Route path="/" element={<LandingPage />} />
+      <Route path="/" element={<PwaStartPage />} />
       <Route path="/verify-certificate/:token" element={<CertificateVerificationPage />} />
       <Route path="/terms" element={<TermsPage />} />
       <Route path="/privacy" element={<PrivacyPage />} />
