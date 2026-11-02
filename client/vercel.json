@@ -1,1 +1,12 @@
-{"buildCommand":"EOPD_RELEASE_TARGET=production npm run build","rewrites":[{"source":"/(.*)","destination":"/index.html"}]}
+{
+  "buildCommand": "EOPD_RELEASE_TARGET=production npm run build",
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-cache, max-age=0, must-revalidate" }
+      ]
+    }
+  ],
+  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+}

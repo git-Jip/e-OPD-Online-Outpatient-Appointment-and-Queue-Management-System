@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { GoogleAuthButton } from "../../components/common/GoogleAuthButton.jsx";
+import { PwaInstallControl } from "../../components/common/PwaInstall.jsx";
 import { supabase } from "../../config/supabase.js";
 import { rememberAuthMode, useAuth } from "../../contexts/AuthContext.jsx";
 import { getUserHomePath } from "../../utils/auth.js";
@@ -170,6 +171,7 @@ export function LoginPage() {
           Don&apos;t have an account?{" "}
           <Link className="font-semibold text-accent-700" to="/signup">Sign up</Link>
         </p>
+        <PwaInstallControl />
       </div>
     </div>
   );

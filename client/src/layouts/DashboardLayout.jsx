@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { HospitalLogo } from "../components/common/HospitalLogo.jsx";
+import { PwaInstallControl } from "../components/common/PwaInstall.jsx";
 import { PatientRecordConnectionAction } from "../components/patient/PatientRecordConnectionAction.jsx";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { useRealtimeRefresh } from "../hooks/useRealtimeRefresh.js";
@@ -981,6 +982,10 @@ function ProfileMenu({ initials, logout, profilePath, role, userName }) {
             <LineIcon name="shield" className="h-4 w-4" />
             Account security
           </Link>
+          <PwaInstallControl menuItem onActivate={() => {
+            setOpen(false);
+            menuRef.current?.querySelector("button")?.focus();
+          }} />
           <button
             type="button"
             role="menuitem"

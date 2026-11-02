@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { io } from "socket.io-client";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { supabase } from "../config/supabase.js";
+import { connectionRestoredEvent } from "../services/pwaActivity.js";
 
 async function getToken() {
   const { data } = await supabase.auth.getSession();
@@ -75,10 +76,12 @@ export function useRealtimeRefresh(callback) {
 
     const listener = () => callbackRef.current();
     listeners.add(listener);
+    window.addEventListener(connectionRestoredEvent, listener);
     connect(user.id, getToken);
 
     return () => {
       listeners.delete(listener);
+      window.removeEventListener(connectionRestoredEvent, listener);
       if (listeners.size === 0) {
         disconnect();
       }
