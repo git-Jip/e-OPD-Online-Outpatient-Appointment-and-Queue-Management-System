@@ -45,10 +45,12 @@ export const walkInRegistrationSchema = withWalkInRefinements(
 });
 
 export const staffAppointmentQuerySchema = z.object({
+  view: z.enum(["ACTIVE", "HISTORY"]).optional(),
   date: z.string().date().optional(),
   doctorId: z.string().uuid().optional(),
   specialization: optionalText(100),
   source: z.enum(["ONLINE", "WALK_IN"]).optional(),
+  bookingPath: z.enum(["APPOINTMENT", "SCHEDULE"]).optional(),
   patient: optionalText(100),
   cursor: z.string().uuid().optional(),
   limit: z.coerce.number().int().min(1).max(300).default(300),
@@ -72,6 +74,10 @@ export const staffAppointmentQuerySchema = z.object({
 export const queueQuerySchema = z.object({
   date: z.string().date().optional(),
   doctorId: z.string().uuid().optional(),
+});
+
+export const staffVisitMonitorQueueQuerySchema = queueQuerySchema.extend({
+  specialization: optionalText(100),
 });
 
 export const queueStatusSchema = z.object({

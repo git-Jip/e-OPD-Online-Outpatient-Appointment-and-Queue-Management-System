@@ -14,6 +14,7 @@ import {
   queueSessionStatusSchema,
   queueStatusSchema,
   staffAppointmentQuerySchema,
+  staffVisitMonitorQueueQuerySchema,
   staffDoctorQuerySchema,
   staffIdSchema,
   staffProfileSchema,
@@ -26,6 +27,7 @@ import {
   listPriorityRequests,
   listQueueSessions,
   listStaffAppointments,
+  listStaffVisitMonitorQueues,
   listStaffDoctors,
   getStaffProfileForUser,
   registerWalkIn,
@@ -125,6 +127,12 @@ export async function getAppointments(req, res) {
   const query = staffAppointmentQuerySchema.parse(req.query);
   const page = await listStaffAppointments(query);
   res.json(page);
+}
+
+export async function getVisitMonitorQueues(req, res) {
+  const query = staffVisitMonitorQueueQuerySchema.parse(req.query);
+  const sessions = await listStaffVisitMonitorQueues(query);
+  res.json({ sessions });
 }
 
 // Keep an explicit denial for older clients that still show appointment actions.

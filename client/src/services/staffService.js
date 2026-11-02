@@ -64,6 +64,11 @@ export async function getStaffAppointmentsPage(filters = {}) {
   return response.data;
 }
 
+export async function getStaffQueueMonitor(filters = {}) {
+  const response = await api.get("/staff/visit-monitor/queues", { params: filters });
+  return response.data;
+}
+
 export async function getStaffPayments(filters = {}) {
   const response = await api.get("/staff/payments", { params: filters });
   return response.data.payments;

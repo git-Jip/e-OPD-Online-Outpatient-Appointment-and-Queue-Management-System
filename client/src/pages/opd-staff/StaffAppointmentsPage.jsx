@@ -1,307 +1,249 @@
-import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FormDialog } from "../../components/common/FormDialog.jsx";
 import { Pager } from "../../components/common/Pager.jsx";
+import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
-import { AppointmentVisitStatus } from "../../components/appointments/AppointmentVisitState.jsx";
+import { LineIcon } from "../../components/navigation/LineIcon.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
-import {
-  getStaffAppointmentsPage,
-  getStaffDoctors,
-} from "../../services/staffService.js";
-import { getHospitalDateText } from "../../utils/appointmentCheckInWindow.js";
+import { getStaffAppointmentsPage, getStaffDoctors, getStaffQueueMonitor } from "../../services/staffService.js";
+import { formatLongDate, getHospitalDateText } from "../../utils/date.js";
+import { formatStatusLabel } from "../../utils/statusTone.js";
+import { StaffClinicQueue } from "./StaffClinicQueue.jsx";
 
-const today = getHospitalDateText();
+const pageSize = 10;
+const activeStatuses = ["PENDING", "CONFIRMED", "CHECKED_IN", "IN_QUEUE", "IN_CONSULTATION"];
+const historyStatuses = ["COMPLETED", "CANCELLED", "NO_SHOW", "REJECTED", "EXPIRED"];
+const fieldClass = "mt-1.5 w-full min-w-0 rounded-lg border border-hairline bg-white px-3 py-2.5 text-sm font-normal text-ink";
 
-const appointmentsPerPage = 10;
-const statuses = [
-  "PENDING", "REJECTED", "CONFIRMED", "CHECKED_IN", "IN_QUEUE",
-  "IN_CONSULTATION", "COMPLETED", "CANCELLED", "NO_SHOW", "EXPIRED",
-];
+function timeLabel(value) {
+  if (!value) return "—";
+  const [hour, minute] = value.split(":").map(Number);
+  return `${hour % 12 || 12}:${String(minute).padStart(2, "0")} ${hour >= 12 ? "PM" : "AM"}`;
+}
+
+function visitTime(visit) {
+  return visit.bookingPath === "SCHEDULE" ? "By schedule" : `${timeLabel(visit.startTime)} – ${timeLabel(visit.endTime)}`;
+}
+
+function VisitStatus({ visit }) {
+  if (historyStatuses.includes(visit.status) || visit.status === "PENDING") return <StatusBadge kind="appointment" status={visit.status} />;
+  if (visit.status === "IN_CONSULTATION" || visit.queue?.status === "SERVING") return <StatusBadge kind="appointment" status="IN_CONSULTATION" label="In consultation" />;
+  if (visit.queue?.status === "CALLED") return <StatusBadge kind="queue" status="CALLED" label="Called" />;
+  return <StatusBadge kind="appointment" status="CONFIRMED" label="Booked" />;
+}
+
+function Detail({ label, children }) {
+  return <div className="min-w-0"><dt className="text-xs text-ink-soft">{label}</dt><dd className="mt-1 break-words text-sm leading-6 text-ink">{children || "Not recorded"}</dd></div>;
+}
 
 export function StaffAppointmentsPage() {
-  const [appointments, setAppointments] = useState([]);
+  const [today, setToday] = useState(getHospitalDateText);
+  const todayRef = useRef(today);
+  const [query, setQuery] = useState(() => ({
+    view: "APPOINTMENTS", date: getHospitalDateText(), doctorId: "", specialization: "",
+    patient: "", source: "", status: "", bookingPath: "", cursor: null, cursors: [],
+  }));
+  const [search, setSearch] = useState("");
+  const [moreFilters, setMoreFilters] = useState(false);
+  const [data, setData] = useState({ key: "", appointments: [], sessions: [], nextCursor: null });
   const [doctors, setDoctors] = useState([]);
-  const [view, setView] = useState("WORKLIST");
-  const [filters, setFilters] = useState({
-    date: today,
-    doctorId: "",
-    status: "",
-  });
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [cursor, setCursor] = useState(null);
-  const [cursorHistory, setCursorHistory] = useState([]);
-  const [nextCursor, setNextCursor] = useState(null);
-  const [appliedPatient, setAppliedPatient] = useState("");
+  const [selected, setSelected] = useState(null);
   const requestId = useRef(0);
-  const [listFilters, setListFilters] = useState({
-    specialization: "ALL",
-    source: "ALL",
-    patient: "",
-  });
+  const inFlight = useRef(null);
+  const dataKey = JSON.stringify(query);
+  const initialLoading = data.key !== dataKey;
 
-  const loadAppointments = useCallback(async () => {
-    const currentRequest = ++requestId.current;
-    setLoading(true);
-    setError("");
+  const loadData = useCallback(async () => {
+    if (inFlight.current?.key === dataKey) return;
+    const request = { key: dataKey, id: ++requestId.current };
+    inFlight.current = request;
     try {
-      const result = await getStaffAppointmentsPage({
-        ...(filters.date ? { date: filters.date } : {}),
-        ...(filters.doctorId ? { doctorId: filters.doctorId } : {}),
-        ...(filters.status ? { status: filters.status } : {}),
-        ...(listFilters.specialization !== "ALL"
-          ? { specialization: listFilters.specialization }
-          : {}),
-        ...(listFilters.source !== "ALL" ? { source: listFilters.source } : {}),
-        ...(appliedPatient ? { patient: appliedPatient } : {}),
-        ...(cursor ? { cursor } : {}),
-        limit: appointmentsPerPage,
+      const common = {
+        ...(query.date ? { date: query.date } : {}),
+        ...(query.doctorId ? { doctorId: query.doctorId } : {}),
+        ...(query.specialization ? { specialization: query.specialization } : {}),
+      };
+      const [result, availableDoctors] = await Promise.all([
+        query.view === "QUEUE" ? getStaffQueueMonitor(common) : getStaffAppointmentsPage({
+          ...common, view: query.view === "HISTORY" ? "HISTORY" : "ACTIVE",
+          ...(query.view === "APPOINTMENTS" ? { bookingPath: "APPOINTMENT" } : query.bookingPath ? { bookingPath: query.bookingPath } : {}),
+          ...(query.patient ? { patient: query.patient } : {}), ...(query.source ? { source: query.source } : {}),
+          ...(query.status ? { status: query.status } : {}), ...(query.cursor ? { cursor: query.cursor } : {}), limit: pageSize,
+        }),
+        getStaffDoctors(),
+      ]);
+      if (request.id !== requestId.current) return;
+      setData({ key: dataKey, appointments: result.appointments ?? [], sessions: result.sessions ?? [], nextCursor: result.nextCursor ?? null });
+      setSelected((current) => {
+        if (!current) return null;
+        const stillVisible = current.type === "queue"
+          ? result.sessions?.some((session) => session.id === current.session.id && (session.currentPatient?.id === current.entry.id || session.entries.some((entry) => entry.id === current.entry.id)))
+          : result.appointments?.some((visit) => visit.id === current.visit.id);
+        return stillVisible ? current : null;
       });
-      if (currentRequest !== requestId.current) return;
-      setAppointments(result.appointments);
-      setNextCursor(result.nextCursor);
+      setDoctors(availableDoctors);
+      setError("");
     } catch (requestError) {
-      if (currentRequest === requestId.current) setError(getApiError(requestError));
+      if (request.id === requestId.current) setError(getApiError(requestError));
     } finally {
-      if (currentRequest === requestId.current) setLoading(false);
+      if (inFlight.current === request) inFlight.current = null;
     }
-  }, [appliedPatient, cursor, filters.date, filters.doctorId, filters.status, listFilters.source, listFilters.specialization]);
-
-  function resetPaging() {
-    setCursor(null);
-    setCursorHistory([]);
-  }
+  }, [dataKey, query]);
 
   useEffect(() => {
-    getStaffDoctors().then(setDoctors).catch((requestError) => setError(getApiError(requestError)));
+    loadData();
+    const interval = window.setInterval(loadData, 15000);
+    function resume() { if (document.visibilityState === "visible") loadData(); }
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", resume);
+      requestId.current += 1;
+      inFlight.current = null;
+    };
+  }, [loadData]);
+  useRealtimeRefresh(loadData);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setQuery((current) => current.patient === search.trim() ? current : { ...current, patient: search.trim(), cursor: null, cursors: [] });
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    function updateDay() {
+      const next = getHospitalDateText();
+      const previous = todayRef.current;
+      if (next === previous) return;
+      todayRef.current = next;
+      setToday(next);
+      setQuery((current) => current.date === previous && current.view !== "HISTORY" ? { ...current, date: next, cursor: null, cursors: [] } : current);
+    }
+    const interval = window.setInterval(updateDay, 30000);
+    window.addEventListener("focus", updateDay);
+    return () => { window.clearInterval(interval); window.removeEventListener("focus", updateDay); };
   }, []);
 
-  useEffect(() => {
-    loadAppointments();
-  }, [loadAppointments]);
+  const specializations = useMemo(() => [...new Set(doctors.map((doctor) => doctor.specialization).filter(Boolean))].sort(), [doctors]);
+  const matchingDoctors = doctors.filter((doctor) => !query.specialization || doctor.specialization === query.specialization);
 
-  useRealtimeRefresh(loadAppointments);
-
-  const specializations = useMemo(
-    () =>
-      Array.from(
-        new Set(doctors.map((doctor) => doctor.specialization).filter(Boolean)),
-      ).sort((left, right) => left.localeCompare(right)),
-    [doctors],
-  );
-
-  function changeView(nextView) {
-    setView(nextView);
-    resetPaging();
-    setFilters((current) => ({
-      ...current,
-      date: nextView === "HISTORY" ? "" : today,
-      status: nextView === "HISTORY" ? "COMPLETED" : "",
-    }));
+  function updateFilter(name, value) {
+    setSelected(null);
+    setQuery((current) => ({ ...current, [name]: value, ...(name === "specialization" ? { doctorId: "" } : {}), cursor: null, cursors: [] }));
   }
 
+  function changeView(view) {
+    if (view === query.view) return;
+    setSelected(null);
+    setQuery((current) => ({ ...current, view, date: view === "HISTORY" ? "" : current.view === "HISTORY" ? today : current.date,
+      status: "", source: "", bookingPath: "", cursor: null, cursors: [] }));
+  }
+
+  const selectedSession = selected?.type === "queue" ? data.sessions.find((session) => session.id === selected.session.id) : null;
+  const selectedEntry = selectedSession?.entries.find((entry) => entry.id === selected.entry.id)
+    ?? (selectedSession?.currentPatient && selectedSession.currentPatient.id === selected?.entry?.id ? selectedSession.currentPatient : null);
+  const selectedVisit = selected?.type === "queue"
+    ? selectedEntry && { bookingPath: "SCHEDULE", ...selectedEntry.appointment, patient: selectedEntry.patient, doctor: selectedSession.doctor, queue: selectedEntry }
+    : data.appointments.find((visit) => visit.id === selected?.visit?.id);
+  const selectedQueue = selectedEntry ?? selectedVisit?.queue;
+
   return (
-    <section>
-      <div className="staff-hero-card">
-        <p className="text-sm font-semibold text-(--hero-eyebrow)">
-          OPD staff
-        </p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight">
-          Appointments
-        </h1>
-        <p className="mt-2 text-(--hero-body)">
-          Review booked visits and completed consultations across the OPD.
-        </p>
-      </div>
-      {error ? <div className="status-error">{error}</div> : null}
+    <section className="min-w-0 space-y-6">
+      <header className="flex items-start gap-4">
+        <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl border border-brand-100 bg-brand-50 text-brand-800"><LineIcon name="calendar" /></span>
+        <div><p className="text-xs font-semibold uppercase tracking-widest text-brand-800">OPD monitoring</p>
+          <h1 className="mt-1 text-3xl font-semibold tracking-tight text-ink">Visits &amp; Queue</h1>
+          <p className="mt-2 text-sm leading-6 text-ink-soft">Follow appointments and clinic queues across the OPD.</p>
+        </div>
+      </header>
 
-      <div className="mt-6 flex flex-wrap gap-2 rounded-xl border border-brand-100 bg-white p-2">
-        <button
-          type="button"
-          data-view-tab
-          aria-pressed={view === "WORKLIST"}
-          onClick={() => changeView("WORKLIST")}
-          className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
-            view === "WORKLIST"
-              ? "bg-accent-cta text-white"
-              : "text-ink-soft hover:bg-brand-50 hover:text-brand-800"
-          }`}
-        >
-          Appointment worklist
-        </button>
-        <button
-          type="button"
-          data-view-tab
-          aria-pressed={view === "HISTORY"}
-          onClick={() => changeView("HISTORY")}
-          className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
-            view === "HISTORY"
-              ? "bg-accent-cta text-white"
-              : "text-ink-soft hover:bg-brand-50 hover:text-brand-800"
-          }`}
-        >
-          Completed consultation history
-        </button>
-      </div>
-
-      <div className="mt-6 grid gap-3 rounded-2xl border border-hairline bg-white p-4 sm:grid-cols-2 lg:grid-cols-3">
-        <label className="text-sm font-semibold text-ink">
-          {view === "HISTORY" ? "History date (optional)" : "Appointment date"}
-          <input type="date" max={view === "HISTORY" ? today : undefined} value={filters.date} onChange={(event) => { setFilters((current) => ({ ...current, date: event.target.value })); resetPaging(); }} className="mt-2 w-full rounded-xl border border-hairline px-3 py-2" />
-        </label>
-        <label className="text-sm font-semibold text-ink">
-          Doctor
-          <SearchableSelect value={filters.doctorId} onChange={(event) => { setFilters((current) => ({ ...current, doctorId: event.target.value })); resetPaging(); }} className="mt-2 w-full rounded-xl border border-hairline px-3 py-2">
-            <option value="">All doctors</option>
-            {doctors.map((doctor) => <option key={doctor.id} value={doctor.id}>{doctor.name}</option>)}
-          </SearchableSelect>
-        </label>
-        <label className="text-sm font-semibold text-ink">
-          Specialization
-          <SearchableSelect
-            value={listFilters.specialization}
-            onChange={(event) => {
-              setListFilters((current) => ({
-                ...current,
-                specialization: event.target.value,
-              }));
-              resetPaging();
-            }}
-            className="mt-2 w-full rounded-xl border border-hairline px-3 py-2"
-          >
-            <option value="ALL">All specializations</option>
-            {specializations.map((specialization) => (
-              <option key={specialization} value={specialization}>
-                {specialization}
-              </option>
+      <div className="min-w-0 rounded-xl border border-hairline bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline p-4">
+          <div className="flex max-w-full flex-wrap gap-1 rounded-xl bg-canvas-soft p-1" aria-label="Visit views">
+            {[["APPOINTMENTS", "Appointments"], ["QUEUE", "Clinic queue"], ["HISTORY", "History"]].map(([value, label]) => (
+              <button key={value} type="button" data-view-tab aria-pressed={query.view === value} onClick={() => changeView(value)}
+                className={`min-h-11 rounded-lg px-4 py-2 text-sm font-medium transition ${query.view === value ? "bg-brand-800 text-white shadow-sm" : "text-ink-soft hover:bg-white hover:text-ink"}`}>{label}</button>
             ))}
-          </SearchableSelect>
-        </label>
-        <label className="text-sm font-semibold text-ink">
-          Booked through
-          <SearchableSelect
-            value={listFilters.source}
-            onChange={(event) => {
-              setListFilters((current) => ({
-                ...current,
-                source: event.target.value,
-              }));
-              resetPaging();
-            }}
-            className="mt-2 w-full rounded-xl border border-hairline px-3 py-2"
-          >
-            <option value="ALL">All sources</option>
-            <option value="ONLINE">Online</option>
-            <option value="WALK_IN">Walk-in</option>
-          </SearchableSelect>
-        </label>
-        <label className="text-sm font-semibold text-ink">
-          Status
-          <SearchableSelect disabled={view === "HISTORY"} value={filters.status} onChange={(event) => { setFilters((current) => ({ ...current, status: event.target.value })); resetPaging(); }} className="mt-2 w-full rounded-xl border border-hairline px-3 py-2 disabled:bg-canvas-muted">
-            {view === "HISTORY" ? <option value="COMPLETED">Completed consultations</option> : <option value="">All statuses</option>}
-            {view === "WORKLIST" ? statuses.map((status) => <option key={status} value={status}>{status.replaceAll("_", " ")}</option>) : null}
-          </SearchableSelect>
-        </label>
-        <form onSubmit={(event) => { event.preventDefault(); setAppliedPatient(listFilters.patient.trim()); resetPaging(); }} className="text-sm font-semibold text-ink">
-          <label htmlFor="staff-appointment-patient-search">Patient</label>
-          <div className="mt-2 flex gap-2">
-            <input id="staff-appointment-patient-search" type="search" value={listFilters.patient} onChange={(event) => setListFilters((current) => ({ ...current, patient: event.target.value }))} placeholder="Name or contact number" className="min-w-0 flex-1 rounded-xl border border-hairline px-3 py-2" />
-            <button type="submit" className="quiet-action px-4">Search</button>
           </div>
-        </form>
+        </div>
+
+        <div className={`grid min-w-0 gap-3 p-4 md:grid-cols-2 ${query.view === "HISTORY" ? "xl:grid-cols-[minmax(12rem,1.2fr)_10rem_repeat(3,minmax(9rem,1fr))]" : "xl:grid-cols-[minmax(12rem,1.2fr)_10rem_minmax(10rem,1fr)_minmax(11rem,1.1fr)]"}`}>
+          <label className="min-w-0 text-xs font-medium text-ink-soft">Patient
+            <span className="relative mt-1.5 block"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className="pointer-events-none absolute left-3 top-3 h-4 w-4"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 4 4" /></svg>
+              <input aria-label="Search patients" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search name" className="w-full min-w-0 rounded-lg border border-hairline py-2.5 pl-9 pr-3 text-sm font-normal text-ink" />
+            </span>
+          </label>
+          <label className="min-w-0 text-xs font-medium text-ink-soft">{query.view === "HISTORY" ? "Visit date (optional)" : "Visit date"}
+            <input aria-label="Visit date" type="date" value={query.date} max={query.view === "HISTORY" ? today : undefined} onChange={(event) => updateFilter("date", event.target.value || (query.view === "HISTORY" ? "" : today))} className={fieldClass} />
+          </label>
+          {query.view === "HISTORY" ? <label className="min-w-0 text-xs font-medium text-ink-soft">Visit type
+            <SearchableSelect value={query.bookingPath} onChange={(event) => updateFilter("bookingPath", event.target.value)} className={fieldClass}><option value="">All visits</option><option value="APPOINTMENT">By appointment</option><option value="SCHEDULE">By schedule</option></SearchableSelect>
+          </label> : null}
+          <label className="min-w-0 text-xs font-medium text-ink-soft">Specialization
+            <SearchableSelect value={query.specialization} onChange={(event) => updateFilter("specialization", event.target.value)} className={fieldClass}>
+              <option value="">All specializations</option>{specializations.map((value) => <option key={value} value={value}>{value}</option>)}
+            </SearchableSelect>
+          </label>
+          <label className="min-w-0 text-xs font-medium text-ink-soft">Doctor
+            <SearchableSelect value={query.doctorId} onChange={(event) => updateFilter("doctorId", event.target.value)} className={fieldClass}>
+              <option value="">All doctors</option>{matchingDoctors.map((doctor) => <option key={doctor.id} value={doctor.id}>{doctor.name}</option>)}
+            </SearchableSelect>
+          </label>
+        </div>
+
+        {query.view !== "QUEUE" ? <div className="px-4 pb-4">
+          <button type="button" aria-expanded={moreFilters} aria-controls="staff-visit-extra-filters" onClick={() => setMoreFilters((value) => !value)} className="rounded-md px-1 py-1.5 text-xs font-medium text-brand-800 hover:bg-canvas-soft">{moreFilters ? "Fewer filters" : "More filters"}{query.source || query.status ? " · Applied" : ""}</button>
+          {moreFilters ? <div id="staff-visit-extra-filters" className="mt-2 grid gap-3 sm:grid-cols-2">
+            <label className="min-w-0 text-xs font-medium text-ink-soft">Booked through<SearchableSelect value={query.source} onChange={(event) => updateFilter("source", event.target.value)} className={fieldClass}><option value="">All sources</option><option value="ONLINE">Online</option><option value="WALK_IN">Walk-in</option></SearchableSelect></label>
+            <label className="min-w-0 text-xs font-medium text-ink-soft">Status<SearchableSelect value={query.status} onChange={(event) => updateFilter("status", event.target.value)} className={fieldClass}><option value="">All statuses</option>{(query.view === "HISTORY" ? historyStatuses : activeStatuses).map((status) => <option key={status} value={status}>{status === "CONFIRMED" ? "Booked" : formatStatusLabel(status)}</option>)}</SearchableSelect></label>
+          </div> : null}
+        </div> : null}
       </div>
 
-      <p className="mt-3 text-sm font-medium text-ink-soft">
-        Showing {appointments.length} {view === "HISTORY" ? "completed consultations" : "appointments"} on page {cursorHistory.length + 1}
-      </p>
+      {error ? <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-pending-200 bg-pending-50 p-4 text-sm text-pending-800"><p>{data.key === dataKey ? "Live updates paused. Showing the last available information." : "Unable to load this view."} {error}</p><button type="button" onClick={loadData} className="quiet-action shrink-0">Try again</button></div> : null}
 
-      <div
-        className={
-          view === "HISTORY" && appointments.length > 0
-            ? "mt-5 divide-y divide-hairline overflow-hidden rounded-2xl border border-hairline bg-white"
-            : "mt-5 grid gap-4"
-        }
-      >
-        {view === "HISTORY" && appointments.length > 0 ? (
-          <div className="hidden grid-cols-[11rem_minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,1.2fr)_7rem] gap-4 bg-canvas-soft/80 px-5 py-2.5 text-xs font-medium text-ink-soft md:grid">
-            <span>Date and time</span>
-            <span>Patient</span>
-            <span>Doctor</span>
-            <span>Diagnosis</span>
-            <span className="text-right">Status</span>
-          </div>
-        ) : null}
-        {loading ? (
-          <div className="rounded-2xl border border-hairline bg-white p-8 text-center text-ink-soft">Loading appointments...</div>
-        ) : appointments.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-hairline bg-white p-8 text-center text-ink-soft">No appointments match these filters.</div>
-        ) : appointments.map((appointment) => {
-          if (view === "HISTORY") {
-            return (
-              <div
-                key={appointment.id}
-                className="grid items-center gap-1 px-5 py-3 text-sm md:grid-cols-[11rem_minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,1.2fr)_7rem] md:gap-4"
-              >
-                <span className="font-medium text-ink">
-                  {appointment.appointmentDate} | {appointment.startTime}-{appointment.endTime}
-                </span>
-                <div className="min-w-0">
-                  <p className="truncate font-semibold text-ink">{appointment.patient.name}</p>
-                  <p className="text-xs text-ink-soft">Checkup concern: {appointment.reasonForVisit || "Not recorded"}</p>
-                </div>
-                <span className="truncate text-ink-soft">
-                  {appointment.doctor.name}
-                </span>
-                <span className="truncate text-ink-soft">
-                  {appointment.diagnosis || "Diagnosis not recorded"}
-                </span>
-                <span className="justify-self-start rounded-full bg-success-50 px-3 py-1 text-xs font-semibold text-success-800 md:justify-self-end">
-                  {appointment.status.replaceAll("_", " ")}
-                </span>
-              </div>
-            );
-          }
+      {initialLoading ? (!error ? <div role="status" className="rounded-xl border border-hairline bg-white px-5 py-12 text-center text-sm text-ink-soft">Loading {query.view === "QUEUE" ? "clinic queues" : "visits"}…</div> : null) : query.view === "QUEUE" ? (
+        <StaffClinicQueue sessions={data.sessions} doctors={doctors} doctorId={query.doctorId} specialization={query.specialization} patientSearch={query.patient} date={query.date} today={today}
+          onDoctorSelect={(id) => updateFilter("doctorId", id)} onOpenEntry={(entry, session) => setSelected({ type: "queue", entry, session })} />
+      ) : (
+        <div className="min-w-0 overflow-hidden rounded-xl border border-hairline bg-white">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline px-5 py-4"><h2 className="text-base font-semibold text-ink">{query.view === "HISTORY" ? "Visit history" : "Booked appointments"}</h2><span className="text-xs text-ink-soft">View only</span></div>
+          {!data.appointments.length ? <div className="px-5 py-12 text-center"><LineIcon name="calendar" className="mx-auto h-6 w-6 text-ink-soft" /><p className="mt-4 font-medium text-ink">{query.view === "HISTORY" ? "No past visits found" : "No booked appointments found"}</p><p className="mt-2 text-sm text-ink-soft">Try another date, doctor, or patient search.</p></div> : <div className="max-w-full overflow-x-auto">
+            <table className="w-full min-w-[42rem] table-fixed text-left text-sm">
+              <caption className="sr-only">{query.view === "HISTORY" ? "Visit history" : "Booked appointments"}. Select a patient to view details.</caption>
+              <thead className="border-b border-hairline bg-canvas-soft/70 text-xs font-medium text-ink-soft"><tr><th scope="col" className="w-[23%] px-5 py-3">{query.view === "HISTORY" ? "Date / visit type" : "Booked time"}</th><th scope="col" className="w-[30%] px-5 py-3">Patient</th><th scope="col" className="w-[28%] px-5 py-3">Doctor</th><th scope="col" className="w-[19%] px-5 py-3">Status</th></tr></thead>
+              <tbody className="divide-y divide-hairline">{data.appointments.map((visit) => <tr key={visit.id} className="cursor-pointer hover:bg-canvas-soft/70" onClick={() => setSelected({ visit })}>
+                <td className="px-5 py-4 align-top"><p className="font-medium text-ink">{query.view === "HISTORY" ? formatLongDate(visit.appointmentDate) : visitTime(visit)}</p><p className="mt-1 text-xs text-ink-soft">{query.view === "HISTORY" ? `${visit.bookingPath === "APPOINTMENT" ? "By appointment · " : ""}${visitTime(visit)}` : formatLongDate(visit.appointmentDate)}</p></td>
+                <td className="px-5 py-3 align-top"><button type="button" aria-label={`View visit for ${visit.patient.name}`} onClick={(event) => { event.stopPropagation(); setSelected({ visit }); }} className="min-h-11 w-full rounded-md text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-700"><span className="block break-words font-semibold text-ink">{visit.patient.name}</span><span className="mt-1 block break-words text-xs text-ink-soft">{visit.patient.contactNumber || "No contact recorded"}</span></button></td>
+                <td className="px-5 py-4 align-top"><p className="break-words text-ink">{visit.doctor.name}</p><p className="mt-1 break-words text-xs text-ink-soft">{visit.doctor.specialization}</p></td>
+                <td className="px-5 py-4 align-top"><VisitStatus visit={visit} /></td>
+              </tr>)}</tbody>
+            </table>
+          </div>}
+          {query.cursors.length || data.nextCursor ? <Pager itemName="visits" page={query.cursors.length + 1} hasPrevious={query.cursors.length > 0} hasNext={Boolean(data.nextCursor)} className="border-t border-hairline px-5 py-3"
+            onPrevious={() => setQuery((current) => ({ ...current, cursor: current.cursors.at(-1) ?? null, cursors: current.cursors.slice(0, -1) }))}
+            onNext={() => setQuery((current) => ({ ...current, cursor: data.nextCursor, cursors: [...current.cursors, current.cursor] }))} /> : null}
+        </div>
+      )}
 
-          return (
-          <article key={appointment.id} className="rounded-2xl border border-hairline bg-white p-5">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div>
-                <p className="text-lg font-semibold text-ink-soft">{appointment.patient.name}</p>
-                <p className="text-sm text-ink-soft">{appointment.patient.contactNumber} | {appointment.source.replaceAll("_", " ")}</p>
-                <p className="mt-2 font-medium text-ink">{appointment.appointmentDate} | {appointment.startTime} - {appointment.endTime} | {appointment.doctor.name}</p>
-                {appointment.queue && appointment.bookingPath === "SCHEDULE" ? <p className="mt-1 text-sm text-brand-700">Queue #{appointment.queue.queueNumber} ({appointment.queue.status})</p> : null}
-                {appointment.reasonForVisit ? <p className="mt-2 text-sm text-ink-soft">Checkup concern: {appointment.reasonForVisit}</p> : null}
-                {view === "HISTORY" ? <p className="mt-2 rounded-lg border border-success-100 bg-success-50 px-3 py-2 text-sm font-semibold text-success-800">Diagnosis: {appointment.diagnosis || "Not recorded"}</p> : null}
-              </div>
-              {appointment.bookingPath === "SCHEDULE"
-                ? <StatusBadge kind="appointment" status={appointment.status} />
-                : <AppointmentVisitStatus appointment={appointment} audience="personnel" />}
-            </div>
-          </article>
-          );
-        })}
-
-        {cursorHistory.length > 0 || nextCursor ? (
-          <Pager
-            className={
-              view === "HISTORY" ? "px-5 py-3" : "rounded-2xl border border-hairline bg-white px-5 py-3"
-            }
-            itemName="appointments"
-            page={cursorHistory.length + 1}
-            hasPrevious={!loading && cursorHistory.length > 0}
-            hasNext={!loading && Boolean(nextCursor)}
-            onPrevious={() => {
-              setCursor(cursorHistory.at(-1) ?? null);
-              setCursorHistory((history) => history.slice(0, -1));
-            }}
-            onNext={() => {
-              setCursorHistory((history) => [...history, cursor]);
-              setCursor(nextCursor);
-            }}
-          />
-        ) : null}
-      </div>
+      <FormDialog open={Boolean(selectedVisit)} onClose={() => setSelected(null)} title="Visit details" description="OPD staff can view this visit. Clinic actions are handled by the doctor and secretary." scrollBody maxWidthClassName="max-w-2xl">
+        {selectedVisit ? <dl className="grid gap-x-6 gap-y-5 p-1 sm:grid-cols-2">
+          <Detail label="Patient">{selectedVisit.patient?.name}</Detail><Detail label="Contact number">{selectedVisit.patient?.contactNumber}</Detail>
+          <Detail label="Doctor">{selectedVisit.doctor?.name}</Detail><Detail label="Specialization">{selectedVisit.doctor?.specialization}</Detail>
+          <Detail label="Visit date">{formatLongDate(selectedVisit.appointmentDate || selectedSession?.queueDate)}</Detail>
+          <Detail label={selectedVisit.bookingPath === "SCHEDULE" ? "Queue number" : "Booked time"}>{selectedVisit.bookingPath === "SCHEDULE" ? selectedQueue?.queueNumber : visitTime(selectedVisit)}</Detail>
+          <Detail label="Clinic room">{selectedVisit.doctor?.roomNumber}</Detail>
+          <Detail label="Status">{selected?.type === "queue" ? <StatusBadge kind="queue" status={selectedQueue.status} /> : <VisitStatus visit={selectedVisit} />}</Detail>
+          <Detail label="Booked through">{selectedVisit.source === "WALK_IN" ? "Walk-in" : "Online"}</Detail>
+          <Detail label="Priority">{selectedQueue?.priority ? `${formatStatusLabel(selectedQueue.priority.category)} · ${formatStatusLabel(selectedQueue.priority.status)}` : selectedVisit.priority ? `${formatStatusLabel(selectedVisit.priority.category)} · ${formatStatusLabel(selectedVisit.priority.status)}` : "Regular"}</Detail>
+          <div className="sm:col-span-2"><Detail label="Reason for visit">{selectedVisit.reasonForVisit}</Detail></div>
+          {selectedVisit.diagnosis ? <div className="sm:col-span-2"><Detail label="Diagnosis">{selectedVisit.diagnosis}</Detail></div> : null}
+          {selectedVisit.cancellationReason ? <div className="sm:col-span-2"><Detail label="Cancellation reason">{selectedVisit.cancellationReason}</Detail></div> : null}
+        </dl> : null}
+      </FormDialog>
     </section>
   );
 }

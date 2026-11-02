@@ -8,7 +8,7 @@ const worklistPaymentStatuses = ["PENDING_VERIFICATION"];
 export function StaffPaymentsPage() {
   return (
     <PaymentWorkspacePage
-      headerClassName="staff-hero-card"
+      headerVariant="monitoring"
       getPaymentRecords={getStaffPayments}
       getPaymentPage={getStaffPaymentsPage}
       getDoctors={getStaffDoctors}
@@ -20,9 +20,9 @@ export function StaffPaymentsPage() {
       filterPaymentsByDate={false}
       autoRefreshMs={10000}
       showHeaderControls={false}
-      headerEyebrow="OPD staff · read-only"
-      headerTitle="Payment records"
-      headerDescription="View verified payment records and items awaiting secretary review. Secretaries collect and verify payments."
+      headerEyebrow="OPD monitoring"
+      headerTitle="Payments"
+      headerDescription="View payment records across the OPD."
     />
   );
 }

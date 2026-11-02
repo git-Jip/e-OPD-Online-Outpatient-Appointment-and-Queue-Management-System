@@ -826,9 +826,7 @@ export function PaymentWorkspacePage({
   billableStatuses = defaultBillableStatuses,
   headerEyebrow = "OPD billing",
   headerVariant = "hero",
-  /* Was hardcoded to `secretary-hero-card`, which OPD staff also rendered
-     because they never pass headerVariant -- a staff page wearing a class
-     named for the secretary. Each caller names its own hero now. */
+  /* Hero layouts use the calling workspace's styling. */
   headerClassName = "shared-hero-card",
   headerTitle = "Payment workspace",
   headerDescription = "Review posted payments, verify references, and record outpatient charges.",
@@ -1791,8 +1789,19 @@ export function PaymentWorkspacePage({
 
   return (
     <>
-      <section className="space-y-4">
-      {headerVariant === "compact" ? (
+      <section className={headerVariant === "monitoring" ? "min-w-0 space-y-6" : "space-y-4"}>
+      {headerVariant === "monitoring" ? (
+        <header className="flex items-start gap-4">
+          <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl border border-brand-100 bg-brand-50 text-brand-800">
+            <LineIcon name="money" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-widest text-brand-800">{headerEyebrow}</p>
+            <h1 className="mt-1 text-3xl font-semibold tracking-tight text-ink">{headerTitle}</h1>
+            <p className="mt-2 text-sm leading-6 text-ink-soft">{headerDescription}</p>
+          </div>
+        </header>
+      ) : headerVariant === "compact" ? (
         <PageHeader
           title={headerTitle}
           description={headerDescription}

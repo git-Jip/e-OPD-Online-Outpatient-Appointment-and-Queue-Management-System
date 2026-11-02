@@ -14,6 +14,7 @@ import {
   refusePendingRecordClaimRequest,
   restorePatientRecord,
   getAppointments,
+  getVisitMonitorQueues,
   getDoctors,
   getProfile,
   processAppointment,
@@ -116,6 +117,7 @@ staffRouter.post(
   escalateRecordClaimRequest,
 );
 staffRouter.get("/appointments", getAppointments);
+staffRouter.get("/visit-monitor/queues", getVisitMonitorQueues);
 staffRouter.patch("/appointments/:id", processAppointment);
 staffRouter.get("/payments", getPayments);
 staffRouter.get("/reports", getReports);

@@ -263,19 +263,17 @@ export function StaffReportsPage() {
   const selectedRange = getReportDateRange(period, { day, month, ...form });
 
   return (
-    <section>
-      <div className="staff-hero-card">
-        <p className="text-sm font-semibold text-(--hero-eyebrow)">
-          OPD staff
-        </p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight">
-          Reports
-        </h1>
-        <p className="mt-2 text-(--hero-body)">
-          Generate downloadable reports for OPD operations, as an Excel
-          file or as a printable PDF.
-        </p>
-      </div>
+    <section className="min-w-0">
+      <header className="flex items-start gap-4">
+        <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl border border-brand-100 bg-brand-50 text-brand-800">
+          <LineIcon name="chart" />
+        </span>
+        <div className="min-w-0">
+          <p className="text-xs font-semibold uppercase tracking-widest text-brand-800">OPD reporting</p>
+          <h1 className="mt-1 text-3xl font-semibold tracking-tight text-ink">Reports</h1>
+          <p className="mt-2 text-sm leading-6 text-ink-soft">Create and download OPD reports as Excel or PDF files.</p>
+        </div>
+      </header>
       {message ? <div className="status-success">{message}</div> : null}
       {error ? <div className="status-error">{error}</div> : null}
 
