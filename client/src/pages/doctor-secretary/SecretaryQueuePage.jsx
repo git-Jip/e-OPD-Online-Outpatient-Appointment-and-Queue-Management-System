@@ -331,29 +331,7 @@ export function SecretaryQueuePage() {
             <button type="button" onClick={() => changeQueueStatus(queueId, "SERVING")} disabled={updatingQueueAction === `${queueId}:SERVING`} className="rounded-lg bg-success-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Serve now</button>
           ) : null}
           {queueStatus === "SERVING" ? (
-            <button
-              type="button"
-              onClick={() => changeQueueStatus(queueId, "COMPLETED")}
-              disabled={
-                !appointment.diagnosis?.trim() ||
-                updatingQueueAction === `${queueId}:COMPLETED`
-              }
-              title={
-                appointment.diagnosis?.trim()
-                  ? "Mark the appointment completed"
-                  : "The doctor must record a diagnosis first"
-              }
-              className="rounded-lg bg-success-700 px-3 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {updatingQueueAction === `${queueId}:COMPLETED`
-                ? "Updating..."
-                : "Complete"}
-            </button>
-          ) : null}
-          {queueStatus === "SERVING" && !appointment.diagnosis?.trim() ? (
-            <span className="text-xs font-semibold text-pending-700">
-              Waiting for doctor&apos;s diagnosis
-            </span>
+            <span className="text-sm text-ink-soft">The doctor will save the diagnosis and finish this visit.</span>
           ) : null}
 
           {hasMoreActions ? (
@@ -441,10 +419,16 @@ export function SecretaryQueuePage() {
             <p className="mt-2 text-sm leading-6 text-ink-soft">Same-day patients and walk-ins for your assigned doctor.</p>
           </div>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link to="/secretary/queue-display" target="_blank" rel="noopener noreferrer" className="quiet-action inline-flex items-center gap-2 px-4 py-2.5 text-sm" aria-label="Open queue display (opens in a new tab)">
+            <LineIcon name="display" className="h-4 w-4" />
+            Open queue display
+          </Link>
         {!isPastDate ? <Link to="/secretary/walk-ins" className="primary-action inline-flex shrink-0 items-center gap-2 self-start px-4 py-2.5 text-sm sm:self-center">
           <LineIcon name="userPlus" className="h-4 w-4" />
           Register walk-in
         </Link> : null}
+        </div>
       </div>
 
       {error ? <div className="status-error">{error}</div> : null}

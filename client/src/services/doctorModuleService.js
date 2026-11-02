@@ -62,6 +62,11 @@ export async function getDoctorAppointments(filters = {}) {
   return response.data;
 }
 
+export async function getSecretaryQueueDisplay({ signal } = {}) {
+  const response = await api.get("/doctor/queue-display", { signal, timeout: 8000 });
+  return response.data.display;
+}
+
 export async function getDoctorPatients(filters = {}) {
   const response = await api.get("/doctor/patients", {
     params: filters,

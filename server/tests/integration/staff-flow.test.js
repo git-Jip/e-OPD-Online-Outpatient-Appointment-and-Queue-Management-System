@@ -395,7 +395,7 @@ try {
       headers: secretaryHeaders,
       body: JSON.stringify({ status: "COMPLETED" }),
     }),
-    /409: The doctor must record a diagnosis before the appointment can be completed\./,
+    /409: The doctor finishes this consultation when saving the diagnosis\./,
   );
 
   const diagnosis = await request(
@@ -408,12 +408,18 @@ try {
   );
   assert.equal(diagnosis.appointment.diagnosis, "Acute viral upper respiratory infection");
 
-  const completed = await request(`/doctor/queues/${queueId}/status`, {
+  await assert.rejects(request(`/doctor/queues/${queueId}/status`, {
     method: "PATCH",
     headers: secretaryHeaders,
     body: JSON.stringify({ status: "COMPLETED" }),
+  }), /409: The doctor finishes this consultation when saving the diagnosis\./);
+  const completed = await request(`/doctor/appointments/${walkIn.appointmentId}/diagnosis`, {
+    method: "PATCH",
+    headers: doctorHeaders,
+    body: JSON.stringify({ diagnosis: "Acute viral upper respiratory infection", finishConsultation: true }),
   });
-  assert.equal(completed.queue.status, "COMPLETED");
+  assert.equal(completed.appointment.status, "COMPLETED");
+  assert.equal(completed.appointment.queue.status, "COMPLETED");
 
   // A claim left unverified until the visit moved on can no longer be reviewed.
   const approvedClaim = await prisma.priorityRequest.findUniqueOrThrow({
@@ -885,7 +891,7 @@ try {
   await assert.rejects(request(`/doctor/queues/${assignedQueue.id}/status`, {
     method: "PATCH", headers: secretaryHeaders,
     body: JSON.stringify({ status: "COMPLETED" }),
-  }), /409: The doctor finishes this appointment/);
+  }), /409: The doctor finishes this consultation/);
   const finished = await request(`/doctor/appointments/${onlineAppointment.id}/diagnosis`, {
     method: "PATCH", headers: doctorHeaders,
     body: JSON.stringify({ diagnosis: "Recovered after consultation", finishConsultation: true }),

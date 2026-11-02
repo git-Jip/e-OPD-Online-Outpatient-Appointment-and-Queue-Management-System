@@ -56,6 +56,7 @@ import { PatientRecordLinkPage } from "./pages/patient/PatientRecordLinkPage.jsx
 import { FaqPage } from "./pages/FaqPage.jsx";
 import { PrivacyPage, TermsPage } from "./pages/legal/LegalPages.jsx";
 import { ProtectedRoute, RoleRedirect } from "./routes/ProtectedRoute.jsx";
+import { QueueDisplayPage } from "./pages/doctor-secretary/QueueDisplayPage.jsx";
 
 export function App() {
   return (
@@ -65,6 +66,8 @@ export function App() {
       <Route path="/terms" element={<TermsPage />} />
       <Route path="/privacy" element={<PrivacyPage />} />
       <Route path="/faq" element={<FaqPage />} />
+      {/* A monitor stays on its number-only screen if its session expires. */}
+      <Route path="/secretary/queue-display" element={<QueueDisplayPage />} />
       {/* Public on purpose: the gateway returns here by top-level navigation,
           before any session is restored. See PaymentReturnPage. */}
       <Route path="/payment-return" element={<PaymentReturnPage />} />

@@ -1,4 +1,6 @@
 const iconPaths = {
+  display: "M4 4h16v12H4V4Zm8 12v4m-4 0h8",
+  fullscreen: "M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5",
   archive: "M5 8h14M7 8v10h10V8M9 12h6M6 4h12l1 4H5l1-4Z",
   calendar: "M7 3v4M17 3v4M4 9h16M6 5h12a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z",
   chart: "M5 19V9M12 19V5M19 19v-7M4 19h16",

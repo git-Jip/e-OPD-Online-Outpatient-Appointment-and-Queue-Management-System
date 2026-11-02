@@ -57,6 +57,10 @@ try {
     doctorId: doctor.id, code: "OPD_CONSULTATION", name: "Booked consultation", amount: 650,
     createdById: doctorUser.id, updatedById: doctorUser.id,
   } });
+  await prisma.doctorServicePriceRule.create({ data: {
+    doctorId: doctor.id, code: "OPD_SCHEDULE_CONSULTATION", name: "Clinic queue consultation", amount: 350,
+    createdById: doctorUser.id, updatedById: doctorUser.id,
+  } });
   secretary = await prisma.user.create({ data: {
     email: `direct-call-secretary-${stamp}@eopd.test`, roleId: roles.DOCTOR_SECRETARY,
     termsAcceptedAt: new Date(), termsVersion: "1.0",
@@ -278,22 +282,89 @@ try {
   assert.equal((await load(appointmentIds[6])).queue, null);
   assert.equal(await prisma.paymentRecord.count({ where: { appointmentId: appointmentIds[6] } }), 0);
 
-  // The ordinary by-schedule diagnosis save must remain an editable consultation.
+  // Both lanes use Call patient -> Serve now -> doctor saves diagnosis and finishes.
   const scheduleSession = await prisma.queueSession.update({ where: { id: sessionId }, data: { lastIssuedNumber: { increment: 1 } } });
   const scheduleQueue = await prisma.queue.create({ data: {
     queueSessionId: sessionId, appointmentId: appointmentIds[5], patientId: patient.id,
-    queueNumber: scheduleSession.lastIssuedNumber, status: "SERVING", createdById: secretary.id,
-    serviceStartedAt: clock("09:30"),
+    queueNumber: scheduleSession.lastIssuedNumber, status: "WAITING", createdById: secretary.id,
   } });
-  await prisma.appointment.update({ where: { id: appointmentIds[5] }, data: { status: "IN_CONSULTATION" } });
-  await prisma.queueSession.update({ where: { id: sessionId }, data: { currentlyServingNumber: scheduleQueue.queueNumber } });
+  await prisma.appointment.update({ where: { id: appointmentIds[5] }, data: { status: "IN_QUEUE" } });
+  await updateSecretaryQueueEntryStatus(secretary.id, scheduleQueue.id, "CALLED");
+  await assert.rejects(recordDoctorAppointmentDiagnosis(doctorUser.id, appointmentIds[5], {
+    diagnosis: "Not served yet", finishConsultation: true,
+  }), error => error.statusCode === 409);
+  await updateSecretaryQueueEntryStatus(secretary.id, scheduleQueue.id, "SERVING");
   const scheduleSaved = await recordDoctorAppointmentDiagnosis(doctorUser.id, appointmentIds[5], { diagnosis: "Routine follow-up" });
   assert.equal(scheduleSaved.status, "IN_CONSULTATION");
   assert.equal((await load(appointmentIds[5])).queue.status, "SERVING");
-  await assert.rejects(recordDoctorAppointmentDiagnosis(doctorUser.id, appointmentIds[5], { diagnosis: "Must not finish schedule", finishConsultation: true }), error => error.statusCode === 409);
+  await assert.rejects(updateSecretaryQueueEntryStatus(secretary.id, scheduleQueue.id, "COMPLETED"),
+    error => error.statusCode === 409 && /doctor finishes/.test(error.message));
+  await assert.rejects(recordDoctorAppointmentDiagnosis(secretary.id, appointmentIds[5], {
+    diagnosis: "Wrong role", finishConsultation: true,
+  }), error => error.statusCode === 403);
+  await assert.rejects(recordDoctorAppointmentDiagnosis(foreignDoctorUser.id, appointmentIds[5], {
+    diagnosis: "Wrong owner", finishConsultation: true,
+  }), error => error.statusCode === 404);
+  await assert.rejects(recordDoctorAppointmentDiagnosis(doctorUser.id, appointmentIds[5], {
+    diagnosis: "   ", finishConsultation: true,
+  }), error => error.statusCode === 400);
   assert.equal((await load(appointmentIds[5])).diagnosis, "Routine follow-up");
   assert.equal(await prisma.paymentRecord.count({ where: { appointmentId: appointmentIds[5] } }), 0);
-  console.log("Appointment call then serve: explicit secretary transitions, doctor finish/billing, guards, rollback, legacy recovery, retries and schedule compatibility passed.");
+
+  // A late audit failure must roll back the completed queue, diagnosis, fee and notices together.
+  const noticesBeforeScheduleFinish = await prisma.notification.count({ where: { appointmentId: appointmentIds[5] } });
+  const auditsBeforeScheduleFinish = await prisma.auditTrail.count({ where: { entityId: scheduleQueue.id } });
+  prisma.$transaction = function (operation, options) {
+    return originalTransaction.call(prisma, transaction => operation(new Proxy(transaction, {
+      get(target, property) {
+        if (property === "auditTrail") return { create: async () => { throw new Error("Simulated finish audit failure"); } };
+        return Reflect.get(target, property);
+      },
+    })), options);
+  };
+  try {
+    await assert.rejects(recordDoctorAppointmentDiagnosis(doctorUser.id, appointmentIds[5], {
+      diagnosis: "Must roll back schedule", finishConsultation: true,
+    }), /Simulated finish audit failure/);
+  } finally { prisma.$transaction = originalTransaction; }
+  const scheduleRolledBack = await load(appointmentIds[5]);
+  assert.equal(scheduleRolledBack.status, "IN_CONSULTATION");
+  assert.equal(scheduleRolledBack.diagnosis, "Routine follow-up");
+  assert.equal(scheduleRolledBack.completedAt, null);
+  assert.equal(scheduleRolledBack.queue.status, "SERVING");
+  assert.equal(scheduleRolledBack.queue.completedAt, null);
+  assert.equal((await prisma.queueSession.findUniqueOrThrow({ where: { id: sessionId } })).currentlyServingNumber, scheduleQueue.queueNumber);
+  assert.equal(await prisma.paymentRecord.count({ where: { appointmentId: appointmentIds[5] } }), 0);
+  assert.equal(await prisma.notification.count({ where: { appointmentId: appointmentIds[5] } }), noticesBeforeScheduleFinish);
+  assert.equal(await prisma.auditTrail.count({ where: { entityId: scheduleQueue.id } }), auditsBeforeScheduleFinish);
+
+  const scheduleFinishes = await Promise.allSettled([0, 1].map(() => recordDoctorAppointmentDiagnosis(
+    doctorUser.id, appointmentIds[5], { diagnosis: "Routine follow-up completed", finishConsultation: true },
+  )));
+  assert.equal(scheduleFinishes.filter(result => result.status === "fulfilled").length, 1);
+  assert.equal(scheduleFinishes.find(result => result.status === "rejected").reason.statusCode, 409);
+  const scheduleFinished = await load(appointmentIds[5]);
+  assert.equal(scheduleFinished.status, "COMPLETED");
+  assert.equal(scheduleFinished.diagnosis, "Routine follow-up completed");
+  assert.equal(scheduleFinished.queue.status, "COMPLETED");
+  assert.ok(scheduleFinished.completedAt && scheduleFinished.queue.completedAt);
+  assert.equal((await prisma.queueSession.findUniqueOrThrow({ where: { id: sessionId } })).currentlyServingNumber, null);
+  const schedulePayment = await prisma.paymentRecord.findUniqueOrThrow({ where: { appointmentId: appointmentIds[5] }, include: { lineItems: true } });
+  assert.equal(Number(schedulePayment.amountDue), 350, "A schedule visit uses its own fee, never the appointment fee.");
+  assert.equal(schedulePayment.status, "UNPAID");
+  assert.equal(schedulePayment.isPosted, false);
+  assert.equal(schedulePayment.lineItems.length, 1);
+  assert.equal(await prisma.notification.count({ where: { appointmentId: appointmentIds[5], title: "Charges being prepared" } }), 1);
+  assert.equal(await prisma.notification.count({ where: {
+    appointmentId: appointmentIds[5], queueEntryId: scheduleQueue.id, message: { contains: "is now completed" },
+  } }), 1);
+  assert.equal(await prisma.auditTrail.count({ where: { entityId: scheduleQueue.id } }), auditsBeforeScheduleFinish + 1);
+  await assert.rejects(recordDoctorAppointmentDiagnosis(doctorUser.id, appointmentIds[5], {
+    diagnosis: "Must not overwrite finished visit", finishConsultation: true,
+  }), error => error.statusCode === 409);
+  assert.equal(await prisma.paymentRecord.count({ where: { appointmentId: appointmentIds[5] } }), 1);
+  assert.equal((await load(appointmentIds[5])).diagnosis, "Routine follow-up completed");
+  console.log("Both visit lanes: secretary calls and serves, doctor diagnosis finishes atomically with correct billing, role/ownership guards, rollback and duplicate protection passed.");
 } finally {
   mock.timers.reset();
   if (appointmentIds.length) {
