@@ -1078,10 +1078,6 @@ export async function recordDoctorAppointmentDiagnosis(
     throw new AppError("Appointment not found.", 404);
   }
 
-  if (input.finishConsultation && appointment.bookingPath !== "APPOINTMENT") {
-    throw new AppError("This action finishes booked appointments only.", 409);
-  }
-
   if (
     appointment.status !== "IN_CONSULTATION" ||
     appointment.queue?.status !== "SERVING"
@@ -1409,14 +1405,15 @@ export async function updateSecretaryQueueEntryStatus(
     throw new AppError("Queue entry not found.", 404);
   }
 
+  if (status === "COMPLETED") {
+    throw new AppError("The doctor finishes this consultation when saving the diagnosis.", 409);
+  }
+
   const isBookedAppointment = queue.appointment?.bookingPath === "APPOINTMENT";
   if (isBookedAppointment) {
     const actor = await prisma.user.findUnique({ where: { id: userId }, select: { role: { select: { code: true } } } });
     if (actor?.role.code !== "DOCTOR_SECRETARY") {
       throw new AppError("Only the Secretary can manage this appointment's clinic actions.", 403);
-    }
-    if (status === "COMPLETED") {
-      throw new AppError("The doctor finishes this appointment when saving the diagnosis.", 409);
     }
     if (status === "CALLED") {
       const appointment = await assignSecretaryAppointmentToQueue(userId, queue.appointmentId, { callPatient: true });
@@ -1447,7 +1444,7 @@ export async function updateSecretaryQueueEntryStatus(
   const transitions = {
     WAITING: ["CALLED", "SKIPPED", "CANCELLED"],
     CALLED: ["SERVING", "SKIPPED", "CANCELLED"],
-    SERVING: ["COMPLETED", "CANCELLED"],
+    SERVING: ["CANCELLED"],
     SKIPPED: ["CALLED", "CANCELLED"],
   };
   if (!(transitions[queue.status] ?? []).includes(status)) {
@@ -1466,17 +1463,6 @@ export async function updateSecretaryQueueEntryStatus(
   if (status === "SERVING") {
     queueData.serviceStartedAt = new Date();
     appointmentData.status = "IN_CONSULTATION";
-  }
-  if (status === "COMPLETED") {
-    if (!queue.appointment?.diagnosis?.trim()) {
-      throw new AppError(
-        "The doctor must record a diagnosis before the appointment can be completed.",
-        409,
-      );
-    }
-    queueData.completedAt = new Date();
-    appointmentData.status = "COMPLETED";
-    appointmentData.completedAt = new Date();
   }
   if (status === "SKIPPED") {
     queueData.skippedAt = new Date();
@@ -1562,13 +1548,6 @@ export async function updateSecretaryQueueEntryStatus(
           if (!appointmentUpdate.count) {
             throw new AppError("The visit changed. Refresh the queue and try again.", 409);
           }
-          if (appointmentData.status === "COMPLETED") {
-            await ensureConsultationCharge(
-              transaction,
-              userId,
-              queue.appointment.id,
-            );
-          }
         }
 
         if (["CALLED", "SERVING"].includes(status)) {
@@ -1580,7 +1559,7 @@ export async function updateSecretaryQueueEntryStatus(
             },
           });
         } else if (
-          ["COMPLETED", "SKIPPED", "CANCELLED"].includes(status) &&
+          ["SKIPPED", "CANCELLED"].includes(status) &&
           queue.queueSession.currentlyServingNumber === queue.queueNumber
         ) {
           await transaction.queueSession.update({

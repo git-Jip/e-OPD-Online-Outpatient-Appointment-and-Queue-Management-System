@@ -86,9 +86,8 @@ try {
     const row = rows[number - 1];
     await updateSecretaryQueueEntryStatus(secretary.id, row.queue.id, "SERVING");
     await recordDoctorAppointmentDiagnosis(doctorUser.id, row.appointment.id, {
-      diagnosis: "Test diagnosis", ...(number === 9 ? { finishConsultation: true } : {}),
+      diagnosis: "Test diagnosis", finishConsultation: true,
     });
-    if (number !== 9) await updateSecretaryQueueEntryStatus(secretary.id, row.queue.id, "COMPLETED");
   };
   async function expectOrder(expected) {
     const board = await listDoctorAppointments(secretary.id, { date: dateText, scope: "ACTIVE" });
@@ -227,8 +226,7 @@ try {
   const callForward = number => updateSecretaryQueueEntryStatus(secretary.id, forwardRows[number - 1].queue.id, "CALLED");
   const finishForward = async number => {
     await updateSecretaryQueueEntryStatus(secretary.id, forwardRows[number - 1].queue.id, "SERVING");
-    await recordDoctorAppointmentDiagnosis(doctorUser.id, forwardRows[number - 1].appointmentId, { diagnosis: "Test diagnosis" });
-    await updateSecretaryQueueEntryStatus(secretary.id, forwardRows[number - 1].queue.id, "COMPLETED");
+    await recordDoctorAppointmentDiagnosis(doctorUser.id, forwardRows[number - 1].appointmentId, { diagnosis: "Test diagnosis", finishConsultation: true });
   };
   await callForward(1);
   const counterBeforeLateApproval = (await prisma.queueSession.findUniqueOrThrow({ where: { id: nextDaySession.id } })).regularCallsSincePriority;

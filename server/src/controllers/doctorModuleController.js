@@ -56,6 +56,7 @@ import {
   restorePatient,
 } from "../services/patientArchiveService.js";
 import { requestAuditContext } from "../services/auditService.js";
+import { getSecretaryQueueDisplay } from "../services/queueDisplayService.js";
 import { createServicePriceRuleSchema, updateServicePriceRuleSchema } from "../common/validators/adminSchemas.js";
 import { createDoctorPriceRule, listDoctorPriceRules, removeDoctorPriceRule, removeDoctorPriceTemplate, updateDoctorPriceRule } from "../services/doctorPriceRuleService.js";
 import {
@@ -177,6 +178,11 @@ export async function getAppointments(req, res) {
   const query = doctorAppointmentQuerySchema.parse(req.query);
   const result = await listDoctorAppointments(req.auth.userId, query);
   res.json(result);
+}
+
+export async function getQueueDisplay(req, res) {
+  res.set("Cache-Control", "no-store");
+  res.json({ display: await getSecretaryQueueDisplay(req.auth.userId) });
 }
 
 export async function getPatients(req, res) {

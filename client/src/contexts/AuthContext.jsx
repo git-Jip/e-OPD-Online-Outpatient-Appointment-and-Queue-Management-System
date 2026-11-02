@@ -264,7 +264,10 @@ export function AuthProvider({ children }) {
     };
     const onMfaRequired = () => {
       void completeSupabaseSession("sign-in").catch(() => {}).finally(() => {
-        window.location.assign("/account/mfa-enrollment");
+        // An external monitor must stay on its number-only unavailable screen.
+        if (window.location.pathname !== "/secretary/queue-display") {
+          window.location.assign("/account/mfa-enrollment");
+        }
       });
     };
     window.addEventListener(sessionExpiredEvent, onExpired);

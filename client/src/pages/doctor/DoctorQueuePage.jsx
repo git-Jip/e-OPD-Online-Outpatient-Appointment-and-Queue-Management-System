@@ -42,7 +42,7 @@ function QueuePatient({ appointment, nextQueueId, onDiagnosisSaved, readOnly }) 
     setSaving(true);
     setError("");
     try {
-      await saveDoctorAppointmentDiagnosis(appointment.id, diagnosis.trim());
+      await saveDoctorAppointmentDiagnosis(appointment.id, diagnosis.trim(), { finishConsultation: true });
       setEditing(false);
       await onDiagnosisSaved();
     } catch (requestError) {
@@ -95,10 +95,11 @@ function QueuePatient({ appointment, nextQueueId, onDiagnosisSaved, readOnly }) 
       ) : null}
       {canRecordDiagnosis && editing ? (
           <form onSubmit={saveDiagnosis} className="col-start-2 min-w-0 rounded-xl border border-hairline bg-white p-4 xl:col-span-2">
+            <p className="mb-3 text-sm text-ink-soft">Saving the diagnosis finishes this consultation and moves the visit to history.</p>
             <DiagnosisInput value={diagnosis} onChange={(event) => setDiagnosis(event.target.value)} disabled={saving} />
             <div className="mt-3 flex flex-wrap gap-2">
               <button type="submit" disabled={saving || diagnosis.trim().length < 3} className="primary-action px-4 py-2 text-sm disabled:opacity-60">
-                {saving ? "Saving..." : "Save diagnosis"}
+                {saving ? "Saving..." : "Save diagnosis and finish"}
               </button>
               <button type="button" onClick={() => { setEditing(false); setError(""); }} disabled={saving} className="quiet-action px-4 py-2 text-sm disabled:opacity-60">Cancel</button>
             </div>

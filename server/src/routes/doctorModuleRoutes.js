@@ -21,6 +21,7 @@ import {
   deleteSchedule,
   generatePaymentQr,
   getAppointments,
+  getQueueDisplay,
   getMedicalRequests,
   fulfillMedicalRequest,
   downloadMedicalRequestDocument,
@@ -88,6 +89,7 @@ doctorModuleRouter.get("/unavailability", getUnavailability);
 doctorModuleRouter.post("/unavailability", addUnavailability);
 doctorModuleRouter.delete("/unavailability/:id", removeUnavailability);
 doctorModuleRouter.get("/appointments", getAppointments);
+doctorModuleRouter.get("/queue-display", authorizeRoles("DOCTOR_SECRETARY"), getQueueDisplay);
 doctorModuleRouter.patch(
   "/appointments/:id/diagnosis",
   authorizeRoles("DOCTOR"),

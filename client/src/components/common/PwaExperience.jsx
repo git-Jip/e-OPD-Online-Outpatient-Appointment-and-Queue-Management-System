@@ -155,7 +155,8 @@ export function PwaUpdatePrompt() {
     };
   }, [registration]);
 
-  if (!offlineReady && !needRefresh) return null;
+  // Updates are handled on the secretary's workspace, never over queue numbers.
+  if (pathname === "/secretary/queue-display" || (!offlineReady && !needRefresh)) return null;
 
   const usesDashboardTabbar = DASHBOARD_ROUTE_PATTERN.test(pathname);
 

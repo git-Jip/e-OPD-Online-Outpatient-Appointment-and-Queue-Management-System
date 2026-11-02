@@ -169,7 +169,8 @@ try {
   await expect(page.getByText(appointment.patient.name, { exact: true })).toHaveCount(0);
   assert.deepEqual(await page.getByRole("article").getByRole("heading").allTextContents(), [serving.patient.name, waiting.patient.name, called.patient.name, regular.patient.name, finished.patient.name, skipped.patient.name], "Schedule rows follow the global server positions, then terminal queue numbers.");
   await expect(waitingRow.getByText("Next up", { exact: true })).toHaveCount(0);
-  await expect(servingRow.getByRole("button", { name: "Complete", exact: true })).toBeDisabled();
+  await expect(servingRow.getByRole("button", { name: "Complete", exact: true })).toHaveCount(0);
+  await expect(servingRow.getByText("The doctor will save the diagnosis and finish this visit.", { exact: true })).toBeVisible();
   await expect(row(called.patient.name).getByRole("button", { name: "Serve now", exact: true })).toBeVisible();
   await expect(waitingRow.getByRole("button", { name: "Notify patient", exact: true })).toBeHidden();
   await waitingRow.locator("summary").click();
@@ -201,7 +202,8 @@ try {
   await expect(waitingRow.getByRole("button", { name: "Serve now", exact: true })).toBeVisible();
   await expect(waitingRow.getByRole("button", { name: "Call patient", exact: true })).toHaveCount(0);
   await waitingRow.getByRole("button", { name: "Serve now", exact: true }).click();
-  await expect(waitingRow.getByRole("button", { name: "Complete", exact: true })).toBeDisabled();
+  await expect(waitingRow.getByRole("button", { name: "Complete", exact: true })).toHaveCount(0);
+  await expect(waitingRow.getByText("The doctor will save the diagnosis and finish this visit.", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: waiting.patient.name, exact: true })).toHaveCount(1);
   await expect(page.getByText(waiting.patient.name, { exact: true })).toHaveCount(1);
   assert.deepEqual(writes.filter((item) => item.action === "queue-status").map((item) => item.status), ["CALLED", "CALLED", "SERVING"]);
@@ -258,7 +260,8 @@ try {
 
   session.status = "OPEN";
   await dateField.fill(today);
-  await expect(waitingRow.getByRole("button", { name: "Complete", exact: true })).toBeVisible();
+  await expect(waitingRow.getByRole("button", { name: "Complete", exact: true })).toHaveCount(0);
+  await expect(waitingRow.getByText("The doctor will save the diagnosis and finish this visit.", { exact: true })).toBeVisible();
   await expect(regularRow.getByRole("button", { name: "Call patient", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Register walk-in", exact: true })).toBeVisible();
