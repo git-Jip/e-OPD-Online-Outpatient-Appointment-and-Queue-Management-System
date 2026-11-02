@@ -38,7 +38,7 @@ export const roleNavigation = {
     { label: "Dashboard", tabLabel: "Home", to: "/staff/dashboard", icon: "dashboard" },
     { label: "Patients", to: "/staff/patients", icon: "users" },
     { label: "Walk-ins", to: "/staff/walk-ins", icon: "userPlus" },
-    { label: "Appointments", tabLabel: "Visits", to: "/staff/appointments", icon: "calendar" },
+    { label: "Visits & Queue", tabLabel: "Visits", to: "/staff/appointments", icon: "calendar" },
     { label: "Payments", to: "/staff/payments", icon: "payment" },
     { label: "Reports", to: "/staff/reports", icon: "chart" },
   ],

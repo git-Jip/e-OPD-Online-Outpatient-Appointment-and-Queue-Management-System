@@ -25,6 +25,10 @@ import { triggerSmsDispatch } from "./smsService.js";
 import { findPatientDirectoryPage } from "./patientDirectoryPage.js";
 
 const activeQueueStatuses = ["WAITING", "CALLED", "SERVING"];
+const appointmentViewStatuses = {
+  ACTIVE: ["PENDING", "CONFIRMED", "CHECKED_IN", "IN_QUEUE", "IN_CONSULTATION"],
+  HISTORY: ["COMPLETED", "CANCELLED", "NO_SHOW", "REJECTED", "EXPIRED"],
+};
 
 function fullName(person) {
   return [
@@ -481,6 +485,7 @@ export async function registerWalkIn(userId, input, clientOrigin) {
 
 export async function listStaffAppointments(query) {
   await expirePastAppointments({ doctorId: query.doctorId });
+  const viewStatuses = appointmentViewStatuses[query.view];
   const where = {
     appointmentDate: query.date ? toDatabaseDate(query.date) : undefined,
     doctorId: query.doctorId,
@@ -488,8 +493,11 @@ export async function listStaffAppointments(query) {
       ? { specialization: query.specialization }
       : undefined,
     source: query.source,
+    bookingPath: query.bookingPath,
     patient: query.patient ? buildPatientSearchWhere(query.patient) : undefined,
-    status: query.status,
+    status: viewStatuses
+      ? { in: query.status ? viewStatuses.filter((status) => status === query.status) : viewStatuses }
+      : query.status,
   };
   const include = {
     patient: true,
@@ -500,7 +508,11 @@ export async function listStaffAppointments(query) {
   const appointments = await prisma.appointment.findMany({
     where,
     include,
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    orderBy: query.view === "ACTIVE"
+      ? [{ appointmentDate: "asc" }, { startTime: "asc" }, { id: "asc" }]
+      : query.view === "HISTORY"
+        ? [{ appointmentDate: "desc" }, { startTime: "desc" }, { createdAt: "desc" }, { id: "desc" }]
+        : [{ createdAt: "desc" }, { id: "desc" }],
     cursor: query.cursor ? { id: query.cursor } : undefined,
     skip: query.cursor ? 1 : 0,
     take: query.limit + 1,
@@ -517,7 +529,9 @@ export async function listStaffAppointments(query) {
       prisma.appointment.findMany({
         where: {
           ...where,
-          status: { in: ["PENDING", "CONFIRMED", "CHECKED_IN"] },
+          ...(query.view
+            ? { AND: [{ status: { in: ["PENDING", "CONFIRMED", "CHECKED_IN"] } }] }
+            : { status: { in: ["PENDING", "CONFIRMED", "CHECKED_IN"] } }),
         },
         include,
         orderBy: [
@@ -544,14 +558,15 @@ export async function listStaffAppointments(query) {
   };
 }
 
-export async function listQueueSessions(query) {
+async function findQueueSessions(query) {
   const queueDate = query.date
     ? toDatabaseDate(query.date)
     : toDatabaseDate(getBusinessDateText());
-  const sessions = await prisma.queueSession.findMany({
+  return prisma.queueSession.findMany({
     where: {
       queueDate,
       doctorId: query.doctorId,
+      doctor: query.specialization ? { specialization: query.specialization } : undefined,
     },
     include: {
       doctor: true,
@@ -566,7 +581,10 @@ export async function listQueueSessions(query) {
     },
     orderBy: { doctor: { lastName: "asc" } },
   });
+}
 
+export async function listQueueSessions(query) {
+  const sessions = await findQueueSessions(query);
   return sessions.map((session) => ({
     id: session.id,
     queueDate: dateText(session.queueDate),
@@ -587,6 +605,59 @@ export async function listQueueSessions(query) {
       boardPosition: queue.boardPosition,
     })),
   }));
+}
+
+export async function listStaffVisitMonitorQueues(query) {
+  const sessions = await findQueueSessions(query);
+  const serializeMonitorEntry = (queue) => ({
+    id: queue.id,
+    queueNumber: queue.appointment?.bookingPath === "APPOINTMENT" ? null : queue.queueNumber,
+    status: queue.status,
+    patient: {
+      id: queue.patient.id,
+      name: fullName(queue.patient),
+      contactNumber: queue.patient.contactNumber,
+    },
+    priority: queue.priorityRequest
+      ? { category: queue.priorityRequest.category, status: queue.priorityRequest.status }
+      : null,
+    lane: queue.lane,
+    boardPosition: queue.boardPosition,
+    appointment: queue.appointment ? {
+      id: queue.appointment.id,
+      appointmentDate: dateText(queue.appointment.appointmentDate),
+      startTime: queue.appointment.startTime,
+      endTime: queue.appointment.endTime,
+      status: queue.appointment.status,
+      source: queue.appointment.source,
+      bookingPath: queue.appointment.bookingPath,
+      reasonForVisit: queue.appointment.reasonForVisit,
+      diagnosis: queue.appointment.diagnosis,
+      cancellationReason: queue.appointment.cancellationReason,
+    } : null,
+  });
+  return sessions.map((session) => {
+    // Order the full board once, including any booked patient in consultation.
+    const ordered = orderQueueBoard(session.queues, session);
+    const current = ordered.find((queue) => ["CALLED", "SERVING"].includes(queue.status));
+    return {
+      id: session.id,
+      queueDate: dateText(session.queueDate),
+      status: session.status,
+      doctor: {
+        id: session.doctor.id,
+        name: fullName(session.doctor),
+        specialization: session.doctor.specialization,
+        roomNumber: session.doctor.roomNumber,
+      },
+      currentPatient: current ? serializeMonitorEntry(current) : null,
+      // Positions stay those of the complete board; booked visits never become
+      // rows in the by-schedule queue or receive a displayed queue number.
+      entries: ordered
+        .filter((queue) => queue.appointment?.bookingPath === "SCHEDULE")
+        .map(serializeMonitorEntry),
+    };
+  });
 }
 
 export async function updateQueueEntryStatus(userId, queueId, status) {
