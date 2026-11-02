@@ -11,15 +11,22 @@ import {
 import { clearPatientSignupChoice } from "../utils/patientSignupChoice.js";
 import {
   clearPatientSignupDraft, getPatientSignupDraft, getPatientSignupDraftForUser,
-  reconcilePatientSignupDraft,
+  bindPatientSignupOAuth, reconcilePatientSignupDraft, setPatientSignupDraftEmail,
 } from "../utils/patientSignupDraft.js";
+import { getPatientSignupVerification } from "../utils/patientSignupVerification.js";
 import { getUserHomePath } from "../utils/auth.js";
+import { beginPatientInvitationSetup, getPatientInvitationSetup,
+  rememberInvitedPatientAccount, rememberPatientInvitationPasswordSaved } from "../utils/patientInvitationSetup.js";
 import { getAuthSyncRetryAt } from "./authSyncCooldown.js";
 
 const AuthContext = createContext(null);
 const authModeKey = "eopd_supabase_auth_mode";
 const termsAcceptedKey = "eopd_signup_terms_accepted";
 const retiredTokenKey = "eopd_access_token";
+
+function isPatientPasswordSetup() {
+  return window.location.pathname === "/patient/setup-password";
+}
 
 export function rememberAuthMode(mode, termsAccepted = false) {
   sessionStorage.setItem(authModeKey, mode);
@@ -58,7 +65,7 @@ export function AuthProvider({ children }) {
     return () => setApiAccessTokenProvider(null);
   }, []);
 
-  const synchronize = useCallback(async (mode = requestedMode()) => {
+  const synchronize = useCallback(async (mode = requestedMode(), { signupCallbackCompleted = false } = {}) => {
     if (!supabase) throw new Error("Supabase authentication is not configured.");
     const { data } = await supabase.auth.getSession();
     if (!data.session) throw new Error("Your secure session is not ready. Please sign in again.");
@@ -77,15 +84,29 @@ export function AuthProvider({ children }) {
       }
     };
     const promise = (async () => {
+      // A restored email-verification tab still identifies the exact draft's
+      // intended account, even if the first sync response was lost.
+      const verification = mode === "sign-up" ? getPatientSignupVerification() : null;
+      if (verification) setPatientSignupDraftEmail(verification.email);
+      bindPatientSignupOAuth(data.session.user, mode === "sign-up" && signupCallbackCompleted);
+      const signupDraft = mode === "sign-up" ? getPatientSignupDraft() : null;
+      const signupEmail = signupDraft?.intendedEmail;
+      const canPersistSignup = signupEmail && !signupDraft.boundUserId && !signupDraft.recoveryUserId &&
+        (!signupDraft.intendedAuthUserId || signupDraft.intendedAuthUserId === data.session.user?.id) &&
+        signupEmail === data.session.user?.email?.trim().toLowerCase();
       let result = await syncSupabaseSession(accessToken, {
         mode, termsAccepted: sessionStorage.getItem(termsAcceptedKey) === "true",
+        ...(canPersistSignup ? {
+          signupEmail,
+          signupProfile: { ...signupDraft.details, isExistingHospitalPatient: signupDraft.choice === "old" },
+        } : {}),
       });
       await assertCurrentFlow();
       if (mode === "sign-up") {
         reconcilePatientSignupDraft(result.user, result.createdDuringSync);
         const draft = getPatientSignupDraftForUser(result.user.id);
         if (draft && result.user.role === "PATIENT" && !result.user.profileComplete &&
-            !result.user.pendingRecordClaim && !result.user.mfa?.accessBlocked) {
+            !result.user.mfa?.accessBlocked) {
           const authorization = { headers: { Authorization: `Bearer ${accessToken}` } };
           let profileSaved = false;
           try {
@@ -123,6 +144,18 @@ export function AuthProvider({ children }) {
         }
       }
       await assertCurrentFlow();
+      // A later sign-in can resume an invited patient's counter connection,
+      // even after the original tab's short-lived setup marker has expired.
+      // The provider invitation flag is only a routing hint, never record access.
+      if (result.user.role === "PATIENT" && !result.user.profileComplete && data.session.user?.invited_at &&
+          getPatientInvitationSetup(data.session.user.id)?.localUserId !== result.user.id) {
+        beginPatientInvitationSetup(data.session.user);
+        rememberInvitedPatientAccount(data.session.user.id, result.user.id);
+      }
+      if (mode === "sign-in" && result.user.role === "PATIENT" &&
+          getPatientInvitationSetup(data.session.user.id)?.localUserId === result.user.id) {
+        rememberPatientInvitationPasswordSaved(data.session.user.id);
+      }
       sessionStorage.removeItem(authModeKey);
       sessionStorage.removeItem(termsAcceptedKey);
       synchronizedAccessToken.current = accessToken;
@@ -144,7 +177,7 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
-  const completeSupabaseSession = useCallback(async (mode = requestedMode()) => {
+  const completeSupabaseSession = useCallback(async (mode = requestedMode(), options) => {
     const currentEpoch = ++epoch.current;
     setLoading(true);
     setAuthError("");
@@ -152,7 +185,7 @@ export function AuthProvider({ children }) {
     setAuthErrorStatus(0);
     setAuthRetryAt(0);
     try {
-      const result = await synchronize(mode);
+      const result = await synchronize(mode, options);
       if (epoch.current === currentEpoch) {
         setUser(result.user);
         setSignedIn(true);
@@ -178,7 +211,13 @@ export function AuthProvider({ children }) {
     let active = true;
     supabase.auth.getSession().then(({ data }) => {
       if (!active) return;
+      // The callback page must exchange its code or fragment before a restored
+      // session can be used. It owns the explicit completion on this route.
+      if (window.location.pathname === "/auth/complete") return;
       setSignedIn(Boolean(data.session));
+      // Invited patients accept terms on the password page before an account
+      // is created. Session restoration must not bootstrap signup for them.
+      if (isPatientPasswordSetup()) { setLoading(false); return; }
       if (data.session && synchronizedAccessToken.current !== data.session.access_token) {
         void completeSupabaseSession().catch(() => {});
       } else if (!data.session) {
@@ -199,12 +238,15 @@ export function AuthProvider({ children }) {
         setAuthErrorCode("");
         setAuthErrorStatus(0);
       } else if (event === "SIGNED_IN" && session) {
+        if (window.location.pathname === "/auth/complete") return;
         setSignedIn(true);
+        if (isPatientPasswordSetup()) return;
         window.setTimeout(() => {
           // Supabase also emits SIGNED_IN when an unchanged tab regains focus.
           const coolingDown = syncCooldown.current?.accessToken === session.access_token &&
             syncCooldown.current.retryAt > Date.now();
-          if (active && !coolingDown && synchronizedAccessToken.current !== session.access_token) {
+          if (active && window.location.pathname !== "/auth/complete" && !isPatientPasswordSetup() && !coolingDown &&
+              synchronizedAccessToken.current !== session.access_token) {
             void completeSupabaseSession().catch(() => {});
           }
         }, 0);

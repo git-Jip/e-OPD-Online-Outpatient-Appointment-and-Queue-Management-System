@@ -104,9 +104,21 @@ export const idParamSchema = z.object({
   id: z.string().uuid(),
 });
 
-export const submitRecordClaimSchema = z.object({
+export const submitRecordClaimSchema = updatePatientProfileSchema.pick({
+  firstName: true,
+  middleName: true,
+  lastName: true,
+  contactNumber: true,
+  dateOfBirth: true,
+}).extend({
   targetPatientId: z.string().uuid(),
 });
+
+export const recordClaimMatchSchema = submitRecordClaimSchema.omit({ targetPatientId: true });
+
+export const recordClaimFromProfileSchema = z.object({
+  targetPatientId: z.string().uuid().optional(),
+}).strict();
 
 export const recordClaimTargetParamSchema = z.object({
   targetPatientId: z.string().uuid(),

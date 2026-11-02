@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { activateInvitation } from "../controllers/patientInvitationController.js";
 import { uploadPriorityId } from "../middleware/priorityUpload.js";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import {
@@ -7,7 +8,8 @@ import {
   cancelMedicalRequest,
   createPayMongoCheckout,
   createMedicalRequest,
-  retireRecordClaimRequest,
+  createRecordClaim,
+  createRecordClaimFromProfile,
   downloadMedicalRequestDocument,
   getAppointments,
   getMedicalRequestPriceRules,
@@ -16,6 +18,7 @@ import {
   getPayments,
   getProfile,
   getQueue,
+  getRecordClaimMatches,
   getRecordClaims,
   markMedicalRequestRead,
   payPayment,
@@ -38,8 +41,8 @@ import {
   patientPairingBindLimiter,
 } from "../controllers/patientAccountPairingController.js";
 
-/* Saving a profile is the only place the system will tell anyone that a
-   matching hospital record exists. Somebody who already knows a name and date
+/* Profile saves and explicit connection requests may surface masked matching
+   hospital records. Somebody who already knows a name and date
    of birth could otherwise use it to find out whether that person is a patient
    here, so the attempts are bounded and every disclosure is audited. Keyed on
    the account rather than the address, because the account is what had to be
@@ -60,6 +63,7 @@ patientRouter.use(
   authorizePermission("PATIENT_PORTAL_ACCESS"),
 );
 patientRouter.get("/profile", getProfile);
+patientRouter.post("/invitation/activate", recordMatchLimiter, activateInvitation);
 patientRouter.put(
   "/profile",
   recordMatchLimiter,
@@ -71,9 +75,19 @@ patientRouter.put(
    screen that tells them what is happening. */
 patientRouter.get("/record-claims", getRecordClaims);
 patientRouter.post(
+  "/record-claims/from-profile",
+  recordMatchLimiter,
+  createRecordClaimFromProfile,
+);
+patientRouter.post(
+  "/record-claims/matches",
+  recordMatchLimiter,
+  getRecordClaimMatches,
+);
+patientRouter.post(
   "/record-claims",
   recordMatchLimiter,
-  retireRecordClaimRequest,
+  createRecordClaim,
 );
 patientRouter.delete("/record-claims/:targetPatientId", removeRecordClaim);
 patientRouter.post(

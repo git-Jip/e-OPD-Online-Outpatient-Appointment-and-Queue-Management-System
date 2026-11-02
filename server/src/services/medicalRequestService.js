@@ -10,6 +10,7 @@ import {
   storeMedicalRequestDocument,
 } from "./documentStorageService.js";
 import { getPatientForUser } from "./patientService.js";
+import { accessiblePatientIds, patientAccountUserId } from "./patientRecordAccessService.js";
 import { notifyMedicalRequestSubmitted } from "./staffNotificationService.js";
 
 const cancellableStatuses = ["PENDING", "IN_REVIEW"];
@@ -19,7 +20,7 @@ function doctorRequestScope(doctorId) {
 }
 
 export function hasMedicalRequestOnlineAccount(patient) {
-  const user = patient?.user;
+  const user = patient?.verifiedAccountAccess?.user ?? patient?.user;
   return Boolean(patient?.userId && user &&
     (user.firebaseUid || user.passwordHash || user.accountOrigin !== "STAFF_REGISTERED"));
 }
@@ -291,6 +292,7 @@ const medicalRequestInclude = {
   patient: {
     include: {
       user: { include: { role: true } },
+      verifiedAccountAccess: { include: { user: { include: { role: true } } } },
     },
   },
   appointment: {
@@ -382,7 +384,7 @@ async function eligibleMedicalRequestVisits(patientId, database = prisma) {
   for (const bookingPath of ["APPOINTMENT", "SCHEDULE"]) {
     const visit = await database.appointment.findFirst({
       where: {
-        patientId,
+        patientId: Array.isArray(patientId) ? { in: patientId } : patientId,
         bookingPath,
         status: "COMPLETED",
         appointmentDate: { lte: new Date(`${getBusinessDateText()}T00:00:00.000Z`) },
@@ -411,8 +413,9 @@ async function requireMedicalRequestVisit(patientId, appointmentId, database = p
 }
 
 export async function listPatientMedicalRequestVisits(userId) {
-  const patient = await getPatientForUser(userId);
-  const visits = await eligibleMedicalRequestVisits(patient.id);
+  await getPatientForUser(userId);
+  const patientIds = await accessiblePatientIds(userId);
+  const visits = await eligibleMedicalRequestVisits(patientIds);
   return visits.map((visit) => ({
     id: visit.id,
     appointmentDate: visit.appointmentDate.toISOString().slice(0, 10),
@@ -431,9 +434,10 @@ export async function listPatientMedicalRequestVisits(userId) {
 }
 
 export async function listPatientMedicalRequests(userId) {
-  const patient = await getPatientForUser(userId);
+  await getPatientForUser(userId);
+  const patientIds = await accessiblePatientIds(userId);
   const requests = await prisma.medicalRequest.findMany({
-      where: { patientId: patient.id },
+      where: { patientId: { in: patientIds } },
       include: medicalRequestInclude,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     });
@@ -448,11 +452,12 @@ export async function listPatientMedicalRequests(userId) {
 }
 
 export async function markPatientMedicalRequestRead(userId, requestId) {
-  const patient = await getPatientForUser(userId);
+  await getPatientForUser(userId);
+  const patientIds = await accessiblePatientIds(userId);
   const existing = await prisma.medicalRequest.findFirst({
     where: {
       id: requestId,
-      patientId: patient.id,
+      patientId: { in: patientIds },
     },
     include: medicalRequestInclude,
   });
@@ -486,8 +491,9 @@ export async function markPatientMedicalRequestRead(userId, requestId) {
 export async function listMedicalRequestPriceRules(userId, appointmentId = null) {
   let doctorId = null;
   if (appointmentId) {
-    const patient = await getPatientForUser(userId);
-    const appointment = await requireMedicalRequestVisit(patient.id, appointmentId);
+    await getPatientForUser(userId);
+    const patientIds = await accessiblePatientIds(userId);
+    const appointment = await requireMedicalRequestVisit(patientIds, appointmentId);
     doctorId = appointment.doctorId;
   }
   if (doctorId) {
@@ -561,10 +567,10 @@ export async function listDoctorMedicalRequests(userId, query = {}) {
 }
 
 export async function createPatientMedicalRequest(userId, input) {
-  const patient = await getPatientForUser(userId);
+  await getPatientForUser(userId);
 
   return runSerializableTransaction(prisma, async (transaction) => {
-    const appointment = await requireMedicalRequestVisit(patient.id, input.appointmentId, transaction);
+    const appointment = await requireMedicalRequestVisit(await accessiblePatientIds(userId, transaction), input.appointmentId, transaction);
     const appointmentId = appointment.id;
     const doctorId = appointment.doctorId;
     const priceRulesByRequestType = await getActiveMedicalRequestPriceRuleMap(doctorId, transaction);
@@ -593,7 +599,7 @@ export async function createPatientMedicalRequest(userId, input) {
 
     const request = await transaction.medicalRequest.create({
       data: {
-        patientId: patient.id,
+        patientId: appointment.patientId,
         appointmentId,
         requestType: input.requestType,
         purpose: input.purpose,
@@ -671,7 +677,7 @@ export async function reviewSecretaryMedicalRequest(
     if (notification) {
       if (hasMedicalRequestOnlineAccount(request.patient)) await transaction.notification.create({
         data: {
-          userId: request.patient.userId,
+          userId: await patientAccountUserId(request.patient, transaction),
           appointmentId: request.appointmentId,
           medicalRequestId: request.id,
           type: "GENERAL",
@@ -819,7 +825,7 @@ export async function saveDoctorMedicalRequestDocument(
 
       if (hasMedicalRequestOnlineAccount(request.patient)) await transaction.notification.create({
         data: {
-          userId: request.patient.userId,
+          userId: await patientAccountUserId(request.patient, transaction),
           appointmentId: request.appointmentId,
           medicalRequestId: request.id,
           type: "GENERAL",
@@ -944,7 +950,7 @@ export async function removeDoctorMedicalRequestDocument(userId, requestId) {
     if (existing.status === "READY_FOR_RELEASE" && hasMedicalRequestOnlineAccount(request.patient)) {
       await transaction.notification.create({
         data: {
-          userId: request.patient.userId,
+          userId: await patientAccountUserId(request.patient, transaction),
           appointmentId: request.appointmentId,
           medicalRequestId: request.id,
           type: "GENERAL",
@@ -1014,7 +1020,7 @@ async function completePreparedMedicalRequest(userId, requestId, actorRole, inpu
     if ((action === "SEND_ONLINE") !== (request.deliveryMethod === "ONLINE")) {
       throw new AppError("Choose the delivery action that matches this request.", 409);
     }
-    const account = request.patient.user;
+    const account = request.patient.verifiedAccountAccess?.user ?? request.patient.user;
     if (action === "SEND_ONLINE" && (!hasMedicalRequestOnlineAccount(request.patient) || account.status !== "ACTIVE" ||
       account.deletedAt || account.role?.code !== "PATIENT" || !account.role.isActive)) {
       throw new AppError("This patient has no active online account. The doctor must choose hospital pickup before preparing the certificate.", 409);
@@ -1040,7 +1046,7 @@ async function completePreparedMedicalRequest(userId, requestId, actorRole, inpu
     }
     const notification = medicalRequestNotification("RELEASED", request);
     if (hasMedicalRequestOnlineAccount(request.patient)) await database.notification.create({ data: {
-      userId: request.patient.userId, appointmentId: request.appointmentId, medicalRequestId: request.id,
+      userId: await patientAccountUserId(request.patient, database), appointmentId: request.appointmentId, medicalRequestId: request.id,
       type: "GENERAL", channel: "IN_APP", status: "SENT", title: notification.title, message: notification.message, sentAt: now,
     } });
     await database.auditTrail.create({ data: {
@@ -1074,11 +1080,12 @@ export async function getSecretaryMedicalRequestDocument(userId, requestId) {
 }
 
 export async function getPatientMedicalRequestDocument(userId, requestId) {
-  const patient = await getPatientForUser(userId);
+  await getPatientForUser(userId);
+  const patientIds = await accessiblePatientIds(userId);
   const request = await prisma.medicalRequest.findFirst({
     where: {
       id: requestId,
-      patientId: patient.id,
+      patientId: { in: patientIds },
       deliveryMethod: "ONLINE",
       status: {
         in: ["RELEASED"],
@@ -1105,11 +1112,12 @@ export async function getPatientMedicalRequestDocument(userId, requestId) {
 }
 
 export async function cancelPatientMedicalRequest(userId, requestId, reason) {
-  const patient = await getPatientForUser(userId);
+  await getPatientForUser(userId);
+  const patientIds = await accessiblePatientIds(userId);
   const request = await prisma.medicalRequest.findFirst({
     where: {
       id: requestId,
-      patientId: patient.id,
+      patientId: { in: patientIds },
     },
     include: medicalRequestInclude,
   });

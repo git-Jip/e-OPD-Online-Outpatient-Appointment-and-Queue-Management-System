@@ -5,6 +5,8 @@ import { rememberAuthMode, useAuth } from "../../contexts/AuthContext.jsx";
 import { getUserHomePath } from "../../utils/auth.js";
 import { api } from "../../services/api.js";
 import { acceptFragmentSession } from "../../utils/supabaseCallback.js";
+import { beginPatientInvitationSetup, clearPatientInvitationSetup,
+  clearPatientInvitationSignupState } from "../../utils/patientInvitationSetup.js";
 import { getSensitiveActionError, useReverifiedAction } from "../../hooks/useReverifiedAction.js";
 
 const exchangeRequests = new Map();
@@ -46,19 +48,30 @@ export function AuthCompletePage() {
     }
     void (async () => {
       try {
-        if (requestedMode === "invitation") rememberAuthMode("sign-up");
+        if (requestedMode === "invitation") {
+          clearPatientInvitationSetup();
+          clearPatientInvitationSignupState();
+          rememberAuthMode("sign-in");
+        }
         if (requestedMode === "personnel-invitation") rememberAuthMode("sign-in");
         const fragmentAccepted = await acceptFragmentSession(supabase.auth, window);
+        if (!code && !fragmentAccepted) {
+          throw new Error("This sign-in link is incomplete or expired. Please start again.");
+        }
         if (code && !fragmentAccepted) {
           const { error: exchangeError } = await exchangeCode(code, params.get("sb_flow_id"));
           if (exchangeError) throw exchangeError;
         }
         if (requestedMode === "invitation") {
-          rememberAuthMode("sign-up");
-          navigate("/signup", { replace: true });
+          const { data, error: sessionError } = await supabase.auth.getSession();
+          if (sessionError) throw sessionError;
+          beginPatientInvitationSetup(data.session?.user);
+          navigate("/patient/setup-password", { replace: true });
           return;
         }
-        const result = await completeSupabaseSession(mode);
+        const result = await completeSupabaseSession(mode, {
+          signupCallbackCompleted: mode === "sign-up" && Boolean(code || fragmentAccepted),
+        });
         navigate(getUserHomePath(result.user), { replace: true });
       } catch (requestError) {
         if (mode === "sign-up" &&

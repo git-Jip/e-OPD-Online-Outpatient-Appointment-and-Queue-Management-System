@@ -7,6 +7,7 @@ import {
 import { env, payMongoEnv } from "../config/env.js";
 import { prisma } from "../config/prisma.js";
 import { getPatientForUser } from "./patientService.js";
+import { accessiblePatientIds, patientAccountUserId } from "./patientRecordAccessService.js";
 import { restorePatient } from "./patientArchiveService.js";
 
 const PAYMONGO_QR_EXPIRY_SECONDS = 30 * 60;
@@ -733,7 +734,7 @@ async function applyPayMongoPayment(payment, event, auditAction) {
     sourceType?.toLowerCase() === "qrph" ? "PayMongo QR Ph" : "PayMongo";
   const isFullyPaid = paidAmount >= Number(payment.amountDue);
   const patientUserId =
-    payment.appointment?.patient.userId ?? payment.medicalRequest?.patient.userId;
+    await patientAccountUserId(payment.appointment?.patient ?? payment.medicalRequest?.patient);
 
   const outcome = await runSerializableTransaction(prisma, async (transaction) => {
     await transaction.$queryRaw`
@@ -1553,12 +1554,13 @@ export async function cancelPayMongoPaymentQr(
 }
 
 export async function listPatientPayments(userId, query = {}) {
-  const patient = await getPatientForUser(userId);
+  await getPatientForUser(userId);
+  const patientIds = await accessiblePatientIds(userId);
   const scope = {
     isPosted: true,
     OR: [
-      { appointment: { patientId: patient.id } },
-      { medicalRequest: { patientId: patient.id } },
+      { appointment: { patientId: { in: patientIds } } },
+      { medicalRequest: { patientId: { in: patientIds } } },
     ],
   };
   if (!query.page) {
@@ -1644,13 +1646,14 @@ export async function createPatientPayMongoCheckout(
   clientOrigin = env.CLIENT_URL,
 ) {
   const patient = await getPatientForUser(userId);
+  const patientIds = await accessiblePatientIds(userId);
   const payment = await prisma.paymentRecord.findFirst({
     where: {
       id: paymentId,
       isPosted: true,
       OR: [
-        { appointment: { patientId: patient.id } },
-        { medicalRequest: { patientId: patient.id } },
+        { appointment: { patientId: { in: patientIds } } },
+        { medicalRequest: { patientId: { in: patientIds } } },
       ],
     },
     include: patientPaymentInclude,
@@ -2182,14 +2185,15 @@ export async function createPatientPayMongoCheckout(
 }
 
 export async function syncPatientOnlinePayment(userId, paymentId, checkoutHistoryId) {
-  const patient = await getPatientForUser(userId);
+  await getPatientForUser(userId);
+  const patientIds = await accessiblePatientIds(userId);
   const payment = await prisma.paymentRecord.findFirst({
     where: {
       id: paymentId,
       isPosted: true,
       OR: [
-        { appointment: { patientId: patient.id } },
-        { medicalRequest: { patientId: patient.id } },
+        { appointment: { patientId: { in: patientIds } } },
+        { medicalRequest: { patientId: { in: patientIds } } },
       ],
     },
     include: payMongoPaymentInclude,
@@ -2245,13 +2249,14 @@ export async function syncPatientOnlinePayment(userId, paymentId, checkoutHistor
 
 export async function submitPatientPayment(userId, paymentId, input) {
   const patient = await getPatientForUser(userId);
+  const patientIds = await accessiblePatientIds(userId);
   const payment = await prisma.paymentRecord.findFirst({
     where: {
       id: paymentId,
       isPosted: true,
       OR: [
-        { appointment: { patientId: patient.id } },
-        { medicalRequest: { patientId: patient.id } },
+        { appointment: { patientId: { in: patientIds } } },
+        { medicalRequest: { patientId: { in: patientIds } } },
       ],
     },
     include: patientPaymentInclude,

@@ -1,23 +1,14 @@
 import { SearchableSelect } from "../common/SearchableSelect.jsx";
-export function NewWalkInPatientFields({ newPatient, updatePatient, today }) {
+import { FormField } from "../common/FormField.jsx";
+
+export function NewWalkInPatientFields({ newPatient, updatePatient, today, errors = {}, onBlur }) {
+  const latestPastDate = new Date(Date.parse(`${today}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
   return (
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          <label className="text-sm font-medium text-ink">
-            First name
-            <input required name="firstName" value={newPatient.firstName} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
-          </label>
-          <label className="text-sm font-medium text-ink">
-            Middle name (optional)
-            <input name="middleName" value={newPatient.middleName} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
-          </label>
-          <label className="text-sm font-medium text-ink">
-            Last name
-            <input required name="lastName" value={newPatient.lastName} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
-          </label>
-          <label className="text-sm font-medium text-ink">
-            Contact number
-            <input required name="contactNumber" value={newPatient.contactNumber} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
-          </label>
+          <FormField label="First name" required name="firstName" maxLength={100} autoComplete="off" value={newPatient.firstName} onChange={updatePatient} onBlur={onBlur} error={errors.firstName} />
+          <FormField label="Middle name (optional)" name="middleName" maxLength={100} autoComplete="off" value={newPatient.middleName} onChange={updatePatient} onBlur={onBlur} error={errors.middleName} />
+          <FormField label="Last name" required name="lastName" maxLength={100} autoComplete="off" value={newPatient.lastName} onChange={updatePatient} onBlur={onBlur} error={errors.lastName} />
+          <FormField label="Contact number" required name="contactNumber" type="tel" inputMode="numeric" maxLength={11} autoComplete="off" value={newPatient.contactNumber} onChange={updatePatient} onBlur={onBlur} error={errors.contactNumber} />
           <label className="text-sm font-medium text-ink">
             Gender
             <SearchableSelect name="gender" value={newPatient.gender} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2">
@@ -26,14 +17,8 @@ export function NewWalkInPatientFields({ newPatient, updatePatient, today }) {
               <option value="Male">Male</option>
             </SearchableSelect>
           </label>
-          <label className="text-sm font-medium text-ink">
-            Date of birth
-            <input required type="date" max={today} name="dateOfBirth" value={newPatient.dateOfBirth} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
-          </label>
-          <label className="text-sm font-medium text-ink sm:col-span-2">
-            Address
-            <input required name="addressLine" value={newPatient.addressLine} onChange={updatePatient} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2" />
-          </label>
+          <FormField label="Date of birth" required type="date" max={latestPastDate} name="dateOfBirth" value={newPatient.dateOfBirth} onChange={updatePatient} onBlur={onBlur} error={errors.dateOfBirth} />
+          <FormField label="Address" required name="addressLine" maxLength={255} autoComplete="off" value={newPatient.addressLine} onChange={updatePatient} onBlur={onBlur} error={errors.addressLine} className="sm:col-span-2" />
         </div>
   );
 }

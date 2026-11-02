@@ -25,12 +25,13 @@ const detailsSchema = z.object({
   purpose: z.string().trim().min(3).max(500), deliveryMethod: z.enum(["ONLINE", "HOSPITAL_PICKUP"]),
 });
 const accountSelect = { accountOrigin: true, firebaseUid: true, passwordHash: true };
-const patientInclude = { user: { select: accountSelect } };
+const patientInclude = { user: { select: accountSelect }, verifiedAccountAccess: { include: { user: { select: accountSelect } } } };
 const include = { patient: { include: patientInclude }, doctor: true, appointment: true, request: { include: { paymentRecord: true, _count: { select: { certificateVersions: true } } } }, versions: { orderBy: [{ createdAt: "desc" }, { id: "desc" }] } };
 const nameOf = p => [p.firstName, p.middleName, p.lastName, p.suffix].filter(Boolean).join(" ");
 const dateOf = d => d?.toISOString().slice(0, 10) ?? "";
 const hash = t => crypto.createHash("sha256").update(t).digest("hex");
-const activePatient = { user: { status: "ACTIVE", deletedAt: null, role: { code: "PATIENT", isActive: true } } };
+const activeAccount = { status: "ACTIVE", deletedAt: null, role: { code: "PATIENT", isActive: true } };
+const activePatient = { OR: [{ user: activeAccount }, { verifiedAccountAccess: { user: activeAccount } }] };
 const revisionOf = input => z.number().int().nonnegative().parse(input.revision);
 function signatureOf(doctor) { return doctor.certificateSignature ? { ...doctor.certificateSignature, revision: doctor.certificateSignatureRevision } : null; }
 async function doctorFor(userId, db = prisma) {
@@ -97,7 +98,7 @@ function row(c) {
 export async function listMedicalCertificatePatients(userId, query = {}) {
   const q = z.object({ search: z.string().trim().max(100).default(""), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(50).default(20) }).parse(query);
   const doctor = await doctorFor(userId);
-  const where = { ...activePatient, ...buildPatientSearchWhere(q.search) };
+  const where = { AND: [activePatient, buildPatientSearchWhere(q.search)] };
   const [patients, total] = await Promise.all([
     prisma.patient.findMany({ where, include: { ...patientInclude, appointments: { where: { doctorId: doctor.id }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 50 } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: (q.page - 1) * q.pageSize, take: q.pageSize }),
     prisma.patient.count({ where }),

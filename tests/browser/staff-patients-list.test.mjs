@@ -53,7 +53,10 @@ try {
   await server.listen();
   browser = await chromium.launch({ headless: true, channel: "chrome" });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "Asia/Manila" });
-  const errors = [], unexpected = [], reads = [], writes = [], claimReads = [];
+  const errors = [], unexpected = [], reads = [], writes = [], claimReads = [], invitationWrites = [], invitationBodies = [];
+  let releaseResend, notifyResend;
+  const resendStarted = new Promise((resolve) => { notifyResend = resolve; });
+  const resendHold = new Promise((resolve) => { releaseResend = resolve; });
   page.on("pageerror", (error) => errors.push(error.message));
   const doctors = [
     { id: "10000000-0000-4000-8000-000000000001", name: "Dr. Mira Example", specialization: "Internal medicine" },
@@ -70,12 +73,22 @@ try {
     latestAppointment: visit(`visit-${index}`, "Dr. Mira Example", `Diagnosis ${index}`),
     visitHistory: [visit(`visit-${index}`, "Dr. Mira Example", `Diagnosis ${index}`)], archive: null,
   });
-  const counter = { ...fixture(1, "Ana Rivera Example"), appointmentCount: 0, email: null, hasOnlineAccount: false, isInvitationEligible: true, isExistingHospitalPatient: true, latestAppointment: null, visitHistory: [] };
+  const counter = { ...fixture(1, "Ana Rivera Example"), appointmentCount: 0, email: null, hasOnlineAccount: false, hasEmailInvitation: false, isInvitationEligible: true, isExistingHospitalPatient: true, latestAppointment: null, visitHistory: [] };
   const online = { ...fixture(2, "Benito Santos Example"), appointmentCount: 7,
-    visitHistory: [visit("visit-a", "Dr. Mira Example", "Recorded finding A"), visit("visit-b", "Dr. Paolo Sample", "Recorded finding B")] };
+    latestAppointment: { ...visit("future-visit", doctors[1].name, null), appointmentDate: "2026-11-05", status: "CONFIRMED" },
+    visitHistory: [{ ...visit("visit-a", "Dr. Mira Example", "Recorded finding A"), appointmentDate: "2026-10-29" }, visit("visit-b", "Dr. Paolo Sample", "Recorded finding B")] };
   const upcoming = { ...fixture(3), visitHistory: [], latestAppointment: { ...visit("upcoming", doctors[1].name, null), status: "CONFIRMED" } };
-  let activePatients = [counter, online, upcoming, ...Array.from({ length: 9 }, (_, index) => fixture(index + 4))];
-  let archivedPatients = [{ ...fixture(99, "Celia Archive Example"), archive: { archivedAt: "2026-10-30T01:00:00Z", archivedByName: "Staff Example", reason: "Archived at the counter" } }];
+  const invitedCounter = { ...fixture(4, "Dalia Invited Example"), email: "dalia@example.test",
+    hasOnlineAccount: false, hasEmailInvitation: true, canResendInvitation: true, isInvitationEligible: true,
+    appointmentCount: 0, latestAppointment: null, visitHistory: [] };
+  let activePatients = [counter, online, upcoming, invitedCounter, ...Array.from({ length: 8 }, (_, index) => {
+    const patient = fixture(index + 5);
+    return index < 2 ? { ...patient, visitHistory: [], latestAppointment: {
+      ...patient.latestAppointment, status: index === 0 ? "CANCELLED" : "NO_SHOW",
+    } } : patient;
+  })];
+  let archivedPatients = [{ ...fixture(99, "Celia Archive Example"), visitHistory: [], latestAppointment: null,
+    archive: { archivedAt: "2026-10-30T01:00:00Z", archivedByName: "Staff Example", reason: "Archived at the counter" } }];
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
   await page.route("**/api/**", async (route) => {
     const request = route.request(), url = new URL(request.url()), method = request.method();
@@ -95,8 +108,23 @@ try {
     if (method === "GET" && url.pathname.endsWith("/pending-record-claims")) {
       claimReads.push(url.pathname); return reply({ claims: [] });
     }
-    if (method === "GET" && url.pathname === "/api/staff/duplicate-flags") {
-      return reply({ flags: [{ id: "flag-one", flaggedAt: "2026-10-30T01:00:00Z", existingPatient: counter, otherPatient: online }] });
+    if (method === "POST" && url.pathname === `/api/staff/patients/${invitedCounter.id}/invitation/resend`) {
+      invitationWrites.push(url.pathname);
+      invitationBodies.push(request.postDataJSON());
+      if (invitationWrites.length === 1) {
+        notifyResend();
+        await resendHold;
+        return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({
+          message: "Email delivery is temporarily unavailable. Please try again.",
+        }) });
+      }
+      if (invitationWrites.length === 3) return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({
+        message: "The invitation could not be sent. Please try again later.", details: { code: "INVITATION_EMAIL_SAVED" },
+      }) });
+      return reply({ message: "Invitation sent. Ask the patient to check their email." });
+    }
+    if (method === "GET" && url.pathname === "/api/staff/record-links") {
+      return reply({ items: [{ id: "flag-one", type: "POSSIBLE_DUPLICATE", requestedAt: "2026-10-30T01:00:00Z", patientName: counter.name, accountEmail: online.email, status: "PENDING", claim: null, duplicate: { existingPatient: counter, otherPatient: { ...online, accountEmail: online.email } } }], hasMore: false, nextCursor: null });
     }
     const mutation = url.pathname.match(/^\/api\/staff\/patients\/(patient-\d+)\/(archive|restore)$/u);
     if (method === "POST" && mutation) {
@@ -132,6 +160,15 @@ try {
   await expect(table.getByRole("row")).toHaveCount(11);
   await expect(record(counter.name)).toBeVisible();
   await expect(table.getByRole("row").filter({ has: record(online.name) })).toContainText("7");
+  for (const name of [counter.name, upcoming.name, "Patient Example 05", "Patient Example 06"]) {
+    const latestCell = table.getByRole("row").filter({ has: record(name) }).getByRole("cell").last();
+    await expect(latestCell.getByText("No visits yet", { exact: true })).toBeVisible();
+    await expect(latestCell).not.toContainText(/CONFIRMED|CANCELLED|NO SHOW/u);
+  }
+  const latestCompletedCell = table.getByRole("row").filter({ has: record(online.name) }).getByRole("cell").last();
+  await expect(latestCompletedCell).toContainText("Oct 30, 2026");
+  await expect(latestCompletedCell).toContainText("COMPLETED");
+  await expect(latestCompletedCell).not.toContainText("Nov 5, 2026");
   await expect(page.getByRole("button", { name: "Search", exact: true })).toHaveCount(0);
   await expect(search.locator("..").locator("svg")).toHaveCount(1);
   await expect(table.getByRole("button", { name: /^(?:Archive|Restore)\b/u })).toHaveCount(0);
@@ -150,6 +187,7 @@ try {
   await expect(previousPage).toHaveCount(0); await expect(archive).toBeDisabled();
   assert.equal(reads.at(-1).doctorId, doctors[1].id); assert.equal(reads.at(-1).cursor, undefined);
   await search.fill(online.email); await expect(table.getByRole("row")).toHaveCount(2);
+  await expect.poll(() => reads.at(-1).search).toBe(online.email);
   assert.equal(reads.at(-1).doctorId, doctors[1].id); assert.equal(reads.at(-1).search, online.email);
   await page.getByRole("button", { name: "Clear search", exact: true }).click();
   await expect(record(upcoming.name)).toBeVisible();
@@ -158,10 +196,12 @@ try {
   await expect(page.getByText(/^(?:No matching patients|No archived patient records)$/u)).toBeVisible();
   assert.equal(reads.at(-1).view, "ARCHIVED"); assert.equal(reads.at(-1).doctorId, doctors[1].id);
   await chooseDoctor("All doctors", ""); await expect(record("Celia Archive Example")).toBeVisible();
+  await expect(table.getByRole("row").filter({ has: record("Celia Archive Example") }).getByRole("cell").last()).toContainText("Oct 30, 2026");
   await page.getByRole("button", { name: "Active", exact: true }).click();
   await expect(record(counter.name)).toBeVisible(); await expect(doctorFilter).toHaveValue("All doctors");
 
-  // The all-patient modal keeps the counter connection, while linked accounts cannot be paired again.
+  // Plain counter records retain account pairing. Email invitations already
+  // connect the record through password setup, so they must not offer codes.
   await record(counter.name).click();
   await expect(page.getByRole("heading", { name: "Personal details", exact: true })).toBeVisible();
   await expect(page.getByText("No OPD visit recorded yet.", { exact: true })).toBeVisible();
@@ -172,10 +212,60 @@ try {
   await connection.getByRole("checkbox", { name: /I checked this patient’s physical ID before issuing a code/u }).check();
   await expect(issueCode).toBeEnabled();
   await page.getByRole("button", { name: "Close patient record" }).click();
+  await record(invitedCounter.name).click();
+  await expect(page.getByRole("heading", { name: "Personal details", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: `Account connection for ${invitedCounter.name}` })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Issue five-minute code", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Connect an online account", exact: true })).toHaveCount(0);
+  const resendInvitation = page.getByRole("button", { name: "Resend invitation", exact: true });
+  await resendInvitation.click();
+  await resendStarted;
+  await expect(page.getByRole("button", { name: /Sending invitation/u })).toBeDisabled();
+  releaseResend();
+  await expect(page.getByRole("alert")).toContainText("Email delivery is temporarily unavailable. Please try again.");
+  await expect(resendInvitation).toBeEnabled();
+  await resendInvitation.click();
+  await expect(page.getByRole("status")).toContainText("Invitation sent. Ask the patient to check their email.");
+  await expect(page.getByRole("button", { name: "Issue five-minute code", exact: true })).toHaveCount(0);
+  assert.deepEqual(invitationWrites, Array(2).fill(`/api/staff/patients/${invitedCounter.id}/invitation/resend`));
+  await page.getByRole("button", { name: "Close patient record" }).click();
+  invitedCounter.canResendInvitation = false;
+  invitedCounter.canRestoreInvitationEmail = true;
+  const beforeInvitationRefresh = reads.length;
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect.poll(() => reads.length).toBeGreaterThan(beforeInvitationRefresh);
+  await record(invitedCounter.name).click();
+  const patientEmail = page.getByRole("textbox", { name: "Patient email", exact: true });
+  await expect(patientEmail).toBeVisible();
+  await expect(resendInvitation).toBeDisabled();
+  await patientEmail.fill("invalid");
+  await page.getByRole("checkbox", { name: "I checked the patient’s ID and confirmed this email with them.", exact: true }).check();
+  await expect(resendInvitation).toBeDisabled();
+  await patientEmail.fill("dalia@example.test");
+  await expect(resendInvitation).toBeEnabled();
+  await resendInvitation.click();
+  await expect(page.getByRole("alert")).toContainText("The invitation could not be sent. Please try again later.");
+  await expect(patientEmail).toHaveCount(0);
+  await resendInvitation.click();
+  await expect(page.getByRole("status")).toContainText("Invitation sent. Ask the patient to check their email.");
+  assert.deepEqual(invitationBodies, [{}, {}, {
+    email: "dalia@example.test", physicalIdChecked: true, emailConfirmed: true,
+  }, {}]);
+  await expect(page.getByRole("button", { name: "Issue five-minute code", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Close patient record" }).click();
+  invitedCounter.canRestoreInvitationEmail = false;
+  const beforeTerminalRefresh = reads.length;
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect.poll(() => reads.length).toBeGreaterThan(beforeTerminalRefresh);
+  await record(invitedCounter.name).click();
+  await expect(page.getByText("This invitation is no longer available. The patient may already have an online account.", { exact: true })).toBeVisible();
+  await expect(resendInvitation).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Issue five-minute code", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Close patient record" }).click();
   await record(online.name).focus(); await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: "Completed consultation history", exact: true })).toBeVisible();
   await expect(page.getByText("Dr. Mira Example | Internal medicine", { exact: true }).last()).toBeVisible();
-  await expect(page.getByText("Dr. Paolo Sample | Pediatrics", { exact: true })).toBeVisible();
+  await expect(page.getByText("Dr. Paolo Sample | Pediatrics", { exact: true }).last()).toBeVisible();
   await expect(page.getByText("Recorded finding B", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Connect an online account", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Close patient record" }).click();
@@ -227,10 +317,14 @@ try {
   await page.screenshot({ path: path.join(temporaryDirectory, "staff-patients-mobile.png"), fullPage: true });
   await page.screenshot({ path: path.join(temporaryDirectory, "staff-patients-mobile-top.png"), fullPage: false });
   await page.getByRole("button", { name: "Record Links", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Possible duplicate records", exact: true })).toBeVisible();
-  await expect(page.getByText(counter.name, { exact: true })).toBeVisible();
-  await expect(page.getByText(online.name, { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Merge|Connect account/u })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Record Links", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Possible duplicates", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: counter.name, exact: true }).click();
+  const duplicateDialog = page.getByRole("dialog", { name: "Possible duplicate record", exact: true });
+  await expect(duplicateDialog.getByText(counter.name, { exact: true })).toBeVisible();
+  await expect(duplicateDialog.getByText(online.name, { exact: true })).toBeVisible();
+  await expect(duplicateDialog.getByRole("button", { name: /Merge|Connect account/u })).toHaveCount(0);
+  await duplicateDialog.getByRole("button", { name: "Close", exact: true }).click();
   assert.equal(await page.evaluate(() => window.document.documentElement.scrollWidth <= window.innerWidth), true, "Record Links must also fit 320px.");
   await page.getByRole("button", { name: "Patient directory", exact: true }).click();
   await expect(record(counter.name)).toBeVisible(); await expect(archive).toBeDisabled();

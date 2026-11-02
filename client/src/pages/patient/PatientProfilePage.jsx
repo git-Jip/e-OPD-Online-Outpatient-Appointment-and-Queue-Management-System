@@ -1,9 +1,7 @@
 import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { FormField } from "../../components/common/FormField.jsx";
-import { ExistingRecordMatchDialog } from "../../components/patient/ExistingRecordMatchDialog.jsx";
-import { PatientCounterConnection } from "../../components/patient/PatientCounterConnection.jsx";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import {
@@ -12,16 +10,16 @@ import {
 } from "../../hooks/useReverifiedAction.js";
 import { getApiError } from "../../services/api.js";
 import {
-  dismissRecordClaim,
   getPatientProfile,
   updatePatientProfile,
 } from "../../services/patientService.js";
-import { getUserHomePath, patientRecordLinkPath } from "../../utils/auth.js";
+import { getUserHomePath } from "../../utils/auth.js";
 import { getLocalDateText } from "../../utils/date.js";
 import {
   clearPatientSignupDraft,
   getPatientSignupDraftForUser,
   getPatientSignupRecoveryDraftForUser,
+  patientSignupDraftLifetimeMs,
 } from "../../utils/patientSignupDraft.js";
 import { clearPatientSignupChoice } from "../../utils/patientSignupChoice.js";
 
@@ -35,10 +33,9 @@ export function PatientProfilePage() {
 function PatientProfileContent() {
   const { user, refreshUser } = useAuth();
   const navigate = useNavigate();
+  const { state } = useLocation();
   const savePatientProfile = useReverifiedAction(updatePatientProfile);
-  const [matchCandidates, setMatchCandidates] = useState([]);
-  const [showCounterConnection, setShowCounterConnection] = useState(false);
-  const [pendingGuidance, setPendingGuidance] = useState(false);
+  const [editingSignupDetails, setEditingSignupDetails] = useState(Boolean(state?.editSignupDetails));
   const [profile, setProfile] = useState(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -63,33 +60,40 @@ function PatientProfileContent() {
 
       if (silent && dirtyRef.current) return;
 
-      if (!nextProfile.needsCompletion) {
+      if (!nextProfile.needsCompletion || nextProfile.hasSavedSignupDetails) {
         clearPatientSignupChoice();
         clearPatientSignupDraft();
       }
 
-      const boundDraft = nextProfile.needsCompletion && !nextProfile.id
+      const boundDraft = nextProfile.needsCompletion && !nextProfile.id && !nextProfile.hasSavedSignupDetails
         ? getPatientSignupDraftForUser(user?.id)
         : null;
-      const recoveryDraft = nextProfile.needsCompletion && !nextProfile.id && !boundDraft
+      const recoveryDraft = nextProfile.needsCompletion && !nextProfile.id && !nextProfile.hasSavedSignupDetails && !boundDraft
         ? getPatientSignupRecoveryDraftForUser(user?.id)
         : null;
-      const signupDraft = boundDraft ?? recoveryDraft;
+      const savedNavigationDraft = state?.patientProfileDraft;
+      const navigationDraft = nextProfile.needsCompletion && !nextProfile.id && !nextProfile.hasSavedSignupDetails &&
+        savedNavigationDraft?.userId === user?.id &&
+        Date.now() >= savedNavigationDraft.createdAt &&
+        Date.now() - savedNavigationDraft.createdAt < patientSignupDraftLifetimeMs
+        ? savedNavigationDraft
+        : null;
+      const signupDraft = navigationDraft ?? boundDraft ?? recoveryDraft;
       const signupChoice = signupDraft?.choice || "";
-      setNeedsDraftReview(Boolean(recoveryDraft));
-      if (signupDraft) dirtyRef.current = true;
+      setNeedsDraftReview(Boolean(navigationDraft ?? recoveryDraft));
+      dirtyRef.current = Boolean(signupDraft);
       setProfile(signupDraft
         ? { ...nextProfile, ...signupDraft.details, isExistingHospitalPatient: signupDraft.choice === "old" }
         : nextProfile);
-      setPatientRegistrationType(nextProfile.id
+      setPatientRegistrationType(nextProfile.id || nextProfile.hasSavedSignupDetails
         ? nextProfile.isExistingHospitalPatient ? "old" : "new"
-        : signupChoice);
+        : signupChoice || (nextProfile.isExistingHospitalPatient ? "old" : "new"));
     } catch (requestError) {
       setError(getApiError(requestError));
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [user?.id]);
+  }, [state, user?.id]);
 
   useEffect(() => {
     loadProfile();
@@ -106,25 +110,6 @@ function PatientProfileContent() {
     setProfile((current) => ({ ...current, [name]: value }));
   }
 
-  function updateExistingHospitalPatient(value) {
-    dirtyRef.current = true;
-    clearPatientSignupDraft();
-    clearPatientSignupChoice();
-    setPatientRegistrationType(value ? "old" : "new");
-    setProfile((current) => ({
-      ...current,
-      isExistingHospitalPatient: value,
-      ...(value
-        ? {}
-        : {
-            lastHospitalVisitDate: "",
-            previousHospitalDoctor: "",
-          }),
-    }));
-    setError("");
-    setMessage("");
-  }
-
   const persistProfile = useCallback(async (nextProfile, { redirectAfterCompletion = false } = {}) => {
     setError("");
     setMessage("");
@@ -139,89 +124,44 @@ function PatientProfileContent() {
       return;
     }
 
-    if (nextProfile.needsCompletion && showCounterConnection) {
-      setError("Finish or cancel the counter connection before creating a new profile.");
-      return;
-    }
-
-    if (nextProfile.needsCompletion && !patientRegistrationType) {
-      setError("Choose if you are a new or old patient before completing your profile.");
-      return;
-    }
-
     setSaving(true);
 
     try {
       const savedProfile = await savePatientProfile(nextProfile);
       setProfile(savedProfile);
+      setEditingSignupDetails(false);
       if (nextProfile.needsCompletion) {
         clearPatientSignupChoice();
         clearPatientSignupDraft();
       }
       setNeedsDraftReview(false);
       dirtyRef.current = false;
+      window.dispatchEvent(new Event("eopd:patient-profile-updated"));
       const refreshedUser = await refreshUser();
       setMessage("Profile updated successfully.");
       if (redirectAfterCompletion && refreshedUser?.profileComplete) {
         navigate(getUserHomePath(refreshedUser), { replace: true });
       }
     } catch (requestError) {
-      /* The save was refused because these details already belong to a record.
-         The form keeps its values: whichever way the patient answers, they
-         either continue straight from here or come back to it. */
-      const details = requestError.response?.data?.details;
-
-      if (details?.code === "PATIENT_RECORD_MATCH_FOUND") {
-        dirtyRef.current = true;
-        setMatchCandidates(details.candidates);
-        return;
-      }
-
-      if (details?.code === "PATIENT_RECORD_CLAIM_PENDING") {
-        dirtyRef.current = true;
-        setPendingGuidance(true);
-        setShowCounterConnection(true);
-        return;
-      }
-
       setError(getSensitiveActionError(requestError));
     } finally {
       setSaving(false);
     }
-  }, [navigate, patientRegistrationType, refreshUser, savePatientProfile, showCounterConnection]);
+  }, [navigate, refreshUser, savePatientProfile]);
 
   useEffect(() => {
+    if (profile?.hasSavedSignupDetails) return;
     if (!profile?.needsCompletion || !user?.id || !patientRegistrationType) return;
+    if (state?.patientProfileDraft?.userId === user.id) return;
     const draft = getPatientSignupDraftForUser(user.id);
     if (!draft || autoSaveAttemptRef.current === draft.createdAt) return;
     autoSaveAttemptRef.current = draft.createdAt;
     void persistProfile(profile, { redirectAfterCompletion: true });
-  }, [patientRegistrationType, persistProfile, profile, user?.id]);
+  }, [patientRegistrationType, persistProfile, profile, state, user?.id]);
 
   function handleSubmit(event) {
     event.preventDefault();
-    void persistProfile(profile);
-  }
-
-  function openCounterConnection() {
-    dirtyRef.current = true;
-    setMatchCandidates([]);
-    setShowCounterConnection(true);
-  }
-
-  async function setAsideExistingRecord(candidate) {
-    try {
-      await dismissRecordClaim(candidate.id);
-    } catch (dismissError) {
-      throw new Error(getApiError(dismissError), { cause: dismissError });
-    }
-
-    // Dropped from the list rather than closing outright, so a second match is
-    // still answered before the patient is sent back to the form.
-    setMatchCandidates((current) =>
-      current.filter((entry) => entry.id !== candidate.id),
-    );
-    setMessage("Record set aside. Save your profile again to continue.");
+    void persistProfile(profile, { redirectAfterCompletion: Boolean(profile?.needsCompletion) });
   }
 
   if (loading) {
@@ -242,26 +182,20 @@ function PatientProfileContent() {
     );
   }
 
-  const needsPatientTypeChoice = Boolean(
-    profile?.needsCompletion && !patientRegistrationType,
-  );
   const shouldShowHospitalFields = Boolean(profile?.isExistingHospitalPatient);
+  const showProfileForm = editingSignupDetails;
 
   return (
     <section className="mx-auto max-w-4xl">
       <div className="patient-hero-card">
         <p className="text-sm font-semibold text-accent-700">
-          {profile?.needsCompletion ? "Profile required" : "Patient access"}
+          Patient access
         </p>
         <h1 className="mt-3 text-4xl font-semibold tracking-tight text-ink">
-          {profile?.needsCompletion
-            ? "Complete your patient profile"
-            : "Patient profile"}
+          Patient profile
         </h1>
         <p className="mt-3 text-sm font-semibold leading-6 text-ink-soft">
-          {profile?.needsCompletion
-            ? "Complete your patient profile before registering for a consultation."
-            : "Keep your contact and address information current."}
+          Keep your contact and address information current.
         </p>
       </div>
 
@@ -272,97 +206,45 @@ function PatientProfileContent() {
       ) : null}
       {error ? <div className="status-error">{error}</div> : null}
 
-      {profile?.needsCompletion ? (
-        <div className="mt-6">
-          {showCounterConnection ? (
-            <>
-              <PatientCounterConnection
-                key={user?.id}
-                pending={pendingGuidance}
-                onClose={() => setShowCounterConnection(false)}
-              />
-              {pendingGuidance ? (
-                <button type="button" onClick={() => navigate(patientRecordLinkPath)} className="mt-3 text-sm font-semibold text-brand-700">
-                  View or withdraw your earlier request
-                </button>
-              ) : null}
-            </>
-          ) : (
-            <button type="button" onClick={() => setShowCounterConnection(true)} className="rounded-xl border border-brand-100 bg-white px-5 py-3 text-left text-sm font-semibold text-brand-700">
-              Have a hospital record? Connect it at the OPD counter
-            </button>
-          )}
-        </div>
-      ) : null}
-
-      {profile && needsPatientTypeChoice ? (
-        <section className="mt-6 rounded-xl border border-brand-100 bg-white p-5">
-          <h2 className="text-xl font-semibold tracking-tight text-ink">
-            Have you visited this hospital before?
-          </h2>
-          <p className="mt-2 text-sm font-semibold leading-6 text-ink-soft">
-            This helps the hospital find the right patient record for your account.
-          </p>
-
-          <div className="mt-5 grid gap-3 sm:grid-cols-2">
-            <button
-              type="button"
-              onClick={() => updateExistingHospitalPatient(false)}
-              className="rounded-2xl border border-brand-100 bg-white p-5 text-left transition hover:border-brand-300 "
-            >
-              <span className="block font-semibold text-ink">
-                New patient
-              </span>
-              <span className="mt-2 block text-sm font-semibold leading-6 text-ink-soft">
-                This is my first time registering with the hospital.
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => updateExistingHospitalPatient(true)}
-              className="rounded-2xl border border-brand-deep-100 bg-white p-5 text-left transition hover:border-brand-300 "
-            >
-              <span className="block font-semibold text-ink">
-                Old patient
-              </span>
-              <span className="mt-2 block text-sm font-semibold leading-6 text-ink-soft">
-                I already have a hospital record here.
-              </span>
+      {profile && !showProfileForm ? (
+        <section aria-labelledby="saved-patient-details" className="mt-6 rounded-xl border border-hairline bg-white p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 id="saved-patient-details" className="text-lg font-semibold text-ink">Your details</h2>
+            <button type="button" onClick={() => setEditingSignupDetails(true)} className="secondary-action">
+              Edit profile
             </button>
           </div>
+          {profile.id || profile.hasSavedSignupDetails ? (
+            <dl className="mt-5 grid gap-5 text-sm sm:grid-cols-2">
+              <div><dt className="text-ink-soft">Patient name</dt><dd className="mt-1 font-semibold text-ink">{[profile.firstName, profile.middleName, profile.lastName, profile.suffix].filter(Boolean).join(" ")}</dd></div>
+              <div><dt className="text-ink-soft">Email address</dt><dd className="mt-1 break-all text-ink">{profile.email}</dd></div>
+              <div><dt className="text-ink-soft">Contact number</dt><dd className="mt-1 text-ink">{profile.contactNumber}</dd></div>
+              <div><dt className="text-ink-soft">Date of birth</dt><dd className="mt-1 text-ink">{profile.dateOfBirth}</dd></div>
+              <div className="sm:col-span-2"><dt className="text-ink-soft">Address</dt><dd className="mt-1 text-ink">{profile.addressLine}</dd></div>
+            </dl>
+          ) : (
+            <div className="mt-4 space-y-2 text-sm leading-6">
+              <p className="break-all text-ink">{profile.email}</p>
+              <p role="status" className="text-ink-soft">Your signup details were not saved for this account. They cannot be recovered from your previous hospital record until it is verified.</p>
+            </div>
+          )}
         </section>
       ) : null}
 
-      {profile?.needsCompletion && !needsPatientTypeChoice ? (
+      {profile?.needsCompletion && showProfileForm ? (
         <>
           {needsDraftReview ? (
             <p className="mt-6 rounded-xl border border-pending-200 bg-pending-50 p-4 text-sm leading-6 text-pending-950">
               Review your saved details, then select Save profile to finish registration.
             </p>
           ) : null}
-          <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand-100 bg-white p-4">
-            <p className="font-semibold text-ink">
-              {patientRegistrationType === "old" ? "Existing hospital patient" : "New patient"}
-            </p>
-            <button
-              type="button"
-              onClick={() => {
-                dirtyRef.current = true;
-                clearPatientSignupChoice();
-                clearPatientSignupDraft();
-                setPatientRegistrationType("");
-              }}
-              className="font-semibold text-accent-700 underline underline-offset-2"
-            >
-              Change patient type
-            </button>
-          </div>
         </>
       ) : null}
 
-      {profile && !needsPatientTypeChoice ? (
+      {profile && showProfileForm ? (
         <form
           onSubmit={handleSubmit}
+          aria-label="Patient information"
           className="mt-6 grid gap-4 rounded-xl border border-brand-100 bg-white p-5 sm:grid-cols-2"
         >
           <div className="mb-1 sm:col-span-2">
@@ -395,7 +277,7 @@ function PatientProfileContent() {
               Your verified sign-in address. Change it from Account security.
             </p>
           </div>
-          <FormField label="Contact number" name="contactNumber" required value={profile.contactNumber} onChange={updateField} />
+          <FormField label="Contact number" name="contactNumber" required value={profile.contactNumber} onChange={updateField} inputMode="numeric" />
           <label className="text-sm font-semibold text-ink">
             Gender
             <SearchableSelect
@@ -417,18 +299,23 @@ function PatientProfileContent() {
             </>
           ) : null}
           <FormField label="Address" name="addressLine" required value={profile.addressLine} onChange={updateField} className="sm:col-span-2" />
-          <button disabled={saving || (profile.needsCompletion && showCounterConnection)} className="primary-action w-full sm:col-span-2">
-            {saving
-              ? "Saving..."
-              : profile.needsCompletion
-                ? "Complete profile"
+          <div className="flex flex-wrap justify-end gap-3 sm:col-span-2">
+            {editingSignupDetails ? (
+              <button type="button" disabled={saving} onClick={() => {
+                setEditingSignupDetails(false);
+                setError("");
+                setMessage("");
+                void loadProfile();
+              }} className="secondary-action">
+                Cancel
+              </button>
+            ) : null}
+            <button disabled={saving} className="primary-action">
+              {saving
+                ? "Saving..."
                 : "Save profile"}
-          </button>
-          {profile.needsCompletion && showCounterConnection ? (
-            <p className="text-sm font-semibold text-ink-soft sm:col-span-2">
-              Finish or cancel the counter connection before creating a new profile.
-            </p>
-          ) : null}
+            </button>
+          </div>
         </form>
       ) : !profile ? (
         <div className="patient-empty-state mt-6">
@@ -448,13 +335,6 @@ function PatientProfileContent() {
         </div>
       ) : null}
 
-      <ExistingRecordMatchDialog
-        open={matchCandidates.length > 0}
-        candidates={matchCandidates}
-        onClose={() => setMatchCandidates([])}
-        onConnect={openCounterConnection}
-        onDismiss={setAsideExistingRecord}
-      />
     </section>
   );
 }

@@ -99,7 +99,7 @@ export async function completeAccountPairing(context, pairingId, input, options 
     }
     if (!claimant || claimant.status !== "ACTIVE" || claimant.deletedAt ||
         claimant.role.code !== "PATIENT" || !claimant.role.isActive ||
-        claimant.accountOrigin !== "SELF_SIGNUP" || claimant.patient ||
+        claimant.accountOrigin !== "SELF_SIGNUP" ||
         claimant.firebaseUid !== `supabase:${pairing.clerkUserId}` ||
         !claimant.emailVerifiedAt || !claimant.termsAcceptedAt ||
         claimant.email.toLowerCase() !== verifiedEmail) {

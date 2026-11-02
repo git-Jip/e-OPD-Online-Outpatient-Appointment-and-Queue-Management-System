@@ -6,6 +6,7 @@ import { restorePatient } from "./patientArchiveService.js";
 import { getBusinessDateText, getBusinessTimeText } from "../common/utils/date.js";
 import { getDoctorAppointmentWindows, getDoctorScheduleWindows, toDatabaseDate } from "./doctorService.js";
 import { assignQueueEntry } from "./queueService.js";
+import { patientAccountUserId } from "./patientRecordAccessService.js";
 import { fullAppointmentSlot, terminalAppointmentStatuses } from "./appointmentIntervals.js";
 import { isSerializationConflict, runSerializableTransaction } from "../common/utils/transaction.js";
 import { triggerSmsDispatch } from "./smsService.js";
@@ -19,6 +20,7 @@ import {
   attemptPatientInvitation,
   isInvitationEligibleUser,
 } from "./patientInvitationService.js";
+import { getPatientInvitationStates } from "./patientInvitationResendService.js";
 
 /* Shared walk-in visit registration.
  *
@@ -84,7 +86,7 @@ export async function findWalkInDuplicateCandidates(transaction, input) {
    front of them. Fuller than the mask a patient sees, because this is a
    decision about a record they are about to duplicate, not a disclosure to a
    stranger. */
-function maskForCounter(patient) {
+function maskForCounter(patient, invitationState) {
   return {
     patientId: patient.id,
     name: [patient.firstName, patient.middleName, patient.lastName, patient.suffix]
@@ -96,6 +98,9 @@ function maskForCounter(patient) {
       patient.appointments[0]?.appointmentDate.toISOString().slice(0, 10) ?? null,
     isLinkedOnline: Boolean(patient.user.firebaseUid),
     isInvitationEligible: isInvitationEligibleUser(patient.user),
+    hasEmailInvitation: invitationState?.hasEmailInvitation ?? false,
+    canResendInvitation: invitationState?.canResendInvitation ?? false,
+    canRestoreInvitationEmail: invitationState?.canRestoreInvitationEmail ?? false,
   };
 }
 
@@ -123,12 +128,13 @@ export async function createWalkInPatient(
   const candidates = await findWalkInDuplicateCandidates(transaction, input);
 
   if (candidates.length > 0 && !confirmedNewPerson) {
+    const invitationStates = await getPatientInvitationStates(candidates, transaction);
     throw new AppError(
       "A patient with matching details is already registered. Select the existing record, or confirm this is a different person.",
       409,
       {
         code: "WALK_IN_DUPLICATE_CANDIDATES",
-        candidates: candidates.map(maskForCounter),
+        candidates: candidates.map((patient) => maskForCounter(patient, invitationStates.get(patient.id))),
       },
     );
   }
@@ -347,6 +353,9 @@ export async function registerWalkInVisit({
           appointmentDate,
           ...visitTimes,
           reasonForVisit: input.reasonForVisit || null,
+          patientInvitationEmail: input.invitePatient &&
+            (!input.existingPatientId || isInvitationEligibleUser(patient.user))
+            ? input.inviteEmail.trim().toLowerCase() : null,
           source: "WALK_IN",
           bookingPath,
           status: bookingPath === "APPOINTMENT" ? "CONFIRMED" : "CHECKED_IN",
@@ -386,7 +395,7 @@ export async function registerWalkInVisit({
       const requestedAt = new Date();
       await transaction.notification.create({
         data: {
-          userId: patient.userId,
+          userId: await patientAccountUserId(patient, transaction),
           appointmentId: appointment.id,
           type: "APPOINTMENT_CONFIRMATION",
           channel: "IN_APP",
@@ -480,7 +489,7 @@ export async function registerWalkInVisit({
     patientId: result.patientId,
     accountConnectionEligible: result.invitationEligible,
   };
-  if (result.patientSource === "NEW") {
+  if (result.patientSource === "NEW" && !input.invitePatient) {
     try {
       staffResponse.registrationHandoff = createRegistrationHandoff({
         appointmentId: result.appointmentId,
@@ -505,6 +514,7 @@ export async function registerWalkInVisit({
       email: input.inviteEmail,
       clientOrigin,
       actorUserId,
+      patientId: result.patientId,
       appointmentId: result.appointmentId,
       eligible: result.invitationEligible,
     })),

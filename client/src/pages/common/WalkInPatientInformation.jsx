@@ -1,7 +1,9 @@
 import { NewWalkInPatientFields } from "../../components/patient/NewWalkInPatientFields.jsx";
 import { formatLongDate } from "../../utils/date.js";
 import { StaffAccountConnection } from "../../components/patient/StaffAccountConnection.jsx";
+import { StaffPatientInvitation } from "../../components/patient/StaffPatientInvitation.jsx";
 import { LineIcon } from "../../components/navigation/LineIcon.jsx";
+import { FormField } from "../../components/common/FormField.jsx";
 
 /* Staff receive the full contact number; the secretary endpoint returns only
    the last four digits. */
@@ -42,6 +44,8 @@ export function WalkInPatientInformation({
   selectedPatientId,
   newPatient,
   updatePatient,
+  fieldErrors,
+  validateField,
   today,
   minimumSearchLength,
   visit,
@@ -356,30 +360,30 @@ export function WalkInPatientInformation({
           )}
         </div>
       ) : (
-        <NewWalkInPatientFields newPatient={newPatient} updatePatient={updatePatient} today={today} />
+        <NewWalkInPatientFields newPatient={newPatient} updatePatient={updatePatient} today={today} errors={fieldErrors} onBlur={validateField} />
       )}
       {offerPatientInvitation ? (
         <div className="mt-6 border-t border-hairline pt-5">
-          <label htmlFor="walk-in-invite-email" className="text-sm font-medium text-ink">
-            Patient email (optional)
-          </label>
-          <input
+          <FormField
+            label="Patient email (optional)"
             id="walk-in-invite-email"
             name="inviteEmail"
             type="email"
             maxLength={255}
             autoComplete="off"
-            aria-describedby="walk-in-invite-email-help"
             value={visit.inviteEmail}
             onChange={updateVisit}
-            className="aesthetic-input mt-1"
+            onBlur={validateField}
+            error={fieldErrors?.inviteEmail}
           />
           <p id="walk-in-invite-email-help" className="mt-2 text-xs leading-5 text-ink-soft">
             Enter an email only if the patient wants an online account. An invitation is sent after registration, and the patient creates their own password or uses Google. Leave blank otherwise.
           </p>
         </div>
       ) : null}
-      {allowPatientConnection && mode === "existing" && selectedPatient?.isInvitationEligible ? (
+      {allowPatientConnection && mode === "existing" && selectedPatient?.isInvitationEligible && selectedPatient.hasEmailInvitation ? (
+        <StaffPatientInvitation key={selectedPatient.id} patientId={selectedPatient.id} canResend={selectedPatient.canResendInvitation} canRestoreEmail={selectedPatient.canRestoreInvitationEmail} />
+      ) : allowPatientConnection && mode === "existing" && selectedPatient?.isInvitationEligible && !(offerPatientInvitation && visit.inviteEmail?.trim()) ? (
         <StaffAccountConnection
           key={selectedPatient.id}
           patientId={selectedPatient.id}

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { updatePatientProfileSchema } from "./patientSchemas.js";
 
 const passwordSchema = z
   .string()
@@ -63,6 +64,16 @@ export const clerkSyncSchema = z.object({
 export const supabaseSyncSchema = z.object({
   mode: z.enum(["sign-in", "sign-up"]).optional().default("sign-in"),
   termsAccepted: z.boolean().optional().default(false),
+  signupEmail: z.string().trim().toLowerCase().email().max(254).optional(),
+  signupProfile: updatePatientProfileSchema.optional(),
+}).superRefine((input, context) => {
+  if ((input.signupEmail || input.signupProfile) &&
+      (input.mode !== "sign-up" || !input.signupEmail || !input.signupProfile)) {
+    context.addIssue({
+      code: "custom", path: ["signupProfile"],
+      message: "Submit patient signup details with their account email during registration.",
+    });
+  }
 });
 
 export const forgotPasswordSchema = z.object({

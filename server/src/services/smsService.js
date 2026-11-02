@@ -1,3 +1,4 @@
+import { patientAccountUserId } from "./patientRecordAccessService.js";
 import { prisma } from "../config/prisma.js";
 import { philSmsEnv } from "../config/env.js";
 import { orderQueueBoard } from "./queueOrderService.js";
@@ -170,7 +171,7 @@ export async function enqueueThirdInLineSms(transaction, queueSessionId) {
   );
 
   const result = await enqueueSmsNotification(transaction, {
-    userId: queue.patient.userId,
+    userId: await patientAccountUserId(queue.patient, transaction),
     appointmentId: queue.appointmentId,
     queueEntryId: queue.id,
     type: "QUEUE_UPDATE",
@@ -218,7 +219,7 @@ export async function enqueueDoctorCancellationSms(
   );
 
   const result = await enqueueSmsNotification(transaction, {
-    userId: appointment.patient.userId,
+    userId: await patientAccountUserId(appointment.patient, transaction),
     appointmentId: appointment.id,
     queueEntryId: appointment.queue?.id ?? null,
     type: "DOCTOR_CANCELLATION",

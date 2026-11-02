@@ -7,7 +7,7 @@ import { supabase } from "../../config/supabase.js";
 import { rememberAuthMode, useAuth } from "../../contexts/AuthContext.jsx";
 import { getSignupCompletionPath } from "../../utils/auth.js";
 import {
-  clearPatientSignupDraft, getPatientSignupDraft, savePatientSignupDraft,
+  clearPatientSignupDraft, getPatientSignupDraft, savePatientSignupDraft, setPatientSignupDraftEmail,
 } from "../../utils/patientSignupDraft.js";
 import { clearPatientSignupChoice, setPatientSignupChoice } from "../../utils/patientSignupChoice.js";
 import {
@@ -134,6 +134,7 @@ export function SignUpPage() {
     setBusy(true); setError(""); setNotice("");
     rememberAuthMode("sign-up", true);
     try {
+      if (!supabaseSignedIn) setPatientSignupDraftEmail(email);
       const { data, error: signUpError } = supabaseSignedIn
         ? await supabase.auth.updateUser({ password })
         : await supabase.auth.signUp({
@@ -192,6 +193,7 @@ export function SignUpPage() {
     setBusy(true); setError(""); setNotice("");
     try {
       if (!emailVerified) {
+        setPatientSignupDraftEmail(pending.email);
         rememberAuthMode("sign-up", true);
         const { data, error: verifyError } = await supabase.auth.verifyOtp({
           email: pending.email, token: verificationCode, type: "email",

@@ -12,9 +12,10 @@ const { default: react } = await import(pathToFileURL(path.join(root, "client/no
 const entry = `
   import React, {useEffect} from 'react';
   import {createRoot} from 'react-dom/client';
-  import {MemoryRouter, Route, Routes, useLocation} from 'react-router-dom';
+  import {BrowserRouter, Route, Routes, useLocation} from 'react-router-dom';
   import {AuthProvider,useAuth} from '/src/contexts/AuthContext.jsx';
   import {SignUpPage} from '/src/pages/auth/SignUpPage.jsx';
+  import {AuthCompletePage} from '/src/pages/auth/SupabaseSecurityPages.jsx';
   import {ProtectedRoute} from '/src/routes/ProtectedRoute.jsx';
   function Trace(){
     const location=useLocation();
@@ -24,14 +25,15 @@ const entry = `
     return null;
   }
   createRoot(document.getElementById('root')).render(
-    <MemoryRouter initialEntries={['/signup']}><AuthProvider><Trace/><Routes>
+    <BrowserRouter><AuthProvider><Trace/><Routes>
       <Route path="/signup" element={<SignUpPage/>}/>
+      <Route path="/auth/complete" element={<AuthCompletePage/>}/>
       <Route element={<ProtectedRoute allowedRoles={['PATIENT']}/> }>
         <Route path="/patient/profile" element={<h1>Patient profile setup fallback</h1>}/>
         <Route path="/patient/dashboard" element={<h1>Patient dashboard</h1>}/>
       </Route>
       <Route path="/account/mfa-enrollment" element={<h1>Authenticator enrollment</h1>}/>
-    </Routes></AuthProvider></MemoryRouter>
+    </Routes></AuthProvider></BrowserRouter>
   );
 `;
 const server = await createServer({
@@ -53,6 +55,15 @@ const server = await createServer({
         export const isSupabaseConfigured=true;
         const notify=(event,session)=>listeners.forEach(callback=>callback(event,session));
         window.fixtureSignOut=()=>{window.fixtureSession=null;notify('SIGNED_OUT',null)};
+        window.fixtureEmitStoredSession=()=>notify('SIGNED_IN',window.fixtureSession);
+        const acceptCallback=async(type)=>{
+          window.fixtureAuth.push({type});
+          if(window.fixtureDelayCallback) await new Promise(resolve=>{window.fixtureReleaseCallback=resolve});
+          if(window.fixtureRejectCallback) return {data:{session:null},error:{message:'Callback exchange failed'}};
+          window.fixtureSession={access_token:'fixture-access-token',user:{id:'fixture-auth-patient',email:window.fixtureIdentityEmail}};
+          notify('SIGNED_IN',window.fixtureSession);
+          return {data:{session:window.fixtureSession},error:null};
+        };
         export const supabase={auth:{
           getSession:async()=>({data:{session:window.fixtureSession}}),
           onAuthStateChange:(callback)=>{listeners.add(callback);return {data:{listener:null,subscription:{unsubscribe:()=>listeners.delete(callback)}}}},
@@ -60,17 +71,19 @@ const server = await createServer({
           verifyOtp:async(input)=>{
             window.fixtureAuth.push({type:'verify',input});
             if(input.token!=='00123456') return {data:{session:null},error:{message:'Invalid verification code'}};
-            window.fixtureSession={access_token:'fixture-access-token',refresh_token:'fixture-refresh-token',user:{id:'fixture-auth-patient'}};
+            window.fixtureSession={access_token:'fixture-access-token',refresh_token:'fixture-refresh-token',user:{id:'fixture-auth-patient',email:window.fixtureIdentityEmail}};
             notify('SIGNED_IN',window.fixtureSession);
             return {data:{session:window.fixtureSession},error:null};
           },
           signOut:async()=>{window.fixtureSignOut();return {error:null}},
+          exchangeCodeForSession:async()=>acceptCallback('exchange'),
+          setSession:async()=>acceptCallback('fragment'),
         }};
       `;
     },
     configureServer(instance) {
       instance.middlewares.use(async (req, res, next) => {
-        if (new URL(req.url, "http://fixture.test").pathname !== "/signup") return next();
+        if (!["/signup", "/auth/complete"].includes(new URL(req.url, "http://fixture.test").pathname)) return next();
         res.setHeader("Content-Type", "text/html");
         res.end(await instance.transformIndexHtml(req.url, '<!doctype html><html><body><div id="root"></div><script type="module" src="/patient-dashboard-fixture.jsx"></script></body></html>'));
       });
@@ -93,31 +106,42 @@ try {
   browser = await chromium.launch({ headless: true, channel: "chrome" });
   const url = `http://127.0.0.1:${server.httpServer.address().port}/signup`;
 
-  async function fixture({ choice = "new", complete = false, noDraft = false, blocked = false, failure = null, gate = false } = {}) {
+  async function fixture({ choice = "new", complete = false, existing = false, pendingClaim = false,
+    persistAtSync = false, identityEmail = "patient@example.test", syncFailure = false,
+    noDraft = false, oauth = false, callbackFragment = false, missingCallback = false, delayCallback = false,
+    rejectCallback = false, blocked = false, failure = null, gate = false } = {}) {
     const context = await browser.newContext();
     const errors = [];
     const calls = [];
-    let created = complete;
+    let created = complete || existing;
     let profileComplete = complete;
     let completedWrites = 0;
     let releaseWrite;
     const writeGate = gate ? new Promise((resolve) => { releaseWrite = resolve; }) : Promise.resolve();
-    const user = () => ({ id: "fixture-patient", email: "patient@example.test", role: "PATIENT", profileComplete, pendingRecordClaim: false });
-    await context.addInitScript(({ fixtureDetails, patientChoice, seedSession, accessBlocked }) => {
+    const user = () => ({ id: "fixture-patient", email: identityEmail, role: "PATIENT", profileComplete, pendingRecordClaim: pendingClaim });
+    await context.addInitScript(({ fixtureDetails, patientChoice, seedSession, oauthCallback,
+      holdCallback, failCallback, accessBlocked, accountEmail }) => {
       globalThis.fixtureRoutes = [];
       globalThis.fixtureUsers = [];
       globalThis.fixtureAuth = [];
-      globalThis.fixtureSession = seedSession
-        ? {access_token: "fixture-access-token", user: {id: "fixture-auth-patient"}} : null;
+      globalThis.fixtureIdentityEmail = accountEmail;
+      globalThis.fixtureDelayCallback = holdCallback;
+      globalThis.fixtureRejectCallback = failCallback;
+      globalThis.fixtureSession = oauthCallback
+        ? {access_token: "previous-account-token", user: {id: "previous-auth-user", email: "previous@example.test"}}
+        : seedSession ? {access_token: "fixture-access-token", user: {id: "fixture-auth-patient", email: accountEmail}} : null;
       if (!seedSession) globalThis.sessionStorage.setItem("eopd_patient_signup_draft", JSON.stringify({
         choice: patientChoice, details: fixtureDetails, createdAt: Date.now(), boundUserId: null,
+        ...(oauthCallback ? {oauthStartedAt: Date.now()} : {}),
       }));
-      if (seedSession || accessBlocked) {
+      if (seedSession || oauthCallback || accessBlocked) {
         globalThis.sessionStorage.setItem("eopd_supabase_auth_mode", "sign-up");
         globalThis.sessionStorage.setItem("eopd_signup_terms_accepted", "true");
       }
       globalThis.open = () => { throw new Error("Signup must stay in its original tab."); };
-    }, { fixtureDetails: details, patientChoice: choice, seedSession: noDraft, accessBlocked: blocked });
+    }, { fixtureDetails: details, patientChoice: choice, seedSession: noDraft, oauthCallback: oauth,
+      holdCallback: delayCallback, failCallback: rejectCallback,
+      accessBlocked: blocked, accountEmail: identityEmail });
     await context.route("**/*", async (route) => {
       const request = route.request();
       const requestUrl = new URL(request.url());
@@ -129,6 +153,11 @@ try {
       if (call.path === "/api/auth/supabase/sync") {
         const createdDuringSync = !created;
         created = true;
+        if (persistAtSync && call.body.signupProfile && !blocked) profileComplete = true;
+        if (syncFailure) {
+          syncFailure = false;
+          return respond(500, {message: "Account sync response was interrupted."});
+        }
         return respond(200, {user: {...user(), mfa: {...mfa, accessBlocked: blocked}}, createdDuringSync});
       }
       if (call.path === "/api/patient/profile" && call.method === "PUT") {
@@ -147,7 +176,10 @@ try {
     });
     const page = await context.newPage();
     page.on("pageerror", (error) => errors.push(error.message));
-    await page.goto(url);
+    const callbackPath = missingCallback ? "/auth/complete?mode=sign-up" : callbackFragment
+      ? "/auth/complete?mode=sign-up#access_token=callback-access&refresh_token=callback-refresh"
+      : "/auth/complete?mode=sign-up&code=fixture-code";
+    await page.goto(oauth ? new URL(callbackPath, url).toString() : url);
     return {
       page, calls, errors, writes: () => calls.filter((call) => call.path === "/api/patient/profile"),
       completedWrites: () => completedWrites,
@@ -196,6 +228,106 @@ try {
     assert.equal(complete.writes().length, 0, "Signing up against an existing complete identity must not overwrite its record.");
     assert.deepEqual(complete.errors, []);
   } finally { await complete.close(); }
+
+  // The real sync now saves patient details before responding, including older
+  // incomplete identities. Neither case may visit the repeated Profile setup.
+  for (const pendingClaim of [false, true]) {
+    const test = await fixture({choice: "old", existing: true, pendingClaim, persistAtSync: true});
+    try {
+      await verifySignup(test);
+      await expect(test.page.getByRole("heading", {name: "Patient dashboard", exact: true})).toBeVisible();
+      const sync = test.calls.find((call) => call.path === "/api/auth/supabase/sync");
+      assert.equal(sync.body.signupEmail, "patient@example.test");
+      assert.deepEqual(sync.body.signupProfile, {...details, isExistingHospitalPatient: true});
+      assert.equal(test.writes().length, 0, "Durable sync owns the initial profile save.");
+      assert.equal((await test.page.evaluate(() => globalThis.fixtureRoutes)).includes("/patient/profile"), false);
+      assert.equal(await test.page.evaluate(() => globalThis.sessionStorage.getItem("eopd_patient_signup_draft")), null);
+      assert.deepEqual(test.errors, []);
+    } finally { await test.close(); }
+  }
+
+  const existing = await fixture({existing: true, pendingClaim: true});
+  try {
+    await verifySignup(existing);
+    await expect(existing.page.getByRole("heading", {name: "Patient dashboard", exact: true})).toBeVisible();
+    assert.equal(existing.writes().length, 1, "A same-email older account can finish after a prior sync without a profile.");
+    assert.deepEqual(existing.errors, []);
+  } finally { await existing.close(); }
+
+  const lostSync = await fixture({existing: true, persistAtSync: true, syncFailure: true});
+  try {
+    await verifySignup(lostSync);
+    await expect(lostSync.page.getByRole("alert")).toContainText("Account sync response was interrupted.");
+    assert.equal(JSON.parse(await lostSync.page.evaluate(() => globalThis.sessionStorage.getItem("eopd_patient_signup_draft"))).boundUserId, null);
+    await lostSync.page.getByRole("button", {name: "Continue account setup", exact: true}).click();
+    await expect(lostSync.page.getByRole("heading", {name: "Patient dashboard", exact: true})).toBeVisible();
+    assert.equal(lostSync.writes().length, 0);
+    assert.deepEqual(lostSync.errors, []);
+  } finally { await lostSync.close(); }
+
+  const mismatched = await fixture({existing: true, identityEmail: "another@example.test"});
+  try {
+    await verifySignup(mismatched);
+    await expect(mismatched.page.getByRole("heading", {name: "Patient profile setup fallback", exact: true})).toBeVisible();
+    assert.equal(mismatched.writes().length, 0);
+    assert.equal(mismatched.calls.find((call) => call.path === "/api/auth/supabase/sync").body.signupProfile, undefined);
+    assert.deepEqual(mismatched.errors, []);
+  } finally { await mismatched.close(); }
+
+  const googleSignup = await fixture({oauth: true, existing: true, persistAtSync: true});
+  try {
+    await expect(googleSignup.page.getByRole("heading", {name: "Patient dashboard", exact: true})).toBeVisible();
+    const sync = googleSignup.calls.find((call) => call.path === "/api/auth/supabase/sync");
+    assert.equal(sync.body.signupEmail, "patient@example.test");
+    assert.deepEqual(sync.body.signupProfile, {...details, isExistingHospitalPatient: false});
+    assert.equal(googleSignup.writes().length, 0);
+    assert.equal((await googleSignup.page.evaluate(() => globalThis.fixtureRoutes)).includes("/patient/profile"), false);
+    assert.deepEqual(googleSignup.errors, []);
+  } finally { await googleSignup.close(); }
+
+  for (const callbackFragment of [false, true]) {
+    const callback = await fixture({oauth: true, existing: true, persistAtSync: true,
+      callbackFragment, delayCallback: true});
+    try {
+      await expect.poll(() => callback.page.evaluate(() => typeof globalThis.fixtureReleaseCallback)).toBe("function");
+      await callback.page.evaluate(async () => {
+        globalThis.fixtureEmitStoredSession();
+        await new Promise((resolve) => globalThis.setTimeout(resolve, 10));
+      });
+      assert.equal(callback.calls.length, 0, "An unresolved callback cannot synchronize the previous account.");
+      const unboundDraft = JSON.parse(await callback.page.evaluate(() => globalThis.sessionStorage.getItem("eopd_patient_signup_draft")));
+      assert.equal(unboundDraft.intendedAuthUserId, undefined);
+      assert.equal(unboundDraft.intendedEmail, undefined);
+      await callback.page.evaluate(() => globalThis.fixtureReleaseCallback());
+      await expect(callback.page.getByRole("heading", {name: "Patient dashboard", exact: true})).toBeVisible();
+      const syncs = callback.calls.filter((call) => call.path === "/api/auth/supabase/sync");
+      assert.equal(syncs.length, 1, "Callback completion owns one sync after exchange.");
+      assert.equal(syncs[0].authorization, "Bearer fixture-access-token");
+      assert.equal(syncs[0].body.signupEmail, "patient@example.test");
+      assert.deepEqual(syncs[0].body.signupProfile, {...details, isExistingHospitalPatient: false});
+      assert.equal(callback.writes().length, 0);
+      assert.ok(callback.calls.every((call) => call.authorization !== "Bearer previous-account-token"));
+      assert.deepEqual(callback.errors, []);
+    } finally { await callback.close(); }
+  }
+
+  const rejectedCallback = await fixture({oauth: true, rejectCallback: true});
+  try {
+    await expect(rejectedCallback.page.getByRole("alert")).toHaveText("Callback exchange failed");
+    assert.equal(rejectedCallback.calls.length, 0, "Failed exchange cannot fall back to a previous session.");
+    const draft = JSON.parse(await rejectedCallback.page.evaluate(() => globalThis.sessionStorage.getItem("eopd_patient_signup_draft")));
+    assert.equal(draft.intendedAuthUserId, undefined);
+    assert.equal(draft.intendedEmail, undefined);
+    assert.deepEqual(rejectedCallback.errors, []);
+  } finally { await rejectedCallback.close(); }
+
+  const incompleteCallback = await fixture({oauth: true, missingCallback: true});
+  try {
+    await expect(incompleteCallback.page.getByRole("alert")).toHaveText("This sign-in link is incomplete or expired. Please start again.");
+    assert.equal(incompleteCallback.calls.length, 0, "A callback without credentials cannot reuse a previous session.");
+    assert.equal((await incompleteCallback.page.evaluate(() => globalThis.fixtureAuth)).length, 0);
+    assert.deepEqual(incompleteCallback.errors, []);
+  } finally { await incompleteCallback.close(); }
 
   const transient = await fixture({failure: {status: 500, message: "Profile save is temporarily unavailable."}});
   try {
@@ -252,7 +384,7 @@ try {
     assert.deepEqual(stale.errors, []);
   } finally { await stale.close(); }
 
-  console.log("Patient signup dashboard checks passed: complete profile before navigation, one write, new/old choice, MFA retention, retry, conflicts, missing draft, and stale session.");
+  console.log("Patient signup dashboard checks passed: durable email/Google sync, existing incomplete account, pending link, interrupted sync retry, identity mismatch, profile fallback, MFA, and stale session.");
 } finally {
   await browser?.close();
   await server.close();

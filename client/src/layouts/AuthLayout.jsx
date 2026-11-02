@@ -36,6 +36,11 @@ const pageCopy = {
     description:
       "Finish setting up your hospital account, then connect your authenticator app.",
   },
+  patientSetup: {
+    eyebrow: "Patient account setup",
+    title: "Create your e-OPD password",
+    description: "Set up your account to access your hospital visits and patient services.",
+  },
 };
 
 // Keep "e-OPD" on one line so headings never wrap at its hyphen.
@@ -53,6 +58,7 @@ export function AuthLayout() {
   let copy = pageCopy.security;
   if (isSignup) copy = pageCopy.signup;
   else if (pathname.startsWith("/personnel/setup-password")) copy = pageCopy.personnelSetup;
+  else if (pathname.startsWith("/patient/setup-password")) copy = pageCopy.patientSetup;
   else if (pathname.startsWith("/login")) copy = pageCopy.login;
   else if (pathname.startsWith("/tasks/setup-mfa") ||
       pathname.startsWith("/account/mfa-enrollment")) copy = pageCopy.mfaSetup;

@@ -7,8 +7,10 @@ import {
   findPatients,
   getDuplicateFlags,
   getRecordClaims,
+  getRecordLinks,
   getPendingRecordClaimsForPatient,
   rejectRecordClaimRequest,
+  reviewDuplicateFlagRequest,
   refusePendingRecordClaimRequest,
   restorePatientRecord,
   getAppointments,
@@ -40,6 +42,11 @@ import {
   previewStaffPairing,
   staffPairingIssueLimiter,
 } from "../controllers/patientAccountPairingController.js";
+import {
+  patientInvitationResendLimiter,
+  resendInvitation,
+  staffInvitationResendLimiter,
+} from "../controllers/patientInvitationResendController.js";
 
 export const staffRouter = Router();
 
@@ -52,6 +59,13 @@ staffRouter.get("/profile", getProfile);
 staffRouter.put("/profile", requireProfileReverification, updateProfile);
 staffRouter.get("/doctors", getDoctors);
 staffRouter.get("/patients", findPatients);
+staffRouter.post(
+  "/patients/:id/invitation/resend",
+  authorizePermission("PATIENT_RECORD_CLAIM_REVIEW"),
+  staffInvitationResendLimiter,
+  patientInvitationResendLimiter,
+  resendInvitation,
+);
 staffRouter.post(
   "/patients/:id/archive",
   authorizePermission("ARCHIVE_PATIENT_DIRECTORY"),
@@ -119,6 +133,16 @@ staffRouter.get(
   "/record-claims",
   authorizePermission("PATIENT_RECORD_CLAIM_REVIEW"),
   getRecordClaims,
+);
+staffRouter.get(
+  "/record-links",
+  authorizePermission("PATIENT_RECORD_CLAIM_REVIEW"),
+  getRecordLinks,
+);
+staffRouter.post(
+  "/duplicate-flags/:id/review",
+  authorizePermission("PATIENT_RECORD_CLAIM_REVIEW"),
+  reviewDuplicateFlagRequest,
 );
 staffRouter.post(
   "/record-claims/:id/approve",

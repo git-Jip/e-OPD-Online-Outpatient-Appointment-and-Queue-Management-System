@@ -292,6 +292,7 @@ model User {
   accountOrigin             AccountOrigin        @default(SELF_SIGNUP)
   claimedAt                 DateTime?
   emailVerifiedAt           DateTime?
+  pendingPatientProfile     Json?
   termsAcceptedAt           DateTime
   termsVersion              String               @db.VarChar(30)
   lastLoginAt               DateTime?
@@ -350,9 +351,13 @@ model User {
   backupsRestored           BackupRecord[]       @relation("BackupRestoredBy")
   syncOperations            SyncOperation[]
   recordClaimsSubmitted     PatientRecordClaim[] @relation("PatientRecordClaimClaimant")
+  verifiedPatientRecords    PatientRecordAccess[] @relation("VerifiedPatientAccount")
+  patientRecordsVerified    PatientRecordAccess[] @relation("PatientRecordVerifier")
   recordClaimsReviewed      PatientRecordClaim[] @relation("PatientRecordClaimReviewedBy")
   pairingsInitiated         PatientAccountPairing[] @relation("PatientAccountPairingInitiator")
   pairingsClaimed           PatientAccountPairing[] @relation("PatientAccountPairingClaimant")
+  patientInvitationsIssued  PatientInvitation[] @relation("PatientInvitationIssuer")
+  patientInvitationsConsumed PatientInvitation[] @relation("PatientInvitationConsumer")
 
   @@index([roleId, status])
   @@index([isDemo])
@@ -496,8 +501,10 @@ model Patient {
   priorityRequests          PriorityRequest[]
   medicalRequests           MedicalRequest[]
   medicalCertificates       MedicalCertificate[]
+  verifiedAccountAccess     PatientRecordAccess?
   recordClaims              PatientRecordClaim[] @relation("PatientRecordClaimTarget")
   accountPairings           PatientAccountPairing[]
+  accountInvitations        PatientInvitation[]
   offlineReceipts           OfflineActionReceipt[] @relation("OfflineReceiptPatient")
 
   @@index([lastName, firstName, dateOfBirth])
@@ -655,6 +662,9 @@ model Appointment {
   startTime          String                 @db.VarChar(5)
   endTime            String                 @db.VarChar(5)
   reasonForVisit     String?                @db.VarChar(500)
+  // Consented registration destination, retained even when provider sending
+  // fails. This is retry intent; only PatientInvitation grants record access.
+  patientInvitationEmail String?            @db.VarChar(255)
   diagnosis          String?                @db.VarChar(1000)
   source             AppointmentSource
   bookingPath        AppointmentBookingPath @default(APPOINTMENT)
@@ -684,6 +694,7 @@ model Appointment {
   medicalCertificates MedicalCertificate[]
   notifications      Notification[]
   accountPairings     PatientAccountPairing[] @relation("PairingRegistrationAppointment")
+  patientInvitations PatientInvitation[] @relation("PatientInvitationAppointment")
   offlineReceipts    OfflineActionReceipt[] @relation("OfflineReceiptAppointment")
 
   // Keep cancellation history without reserving the released time forever.
@@ -1073,6 +1084,21 @@ model PriorityRequest {
  * one pending request; multiple people may claim the same target, and approval
  * rejects the competing rows.
  */
+// Verified access to a previous record is separate from the current profile.
+// Neither clinical record is merged, replaced, or exposed by a pending claim.
+model PatientRecordAccess {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @db.Uuid
+  patientId    String   @unique @db.Uuid
+  verifiedById String   @db.Uuid
+  verifiedAt   DateTime @default(now())
+  user         User     @relation("VerifiedPatientAccount", fields: [userId], references: [id], onDelete: Restrict)
+  verifiedBy   User     @relation("PatientRecordVerifier", fields: [verifiedById], references: [id], onDelete: Restrict)
+  patient      Patient  @relation(fields: [patientId], references: [id], onDelete: Restrict)
+
+  @@index([userId])
+}
+
 model PatientRecordClaim {
   id                     String                   @id @default(uuid()) @db.Uuid
   claimantUserId         String                   @db.Uuid
@@ -1104,6 +1130,29 @@ model PatientRecordClaim {
   @@index([status, submittedAt])
   @@index([targetPatientId, status])
   @@index([reviewedById])
+}
+
+// Staff-selected record authority is bound only to the provider's returned
+// invitation identity. Email and user-editable provider metadata confer none.
+model PatientInvitation {
+  id                 String    @id @default(uuid()) @db.Uuid
+  authUserId         String    @unique @db.Uuid
+  invitedEmail       String    @db.VarChar(255)
+  targetPatientId    String    @db.Uuid
+  issuedByUserId     String    @db.Uuid
+  appointmentId      String    @db.Uuid
+  expiresAt          DateTime
+  consumedAt         DateTime?
+  consumedByUserId   String?   @db.Uuid
+  revokedAt          DateTime?
+  createdAt          DateTime  @default(now())
+  target             Patient   @relation(fields: [targetPatientId], references: [id], onDelete: Restrict)
+  issuedBy           User      @relation("PatientInvitationIssuer", fields: [issuedByUserId], references: [id], onDelete: Restrict)
+  consumedBy         User?     @relation("PatientInvitationConsumer", fields: [consumedByUserId], references: [id], onDelete: Restrict)
+  appointment        Appointment @relation("PatientInvitationAppointment", fields: [appointmentId], references: [id], onDelete: Restrict)
+
+  @@index([targetPatientId, expiresAt])
+  @@index([issuedByUserId, createdAt])
 }
 
 model PatientAccountPairing {

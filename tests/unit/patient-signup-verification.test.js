@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
 import {
-  clearPatientSignupDraft, getPatientSignupDraft, patientSignupDraftLifetimeMs, savePatientSignupDraft,
+  bindPatientSignupOAuth, clearPatientSignupDraft, getPatientSignupDraft, getPatientSignupDraftForUser,
+  patientSignupDraftLifetimeMs, reconcilePatientSignupDraft, savePatientSignupDraft, setPatientSignupDraftEmail,
+  startPatientSignupOAuth,
 } from "../../client/src/utils/patientSignupDraft.js";
 import {
   clearPatientSignupVerification, getPatientSignupVerification, savePatientSignupVerification,
@@ -101,4 +103,76 @@ test("resending updates the cooldown timestamp without extending the patient dra
   assert.equal(resent.draftCreatedAt, first.draftCreatedAt);
   currentTime = first.draftCreatedAt + patientSignupDraftLifetimeMs;
   assert.equal(getPatientSignupVerification(), null);
+});
+
+test("same-email signup can recover an already-created incomplete patient, including a pending link", () => {
+  savePatientSignupDraft("old", {firstName: "Fixture"});
+  const createdAt = getPatientSignupDraft().createdAt;
+  assert.equal(setPatientSignupDraftEmail(" Patient@Example.test "), true);
+  assert.equal(reconcilePatientSignupDraft({
+    id: "patient-a", email: "patient@example.test", role: "PATIENT",
+    profileComplete: false, pendingRecordClaim: true,
+  }, false), true);
+  assert.equal(getPatientSignupDraftForUser("patient-a").details.firstName, "Fixture");
+  assert.equal(getPatientSignupDraft().createdAt, createdAt, "Binding must not extend retention.");
+});
+
+test("signup email recovery cannot bind another account, role, or completed profile", () => {
+  for (const user of [
+    {id: "patient-b", email: "other@example.test", role: "PATIENT", profileComplete: false},
+    {id: "staff", email: "patient@example.test", role: "OPD_STAFF", profileComplete: false},
+    {id: "patient-a", email: "patient@example.test", role: "PATIENT", profileComplete: true},
+  ]) {
+    savePatientSignupDraft("new", {firstName: "Fixture"});
+    setPatientSignupDraftEmail("patient@example.test");
+    assert.equal(reconcilePatientSignupDraft(user, true), false);
+    assert.equal(getPatientSignupDraft(), null);
+  }
+});
+
+test("matching email cannot override a stale draft already bound to another user", () => {
+  savePatientSignupDraft("new", {firstName: "Fixture"});
+  setPatientSignupDraftEmail("patient@example.test");
+  values.set("eopd_patient_signup_draft", JSON.stringify({...getPatientSignupDraft(), boundUserId: "patient-a"}));
+  assert.equal(reconcilePatientSignupDraft({
+    id: "patient-b", email: "patient@example.test", role: "PATIENT", profileComplete: false,
+  }, false), false);
+  assert.equal(getPatientSignupDraft(), null);
+});
+
+test("email recovery requires an unexpired draft and cannot infer an OAuth account", () => {
+  savePatientSignupDraft("new", {firstName: "Fixture"});
+  assert.equal(reconcilePatientSignupDraft({id: "patient-a", email: "patient@example.test", role: "PATIENT"}, false), false);
+  savePatientSignupDraft("new", {firstName: "Fixture"});
+  setPatientSignupDraftEmail("patient@example.test");
+  currentTime += patientSignupDraftLifetimeMs;
+  assert.equal(reconcilePatientSignupDraft({id: "patient-a", email: "patient@example.test", role: "PATIENT"}, false), false);
+});
+
+test("explicit Google signup binds its exact draft once, then survives a lost sync response", () => {
+  savePatientSignupDraft("old", {firstName: "Fixture"});
+  assert.equal(startPatientSignupOAuth(), true);
+  const authUser = {id: "auth-patient", email: "Patient@Example.test"};
+  assert.equal(bindPatientSignupOAuth(authUser, true), true);
+  assert.equal(bindPatientSignupOAuth(authUser, true), true);
+  assert.equal(getPatientSignupDraft().intendedAuthUserId, authUser.id);
+  assert.equal(reconcilePatientSignupDraft({
+    id: "patient-a", email: "patient@example.test", role: "PATIENT", profileComplete: false,
+  }, false), true);
+});
+
+test("Google signup intent cannot be inferred on sign-in, reused for another identity, or survive expiry", () => {
+  const authUser = {id: "auth-patient", email: "patient@example.test"};
+  savePatientSignupDraft("new", {firstName: "Fixture"});
+  assert.equal(bindPatientSignupOAuth(authUser, true), false);
+  startPatientSignupOAuth();
+  assert.equal(bindPatientSignupOAuth(authUser, false), false);
+  assert.equal(getPatientSignupDraft().intendedEmail, undefined);
+  assert.equal(bindPatientSignupOAuth(authUser, true), true);
+  assert.equal(bindPatientSignupOAuth({...authUser, id: "other-auth-user"}, true), false);
+  assert.equal(getPatientSignupDraft(), null);
+  savePatientSignupDraft("new", {firstName: "Fixture"});
+  startPatientSignupOAuth();
+  currentTime += patientSignupDraftLifetimeMs;
+  assert.equal(bindPatientSignupOAuth(authUser, true), false);
 });

@@ -44,10 +44,13 @@ try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "America/Los_Angeles" });
   // The browser is still on October 31 while the hospital has entered Sunday.
   await page.clock.install({ time: new Date("2026-11-01T00:01:00+08:00") });
-  const errors = [], writes = [], unexpected = [], availabilityRequests = [], doctorQueries = [], monthlyRequests = [];
+  const errors = [], writes = [], unexpected = [], availabilityRequests = [], doctorQueries = [], monthlyRequests = [], invitationWrites = [];
   let allDoctorsUnavailable = false, delayNextDoctorList = null, delayNextMonth = null, registrationDate;
   page.on("pageerror", error => errors.push(error.message));
-  const patient = { id: "patient-existing", name: "Ana Rivera Example", contactNumber: "09171230001", dateOfBirth: "2000-01-02", isInvitationEligible: true };
+  const patient = { id: "patient-existing", name: "Ana Rivera Example", contactNumber: "09171230001", dateOfBirth: "2000-01-02", isInvitationEligible: true, hasEmailInvitation: false };
+  const invitedPatient = { ...patient, id: "patient-invited", name: "Dalia Invited Example",
+    email: "dalia@example.test", hasEmailInvitation: true, canResendInvitation: true };
+  let duplicatePatient = patient;
   const doctorId = "11111111-1111-4111-8111-111111111111";
   const secondDoctorId = "22222222-2222-4222-8222-222222222222";
   const thirdDoctorId = "33333333-3333-4333-8333-333333333333";
@@ -113,7 +116,7 @@ try {
     }
   };
   const fillNewPatient = async (firstName, middleName) => {
-    for (const [label, value] of [["First name", firstName], ["Middle name (optional)", middleName], ["Last name", "Example"], ["Contact number", "09171230003"], ["Date of birth", "2000-01-02"], ["Address", "123 Test Street"]]) await page.getByLabel(label, { exact: true }).fill(value);
+    for (const [name, value] of [["firstName", firstName], ["middleName", middleName], ["lastName", "Example"], ["contactNumber", "09171230003"], ["dateOfBirth", "2000-01-02"], ["addressLine", "123 Test Street"]]) await page.locator(`input[name="${name}"]`).fill(value);
   };
   await page.route("**/api/**", async route => {
     const url = new URL(route.request().url());
@@ -140,7 +143,13 @@ try {
       }
       return route.fulfill({ json: { doctors } });
     }
-    if (url.pathname === "/api/staff/patients") return route.fulfill({ json: { patients: [patient] } });
+    if (url.pathname === "/api/staff/patients") return route.fulfill({ json: {
+      patients: [url.searchParams.get("search")?.toLowerCase().includes("invited") ? invitedPatient : patient],
+    } });
+    if (url.pathname === `/api/staff/patients/${invitedPatient.id}/invitation/resend` && route.request().method() === "POST") {
+      invitationWrites.push(url.pathname);
+      return route.fulfill({ json: { message: "Invitation sent. Ask the patient to check their email." } });
+    }
     if (url.pathname.endsWith("/pending-record-claims")) return route.fulfill({ json: { claims: [] } });
     if (url.pathname.endsWith("/monthly-availability")) {
       monthlyRequests.push(url.pathname);
@@ -163,7 +172,7 @@ try {
     }
     if (url.pathname === "/api/staff/walk-ins" && route.request().method() === "POST") {
       const input = route.request().postDataJSON(); writes.push(input);
-      if (input.newPatient && !input.confirmedNewPerson) return route.fulfill({ status: 409, json: { message: "Possible duplicate", details: { code: "WALK_IN_DUPLICATE_CANDIDATES", candidates: [{ patientId: patient.id, name: patient.name, dateOfBirth: patient.dateOfBirth, contactNumberSuffix: "0001" }] } } });
+      if (input.newPatient && !input.confirmedNewPerson) return route.fulfill({ status: 409, json: { message: "Possible duplicate", details: { code: "WALK_IN_DUPLICATE_CANDIDATES", candidates: [{ ...duplicatePatient, patientId: duplicatePatient.id, contactNumberSuffix: "0001" }] } } });
       return route.fulfill({ json: {
         bookingPath: input.bookingPath, patientId: patient.id, queueNumber: 18, invitationSent: input.invitePatient,
         accountConnectionEligible: true,
@@ -211,6 +220,28 @@ try {
   await search.press("ArrowDown"); await search.press("Enter");
   await expect(page.getByText("Selected patient", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Connect an online account", exact: true })).toBeVisible();
+  // Entering an invitation email hides the alternative code flow immediately;
+  // clearing it restores pairing only for an uninvited counter record.
+  const invitationEmail = page.getByLabel("Patient email (optional)", { exact: true });
+  await invitationEmail.fill("ana@example.test");
+  await expect(page.getByRole("button", { name: "Issue five-minute code", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Connect an online account", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Resend invitation", exact: true })).toHaveCount(0);
+  await invitationEmail.fill("");
+  await expect(page.getByRole("heading", { name: "Connect an online account", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Change", exact: true }).click();
+  await search.fill("Invited");
+  await page.getByRole("option", { name: /Dalia Invited Example/u }).click();
+  await expect(page.getByText("Selected patient", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Connect an online account", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Issue five-minute code", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Resend invitation", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Invitation sent. Ask the patient to check their email." })).toBeVisible();
+  assert.deepEqual(invitationWrites, [`/api/staff/patients/${invitedPatient.id}/invitation/resend`]);
+  await page.getByRole("button", { name: "Change", exact: true }).click();
+  await search.fill("Ana");
+  await page.getByRole("option", { name: /Ana Rivera Example/u }).click();
+  await expect(page.getByRole("heading", { name: "Connect an online account", exact: true })).toBeVisible();
   assert.equal(writes.length, 0, "Selecting a patient must not register a visit.");
   await choose("Visit type", "APPOINTMENT");
   const bookAppointment = page.getByRole("button", { name: "Book appointment", exact: true });
@@ -249,9 +280,38 @@ try {
   await expect(search).toHaveValue("");
   await choose("Doctor", secondDoctorId);
   await page.getByRole("button", { name: "New patient", exact: true }).click();
+  const writesBeforeInvalidPatient = writes.length;
+  await submit.click();
+  for (const name of ["firstName", "lastName", "contactNumber", "dateOfBirth", "addressLine"]) {
+    await expect(page.locator(`[name="${name}"]`)).toHaveAttribute("aria-invalid", "true");
+    await expect(page.locator(`#${name}-error`)).toBeVisible();
+  }
+  await expect(page.locator('[name="firstName"]')).toBeFocused();
+  await expect(page.locator('[name="middleName"]')).not.toHaveAttribute("aria-invalid", "true");
+  for (const [name, value] of [["firstName", "Dana2"], ["middleName", "Rivera٣"], ["lastName", "Example4"],
+    ["contactNumber", "0917123000"], ["dateOfBirth", registrationDate], ["addressLine", "    "]]) {
+    await page.locator(`[name="${name}"]`).fill(value);
+  }
+  await page.locator('[name="inviteEmail"]').fill("invalid-email");
+  await submit.click();
+  await expect(page.getByText("First name cannot contain numbers.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Middle name cannot contain numbers.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Last name cannot contain numbers.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Enter an 11-digit contact number.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Enter a birth date before today.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Address must contain at least 5 characters.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Enter a valid email address.", { exact: true })).toBeVisible();
+  await expect(page.locator('[name="firstName"]')).toHaveValue("Dana2");
+  await expect(page.locator('[name="contactNumber"]')).toHaveAttribute("maxlength", "11");
+  await expect(page.locator('[name="contactNumber"]')).toHaveAttribute("inputmode", "numeric");
+  assert.equal(writes.length, writesBeforeInvalidPatient, "Invalid patient details must never reach registration.");
+  await page.setViewportSize({ width: 320, height: 844 });
+  assert.ok(await page.evaluate(() => window.document.documentElement.scrollWidth <= window.innerWidth), "Field errors must fit a narrow mobile screen.");
+  await page.screenshot({ path: path.join(temporaryDirectory, "walkin-validation-mobile.png"), fullPage: true });
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await fillNewPatient("Dana", "Rivera");
   await expect(page.getByLabel("Middle name (optional)", { exact: true })).not.toHaveAttribute("required", "");
-  await page.getByLabel("Patient email (optional)", { exact: true }).fill("dana@example.test");
+  await page.locator('input[name="inviteEmail"]').fill("dana@example.test");
   await choose("Specialization", "");
   await choose("Doctor", thirdDoctorId);
   await assertPreservedPatient();
@@ -372,8 +432,10 @@ try {
   assert.equal(writes[2].doctorId, secondDoctorId); assert.equal(writes[2].invitePatient, true);
   assert.equal(writes[2].appointmentDate, appointmentDate);
   assert.equal(writes[2].bookingPath, "APPOINTMENT"); assert.equal(writes[2].startTime, "14:00"); assert.equal(writes[2].endTime, "14:30");
-  await expect(page.getByText(/Supabase accepted the invitation request/u)).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Give this patient their account code", exact: true })).toBeVisible();
+  await expect(page.getByText("Ask the patient to open their email invitation and create a password. Their hospital record will be connected when account setup is finished.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Give this patient their account code", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Issue five-minute code", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Patient left / end handoff", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Register another walk-in", exact: true }).click();
   await choose("Doctor", secondDoctorId);
   await fillNewPatient("Lina", "");
@@ -462,6 +524,35 @@ try {
   assert.ok(availabilityRequests.every(url => url.includes(secondDoctorId)), "Appointment availability must follow the selected second doctor.");
   assert.ok(monthlyRequests.length > 0 && monthlyRequests.every(url => url.includes(secondDoctorId)), "Calendar dates must come from the selected doctor's monthly availability.");
   assert.ok(doctorQueries.length > 1 && doctorQueries.every(query => /^\d{4}-\d{2}-\d{2}$/u.test(query.date) && ["SCHEDULE", "APPOINTMENT"].includes(query.bookingPath)), "Clinic eligibility must be requested for the selected date and visit type.");
+
+  // An invitation for an existing counter record uses the same email/password
+  // instructions as a new record, without an additional code handoff.
+  await choose("Doctor", secondDoctorId);
+  await page.getByRole("button", { name: "Existing patient", exact: true }).click();
+  await search.fill("Ana");
+  await expect(page.getByRole("option", { name: /Ana Rivera Example/u })).toBeVisible();
+  await search.press("ArrowDown"); await search.press("Enter");
+  await page.getByLabel("Patient email (optional)", { exact: true }).fill("ana@example.test");
+  await submit.click();
+  await expect(page.getByRole("heading", { name: "Patient account setup", exact: true })).toBeVisible();
+  await expect(page.getByText("Ask the patient to open their email invitation and create a password. Their hospital record will be connected when account setup is finished.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Give this patient their account code", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Issue five-minute code", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Patient left / end handoff", exact: true })).toHaveCount(0);
+  assert.equal(writes.length, 7);
+  assert.equal(writes[6].existingPatientId, patient.id);
+  assert.equal(writes[6].invitePatient, true);
+  assert.equal(writes[6].inviteEmail, "ana@example.test");
+  // Choosing an invited duplicate must retain the resend action, not expose codes.
+  duplicatePatient = invitedPatient;
+  await page.getByRole("button", { name: "Register another walk-in", exact: true }).click();
+  await choose("Doctor", secondDoctorId);
+  await page.getByRole("button", { name: "New patient", exact: true }).click();
+  await fillNewPatient("Dalia", "Invited");
+  await submit.click();
+  await page.getByRole("button", { name: "Use this existing patient", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Resend invitation", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Issue five-minute code", exact: true })).toHaveCount(0);
   assert.deepEqual(errors, []); assert.deepEqual(unexpected, []);
   process.stdout.write(`Staff walk-in passed: hospital-date initialization despite browser timezone, automatic midnight and resumed-tab rollover, future appointment preservation, schedule-only Today display, clinic-first gating, no automatic doctor selection, unavailable doctors, searchable specialization/doctor choices, appointment calendar loading and disabled dates, multiple-month/year navigation without changing selection, uninterrupted typing during same-query refresh with submission blocked, loading and unavailable-state input preservation, optional middle name and success display, direct selected-doctor queue registration, omitted schedule times after appointment toggles, required appointment slots, blank middle name, invitation, duplicate safeguards, natural panel heights and 320px calendar layout. Screenshots: ${temporaryDirectory}\n`);
 } finally { await browser?.close(); await server.close(); }

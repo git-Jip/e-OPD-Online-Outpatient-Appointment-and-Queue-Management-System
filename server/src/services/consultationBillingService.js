@@ -1,3 +1,4 @@
+import { patientAccountUserId } from "./patientRecordAccessService.js";
 const consultationPriceRuleCodes = {
   APPOINTMENT: "OPD_CONSULTATION",
   SCHEDULE: "OPD_SCHEDULE_CONSULTATION",
@@ -71,7 +72,7 @@ export async function ensureConsultationCharge(
 
   await transaction.notification.create({
     data: {
-      userId: appointment.patient.userId,
+      userId: await patientAccountUserId(appointment.patient, transaction),
       appointmentId: appointment.id,
       type: "APPOINTMENT_UPDATED",
       channel: "IN_APP",

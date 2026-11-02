@@ -23,6 +23,7 @@ export function ExistingRecordMatchDialog({
   onClose,
   onConnect,
   onDismiss,
+  requestOnly = false,
 }) {
   const [busyId, setBusyId] = useState("");
   const [error, setError] = useState("");
@@ -44,6 +45,7 @@ export function ExistingRecordMatchDialog({
     <FormDialog
       open={open}
       onClose={onClose}
+      closeDisabled={Boolean(busyId)}
       title="Is this your hospital record?"
       description="Someone was registered at the OPD counter with details matching yours. Staff must confirm your identity before this account can access that record."
     >
@@ -99,7 +101,7 @@ export function ExistingRecordMatchDialog({
                   onClick={() => run(() => onConnect(candidate), candidate.id)}
                   className="inline-flex flex-1 items-center justify-center rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
                 >
-                  Connect at the OPD counter
+                  Connect my previous record
                 </button>
                 <button
                   type="button"
@@ -115,9 +117,11 @@ export function ExistingRecordMatchDialog({
         </ul>
 
         <p className="text-sm font-semibold leading-6 text-ink-soft">
-          The counter option keeps your entered details here and does not grant access by itself.
-          Bring a physical ID so staff can verify your account. Choosing{" "}
-          <span className="font-semibold">No</span> sets aside this candidate; save your profile again to continue.
+          Connecting sends a request to OPD staff. Your record stays unavailable until
+          staff check your physical ID and signed-in account at the counter. Choosing{" "}
+          <span className="font-semibold">No</span> sets aside this candidate; {requestOnly
+            ? "check your details or ask OPD staff for help."
+            : "save your profile again to continue."}
         </p>
       </div>
     </FormDialog>

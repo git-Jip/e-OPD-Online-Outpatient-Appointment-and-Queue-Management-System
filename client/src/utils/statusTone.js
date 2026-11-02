@@ -100,6 +100,19 @@ const accountStatuses = {
   UNKNOWN: { tone: "neutral", icon: "dash" },
 };
 
+const recordClaimStatuses = {
+  PENDING: { tone: "pending", icon: "clock", label: "Pending" },
+  APPROVED: { tone: "success", icon: "check", label: "Connected" },
+  REJECTED: { tone: "danger", icon: "cross", label: "Not connected" },
+  DISMISSED: { tone: "muted", icon: "dash", label: "Withdrawn" },
+};
+
+const recordLinkStatuses = {
+  ...recordClaimStatuses,
+  DIFFERENT_PATIENTS: { tone: "neutral", icon: "check", label: "Different patients" },
+  DUPLICATE_NEEDS_CORRECTION: { tone: "pending", icon: "clock", label: "Needs correction" },
+};
+
 const backupStatuses = {
   PENDING: { tone: "pending", icon: "clock" },
   COMPLETED: { tone: "success", icon: "check" },
@@ -123,6 +136,8 @@ const statusSets = {
   patientPayment: { map: patientPaymentStatuses, fallback: "UNPAID" },
   medicalRequest: { map: medicalRequestStatuses, fallback: "CANCELLED" },
   account: { map: accountStatuses, fallback: "UNKNOWN" },
+  recordClaim: { map: recordClaimStatuses, fallback: "PENDING" },
+  recordLink: { map: recordLinkStatuses, fallback: "PENDING" },
   backup: { map: backupStatuses, fallback: "UNKNOWN" },
   report: { map: reportStatuses, fallback: "UNKNOWN" },
 };

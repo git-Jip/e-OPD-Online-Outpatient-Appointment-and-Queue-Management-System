@@ -2,13 +2,12 @@ import { SearchableSelect } from "../common/SearchableSelect.jsx";
 import { useState } from "react";
 import { FormField } from "../common/FormField.jsx";
 import { getLocalDateText } from "../../utils/date.js";
+import { isPastPatientDate, validatePatientDetails } from "../../../../shared/patientValidation.js";
 
 const today = getLocalDateText();
 const previousDay = new Date();
 previousDay.setDate(previousDay.getDate() - 1);
 const latestPastDate = getLocalDateText(previousDay);
-const contactNumberPattern = /^[0-9]{11}$/;
-const containsNumber = /\p{N}/u;
 
 function emptyDetails() {
   return {
@@ -25,57 +24,12 @@ function emptyDetails() {
   };
 }
 
-function isPastDate(value) {
-  const parsed = new Date(`${value}T00:00:00`);
-  return /^\d{4}-\d{2}-\d{2}$/.test(value)
-    && !Number.isNaN(parsed.getTime())
-    && getLocalDateText(parsed) === value
-    && value < today;
-}
-
 function validateDetails(details, isExistingPatient) {
-  const errors = {};
-  const lengths = {
-    firstName: 100,
-    middleName: 100,
-    lastName: 100,
-    suffix: 20,
-    addressLine: 255,
-    previousHospitalDoctor: 100,
-  };
-
-  for (const [field, maximum] of Object.entries(lengths)) {
-    if (details[field].trim().length > maximum) {
-      errors[field] = `Use ${maximum} characters or fewer.`;
-    }
+  const errors = validatePatientDetails(details, today);
+  if (details.previousHospitalDoctor.trim().length > 100) {
+    errors.previousHospitalDoctor = "Use 100 characters or fewer.";
   }
-
-  if (details.firstName.trim().length < 2) {
-    errors.firstName = "First name must contain at least 2 characters.";
-  } else if (containsNumber.test(details.firstName)) {
-    errors.firstName = "First name cannot contain numbers.";
-  }
-  if (containsNumber.test(details.middleName)) {
-    errors.middleName = "Middle name cannot contain numbers.";
-  }
-  if (details.lastName.trim().length < 2) {
-    errors.lastName = "Last name must contain at least 2 characters.";
-  } else if (containsNumber.test(details.lastName)) {
-    errors.lastName = "Last name cannot contain numbers.";
-  }
-  if (containsNumber.test(details.suffix)) {
-    errors.suffix = "Suffix cannot contain numbers.";
-  }
-  if (!contactNumberPattern.test(details.contactNumber.trim())) {
-    errors.contactNumber = "Enter an 11-digit contact number.";
-  }
-  if (!isPastDate(details.dateOfBirth)) {
-    errors.dateOfBirth = "Enter a birth date before today.";
-  }
-  if (details.addressLine.trim().length < 5) {
-    errors.addressLine = "Address must contain at least 5 characters.";
-  }
-  if (isExistingPatient && details.lastHospitalVisitDate && !isPastDate(details.lastHospitalVisitDate)) {
+  if (isExistingPatient && details.lastHospitalVisitDate && !isPastPatientDate(details.lastHospitalVisitDate, today)) {
     errors.lastHospitalVisitDate = "Last visit date must be before today.";
   }
 

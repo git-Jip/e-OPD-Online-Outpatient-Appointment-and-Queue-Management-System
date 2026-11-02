@@ -25,7 +25,7 @@ async function user(label, roleCode = "PATIENT", { online = false, shell = false
   const created = await prisma.user.create({ data: {
     roleId: role.id, email: `${label.toLowerCase()}.${suffix}@example.invalid`,
     passwordHash: await hash(password, 4),
-    firebaseUid: clerkId ? `clerk:${clerkId}` : null,
+    firebaseUid: clerkId ? `supabase:${clerkId}` : null,
     accountOrigin: shell ? "STAFF_REGISTERED" : "SELF_SIGNUP",
     status: "ACTIVE", emailVerifiedAt: online ? new Date() : null,
     termsAcceptedAt: new Date(), termsVersion: "1.0",
@@ -66,9 +66,8 @@ function patientContext(account) {
 function provider(account) {
   return async () => ({
     id: account.clerkId,
-    primaryEmailAddress: {
-      emailAddress: account.email, verification: { status: "verified" },
-    },
+    email: account.email,
+    email_confirmed_at: new Date().toISOString(),
     legalAcceptedAt: new Date().toISOString(),
   });
 }

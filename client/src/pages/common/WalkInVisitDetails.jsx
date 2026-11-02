@@ -15,6 +15,8 @@ export function WalkInVisitDetails({
   saving,
   mode,
   selectedPatientId,
+  fieldErrors = {},
+  validateField,
   clinicFirst = false,
   clinicReady = true,
 }) {
@@ -96,7 +98,8 @@ export function WalkInVisitDetails({
         ) : null}
         <label className="text-sm font-medium text-ink sm:col-span-2">
           Checkup concern
-          <textarea rows="3" name="reasonForVisit" value={visit.reasonForVisit} onChange={updateVisit} className="aesthetic-input mt-2 resize-y" placeholder="Reason for today's visit" />
+          <textarea rows="3" name="reasonForVisit" maxLength={500} value={visit.reasonForVisit} onChange={updateVisit} onBlur={validateField} aria-invalid={fieldErrors.reasonForVisit ? "true" : undefined} aria-describedby={fieldErrors.reasonForVisit ? "walk-in-concern-error" : undefined} className={`aesthetic-input mt-2 resize-y ${fieldErrors.reasonForVisit ? "border-danger-300" : ""}`} placeholder="Reason for today's visit" />
+          {fieldErrors.reasonForVisit ? <span id="walk-in-concern-error" className="mt-1.5 block text-sm font-semibold text-danger-600">{fieldErrors.reasonForVisit}</span> : null}
         </label>
       </div>
       {visit.priorityCategory ? (

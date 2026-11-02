@@ -235,8 +235,8 @@ export async function auditMatchSurfaced(context, resultCount) {
   /* Only the count is written. The submitted name and number are the very thing
      an attacker would be probing with, so recording them here would build the
      register this audit entry exists to deter. */
-  /* Profile matching happens only on a submitted save and is already limited
-     per account. Record every disclosure: using only the result count as a
+  /* Matching happens only on submitted profile or connection details and is
+     limited per account. Record every disclosure: using only the result count as a
      dedupe key hid distinct probes that happened to return the same count. */
   await writeAuditTrail({
     ...context,
