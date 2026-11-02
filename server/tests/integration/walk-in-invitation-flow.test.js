@@ -17,6 +17,7 @@ const { issueAccountPairing } = pairing;
 const { seedWalkInClinicSchedule } = await import("./support/patient-directory-archive-fixtures.js");
 
 const stamp = randomUUID().slice(0, 8);
+const nameStamp = [...stamp].map((character) => String.fromCharCode(97 + parseInt(character, 16))).join("");
 const password = "WalkInInvite123!";
 const userIds = [];
 let doctorId;
@@ -57,8 +58,8 @@ function newPatient(index) {
     newPatient: {
       firstName: "Invitation",
       middleName: "Grace",
-      lastName: `Patient${index}${stamp}`,
-      contactNumber: `0917${String(index).padStart(2, "0")}${stamp.slice(0, 6).replace(/[^0-9]/g, "0")}`,
+      lastName: `Patient${String.fromCharCode(64 + index)}${nameStamp}`,
+      contactNumber: `0917${String(index).padStart(2, "0")}${stamp.slice(0, 5).replace(/[^0-9]/g, "0")}`,
       addressLine: "Balayan, Batangas",
       dateOfBirth: "1980-01-01",
     },
@@ -153,7 +154,7 @@ async function main() {
       patient: {
         create: {
           firstName: "Legacy",
-          lastName: `Patient${stamp}`,
+          lastName: `Patient${nameStamp}`,
           contactNumber: "09170000004",
           addressLine: "Balayan, Batangas",
           dateOfBirth: toDatabaseDate("1980-01-01"),
@@ -173,7 +174,7 @@ async function main() {
       patient: {
         create: {
           firstName: "Linked",
-          lastName: `Patient${stamp}`,
+          lastName: `Patient${nameStamp}`,
           contactNumber: "09170000005",
           addressLine: "Balayan, Batangas",
           dateOfBirth: toDatabaseDate("1980-01-01"),
@@ -290,6 +291,7 @@ async function main() {
   assert.equal(optedIn.accountConnectionEligible, true);
   assert.equal(optedIn.invitationSent, false);
   assert.equal(optedIn.invitationError, "not-configured");
+  assert.equal(optedIn.registrationHandoff, undefined, "email invitations do not issue a counter code handoff");
   assert.ok(!JSON.stringify(optedIn).includes(invitationEmail));
   const shell = await prisma.appointment.findUniqueOrThrow({
     where: { id: optedIn.appointmentId },
@@ -314,11 +316,48 @@ async function main() {
       error.details.candidates.some(
         (candidate) =>
           candidate.patientId === shell.patientId &&
-          candidate.isInvitationEligible === true,
+          candidate.isInvitationEligible === true &&
+          candidate.hasEmailInvitation === true &&
+          candidate.canResendInvitation === true,
       ),
   );
   const search = await request(`/staff/patients?search=Invitation`, { headers: staffHeaders });
   assert.equal(search.patients.find((entry) => entry.id === shell.patientId)?.isInvitationEligible, true);
+  assert.equal(search.patients.find((entry) => entry.id === shell.patientId)?.hasEmailInvitation, true);
+  assert.equal(search.patients.find((entry) => entry.id === shell.patientId)?.canResendInvitation, true);
+  const resendPath = (id) => `/staff/patients/${id}/invitation/resend`;
+  const resendRequest = (path, headers, body = {}) => request(path, {
+    method: "POST", headers, body: JSON.stringify(body),
+  });
+  await assert.rejects(resendRequest(resendPath(baseline.patientId), secretaryHeaders),
+    (error) => error.status === 403, "Only OPD staff may resend a patient invitation.");
+  await assert.rejects(resendRequest(resendPath(baseline.patientId), staffHeaders, { email: invitationEmail }),
+    (error) => error.status === 400, "The caller cannot choose another destination.");
+  await assert.rejects(resendRequest(resendPath(optedOut.patientId), staffHeaders),
+    (error) => error.status === 409, "A patient without an invitation email has nothing to resend.");
+  await assert.rejects(resendRequest(resendPath(shell.patientId), staffHeaders),
+    (error) => error.status === 503, "Provider failure must not be reported as a sent invitation.");
+  await assert.rejects(resendRequest(resendPath(shell.patientId), staffHeaders),
+    (error) => error.status === 429, "Repeated resends to the same patient are limited.");
+  const olderInvitation = await prisma.user.create({ data: {
+    email: `older-invitation-${stamp}@counter.invalid`, accountOrigin: "STAFF_REGISTERED", roleId: patientRole.id,
+    termsAcceptedAt: new Date(), termsVersion: "1.0",
+    patient: { create: { firstName: "Earlier", lastName: "Invitation", contactNumber: "09170009999",
+      addressLine: "Balayan, Batangas", dateOfBirth: toDatabaseDate("1980-01-01") } },
+  }, include: { patient: true } });
+  userIds.push(olderInvitation.id);
+  const olderRegistration = await prisma.appointment.create({ data: {
+    patientId: olderInvitation.patient.id, doctorId, bookedById: staff.id, source: "WALK_IN",
+    appointmentDate: toDatabaseDate("2026-11-01"), startTime: "08:00", endTime: "08:30", status: "COMPLETED",
+  } });
+  await prisma.auditTrail.create({ data: { actorUserId: staff.id, action: "PATIENT_INVITATION_ATTEMPT",
+    entityType: "APPOINTMENT", entityId: olderRegistration.id, newValues: { outcome: "failed" } } });
+  await assert.rejects(resendRequest(resendPath(olderInvitation.patient.id), staffHeaders, {
+    email: "confirmed@example.invalid", physicalIdChecked: true, emailConfirmed: true,
+  }), (error) => error.status === 503 && error.details?.code === "INVITATION_EMAIL_SAVED",
+  "A failed delivery returns the safe saved-email flag through the real API.");
+  assert.equal((await prisma.appointment.findUniqueOrThrow({ where: { id: olderRegistration.id } }))
+    .patientInvitationEmail, "confirmed@example.invalid");
   const legacySearch = await request("/staff/patients?search=Legacy", { headers: staffHeaders });
   const linkedSearch = await request("/staff/patients?search=Linked", { headers: staffHeaders });
   assert.equal(legacySearch.patients.find((entry) => entry.id === legacy.patient.id)?.isInvitationEligible, false);
@@ -378,26 +417,29 @@ async function main() {
     assert.equal(response.invitationError, reason);
     assert.equal(response.registrationHandoff, undefined);
   }
-  await assert.rejects(
-    issueAccountPairing({ actorUserId: staff.id }, {
-      targetPatientId: optedIn.patientId,
-      registrationProof: optedIn.registrationHandoff.proof,
-    }),
-    (error) => error.statusCode === 409,
-  );
-
   const audits = await prisma.auditTrail.findMany({
-    where: { actorUserId: staff.id, action: "PATIENT_INVITATION_ATTEMPT" },
+    where: { actorUserId: staff.id, action: "PATIENT_INVITATION_ATTEMPT", entityId: { not: olderRegistration.id } },
   });
   assert.equal(audits.length, 4);
   assert.ok(audits.every((entry) => !JSON.stringify(entry).includes(invitationEmail)));
 
   let requestPayload;
-  const accepted = await sendPatientInvitation({
+  const invitedAuthUserId = randomUUID();
+  const invitationContext = {
     email: invitationEmail,
     clientOrigin: "http://localhost:5173",
+    actorUserId: staff.id,
+    patientId: optedIn.patientId,
+    appointmentId: optedIn.appointmentId,
     configured: true,
-    createInvitation: async (payload) => { requestPayload = payload; },
+  };
+  const accepted = await sendPatientInvitation({
+    ...invitationContext,
+    email: `  ${invitationEmail.toUpperCase()}  `,
+    createInvitation: async (payload) => {
+      requestPayload = payload;
+      return { id: invitedAuthUserId, email: invitationEmail };
+    },
   });
   assert.equal(accepted.sent, true);
   assert.deepEqual(requestPayload, {
@@ -405,13 +447,91 @@ async function main() {
     notify: true,
     redirectUrl: "http://localhost:5173/auth/complete?mode=invitation",
   });
+  const binding = await prisma.patientInvitation.findUniqueOrThrow({
+    where: { authUserId: invitedAuthUserId },
+  });
+  assert.equal(binding.invitedEmail, invitationEmail);
+  assert.equal(binding.targetPatientId, optedIn.patientId);
+  assert.equal(binding.issuedByUserId, staff.id);
+  assert.equal(binding.appointmentId, optedIn.appointmentId);
+  assert.equal(binding.consumedAt, null);
+  assert.equal(binding.consumedByUserId, null);
+  assert.equal(binding.revokedAt, null);
+  assert.equal(binding.expiresAt.getTime() - binding.createdAt.getTime(), 24 * 60 * 60 * 1000);
+  assert.equal((await prisma.patient.findUniqueOrThrow({ where: { id: optedIn.patientId } })).userId,
+    shell.patient.userId, "sending an invitation does not claim the record");
+
+  const beforeFailures = await prisma.patientInvitation.count();
+  const wrongEmailAuthUserId = randomUUID();
+  for (const returnedUser of [
+    { email: invitationEmail },
+    { id: wrongEmailAuthUserId, email: "another-patient@example.test" },
+  ]) {
+    const invalidResponse = await sendPatientInvitation({
+      ...invitationContext,
+      createInvitation: async () => returnedUser,
+    });
+    assert.deepEqual(invalidResponse, { sent: false, reason: "unavailable" });
+    assert.equal(await prisma.patientInvitation.count(), beforeFailures,
+      "invalid provider responses cannot create a record binding");
+  }
+  assert.equal(await prisma.patientInvitation.findUnique({ where: { authUserId: wrongEmailAuthUserId } }), null);
   const rejected = await sendPatientInvitation({
-    email: invitationEmail,
-    clientOrigin: "http://localhost:5173",
-    configured: true,
+    ...invitationContext,
     createInvitation: async () => { throw new Error(`Existing account: ${invitationEmail}`); },
   });
   assert.deepEqual(rejected, { sent: false, reason: "unavailable" });
+  assert.equal(await prisma.patientInvitation.count(), beforeFailures,
+    "a provider failure cannot create a record binding");
+
+  const attemptedRetarget = await sendPatientInvitation({
+    ...invitationContext,
+    patientId: baseline.patientId,
+    appointmentId: baseline.appointmentId,
+    createInvitation: async () => ({ id: invitedAuthUserId, email: invitationEmail }),
+  });
+  assert.deepEqual(attemptedRetarget, { sent: false, reason: "unavailable" });
+  assert.equal(await prisma.patientInvitation.count(), beforeFailures);
+  assert.deepEqual(await prisma.patientInvitation.findUniqueOrThrow({
+    where: { authUserId: invitedAuthUserId },
+  }), binding, "a repeated provider identity cannot overwrite the original target");
+
+  const refreshTime = new Date(binding.createdAt.getTime() + 60 * 1000);
+  await prisma.patientInvitation.update({ where: { id: binding.id }, data: {
+    expiresAt: new Date(binding.createdAt.getTime() - 1000),
+  } });
+  const resend = () => sendPatientInvitation({
+    ...invitationContext,
+    currentTime: () => refreshTime,
+    createInvitation: async () => ({ id: invitedAuthUserId, email: invitationEmail }),
+  });
+  assert.deepEqual(await resend(), { sent: true });
+  const refreshed = await prisma.patientInvitation.findUniqueOrThrow({
+    where: { authUserId: invitedAuthUserId },
+  });
+  assert.equal(refreshed.id, binding.id, "a safe re-invite refreshes the existing binding");
+  assert.equal(refreshed.createdAt.getTime(), binding.createdAt.getTime(),
+    "refresh preserves the original issuance time used to detect later claim decisions");
+  assert.equal(refreshed.expiresAt.getTime(), refreshTime.getTime() + 24 * 60 * 60 * 1000);
+  assert.equal(refreshed.targetPatientId, binding.targetPatientId);
+  assert.equal(refreshed.appointmentId, binding.appointmentId);
+  assert.equal(refreshed.issuedByUserId, binding.issuedByUserId);
+  assert.equal(await prisma.patientInvitation.count(), beforeFailures);
+
+  const consumedBinding = await prisma.patientInvitation.update({
+    where: { id: binding.id },
+    data: { consumedAt: refreshTime, consumedByUserId: legacy.id },
+  });
+  assert.deepEqual(await resend(), { sent: false, reason: "unavailable" });
+  assert.deepEqual(await prisma.patientInvitation.findUniqueOrThrow({ where: { id: binding.id } }),
+    consumedBinding, "a consumed invitation cannot be refreshed");
+  const revokedBinding = await prisma.patientInvitation.update({
+    where: { id: binding.id },
+    data: { consumedAt: null, consumedByUserId: null, revokedAt: refreshTime },
+  });
+  assert.deepEqual(await resend(), { sent: false, reason: "unavailable" });
+  assert.deepEqual(await prisma.patientInvitation.findUniqueOrThrow({ where: { id: binding.id } }),
+    revokedBinding, "a revoked invitation cannot be refreshed");
 
   const auditSamples = [];
   let slowCalls = 0;
@@ -424,6 +544,7 @@ async function main() {
       email: invitationEmail,
       clientOrigin: "http://localhost:5173",
       actorUserId: staff.id,
+      patientId: optedIn.patientId,
       appointmentId: optedIn.appointmentId,
       eligible: true,
       sendInvitation: sender,
@@ -441,13 +562,14 @@ async function main() {
     email: invitationEmail,
     clientOrigin: "http://localhost:5173",
     actorUserId: staff.id,
+    patientId: optedIn.patientId,
     appointmentId: optedIn.appointmentId,
     eligible: true,
     sendInvitation: async () => ({ sent: true }),
     writeAudit: async () => { throw new Error("audit unavailable"); },
   });
   assert.equal(afterAuditFailure.invitationSent, true);
-  console.log("Walk-in invitation validation, eligibility, privacy and outcomes passed.");
+  console.log("Walk-in invitation validation, eligibility, provider identity binding, no-code opt-in, privacy and outcomes passed.");
 }
 
 main()
@@ -457,6 +579,7 @@ main()
     await prisma.auditTrail.deleteMany({ where: { actorUserId: { in: userIds } } });
     await prisma.notification.deleteMany({ where: { userId: { in: userIds } } });
     await prisma.patientAccountPairing.deleteMany({ where: { initiatedByUserId: { in: userIds } } });
+    await prisma.patientInvitation.deleteMany({ where: { issuedByUserId: { in: userIds } } });
     if (doctorId) {
       await prisma.priorityRequest.deleteMany({ where: { queue: { queueSession: { doctorId } } } });
       await prisma.queue.deleteMany({ where: { queueSession: { doctorId } } });

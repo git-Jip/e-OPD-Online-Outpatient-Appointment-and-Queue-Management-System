@@ -19,7 +19,7 @@ function normalizeCode(value) {
     : null;
 }
 
-export function PatientCounterConnection({ pending = false, onClose }) {
+export function PatientCounterConnection({ pending = false, onClose, onConnected }) {
   const { refreshUser } = useAuth();
   const navigate = useNavigate();
   const activeRef = useRef(false);
@@ -41,11 +41,12 @@ export function PatientCounterConnection({ pending = false, onClose }) {
       try {
         const account = await refreshUser();
         if (!activeRef.current || version !== stateVersionRef.current) return;
-        if (account.profileComplete) {
-          navigate("/patient/dashboard", { replace: true });
+        const current = await getCurrentPatientAccountPairing();
+        if (account.profileComplete && current?.status === "CONSUMED") {
+          if (onConnected) onConnected();
+          else navigate("/patient/dashboard", { replace: true });
           return;
         }
-        const current = await getCurrentPatientAccountPairing();
         if (activeRef.current && version === stateVersionRef.current) {
           setPairing(current);
           if (current?.status !== "CONSUMED") setConnectionConfirmed(false);
@@ -64,7 +65,7 @@ export function PatientCounterConnection({ pending = false, onClose }) {
     })();
     refreshRef.current = { version, request };
     return request;
-  }, [navigate, refreshUser]);
+  }, [navigate, onConnected, refreshUser]);
 
   useEffect(() => {
     activeRef.current = true;

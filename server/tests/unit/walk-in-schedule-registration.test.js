@@ -11,6 +11,7 @@ const { prisma } = await import("../../src/config/prisma.js");
 const { registerWalkIn } = await import("../../src/services/staffService.js");
 const { walkInRegistrationSchema } = await import("../../src/common/validators/staffSchemas.js");
 const { secretaryWalkInRegistrationSchema } = await import("../../src/common/validators/doctorModuleSchemas.js");
+const { validatePatientDetails } = await import("../../../shared/patientValidation.js");
 
 const clinicDate = "2030-01-07";
 const actorUserId = "11111111-1111-4111-8111-111111111111";
@@ -27,6 +28,40 @@ const newPatient = {
   gender: "Female", addressLine: "123 Test Street", city: "Balayan", province: "Batangas",
 };
 const baseInput = { doctorId, existingPatientId: patientId, appointmentDate: clinicDate, bookingPath: "SCHEDULE" };
+
+test("walk-in registration enforces signup patient rules before accepting a request", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2030-01-07T00:01:00+08:00") });
+  const invalidFields = {
+    firstName: [" ", "A", "Anna2", "Anna٢", "A".repeat(101)],
+    middleName: ["Maria3", "MariaⅢ", "M".repeat(101)],
+    lastName: [" ", "A", "Reyes4", "L".repeat(101)],
+    suffix: ["Jr2", "J".repeat(21)],
+    contactNumber: ["", "0912345678", "091234567890", "+639123456789", "09123abc789", "0912 345678"],
+    addressLine: [" ", "1234", "A".repeat(256)],
+    dateOfBirth: ["", "2030-01-07", "2030-01-08", "2001-02-29", "2000-02-30", "not-a-date"],
+  };
+  for (const [field, values] of Object.entries(invalidFields)) {
+    for (const value of values) {
+      const details = { ...newPatient, [field]: value };
+      const result = walkInRegistrationSchema.safeParse({ ...baseInput, existingPatientId: "", newPatient: details });
+      assert.equal(result.success, false, `${field} must reject ${JSON.stringify(value)}`);
+      const issue = result.error.issues.find(item => item.path.join(".") === `newPatient.${field}`);
+      assert.equal(issue?.message, validatePatientDetails(details, clinicDate)[field], "Browser and API must show the same field error");
+    }
+  }
+  const valid = walkInRegistrationSchema.parse({ ...baseInput, existingPatientId: "", newPatient: {
+    ...newPatient, firstName: "  María-José  ", middleName: "", lastName: "O’Reyes", dateOfBirth: "2000-02-29",
+    contactNumber: " 09123456789 ", addressLine: " 123 Test Street ",
+  } });
+  assert.equal(valid.newPatient.firstName, "María-José");
+  assert.equal(valid.newPatient.middleName, "");
+  assert.equal(valid.newPatient.contactNumber, "09123456789");
+  assert.equal(valid.newPatient.addressLine, "123 Test Street");
+  assert.deepEqual(validatePatientDetails(valid.newPatient, clinicDate), {});
+  assert.equal(walkInRegistrationSchema.safeParse({ ...baseInput, existingPatientId: "", newPatient,
+    invitePatient: true, inviteEmail: "invalid-email" }).success, false);
+  assert.equal(walkInRegistrationSchema.safeParse({ ...baseInput, reasonForVisit: "x".repeat(501) }).success, false);
+});
 
 function replace(t, target, key, implementation) {
   const original = target[key];
@@ -103,6 +138,7 @@ function registrationFixture(t, options = {}) {
         },
       },
       archive: { findFirst: async () => null },
+      patientRecordAccess: { findFirst: async () => null },
       $queryRaw: async () => [],
       appointment: {
         create: async ({ data }) => {

@@ -115,6 +115,15 @@ export const staffIdSchema = z.object({
   id: z.string().uuid(),
 });
 
+export const resendPatientInvitationSchema = z.union([
+  z.object({}).strict(),
+  z.object({
+    email: z.string().trim().email().max(255).transform((value) => value.toLowerCase()),
+    physicalIdChecked: z.literal(true),
+    emailConfirmed: z.literal(true),
+  }).strict(),
+]);
+
 export const pendingClaimParamsSchema = z.object({
   id: z.string().uuid(),
   claimId: z.string().uuid(),
@@ -127,9 +136,28 @@ export const staffProfileSchema = z.object({
 
 export const recordClaimQuerySchema = z.object({
   status: z
-    .enum(["PENDING", "APPROVED", "REJECTED", "DISMISSED", "ALL"])
+    .enum(["PENDING", "HISTORY", "APPROVED", "REJECTED", "DISMISSED", "ALL"])
     .optional(),
+  search: z.string().trim().max(100).optional(),
+  pageSize: z.coerce.number().int().min(1).max(50).optional(),
+  cursor: z.string().min(1).max(512).optional(),
+}).refine((query) => !query.cursor || query.pageSize, {
+  path: ["pageSize"],
+  message: "A page size is required with a cursor.",
 });
+
+export const recordLinkQuerySchema = z.object({
+  status: z.enum(["PENDING", "HISTORY"]).default("PENDING"),
+  search: z.string().trim().max(100).optional(),
+  pageSize: z.coerce.number().int().min(1).max(50).default(10),
+  cursor: z.string().min(1).max(1024).optional(),
+});
+
+export const reviewDuplicateFlagSchema = z.object({
+  decision: z.enum(["DIFFERENT_PATIENTS", "DUPLICATE_NEEDS_CORRECTION"]),
+  physicalIdChecked: z.literal(true),
+  note: z.string().trim().min(3).max(500),
+}).strict();
 
 export const approveRecordClaimSchema = z.object({
   pairingId: z.string().uuid(),

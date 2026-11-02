@@ -128,6 +128,20 @@ export async function getRecordClaims() {
   return response.data.claims;
 }
 
+export async function requestRecordClaimFromProfile(targetPatientId) {
+  const response = await api.post("/patient/record-claims/from-profile",
+    targetPatientId ? { targetPatientId } : {});
+  return response.data.claim;
+}
+
+export async function createRecordClaim(profile, targetPatientId) {
+  const response = await api.post("/patient/record-claims", {
+    ...profile,
+    targetPatientId,
+  });
+  return response.data.claim;
+}
+
 export async function getCurrentPatientAccountPairing() {
   const response = await api.get("/patient/account-pairings/current");
   return response.data.pairing;

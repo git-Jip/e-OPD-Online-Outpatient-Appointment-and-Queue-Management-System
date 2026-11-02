@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
 import {
@@ -15,7 +15,7 @@ function dateTime(value) {
   return value ? new Date(value).toLocaleString("en-PH", { dateStyle: "medium", timeStyle: "short" }) : "—";
 }
 
-export function StaffAccountConnection({ patientId, patientName, onConnected }) {
+export const StaffAccountConnection = forwardRef(function StaffAccountConnection({ patientId, patientName, claimId = null, onConnected, onReviewed, onBusyChange }, ref) {
   const activeRef = useRef(false);
   const requestRef = useRef(0);
   const claimsRequestRef = useRef(0);
@@ -30,7 +30,7 @@ export function StaffAccountConnection({ patientId, patientName, onConnected }) 
   const [preview, setPreview] = useState(null);
   const [code, setCode] = useState("");
   const [now, setNow] = useState(Date.now());
-  const [selectedClaimId, setSelectedClaimId] = useState("");
+  const [selectedClaimId, setSelectedClaimId] = useState(claimId ?? "");
   const [issuanceIdChecked, setIssuanceIdChecked] = useState(false);
   const [physicalIdChecked, setPhysicalIdChecked] = useState(false);
   const [note, setNote] = useState("");
@@ -61,7 +61,7 @@ export function StaffAccountConnection({ patientId, patientName, onConnected }) 
       const next = await getPatientPendingRecordClaims(patientId);
       if (activeRef.current && request === claimsRequestRef.current) {
         permissionDeniedRef.current = false;
-        setClaims(next);
+        setClaims(claimId ? next.filter((claim) => claim.id === claimId) : next);
         setClaimsKnown(true);
         setPermitted(true);
       }
@@ -76,7 +76,9 @@ export function StaffAccountConnection({ patientId, patientName, onConnected }) 
     } finally {
       if (activeRef.current && request === claimsRequestRef.current) setClaimsLoading(false);
     }
-  }, [denyPermission, patientId]);
+  }, [claimId, denyPermission, patientId]);
+
+  useEffect(() => { onBusyChange?.(busy); }, [busy, onBusyChange]);
 
   const refreshPreview = useCallback(async () => {
     if (!pairingId || pairingIdRef.current !== pairingId || permissionDeniedRef.current) return;
@@ -152,7 +154,8 @@ export function StaffAccountConnection({ patientId, patientName, onConnected }) 
   }, [status]);
 
   async function issue() {
-    if (busy || !permitted || permissionDeniedRef.current || !issuanceIdChecked) return;
+    if (busy || !permitted || permissionDeniedRef.current || !issuanceIdChecked ||
+        (claimId && !claims.some((claim) => claim.id === claimId))) return;
     setBusy(true);
     setError("");
     setNotice("");
@@ -189,7 +192,8 @@ export function StaffAccountConnection({ patientId, patientName, onConnected }) 
   }
 
   async function cancel() {
-    if (busy || !pairingId) return;
+    if (busy) return false;
+    if (!pairingId) return true;
     setBusy(true);
     setCode("");
     setError("");
@@ -200,15 +204,21 @@ export function StaffAccountConnection({ patientId, patientName, onConnected }) 
         setPreview((current) => ({ ...current, pairing: next.pairing }));
         setPhysicalIdChecked(false);
       }
+      return true;
     } catch (requestError) {
       if (activeRef.current && pairingIdRef.current === pairingId) {
-        setError(getApiError(requestError));
         await refreshPreview();
+        if (activeRef.current && pairingIdRef.current === pairingId) setError(getApiError(requestError));
       }
+      return false;
     } finally {
       if (activeRef.current) setBusy(false);
     }
   }
+
+  useImperativeHandle(ref, () => ({
+    cancelBeforeClose: () => ["ISSUED", "BOUND", "STALE"].includes(status) ? cancel() : !busy,
+  }));
 
   async function connect() {
     if (busy || !permitted || permissionDeniedRef.current || status !== "BOUND" || mismatch || !physicalIdChecked ||
@@ -217,7 +227,11 @@ export function StaffAccountConnection({ patientId, patientName, onConnected }) 
     setBusy(true);
     setError("");
     try {
-      await completeStaffAccountPairing(pairingId, { physicalIdChecked: true, ...(note.trim() ? { note: note.trim() } : {}) });
+      await completeStaffAccountPairing(pairingId, {
+        physicalIdChecked: true,
+        ...(claimId ? { expectedLegacyClaimId: claimId } : {}),
+        ...(note.trim() ? { note: note.trim() } : {}),
+      });
       if (activeRef.current) {
         setCode("");
         setNotice("The patient account is connected to this hospital record. The visit and queue are unchanged.");
@@ -249,6 +263,7 @@ export function StaffAccountConnection({ patientId, patientName, onConnected }) 
         setCode("");
         await loadClaims();
         await refreshPreview();
+        await onReviewed?.();
       }
     } catch (requestError) {
       if (activeRef.current) setError(getApiError(requestError));
@@ -284,13 +299,16 @@ export function StaffAccountConnection({ patientId, patientName, onConnected }) 
       </div>
       {claims.length ? (
         <div className="space-y-3">
-          <p className="text-sm font-semibold text-ink">Earlier pending requests for this record</p>
+          <p className="text-sm font-semibold text-ink">{claimId ? "Account requesting this record" : "Earlier pending requests for this record"}</p>
           {claims.map((claim) => (
             <div key={claim.id} className="rounded-lg border border-hairline bg-white p-3 text-sm">
-              <label className="flex items-start gap-2 font-semibold text-ink">
+              <div className="flex items-start gap-2 font-semibold text-ink">
+                {!claimId ? <label>
                 <input type="radio" name={`connection-claim-${patientId}`} checked={selectedClaimId === claim.id} onChange={() => setSelectedClaimId(claim.id)} disabled={busy || status === "ISSUED" || status === "BOUND"} />
+                <span className="sr-only">Select {claim.claimant.email}</span>
+                </label> : null}
                 <span>Connect this pending account: {claim.claimant.email}</span>
-              </label>
+              </div>
               <p className="mt-1 text-ink-soft">Submitted {dateTime(claim.submittedAt)} · {claim.claimant.submitted?.fullName ?? "Name unavailable"} · born {claim.claimant.submitted?.dateOfBirth ?? "unknown"} · {claim.claimant.submitted?.contactNumber ?? "No mobile supplied"}</p>
               <p className="mt-1 text-ink-soft">Counter record: {claim.record.name} · born {claim.record.dateOfBirth} · {claim.record.contactNumber}</p>
               <label className="mt-2 block font-semibold text-ink" htmlFor={`refuse-${claim.id}`}>Reason to refuse or escalate this request</label>
@@ -299,14 +317,14 @@ export function StaffAccountConnection({ patientId, patientName, onConnected }) 
               <button type="button" disabled={busy || (refusalNotes[claim.id] ?? "").trim().length < 3} onClick={() => escalateClaim(claim)} className="mt-2 ml-2 quiet-action px-3 py-2 text-sm font-semibold disabled:opacity-60">Escalate to administrator</button>
             </div>
           ))}
-          <label className="flex items-center gap-2 text-sm text-ink">
+          {!claimId ? <label className="flex items-center gap-2 text-sm text-ink">
             <input type="radio" name={`connection-claim-${patientId}`} checked={!selectedClaimId} onChange={() => setSelectedClaimId("")} disabled={busy || status === "ISSUED" || status === "BOUND"} />
             Connect another signed-in account after checking its identity
-          </label>
+          </label> : null}
         </div>
-      ) : <p className="text-sm text-ink-soft">No earlier pending request for this record.</p>}
+      ) : <p className="text-sm text-ink-soft">{claimId ? "This request is no longer pending. Close this dialog and check History." : "No earlier pending request for this record."}</p>}
       {lastRefusal ? <p role="status" className="text-sm text-ink">Latest decision: {lastRefusal.status} · {lastRefusal.reviewNote}</p> : null}
-      {!pairingId || ["EXPIRED", "CANCELLED"].includes(status) ? (
+      {(!claimId || claims.length > 0) && (!pairingId || ["EXPIRED", "CANCELLED"].includes(status)) ? (
         <div className="space-y-3">
           <label className="flex items-start gap-2 text-sm font-semibold text-ink">
             <input type="checkbox" checked={issuanceIdChecked} onChange={(event) => setIssuanceIdChecked(event.target.checked)} disabled={busy} />
@@ -319,6 +337,7 @@ export function StaffAccountConnection({ patientId, patientName, onConnected }) 
         <div className="space-y-3 rounded-lg border border-hairline bg-white p-3 text-sm">
           <p className="font-semibold text-ink">Code status: {status === "ISSUED" ? "Waiting for patient" : status === "BOUND" ? "Account presented" : status === "CONSUMED" ? "Connected" : status}</p>
           {code && status === "ISSUED" ? <p className="text-center text-2xl font-bold tracking-widest text-ink print:hidden" aria-label="One-time counter code">{code}</p> : null}
+          {status === "ISSUED" ? <p role="timer" aria-live="off" className="text-center text-sm font-medium text-ink-soft">Time remaining: {Math.floor(Math.max(0, new Date(pairing.expiresAt).getTime() - now) / 60000)}:{String(Math.floor(Math.max(0, new Date(pairing.expiresAt).getTime() - now) / 1000) % 60).padStart(2, "0")}</p> : null}
           {status === "ISSUED" ? <p className="text-ink-soft">Ask the patient to enter this code on their signed-in device. It expires {dateTime(pairing.expiresAt)}. Do not print or save it.</p> : null}
           {status === "BOUND" && preview?.target && preview?.receivingAccount ? (
             <div className="space-y-2">
@@ -342,4 +361,4 @@ export function StaffAccountConnection({ patientId, patientName, onConnected }) 
       <p className="text-xs text-ink-soft">If the patient leaves or cannot finish, they can return later. This does not change their current visit or queue.</p>
     </section>
   );
-}
+});

@@ -6,6 +6,8 @@ import {
   patientSearchSchema,
   pendingClaimParamsSchema,
   recordClaimQuerySchema,
+  recordLinkQuerySchema,
+  reviewDuplicateFlagSchema,
   rejectRecordClaimSchema,
   priorityQuerySchema,
   queueQuerySchema,
@@ -47,6 +49,17 @@ import {
   listPendingRecordClaimsForTarget,
   rejectRecordClaim,
 } from "../services/patientRecordClaimService.js";
+import { listRecordLinks, reviewDuplicateFlag } from "../services/recordLinkInboxService.js";
+
+export async function getRecordLinks(req, res) {
+  res.json(await listRecordLinks(recordLinkQuerySchema.parse(req.query)));
+}
+
+export async function reviewDuplicateFlagRequest(req, res) {
+  const { id } = staffIdSchema.parse(req.params);
+  const input = reviewDuplicateFlagSchema.parse(req.body);
+  res.json({ item: await reviewDuplicateFlag(requestAuditContext(req), id, input) });
+}
 
 export async function escalateRecordClaimRequest(req, res) {
   const { id, claimId } = pendingClaimParamsSchema.parse(req.params);
@@ -174,8 +187,8 @@ export async function verifyPriority(req, res) {
 
 export async function getRecordClaims(req, res) {
   const query = recordClaimQuerySchema.parse(req.query);
-  const claims = await listRecordClaims(query);
-  res.json({ claims });
+  const result = await listRecordClaims(query);
+  res.json(query.pageSize ? result : { claims: result });
 }
 
 export async function approveRecordClaimRequest(req, res) {

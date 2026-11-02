@@ -13,6 +13,9 @@ import {
   patientContactFields,
 } from "../common/utils/phone.js";
 import { supabaseIdentityId } from "../security/supabaseIdentity.js";
+import { getPatientForUser } from "./patientService.js";
+import { updatePatientProfileSchema } from "../common/validators/patientSchemas.js";
+import { lockUserForUpdate, runSerializableTransaction } from "../common/utils/transaction.js";
 
 const roleDashboardPaths = {
   PATIENT: "/patient/dashboard",
@@ -132,16 +135,12 @@ const userWithProfile = {
   doctorSecretary: true,
   opdStaff: true,
   administrator: true,
-  /* Carried on the session so the client can route a waiting patient to the
-     link screen without a second request. A patient with a claim under review
-     has no patient record yet, so profileComplete alone would send them back to
-     the profile form they cannot submit. */
+  // A pending previous-record connection is independent of current profile access.
   recordClaimsSubmitted: { where: { status: "PENDING" }, select: { id: true } },
 };
 
-/* A patient without a record either has not filled the form in yet, or has
-   filled it in and is waiting for the counter to confirm which record is
-   theirs. Those are different screens. */
+/* A complete current profile always opens the dashboard, including while a
+   previous record connection awaits verification. */
 function getPatientSetupPath(serializedUser) {
   if (serializedUser.role !== "PATIENT" || serializedUser.profileComplete) {
     return roleDashboardPaths[serializedUser.role];
@@ -377,6 +376,10 @@ export async function getCurrentUser(userId) {
     throw new AppError("User account is unavailable.", 401);
   }
 
+  if (user.role.code === "PATIENT" && !user.patient && updatePatientProfileSchema.safeParse(user.pendingPatientProfile).success) {
+    user.patient = await getPatientForUser(userId);
+  }
+
   const serializedUser = serializeUser(user);
 
   return {
@@ -393,6 +396,16 @@ export async function syncSupabaseUser(identity, options = {}) {
   const authUser = identity.user;
   const email = getVerifiedPrimaryEmail(authUser);
   const authIdentityId = supabaseIdentityId(authUser.id);
+  let signupProfile;
+  if (options.signupProfile || options.signupEmail) {
+    if (options.mode !== "sign-up" ||
+        options.signupEmail?.trim().toLowerCase() !== email || !options.signupProfile) {
+      throw new AppError("These signup details belong to a different account. Return to registration.", 400);
+    }
+    // Only validated patient fields are retained; identifiers, email and
+    // passwords supplied in a profile cannot enter this recovery snapshot.
+    signupProfile = JSON.parse(JSON.stringify(updatePatientProfileSchema.parse(options.signupProfile)));
+  }
   const [linkedUser, emailUsers] = await Promise.all([
     prisma.user.findUnique({ where: { firebaseUid: authIdentityId }, include: userWithProfile }),
     prisma.user.findMany({
@@ -439,6 +452,7 @@ export async function syncSupabaseUser(identity, options = {}) {
           termsAcceptedAt: new Date(),
           termsVersion: "1.0",
           lastLoginAt: new Date(),
+          ...(signupProfile ? { pendingPatientProfile: signupProfile } : {}),
         },
         include: userWithProfile,
       });
@@ -452,6 +466,25 @@ export async function syncSupabaseUser(identity, options = {}) {
   }
   if (user.status !== "ACTIVE" || !user.role.isActive) {
     throw new AppError(inactiveAccountMessage, 403);
+  }
+  if (signupProfile && user.role.code === "PATIENT" && !user.patient && !createdDuringSync) {
+    user = await runSerializableTransaction(prisma, async (transaction) => {
+      // Staff connections and profile creation use this same lock. Re-read
+      // after locking so a stale signup cannot overwrite a completed profile.
+      await lockUserForUpdate(transaction, user.id);
+      const current = await transaction.user.findUniqueOrThrow({
+        where: { id: user.id }, include: userWithProfile,
+      });
+      if (current.firebaseUid !== authIdentityId) throw new AppError("Your sign-in changed. Try again.", 409);
+      if (current.status !== "ACTIVE" || !current.role.isActive) throw new AppError(inactiveAccountMessage, 403);
+      if (current.role.code !== "PATIENT" || current.patient) return current;
+      return transaction.user.update({
+        where: { id: current.id }, data: { pendingPatientProfile: signupProfile }, include: userWithProfile,
+      });
+    });
+  }
+  if (user.role.code === "PATIENT" && !user.patient && updatePatientProfileSchema.safeParse(user.pendingPatientProfile).success) {
+    user.patient = await getPatientForUser(user.id);
   }
   await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
   const serializedUser = serializeUser(user);

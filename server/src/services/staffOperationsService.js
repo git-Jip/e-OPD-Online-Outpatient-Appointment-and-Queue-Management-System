@@ -19,6 +19,7 @@ import { restorePatient } from "./patientArchiveService.js";
 import { renderReportPdf } from "./reportPdfService.js";
 import { renderReportXlsx } from "./reportXlsxService.js";
 import { hasMedicalRequestOnlineAccount } from "./medicalRequestService.js";
+import { patientAccountUserId } from "./patientRecordAccessService.js";
 
 function fullName(person) {
   return [
@@ -878,7 +879,7 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
       });
       await transaction.notification.create({
         data: {
-          userId: appointment.patient.userId,
+          userId: await patientAccountUserId(appointment.patient, transaction),
           appointmentId,
           type: "APPOINTMENT_UPDATED",
           channel: "IN_APP",
@@ -934,7 +935,7 @@ export async function recordSecretaryMedicalRequestPayment(
       ...medicalRequestDoctorScope(secretary.assignedDoctorId),
     },
     include: {
-      patient: { include: { user: true } },
+      patient: { include: { user: true, verifiedAccountAccess: { include: { user: true } } } },
       appointment: { include: { doctor: true } },
     },
   });
@@ -1110,7 +1111,7 @@ export async function recordSecretaryMedicalRequestPayment(
 
       if (hasMedicalRequestOnlineAccount(request.patient)) await transaction.notification.create({
         data: {
-          userId: request.patient.userId,
+          userId: await patientAccountUserId(request.patient, transaction),
           appointmentId: request.appointmentId,
           medicalRequestId,
           type: "GENERAL",
@@ -1182,12 +1183,11 @@ async function verifyPaymentRecord(userId, payment, input) {
           input.status === "REJECTED" ? input.rejectionReason : null,
       },
     });
-    const patientUserId =
-      payment.appointment?.patient.userId ??
-      payment.medicalRequest?.patient.userId;
-    if (!patientUserId) {
+    const patient = payment.appointment?.patient ?? payment.medicalRequest?.patient;
+    if (!patient) {
       throw new AppError("Payment patient could not be identified.", 409);
     }
+    const patientUserId = await patientAccountUserId(patient, transaction);
 
     await transaction.notification.create({
       data: {

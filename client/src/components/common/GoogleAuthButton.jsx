@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { supabase } from "../../config/supabase.js";
 import { rememberAuthMode } from "../../contexts/AuthContext.jsx";
+import { startPatientSignupOAuth } from "../../utils/patientSignupDraft.js";
 
 export function GoogleAuthButton({ mode = "sign-in", termsAccepted = false, disabled = false, onError }) {
   const [busy, setBusy] = useState(false);
@@ -9,6 +10,7 @@ export function GoogleAuthButton({ mode = "sign-in", termsAccepted = false, disa
     if (!supabase || busy) return;
     setBusy(true);
     onError?.("");
+    if (mode === "sign-up") startPatientSignupOAuth();
     rememberAuthMode(mode, termsAccepted);
     const redirectTo = new URL("/auth/complete", window.location.origin);
     redirectTo.searchParams.set("mode", mode);

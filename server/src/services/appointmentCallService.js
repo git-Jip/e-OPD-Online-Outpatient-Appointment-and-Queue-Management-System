@@ -3,6 +3,7 @@ import { getBusinessDateText, getBusinessTimeText } from "../common/utils/date.j
 import { checkInAppointmentToQueue } from "./appointmentCheckInService.js";
 import { resolveClinicEndTime } from "./clinicEndTimeService.js";
 import { patientQueueStatusNotice } from "./queueService.js";
+import { patientAccountUserId } from "./patientRecordAccessService.js";
 
 // The caller supplies a serializable transaction: admission and calling must
 // either both succeed or leave the booking untouched.
@@ -56,7 +57,7 @@ export async function callBookedAppointment(transaction, userId, appointment, do
   }
   await transaction.queueSession.update({ where: { id: session.id }, data: { currentlyServingNumber: queue.queueNumber } });
   await transaction.notification.create({ data: {
-    userId: appointment.patient.userId, appointmentId: appointment.id, queueEntryId: queue.id,
+    userId: await patientAccountUserId(appointment.patient, transaction), appointmentId: appointment.id, queueEntryId: queue.id,
     type: "QUEUE_UPDATE", channel: "IN_APP", status: "SENT",
     ...patientQueueStatusNotice({ ...queue, appointment }, "CALLED", doctor.roomNumber), sentAt: now,
   } });

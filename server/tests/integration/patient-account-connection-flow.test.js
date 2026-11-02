@@ -21,7 +21,7 @@ async function user(label, roleCode = "PATIENT", { online = false, shell = false
     roleId: role.id,
     email: `${label.toLowerCase()}.${suffix}@example.invalid`,
     passwordHash: await hash(password, 4),
-    firebaseUid: clerkId ? `clerk:${clerkId}` : null,
+    firebaseUid: clerkId ? `supabase:${clerkId}` : null,
     accountOrigin: shell ? "STAFF_REGISTERED" : "SELF_SIGNUP",
     status: "ACTIVE", emailVerifiedAt: online ? new Date() : null,
     termsAcceptedAt: new Date(), termsVersion: "1.0",
@@ -73,9 +73,8 @@ function sessionFor(claimant) {
 function clerkUserFor(claimant) {
   return async () => ({
     id: claimant.clerkId,
-    primaryEmailAddress: {
-      emailAddress: claimant.email, verification: { status: "verified" },
-    },
+    email: claimant.email,
+    email_confirmed_at: new Date().toISOString(),
     legalAcceptedAt: new Date().toISOString(),
   });
 }
@@ -150,9 +149,9 @@ try {
     return { status: response.status, body: await response.json() };
   }
   const boundDraftSave = await saveSetupDraft();
-  assert.equal(boundDraftSave.status, 409);
-  assert.equal(boundDraftSave.body.details?.code, "PATIENT_ACCOUNT_PAIRING_PENDING");
-  assert.equal(await prisma.patient.count({ where: { userId: online.id } }), 0);
+  assert.equal(boundDraftSave.status, 200);
+  targets.push(boundDraftSave.body.profile.id);
+  assert.equal(await prisma.patient.count({ where: { userId: online.id } }), 1);
   assert.equal((await api(`/staff/account-pairings/${context.id}/complete`, otherToken,
     { physicalIdChecked: true })).status, 409);
   assert.equal((await api(`/staff/account-pairings/${context.id}/complete`, staffToken,
@@ -196,18 +195,25 @@ try {
   assert.equal(staleDraftSave.body.details?.code, "PATIENT_PROFILE_SETUP_STALE");
   assert.equal((await prisma.patient.findUniqueOrThrow({ where: { id: target.id } })).firstName,
     target.firstName);
-  assert.equal((await prisma.patient.findUniqueOrThrow({ where: { id: target.id } })).userId, online.id);
+  assert.equal((await prisma.patient.findUniqueOrThrow({ where: { id: target.id } })).userId, shell.id);
+  assert.equal((await prisma.patientRecordAccess.findUniqueOrThrow({ where: { patientId: target.id } })).userId, online.id);
   assert.equal((await prisma.notification.findUniqueOrThrow({ where: { id: savedNotice.id } })).userId, online.id);
   assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: shell.id } })).status, "ARCHIVED");
   assert.equal((await prisma.patientAccountPairing.findUniqueOrThrow({ where: { id: context.id } })).consumedAt !== null, true);
   assert.equal((await prisma.patientRecordClaim.findUniqueOrThrow({
     where: { claimantUserId_targetPatientId: { claimantUserId: online.id, targetPatientId: target.id } },
   })).status, "APPROVED");
+  const directConnectionHistory = await getApi("/staff/record-claims?status=HISTORY&pageSize=10&search=First", staffToken);
+  assert.equal(directConnectionHistory.status, 200);
+  assert.equal(directConnectionHistory.body.claims[0].record.patientId, target.id);
+  assert.equal(directConnectionHistory.body.claims[0].claimant.submitted, null);
+  assert.deepEqual(directConnectionHistory.body.claims[0].reviewedBy, { userId: staff.id, name: staff.email });
   await rejection(complete(staff, context, online), 409);
   const ownedShell = await user("ownedShell", "PATIENT", { shell: true });
   const ownedTarget = await counterPatient(ownedShell, "Owned");
   const ownedContext = await pairing(staff, ownedTarget, online);
-  await rejection(complete(staff, ownedContext, online), 409);
+  await complete(staff, ownedContext, online);
+  assert.equal((await prisma.patientRecordAccess.findUniqueOrThrow({ where: { patientId: ownedTarget.id } })).userId, online.id);
   assert.equal((await prisma.patient.findUniqueOrThrow({ where: { id: ownedTarget.id } })).userId,
     ownedShell.id);
 
@@ -412,6 +418,7 @@ try {
     ] },
   });
   await prisma.patientRecordClaim.deleteMany({ where: { claimantUserId: { in: users } } });
+  await prisma.patientRecordAccess.deleteMany({ where: { userId: { in: users } } });
   await prisma.notification.deleteMany({ where: { userId: { in: users } } });
   await prisma.auditTrail.deleteMany({ where: { actorUserId: { in: users } } });
   await prisma.patient.deleteMany({ where: { id: { in: targets } } });

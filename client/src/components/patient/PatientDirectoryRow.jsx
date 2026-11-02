@@ -18,7 +18,15 @@ function PatientMeta({ children }) {
 }
 
 export function PatientDirectoryTableRow({ patient, mode, isSelected, onClick, leading, archived }) {
-  const date = archived ? patient.archive?.archivedAt : patient.latestAppointment?.appointmentDate;
+  const latestVisit = mode === "staff"
+    ? (patient.visitHistory ?? []).reduce((latest, visit) => {
+        if (visit.status !== "COMPLETED") return latest;
+        const visitTime = `${visit.appointmentDate} ${visit.startTime ?? ""}`;
+        const latestTime = latest ? `${latest.appointmentDate} ${latest.startTime ?? ""}` : "";
+        return visitTime > latestTime ? visit : latest;
+      }, patient.latestAppointment?.status === "COMPLETED" ? patient.latestAppointment : null)
+    : patient.latestAppointment;
+  const date = archived ? patient.archive?.archivedAt : latestVisit?.appointmentDate;
   const dateValue = date ? new Date(date.length === 10 ? `${date}T00:00:00+08:00` : date) : null;
   const dateLabel = dateValue && !Number.isNaN(dateValue.getTime())
     ? new Intl.DateTimeFormat("en-PH", { timeZone: "Asia/Manila", month: "short", day: "numeric", year: "numeric" }).format(dateValue)
@@ -59,7 +67,7 @@ export function PatientDirectoryTableRow({ patient, mode, isSelected, onClick, l
       <div role="cell" className={`min-w-0 ${detailColumn}`}>
         <p className="text-xs text-ink-soft xl:hidden">{archived ? "Archived on" : "Latest visit"}</p>
         <p className="mt-1 text-sm text-ink xl:mt-0">{dateLabel}</p>
-        {mode === "staff" && !archived && patient.latestAppointment ? <p className="mt-1 text-xs text-ink-soft">{formatStatus(patient.latestAppointment.status)}</p> : null}
+        {mode === "staff" && !archived && latestVisit ? <p className="mt-1 text-xs text-ink-soft">{formatStatus(latestVisit.status)}</p> : null}
         {archived ? <p className="mt-1 break-words text-xs text-ink-soft">By {patient.archive?.archivedByName ?? "a staff member"}</p> : null}
       </div>
     </div>

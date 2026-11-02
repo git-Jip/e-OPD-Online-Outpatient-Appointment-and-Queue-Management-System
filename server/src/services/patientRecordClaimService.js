@@ -1,12 +1,17 @@
 import { prisma } from "../config/prisma.js";
 import { AppError } from "../common/utils/AppError.js";
+import { updatePatientProfileSchema } from "../common/validators/patientSchemas.js";
+import { z } from "zod";
+import { patientSearchTokens } from "../common/utils/patientSearch.js";
 import {
   lockUserForUpdate,
   runSerializableTransaction,
 } from "../common/utils/transaction.js";
 import { writeAuditTrail } from "./auditService.js";
+import { notifyRecordClaimSubmitted } from "./staffNotificationService.js";
 import {
   CLAIMABLE_SHELL_USER,
+  auditMatchSurfaced,
   findClaimCandidates,
   flagSuspectedDuplicates,
   maskCandidate,
@@ -50,7 +55,7 @@ function submittedIdentity(claim) {
   };
 }
 
-function serializeClaimForStaff(claim) {
+export function serializeClaimForStaff(claim) {
   const patient = claim.target;
 
   return {
@@ -59,6 +64,13 @@ function serializeClaimForStaff(claim) {
     matchReason: claim.matchReason,
     submittedAt: claim.submittedAt.toISOString(),
     reviewedAt: claim.reviewedAt?.toISOString() ?? null,
+    resolvedAt: claim.resolvedAt?.toISOString() ?? null,
+    reviewedBy: claim.reviewedBy ? {
+      userId: claim.reviewedBy.id,
+      name: claim.reviewedBy.opdStaff
+        ? fullName(claim.reviewedBy.opdStaff)
+        : claim.reviewedBy.email,
+    } : null,
     reviewNote: claim.reviewNote,
     /* Two identities side by side. A clerk comparing a physical ID needs both
        columns: what the person online typed, frozen at the moment they asked,
@@ -90,8 +102,14 @@ function serializeClaimForStaff(claim) {
   };
 }
 
-const staffClaimInclude = {
+export const staffClaimInclude = {
   claimant: { select: { id: true, email: true, createdAt: true } },
+  reviewedBy: {
+    select: {
+      id: true, email: true,
+      opdStaff: { select: { firstName: true, middleName: true, lastName: true, suffix: true } },
+    },
+  },
   target: {
     include: {
       user: {
@@ -127,30 +145,65 @@ export async function listMyRecordClaims(userId) {
   return claims.map(serializeClaimForPatient);
 }
 
+/** Looks up eligible records without creating a patient profile or a request. */
+export async function findMyRecordClaimMatches(context, input) {
+  const userId = context.actorUserId;
+  return runSerializableTransaction(prisma, async (transaction) => {
+    await lockUserForUpdate(transaction, userId);
+    const claimant = await transaction.user.findUnique({
+      where: { id: userId },
+      include: { patient: true, role: true },
+    });
+    if (!claimant || claimant.role.code !== "PATIENT") {
+      throw new AppError("Only a patient account can request a record connection.", 403);
+    }
+    if (claimant.patient) {
+      throw new AppError(
+        "Your account already has a patient record. Ask OPD staff to review your records at the counter.",
+        409,
+      );
+    }
+    const pending = await transaction.patientRecordClaim.findFirst({
+      where: { claimantUserId: userId, status: "PENDING" },
+      select: { id: true },
+    });
+    if (pending) {
+      throw new AppError(
+        "Your request to link an existing hospital record is still being verified at the OPD counter.",
+        409,
+        { code: "PATIENT_RECORD_CLAIM_PENDING", claimId: pending.id },
+      );
+    }
+    const candidates = await findClaimCandidates(transaction, {
+      ...input,
+      excludeForClaimantUserId: userId,
+    });
+    await auditMatchSurfaced({ ...context, database: transaction }, candidates.length);
+    return candidates.map((candidate) => maskCandidate(candidate, input));
+  });
+}
+
 /**
  * Opens a claim on a counter-created record.
  * @param context - Audit context for the claimant's request.
  * @param input - Target patient record and the identity the claimant submitted.
  * @returns The pending claim.
  */
-export async function submitRecordClaim(context, input) {
+async function submitRecordClaimInTransaction(transaction, context, input, { fromProfile = false } = {}) {
   const userId = context.actorUserId;
-
-  const claim = await runSerializableTransaction(prisma, async (transaction) => {
     await lockUserForUpdate(transaction, userId);
 
     const claimant = await transaction.user.findUnique({
       where: { id: userId },
-      include: { patient: { select: { id: true } }, role: true },
+      include: { patient: true, role: true },
     });
 
     if (!claimant || claimant.role.code !== "PATIENT") {
       throw new AppError("Only a patient account can claim a record.", 403);
     }
 
-    /* Once a patient has their own record there is a second record with real
-       history, and joining two of those is not something this flow does. */
-    if (claimant.patient) {
+    // Current profiles use the saved-profile request. This never merges clinical records.
+    if (claimant.patient && !fromProfile) {
       throw new AppError(
         "Your account already has a patient record. Ask OPD staff to review your records at the counter.",
         409,
@@ -162,10 +215,28 @@ export async function submitRecordClaim(context, input) {
     });
 
     if (existingPending) {
+      if (fromProfile) return existingPending;
       throw new AppError(
         "You already have a record link request waiting for verification.",
         409,
       );
+    }
+
+    if (fromProfile) {
+      // Database optional fields use null; the signup validator accepts omitted fields.
+      const profile = claimant.patient
+        ? Object.fromEntries(Object.entries(claimant.patient).filter(([, value]) => value !== null))
+        : claimant.pendingPatientProfile;
+      const saved = updatePatientProfileSchema.safeParse(profile);
+      if (!saved.success) {
+        throw new AppError(
+          "Complete your patient details first so OPD staff can find your previous hospital record.",
+          409,
+          { code: "PATIENT_SIGNUP_DETAILS_REQUIRED" },
+        );
+      }
+      // The body may select a candidate; identity comes only from this account's saved profile.
+      input = { ...saved.data, targetPatientId: input.targetPatientId };
     }
 
     /* Re-derived from the submitted identity rather than trusted from the
@@ -176,17 +247,25 @@ export async function submitRecordClaim(context, input) {
       firstName: input.firstName,
       lastName: input.lastName,
       dateOfBirth: input.dateOfBirth,
-      contactNumber: input.contactNumber,
+      // Saved-profile requests must use the same exact identity as header eligibility.
+      ...(fromProfile ? {} : { contactNumber: input.contactNumber }),
       excludeForClaimantUserId: userId,
     });
-    const candidate = candidates.find(
-      (entry) => entry.patient.id === input.targetPatientId,
-    );
+    if (fromProfile && !input.targetPatientId && candidates.length > 1) {
+      await auditMatchSurfaced({ ...context, database: transaction }, candidates.length);
+      return { matchCandidates: candidates.map((candidate) => maskCandidate(candidate, input)) };
+    }
+    const candidate = input.targetPatientId
+      ? candidates.find((entry) => entry.patient.id === input.targetPatientId)
+      : fromProfile && candidates.length === 1 ? candidates[0] : null;
 
     if (!candidate) {
       throw new AppError(
-        "That hospital record is no longer available to link. Complete your profile, or ask OPD staff for help.",
+        fromProfile
+          ? "We could not find an available hospital record matching your saved details. Ask OPD staff for help at the counter."
+          : "That hospital record is no longer available to link. Complete your profile, or ask OPD staff for help.",
         409,
+        fromProfile ? { code: "PATIENT_RECORD_MATCH_NOT_FOUND" } : undefined,
       );
     }
 
@@ -226,7 +305,7 @@ export async function submitRecordClaim(context, input) {
       },
     });
 
-    await writeAuditTrail({
+    const submissionEvent = await writeAuditTrail({
       database: transaction,
       ...context,
       action: "PATIENT_RECORD_CLAIM_SUBMITTED",
@@ -238,10 +317,28 @@ export async function submitRecordClaim(context, input) {
       },
     });
 
-    return savedClaim;
-  });
+    await notifyRecordClaimSubmitted(transaction, submissionEvent);
 
+    return savedClaim;
+}
+
+export async function submitRecordClaim(context, input) {
+  const claim = await runSerializableTransaction(prisma,
+    (transaction) => submitRecordClaimInTransaction(transaction, context, input));
   return serializeClaimForPatient(claim);
+}
+
+export async function submitRecordClaimFromProfile(context, input = {}) {
+  const result = await runSerializableTransaction(prisma,
+    (transaction) => submitRecordClaimInTransaction(transaction, context, input, { fromProfile: true }));
+  if (result.matchCandidates) {
+    throw new AppError(
+      "More than one hospital record matches your saved details. Choose the record you want OPD staff to review.",
+      409,
+      { code: "PATIENT_RECORD_MATCH_FOUND", candidates: result.matchCandidates },
+    );
+  }
+  return serializeClaimForPatient(result);
 }
 
 /**
@@ -347,15 +444,80 @@ export async function dismissRecordClaim(context, targetPatientId) {
  * @param query - Status filter.
  * @returns Claims with both identities, newest submission first.
  */
-export async function listRecordClaims({ status = "PENDING" } = {}) {
+export async function listRecordClaims({ status = "PENDING", search, pageSize, cursor } = {}) {
+  const where = {
+    // Direct counter connections have no submitted identity but remain history.
+    // Only a dismissal without a submission belongs solely in duplicate follow-up.
+    NOT: { status: "DISMISSED", submittedFullName: null },
+    ...(status === "ALL" ? {} : {
+      status: status === "HISTORY"
+        ? { in: ["APPROVED", "REJECTED", "DISMISSED"] }
+        : status,
+    }),
+    ...buildClaimSearchWhere(search),
+  };
+  let pageWhere = where;
+  if (cursor) {
+    const id = decodeClaimCursor(cursor);
+    const previous = await prisma.patientRecordClaim.findFirst({
+      where: { AND: [where, { id }] },
+      select: { id: true, submittedAt: true },
+    });
+    if (!previous) throw invalidClaimCursor();
+    pageWhere = { AND: [where, {
+      OR: [
+        { submittedAt: { lt: previous.submittedAt } },
+        { submittedAt: previous.submittedAt, id: { lt: previous.id } },
+      ],
+    }] };
+  }
   const claims = await prisma.patientRecordClaim.findMany({
-    where: status === "ALL" ? {} : { status },
+    where: pageWhere,
     include: staffClaimInclude,
     orderBy: [{ submittedAt: "desc" }, { id: "desc" }],
-    take: 100,
+    take: pageSize ? pageSize + 1 : 100,
   });
 
-  return claims.map(serializeClaimForStaff);
+  if (!pageSize) return claims.map(serializeClaimForStaff);
+  const page = claims.slice(0, pageSize);
+  const hasMore = claims.length > pageSize;
+  return {
+    claims: page.map(serializeClaimForStaff),
+    hasMore,
+    nextCursor: hasMore
+      ? Buffer.from(JSON.stringify({ version: 1, id: page.at(-1).id })).toString("base64url")
+      : null,
+  };
+}
+
+const claimCursorSchema = z.object({ version: z.literal(1), id: z.string().uuid() }).strict();
+
+function invalidClaimCursor() {
+  return new AppError("Record link page cursor is invalid. Start at the first page.", 400);
+}
+
+function decodeClaimCursor(cursor) {
+  try {
+    return claimCursorSchema.parse(JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"))).id;
+  } catch {
+    throw invalidClaimCursor();
+  }
+}
+
+function buildClaimSearchWhere(search) {
+  const tokens = patientSearchTokens(search);
+  return tokens.length ? {
+    AND: tokens.map((token) => {
+      const contains = { contains: token, mode: "insensitive" };
+      return { OR: [
+        { submittedFullName: contains },
+        { claimant: { email: contains } },
+        { target: { OR: [
+          { firstName: contains }, { middleName: contains }, { lastName: contains },
+        ] } },
+      ] };
+    }),
+  } : {};
 }
 
 export async function listPendingRecordClaimsForTarget(targetPatientId) {

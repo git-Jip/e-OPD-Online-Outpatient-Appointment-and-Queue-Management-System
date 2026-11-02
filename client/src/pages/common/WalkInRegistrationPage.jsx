@@ -11,6 +11,7 @@ import { WalkInPatientInformation } from "./WalkInPatientInformation.jsx";
 import { WalkInRegistrationSuccess } from "./WalkInRegistrationSuccess.jsx";
 import { WalkInVisitDetails } from "./WalkInVisitDetails.jsx";
 import { WalkInClinicSelection } from "./WalkInClinicSelection.jsx";
+import { getPatientFieldError, validatePatientDetails } from "../../../../shared/patientValidation.js";
 
 /* Mirrors the minimum the search endpoint enforces, so the guidance and the
    server agree. */
@@ -36,6 +37,16 @@ const emptyVisit = {
   priorityCategory: "",
   inviteEmail: "",
 };
+
+function getWalkInFieldError(name, value, today) {
+  const text = value.trim();
+  if (name === "inviteEmail") {
+    return text && (text.length > 255 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text))
+      ? "Enter a valid email address." : "";
+  }
+  if (name === "reasonForVisit") return text.length > 500 ? "Use 500 characters or fewer." : "";
+  return getPatientFieldError(name, value, today);
+}
 
 export function WalkInRegistrationPage({
   headerClassName = "shared-hero-card",
@@ -69,6 +80,8 @@ export function WalkInRegistrationPage({
     ? { ...visitInput, appointmentDate: today }
     : visitInput;
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState({});
+  const formRef = useRef(null);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const [lastRegistered, setLastRegistered] = useState(null);
@@ -186,6 +199,7 @@ export function WalkInRegistrationPage({
   function changeMode(nextMode) {
     if (nextMode === mode) return;
     setMode(nextMode);
+    setFieldErrors({});
     resetInvitation();
   }
 
@@ -242,10 +256,22 @@ export function WalkInRegistrationPage({
   function updatePatient(event) {
     const { name, value } = event.target;
     setNewPatient((current) => ({ ...current, [name]: value }));
+    setFieldErrors((current) => ({ ...current, [name]: undefined }));
+  }
+
+  function validateField(event) {
+    const { name, value } = event.target;
+    setFieldErrors((current) => ({ ...current, [name]: getWalkInFieldError(name, value, today) || undefined }));
+  }
+
+  function focusFirstFieldError(errors) {
+    const name = Object.keys(errors)[0];
+    window.requestAnimationFrame(() => formRef.current?.elements.namedItem(name)?.focus());
   }
 
   function updateVisit(event) {
     const { name, value } = event.target;
+    setFieldErrors((current) => ({ ...current, [name]: undefined }));
     if (["doctorId", "bookingPath", "appointmentDate"].includes(name)) setError("");
     setVisit((current) => {
       if (name === "bookingPath") {
@@ -281,6 +307,17 @@ export function WalkInRegistrationPage({
       setError("Choose an available clinic and visit time before registering the patient.");
       return;
     }
+    const nextErrors = mode === "new" ? validatePatientDetails(newPatient, today) : {};
+    for (const name of ["reasonForVisit", ...(offerPatientInvitation ? ["inviteEmail"] : [])]) {
+      const message = getWalkInFieldError(name, visit[name], today);
+      if (message) nextErrors[name] = message;
+    }
+    setFieldErrors(nextErrors);
+    if (Object.keys(nextErrors).length) {
+      focusFirstFieldError(nextErrors);
+      return;
+    }
+    if (!formRef.current?.reportValidity()) return;
     if (savingRef.current) return;
     savingRef.current = true;
     setSaving(true);
@@ -314,13 +351,11 @@ export function WalkInRegistrationPage({
         accountConnectionEligible: result.accountConnectionEligible,
         invitationRequested,
         newPatient: mode === "new",
-        registrationHandoff: mode === "new" ? result.registrationHandoff ?? null : null,
-        registrationHandoffUnavailable: mode === "new" && Boolean(result.registrationHandoffUnavailable),
         invitationFeedback: invitationRequested
           ? result.invitationSent
-            ? "Supabase accepted the invitation request. Email delivery is not confirmed; ask the patient to check their inbox."
+            ? "Ask the patient to open their email invitation and create a password. Their hospital record will be connected when account setup is finished."
             : result.invitationError === "outcome-unknown"
-              ? "The visit is registered. We could not confirm whether Supabase accepted the invitation. Ask the patient to check their inbox before trying again."
+              ? "The visit is registered. The invitation could not be confirmed. Ask the patient to check their inbox before trying again."
               : result.invitationError === "ineligible"
                 ? "The visit is registered. This record is not eligible for an invitation."
                 : "The visit is registered. The invitation could not be confirmed. Ask the patient to check their inbox before trying again."
@@ -336,6 +371,7 @@ export function WalkInRegistrationPage({
       setPatientSearch("");
       submittedSearch.current = "";
       setNewPatient(emptyPatient);
+      setFieldErrors({});
       setVisit((current) => ({
         ...emptyVisit,
         appointmentDate: today,
@@ -352,6 +388,18 @@ export function WalkInRegistrationPage({
         return;
       }
 
+      const validationErrors = {};
+      for (const issue of requestError.response?.data?.errors ?? []) {
+        const name = issue.field?.replace(/^newPatient\./, "");
+        if (Object.hasOwn(emptyPatient, name) || ["inviteEmail", "reasonForVisit"].includes(name)) {
+          validationErrors[name] ??= issue.message;
+        }
+      }
+      if (Object.keys(validationErrors).length) {
+        setFieldErrors(validationErrors);
+        focusFirstFieldError(validationErrors);
+        return;
+      }
       setError(getApiError(requestError));
     } finally {
       savingRef.current = false;
@@ -369,6 +417,9 @@ export function WalkInRegistrationPage({
       dateOfBirth: candidate.dateOfBirth,
       contactNumberSuffix: candidate.contactNumberSuffix,
       isInvitationEligible: candidate.isInvitationEligible,
+      hasEmailInvitation: candidate.hasEmailInvitation,
+      canResendInvitation: candidate.canResendInvitation,
+      canRestoreInvitationEmail: candidate.canRestoreInvitationEmail,
     });
     setSelectedPatientId(candidate.patientId);
     setPatientSearch(candidate.name);
@@ -405,7 +456,7 @@ export function WalkInRegistrationPage({
       )}
 
       {registrationNotice ? <div role="status" className="status-success">{registrationNotice}</div> : null}
-      {/* Keep account setup visible until staff finish or leave the handoff. */}
+      {/* Show email setup instructions only when an invitation was requested. */}
       {lastRegistered ? (
         <WalkInRegistrationSuccess
           registration={lastRegistered}
@@ -413,11 +464,7 @@ export function WalkInRegistrationPage({
           fixedDoctorName={fixedDoctorName}
           queueLinkTo={queueLinkTo}
           pendingLinkTo={doctorSelectable ? "/staff/appointments" : "/secretary/appointments"}
-          allowPatientConnection={allowPatientConnection}
           onDismiss={() => setLastRegistered(null)}
-          onHandoffClosed={() => setLastRegistered((current) => current
-            ? { ...current, registrationHandoff: null, registrationHandoffUnavailable: false, handoffClosed: true }
-            : current)}
         />
       ) : null}
 
@@ -488,7 +535,7 @@ export function WalkInRegistrationPage({
         </div>
       ) : null}
 
-      {!lastRegistered ? <form onSubmit={submitWalkIn} className="mt-6 grid items-start gap-6 lg:grid-cols-2">
+      {!lastRegistered ? <form ref={formRef} onSubmit={submitWalkIn} noValidate className="mt-6 grid items-start gap-6 lg:grid-cols-2">
         {clinicFirst ? <div className="lg:col-span-2">
           <WalkInClinicSelection
             specialization={clinic.specialization}
@@ -540,6 +587,8 @@ export function WalkInRegistrationPage({
           selectedPatientId={selectedPatientId}
           newPatient={newPatient}
           updatePatient={updatePatient}
+          fieldErrors={fieldErrors}
+          validateField={validateField}
           today={today}
           minimumSearchLength={MINIMUM_SEARCH_LENGTH}
           visit={visit}
@@ -567,6 +616,8 @@ export function WalkInRegistrationPage({
           saving={saving}
           mode={mode}
           selectedPatientId={selectedPatientId}
+          fieldErrors={fieldErrors}
+          validateField={validateField}
         />
       </form> : null}
     </section>

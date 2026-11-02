@@ -1,3 +1,5 @@
+import { getPatientInvitationSetup } from "./patientInvitationSetup.js";
+
 export const roleDashboardPaths = {
   PATIENT: "/patient/dashboard",
   DOCTOR: "/doctor/dashboard",
@@ -9,9 +11,8 @@ export const roleDashboardPaths = {
 export const personnelMfaEnrollmentPath = "/account/mfa-enrollment";
 export const personnelPasswordSetupPath = "/personnel/setup-password";
 
-/* A patient without a record is in one of two states, and they need different
-   screens: still filling the form in, or waiting for the OPD counter to confirm
-   which existing record is theirs. Both sit outside the rest of the portal. */
+/* Only patients without a current profile need setup. A pending connection to
+   previous records does not limit a complete account's portal access. */
 export const patientProfileSetupPath = "/patient/profile";
 export const patientRecordLinkPath = "/patient/link-record";
 export const patientSetupPaths = [
@@ -20,9 +21,10 @@ export const patientSetupPaths = [
 ];
 
 export function getPatientSetupPath(user) {
-  return user?.pendingRecordClaim
-    ? patientRecordLinkPath
-    : patientProfileSetupPath;
+  if (user?.id && getPatientInvitationSetup()?.localUserId === user.id) {
+    return "/patient/setup-password";
+  }
+  return user?.pendingRecordClaim ? patientRecordLinkPath : patientProfileSetupPath;
 }
 
 export function getRoleDashboardPath(role) {
@@ -36,6 +38,10 @@ export function getUserHomePath(user) {
 
   if (user?.mfa?.accessBlocked) {
     return personnelMfaEnrollmentPath;
+  }
+
+  if (user?.role === "PATIENT" && getPatientInvitationSetup()?.localUserId === user.id) {
+    return "/patient/setup-password";
   }
 
   if (user?.role === "PATIENT" && !user.profileComplete) {

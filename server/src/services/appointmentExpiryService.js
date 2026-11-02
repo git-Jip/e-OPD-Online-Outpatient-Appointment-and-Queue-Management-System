@@ -1,3 +1,4 @@
+import { patientAccountUserId } from "./patientRecordAccessService.js";
 import { getBusinessDateText, getBusinessTimeText } from "../common/utils/date.js";
 import { runSerializableTransaction } from "../common/utils/transaction.js";
 import { prisma } from "../config/prisma.js";
@@ -141,7 +142,7 @@ export async function expirePastAppointments(scope = {}) {
 
           await transaction.notification.create({
             data: {
-              userId: appointment.patient.userId,
+              userId: await patientAccountUserId(appointment.patient, transaction),
               appointmentId: id,
               queueEntryId: appointment.queue?.id ?? null,
               type: "APPOINTMENT_UPDATED",

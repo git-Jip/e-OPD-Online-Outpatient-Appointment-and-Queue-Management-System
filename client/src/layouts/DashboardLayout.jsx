@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { HospitalLogo } from "../components/common/HospitalLogo.jsx";
+import { PatientRecordConnectionAction } from "../components/patient/PatientRecordConnectionAction.jsx";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { useRealtimeRefresh } from "../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../services/api.js";
@@ -1040,6 +1041,7 @@ export function DashboardLayout() {
 
               <div className="flex shrink-0 items-center justify-end gap-2 sm:gap-3">
                 <NotificationDropdown />
+                {user?.role === "PATIENT" ? <PatientRecordConnectionAction /> : null}
                 {user?.role === "PATIENT" ? <PatientMailboxDropdown /> : null}
 
                 <ProfileMenu

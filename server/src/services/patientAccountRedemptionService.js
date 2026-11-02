@@ -102,7 +102,7 @@ export async function bindAccountPairing(context, input, options = {}) {
     });
     if (!claimant || claimant.role.code !== "PATIENT" || !claimant.role.isActive ||
         claimant.status !== "ACTIVE" || claimant.deletedAt ||
-        claimant.accountOrigin !== "SELF_SIGNUP" || claimant.patient ||
+        claimant.accountOrigin !== "SELF_SIGNUP" ||
         claimant.firebaseUid !== `supabase:${context.clerkUserId}` ||
         !claimant.emailVerifiedAt || !claimant.termsAcceptedAt ||
         claimant.email.toLowerCase() !== verifiedEmail) {
@@ -111,6 +111,9 @@ export async function bindAccountPairing(context, input, options = {}) {
 
     const initial = await transaction.patientAccountPairing.findUnique({ where: { codeHash } });
     if (!initial) throw unavailableCode();
+    if (claimant.patient && initial.registrationAppointmentId) {
+      throw new AppError("Ask OPD staff to check your ID to connect another hospital record.", 409);
+    }
     await transaction.$queryRaw`
       SELECT "id" FROM "PatientProfile"
       WHERE "id" = ${initial.targetPatientId}::uuid FOR UPDATE

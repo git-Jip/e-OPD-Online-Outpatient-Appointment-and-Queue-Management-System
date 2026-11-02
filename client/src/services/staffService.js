@@ -30,6 +30,11 @@ export async function getStaffPatients(filters = {}) {
   return filters.pageSize ? response.data : response.data.patients;
 }
 
+export async function resendPatientInvitation(patientId, details = {}) {
+  const response = await api.post(`/staff/patients/${patientId}/invitation/resend`, details);
+  return response.data;
+}
+
 export async function archiveStaffPatient(patientId, reason) {
   const response = await api.post(`/staff/patients/${patientId}/archive`, {
     reason,
@@ -83,6 +88,21 @@ export const verifyStaffMedicalRequestPayment = verifyStaffPayment;
 export async function getDuplicateFlags() {
   const response = await api.get("/staff/duplicate-flags");
   return response.data.flags;
+}
+
+export async function getStaffRecordClaims(filters = {}) {
+  const response = await api.get("/staff/record-claims", { params: filters });
+  return response.data;
+}
+
+export async function getStaffRecordLinks(filters = {}) {
+  const response = await api.get("/staff/record-links", { params: filters });
+  return response.data;
+}
+
+export async function reviewStaffDuplicateFlag(flagId, details) {
+  const response = await api.post(`/staff/duplicate-flags/${flagId}/review`, details);
+  return response.data.item;
 }
 
 export async function getPatientPendingRecordClaims(patientId) {

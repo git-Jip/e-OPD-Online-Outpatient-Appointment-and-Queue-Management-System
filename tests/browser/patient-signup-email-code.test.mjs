@@ -125,6 +125,21 @@ try {
   }));
   const pending = () => page.evaluate(() => JSON.parse(globalThis.sessionStorage.getItem("eopd_patient_signup_verification")));
   await page.goto(url);
+  // The same patient rules used at the counter must still gate signup.
+  await page.getByRole("button", {name: "Edit patient information", exact: true}).click();
+  await page.locator('input[name="firstName"]').fill("Fixture2");
+  await page.getByRole("button", {name: "Continue", exact: true}).click();
+  await expect(page.getByText("First name cannot contain numbers.", {exact: true})).toBeVisible();
+  await expect(page.getByText("Enter an 11-digit contact number.", {exact: true})).toBeVisible();
+  await expect(page.getByText("Enter a birth date before today.", {exact: true})).toBeVisible();
+  await expect(page.getByText("Address must contain at least 5 characters.", {exact: true})).toBeVisible();
+  assert.equal((await actions("signup")).length, 0);
+  await page.locator('input[name="firstName"]').fill("Fixture");
+  await page.locator('input[name="contactNumber"]').fill("09123456789");
+  await page.locator('input[name="dateOfBirth"]').fill("2000-02-29");
+  await page.locator('input[name="addressLine"]').fill("Fixture Street");
+  await page.getByRole("button", {name: "Continue", exact: true}).click();
+  await expect(page.getByRole("heading", {name: "Create your account", exact: true})).toBeVisible();
   const password = page.getByLabel("Password", {exact: true});
   const confirmation = page.getByLabel("Confirm password", {exact: true});
   await page.getByLabel("Email address", {exact: true}).fill("Patient@Example.test");

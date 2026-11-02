@@ -5,7 +5,10 @@ import {
   createMedicalRequestSchema,
   idParamSchema,
   medicalRequestPriceQuerySchema,
+  recordClaimFromProfileSchema,
+  recordClaimMatchSchema,
   recordClaimTargetParamSchema,
+  submitRecordClaimSchema,
   updatePatientProfileSchema,
 } from "../common/validators/patientSchemas.js";
 import {
@@ -26,7 +29,10 @@ import {
 import { requestAuditContext } from "../services/auditService.js";
 import {
   dismissRecordClaim,
+  findMyRecordClaimMatches,
   listMyRecordClaims,
+  submitRecordClaim,
+  submitRecordClaimFromProfile,
 } from "../services/patientRecordClaimService.js";
 import { getPatientQueues } from "../services/queueService.js";
 import {
@@ -61,10 +67,27 @@ export async function getRecordClaims(req, res) {
   res.json({ claims });
 }
 
-export function retireRecordClaimRequest(_req, res) {
-  res.status(410).json({
-    message: "New record requests are closed. Visit the OPD counter to connect your hospital record.",
-    details: { code: "COUNTER_CONNECTION_REQUIRED" },
+export async function createRecordClaim(req, res) {
+  const input = submitRecordClaimSchema.parse(req.body);
+  const claim = await submitRecordClaim(requestAuditContext(req), input);
+  res.status(201).json({
+    message: "Request received. Visit the OPD counter with your physical ID to connect your previous record.",
+    claim,
+  });
+}
+
+export async function getRecordClaimMatches(req, res) {
+  const input = recordClaimMatchSchema.parse(req.body);
+  const candidates = await findMyRecordClaimMatches(requestAuditContext(req), input);
+  res.json({ candidates });
+}
+
+export async function createRecordClaimFromProfile(req, res) {
+  const input = recordClaimFromProfileSchema.parse(req.body ?? {});
+  const claim = await submitRecordClaimFromProfile(requestAuditContext(req), input);
+  res.status(201).json({
+    message: "Request received. Visit the OPD counter with your physical ID to connect your previous record.",
+    claim,
   });
 }
 

@@ -1,3 +1,4 @@
+import { patientAccountUserId } from "./patientRecordAccessService.js";
 import { createHash } from "node:crypto";
 import { prisma } from "../config/prisma.js";
 import { resolveDoctorSpecialization, resolveDoctorSubSpecialization } from "./doctorSpecializationService.js";
@@ -777,7 +778,7 @@ export async function addDoctorUnavailability(userId, input) {
 
       await transaction.notification.create({
         data: {
-          userId: appointment.patient.userId,
+          userId: await patientAccountUserId(appointment.patient, transaction),
           appointmentId: appointment.id,
           queueEntryId: appointment.queue?.id ?? null,
           type: "DOCTOR_CANCELLATION",
@@ -902,7 +903,7 @@ export async function cancelDoctorAppointmentsByDate(userId, input) {
 
           await transaction.notification.create({
             data: {
-              userId: appointment.patient.userId,
+              userId: await patientAccountUserId(appointment.patient, transaction),
               appointmentId: appointment.id,
               queueEntryId: appointment.queue?.id ?? null,
               type: "DOCTOR_CANCELLATION",
@@ -1125,7 +1126,7 @@ export async function recordDoctorAppointmentDiagnosis(
       });
       await ensureConsultationCharge(transaction, userId, appointment.id);
       await transaction.notification.create({ data: {
-        userId: appointment.patient.userId, appointmentId: appointment.id, queueEntryId: appointment.queue.id,
+        userId: await patientAccountUserId(appointment.patient, transaction), appointmentId: appointment.id, queueEntryId: appointment.queue.id,
         type: "QUEUE_UPDATE", channel: "IN_APP", status: "SENT", sentAt: completedAt,
         ...patientQueueStatusNotice({ ...appointment.queue, appointment }, "COMPLETED", doctor.roomNumber),
       } });
@@ -1590,7 +1591,7 @@ export async function updateSecretaryQueueEntryStatus(
 
         await transaction.notification.create({
           data: {
-            userId: queue.patient.userId,
+            userId: await patientAccountUserId(queue.patient, transaction),
             appointmentId: queue.appointmentId,
             queueEntryId: queue.id,
             type: "QUEUE_UPDATE",
@@ -1902,7 +1903,7 @@ export async function verifySecretaryPriorityRequest(
     });
     await transaction.notification.create({
       data: {
-        userId: existing.patient.userId,
+        userId: await patientAccountUserId(existing.patient, transaction),
         appointmentId: existing.appointmentId,
         queueEntryId: existing.queueEntryId,
         type: "QUEUE_UPDATE",
@@ -1995,7 +1996,7 @@ export async function notifySecretaryQueueEntry(userId, queueId, noticeType) {
 
     await transaction.notification.create({
       data: {
-        userId: queue.patient.userId,
+        userId: await patientAccountUserId(queue.patient, transaction),
         appointmentId: queue.appointmentId,
         queueEntryId: queue.id,
         type: "QUEUE_UPDATE",
@@ -2181,7 +2182,7 @@ export async function cancelDoctorAppointment(
 
       await transaction.notification.create({
         data: {
-          userId: appointment.patient.userId,
+          userId: await patientAccountUserId(appointment.patient, transaction),
           appointmentId: appointment.id,
           queueEntryId: appointment.queue?.id ?? null,
           type: "DOCTOR_CANCELLATION",

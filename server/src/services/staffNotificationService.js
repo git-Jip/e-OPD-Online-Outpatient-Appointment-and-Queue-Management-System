@@ -70,6 +70,27 @@ export async function notifyMedicalRequestSubmitted(database, request, { publish
   }, { publish });
 }
 
+export async function notifyRecordClaimSubmitted(database, event, { publish = false } = {}) {
+  const staff = await database.oPDStaff.findMany({
+    where: {
+      isActive: true,
+      user: {
+        status: "ACTIVE", deletedAt: null,
+        role: {
+          code: "OPD_STAFF", isActive: true,
+          permissions: { some: { permission: { code: "PATIENT_RECORD_CLAIM_REVIEW" } } },
+        },
+      },
+    },
+    select: { userId: true },
+  });
+  return notifyRecipients(database, staff.map(({ userId }) => userId), {
+    key: `record-link:${event.id}`,
+    title: "Patient record link request",
+    message: "A patient requested connection to a previous hospital record. Open Patients > Record Links to verify their physical ID and signed-in account at the counter.",
+  }, { publish });
+}
+
 export async function checkStaffNotifications(
   database = prisma,
   now = new Date(),
@@ -192,10 +213,7 @@ export async function checkStaffNotifications(
     action: "PATIENT_RECORD_CLAIM_SUBMITTED",
     createdAt: { gte: since, lte: now },
   }, { id: true, entityId: true, createdAt: true }, async (event) => {
-    created += await notifyRecipients(database, opdIds, {
-      key: `record-link:${event.id}`, title: "Patient record link request",
-      message: "A patient requested a link to an existing record. Verify identity in the record link queue.",
-    });
+    created += await notifyRecordClaimSubmitted(database, event, { publish: true });
   });
 
   return created;

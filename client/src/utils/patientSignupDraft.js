@@ -60,15 +60,50 @@ export function savePatientSignupDraft(choice, details) {
   return true;
 }
 
-export function bindPatientSignupDraft(user) {
+export function setPatientSignupDraftEmail(email) {
   const draft = getPatientSignupDraft();
-  if (!draft) return false;
-  if (!user?.id || user.role !== "PATIENT" || user.profileComplete || user.pendingRecordClaim) {
+  const intendedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+  if (!draft || intendedEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(intendedEmail)) return false;
+  sessionStorage.setItem(storageKey, JSON.stringify({ ...draft, intendedEmail }));
+  return true;
+}
+
+export function startPatientSignupOAuth() {
+  const draft = getPatientSignupDraft();
+  if (!draft || draft.boundUserId || draft.recoveryUserId) return false;
+  sessionStorage.setItem(storageKey, JSON.stringify({
+    ...draft, intendedEmail: undefined, intendedAuthUserId: undefined, oauthStartedAt: Date.now(),
+  }));
+  return true;
+}
+
+export function bindPatientSignupOAuth(authUser, isSignupCallback) {
+  const draft = getPatientSignupDraft();
+  const email = authUser?.email?.trim().toLowerCase();
+  if (!isSignupCallback || !draft || draft.boundUserId || draft.recoveryUserId || !authUser?.id || !email ||
+      !Number.isFinite(draft.oauthStartedAt) || draft.oauthStartedAt < draft.createdAt ||
+      draft.oauthStartedAt > Date.now()) return false;
+  if ((draft.intendedAuthUserId && draft.intendedAuthUserId !== authUser.id) ||
+      (draft.intendedEmail && draft.intendedEmail !== email)) {
     clearPatientSignupDraft();
     clearPatientSignupChoice();
     return false;
   }
-  if (draft.boundUserId && draft.boundUserId !== user.id) {
+  sessionStorage.setItem(storageKey, JSON.stringify({ ...draft, intendedAuthUserId: authUser.id, intendedEmail: email }));
+  return true;
+}
+
+export function bindPatientSignupDraft(user) {
+  const draft = getPatientSignupDraft();
+  if (!draft) return false;
+  if (!user?.id || user.role !== "PATIENT" || user.profileComplete) {
+    clearPatientSignupDraft();
+    clearPatientSignupChoice();
+    return false;
+  }
+  if ((draft.boundUserId && draft.boundUserId !== user.id) ||
+      (draft.recoveryUserId && draft.recoveryUserId !== user.id) ||
+      (draft.intendedEmail && draft.intendedEmail !== user.email?.trim().toLowerCase())) {
     clearPatientSignupDraft();
     clearPatientSignupChoice();
     return false;
@@ -90,7 +125,9 @@ export function isCurrentClerkSignup(signUp, clerkUserId, sessionId) {
 export function reconcilePatientSignupDraft(user, createdDuringSync, currentClerkSignup = false) {
   const draft = getPatientSignupDraft();
   if (!draft) return false;
-  if (createdDuringSync || draft.boundUserId === user?.id) {
+  const sameSignupEmail = typeof draft.intendedEmail === "string" && draft.intendedEmail.length > 0 &&
+    draft.intendedEmail === user?.email?.trim().toLowerCase();
+  if (createdDuringSync || draft.boundUserId === user?.id || sameSignupEmail) {
     return bindPatientSignupDraft(user);
   }
   if (
@@ -98,7 +135,6 @@ export function reconcilePatientSignupDraft(user, createdDuringSync, currentCler
     user?.id &&
     user?.role === "PATIENT" &&
     !user.profileComplete &&
-    !user.pendingRecordClaim &&
     !draft.boundUserId &&
     (!draft.recoveryUserId || draft.recoveryUserId === user.id)
   ) {

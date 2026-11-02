@@ -78,6 +78,12 @@ try {
     if (request.method() === "GET" && url.pathname === "/api/notifications") {
       return route.fulfill({ json: { notifications: [], unreadCount: 0 } });
     }
+    if (request.method() === "GET" && url.pathname === "/api/patient/profile") {
+      return route.fulfill({ json: { profile: { hasMatchingPreviousRecord: false, recordConnected: false } } });
+    }
+    if (request.method() === "GET" && url.pathname === "/api/patient/record-claims") {
+      return route.fulfill({ json: { claims: [] } });
+    }
     if (request.method() === "GET" && url.pathname === "/api/patient/medical-requests") {
       return route.fulfill({ json: { requests } });
     }

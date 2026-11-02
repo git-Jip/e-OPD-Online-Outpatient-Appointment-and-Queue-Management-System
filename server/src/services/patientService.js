@@ -1,5 +1,7 @@
 import { prisma } from "../config/prisma.js";
+import { Prisma } from "../generated/prisma/client.ts";
 import { AppError } from "../common/utils/AppError.js";
+import { updatePatientProfileSchema } from "../common/validators/patientSchemas.js";
 import { patientContactFields } from "../common/utils/phone.js";
 import {
   lockUserForUpdate,
@@ -10,63 +12,29 @@ import {
   findClaimCandidates,
   findDuplicateRecordSuspects,
   flagSuspectedDuplicates,
-  maskCandidate,
 } from "./patientMatchService.js";
-
-/* Stands between a patient completing their profile and a second record being
-   created for someone the hospital already has on file.
- *
- * Refuses rather than warns, because there is no merge: once both records
- * exist, nothing in the system can join them. The patient is never stuck --
- * they can say the record is not theirs and continue immediately -- but that
- * has to be a decision they make, not a default they walk past. */
-async function guardAgainstExistingRecord(database, userId, input) {
-  const pending = await database.patientRecordClaim.findFirst({
-    where: { claimantUserId: userId, status: "PENDING" },
-    select: { id: true },
-  });
-
-  if (pending) {
-    throw new AppError(
-      "Your request to link an existing hospital record is still being verified at the OPD counter.",
-      409,
-      { code: "PATIENT_RECORD_CLAIM_PENDING", claimId: pending.id },
-    );
-  }
-
-  const candidates = await findClaimCandidates(database, {
-    firstName: input.firstName,
-    lastName: input.lastName,
-    dateOfBirth: input.dateOfBirth,
-    contactNumber: input.contactNumber,
-    excludeForClaimantUserId: userId,
-  });
-
-  if (candidates.length === 0) {
-    return;
-  }
-
-  throw new AppError(
-    "We found a hospital record that may already be yours. Confirm it at the OPD counter, or tell us it is not you.",
-    409,
-    {
-      code: "PATIENT_RECORD_MATCH_FOUND",
-      candidates: candidates.map((candidate) => maskCandidate(candidate, input)),
-    },
-  );
-}
 
 export async function getPatientForUser(userId) {
   const patient = await prisma.patient.findUnique({
     where: { userId },
     include: {
       user: {
-        select: { email: true, status: true },
+        select: { email: true, status: true, claimedAt: true },
       },
     },
   });
 
   if (!patient) {
+    const account = await prisma.user.findUnique({ where: { id: userId } });
+    const saved = updatePatientProfileSchema.safeParse(account?.pendingPatientProfile);
+    if (saved.success) {
+      try {
+        await updatePatientProfile({ actorUserId: userId }, { ...saved.data, needsCompletion: true });
+      } catch (error) {
+        if (error.details?.code !== "PATIENT_PROFILE_SETUP_STALE") throw error;
+      }
+      return getPatientForUser(userId);
+    }
     throw new AppError("Patient profile not found.", 404);
   }
 
@@ -86,15 +54,19 @@ export async function getPatientProfileForUser(userId) {
   }
 
   if (user.patient) {
-    return serializePatientProfile({
+    return patientProfileWithRecordMatch({
       ...user.patient,
       user: {
         email: user.email,
         status: user.status,
+        claimedAt: user.claimedAt,
       },
-    });
+    }, userId);
   }
 
+  const savedProfile = updatePatientProfileSchema.safeParse(user.pendingPatientProfile);
+  if (savedProfile.success) return patientProfileWithRecordMatch(await getPatientForUser(userId), userId);
+  const saved = savedProfile.success ? savedProfile.data : null;
   return {
     id: "",
     email: user.email,
@@ -108,19 +80,42 @@ export async function getPatientProfileForUser(userId) {
     city: "",
     province: "",
     postalCode: "",
-    dateOfBirth: "",
     isExistingHospitalPatient: false,
     hospitalPatientNumber: "",
-    lastHospitalVisitDate: "",
     previousHospitalDoctor: "",
     priorityCategory: "",
+    ...saved,
+    dateOfBirth: saved?.dateOfBirth.toISOString().slice(0, 10) ?? "",
+    lastHospitalVisitDate: saved?.lastHospitalVisitDate?.toISOString().slice(0, 10) ?? "",
+    hasSavedSignupDetails: Boolean(saved),
+    recordConnected: Boolean(user.claimedAt),
+    hasMatchingPreviousRecord: false,
     needsCompletion: true,
+  };
+}
+
+async function patientProfileWithRecordMatch(patient, userId, database = prisma) {
+  const profile = serializePatientProfile(patient);
+  const candidates = profile.recordConnected ? [] : await findClaimCandidates(database, {
+    firstName: patient.firstName,
+    lastName: patient.lastName,
+    dateOfBirth: patient.dateOfBirth,
+    // Require name and birth date in the query itself. A family phone number
+    // must not fill the bounded candidate list before an exact match is found.
+    excludeForClaimantUserId: userId,
+  });
+  return {
+    ...profile,
+    // Shared family contact numbers alone must not prompt a record connection.
+    hasMatchingPreviousRecord: candidates.some(({ matchReason }) =>
+      matchReason === "NAME_DOB" || matchReason === "PHONE_AND_NAME_DOB"),
   };
 }
 
 export function serializePatientProfile(patient) {
   return {
     id: patient.id,
+    recordConnected: Boolean(patient.user.claimedAt),
     email: patient.user.email,
     firstName: patient.firstName,
     middleName: patient.middleName ?? "",
@@ -146,13 +141,11 @@ export async function updatePatientProfile(context, input) {
   const userId = context.actorUserId;
 
   try {
-    const updatedPatient = await runSerializableTransaction(
+    const updatedProfile = await runSerializableTransaction(
       prisma,
       async (transaction) => {
-        /* Claim submission takes this same lock. Without it, a profile request
-           can observe no pending claim, a claim can then be inserted, and the
-           profile request can create the duplicate record that this feature is
-           meant to prevent. */
+        // Profile setup and counter verification share the account lock. The
+        // current profile is independent of access to an older hospital record.
         await lockUserForUpdate(transaction, userId);
 
         const existingPatient = await transaction.patient.findUnique({
@@ -162,26 +155,9 @@ export async function updatePatientProfile(context, input) {
         if (input.needsCompletion) {
           if (existingPatient) {
             throw new AppError(
-              "Your hospital record is now connected. Reload your profile before making changes.",
+              "Your patient profile is already saved. Reload your profile before making changes.",
               409,
               { code: "PATIENT_PROFILE_SETUP_STALE" },
-            );
-          }
-          const boundPairing = await transaction.patientAccountPairing.findFirst({
-            where: {
-              claimantUserId: userId,
-              boundAt: { not: null },
-              consumedAt: null,
-              cancelledAt: null,
-              expiresAt: { gt: new Date() },
-            },
-            select: { id: true },
-          });
-          if (boundPairing) {
-            throw new AppError(
-              "Your account is waiting for the OPD counter check. Cancel the code before setting up a new profile.",
-              409,
-              { code: "PATIENT_ACCOUNT_PAIRING_PENDING" },
             );
           }
         }
@@ -194,7 +170,12 @@ export async function updatePatientProfile(context, input) {
           if (!/^[0-9]{11}$/.test(input.contactNumber)) {
             throw new AppError("Enter an 11-digit contact number.", 400);
           }
-          await guardAgainstExistingRecord(transaction, userId, input);
+          // Signup creates only this account's current profile. Matching an old
+          // record grants no access and must not block normal patient activity.
+          const candidates = await findClaimCandidates(transaction, {
+            ...input, excludeForClaimantUserId: userId,
+          });
+          if (candidates.length) await auditMatchSurfaced({ ...context, database: transaction }, candidates.length);
         }
 
         const profileData = {
@@ -225,15 +206,21 @@ export async function updatePatientProfile(context, input) {
           ? await transaction.patient.update({
               where: { id: existingPatient.id },
               data: profileData,
-              include: { user: { select: { email: true, status: true } } },
+              include: { user: { select: { email: true, status: true, claimedAt: true } } },
             })
           : await transaction.patient.create({
               data: {
                 userId,
                 ...profileData,
               },
-              include: { user: { select: { email: true, status: true } } },
+              include: { user: { select: { email: true, status: true, claimedAt: true } } },
             });
+
+        if (!existingPatient) {
+          await transaction.user.update({
+            where: { id: userId }, data: { pendingPatientProfile: Prisma.DbNull },
+          });
+        }
 
         /* These matches point at records that already belong to someone, so
            there is nothing the patient can claim and no reason to hold them up.
@@ -257,20 +244,12 @@ export async function updatePatientProfile(context, input) {
           }
         }
 
-        return patient;
+        return patientProfileWithRecordMatch(patient, userId, transaction);
       },
     );
 
-    return serializePatientProfile(updatedPatient);
+    return updatedProfile;
   } catch (error) {
-    if (error.details?.code === "PATIENT_RECORD_MATCH_FOUND") {
-      /* The profile transaction is intentionally rolled back on a match. The
-         disclosure audit must therefore be written after rollback, before the
-         masked candidates are returned to the patient. */
-      await auditMatchSurfaced(context, error.details.candidates.length);
-      throw error;
-    }
-
     if (error.code === "P2002") {
       throw new AppError(
         "Your patient profile was created by another request. Reload and try again.",

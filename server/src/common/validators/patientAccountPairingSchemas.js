@@ -19,5 +19,6 @@ export const bindAccountPairingSchema = z.object({
 
 export const completeAccountPairingSchema = z.object({
   physicalIdChecked: z.literal(true),
+  expectedLegacyClaimId: z.string().uuid().optional(),
   note: z.string().trim().max(500).optional(),
 }).strict();

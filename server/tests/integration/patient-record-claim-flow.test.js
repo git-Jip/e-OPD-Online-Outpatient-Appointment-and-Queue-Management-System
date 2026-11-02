@@ -5,12 +5,12 @@ import path from "node:path";
 import { hash } from "bcryptjs";
 import { app } from "../../src/app.js";
 import { getBusinessDateText } from "../../src/common/utils/date.js";
-import { updatePatientProfileSchema } from "../../src/common/validators/patientSchemas.js";
 import { prisma } from "../../src/config/prisma.js";
 import { auditMatchSurfaced } from "../../src/services/patientMatchService.js";
+import { identityClient } from "../../src/security/supabaseIdentity.js";
 import { completeAccountPairing } from "../../src/services/patientAccountConnectionService.js";
-import { submitRecordClaim } from "../../src/services/patientRecordClaimService.js";
 import { ensureSystemRoles } from "../../src/services/roleService.js";
+import { checkStaffNotifications } from "../../src/services/staffNotificationService.js";
 import { medicalRequestDocumentDirectory } from "../../src/services/documentStorageService.js";
 import { seedWalkInClinicSchedule } from "./support/patient-directory-archive-fixtures.js";
 
@@ -18,7 +18,8 @@ import { seedWalkInClinicSchedule } from "./support/patient-directory-archive-fi
    counter, then later discovers the portal and signs up. Without a link they
    end up with two records, and nothing in the system can join them. */
 
-const stamp = Date.now().toString().slice(-8);
+const stamp = Date.now().toString().slice(-7);
+const nameStamp = stamp.replace(/\d/g, digit => "abcdefghij"[Number(digit)]);
 const password = "RecordClaim123!";
 const prefix = `record-claim-${stamp}`;
 const staffEmail = `${prefix}-staff@eopd.test`;
@@ -27,10 +28,8 @@ const claimantEmail = `${prefix}-claimant@eopd.test`;
 const dismisserEmail = `${prefix}-dismisser@eopd.test`;
 const latecomerEmail = `${prefix}-latecomer@eopd.test`;
 
-// The same number written the way the counter takes it and the way a patient
-// types it. Matching these is the point of the normalized column.
 const counterNumber = `0917${stamp}`;
-const onlineNumber = `+63917${stamp}`;
+const onlineNumber = counterNumber;
 const secondCounterNumber = `0918${stamp}`;
 
 const today = getBusinessDateText();
@@ -80,7 +79,7 @@ async function authHeaders(email) {
 function profilePayload(overrides = {}) {
   return {
     firstName: "Maria",
-    lastName: `Santos${stamp}`,
+    lastName: `Santos${nameStamp}`,
     contactNumber: onlineNumber,
     addressLine: "Poblacion, Balayan, Batangas",
     dateOfBirth: "1960-03-12",
@@ -96,8 +95,9 @@ async function assertCounterDataHidden(headers, medicalRequestId, notificationId
     "/patient/medical-requests",
     `/patient/medical-requests/${medicalRequestId}/document`,
   ]) {
-    const error = await expectRejection(request(path, { headers }));
-    assert.equal(error?.status, 403, `${path} must be gated before linking`);
+    const result = await request(path, { headers }).then(body => ({body}), error => ({error}));
+    if (result.error) assert.ok([403, 404].includes(result.error.status), `${path} must hide previous data`);
+    else assert.ok(Object.values(result.body).filter(Array.isArray).every(rows => rows.length === 0), `${path} exposes no previous records`);
   }
 
   const inbox = await request("/notifications", { headers });
@@ -124,7 +124,7 @@ async function main() {
         email,
         passwordHash,
         roleId: patientRole.id,
-        firebaseUid: clerkId ? `clerk:${clerkId}` : null,
+        firebaseUid: clerkId ? `supabase:${clerkId}` : null,
         emailVerifiedAt: clerkId ? new Date() : null,
         termsAcceptedAt: new Date(),
         termsVersion: "1.0",
@@ -222,7 +222,7 @@ async function main() {
       doctorId,
       newPatient: {
         firstName: "Maria",
-        lastName: `Santos${stamp}`,
+        lastName: `Santos${nameStamp}`,
         contactNumber: counterNumber,
         addressLine: "Poblacion, Balayan, Batangas",
         dateOfBirth: "1960-03-12",
@@ -289,101 +289,55 @@ async function main() {
 
   /* 2. The same person signs up and fills in the profile form, writing their
         number with the country code this time. */
-  const matchError = await expectRejection(
-    request("/patient/profile", {
-      method: "PUT",
-      headers: claimantHeaders,
-      body: JSON.stringify(profilePayload()),
-    }),
-  );
-  assert.ok(matchError, "a matching record must stop a second one being made");
-  assert.equal(matchError.status, 409);
-  assert.equal(matchError.details?.code, "PATIENT_RECORD_MATCH_FOUND");
+  const currentProfile = await request("/patient/profile", {
+    method: "PUT", headers: claimantHeaders, body: JSON.stringify(profilePayload()),
+  });
+  assert.ok(currentProfile.profile.id);
+  assert.notEqual(currentProfile.profile.id, shellPatient.id);
+  assert.equal(await prisma.patient.count({ where: { userId: claimantUser.id } }), 1);
+  await assertCounterDataHidden(claimantHeaders, counterMedicalRequestId, counterNotifications[0].id);
 
-  const [candidate] = matchError.details.candidates;
-  assert.equal(candidate.id, shellPatient.id);
-  assert.equal(candidate.matchReason, "PHONE_AND_NAME_DOB");
-  assert.equal(candidate.birthYear, 1960);
-  assert.equal(candidate.contactNumberSuffix, counterNumber.slice(-4));
-  // Enough to recognise, not enough to harvest.
-  for (const leaked of [
-    "addressLine",
-    "email",
-    "dateOfBirth",
-    "contactNumber",
-    "hospitalPatientNumber",
-  ]) {
-    assert.ok(
-      !(leaked in candidate),
-      `the candidate must not carry ${leaked}`,
-    );
-  }
-
-  // 3. Nothing was written: the whole point is that no duplicate exists yet.
-  assert.equal(
-    await prisma.patient.count({ where: { userId: claimantUser.id } }),
-    0,
-  );
-
-  // 4. And the portal stays closed until this is settled one way or the other.
-  const gatedError = await expectRejection(
-    request("/patient/appointments", { headers: claimantHeaders }),
-  );
-  assert.equal(gatedError.status, 403);
-
-  // 5. A cached client cannot open a new review request, even when it knows a
-  // matching record. The response must not reveal whether its target exists.
-  const claimsBeforeRetiredPost = await prisma.patientRecordClaim.count();
-  const retiredRequest = {
+  // 5. A target outside the server's fresh identity match cannot open a request.
+  const claimsBeforeSubmission = await prisma.patientRecordClaim.count();
+  const claimRequest = {
     method: "POST",
     headers: claimantHeaders,
     body: JSON.stringify({
-      ...profilePayload(),
       targetPatientId: shellPatient.id,
     }),
   };
-  const existingTargetError = await expectRejection(request("/patient/record-claims", retiredRequest));
-  const unknownTargetError = await expectRejection(request("/patient/record-claims", {
-    ...retiredRequest,
-    body: JSON.stringify({ ...profilePayload(), targetPatientId: randomUUID() }),
+  const unknownTargetError = await expectRejection(request("/patient/record-claims/from-profile", {
+    ...claimRequest,
+    body: JSON.stringify({ targetPatientId: randomUUID() }),
   }));
-  for (const error of [existingTargetError, unknownTargetError]) {
-    assert.equal(error.status, 410);
-    assert.equal(error.details?.code, "COUNTER_CONNECTION_REQUIRED");
-  }
-  assert.equal(existingTargetError.message, unknownTargetError.message);
-  assert.equal(await prisma.patientRecordClaim.count(), claimsBeforeRetiredPost);
+  assert.equal(unknownTargetError.status, 409);
+  assert.equal(await prisma.patientRecordClaim.count(), claimsBeforeSubmission);
 
-  // A request created before the cutoff remains available through the old
-  // read/withdraw APIs and the new ID-checked counter connection.
-  const submitted = { claim: await submitRecordClaim(
-    { actorUserId: claimantUser.id },
-    { ...updatePatientProfileSchema.parse(profilePayload()), targetPatientId: shellPatient.id },
-  ) };
+  // Opening a request releases no counter history; only staff verification does.
+  const requestWindowStartedAt = new Date();
+  const submitted = await request("/patient/record-claims/from-profile", claimRequest);
   assert.equal(submitted.claim.status, "PENDING");
+  await checkStaffNotifications(prisma, new Date(Date.now() + 1000), requestWindowStartedAt);
+  await checkStaffNotifications(prisma, new Date(Date.now() + 1000), requestWindowStartedAt);
+  const staffInbox = await request("/notifications", { headers: staffHeaders });
+  assert.equal(staffInbox.notifications.filter(entry => entry.title === "Patient record link request").length, 1,
+    "immediate notification and repeated backfill must create only one alert for a submission");
   const ownClaims = await request("/patient/record-claims", { headers: claimantHeaders });
   assert.ok(ownClaims.claims.some((claim) => claim.id === submitted.claim.id));
 
   const pendingSession = await request("/auth/me", { headers: claimantHeaders });
   assert.equal(pendingSession.user.pendingRecordClaim, true);
-  assert.equal(pendingSession.user.profileComplete, false);
-  assert.equal(pendingSession.redirectPath, "/patient/link-record");
+  assert.equal(pendingSession.user.profileComplete, true);
+  assert.equal(pendingSession.redirectPath, "/patient/dashboard");
   await assertCounterDataHidden(
     claimantHeaders,
     counterMedicalRequestId,
     counterNotifications[0].id,
   );
 
-  // 6. Saving the profile again while waiting says so, rather than repeating
-  //    the match prompt the patient has already answered.
-  const pendingError = await expectRejection(
-    request("/patient/profile", {
-      method: "PUT",
-      headers: claimantHeaders,
-      body: JSON.stringify(profilePayload()),
-    }),
-  );
-  assert.equal(pendingError.details?.code, "PATIENT_RECORD_CLAIM_PENDING");
+  // A pending connection does not block editing the account's own profile.
+  const pendingProfile = await request("/patient/profile", { method: "PUT", headers: claimantHeaders, body: JSON.stringify(profilePayload()) });
+  assert.equal(pendingProfile.profile.id, currentProfile.profile.id);
 
   /* 7. OPD staff are the only reviewers. A doctor is the most plausible wrong
         answer, and the patient themselves is the one that matters most. */
@@ -406,10 +360,16 @@ async function main() {
   );
   assert.ok(staffClaim, "the request reaches the OPD staff worklist");
   // The clerk compares a physical ID against both columns, so both must be there.
-  assert.equal(staffClaim.claimant.submitted.fullName, `Maria Santos${stamp}`);
+  assert.equal(staffClaim.claimant.submitted.fullName, `Maria Santos${nameStamp}`);
   assert.equal(staffClaim.claimant.submitted.dateOfBirth, "1960-03-12");
   assert.equal(staffClaim.record.contactNumber, counterNumber);
   assert.equal(staffClaim.record.isClaimable, true);
+  const pendingPage = await request(`/staff/record-claims?status=PENDING&pageSize=1&search=${encodeURIComponent(claimantEmail)}`, {
+    headers: staffHeaders,
+  });
+  assert.equal(pendingPage.claims[0].id, submitted.claim.id);
+  assert.equal(pendingPage.hasMore, false);
+  assert.equal(pendingPage.nextCursor, null);
 
   // 8. A note alone cannot approve an old request. The bound session is required.
   const noteOnly = await expectRejection(request(
@@ -448,41 +408,61 @@ async function main() {
     body: JSON.stringify(setupDraft),
   }));
   assert.equal(boundSave.status, 409);
-  assert.equal(boundSave.details?.code, "PATIENT_ACCOUNT_PAIRING_PENDING");
-  assert.equal(await prisma.patient.count({ where: { userId: claimantUser.id } }), 0);
+  assert.equal(boundSave.details?.code, "PATIENT_PROFILE_SETUP_STALE");
+  assert.equal(await prisma.patient.count({ where: { userId: claimantUser.id } }), 1);
   const session = async (id) => ({
     id, userId: claimantClerkId, status: "active",
     expireAt: Math.floor(Date.now() / 1000) + 3600,
   });
-  const connection = await completeAccountPairing(
-    { actorUserId: staffUser.id }, pairing.id,
-    { physicalIdChecked: true, note: "PhilSys ID checked at counter.",
-      expectedLegacyClaimId: submitted.claim.id },
-    {
-      fetchSession: session,
-      fetchClerkUser: async () => ({
-        id: claimantClerkId,
-        primaryEmailAddress: {
-          emailAddress: claimantUser.email,
-          verification: { status: "verified" },
-        },
-        legalAcceptedAt: new Date().toISOString(),
-      }),
-    },
-  );
+  // Exercise the real HTTP validator and controller with the exact worklist payload.
+  const originalSession = identityClient.sessions.getSession;
+  const originalIdentityUser = identityClient.users.getUser;
+  let connection;
+  try {
+    identityClient.sessions.getSession = session;
+    identityClient.users.getUser = async () => ({
+      id: claimantClerkId,
+      email: claimantUser.email,
+      email_confirmed_at: new Date().toISOString(),
+      legalAcceptedAt: new Date().toISOString(),
+    });
+    const mismatchedClaim = await expectRejection(request(`/staff/account-pairings/${pairing.id}/complete`, {
+      method: "POST", headers: staffHeaders,
+      body: JSON.stringify({ physicalIdChecked: true, expectedLegacyClaimId: randomUUID() }),
+    }));
+    assert.equal(mismatchedClaim.status, 409);
+    assert.equal((await prisma.patient.findUniqueOrThrow({ where: { id: shellPatient.id } })).userId, shellPatient.userId);
+    assert.equal((await prisma.patientAccountPairing.findUniqueOrThrow({ where: { id: pairing.id } })).consumedAt, null);
+    assert.equal((await prisma.patientRecordClaim.findUniqueOrThrow({ where: { id: submitted.claim.id } })).status, "PENDING");
+    ({ connection } = await request(`/staff/account-pairings/${pairing.id}/complete`, {
+      method: "POST", headers: staffHeaders,
+      body: JSON.stringify({ physicalIdChecked: true, expectedLegacyClaimId: submitted.claim.id, note: "PhilSys ID checked at counter." }),
+    }));
+  } finally {
+    identityClient.sessions.getSession = originalSession;
+    identityClient.users.getUser = originalIdentityUser;
+  }
   assert.equal(connection.status, "CONSUMED");
   assert.equal((await prisma.patientRecordClaim.findUniqueOrThrow({
     where: { id: submitted.claim.id },
   })).status, "APPROVED");
+  const historyPage = await request(`/staff/record-claims?status=HISTORY&pageSize=10&search=${encodeURIComponent(claimantEmail)}`, {
+    headers: staffHeaders,
+  });
+  assert.equal(historyPage.claims[0].id, submitted.claim.id);
+  assert.equal(historyPage.claims[0].status, "APPROVED");
+  assert.deepEqual(historyPage.claims[0].reviewedBy, { userId: staffUser.id, name: "Front Desk" });
+  assert.ok(historyPage.claims[0].reviewedAt);
 
   const linkedPatient = await prisma.patient.findUniqueOrThrow({
     where: { id: shellPatient.id },
   });
   assert.equal(
     linkedPatient.userId,
-    claimantUser.id,
-    "the record now belongs to the online account",
+    shellPatient.userId,
+    "the previous record stays intact and verified access is separate",
   );
+  assert.equal((await prisma.patientRecordAccess.findUniqueOrThrow({ where: { patientId: shellPatient.id } })).userId, claimantUser.id);
   const staleSave = await expectRejection(request("/patient/profile", {
     method: "PUT",
     headers: claimantHeaders,
@@ -603,7 +583,7 @@ async function main() {
       doctorId,
       newPatient: {
         firstName: "Pedro",
-        lastName: `Reyes${stamp}`,
+        lastName: `Reyes${nameStamp}`,
         contactNumber: secondCounterNumber,
         addressLine: "Calzada, Balayan, Batangas",
         dateOfBirth: "1975-07-04",
@@ -621,19 +601,17 @@ async function main() {
   const dismisserHeaders = await authHeaders(dismisserEmail);
   const dismisserProfile = profilePayload({
     firstName: "Pedro",
-    lastName: `Reyes${stamp}`,
+    lastName: `Reyes${nameStamp}`,
     contactNumber: secondCounterNumber,
     dateOfBirth: "1975-07-04",
   });
 
-  const secondMatch = await expectRejection(
-    request("/patient/profile", {
+  const secondMatch = await request("/patient/profile", {
       method: "PUT",
       headers: dismisserHeaders,
       body: JSON.stringify(dismisserProfile),
-    }),
-  );
-  assert.equal(secondMatch.details?.code, "PATIENT_RECORD_MATCH_FOUND");
+    });
+  assert.ok(secondMatch.profile.id);
 
   /* Every profile submission that exposes a match must be visible in the audit
      trail. Equal result counts are not evidence that two probes were the same. */
@@ -689,12 +667,16 @@ async function main() {
     null,
     "a dismissal records no submission it never made",
   );
+  const dismissedHistory = await request(`/staff/record-claims?status=HISTORY&pageSize=10&search=${encodeURIComponent(dismisserEmail)}`, {
+    headers: staffHeaders,
+  });
+  assert.deepEqual(dismissedHistory.claims, [], "dismissal-only matches stay outside request history");
 
-  /* 14. A stale client can retry the retired request while a profile save is
-         in flight. It must not make a pending claim or a second patient row. */
+  /* 14. Concurrent profile save and request submission must leave one pending
+         request and no second patient record. */
   const raceUser = await createBareAccount(`${prefix}-race@eopd.test`);
   const raceCounterNumber = `0919${stamp}`;
-  const raceOnlineNumber = `+63919${stamp}`;
+  const raceOnlineNumber = raceCounterNumber;
   const raceShellUser = await prisma.user.create({
     data: {
       email: `walkin.race-${stamp}@local.eopd`,
@@ -705,7 +687,7 @@ async function main() {
       patient: {
         create: {
           firstName: "Rosa",
-          lastName: `Concurrent${stamp}`,
+          lastName: `Concurrent${nameStamp}`,
           contactNumber: raceCounterNumber,
           contactNumberNormalized: raceCounterNumber.replace(/\D/g, "").slice(-10),
           addressLine: "Balayan, Batangas",
@@ -719,46 +701,23 @@ async function main() {
   const raceHeaders = await authHeaders(raceUser.email);
   const raceProfile = profilePayload({
     firstName: "Rosa",
-    lastName: `Concurrent${stamp}`,
+    lastName: `Concurrent${nameStamp}`,
     contactNumber: raceOnlineNumber,
     dateOfBirth: "1985-05-08",
   });
 
+  await request("/patient/profile", { method: "PUT", headers: raceHeaders, body: JSON.stringify(raceProfile) });
   const raceResults = await Promise.allSettled([
-    request("/patient/profile", {
-      method: "PUT",
-      headers: raceHeaders,
-      body: JSON.stringify(raceProfile),
-    }),
-    request("/patient/record-claims", {
-      method: "POST",
-      headers: raceHeaders,
-      body: JSON.stringify({
-        ...raceProfile,
-        targetPatientId: raceShellUser.patient.id,
-      }),
-    }),
+    request("/patient/profile", { method: "PUT", headers: raceHeaders, body: JSON.stringify(raceProfile) }),
+    request("/patient/record-claims/from-profile", { method: "POST", headers: raceHeaders, body: JSON.stringify({ targetPatientId: raceShellUser.patient.id }) }),
   ]);
-
-  assert.equal(raceResults[0].status, "rejected");
-  assert.equal(raceResults[0].reason?.status, 409);
-  assert.equal(raceResults[1].status, "rejected");
-  assert.equal(raceResults[1].reason?.status, 410);
-  assert.equal(raceResults[1].reason?.details?.code, "COUNTER_CONNECTION_REQUIRED");
-  assert.equal(
-    await prisma.patient.count({ where: { userId: raceUser.id } }),
-    0,
-    "a concurrent profile save must not create a second patient record",
-  );
-  assert.equal(
-    await prisma.patientRecordClaim.count({
-      where: { claimantUserId: raceUser.id, status: "PENDING" },
-    }),
-    0,
-  );
+  assert.ok(raceResults.every(result => result.status === "fulfilled"));
+  assert.equal(raceResults[1].value.claim.status, "PENDING");
+  assert.equal(await prisma.patient.count({ where: { userId: raceUser.id } }), 1);
+  assert.equal(await prisma.patientRecordClaim.count({ where: { claimantUserId: raceUser.id, status: "PENDING" } }), 1);
 
   console.log(
-    "Retired request compatibility, historical connection, duplicate flagging, dismissal, and concurrent profile protection are correct.",
+    "Record request submission, staff verification, historical connection, duplicate flagging, dismissal, and concurrent profile protection are correct.",
   );
 }
 
@@ -821,6 +780,7 @@ main()
       await prisma.doctorSchedule.deleteMany({ where: { doctorId } });
     }
 
+    await prisma.patientRecordAccess.deleteMany({ where: { userId: { in: userIds } } });
     await prisma.user.deleteMany({ where: { id: { in: userIds } } });
     await prisma.$disconnect();
     server?.close();

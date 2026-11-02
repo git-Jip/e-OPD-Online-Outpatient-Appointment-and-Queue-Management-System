@@ -16,6 +16,7 @@ import {
 } from "./doctorService.js";
 import { expirePastAppointments } from "./appointmentExpiryService.js";
 import { getPatientForUser } from "./patientService.js";
+import { accessiblePatientIds } from "./patientRecordAccessService.js";
 import { assignQueueEntry, cancelActiveQueueEntry } from "./queueService.js";
 import { triggerSmsDispatch } from "./smsService.js";
 import { priorityDocumentMetadata, removePriorityDocument, storePriorityDocument, validatePriorityDocument } from "./priorityDocumentStorageService.js";
@@ -114,10 +115,11 @@ function serializeAppointment(appointment) {
 }
 
 export async function listPatientAppointments(userId) {
-  const patient = await getPatientForUser(userId);
-  await expirePastAppointments({ patientId: patient.id });
+  await getPatientForUser(userId);
+  const patientIds = await accessiblePatientIds(userId);
+  for (const patientId of patientIds) await expirePastAppointments({ patientId });
   const appointments = await prisma.appointment.findMany({
-    where: { patientId: patient.id },
+    where: { patientId: { in: patientIds } },
     include: { doctor: true, queue: true, priorityRequest: true },
     orderBy: [
       { createdAt: "desc" },
@@ -227,7 +229,7 @@ export async function bookPatientAppointment(userId, input, file) {
 
             const existingVisit = await transaction.appointment.findFirst({
               where: {
-                patientId: patient.id,
+                patientId: { in: await accessiblePatientIds(userId, transaction) },
                 appointmentDate,
                 status: { notIn: ["CANCELLED", "REJECTED"] },
                 ...(bookingPath === "APPOINTMENT" ? {
@@ -484,7 +486,8 @@ export async function bookPatientAppointment(userId, input, file) {
 
 export async function cancelPatientAppointment(userId, appointmentId, reason) {
   const patient = await getPatientForUser(userId);
-  await expirePastAppointments({ patientId: patient.id, appointmentId });
+  const patientIds = await accessiblePatientIds(userId);
+  for (const patientId of patientIds) await expirePastAppointments({ patientId, appointmentId });
   const cancelledAt = new Date();
   let updatedAppointment;
   try {
@@ -492,7 +495,7 @@ export async function cancelPatientAppointment(userId, appointmentId, reason) {
       prisma,
       async (transaction) => {
         const appointment = await transaction.appointment.findFirst({
-          where: { id: appointmentId, patientId: patient.id },
+          where: { id: appointmentId, patientId: { in: patientIds } },
           include: { doctor: true, queue: true },
         });
 
@@ -524,7 +527,7 @@ export async function cancelPatientAppointment(userId, appointmentId, reason) {
         const transition = await transaction.appointment.updateMany({
           where: {
             id: appointment.id,
-            patientId: patient.id,
+            patientId: appointment.patientId,
             status: appointment.status,
           },
           data: {

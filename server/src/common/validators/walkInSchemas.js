@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { getBusinessDateText } from "../utils/date.js";
+import { getPatientFieldError } from "../../../../shared/patientValidation.js";
 
 /* Walk-in validation shared by the OPD staff and doctor secretary routes.
  *
@@ -18,26 +19,23 @@ const timeSchema = z
 const optionalText = (maximum) =>
   z.string().trim().max(maximum).optional().or(z.literal(""));
 
+const patientField = (name) => z.string().trim().superRefine((value, context) => {
+  const message = getPatientFieldError(name, value, getBusinessDateText());
+  if (message) context.addIssue({ code: "custom", message });
+});
+
 export const newWalkInPatientSchema = z.object({
-  firstName: z.string().trim().min(2).max(100),
-  middleName: optionalText(100),
-  lastName: z.string().trim().min(2).max(100),
-  suffix: optionalText(20),
-  contactNumber: z
-    .string()
-    .trim()
-    .regex(/^\+?[0-9]{10,15}$/, "Enter a valid contact number."),
+  firstName: patientField("firstName"),
+  middleName: patientField("middleName").optional(),
+  lastName: patientField("lastName"),
+  suffix: patientField("suffix").optional(),
+  contactNumber: patientField("contactNumber"),
   gender: optionalText(30),
-  addressLine: z.string().trim().min(5).max(255),
+  addressLine: patientField("addressLine"),
   city: optionalText(100),
   province: optionalText(100),
   postalCode: optionalText(20),
-  dateOfBirth: z
-    .string()
-    .date()
-    .refine((date) => date < getBusinessDateText(), {
-      message: "Date of birth must be in the past.",
-    }),
+  dateOfBirth: patientField("dateOfBirth"),
 });
 
 export const walkInVisitBaseSchema = z.object({

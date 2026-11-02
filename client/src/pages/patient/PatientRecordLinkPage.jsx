@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { PatientCounterConnection } from "../../components/patient/PatientCounterConnection.jsx";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
@@ -10,8 +10,8 @@ import {
 } from "../../services/patientService.js";
 import { patientProfileSetupPath } from "../../utils/auth.js";
 
-/* An account without a patient record can present a counter code here. Earlier
- * pending requests remain visible and withdrawable until staff resolve them. */
+/* An account without a patient record can wait for staff verification or present
+ * a counter code here. Requests remain withdrawable until staff resolve them. */
 
 function formatDateTime(value) {
   return new Date(value).toLocaleString("en-PH", {
@@ -28,6 +28,7 @@ export function PatientRecordLinkPage() {
 function PatientRecordLinkContent() {
   const { user, refreshUser } = useAuth();
   const navigate = useNavigate();
+  const { state } = useLocation();
   const activeRef = useRef(false);
   const requestRef = useRef(null);
   const withdrawingRef = useRef(false);
@@ -45,6 +46,12 @@ function PatientRecordLinkContent() {
           setClaims(next);
           setError("");
         }
+        if (!next.some((claim) => claim.status === "PENDING")) {
+          const account = await refreshUser();
+          if (activeRef.current && account?.profileComplete) {
+            navigate("/patient/dashboard", { replace: true });
+          }
+        }
       } catch (requestError) {
         if (activeRef.current) setError(getApiError(requestError));
       } finally {
@@ -54,7 +61,7 @@ function PatientRecordLinkContent() {
     })();
     requestRef.current = request;
     return request;
-  }, []);
+  }, [navigate, refreshUser]);
 
   /* Both, on purpose. The socket makes the approval land while the patient is
      still looking at the screen; the interval covers a dropped connection or a
@@ -92,7 +99,7 @@ function PatientRecordLinkContent() {
       } else {
         await loadClaims();
         if (!activeRef.current) return;
-        navigate(patientProfileSetupPath, { replace: true });
+        navigate(patientProfileSetupPath, { replace: true, state: { ...state, editSignupDetails: true } });
       }
     } catch (requestError) {
       const account = await refreshUser().catch(() => null);
@@ -128,11 +135,11 @@ function PatientRecordLinkContent() {
           Hospital record
         </p>
         <h1 className="mt-3 text-4xl font-semibold tracking-tight text-ink">
-          {pending ? "Complete your counter connection" : "Connect your hospital record"}
+          {pending ? "Your record connection is pending" : "Connect your hospital record"}
         </h1>
         <p className="mt-2 text-sm font-semibold leading-6 text-ink-soft">
           {pending
-            ? "Your earlier request is still waiting. Visit the OPD counter with your physical ID and sign in privately."
+            ? "Your request was sent to OPD staff. Bring your physical ID to the OPD counter so staff can verify and connect your account."
             : "If OPD staff registered your record before you signed in, they can help you connect it here."}
         </p>
       </div>
@@ -158,20 +165,20 @@ function PatientRecordLinkContent() {
             </li>
             <li>
               <span className="font-semibold text-ink-soft">2.</span> Tell the
-              staff you have an earlier request and want to connect your signed-in account.
+              staff you have a pending record connection request and show your signed-in account.
             </li>
             <li>
-              <span className="font-semibold text-ink-soft">3.</span> Sign in privately, enter the code staff provide below, and show your ID. Staff must confirm both before the record becomes available.
+              <span className="font-semibold text-ink-soft">3.</span> Show your physical ID. Staff must verify your identity and confirm the connection before your record becomes available. If staff give you a code, enter it below.
             </li>
           </ol>
           <p className="mt-4 text-xs font-semibold text-ink-soft">
-            {`Requested ${formatDateTime(pending.submittedAt)}. This page checks for updates while it is open.`}
+            {`Requested ${formatDateTime(pending.submittedAt)}. This page checks for updates and opens your dashboard when staff complete the connection.`}
           </p>
 
           <div className="mt-6 border-t border-hairline pt-5">
             <p className="text-sm font-semibold leading-6 text-ink-soft">
               Changed your mind, or realised the record is not yours? Withdraw
-              the request and set up a new patient record instead.
+              the request. Your current account and new visits stay available.
             </p>
             <button
               type="button"
@@ -179,7 +186,7 @@ function PatientRecordLinkContent() {
               disabled={withdrawing}
               className="mt-3 inline-flex items-center justify-center rounded-xl border border-hairline px-4 py-2.5 text-sm font-semibold text-ink disabled:opacity-60"
             >
-              {withdrawing ? "Withdrawing..." : "Withdraw and continue as a new patient"}
+              {withdrawing ? "Withdrawing..." : "Withdraw request"}
             </button>
           </div>
         </div>
@@ -195,20 +202,21 @@ function PatientRecordLinkContent() {
               {`Reason given: ${rejected.reviewNote}`}
             </p>
           ) : null}
-          <p className="mt-2 text-sm font-semibold leading-6 text-ink-soft">You may continue as a new patient, or ask OPD staff at the counter about an existing record.</p>
+          <p className="mt-2 text-sm font-semibold leading-6 text-ink-soft">You can keep using your account. Ask OPD staff at the counter if you need help connecting a previous record.</p>
           <button
             type="button"
-            onClick={() => navigate(patientProfileSetupPath)}
+            onClick={() => navigate(patientProfileSetupPath, { state: { ...state, editSignupDetails: true } })}
             className="primary-action mt-4"
           >
-            Continue as a new patient
+            Return to profile
           </button>
         </div>
       )}
+      <button type="button" onClick={() => navigate("/patient/dashboard")} className="primary-action mt-6">Continue to dashboard</button>
       <div className="mt-6">
         <PatientCounterConnection key={user?.id} pending={Boolean(pending)} />
       </div>
-      <button type="button" onClick={loadClaims} className="mt-4 text-sm font-semibold text-brand-700">Refresh earlier request status</button>
+      <button type="button" onClick={loadClaims} className="mt-4 text-sm font-semibold text-brand-700">Refresh request status</button>
     </section>
   );
 }

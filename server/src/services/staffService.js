@@ -1,3 +1,4 @@
+import { patientAccountUserId } from "./patientRecordAccessService.js";
 import { prisma } from "../config/prisma.js";
 import { AppError } from "../common/utils/AppError.js";
 import {
@@ -18,6 +19,7 @@ import { getDoctorAvailability, getDoctorScheduleWindows, toDatabaseDate } from 
 import { patientQueueStatusNotice } from "./queueService.js";
 import { registerWalkInVisit } from "./walkInService.js";
 import { isInvitationEligibleUser } from "./patientInvitationService.js";
+import { getPatientInvitationStates } from "./patientInvitationResendService.js";
 import { ensureConsultationCharge } from "./consultationBillingService.js";
 import { triggerSmsDispatch } from "./smsService.js";
 import { findPatientDirectoryPage } from "./patientDirectoryPage.js";
@@ -388,6 +390,7 @@ export async function searchPatients(search, view = "ACTIVE", paging = {}) {
     completedByPatient.set(appointment.patientId, patientVisits);
   }
 
+  const invitationStates = await getPatientInvitationStates(patients);
   const results = patients.map((patient) => ({
     ...(archiveDetails
       ? { archive: archiveDetails.get(patient.id) ?? null }
@@ -398,6 +401,9 @@ export async function searchPatients(search, view = "ACTIVE", paging = {}) {
     email: patient.user.firebaseUid ? patient.user.email : null,
     hasOnlineAccount: Boolean(patient.user.firebaseUid),
     isInvitationEligible: isInvitationEligibleUser(patient.user),
+    hasEmailInvitation: invitationStates.get(patient.id)?.hasEmailInvitation ?? false,
+    canResendInvitation: invitationStates.get(patient.id)?.canResendInvitation ?? false,
+    canRestoreInvitationEmail: invitationStates.get(patient.id)?.canRestoreInvitationEmail ?? false,
     gender: patient.gender,
     dateOfBirth: dateText(patient.dateOfBirth),
     addressLine: patient.addressLine,
@@ -739,7 +745,7 @@ export async function updateQueueEntryStatus(userId, queueId, status) {
 
         await transaction.notification.create({
           data: {
-            userId: queue.patient.userId,
+            userId: await patientAccountUserId(queue.patient, transaction),
             appointmentId: queue.appointmentId,
             queueEntryId: queue.id,
             type: "QUEUE_UPDATE",

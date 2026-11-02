@@ -595,7 +595,6 @@ export function PatientDashboard() {
   return (
     <section className="space-y-7 pb-4">
       <PatientSummaryHeader firstName={firstName} />
-
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(21rem,0.75fr)]">
         <QueueMonitor
           queues={clinicQueues}

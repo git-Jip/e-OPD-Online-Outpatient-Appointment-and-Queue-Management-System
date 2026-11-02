@@ -2,6 +2,7 @@ import { prisma } from "../config/prisma.js";
 import { AppError } from "../common/utils/AppError.js";
 import { getBusinessDateText } from "../common/utils/date.js";
 import { getPatientForUser } from "./patientService.js";
+import { accessiblePatientIds, patientAccountUserId } from "./patientRecordAccessService.js";
 import { expirePastAppointments } from "./appointmentExpiryService.js";
 import { orderQueueBoard, queueLaneOf, saveApprovedPriorityPlacement } from "./queueOrderService.js";
 
@@ -167,7 +168,7 @@ export async function assignQueueEntry(
 
   if (notifyPatient) await transaction.notification.create({
     data: {
-      userId: patient.userId,
+      userId: await patientAccountUserId(patient, transaction),
       appointmentId: appointment.id,
       queueEntryId: queue.id,
       type: "QUEUE_UPDATE",
@@ -187,12 +188,13 @@ export async function assignQueueEntry(
 }
 
 export async function getPatientQueues(userId) {
-  const patient = await getPatientForUser(userId);
-  await expirePastAppointments({ patientId: patient.id });
+  await getPatientForUser(userId);
+  const patientIds = await accessiblePatientIds(userId);
+  for (const patientId of patientIds) await expirePastAppointments({ patientId });
   const today = toDatabaseDate(getBusinessDateText());
   const queues = await prisma.queue.findMany({
     where: {
-      patientId: patient.id,
+      patientId: { in: patientIds },
       status: { in: ["WAITING", "CALLED", "SERVING"] },
       queueSession: {
         queueDate: today,
