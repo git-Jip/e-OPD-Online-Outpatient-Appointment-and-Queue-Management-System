@@ -256,10 +256,10 @@ try {
   await page.getByRole("option", { name: /Ana Rivera Example/u }).click();
   await expect(page.getByRole("heading", { name: "Connect an online account", exact: true })).toBeVisible();
   assert.equal(writes.length, 0, "Selecting a patient must not register a visit.");
-  await choose("Priority claim", "PERSON_WITH_DISABILITY");
+  await choose("Priority type", "PERSON_WITH_DISABILITY");
   await expect(page.getByText("Priority remains pending until the Secretary verifies the patient's supporting ID or condition.", { exact: true })).toBeVisible();
   await expect(page.getByText(/Priority is granted when you register the visit/u)).toHaveCount(0);
-  await choose("Priority claim", "");
+  await choose("Priority type", "");
   await choose("Visit type", "APPOINTMENT");
   const bookAppointment = page.getByRole("button", { name: "Book appointment", exact: true });
   await expect(bookAppointment).toBeDisabled();
@@ -581,7 +581,7 @@ try {
   await search.fill("Ana");
   await page.getByRole("option", { name: /Ana Rivera Example/u }).click();
   await page.getByRole("textbox", { name: "Checkup concern", exact: true }).fill("Secretary calendar regression");
-  await choose("Priority claim", "PERSON_WITH_DISABILITY");
+  await choose("Priority type", "PERSON_WITH_DISABILITY");
   await expect(page.getByText("Select a priority category only after checking the patient's ID or condition. Priority is granted when you register the visit.", { exact: true })).toBeVisible();
   await expect(page.getByText("Priority remains pending until the Secretary verifies the patient's supporting ID or condition.", { exact: true })).toHaveCount(0);
   await choose("Visit type", "APPOINTMENT");

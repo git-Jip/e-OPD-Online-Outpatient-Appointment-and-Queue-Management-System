@@ -64,6 +64,15 @@ export function isPwaOfflineUsable() { return valid(activeAccount); }
 export function isPwaOfflineMode() { return !online && isPwaOfflineUsable(); }
 export function setPwaOfflineConnectionAvailable(available) { online = Boolean(available); publish(); }
 
+export function getPwaPendingReports() {
+  const account = activeAccount;
+  if (!activeId || account?.user?.id !== activeId || roleOf(account.user) !== "OPD_STAFF") return [];
+  return (account.outbox ?? [])
+    .filter(action => action.state !== "APPLIED" && commandKind(action, account.user) === "report")
+    .map(({ id, data, state, error }) => ({ id, ...data, state, error }))
+    .reverse();
+}
+
 function targetEntity(config, kind, account) {
   if (kind === "signature") return { kind: "signature", id: account.grant.doctorId };
   if (kind === "certificateFromRequest") return { kind: "medicalRequest", id: requestPath(config).split("/")[4] };

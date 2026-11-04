@@ -1,6 +1,12 @@
-import { getLocalDateText } from "./date.js";
+import { getHospitalDateText, getLocalDateText } from "./date.js";
 
-export function getReportDateRange(period, { day, month, dateFrom, dateTo }) {
+export function getReportDateRange(period, { day, month, dateFrom, dateTo }, now = new Date()) {
+  if (period === "THIS_DAY" || period === "THIS_WEEK" || period === "THIS_MONTH") {
+    const today = getHospitalDateText(now);
+    const selectedPeriod = { THIS_DAY: "DAILY", THIS_WEEK: "WEEKLY", THIS_MONTH: "MONTHLY" }[period];
+    return getReportDateRange(selectedPeriod, { day: today, month: today.slice(0, 7) });
+  }
+
   if (period === "DAILY") {
     return { dateFrom: day, dateTo: day };
   }

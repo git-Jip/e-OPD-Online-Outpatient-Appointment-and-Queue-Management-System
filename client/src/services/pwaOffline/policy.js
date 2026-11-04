@@ -58,6 +58,7 @@ export function commandKind(config, user) {
   const role = roleOf(user);
   const body = config.data ?? {};
   if (method === "post" && path === "/staff/walk-ins" && role === "OPD_STAFF") return "walkIn";
+  if (method === "post" && path === "/staff/reports" && role === "OPD_STAFF") return "report";
   if (method === "post" && path === "/doctor/walk-ins" && role === "DOCTOR_SECRETARY" && body.existingPatientId) return "walkIn";
   if (role === "DOCTOR_SECRETARY") {
     if (method === "patch" && /^\/doctor\/queues\/[^/]+\/status$/.test(path) && ["CALLED", "SERVING", "COMPLETED", "SKIPPED", "CANCELLED"].includes(body.status)) return "queue";

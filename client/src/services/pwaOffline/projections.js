@@ -331,6 +331,7 @@ export function projectCommand(account, config, kind, action) {
   const mark = (entityKind, entityId) => changed.push(`${entityKind}:${entityId}`);
   const appointmentByQueue = queueId => Object.values(e.appointments).find(a => a.queue?.id === queueId);
   const appointment = e.appointments[id];
+  if (kind === "report") return output({ report: { id: action.id, offlinePending: true } });
   if (kind === "walkIn") {
     requireValue(!b.invitePatient && !b.inviteEmail, "Email invitations need a connection. Leave the optional email blank to register this visit offline.");
     // Match the online secretary endpoint: the assigned doctor is authoritative,
@@ -526,7 +527,9 @@ export function projectCommand(account, config, kind, action) {
       requireValue(b.method === "CASH", "Online payments need a connection.");
       requireValue(!["PENDING_VERIFICATION"].includes(payment?.status), "Resolve the pending payment before changing charges.");
       const rules = account.priceRules ?? [];
-      const rule = rules.find(r => r.id === b.servicePriceRuleId);
+      const savedRule = payment?.servicePriceRule;
+      const matchingSavedRule = savedRule?.id === b.servicePriceRuleId ? savedRule : null;
+      const rule = matchingSavedRule ?? rules.find(r => r.id === b.servicePriceRuleId);
       requireValue(!b.servicePriceRuleId || rule, "Select a price rule saved on this device.");
       const services = (b.lineItems ?? []).map((r, index) => {
         const service = rules.find(s => s.id === r.servicePriceRuleId);
@@ -535,7 +538,9 @@ export function projectCommand(account, config, kind, action) {
         requireValue(Number.isFinite(unit) && unit > 0 && Number.isInteger(quantity) && quantity > 0 && quantity <= 999 && (service?.name ?? r.label)?.trim(), "Enter a service name, valid amount, and quantity.");
         return { id: crypto.randomUUID(), label: service?.name ?? r.label.trim(), unitAmount: unit, quantity, amount: Math.round(unit * quantity * 100) / 100, sortOrder: index + 1 };
       });
-      const additional = services.reduce((s, r) => s + r.amount, 0), base = rule ? Number(rule.amount) : Number(b.subtotal) - additional;
+      const additional = services.reduce((sum, service) => sum + service.amount, 0);
+      const savedBase = matchingSavedRule ? payment.lineItems?.find(item => item.sortOrder === 0) : null;
+      const base = rule ? Number(savedBase?.amount ?? rule.amount) : Number(b.subtotal) - additional;
       const subtotal = Math.round((base + additional) * 100) / 100, discount = Number(b.totalDiscount ?? 0), due = Math.round((subtotal - discount) * 100) / 100, paid = Number(b.amountPaid ?? 0);
       requireValue([base, subtotal, discount, due, paid].every(Number.isFinite) && base >= 0 && discount >= 0 && due >= 0 && subtotal <= 1_000_000 && paid >= 0 && (!paid || paid >= due), "Check the charge, discount, and cash amount.");
       payment = { ...payment, id: payment?.id ?? crypto.randomUUID(), servicePriceRule: rule ?? null, subtotal, totalDiscount: discount, amountDue: due, amountPaid: paid, method: "CASH", status: paid > 0 || subtotal > 0 && due === 0 ? "VERIFIED" : "UNPAID", isPosted: true, lineItems: [{ id: crypto.randomUUID(), label: rule?.name ?? "Manual charge", amount: base, unitAmount: base, quantity: 1, sortOrder: 0 }, ...services], appointment: appointment ?? null, medicalRequest: request ?? null, paidAt: paid ? now : null, verifiedAt: paid ? now : null, offlinePending: true };

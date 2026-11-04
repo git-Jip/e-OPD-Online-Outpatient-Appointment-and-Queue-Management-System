@@ -73,6 +73,7 @@ async function invoke(handler, request) {
 
 const definitions = [
   ["POST", /^\/staff\/walk-ins$/, ["OPD_STAFF"], staff.createWalkIn, null],
+  ["POST", /^\/staff\/reports$/, ["OPD_STAFF"], staffOperations.generateReport, null],
   ["POST", /^\/doctor\/walk-ins$/, ["DOCTOR_SECRETARY"], clinic.createSecretaryWalkIn, null],
   ["PATCH", /^\/doctor\/queues\/([^/]+)\/status$/, ["DOCTOR_SECRETARY"], clinic.callQueue, "queue"],
   ["PATCH", /^\/doctor\/queue-sessions\/([^/]+)\/status$/, ["DOCTOR_SECRETARY"], clinic.updateQueueSession, "queueSession"],

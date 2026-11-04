@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { rm } from "node:fs/promises";
 import { mock } from "node:test";
 import jwt from "jsonwebtoken";
 import sharp from "sharp";
@@ -15,6 +16,7 @@ assert.match(new URL(env.DATABASE_URL).pathname, /^\/eopd_fixture_[a-f0-9]{16}_t
 mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-03T12:00:00+08:00") });
 const tag = randomUUID().slice(0, 8);
 const certificateIds = new Set();
+const reportPaths = new Set();
 let server, origin, checks = 0;
 const check = async (label, action) => { mock.timers.tick(61000); await action(); checks++; console.log(`PASS ${label}`); };
 async function user(roleCode, label, profile) {
@@ -76,6 +78,24 @@ try {
     assert.equal(doctorPrepared.grant.role, "DOCTOR");
     assert.ok(doctorPrepared.snapshot.responses.some(r => r.url === "/doctor/certificates/patients"));
     assert.equal(secretaryPrepared.snapshot.responses.some(r => r.url === "/doctor/walk-in-patients"), false);
+  });
+  await check("offline report requests generate downloadable files once", async () => {
+    const filters = { dateFrom: "2026-11-03", dateTo: "2026-11-03", channel: "CASH" };
+    for (const [format, signature] of [["XLSX", "PK"], ["PDF", "%PDF-"]]) {
+      const command = action("/staff/reports", "POST", { type: "PAYMENTS", format, ...filters });
+      const receipt = await replay(staff, staffPrepared, command);
+      assert.equal(receipt.status, "applied", JSON.stringify(receipt));
+      const { report } = receipt.response.data;
+      const { storagePath } = await prisma.report.findUniqueOrThrow({ where: { id: report.id }, select: { storagePath: true } });
+      reportPaths.add(storagePath);
+      assert.equal(report.status, "READY");
+      assert.deepEqual(report.filters, filters);
+      assert.deepEqual(await replay(staff, staffPrepared, command), receipt);
+      const response = await fetch(`${origin}/api/staff/reports/${report.id}/download`, { headers: auth(staff) });
+      assert.equal(response.status, 200);
+      assert.equal(Buffer.from(await response.arrayBuffer()).subarray(0, signature.length).toString(), signature);
+    }
+    assert.equal(await prisma.report.count({ where: { generatedById: staff.id } }), 2);
   });
   const localAppointment = randomUUID(), localPatient = randomUUID(), localQueue = randomUUID();
   const registration = action("/staff/walk-ins", "POST", { doctorId: doctors[0].doctor.id,
@@ -265,6 +285,7 @@ try {
 } finally {
   mock.timers.reset();
   if (server) await new Promise(resolve => server.close(resolve));
+  for (const reportPath of reportPaths) await rm(reportPath, { force: true });
   const documents = certificateIds.size ? await prisma.medicalCertificate.findMany({ where: { id: { in: [...certificateIds] } }, select: { documentStoragePath: true } }).catch(() => []) : [];
   for (const document of documents) if (document.documentStoragePath) await deleteMedicalRequestDocument(document.documentStoragePath);
   await prisma.$disconnect();
