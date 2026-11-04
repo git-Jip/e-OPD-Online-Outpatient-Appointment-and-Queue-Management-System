@@ -1,4 +1,4 @@
-import { operationNow } from "../config/operationContext.js";
+import { afterOperationRollback, operationNow } from "../config/operationContext.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { prisma } from "../config/prisma.js";
@@ -1508,12 +1508,13 @@ export async function createReport(userId, input) {
     const exportData = await buildReport(input.type, filters);
     const directory = exportDirectory();
     await fs.mkdir(directory, { recursive: true });
-    const generatedAt = operationNow();
+    const generatedAt = new Date();
     const stamp = generatedAt.toISOString().replace(/[:.]/gu, "-");
     const extension = format === "PDF" ? "pdf" : "xlsx";
     const channelSuffix = filters.channel && filters.channel !== "ALL" ? `-${filters.channel.toLowerCase()}` : "";
     const fileName = `${input.type.toLowerCase()}${channelSuffix}-${stamp}.${extension}`;
-    const storagePath = path.join(directory, fileName);
+    const storagePath = path.join(directory, `${record.id}-${fileName}`);
+    afterOperationRollback(() => fs.rm(storagePath, { force: true }));
     if (format === "PDF") {
       await renderReportPdf({
         type: input.type,
@@ -1629,8 +1630,9 @@ function isWithinDirectory(directory, candidate) {
 async function resolveManagedReportPath(report) {
   const directory = exportDirectory();
   const resolvedPath = path.resolve(report.storagePath);
+  const storedName = path.basename(resolvedPath);
   if (!isWithinDirectory(directory, resolvedPath) ||
-      (report.fileName && path.basename(resolvedPath) !== report.fileName)) {
+      (report.fileName && storedName !== report.fileName && storedName !== `${report.id}-${report.fileName}`)) {
     throw new AppError("The report path is invalid.", 400);
   }
 

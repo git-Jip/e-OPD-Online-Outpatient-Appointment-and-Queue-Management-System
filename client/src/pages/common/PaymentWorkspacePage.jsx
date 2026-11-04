@@ -7,7 +7,7 @@ import { getApiError } from "../../services/api.js";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { Pager } from "../../components/common/Pager.jsx";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
-import { isPaymentForReview } from "../../utils/payments.js";
+import { applyUnbilledConsultationRates, isPaymentForReview } from "../../utils/payments.js";
 import { getLocalDateText } from "../../utils/date.js";
 import { medicalRequestDeliveryLabel } from "../../utils/medicalRequestDelivery.js";
 
@@ -934,6 +934,7 @@ export function PaymentWorkspacePage({
         return;
       }
       const paymentRecords = asList(isPagedList ? historyResult.payments : paymentsForDate);
+      const rateRules = asList(activePriceRules);
       const billable = asList(appointmentsForDate).filter(
         (appointment) =>
           appointment.status !== "CANCELLED" &&
@@ -942,12 +943,12 @@ export function PaymentWorkspacePage({
       );
 
       setAppointments(billable);
-      setPayments(paymentRecords);
+      setPayments(isSecretaryWorkspace ? applyUnbilledConsultationRates(paymentRecords, rateRules) : paymentRecords);
       setDoctors([...asList(historyResult?.doctors), ...asList(availableDoctors)]);
       setHistoryTotal(historyResult?.pageInfo.total ?? null);
       setHistoryPageCount(historyResult?.pageInfo.pageCount ?? 1);
       setPagedViewCounts(historyResult?.counts ?? null);
-      setPriceRules(asList(activePriceRules));
+      setPriceRules(rateRules);
       setLastUpdated(new Date());
       const selectedPaymentStillVisible = paymentRecords.some(
         (payment) =>
@@ -1004,6 +1005,7 @@ export function PaymentWorkspacePage({
     getPriceRules,
     historyPage,
     historyPaymentStatuses,
+    isSecretaryWorkspace,
     paymentView,
     recordMode,
     selectedPaymentId,
@@ -2539,6 +2541,7 @@ export function PaymentWorkspacePage({
                           name="servicePriceRuleId"
                           value={form.servicePriceRuleId}
                           onChange={updateForm}
+                          disabled={Boolean(selectedReviewPayment?.appointment && savedBillPriceRule)}
                           className="aesthetic-input mt-1 rounded-lg"
                         >
                           <option value="">Manual charge</option>

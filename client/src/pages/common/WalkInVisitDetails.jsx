@@ -82,8 +82,8 @@ export function WalkInVisitDetails({
         </div>
         </> : null}
         <label className="text-sm font-medium text-ink">
-          Priority claim
-          <SearchableSelect aria-label="Priority claim" name="priorityCategory" value={visit.priorityCategory} onChange={updateVisit} className="aesthetic-input mt-2">
+          Priority type
+          <SearchableSelect aria-label="Priority type" name="priorityCategory" value={visit.priorityCategory} onChange={updateVisit} className="aesthetic-input mt-2">
             <option value="">None</option>
             <option value="SENIOR_CITIZEN">Senior citizen</option>
             <option value="PERSON_WITH_DISABILITY">PWD</option>

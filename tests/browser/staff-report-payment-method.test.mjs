@@ -49,6 +49,7 @@ try {
   await server.listen();
   browser = await chromium.launch({ headless: true, channel: "chrome" });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "Asia/Singapore", acceptDownloads: true });
+  await page.clock.setFixedTime(new Date("2026-11-04T04:00:00Z"));
   const errors = [], unexpected = [], writes = [], queries = [], downloadRequests = [];
   page.on("pageerror", error => errors.push(error.message));
   const reports = [
@@ -107,6 +108,7 @@ try {
   await expect(nativeSelect(format)).toHaveValue("XLSX");
   assert.deepEqual(await nativeSelect(format).locator("option").allTextContents(), ["Excel (.xlsx)", "PDF (printable)"]);
   assert.deepEqual(await nativeSelect(formatFilter).locator("option").allTextContents(), ["All formats", "Excel (.xlsx)", "PDF"]);
+  assert.deepEqual(await nativeSelect(period).locator("option").allTextContents(), ["All dates", "This day", "This week", "This month", "Custom range"]);
   await expect(nativeSelect(format).locator('option[value="CSV"]')).toHaveCount(0);
   await expect(nativeSelect(formatFilter).locator('option[value="CSV"]')).toHaveCount(0);
   await expect(method).toHaveCount(0);
@@ -172,9 +174,8 @@ try {
 
   await selectDropdown(method, "ONLINE");
   await selectDropdown(format, "PDF");
-  await selectDropdown(period, "WEEKLY");
-  await page.getByLabel("Week containing", { exact: true }).fill("2026-10-21");
-  await submit({ type: "PAYMENTS", format: "PDF", dateFrom: "2026-10-19", dateTo: "2026-10-25", channel: "ONLINE" });
+  await selectDropdown(period, "THIS_WEEK");
+  await submit({ type: "PAYMENTS", format: "PDF", dateFrom: "2026-11-02", dateTo: "2026-11-08", channel: "ONLINE" });
   const onlineReport = reports[0];
   const onlineRow = page.getByRole("row").filter({ has: page.getByText("Online only", { exact: true }) });
   await expect(onlineRow).toHaveCount(1);
@@ -218,6 +219,16 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "The payment method popup must fit a 390px viewport.");
   await method.press("Escape");
   await page.screenshot({ path: path.join(temporaryDirectory, "reports-mobile.png"), fullPage: true });
+  for (const [preset, dateFrom, dateTo] of [
+    ["THIS_DAY", "2026-11-04", "2026-11-04"],
+    ["THIS_WEEK", "2026-11-02", "2026-11-08"],
+    ["THIS_MONTH", "2026-11-01", "2026-11-30"],
+  ]) {
+    await selectDropdown(period, preset);
+    await expect(page.getByLabel("Date from", { exact: true })).toHaveCount(0);
+    await expect(page.getByLabel("Date to", { exact: true })).toHaveCount(0);
+    await submit({ type: "PAYMENTS", format: "PDF", dateFrom, dateTo, channel: "CASH" });
+  }
   assert.deepEqual(downloadRequests, [cashReport.id, legacyReport.id, onlineReport.id]);
   assert.ok(writes.every(write => write.format !== "CSV"), "Legacy CSV downloads must not reenable CSV generation.");
   assert.ok(queries.every(query => query.limit === "10" && !Object.hasOwn(query, "channel")), "Report scope is stored per report, not applied to the report list request.");

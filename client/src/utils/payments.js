@@ -38,3 +38,22 @@ export function withUnbilledConsultations(payments = [], appointments = []) {
     ...eligiblePayments,
   ];
 }
+export function applyUnbilledConsultationRates(payments, priceRules) {
+  return payments.map((payment) => {
+    if (!payment.needsBilling || !payment.appointment) return payment;
+
+    const code = payment.appointment.bookingPath === "SCHEDULE"
+      ? "OPD_SCHEDULE_CONSULTATION"
+      : "OPD_CONSULTATION";
+    const rule = priceRules.find((priceRule) => priceRule.code === code);
+    if (!rule) return payment;
+
+    return {
+      ...payment,
+      subtotal: rule.amount,
+      amountDue: rule.amount,
+      servicePriceRule: rule,
+      needsBilling: false,
+    };
+  });
+}

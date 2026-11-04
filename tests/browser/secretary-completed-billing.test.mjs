@@ -51,7 +51,10 @@ try {
   page.on("pageerror", error => errors.push(error.message));
   const visit = (id, appointmentDate) => ({ id, appointmentDate, startTime: "09:00", endTime: "10:00", bookingPath: "SCHEDULE", status: "COMPLETED",
     patient: { id: `patient-${id}`, name: `Fictional ${id}` }, doctor: { id: "doctor", name: "Fictional doctor" } });
-  const past = visit("older", "2026-11-02"), current = visit("completed", "2026-11-04");
+  const past = { ...visit("older", "2026-11-02"), bookingPath: "APPOINTMENT" }, current = visit("completed", "2026-11-04");
+  const appointmentRate = { id: "appointment-rate", code: "OPD_CONSULTATION", name: "By appointment consultation", amount: 180 };
+  const scheduleRate = { id: "schedule-rate", code: "OPD_SCHEDULE_CONSULTATION", name: "By schedule consultation", amount: 200 };
+  let priceRules = [];
   const confirmed = { ...visit("confirmed-appointment", "2026-11-04"), bookingPath: "APPOINTMENT", status: "CONFIRMED" };
   const inConsultation = { ...visit("in-consultation-schedule", "2026-11-04"), status: "IN_CONSULTATION" };
   const completedAppointment = { ...visit("saved-completed-appointment", "2026-11-04"), bookingPath: "APPOINTMENT" };
@@ -73,14 +76,17 @@ try {
     const json = body => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
     if (request.method() === "POST" && url.pathname === "/api/doctor/appointments/completed/payment") {
       writes.push(request.postDataJSON());
-      const payment = { id: "saved-payment", appointment: current, subtotal: 250, totalDiscount: 0, amountDue: 250, amountPaid: 0,
-        isPosted: true, status: "UNPAID", method: "CASH", lineItems: [{ id: "base", label: "Manual charge", amount: 250, sortOrder: 0 }] };
+      const payment = { id: "saved-payment", appointment: current, servicePriceRule: scheduleRate, subtotal: 250, totalDiscount: 0, amountDue: 250, amountPaid: 0,
+        isPosted: true, status: "UNPAID", method: "CASH", lineItems: [
+          { id: "base", label: scheduleRate.name, amount: 200, sortOrder: 0 },
+          { id: "extra", label: "Dressing", amount: 50, unitPrice: 50, quantity: 1, sortOrder: 1 },
+        ] };
       payments = [...payments.filter(entry => entry.id !== payment.id), payment]; unbilled = [past]; return json({ payment });
     }
     if (request.method() === "GET") {
       if (url.pathname === "/api/doctor/payments") return json({ payments, unbilledAppointments: unbilled });
       if (url.pathname === "/api/doctor/appointments") return json({ appointments: [] });
-      if (url.pathname === "/api/doctor/price-rules") return json({ priceRules: [] });
+      if (url.pathname === "/api/doctor/price-rules") return json({ priceRules });
       if (url.pathname === "/api/doctor/payments/history") return json({ payments: [], pageInfo: { total: 0, pageCount: 1, page: 1, pageSize: 10 } });
       if (url.pathname === "/api/doctor/payments/reconciliation") return json({ exceptions: [], nextCursor: null });
     }
@@ -99,17 +105,24 @@ try {
   await expect(row("Fictional older")).toBeVisible();
   await expect(row("Fictional older").getByText("Not set", { exact: true })).toBeVisible();
   await expectEligibleSavedBills();
+  priceRules = [appointmentRate, scheduleRate];
   unbilled = [current, past];
   await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("billing-refresh")));
   await expect(row("Fictional completed")).toBeVisible();
+  await expect(row("Fictional completed").getByText("₱200.00", { exact: true })).toBeVisible();
+  await expect(row("Fictional older").getByText("₱180.00", { exact: true })).toBeVisible();
+  await expectEligibleSavedBills();
   await row("Fictional completed").click();
-  await expect(page.getByText("Set the consultation fee, then post the bill for the patient.", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Record payment received", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Prepare charges", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Prepare charges", exact: true });
   const amount = dialog.getByRole("spinbutton", { name: "Base amount", exact: true });
-  await expect(amount).toHaveValue("");
-  await amount.fill("250");
+  await expect(amount).toHaveValue("200");
+  await expect(amount).toHaveAttribute("readonly", "");
+  await expect(dialog.getByRole("combobox", { name: "Base consultation fee", exact: true })).toBeDisabled();
+  await dialog.getByRole("button", { name: "Add service", exact: true }).click();
+  await dialog.getByRole("textbox", { name: "Service name 1", exact: true }).fill("Dressing");
+  await dialog.getByRole("spinbutton", { name: "Service unit price 1", exact: true }).fill("50");
   await dialog.getByRole("button", { name: "Save charges", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(row("Fictional completed")).toHaveCount(1);
@@ -117,12 +130,20 @@ try {
   await expect(row("Fictional completed").getByText("Not set", { exact: true })).toHaveCount(0);
   await expectEligibleSavedBills();
   assert.equal(writes.length, 1); assert.equal(writes[0].subtotal, 250); assert.equal(writes[0].amountPaid, 0);
+  assert.equal(writes[0].servicePriceRuleId, scheduleRate.id);
+  priceRules = [appointmentRate, { ...scheduleRate, amount: 400 }];
+  await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("billing-refresh")));
   await row("Fictional completed").click();
   await expect(page.getByRole("button", { name: "Edit charges", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Record payment received", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Edit charges", exact: true }).click();
+  const editDialog = page.getByRole("dialog", { name: "Edit charges", exact: true });
+  await expect(editDialog.getByRole("spinbutton", { name: "Base amount", exact: true })).toHaveValue("200");
+  await expect(editDialog.getByRole("spinbutton", { name: "Service unit price 1", exact: true })).toHaveValue("50");
+  await editDialog.getByRole("button", { name: "Cancel", exact: true }).click();
   await page.screenshot({ path: path.join(temporaryDirectory, "completed-billing.png"), fullPage: true });
   assert.deepEqual(errors, []); assert.deepEqual(unexpected, []);
-  process.stdout.write(`Secretary completed billing browser passed: unfinished saved consultation bills excluded, completed and medical-request bills retained, existing visits, refresh after completion, unset fee, manual posting and no duplicate. Screenshot: ${temporaryDirectory}\n`);
+  process.stdout.write(`Secretary completed billing browser passed: appointment and schedule fees appear immediately, unfinished visits excluded, saved amounts preserved after rate changes, additional services included, and no duplicate bills. Screenshot: ${temporaryDirectory}\n`);
 } finally {
   await browser?.close();
   await server.close();
