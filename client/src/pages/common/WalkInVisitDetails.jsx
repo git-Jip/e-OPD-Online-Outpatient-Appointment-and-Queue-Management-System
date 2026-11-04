@@ -1,4 +1,5 @@
 import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
+import { AppointmentDatePicker } from "../../components/appointments/AppointmentDatePicker.jsx";
 import { formatLongDate } from "../../utils/date.js";
 export function WalkInVisitDetails({
   doctorSelectable,
@@ -11,6 +12,7 @@ export function WalkInVisitDetails({
   appointmentTimeHint,
   selectAppointmentTime,
   fixedDoctorName,
+  visitDoctorId,
   today,
   saving,
   mode,
@@ -19,6 +21,7 @@ export function WalkInVisitDetails({
   validateField,
   clinicFirst = false,
   clinicReady = true,
+  verifyPriorityOnRegistration = false,
 }) {
   return (
     <section className="min-w-0 rounded-2xl border border-hairline bg-white p-5 sm:p-6" aria-label="Visit details">
@@ -61,13 +64,22 @@ export function WalkInVisitDetails({
               : "The patient joins today's clinic queue and receives a queue number now."}
           </span>
         </label>
-        <label className="text-sm font-medium text-ink">
-          Visit date
-          {visit.bookingPath === "SCHEDULE" ? <>
+        <div className="min-w-0 text-sm font-medium text-ink">
+          {visit.bookingPath === "SCHEDULE" ? <label>
+            Visit date
             <input readOnly type="text" value={`Today · ${formatLongDate(today)}`} className="aesthetic-input mt-2 bg-canvas-soft" />
             <input type="hidden" name="appointmentDate" value={today} />
-          </> : <input required type="date" min={today} name="appointmentDate" value={visit.appointmentDate} onChange={updateVisit} className="aesthetic-input mt-2" />}
-        </label>
+          </label> : <>
+            <span>Visit date</span>
+            <AppointmentDatePicker
+              doctorId={visitDoctorId}
+              value={visit.appointmentDate}
+              minDate={today}
+              onChange={updateVisit}
+              disabled={!visitDoctorId || saving}
+            />
+          </>}
+        </div>
         </> : null}
         <label className="text-sm font-medium text-ink">
           Priority claim
@@ -103,9 +115,10 @@ export function WalkInVisitDetails({
         </label>
       </div>
       {visit.priorityCategory ? (
-        <p className="mt-4 rounded-xl bg-pending-50 p-3 text-sm text-pending-800">
-          Priority remains pending until the Secretary verifies
-          the patient's supporting ID or condition.
+        <p className={`mt-4 rounded-xl p-3 text-sm ${verifyPriorityOnRegistration ? "bg-canvas-soft text-ink-soft" : "bg-pending-50 text-pending-800"}`}>
+          {verifyPriorityOnRegistration
+            ? "Select a priority category only after checking the patient's ID or condition. Priority is granted when you register the visit."
+            : "Priority remains pending until the Secretary verifies the patient's supporting ID or condition."}
         </p>
       ) : null}
       <div className="mt-6 border-t border-hairline pt-5">

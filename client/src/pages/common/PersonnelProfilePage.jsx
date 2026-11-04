@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FormField } from "../../components/common/FormField.jsx";
+import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { DoctorSpecializationSelect } from "../../components/common/DoctorSpecializationSelect.jsx";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
@@ -20,15 +21,10 @@ function ReadOnlyInfo({ label, value }) {
   );
 }
 
-function ProfileLoading({ roleLabel, headerClassName }) {
+function ProfileLoading({ roleLabel }) {
   return (
     <section className="mx-auto max-w-5xl">
-      <div className={headerClassName}>
-        <p className="font-semibold">Loading profile...</p>
-        <p className="mt-1 text-sm text-(--hero-body)">
-          Please wait while we get your {roleLabel.toLowerCase()} details.
-        </p>
-      </div>
+      <PageHeader icon="user" eyebrow="Account details" title={`${roleLabel} profile`} description={`Please wait while we get your ${roleLabel.toLowerCase()} details.`} />
     </section>
   );
 }
@@ -66,7 +62,6 @@ export function PersonnelProfilePage({
   roleLabel,
   loadProfile,
   saveProfile,
-  headerClassName = "shared-hero-card",
 }) {
   const { refreshUser } = useAuth();
   const saveProfileWithVerification = useReverifiedAction(saveProfile);
@@ -159,7 +154,7 @@ export function PersonnelProfilePage({
 
   if (loading) {
     return (
-      <ProfileLoading roleLabel={roleLabel} headerClassName={headerClassName} />
+      <ProfileLoading roleLabel={roleLabel} />
     );
   }
 
@@ -219,14 +214,7 @@ export function PersonnelProfilePage({
       </aside>
 
       <div>
-        <div className={headerClassName}>
-          <h1 className="text-3xl font-semibold tracking-tight">
-            {roleLabel} profile
-          </h1>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-(--hero-body) sm:text-base">
-            Keep the information used by patients and hospital personnel accurate.
-          </p>
-        </div>
+        <PageHeader icon="user" eyebrow="Account details" title={`${roleLabel} profile`} description="Keep the information used by patients and hospital personnel accurate." />
 
         {message ? <div className="status-success">{message}</div> : null}
         {error ? <div className="status-error">{error}</div> : null}

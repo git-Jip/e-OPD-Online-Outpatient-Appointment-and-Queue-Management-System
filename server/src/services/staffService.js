@@ -23,6 +23,11 @@ import { getPatientInvitationStates } from "./patientInvitationResendService.js"
 import { ensureConsultationCharge } from "./consultationBillingService.js";
 import { triggerSmsDispatch } from "./smsService.js";
 import { findPatientDirectoryPage } from "./patientDirectoryPage.js";
+import {
+  canonicalPatientDirectoryWhere,
+  matchingPatientRecordWhere,
+  loadPatientDirectoryRecords,
+} from "./patientDirectoryRecordsService.js";
 
 const activeQueueStatuses = ["WAITING", "CALLED", "SERVING"];
 const appointmentViewStatuses = {
@@ -348,12 +353,14 @@ export async function searchPatients(search, view = "ACTIVE", paging = {}) {
       : {};
   const archiveDetails = archivedView ? await listArchivedPatients() : null;
   const patientQuery = {
-    where: {
-      user: { role: { code: "PATIENT" } },
-      ...archiveScope,
-      ...buildPatientSearchWhere(trimmedSearch, { includeEmail: true }),
-      ...(paging.doctorId ? { appointments: { some: { doctorId: paging.doctorId } } } : {}),
-    },
+    where: canonicalPatientDirectoryWhere(
+      { user: { role: { code: "PATIENT" } } },
+      archiveScope,
+      matchingPatientRecordWhere(buildPatientSearchWhere(trimmedSearch, { includeEmail: true })),
+      paging.doctorId
+        ? matchingPatientRecordWhere({ appointments: { some: { doctorId: paging.doctorId } } })
+        : {},
+    ),
     include: {
       user: { include: { role: true } },
       appointments: {
@@ -374,12 +381,15 @@ export async function searchPatients(search, view = "ACTIVE", paging = {}) {
         cursor: paging.cursor,
       })
     : null;
-  const patients = page?.patients ?? await prisma.patient.findMany(patientQuery);
+  const { patients, canonicalByRecordId, recordIds } = await loadPatientDirectoryRecords(
+    page?.patients ?? await prisma.patient.findMany(patientQuery),
+    { appointmentInclude: { doctor: true, queue: true } },
+  );
 
   const completedAppointments = patients.length
     ? await prisma.appointment.findMany({
         where: {
-          patientId: { in: patients.map((patient) => patient.id) },
+          patientId: { in: recordIds },
           status: "COMPLETED",
         },
         include: { doctor: true, queue: true },
@@ -389,9 +399,10 @@ export async function searchPatients(search, view = "ACTIVE", paging = {}) {
   const completedByPatient = new Map();
 
   for (const appointment of completedAppointments) {
-    const patientVisits = completedByPatient.get(appointment.patientId) ?? [];
+    const patientId = canonicalByRecordId.get(appointment.patientId);
+    const patientVisits = completedByPatient.get(patientId) ?? [];
     patientVisits.push(appointment);
-    completedByPatient.set(appointment.patientId, patientVisits);
+    completedByPatient.set(patientId, patientVisits);
   }
 
   const invitationStates = await getPatientInvitationStates(patients);
@@ -400,6 +411,8 @@ export async function searchPatients(search, view = "ACTIVE", paging = {}) {
       ? { archive: archiveDetails.get(patient.id) ?? null }
       : {}),
     id: patient.id,
+    linkedPatientIds: patient.linkedPatientIds,
+    linkedPatientIdentities: patient.linkedPatientIdentities,
     name: fullName(patient),
     contactNumber: patient.contactNumber,
     email: patient.user.firebaseUid ? patient.user.email : null,

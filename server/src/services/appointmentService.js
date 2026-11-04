@@ -17,6 +17,7 @@ import {
 import { expirePastAppointments } from "./appointmentExpiryService.js";
 import { getPatientForUser } from "./patientService.js";
 import { accessiblePatientIds } from "./patientRecordAccessService.js";
+import { assertPatientDailyVisitAvailable } from "./patientDailyVisitService.js";
 import { assignQueueEntry, cancelActiveQueueEntry } from "./queueService.js";
 import { triggerSmsDispatch } from "./smsService.js";
 import { priorityDocumentMetadata, removePriorityDocument, storePriorityDocument, validatePriorityDocument } from "./priorityDocumentStorageService.js";
@@ -227,27 +228,12 @@ export async function bookPatientAppointment(userId, input, file) {
               missingIsError: false,
             });
 
-            const existingVisit = await transaction.appointment.findFirst({
-              where: {
-                patientId: { in: await accessiblePatientIds(userId, transaction) },
-                appointmentDate,
-                status: { notIn: ["CANCELLED", "REJECTED"] },
-                ...(bookingPath === "APPOINTMENT" ? {
-                  OR: [{ bookingPath: { not: "APPOINTMENT" } }, { status: { not: "COMPLETED" } }],
-                } : {}),
-              },
-              select: { id: true },
+            await assertPatientDailyVisitAvailable(transaction, {
+              patientId: patient.id,
+              userId,
+              appointmentDate,
+              bookingPath,
             });
-            if (existingVisit) {
-              throw new AppError(
-                "You already have a visit on this date. You can book another day.",
-                409,
-                {
-                  code: "PATIENT_DAILY_VISIT_LIMIT",
-                  appointmentDate: input.appointmentDate,
-                },
-              );
-            }
 
             let bookingSlot = slot;
             if (bookingPath === "APPOINTMENT") {

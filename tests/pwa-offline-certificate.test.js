@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import { deflateSync } from "node:zlib";
+import { PDFDocument, PDFName, decodePDFRawStream } from "../client/node_modules/pdf-lib/cjs/index.js";
+import { offlineCertificateParagraphs, renderOfflineCertificatePdf } from "../client/src/components/medical/offlineCertificatePdf.js";
+
+function crc32(bytes) {
+  let value = 0xffffffff;
+  for (const byte of bytes) {
+    value ^= byte;
+    for (let bit = 0; bit < 8; bit += 1) value = (value >>> 1) ^ (0xedb88320 & -(value & 1));
+  }
+  return (value ^ 0xffffffff) >>> 0;
+}
+
+function chunk(type, bytes) {
+  const name = Buffer.from(type);
+  const size = Buffer.alloc(4); size.writeUInt32BE(bytes.length);
+  const checksum = Buffer.alloc(4); checksum.writeUInt32BE(crc32(Buffer.concat([name, bytes])));
+  return Buffer.concat([size, name, bytes, checksum]);
+}
+
+// Cropped test ink with the same 3:1 shape produced by the real signature pad.
+function signatureImage() {
+  const width = 96; const height = 32;
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width); header.writeUInt32BE(height, 4); header[8] = 8; header[9] = 6;
+  const pixels = Buffer.alloc((width * 4 + 1) * height);
+  for (let x = 2; x < width - 2; x += 1) {
+    const y = Math.round(height / 2 + Math.sin(x / 5) * 10);
+    const start = y * (width * 4 + 1) + 1 + x * 4;
+    pixels.set([23, 39, 35, 255], start);
+  }
+  return `data:image/png;base64,${Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", header),
+    chunk("IDAT", deflateSync(pixels)), chunk("IEND", Buffer.alloc(0)),
+  ]).toString("base64")}`;
+}
+
+async function inspectPdf(blob) {
+  assert.equal(blob.type, "application/pdf");
+  const pdf = await PDFDocument.load(await blob.arrayBuffer());
+  const content = pdf.getPages().map((page) => {
+    const streams = page.node.Contents();
+    return Array.from({ length: streams.size() }, (_, index) =>
+      Buffer.from(decodePDFRawStream(pdf.context.lookup(streams.get(index))).decode()).toString("latin1")).join("\n");
+  }).join("\n");
+  const text = Array.from(content.matchAll(/<([A-F\d]+)>\s*Tj/giu), (match) => Buffer.from(match[1], "hex").toString("latin1")).join("\n");
+  return { pdf, content, text };
+}
+
+const context = {
+  patientId: "patient-id", patientName: "Test Patient", doctorName: "Test Doctor",
+  licenseNumber: "0123456", specialization: "Internal Medicine", subSpecialization: "Gastroenterology",
+};
+const draft = { template: "PATIENT_SCOPE_V1", statement: "The patient was examined and advised to rest.", recommendations: "Return if symptoms persist.", issueDate: "2026-01-01", validUntil: "", signature: [] };
+const signature = { dataUrl: signatureImage() };
+const paragraphs = offlineCertificateParagraphs(context, draft);
+assert.match(paragraphs[0], /Test Patient.*Internal Medicine.*Gastroenterology/u);
+assert.equal(paragraphs[1], draft.statement);
+
+const preview = await inspectPdf(await renderOfflineCertificatePdf({ context, draft, signature, preview: true }));
+assert.equal(preview.pdf.getPageCount(), 1);
+assert.match(preview.text, /OFFLINE DRAFT - NOT FOR USE/u);
+assert.match(preview.text, /Test Patient/u);
+assert.equal(preview.pdf.getPage(0).node.Resources().lookup(PDFName.of("XObject")).keys().length, 0, "Draft previews must not carry the saved signature");
+
+const finished = await inspectPdf(await renderOfflineCertificatePdf({ context, draft, signature, certificateNumber: "LOCAL-12345678-ABCD", preview: false }));
+assert.equal(finished.pdf.getPageCount(), 1);
+assert.match(finished.text, /LOCAL-12345678-ABCD/u);
+assert.match(finished.text, /OFFLINE COPY - PENDING SYNC/u);
+assert.match(finished.text, /Online verification and release are unavailable/u);
+assert.doesNotMatch(finished.text, /https?:\/\/|verified: true/iu);
+assert.equal(finished.pdf.getPage(0).node.Resources().lookup(PDFName.of("XObject")).keys().length, 1, "Local copy contains its signature, without a verification QR");
+assert.match(finished.content, /255 0 0 85 0 0 cm/u, "The cropped signature must occupy a readable 255-point area");
+
+const long = await inspectPdf(await renderOfflineCertificatePdf({ context, draft: { ...draft, statement: "A".repeat(2000), recommendations: "Advice. ".repeat(120) }, signature, certificateNumber: "LOCAL-12345678-ABCD", preview: false }));
+assert.ok(long.pdf.getPageCount() >= 2, "Long valid remarks should flow across pages");
+assert.equal((long.text.match(/OFFLINE COPY - Verification and release pending/gu) ?? []).length, long.pdf.getPageCount(), "Every page must identify its pending status");
+
+await assert.rejects(renderOfflineCertificatePdf({ context, draft, preview: false, certificateNumber: "MC-EXISTING", signature }), /device reference/u);
+await assert.rejects(renderOfflineCertificatePdf({ context, draft, preview: false, certificateNumber: "LOCAL-12345678-ABCD" }), /saved signature/u);
+await assert.rejects(renderOfflineCertificatePdf({ context: { ...context, licenseNumber: "" }, draft, signature, preview: false, certificateNumber: "LOCAL-12345678-ABCD" }), /license number/u);
+await assert.rejects(renderOfflineCertificatePdf({ context, draft: { ...draft, validUntil: "2025-12-31" } }), /before the issue date/u);
+await assert.rejects(renderOfflineCertificatePdf({ context, draft: { ...draft, issueDate: "2026-02-30" } }), /date is invalid/u);
+await assert.rejects(renderOfflineCertificatePdf({ context, draft: null }), /certificate details/u);
+await assert.rejects(renderOfflineCertificatePdf({ context, draft, signature: { dataUrl: "https://example.test/signature.png" } }), /saved signature is invalid/u);
+process.stdout.write("Offline certificate PDF validation, pagination, signature sizing, and pending-verification tests passed.\n");

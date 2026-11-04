@@ -1,5 +1,8 @@
 import axios from "axios";
-import { beginPwaWrite, finishPwaWrite } from "./pwaActivity.js";
+import { beginPwaWrite, finishPwaWrite, isPwaConnectionAvailable } from "./pwaActivity.js";
+import {
+  cachePwaResponse, handlePwaOfflineRequest, initializePwaOffline,
+} from "./pwaOffline/index.js";
 
 export const sessionExpiredEvent = "eopd:session-expired";
 export const personnelMfaRequiredEvent = "eopd:personnel-mfa-required";
@@ -19,8 +22,17 @@ export const api = axios.create({
 });
 
 api.interceptors.request.use(async (config) => {
-  beginPwaWrite(config);
   try {
+    if (!config.pwaBypass && !isPwaConnectionAvailable()) {
+      // Only a known outage enters the durable local journal. A lost response
+      // from an online write is ambiguous and must never be queued twice.
+      const response = await handlePwaOfflineRequest(config);
+      if (response) {
+        config.adapter = async () => ({ ...response, config });
+        return config;
+      }
+    }
+    beginPwaWrite(config);
     const token = await accessTokenProvider?.();
 
     if (token && !config.headers.Authorization) {
@@ -35,7 +47,15 @@ api.interceptors.request.use(async (config) => {
 });
 
 api.interceptors.response.use(
-  (response) => { finishPwaWrite(response.config); return response; },
+  async (response) => {
+    finishPwaWrite(response.config);
+    if (!response.config.pwaBypass && isPwaConnectionAvailable()) {
+      // A full/offline-disabled device must not turn a successful online
+      // action into a failure merely because its cache cannot be updated.
+      await cachePwaResponse(response.config, response.data).catch(() => {});
+    }
+    return response;
+  },
   (error) => {
     finishPwaWrite(error.config);
     const requestUrl = error.config?.url ?? "";
@@ -80,6 +100,8 @@ api.interceptors.response.use(
   },
 );
 
+initializePwaOffline({ transport: (config) => api.request({ ...config, pwaBypass: true }) });
+
 export function isExpiredSessionError(error) {
   return (
     error.response?.status === 401 &&
@@ -88,6 +110,7 @@ export function isExpiredSessionError(error) {
 }
 
 export function getApiError(error) {
+  if (error.code?.startsWith("EOPD_PWA_")) return error.message;
   if (error.code === "EOPD_CONNECTION_REQUIRED") return error.message;
   if (error.code === "MFA_MODE_MISMATCH") {
     return error.message;

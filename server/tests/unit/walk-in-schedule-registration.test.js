@@ -8,6 +8,7 @@ process.env.PHILSMS_API_TOKEN = "";
 process.env.PHILSMS_SENDER_ID = "";
 
 const { prisma } = await import("../../src/config/prisma.js");
+const { operationContext } = await import("../../src/config/operationContext.js");
 const { registerWalkIn } = await import("../../src/services/staffService.js");
 const { walkInRegistrationSchema } = await import("../../src/common/validators/staffSchemas.js");
 const { secretaryWalkInRegistrationSchema } = await import("../../src/common/validators/doctorModuleSchemas.js");
@@ -81,10 +82,13 @@ function clinicSchedule(overrides = {}) {
 function matchesQuery(row, where) {
   return Object.entries(where).every(([field, condition]) => {
     if (field === "OR") return condition.some((item) => matchesQuery(row, item));
+    if (field === "AND") return condition.every((item) => matchesQuery(row, item));
     const value = row[field];
     if (condition && typeof condition === "object" && !(condition instanceof Date)) {
       return Object.entries(condition).every(([operator, target]) =>
-        operator === "lte" ? value <= target : operator === "gte" ? value >= target : false);
+        operator === "lte" ? value <= target : operator === "gte" ? value >= target
+          : operator === "in" ? target.includes(value) : operator === "notIn" ? !target.includes(value)
+            : operator === "not" ? value !== target : false);
     }
     return value instanceof Date && condition instanceof Date
       ? value.getTime() === condition.getTime() : value === condition;
@@ -99,8 +103,8 @@ function registrationFixture(t, options = {}) {
   const exceptions = (options.exceptions ?? []).map((exception) => ({
     doctorId, exceptionDate: new Date(`${clinicDate}T00:00:00.000Z`), ...exception,
   }));
-  let committed = { patients: [patient], users: [], appointments: [], queues: [], notifications: [], lastIssuedNumber: 17 };
-  const calls = { patientWrites: 0, rolledBack: 0, appointmentCounts: [], sessions: [], audits: [] };
+  let committed = { patients: [patient], users: [], appointments: options.appointments ?? [], queues: [], notifications: [], lastIssuedNumber: 17 };
+  const calls = { patientWrites: 0, appointmentWrites: 0, priorityWrites: 0, rolledBack: 0, appointmentCounts: [], dailyChecks: [], sessions: [], audits: [], transactionOptions: [] };
   replace(t, prisma.oPDStaff, "findUnique", async () => ({ userId: actorUserId, isActive: true }));
   replace(t, prisma.doctor, "findFirst", async ({ where }) => {
     assert.equal(where.id, doctorId, "registration must use the selected doctor");
@@ -108,9 +112,11 @@ function registrationFixture(t, options = {}) {
     return options.inactiveDoctor ? null : doctor;
   });
   replace(t, prisma.auditTrail, "create", async ({ data }) => { calls.audits.push(data); });
-  replace(t, prisma, "$transaction", async (operation) => {
+  replace(t, prisma, "$transaction", async (operation, transactionOptions) => {
+    calls.transactionOptions.push(transactionOptions);
     const state = structuredClone(committed);
     const transaction = {
+      oPDStaff: { findUnique: prisma.oPDStaff.findUnique },
       doctor: { findFirst: prisma.doctor.findFirst },
       doctorSchedule: { findMany: async ({ where }) => {
         assert.equal(where.doctorId, doctorId);
@@ -130,7 +136,7 @@ function registrationFixture(t, options = {}) {
       } },
       patient: {
         findMany: async () => options.duplicates ?? [],
-        findUnique: async ({ where }) => state.patients.find((row) => row.id === where.id) ?? null,
+        findUnique: async ({ where }) => state.patients.find((row) => where.userId ? row.userId === where.userId : row.id === where.id) ?? null,
         findUniqueOrThrow: async ({ where }) => {
           const found = state.patients.find((row) => where.userId ? row.userId === where.userId : row.id === where.id);
           assert.ok(found);
@@ -138,10 +144,12 @@ function registrationFixture(t, options = {}) {
         },
       },
       archive: { findFirst: async () => null },
-      patientRecordAccess: { findFirst: async () => null },
+      patientRecordAccess: { findFirst: async () => null, findMany: async () => [] },
       $queryRaw: async () => [],
       appointment: {
         create: async ({ data }) => {
+          calls.appointmentWrites += 1;
+          if (options.appointmentError) throw options.appointmentError;
           if (options.appointmentConflict) throw Object.assign(new Error("duplicate"), { code: "P2002" });
           const row = { id: "new-appointment", createdAt: new Date(), ...data };
           state.appointments.push(row);
@@ -156,7 +164,12 @@ function registrationFixture(t, options = {}) {
           calls.appointmentCounts.push(where);
           return options.occupied ? 1 : 0;
         },
-        findFirst: async () => { assert.fail("schedule times must not inherit an earlier patient's appointment"); },
+        findFirst: async ({ where, select }) => {
+          assert.ok(where.patientId?.in, "the lookup must check the patient's same-day visits");
+          assert.deepEqual(select, { id: true }, "an earlier appointment must never supply schedule times");
+          calls.dailyChecks.push(where);
+          return state.appointments.find((row) => matchesQuery(row, where)) ?? null;
+        },
       },
       queueSession: {
         upsert: async ({ where, create }) => {
@@ -180,7 +193,7 @@ function registrationFixture(t, options = {}) {
       } },
       priorityRequest: {
         findUnique: async () => null,
-        create: async () => ({}),
+        create: async () => { calls.priorityWrites += 1; return {}; },
       },
       doctorSecretary: { findMany: async () => [{ userId: "secretary-user" }] },
       notification: {
@@ -243,6 +256,59 @@ test("old schedule time fields are ignored in favor of actual clinic hours", asy
   assert.equal(fixture.state().appointments[0].startTime, "09:15");
   assert.equal(fixture.state().appointments[0].endTime, "17:00");
   assert.equal(fixture.state().queues.length, 1);
+  assert.equal(fixture.calls.transactionOptions[0]?.isolationLevel, "Serializable",
+    "ordinary schedule registration must protect the daily check from concurrent bookings");
+});
+
+test("an earlier same-day schedule visit blocks another arrival minute without registration side effects", async (t) => {
+  const fixture = registrationFixture(t, {
+    appointments: [{
+      id: "existing-appointment", patientId, doctorId,
+      appointmentDate: new Date(`${clinicDate}T00:00:00.000Z`),
+      startTime: "09:14", endTime: "17:00",
+      source: "WALK_IN", bookingPath: "SCHEDULE", status: "IN_QUEUE",
+    }],
+  });
+  const before = structuredClone(fixture.state());
+
+  await assert.rejects(register({ priorityCategory: "SENIOR_CITIZEN" }),
+    (error) => error.statusCode === 409 && /already.*(?:visit|book|appointment)/i.test(error.message));
+
+  assert.deepEqual(fixture.state(), before, "rejection must preserve patient, visit, queue, numbering, and notification state");
+  assert.equal(fixture.calls.patientWrites, 0);
+  assert.equal(fixture.calls.priorityWrites, 0, "a rejected visit cannot create a priority claim");
+  assert.equal(fixture.calls.rolledBack, 1);
+  assert.deepEqual(fixture.calls.sessions, []);
+  assert.deepEqual(fixture.calls.audits, []);
+  assert.equal(fixture.calls.dailyChecks.length, 1);
+  assert.equal(fixture.calls.transactionOptions[0]?.isolationLevel, "Serializable");
+});
+
+test("replayed walk-in serialization failures reach the outer boundary unchanged without an inner retry", async (t) => {
+  const serializationError = Object.assign(new Error("serialization failure"), { code: "P2034" });
+  const fixture = registrationFixture(t, { appointmentError: serializationError });
+  await assert.rejects(prisma.$transaction((transaction) =>
+    operationContext.run({ transaction }, () => register())),
+  (error) => error === serializationError);
+  assert.equal(fixture.calls.appointmentWrites, 1, "an aborted replay transaction must never run registration twice");
+  assert.equal(fixture.calls.transactionOptions.length, 1, "only the outer replay transaction may be opened");
+  assert.equal(fixture.calls.rolledBack, 1);
+  assert.deepEqual(fixture.state().appointments, []);
+  assert.deepEqual(fixture.state().queues, []);
+  assert.deepEqual(fixture.calls.audits, []);
+});
+
+test("ordinary walk-in serialization failures still retry fresh transactions and return a retryable conflict", async (t) => {
+  const serializationError = Object.assign(new Error("serialization failure"), { code: "P2034" });
+  const fixture = registrationFixture(t, { appointmentError: serializationError });
+  await assert.rejects(register(), (error) => error.statusCode === 409 && /Please try again/.test(error.message));
+  assert.equal(fixture.calls.appointmentWrites, 3);
+  assert.equal(fixture.calls.transactionOptions.length, 3);
+  assert.ok(fixture.calls.transactionOptions.every((options) => options.isolationLevel === "Serializable"));
+  assert.equal(fixture.calls.rolledBack, 3);
+  assert.deepEqual(fixture.state().appointments, []);
+  assert.deepEqual(fixture.state().queues, []);
+  assert.deepEqual(fixture.calls.audits, []);
 });
 
 test("missing, inapplicable, appointment-only, and cancelled clinic days reject before any patient or queue writes", async (t) => {

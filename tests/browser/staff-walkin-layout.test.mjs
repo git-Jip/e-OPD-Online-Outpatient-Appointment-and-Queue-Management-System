@@ -14,9 +14,10 @@ const { default: tailwindcss } = await import(pathToFileURL(path.join(root, "cli
 const temporaryDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "eopd-staff-walkin-"));
 const entry = `
   import React from 'react';import {createRoot} from 'react-dom/client';import {MemoryRouter} from 'react-router-dom';
-  import {StaffWalkInPage} from '/src/pages/opd-staff/StaffWalkInPage.jsx';import {api} from '/src/services/api.js';import '/src/styles.css';
+  import {StaffWalkInPage} from '/src/pages/opd-staff/StaffWalkInPage.jsx';import {SecretaryWalkInPage} from '/src/pages/doctor-secretary/SecretaryWalkInPage.jsx';import {api} from '/src/services/api.js';import '/src/styles.css';
   api.defaults.baseURL=location.origin+'/api';
-  createRoot(document.getElementById('root')).render(<MemoryRouter><main className="mx-auto max-w-7xl p-4 sm:p-6"><StaffWalkInPage/></main></MemoryRouter>);
+  const Page=location.pathname.startsWith('/secretary/')?SecretaryWalkInPage:StaffWalkInPage;
+  createRoot(document.getElementById('root')).render(<MemoryRouter><main className="mx-auto max-w-7xl p-4 sm:p-6"><Page/></main></MemoryRouter>);
 `;
 const server = await createServer({
   configFile: false, root: path.join(root, "client"), cacheDir: temporaryDirectory, logLevel: "error",
@@ -28,7 +29,7 @@ const server = await createServer({
     },
     configureServer(instance) {
       instance.middlewares.use(async (req, res, next) => {
-        if (req.url !== "/staff/walk-ins") return next();
+        if (!["/staff/walk-ins", "/secretary/walk-ins"].includes(req.url)) return next();
         res.setHeader("Content-Type", "text/html");
         res.end(await instance.transformIndexHtml(req.url, '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module" src="/walkin-fixture.jsx"></script></body></html>'));
       });
@@ -44,7 +45,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "America/Los_Angeles" });
   // The browser is still on October 31 while the hospital has entered Sunday.
   await page.clock.install({ time: new Date("2026-11-01T00:01:00+08:00") });
-  const errors = [], writes = [], unexpected = [], availabilityRequests = [], doctorQueries = [], monthlyRequests = [], invitationWrites = [];
+  const errors = [], writes = [], unexpected = [], availabilityRequests = [], doctorQueries = [], monthlyRequests = [], invitationWrites = [], secretaryWrites = [];
   let allDoctorsUnavailable = false, delayNextDoctorList = null, delayNextMonth = null, registrationDate;
   page.on("pageerror", error => errors.push(error.message));
   const patient = { id: "patient-existing", name: "Ana Rivera Example", contactNumber: "09171230001", dateOfBirth: "2000-01-02", isInvitationEligible: true, hasEmailInvitation: false };
@@ -120,6 +121,14 @@ try {
   };
   await page.route("**/api/**", async route => {
     const url = new URL(route.request().url());
+    if (url.pathname === "/api/doctor/profile") return route.fulfill({ json: { profile: {
+      assignedDoctor: { id: doctorId, name: "Dr. Mira Example", specialization: "Internal medicine", roomNumber: "101" },
+    } } });
+    if (url.pathname === "/api/doctor/walk-in-patients") return route.fulfill({ json: { patients: [patient] } });
+    if (url.pathname === "/api/doctor/walk-ins" && route.request().method() === "POST") {
+      const input = route.request().postDataJSON(); secretaryWrites.push(input);
+      return route.fulfill({ json: { bookingPath: input.bookingPath, patientId: patient.id } });
+    }
     if (url.pathname === "/api/staff/doctors") {
       const query = Object.fromEntries(url.searchParams);
       doctorQueries.push(query);
@@ -158,7 +167,10 @@ try {
       daysInMonth.setUTCMonth(daysInMonth.getUTCMonth() + 1, 0);
       const days = Array.from({ length: daysInMonth.getUTCDate() }, (_, index) => {
         const date = `${month}-${String(index + 1).padStart(2, "0")}`;
-        const available = !allDoctorsUnavailable && [registrationDate, nextDate(registrationDate, 1), nextDate(registrationDate, 4)].includes(date);
+        const secretaryCalendar = url.pathname.includes(doctorId);
+        const available = !allDoctorsUnavailable && (secretaryCalendar
+          ? [nextDate(registrationDate, 1), nextDate(registrationDate, 4)].includes(date) || date.endsWith("-05")
+          : [registrationDate, nextDate(registrationDate, 1), nextDate(registrationDate, 4)].includes(date));
         return { date, methods: date === nextDate(registrationDate, 3) ? ["SCHEDULE"] : ["APPOINTMENT"], appointmentTimes: available ? [{ startTime: "14:00", endTime: "14:30" }] : [] };
       });
       const pendingDelay = delayNextMonth;
@@ -168,7 +180,8 @@ try {
     }
     if (url.pathname.endsWith("/availability")) {
       availabilityRequests.push(url.pathname);
-      return route.fulfill({ json: { hasClinicSchedule: true, appointmentTimes: [{ startTime: "14:00", endTime: "14:30" }] } });
+      const scheduleOnly = url.pathname.includes(doctorId) && url.searchParams.get("date") === registrationDate;
+      return route.fulfill({ json: { hasClinicSchedule: true, appointmentTimes: scheduleOnly ? [] : [{ startTime: "14:00", endTime: "14:30" }] } });
     }
     if (url.pathname === "/api/staff/walk-ins" && route.request().method() === "POST") {
       const input = route.request().postDataJSON(); writes.push(input);
@@ -243,6 +256,10 @@ try {
   await page.getByRole("option", { name: /Ana Rivera Example/u }).click();
   await expect(page.getByRole("heading", { name: "Connect an online account", exact: true })).toBeVisible();
   assert.equal(writes.length, 0, "Selecting a patient must not register a visit.");
+  await choose("Priority claim", "PERSON_WITH_DISABILITY");
+  await expect(page.getByText("Priority remains pending until the Secretary verifies the patient's supporting ID or condition.", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Priority is granted when you register the visit/u)).toHaveCount(0);
+  await choose("Priority claim", "");
   await choose("Visit type", "APPOINTMENT");
   const bookAppointment = page.getByRole("button", { name: "Book appointment", exact: true });
   await expect(bookAppointment).toBeDisabled();
@@ -553,6 +570,61 @@ try {
   await page.getByRole("button", { name: "Use this existing patient", exact: true }).click();
   await expect(page.getByRole("button", { name: "Resend invitation", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Issue five-minute code", exact: true })).toHaveCount(0);
+  // The secretary uses the assigned doctor's calendar even though doctorId in
+  // the registration form is blank. Today's missing slots must not lock it.
+  const secretaryMonthStart = monthlyRequests.length;
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/secretary/walk-ins`);
+  await expect(page.getByRole("heading", { name: "Existing patient walk-in", exact: true })).toBeVisible();
+  registrationDate = await page.locator('input[type="hidden"][name="appointmentDate"]').inputValue();
+  assert.equal(registrationDate, "2026-11-04");
+  await assertScheduleControls();
+  await search.fill("Ana");
+  await page.getByRole("option", { name: /Ana Rivera Example/u }).click();
+  await page.getByRole("textbox", { name: "Checkup concern", exact: true }).fill("Secretary calendar regression");
+  await choose("Priority claim", "PERSON_WITH_DISABILITY");
+  await expect(page.getByText("Select a priority category only after checking the patient's ID or condition. Priority is granted when you register the visit.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Priority remains pending until the Secretary verifies the patient's supporting ID or condition.", { exact: true })).toHaveCount(0);
+  await choose("Visit type", "APPOINTMENT");
+  await expect(page.getByRole("combobox", { name: "Available appointment time", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Visit date", exact: true })).toBeEnabled();
+  await page.getByRole("button", { name: "Visit date", exact: true }).click();
+  await expect(calendar.locator(`[data-date="${nextDate(registrationDate, 1)}"]`)).toBeEnabled();
+  for (const offset of [-1, 0, 2, 3]) {
+    await expect(calendar.locator(`[data-date="${nextDate(registrationDate, offset)}"]`)).toBeDisabled();
+  }
+  await calendar.getByRole("button", { name: "Next month", exact: true }).click();
+  await expect(calendar.locator('[data-date="2026-12-05"]')).toBeEnabled();
+  await expect(page.locator('input[type="hidden"][name="appointmentDate"]')).toHaveValue(registrationDate);
+  await calendar.locator('[data-date="2026-12-05"]').click();
+  await choose("Available appointment time", "14:00");
+  await expect(bookAppointment).toBeEnabled();
+  const secretaryDate = nextDate(registrationDate, 1);
+  await page.getByRole("button", { name: "Visit date", exact: true }).click();
+  await calendar.getByRole("button", { name: "Previous month", exact: true }).click();
+  await expect(calendar.locator(`[data-date="${secretaryDate}"]`)).toBeEnabled();
+  await calendar.locator(`[data-date="${secretaryDate}"]`).click();
+  await expect(page.getByRole("combobox", { name: "Available appointment time", exact: true })).toHaveAttribute("data-value", "");
+  await expect(bookAppointment).toBeDisabled();
+  await expect(page.getByText(patient.name, { exact: true })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Checkup concern", exact: true })).toHaveValue("Secretary calendar regression");
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.getByRole("button", { name: "Visit date", exact: true }).click();
+  const secretaryCalendarBounds = await calendar.boundingBox();
+  assert.ok(secretaryCalendarBounds && secretaryCalendarBounds.x >= 0 && secretaryCalendarBounds.x + secretaryCalendarBounds.width <= 320, "Secretary calendar must fit on mobile.");
+  await calendar.press("Escape");
+  await choose("Available appointment time", "14:00");
+  await bookAppointment.click();
+  await expect(page.getByRole("status").filter({ hasText: "Appointment booked successfully." })).toBeVisible();
+  assert.equal(secretaryWrites.length, 1);
+  assert.equal(secretaryWrites[0].appointmentDate, secretaryDate);
+  assert.equal(secretaryWrites[0].existingPatientId, patient.id);
+  assert.equal(secretaryWrites[0].bookingPath, "APPOINTMENT");
+  assert.equal(secretaryWrites[0].startTime, "14:00");
+  assert.equal(secretaryWrites[0].endTime, "14:30");
+  assert.equal(secretaryWrites[0].priorityCategory, "PERSON_WITH_DISABILITY");
+  for (const field of ["verifyPriorityInPerson", "verifiedById", "status"]) assert.equal(secretaryWrites[0][field], undefined);
+  assert.ok(monthlyRequests.slice(secretaryMonthStart).length > 0 && monthlyRequests.slice(secretaryMonthStart).every(url => url.includes(doctorId)), "Secretary calendar must request only the assigned doctor's dates.");
+  await assertScheduleControls();
   assert.deepEqual(errors, []); assert.deepEqual(unexpected, []);
   process.stdout.write(`Staff walk-in passed: hospital-date initialization despite browser timezone, automatic midnight and resumed-tab rollover, future appointment preservation, schedule-only Today display, clinic-first gating, no automatic doctor selection, unavailable doctors, searchable specialization/doctor choices, appointment calendar loading and disabled dates, multiple-month/year navigation without changing selection, uninterrupted typing during same-query refresh with submission blocked, loading and unavailable-state input preservation, optional middle name and success display, direct selected-doctor queue registration, omitted schedule times after appointment toggles, required appointment slots, blank middle name, invitation, duplicate safeguards, natural panel heights and 320px calendar layout. Screenshots: ${temporaryDirectory}\n`);
 } finally { await browser?.close(); await server.close(); }

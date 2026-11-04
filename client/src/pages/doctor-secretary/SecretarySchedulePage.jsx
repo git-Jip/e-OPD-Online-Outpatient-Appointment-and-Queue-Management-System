@@ -6,8 +6,6 @@ export function SecretarySchedulePage() {
       headerEyebrow="Secretary"
       headerTitle="Clinic schedule control"
       headerDescription="Maintain the assigned doctor's clinic hours and appointment cancellations."
-      headerClassName="secretary-hero-card"
-      headerVariant="compact"
     />
   );
 }

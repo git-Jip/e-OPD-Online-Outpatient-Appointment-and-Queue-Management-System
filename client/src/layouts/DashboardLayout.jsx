@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { HospitalLogo } from "../components/common/HospitalLogo.jsx";
 import { PwaInstallControl } from "../components/common/PwaInstall.jsx";
+import { PwaOfflineStatus } from "../components/common/PwaOfflineStatus.jsx";
 import { PatientRecordConnectionAction } from "../components/patient/PatientRecordConnectionAction.jsx";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { useRealtimeRefresh } from "../hooks/useRealtimeRefresh.js";
@@ -1045,6 +1046,7 @@ export function DashboardLayout() {
               </p>
 
               <div className="flex shrink-0 items-center justify-end gap-2 sm:gap-3">
+                <PwaOfflineStatus />
                 <NotificationDropdown />
                 {user?.role === "PATIENT" ? <PatientRecordConnectionAction /> : null}
                 {user?.role === "PATIENT" ? <PatientMailboxDropdown /> : null}

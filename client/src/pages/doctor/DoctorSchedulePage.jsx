@@ -32,8 +32,6 @@ export function DoctorSchedulePage({
   headerEyebrow = "Doctor workspace",
   headerTitle = "Schedule management",
   headerDescription = "Set recurring clinic hours and manage changes to a clinic date.",
-  headerClassName = "doctor-hero-card",
-  headerVariant = "hero",
 } = {}) {
   const today = getHospitalDateText();
   const [schedules, setSchedules] = useState([]);
@@ -127,13 +125,7 @@ export function DoctorSchedulePage({
 
   return (
     <section>
-      {headerVariant === "compact" ? <PageHeader title={headerTitle} description={headerDescription} /> : (
-        <div className={headerClassName}>
-          <p className="text-sm font-semibold text-(--hero-eyebrow)">{headerEyebrow}</p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight">{headerTitle}</h1>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-(--hero-body) sm:text-base">{headerDescription}</p>
-        </div>
-      )}
+      <PageHeader icon="calendar" eyebrow={headerEyebrow} title={headerTitle} description={headerDescription} />
       {message ? <div className="status-success">{message}</div> : null}
       {error ? <div className="status-error">{error}</div> : null}
 

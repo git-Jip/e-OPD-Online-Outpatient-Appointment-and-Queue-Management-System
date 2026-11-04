@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
-import { LineIcon } from "../../components/navigation/LineIcon.jsx";
 import { usePatientSearch } from "../../hooks/usePatientSearch.js";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { useWalkInClinicSelection } from "../../hooks/useWalkInClinicSelection.js";
@@ -49,7 +48,6 @@ function getWalkInFieldError(name, value, today) {
 }
 
 export function WalkInRegistrationPage({
-  headerClassName = "shared-hero-card",
   registerWalkInVisit,
   searchPatients,
   loadDoctors: loadDoctorList = null,
@@ -66,6 +64,7 @@ export function WalkInRegistrationPage({
   allowNewPatient = true,
   allowPatientInvitation = false,
   allowPatientConnection = false,
+  verifyPriorityOnRegistration = false,
 }) {
   const today = useHospitalDate();
   const [mode, setMode] = useState("existing");
@@ -428,32 +427,14 @@ export function WalkInRegistrationPage({
 
   return (
     <section>
-      {headerVariant === "workspace" ? (
-        <header className="mb-8 flex items-start gap-4">
-          <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl border border-brand-100 bg-brand-50 text-brand-800"><LineIcon name="userPlus" className="h-6 w-6" /></span>
-          <div className="min-w-0">
-            <p className="text-xs font-medium uppercase tracking-wider text-brand-800">Patient registration</p>
-            <h1 className="mt-1 text-2xl font-semibold tracking-tight text-ink sm:text-3xl">{headerTitle}</h1>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-ink-soft">{headerDescription}</p>
-          </div>
-        </header>
-      ) : headerVariant === "compact" ? (
-        <PageHeader
-          title={headerTitle}
-          description={headerDescription}
-          meta={doctorSelectable ? null : <span>Doctor: {fixedDoctorName}</span>}
-        />
-      ) : (
-        <div className={headerClassName}>
-          <p className="text-sm font-semibold text-(--hero-eyebrow)">
-            {headerEyebrow}
-          </p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight">
-            {headerTitle}
-          </h1>
-          <p className="mt-2 text-(--hero-body)">{headerDescription}</p>
-        </div>
-      )}
+      <PageHeader
+        icon="userPlus"
+        eyebrow={headerVariant === "workspace" ? "Patient registration" : headerEyebrow}
+        title={headerTitle}
+        description={headerDescription}
+        className={headerVariant === "workspace" ? "mb-8" : ""}
+        meta={headerVariant === "compact" && !doctorSelectable ? <span>Doctor: {fixedDoctorName}</span> : null}
+      />
 
       {registrationNotice ? <div role="status" className="status-success">{registrationNotice}</div> : null}
       {/* Show email setup instructions only when an invitation was requested. */}
@@ -600,6 +581,7 @@ export function WalkInRegistrationPage({
         </fieldset>
 
         <WalkInVisitDetails
+          verifyPriorityOnRegistration={verifyPriorityOnRegistration}
           clinicFirst={clinicFirst}
           clinicReady={clinic.clinicReady}
           doctorSelectable={doctorSelectable}
@@ -612,6 +594,7 @@ export function WalkInRegistrationPage({
           appointmentTimeHint={appointmentTimeHint}
           selectAppointmentTime={selectAppointmentTime}
           fixedDoctorName={fixedDoctorName}
+          visitDoctorId={visitDoctorId}
           today={today}
           saving={saving}
           mode={mode}

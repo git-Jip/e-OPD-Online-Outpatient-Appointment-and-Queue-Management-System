@@ -82,6 +82,7 @@ import {
   generateSecretaryPaymentQr,
   listActiveServicePriceRules,
   listSecretaryPayments,
+  listSecretaryUnbilledAppointments,
   listSecretaryPaymentHistory,
   listSecretaryCheckoutExceptions,
   recordSecretaryMedicalRequestPayment,
@@ -288,8 +289,11 @@ export async function downloadMedicalRequestDocument(req, res) {
 
 export async function getPayments(req, res) {
   const query = paymentQuerySchema.parse(req.query);
-  const payments = await listSecretaryPayments(req.auth.userId, query);
-  res.json({ payments });
+  const [payments, unbilledAppointments] = await Promise.all([
+    listSecretaryPayments(req.auth.userId, query),
+    listSecretaryUnbilledAppointments(req.auth.userId, query),
+  ]);
+  res.json({ payments, unbilledAppointments });
 }
 
 export async function getPaymentHistory(req, res) {

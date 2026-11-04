@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { Pager } from "../../components/common/Pager.jsx";
 import { LineIcon } from "../../components/navigation/LineIcon.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
@@ -12,7 +13,6 @@ import { PatientNameItem, PatientDirectoryTableRow } from "../../components/pati
 const archiveReason = "Archived from the patient directory.";
 
 export function PatientDirectoryPage({
-  headerClassName = "shared-hero-card",
   eyebrow = "Patient directory",
   title,
   subtitle,
@@ -465,28 +465,13 @@ export function PatientDirectoryPage({
 
   return (
     <section>
-      {isCompactHeader ? (
-        <div className="mb-8 flex flex-col gap-5 pt-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex min-w-0 items-start gap-4">
-            <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl border border-brand-100 bg-brand-50 text-brand-800"><LineIcon name="users" className="h-6 w-6" /></span>
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.12em] text-brand-800">Patient directory</p>
-              <h1 className="mt-1 text-3xl font-semibold tracking-tight">{title}</h1>
-              <p className="mt-2 text-sm leading-6 text-ink-soft">{subtitle}</p>
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div className={headerClassName}>
-          <p className="text-sm font-semibold text-(--hero-eyebrow)">
-            {eyebrow}
-          </p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight">
-            {title}
-          </h1>
-          <p className="mt-2 max-w-3xl text-(--hero-body)">{subtitle}</p>
-        </div>
-      )}
+      <PageHeader
+        icon="users"
+        eyebrow={isCompactHeader ? "Patient directory" : eyebrow}
+        title={title}
+        description={subtitle}
+        className={isCompactHeader ? "mb-8" : ""}
+      />
 
       {message ? <div className="status-success">{message}</div> : null}
       {error ? <div className="status-error">{error}</div> : null}

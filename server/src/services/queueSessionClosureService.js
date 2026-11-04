@@ -1,3 +1,4 @@
+import { operationNow } from "../config/operationContext.js";
 import { getBusinessDateText, getBusinessTimeText } from "../common/utils/date.js";
 import { runSerializableTransaction } from "../common/utils/transaction.js";
 import { prisma } from "../config/prisma.js";
@@ -21,7 +22,7 @@ function dateText(date) {
  * @returns Number of queue sessions closed.
  */
 export async function autoCloseEndedQueueSessions(options = {}) {
-  const now = options.now ?? new Date();
+  const now = options.now ?? operationNow();
   const currentDateText = options.currentDateText ?? getBusinessDateText(now);
   const currentTimeText = options.currentTimeText ?? getBusinessTimeText(now);
   const currentDate = toDatabaseDate(currentDateText);

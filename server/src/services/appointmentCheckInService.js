@@ -1,3 +1,4 @@
+import { operationNow } from "../config/operationContext.js";
 import { AppError } from "../common/utils/AppError.js";
 import {
   getBusinessDateText,
@@ -30,7 +31,7 @@ function minutesToTime(value) {
  * Same-day clinic-list and already-recorded check-ins are recovery paths and
  * do not use the reserved-time window.
  */
-export function assertAppointmentCanCheckIn(appointment, now = new Date(), { allowFlexibleCall = false } = {}) {
+export function assertAppointmentCanCheckIn(appointment, now = operationNow(), { allowFlexibleCall = false } = {}) {
   if (dateText(appointment.appointmentDate) !== getBusinessDateText(now)) {
     throw new AppError("Only today's appointments can be checked in.", 409);
   }
@@ -68,7 +69,7 @@ export async function checkInAppointmentToQueue(
   transaction,
   actorUserId,
   appointment,
-  now = new Date(),
+  now = operationNow(),
   { notifyPatient = true, allowFlexibleCall = false } = {},
 ) {
   if (!["CONFIRMED", "CHECKED_IN"].includes(appointment.status)) {

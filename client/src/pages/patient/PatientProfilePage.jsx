@@ -2,6 +2,7 @@ import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { FormField } from "../../components/common/FormField.jsx";
+import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import {
@@ -167,17 +168,12 @@ function PatientProfileContent() {
   if (loading) {
     return (
       <section className="mx-auto max-w-4xl">
-        <div className="patient-hero-card">
-          <p className="text-sm font-semibold text-accent-700">
-            Patient profile
-          </p>
-          <p className="mt-3 text-2xl font-semibold tracking-tight text-ink">
-            Loading profile...
-          </p>
-          <p className="mt-2 text-sm font-semibold leading-6 text-ink-soft">
-            Please wait while we get your patient details.
-          </p>
-        </div>
+        <PageHeader
+          icon="user"
+          eyebrow="Patient profile"
+          title="Loading profile..."
+          description="Please wait while we get your patient details."
+        />
       </section>
     );
   }
@@ -187,17 +183,12 @@ function PatientProfileContent() {
 
   return (
     <section className="mx-auto max-w-4xl">
-      <div className="patient-hero-card">
-        <p className="text-sm font-semibold text-accent-700">
-          Patient access
-        </p>
-        <h1 className="mt-3 text-4xl font-semibold tracking-tight text-ink">
-          Patient profile
-        </h1>
-        <p className="mt-3 text-sm font-semibold leading-6 text-ink-soft">
-          Keep your contact and address information current.
-        </p>
-      </div>
+      <PageHeader
+        icon="user"
+        eyebrow="Patient access"
+        title="Patient profile"
+        description="Keep your contact and address information current."
+      />
 
       {message ? (
         <div className="status-success">

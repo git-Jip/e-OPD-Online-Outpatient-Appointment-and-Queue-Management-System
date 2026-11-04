@@ -1,3 +1,4 @@
+import { operationContext, operationNow } from "../config/operationContext.js";
 import crypto from "node:crypto";
 import { prisma } from "../config/prisma.js";
 import { env } from "../config/env.js";
@@ -7,6 +8,8 @@ import { getBusinessDateText, getBusinessTimeText } from "../common/utils/date.j
 import { getDoctorAppointmentWindows, getDoctorScheduleWindows, toDatabaseDate } from "./doctorService.js";
 import { assignQueueEntry } from "./queueService.js";
 import { patientAccountUserId } from "./patientRecordAccessService.js";
+import { canonicalPatientId } from "./patientDirectoryRecordsService.js";
+import { assertPatientDailyVisitAvailable } from "./patientDailyVisitService.js";
 import { fullAppointmentSlot, terminalAppointmentStatuses } from "./appointmentIntervals.js";
 import { isSerializationConflict, runSerializableTransaction } from "../common/utils/transaction.js";
 import { triggerSmsDispatch } from "./smsService.js";
@@ -150,7 +153,7 @@ export async function createWalkInPatient(
            password, and the email above is a placeholder that reaches no
            mailbox. */
         accountOrigin: "STAFF_REGISTERED",
-        termsAcceptedAt: new Date(),
+        termsAcceptedAt: operationNow(),
         termsVersion: "staff-registration-1.0",
         patient: {
           create: {
@@ -224,6 +227,7 @@ export async function registerWalkInVisit({
   auditAction,
   input,
   clientOrigin,
+  verifyPriorityInPerson = false,
 }) {
   const bookingPath = input.bookingPath ?? "SCHEDULE";
   const today = getBusinessDateText();
@@ -294,7 +298,7 @@ export async function registerWalkInVisit({
       }
       visitTimes = { startTime: input.startTime, endTime: input.endTime };
     } else {
-      const registrationTime = new Date();
+      const registrationTime = operationNow();
       if (input.appointmentDate !== getBusinessDateText(registrationTime)) {
         throw new AppError("Walk-in visits must use today's date.", 400);
       }
@@ -325,9 +329,15 @@ export async function registerWalkInVisit({
       };
     }
 
-    const patient = input.existingPatientId
+    const existingPatientId = input.existingPatientId
+      ? await canonicalPatientId(input.existingPatientId, transaction)
+      : null;
+    if (input.existingPatientId && !existingPatientId) {
+      throw new AppError("Patient not found.", 404);
+    }
+    const patient = existingPatientId
       ? await transaction.patient.findUnique({
-          where: { id: input.existingPatientId },
+          where: { id: existingPatientId },
           include: { user: { include: { role: true } } },
         })
       : await createWalkInPatient(transaction, input.newPatient, {
@@ -342,6 +352,13 @@ export async function registerWalkInVisit({
       automatic: true,
       database: transaction,
       missingIsError: false,
+    });
+
+    await assertPatientDailyVisitAvailable(transaction, {
+      patientId: patient.id,
+      userId: await patientAccountUserId(patient, transaction),
+      appointmentDate,
+      bookingPath,
     });
 
     let appointment;
@@ -360,8 +377,8 @@ export async function registerWalkInVisit({
           bookingPath,
           status: bookingPath === "APPOINTMENT" ? "CONFIRMED" : "CHECKED_IN",
           bookedById: actorUserId,
-          confirmedAt: bookingPath === "APPOINTMENT" ? new Date() : null,
-          checkedInAt: bookingPath === "SCHEDULE" ? new Date() : null,
+          confirmedAt: bookingPath === "APPOINTMENT" ? operationNow() : null,
+          checkedInAt: bookingPath === "SCHEDULE" ? operationNow() : null,
         },
       });
     } catch (error) {
@@ -374,6 +391,22 @@ export async function registerWalkInVisit({
       throw error;
     }
 
+    // Only the secretary registration service enables this trusted option.
+    // Its explicit category selection records the in-person verification;
+    // other registration paths still create a pending claim.
+    const verifiedPriority = verifyPriorityInPerson && input.priorityCategory
+      ? await transaction.priorityRequest.create({
+          data: {
+            patientId: patient.id,
+            appointmentId: appointment.id,
+            category: input.priorityCategory,
+            status: "APPROVED",
+            verifiedById: actorUserId,
+            verifiedAt: operationNow(),
+            verificationNote: "Verified in person during walk-in registration.",
+          },
+        })
+      : null;
     const queue = bookingPath === "SCHEDULE"
       ? await assignQueueEntry(
           transaction,
@@ -383,7 +416,7 @@ export async function registerWalkInVisit({
         )
       : null;
     if (bookingPath === "APPOINTMENT") {
-      if (input.priorityCategory) {
+      if (input.priorityCategory && !verifiedPriority) {
         await transaction.priorityRequest.create({
           data: {
             patientId: patient.id,
@@ -392,7 +425,7 @@ export async function registerWalkInVisit({
           },
         });
       }
-      const requestedAt = new Date();
+      const requestedAt = operationNow();
       await transaction.notification.create({
         data: {
           userId: await patientAccountUserId(patient, transaction),
@@ -427,6 +460,35 @@ export async function registerWalkInVisit({
         })),
       });
     }
+    if (verifiedPriority) {
+      await transaction.auditTrail.create({
+        data: {
+          actorUserId,
+          action: "PRIORITY_REQUEST_VERIFIED",
+          entityType: "PRIORITY_REQUEST",
+          entityId: verifiedPriority.id,
+          newValues: {
+            category: verifiedPriority.category,
+            status: "APPROVED",
+            note: verifiedPriority.verificationNote,
+            doctorId: doctor.id,
+          },
+        },
+      });
+      await transaction.notification.create({
+        data: {
+          userId: await patientAccountUserId(patient, transaction),
+          appointmentId: appointment.id,
+          queueEntryId: queue?.id ?? null,
+          type: "QUEUE_UPDATE",
+          channel: "IN_APP",
+          status: "SENT",
+          title: "Priority approved",
+          message: "Your priority was verified for this visit.",
+          sentAt: operationNow(),
+        },
+      });
+    }
     return {
       appointmentId: appointment.id,
       registrationCreatedAt: appointment.createdAt,
@@ -439,12 +501,15 @@ export async function registerWalkInVisit({
     };
   };
   let result;
+  const replayTransaction = operationContext.getStore()?.transaction;
   try {
-    result = bookingPath === "APPOINTMENT"
-      ? await runSerializableTransaction(prisma, register)
-      : await prisma.$transaction(register);
+    // Replay owns its outer transaction. Retrying here would reuse an aborted
+    // transaction instead of letting that boundary return a safe retry response.
+    result = replayTransaction
+      ? await register(replayTransaction)
+      : await runSerializableTransaction(prisma, register);
   } catch (error) {
-    if (isSerializationConflict(error)) {
+    if (!replayTransaction && isSerializationConflict(error)) {
       throw new AppError("The appointment list changed. Please try again.", 409);
     }
     throw error;

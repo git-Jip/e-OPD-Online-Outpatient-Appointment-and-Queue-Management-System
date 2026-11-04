@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { PageHeader } from "../components/common/PageHeader.jsx";
 import { getApiError } from "../services/api.js";
 import { useRealtimeRefresh } from "../hooks/useRealtimeRefresh.js";
 import {
@@ -48,27 +49,22 @@ export function NotificationPage() {
 
   return (
     <section>
-      {/* Shared /notifications route: every role lands here, so it uses the
-          neutral light hero rather than any one module's. */}
-      <div className="shared-hero-card flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <p className="text-sm font-semibold text-(--hero-eyebrow)">
-            Updates
-          </p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight">Notifications</h1>
-          <p className="mt-2 text-(--hero-body)">
-            Appointment, queue, doctor cancellation, and payment updates.
-          </p>
-        </div>
-        <button
-          type="button"
-          disabled={unreadCount === 0}
-          onClick={readAll}
-          className="quiet-action disabled:opacity-40"
-        >
-          Mark all read ({unreadCount})
-        </button>
-      </div>
+      <PageHeader
+        icon="mailbox"
+        eyebrow="Updates"
+        title="Notifications"
+        description="Appointment, queue, doctor cancellation, and payment updates."
+        actions={
+          <button
+            type="button"
+            disabled={unreadCount === 0}
+            onClick={readAll}
+            className="quiet-action disabled:opacity-40"
+          >
+            Mark all read ({unreadCount})
+          </button>
+        }
+      />
       {error ? (
         <div className="status-error">{error}</div>
       ) : null}

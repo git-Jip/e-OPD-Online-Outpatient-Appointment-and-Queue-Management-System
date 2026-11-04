@@ -13,9 +13,6 @@ import {
 import { getHospitalDateText } from "../../utils/appointmentCheckInWindow.js";
 import { formatLongDate } from "../../utils/date.js";
 import { summarizeSecretaryQueue } from "../../utils/secretaryQueueSummary.js";
-import { formatStatusLabel } from "../../utils/statusTone.js";
-
-const priorityLabels = { PENDING: "Pending", APPROVED: "Priority", REJECTED: "Not approved" };
 const cancellableStatuses = new Set(["PENDING", "CONFIRMED", "CHECKED_IN", "IN_QUEUE"]);
 
 function QueuePatient({ appointment, nextQueueId, onDiagnosisSaved, readOnly }) {
@@ -65,23 +62,13 @@ function QueuePatient({ appointment, nextQueueId, onDiagnosisSaved, readOnly }) 
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="break-words font-semibold text-ink">{patient.name}</h3>
-          {queue ? <StatusBadge kind="queue" status={queue.status} label={queue.status === "SERVING" && !readOnly ? "Now serving" : undefined} /> : (
+          {queue && queue.status !== "WAITING" ? <StatusBadge kind="queue" status={queue.status} label={queue.status === "SERVING" && !readOnly ? "Now serving" : undefined} /> : null}
+          {!queue ? (
             <StatusBadge kind="appointment" status={appointment.status} label={appointment.status === "CONFIRMED" ? "Awaiting arrival" : "Checked in"} />
-          )}
-          {!readOnly && queue && queue.id === nextQueueId ? <span className="rounded-full border border-brand-200 bg-brand-50 px-2.5 py-1 text-xs font-semibold uppercase text-brand-800">Next up</span> : null}
-          {queue?.priority ? (
-            <StatusBadge
-              kind="priority"
-              status={queue.priority.status}
-              label={`${formatStatusLabel(queue.priority.category)} · ${priorityLabels[queue.priority.status] ?? formatStatusLabel(queue.priority.status)}`}
-            />
           ) : null}
+          {!readOnly && queue && queue.id === nextQueueId ? <span className="rounded-full border border-brand-200 bg-brand-50 px-2.5 py-1 text-xs font-semibold uppercase text-brand-800">Next up</span> : null}
         </div>
         <p className="mt-2 break-words text-sm text-ink-soft">{patient.contactNumber || "No contact recorded"}</p>
-        <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-ink-soft">
-          <span>{appointment.startTime} - {appointment.endTime}</span>
-          {queue?.boardPosition ? <span>Position {queue.boardPosition}</span> : null}
-        </div>
         {appointment.reasonForVisit ? <p className="mt-2 break-words text-sm text-ink-soft">{appointment.reasonForVisit}</p> : null}
         {appointment.diagnosis ? <p className="mt-2 whitespace-pre-wrap break-words text-sm text-ink"><span className="font-semibold">Diagnosis:</span> {appointment.diagnosis}</p> : null}
         {error ? <p role="alert" className="status-error">{error}</p> : null}

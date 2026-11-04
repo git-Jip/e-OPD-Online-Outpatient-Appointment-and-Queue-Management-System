@@ -1,3 +1,4 @@
+import { operationNow, afterOperationRollback } from "../config/operationContext.js";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -217,6 +218,7 @@ export async function finishMedicalCertificate(userId, id, input) {
   let stored;
   try {
     stored = await storeMedicalRequestDocument(c.requestId ?? c.id, { path: filePath, originalname: `${certificateNumber}.pdf`, mimetype: "application/pdf" });
+    afterOperationRollback(() => deleteMedicalRequestDocument(stored.storagePath));
     await runSerializableTransaction(prisma, async db => {
       const current = await owned(userId, id, db); writable(current);
       if (JSON.stringify(snapshotOf(contextOf(current), draft, signatureOf(current.doctor))) !== JSON.stringify(snapshot)) throw new AppError("The patient, doctor, or signature changed. Review the certificate again.", 409);
@@ -224,7 +226,7 @@ export async function finishMedicalCertificate(userId, id, input) {
       if (!requestId) requestId = (await db.medicalRequest.create({ data: { patientId: c.patientId, appointmentId: c.appointmentId, doctorId: c.doctorId, isDoctorCreated: true, requestType: "MEDICAL_CERTIFICATE", purpose: c.purpose, deliveryMethod: c.deliveryMethod, status: "IN_REVIEW" } })).id;
       const saved = await db.medicalCertificate.updateMany({ where: { id, revision, status: current.status, documentStoragePath: c.documentStoragePath }, data: { draft, revision: { increment: 1 }, requestId, status: "READY_FOR_RELEASE", documentStoragePath: stored.storagePath } });
       if (saved.count !== 1) throw new AppError("This certificate changed. Reopen it to load the latest version.", 409);
-      await db.medicalRequest.update({ where: { id: requestId }, data: { doctorId: c.doctorId, certificateDraft: draft, certificateRevision: { increment: 1 }, status: "READY_FOR_RELEASE", documentFileName: `${certificateNumber}.pdf`, documentMimeType: "application/pdf", documentFileSize: BigInt(buffer.length), documentStoragePath: stored.storagePath, documentUploadedAt: new Date(), documentUploadedByDoctorId: c.doctorId, documentIssuedDate: new Date(`${draft.issueDate}T00:00:00Z`), documentValidUntil: draft.validUntil ? new Date(`${draft.validUntil}T00:00:00Z`) : null } });
+      await db.medicalRequest.update({ where: { id: requestId }, data: { doctorId: c.doctorId, certificateDraft: draft, certificateRevision: { increment: 1 }, status: "READY_FOR_RELEASE", documentFileName: `${certificateNumber}.pdf`, documentMimeType: "application/pdf", documentFileSize: BigInt(buffer.length), documentStoragePath: stored.storagePath, documentUploadedAt: operationNow(), documentUploadedByDoctorId: c.doctorId, documentIssuedDate: new Date(`${draft.issueDate}T00:00:00Z`), documentValidUntil: draft.validUntil ? new Date(`${draft.validUntil}T00:00:00Z`) : null } });
       if (!current.request?.paymentRecord) {
         const rate = await db.doctorServicePriceRule.findFirst({ where: { doctorId: c.doctorId, code: "REQUEST_MEDICAL_CERTIFICATE", category: "MEDICAL_REQUEST", isActive: true, removedAt: null } });
         if (!rate) throw new AppError("An active medical certificate price must be configured before preparation.", 409);
@@ -232,7 +234,7 @@ export async function finishMedicalCertificate(userId, id, input) {
       }
       await db.medicalCertificateVersion.create({ data: { certificateId: id, requestId, certificateNumber, verificationTokenHash: hash(token), snapshot, documentStoragePath: stored.storagePath, generatedByDoctorId: c.doctorId } });
       const secretaries = await db.doctorSecretary.findMany({ where: { assignedDoctorId: c.doctorId, isActive: true, user: { status: "ACTIVE", deletedAt: null, role: { code: "DOCTOR_SECRETARY", isActive: true } } }, select: { userId: true } });
-      await db.notification.createMany({ data: secretaries.map(s => ({ userId: s.userId, medicalRequestId: requestId, appointmentId: c.appointmentId, type: "GENERAL", channel: "IN_APP", status: "SENT", title: "Medical certificate prepared", message: "A signed certificate is ready. Open Medical requests to handle payment and delivery.", sentAt: new Date(), deduplicationKey: `certificate:prepared:${id}:${revision}:${s.userId}` })), skipDuplicates: true });
+      await db.notification.createMany({ data: secretaries.map(s => ({ userId: s.userId, medicalRequestId: requestId, appointmentId: c.appointmentId, type: "GENERAL", channel: "IN_APP", status: "SENT", title: "Medical certificate prepared", message: "A signed certificate is ready. Open Medical requests to handle payment and delivery.", sentAt: operationNow(), deduplicationKey: `certificate:prepared:${id}:${revision}:${s.userId}` })), skipDuplicates: true });
       await db.auditTrail.create({ data: { actorUserId: userId, action: "MEDICAL_CERTIFICATE_GENERATED", entityType: "MEDICAL_CERTIFICATE", entityId: id, newValues: { certificateNumber } } });
     });
   } catch (error) { await deleteMedicalRequestDocument(stored?.storagePath ?? filePath); throw error; }

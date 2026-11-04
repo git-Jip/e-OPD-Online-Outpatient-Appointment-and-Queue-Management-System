@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
+import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { LineIcon } from "../../components/navigation/LineIcon.jsx";
 import { PriorityRequestSummary } from "../../components/appointments/PriorityRequestSummary.jsx";
 import { AppointmentVisitGuidance, AppointmentVisitStatus } from "../../components/appointments/AppointmentVisitState.jsx";
@@ -317,21 +318,19 @@ export function AppointmentListPage() {
     !loading && activeTab === "PAST" && visibleAppointments.length > 0;
 
   return (
-    <section aria-labelledby="patient-visits-title" className="min-w-0">
-      <div className="flex flex-wrap items-center justify-between gap-5 rounded-2xl border border-hairline bg-white p-5 sm:p-7">
-        <div className="min-w-0">
-          <h1 id="patient-visits-title" className="text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
-            My visits
-          </h1>
-          <p className="mt-2 text-sm leading-6 text-ink-soft">
-            Keep track of your appointments and clinic visits.
-          </p>
-        </div>
-        <Link to="/patient/doctors" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-brand-700">
-          <LineIcon name="plus" className="h-4 w-4" />
-          Find a doctor
-        </Link>
-      </div>
+    <section aria-labelledby="page-title" className="min-w-0">
+      <PageHeader
+        icon="calendar"
+        eyebrow="Patient appointments"
+        title="My visits"
+        description="Keep track of your appointments and clinic visits."
+        actions={(
+          <Link to="/patient/doctors" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-brand-700">
+            <LineIcon name="plus" className="h-4 w-4" />
+            Find a doctor
+          </Link>
+        )}
+      />
 
       {message ? <div role="status" className="status-success">{message}</div> : null}
       {error ? <div role="alert" className="status-error">{error}</div> : null}

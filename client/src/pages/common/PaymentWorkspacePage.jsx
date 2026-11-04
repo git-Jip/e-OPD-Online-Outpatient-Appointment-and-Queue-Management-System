@@ -266,7 +266,7 @@ function paymentChargeFormValues(payment) {
     paymentProvider: "",
     paidOnsite: false,
     servicePriceRuleId: payment.servicePriceRule?.id ?? "",
-    subtotal: String(baseLineItem?.amount ?? payment.subtotal),
+    subtotal: payment.needsBilling ? "" : String(baseLineItem?.amount ?? payment.subtotal),
     totalDiscount: String(payment.totalDiscount),
     additionalServices,
   };
@@ -367,7 +367,7 @@ function PaymentRow({
 
         <div className="tabular-nums">
           <p className="text-sm font-semibold text-ink">
-            {money(amountDue)}
+            {payment.needsBilling ? "Not set" : money(amountDue)}
           </p>
           <p className="mt-1 truncate text-xs text-ink-soft">
             {payment.status === "UNPAID" && !payment.isPosted
@@ -826,8 +826,6 @@ export function PaymentWorkspacePage({
   billableStatuses = defaultBillableStatuses,
   headerEyebrow = "OPD billing",
   headerVariant = "hero",
-  /* Hero layouts use the calling workspace's styling. */
-  headerClassName = "shared-hero-card",
   headerTitle = "Payment workspace",
   headerDescription = "Review posted payments, verify references, and record outpatient charges.",
   showHeaderControls = true,
@@ -1790,99 +1788,49 @@ export function PaymentWorkspacePage({
   return (
     <>
       <section className={headerVariant === "monitoring" ? "min-w-0 space-y-6" : "space-y-4"}>
-      {headerVariant === "monitoring" ? (
-        <header className="flex items-start gap-4">
-          <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl border border-brand-100 bg-brand-50 text-brand-800">
-            <LineIcon name="money" />
-          </span>
-          <div className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-widest text-brand-800">{headerEyebrow}</p>
-            <h1 className="mt-1 text-3xl font-semibold tracking-tight text-ink">{headerTitle}</h1>
-            <p className="mt-2 text-sm leading-6 text-ink-soft">{headerDescription}</p>
-          </div>
-        </header>
-      ) : headerVariant === "compact" ? (
-        <PageHeader
-          title={headerTitle}
-          description={headerDescription}
-          meta={
-            <>
-              <span>Updated {formatSyncTime(lastUpdated)}</span>
-              <span aria-hidden="true">·</span>
-              <span>
-                {isReadOnlyPaymentView
-                  ? `${viewCounts.worklist} awaiting secretary review`
-                  : `${summary.review} for review`}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>{paymentView === "ALL" ? "All payment records" : `${paymentView === "HISTORY" ? "History" : "Worklist"} view`}</span>
-              <span aria-hidden="true">·</span>
-              <span>{visibleRecordCount} records</span>
-            </>
-          }
-        />
-      ) : (
-      <div className={headerClassName}>
-        <div
-          className={`grid gap-4 ${
-            showHeaderControls
-              ? "lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end"
-              : ""
-          }`}
-        >
-          <div>
-            <p className="text-sm font-semibold text-(--hero-eyebrow)">
-              {headerEyebrow}
-            </p>
-            <h1 className="mt-1 text-2xl font-semibold tracking-tight">
-              {headerTitle}
-            </h1>
-            <p className="mt-2 max-w-3xl text-sm leading-6 text-(--hero-body)">
-              {headerDescription}
-            </p>
-          </div>
-
-          {showHeaderControls ? (
-            <div className="flex flex-wrap items-end gap-3 lg:justify-end">
-              <label className="w-44">
-                <FieldLabel>Visit date</FieldLabel>
-                <input
-                  type="date"
-                  value={date}
-                  onChange={(event) => setDate(event.target.value)}
-                  className="aesthetic-input mt-1 py-2.5"
-                />
-              </label>
-              <button
-                type="button"
-                onClick={() => loadData()}
-                disabled={loading}
-                className="quiet-action inline-flex items-center gap-2 rounded-lg py-2.5 disabled:opacity-50"
-              >
-                <LineIcon name="refresh" className="h-4 w-4" />
-                {loading ? "Refreshing" : "Refresh"}
-              </button>
-            </div>
-          ) : null}
-        </div>
-
-        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-hairline pt-3 text-xs text-(--hero-body)">
-          <span>Updated {formatSyncTime(lastUpdated)}</span>
-          <span className="h-1 w-1 rounded-full bg-hairline" />
-          <span>
-            {isReadOnlyPaymentView
-              ? `${viewCounts.worklist} awaiting secretary review`
-              : `${summary.review} for review`}
-          </span>
-          <span className="h-1 w-1 rounded-full bg-hairline" />
-          <span>
-            {paymentView === "ALL" ? "All payment records" : `${paymentView === "HISTORY" ? "History" : "Worklist"} view`}
-          </span>
-          <span className="h-1 w-1 rounded-full bg-hairline" />
-          <span>{visibleRecordCount} records</span>
-        </div>
-      </div>
-      )}
+      <PageHeader
+        icon="payment"
+        eyebrow={headerEyebrow}
+        title={headerTitle}
+        description={headerDescription}
+        actions={headerVariant !== "monitoring" && headerVariant !== "compact" && showHeaderControls ? (
+          <>
+            <label className="w-44">
+              <FieldLabel>Visit date</FieldLabel>
+              <input
+                type="date"
+                value={date}
+                onChange={(event) => setDate(event.target.value)}
+                className="aesthetic-input mt-1 py-2.5"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => loadData()}
+              disabled={loading}
+              className="quiet-action inline-flex items-center gap-2 rounded-lg py-2.5 disabled:opacity-50"
+            >
+              <LineIcon name="refresh" className="h-4 w-4" />
+              {loading ? "Refreshing" : "Refresh"}
+            </button>
+          </>
+        ) : null}
+        meta={headerVariant === "monitoring" ? null : (
+          <>
+            <span>Updated {formatSyncTime(lastUpdated)}</span>
+            <span aria-hidden="true">·</span>
+            <span>
+              {isReadOnlyPaymentView
+                ? `${viewCounts.worklist} awaiting secretary review`
+                : `${summary.review} for review`}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>{paymentView === "ALL" ? "All payment records" : `${paymentView === "HISTORY" ? "History" : "Worklist"} view`}</span>
+            <span aria-hidden="true">·</span>
+            <span>{visibleRecordCount} records</span>
+          </>
+        )}
+      />
 
       {message ? <div className="status-success">{message}</div> : null}
       {error ? <div className="status-error">{error}</div> : null}
@@ -2259,8 +2207,9 @@ export function PaymentWorkspacePage({
                       {selectedReviewPayment.status === "UNPAID" &&
                       !selectedReviewPayment.isPosted ? (
                         <p className="mt-3 rounded-lg border border-pending-100 bg-pending-50 px-3 py-2 text-sm font-semibold text-pending-800">
-                          Add any services or discounts, then save charges to
-                          make the bill available to the patient.
+                          {selectedReviewPayment.needsBilling
+                            ? "Set the consultation fee, then post the bill for the patient."
+                            : "Add any services or discounts, then save charges to make the bill available to the patient."}
                         </p>
                       ) : selectedReviewPayment.status === "UNPAID" &&
                         selectedPaymentHasActiveQr ? (
@@ -2287,7 +2236,7 @@ export function PaymentWorkspacePage({
                           Amount due
                         </span>
                         <span className="tabular-nums text-2xl font-semibold text-ink">
-                          {money(selectedAmountDue)}
+                          {selectedReviewPayment.needsBilling ? "Not set" : money(selectedAmountDue)}
                         </span>
                       </div>
                       <div className="mt-3 grid gap-2 text-sm">
@@ -2301,12 +2250,12 @@ export function PaymentWorkspacePage({
                           <span className="text-ink-soft">Balance</span>
                           <span
                             className={`font-semibold tabular-nums ${
-                              selectedBalance > 0
+                              selectedReviewPayment.needsBilling || selectedBalance > 0
                                 ? "text-pending-700"
                                 : "text-success-700"
                             }`}
                           >
-                            {money(selectedBalance)}
+                            {selectedReviewPayment.needsBilling ? "Not set" : money(selectedBalance)}
                           </span>
                         </div>
                       </div>

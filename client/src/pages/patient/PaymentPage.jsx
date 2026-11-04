@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { useSearchParams } from "react-router-dom";
 import { PaymentMethodSelector } from "../../components/common/PaymentMethodSelector.jsx";
 import { Pager } from "../../components/common/Pager.jsx";
+import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import { LineIcon } from "../../components/navigation/LineIcon.jsx";
@@ -1174,24 +1175,12 @@ export function PaymentPage() {
 
   return (
     <section className="mx-auto max-w-6xl space-y-5">
-      <div className="patient-hero-card">
-        <div className="flex items-start gap-4 sm:items-center">
-          <span className="hidden h-14 w-14 shrink-0 place-items-center rounded-2xl border border-brand-100 bg-white text-brand-700 sm:grid">
-            <LineIcon name="payment" className="h-6 w-6" />
-          </span>
-          <div>
-          <p className="text-sm font-semibold text-accent-700">
-            Patient services
-          </p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink">
-            Payments
-          </h1>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-ink-soft sm:text-base">
-            View your bills, choose how to pay, and find your receipts.
-          </p>
-          </div>
-        </div>
-      </div>
+      <PageHeader
+        icon="payment"
+        eyebrow="Patient services"
+        title="Payments"
+        description="View your bills, choose how to pay, and find your receipts."
+      />
 
       {message ? (
         <div className={messageNeedsAttention ? "status-warning" : "status-success"}>

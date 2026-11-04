@@ -182,7 +182,16 @@ try {
     const joinsQueue = winner.bookingPath === "SCHEDULE";
     assert.equal(after.appointments - before.appointments, 1);
     assert.equal(after.queues - before.queues, joinsQueue ? 1 : 0);
-    assert.equal(after.notifications - before.notifications, joinsQueue ? 1 : 2);
+    assert.equal(after.notifications - before.notifications, joinsQueue ? 1 : 3,
+      "Only the winning visit may notify: its patient, plus doctor and assigned secretary for an appointment.");
+    const winningDoctorIndex = doctorIds.indexOf(winner.doctor.id);
+    assert.ok(winningDoctorIndex >= 0);
+    const notifications = await prisma.notification.findMany({
+      where: { appointmentId: winner.id }, select: { userId: true },
+    });
+    assert.deepEqual(notifications.map(({ userId }) => userId).sort(),
+      (joinsQueue ? [patient.id] : [patient.id, doctors[winningDoctorIndex].id, secretaryUserIds[winningDoctorIndex]]).sort(),
+      "Every notification must belong to the winning visit's expected recipients.");
     assert.equal(after.priorityRequests, before.priorityRequests);
     assert.equal(after.numbers.reduce((sum, row) => sum + row.lastIssuedNumber, 0) -
       before.numbers.reduce((sum, row) => sum + row.lastIssuedNumber, 0), joinsQueue ? 1 : 0);

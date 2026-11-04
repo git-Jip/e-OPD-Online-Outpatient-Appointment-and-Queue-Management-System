@@ -2,6 +2,7 @@ import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
+import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { CertificateWorkspace } from "../../components/medical/CertificateWorkspace.jsx";
 import { CertificateRecords } from "../../components/medical/CertificateRecords.jsx";
 import {
@@ -327,21 +328,12 @@ export function DoctorMedicalRequestsPage() {
 
   return (
     <section className="space-y-5">
-      <div className="doctor-hero-card">
-        <p className="text-sm font-semibold text-(--hero-eyebrow)">
-          Doctor workspace
-        </p>
-        <div className="mt-1 flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight">
-              Certificates &amp; Requests
-            </h1>
-            <p className="mt-2 max-w-3xl text-sm leading-6 text-(--hero-body)">
-              Prepare and sign patient documents. The secretary handles payment and delivery.
-            </p>
-          </div>
-        </div>
-      </div>
+      <PageHeader
+        icon="document"
+        eyebrow="Doctor workspace"
+        title="Certificates & Requests"
+        description="Prepare and sign patient documents. The secretary handles payment and delivery."
+      />
 
       {message || error || refreshWarning || uploadWarning ? (
         <div className="fixed right-4 top-24 z-50 flex max-w-sm flex-col gap-2 sm:right-6">

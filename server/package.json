@@ -39,7 +39,7 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:studio": "prisma studio",
     "test:secretary-walk-in": "tsx tests/run-integration-test.js tests/integration/secretary-walk-in-flow.test.js",
-    "test:walk-in-schedule": "node --import tsx --test tests/unit/walk-in-schedule-registration.test.js tests/unit/walk-in-slot-availability.test.js tests/unit/staff-walk-in-doctors.test.js",
+    "test:walk-in-schedule": "node --import tsx --test tests/unit/walk-in-schedule-registration.test.js tests/unit/walk-in-slot-availability.test.js tests/unit/staff-walk-in-doctors.test.js && node tests/run-disposable-integration-test.js tests/integration/walk-in-daily-visit-limit-flow.test.js",
     "test:record-claim": "tsx --test tests/unit/patient-saved-profile.test.js tests/unit/record-link-worklist.test.js tests/unit/record-link-inbox.test.js && tsx tests/run-integration-test.js tests/integration/patient-record-claim-flow.test.js",
     "test:record-link-inbox": "tsx --test tests/unit/record-link-inbox.test.js && node tests/run-disposable-integration-test.js tests/integration/record-link-inbox-flow.test.js",
     "test:account-pairing-code": "node tests/unit/patient-account-pairing-code.test.js",

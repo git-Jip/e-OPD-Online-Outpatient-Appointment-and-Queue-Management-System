@@ -25,7 +25,6 @@ export function SecretaryWalkInPage() {
 
   return (
     <WalkInRegistrationPage
-      headerClassName="secretary-hero-card"
       registerWalkInVisit={registerSecretaryWalkIn}
       searchPatients={searchSecretaryWalkInPatients}
       doctorSelectable={false}
@@ -38,6 +37,7 @@ export function SecretaryWalkInPage() {
       searchPlaceholder="Patient name or contact number"
       queueLinkTo="/secretary/queue"
       allowNewPatient={false}
+      verifyPriorityOnRegistration
     />
   );
 }

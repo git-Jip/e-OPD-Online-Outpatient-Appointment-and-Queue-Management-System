@@ -105,8 +105,12 @@ try {
         if (holdServe) await new Promise(resolve => { releaseServe = resolve; });
         const row = [...records, legacy].find(row => row.queue?.id === segments.at(-2));
         row.queue.status = request.postDataJSON().status;
-        row.queue.serviceStartedAt = `${today}T01:05:00Z`;
-        row.status = row.queue.status === "SERVING" ? "IN_CONSULTATION" : "IN_QUEUE";
+        if (row.queue.status === "SERVING") {
+          row.queue.serviceStartedAt = `${today}T01:05:00Z`;
+          row.status = "IN_CONSULTATION";
+        } else if (row.queue.status === "COMPLETED") {
+          row.status = "COMPLETED";
+        }
         return route.fulfill({ json: { queue: row.queue } });
       }
       return route.fulfill({ status: 405, json: { message: "Unexpected write." } });
@@ -201,7 +205,8 @@ try {
   releaseServe();
   holdServe = false;
   await expect(bookedRow.getByText("In consultation", { exact: true })).toBeVisible();
-  await expect(bookedRow).toContainText("The doctor will save the diagnosis and finish this visit.");
+  await expect(bookedRow.getByRole("button", { name: "Finish", exact: true })).toBeVisible();
+  await expect(bookedRow.getByRole("button", { name: "Record diagnosis", exact: true })).toHaveCount(0);
   await expect(bookedRow.getByRole("button", { name: /^(Call patient|Serve now|Complete)$/ })).toHaveCount(0);
   assert.deepEqual(writes.at(-1), { path: "/api/doctor/queues/queue-booked/status", method: "PATCH", body: { status: "SERVING" } });
   await expect(page.getByText(/Queue #|Queue number|981/)).toHaveCount(0);
@@ -284,7 +289,9 @@ try {
   await legacyRow.getByRole("button", { name: "Serve now", exact: true }).click();
   await expect(legacyRow.getByText("In consultation", { exact: true })).toBeVisible();
   assert.deepEqual(writes.at(-1), { path: "/api/doctor/queues/queue-legacy/status", method: "PATCH", body: { status: "SERVING" } });
-  await expect(page.getByRole("button", { name: "Complete", exact: true })).toHaveCount(0);
+  await legacyRow.getByRole("button", { name: "Finish", exact: true }).click();
+  await expect(legacyRow).toHaveCount(0);
+  assert.deepEqual(writes.at(-1), { path: "/api/doctor/queues/queue-legacy/status", method: "PATCH", body: { status: "COMPLETED" } });
   assert.deepEqual(errors, []);
   console.log(`PASS: secretary calls then starts consultation, legacy called visits resume, doctor finishes with diagnosis, failed starts and diagnosis saves remain retryable, history and SCHEDULE numbering remain correct. Screenshots: ${output}`);
 } finally {

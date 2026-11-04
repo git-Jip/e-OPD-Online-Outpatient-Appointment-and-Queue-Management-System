@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import {
   getSensitiveActionError,
@@ -99,18 +100,12 @@ export function AdminArchivePage() {
 
   return (
     <section>
-      <div className="admin-hero-card">
-        <p className="text-sm font-semibold text-(--hero-eyebrow)">
-          Administration
-        </p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight">
-          Archive management
-        </h1>
-        <p className="mt-2 text-(--hero-body)">
-          Review archived user accounts and patient records, and restore them
-          when appropriate.
-        </p>
-      </div>
+      <PageHeader
+        icon="archive"
+        eyebrow="Administration"
+        title="Archive management"
+        description="Review archived user accounts and patient records, and restore them when appropriate."
+      />
 
       {message ? (
         <div className="status-success">{message}</div>

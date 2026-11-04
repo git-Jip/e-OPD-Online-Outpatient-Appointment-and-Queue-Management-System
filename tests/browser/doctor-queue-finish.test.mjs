@@ -63,6 +63,11 @@ try {
       session: { id: "session", status: "OPEN" }, priority: null },
   });
   let active = visit("unsaved");
+  active.queue.priority = { id: "priority-unsaved", category: "SENIOR_CITIZEN", status: "APPROVED" };
+  const waiting = visit("waiting");
+  waiting.status = "IN_QUEUE";
+  waiting.queue = { ...waiting.queue, status: "WAITING", queueNumber: 2, boardPosition: 2,
+    priority: { id: "priority-waiting", category: "PERSON_WITH_DISABILITY", status: "PENDING" } };
   const past = visit("past", "Previously recorded diagnosis", "2026-11-02");
   const writes = [];
   const unexpected = [];
@@ -74,7 +79,7 @@ try {
     const request = route.request();
     const url = new URL(request.url());
     if (request.method() === "GET" && url.pathname === "/api/doctor/appointments") {
-      return route.fulfill({ json: { appointments: [url.searchParams.get("date") === today ? active : past] } });
+      return route.fulfill({ json: { appointments: url.searchParams.get("date") === today ? [active, waiting] : [past] } });
     }
     if (request.method() === "PATCH" && url.pathname === `/api/doctor/appointments/${active.id}/diagnosis`) {
       const body = request.postDataJSON();
@@ -96,6 +101,13 @@ try {
   await page.goto(`${origin}/doctor/queue`);
   const row = (id) => page.getByRole("article").filter({ has: page.getByRole("heading", { name: `Patient ${id}`, exact: true }) });
   const unsaved = row("unsaved");
+  await expect(row("waiting")).toBeVisible();
+  await expect(row("waiting").getByText("Next up", { exact: true })).toBeVisible();
+  await expect(page.getByRole("article").getByText("WAITING", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("article").getByText(/^(?:Person with disability|Senior citizen|Pregnant) · (?:Pending|Priority|Not approved)$/iu)).toHaveCount(0);
+  await expect(page.getByRole("article").getByText("09:00 - 09:30", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("article").getByText(/^Position \d+$/u)).toHaveCount(0);
+  await expect(unsaved.getByText("Now serving", { exact: true })).toBeVisible();
   await unsaved.getByRole("button", { name: "Record diagnosis", exact: true }).click();
   const diagnosis = unsaved.getByRole("textbox", { name: "Diagnosis", exact: true });
   const finish = unsaved.getByRole("button", { name: "Save diagnosis and finish", exact: true });

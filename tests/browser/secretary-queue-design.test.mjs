@@ -89,29 +89,65 @@ try {
     ...visit(`past-${status.toLowerCase()}`, `Past ${status.toLowerCase()} patient`, status, index + 51, null),
     appointmentDate: "2026-10-29", diagnosis: "Previously recorded diagnosis",
   })), { ...visit("past-unqueued", "Past unassigned patient", "WAITING", 0, null), appointmentDate: "2026-10-29", status: "CHECKED_IN", queue: null }];
+  let historyRows = [{ ...finished, createdAt: `${today}T01:00:00.000Z` }, ...Array.from({ length: 24 }, (_, index) => {
+    const status = ["COMPLETED", "CANCELLED", "NO_SHOW", "EXPIRED", "REJECTED"][index % 5];
+    return {
+      ...visit(`history-${index}`, `History Patient ${String.fromCharCode(65 + index)}`, status, index + 101, null),
+      status, appointmentDate: index < 12 ? today : "2026-10-29",
+      createdAt: new Date(Date.parse(`${today}T00:00:00.000Z`) - index * 1000).toISOString(),
+    };
+  })];
+  const historyReads = [];
   let rows = [];
+  let hasTodaySession = false;
   let pastReadGate = null;
   let releasePastRead;
+  let queueStatusGate = null;
+  let releaseQueueStatus;
   let refusePriority = true;
   await page.route("**/api/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     if (request.method() === "GET" && url.pathname === "/api/doctor/appointments") {
+      if (url.searchParams.get("view") === "QUEUE_HISTORY") {
+        const params = Object.fromEntries(url.searchParams);
+        historyReads.push(params);
+        assert.equal(params.pageSize, "10");
+        const searchTokens = (params.search ?? "").toLowerCase().split(/\s+/u).filter(Boolean);
+        const filtered = historyRows.filter((record) => record.bookingPath === "SCHEDULE" &&
+          ["COMPLETED", "CANCELLED", "NO_SHOW", "EXPIRED", "REJECTED"].includes(record.status) &&
+          record.appointmentDate <= today && (!params.date || record.appointmentDate === params.date) &&
+          searchTokens.every((token) => record.patient.name.toLowerCase().includes(token)))
+          .sort((left, right) => right.appointmentDate.localeCompare(left.appointmentDate) ||
+            right.createdAt.localeCompare(left.createdAt) || right.id.localeCompare(left.id));
+        const pageNumber = Number(params.page ?? 1);
+        const pageSize = Number(params.pageSize);
+        return route.fulfill({ json: {
+          appointments: filtered.slice((pageNumber - 1) * pageSize, pageNumber * pageSize),
+          summary: { total: filtered.length },
+          pageInfo: { page: pageNumber, pageSize, total: filtered.length, pageCount: Math.max(1, Math.ceil(filtered.length / pageSize)) },
+        } });
+      }
       const date = url.searchParams.get("date");
       reads.push(date);
       if (date === "2026-10-29" && pastReadGate) await pastReadGate;
-      return route.fulfill({ json: { appointments: date === today ? rows : date === "2026-10-29" ? pastRows : [] } });
+      return route.fulfill({ json: {
+        appointments: date === today ? rows : date === "2026-10-29" ? pastRows : [],
+        ...(date === today && { queueSession: hasTodaySession ? session : null }),
+      } });
     }
     const queueStatus = url.pathname.match(/^\/api\/doctor\/queues\/(queue-[a-z]+)\/status$/u);
     if (queueStatus && request.method() === "PATCH") {
       const input = request.postDataJSON();
       writes.push({ action: "queue-status", id: queueStatus[1], ...input });
+      if (queueStatusGate) await queueStatusGate;
       const record = rows.find((item) => item.queue?.id === queueStatus[1]);
       assert.ok(record, "A queue write must target a loaded fixture.");
       assert.equal(record.queue.lane, "SCHEDULE");
       if (input.status === "CALLED" && rows.some((item) => item.queue?.status === "SERVING")) return route.fulfill({ status: 409, json: { message: "Finish the current consultation first." } });
       record.queue.status = input.status;
       if (input.status === "SERVING") record.status = "IN_CONSULTATION";
+      if (input.status === "COMPLETED") record.status = "COMPLETED";
       return route.fulfill({ json: { queue: record.queue } });
     }
     const notification = url.pathname.match(/^\/api\/doctor\/queues\/(queue-[a-z]+)\/notify$/u);
@@ -150,13 +186,29 @@ try {
   await expect(page.getByRole("heading", { name: "Clinic queue", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "No patients in this queue", exact: true })).toBeVisible();
   const dateField = page.getByLabel("Queue date", { exact: true });
+  const callNext = page.getByRole("button", { name: "Call next patient", exact: true });
   await expect(dateField).toHaveCount(1);
   await expect(dateField).toHaveValue(today);
+  await expect(callNext).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Register walk-in", exact: true })).toHaveCount(1);
   await expect(page.getByRole("link", { name: "Register walk-in", exact: true })).toHaveAttribute("href", "/secretary/walk-ins");
   await expect(page.getByText("Queue board", { exact: true })).toHaveCount(0);
   await expect(page.getByText(/^Updated /u)).toHaveCount(0);
   await page.screenshot({ path: path.join(temporaryDirectory, "secretary-queue-empty-desktop.png"), fullPage: true });
+
+  const pause = page.getByRole("button", { name: "Pause", exact: true });
+  const resume = page.getByRole("button", { name: "Resume", exact: true });
+  await expect(pause).toHaveCount(0);
+  hasTodaySession = true;
+  await page.reload();
+  await pause.click();
+  await expect(resume).toBeVisible();
+  await expect(pause).toHaveCount(0);
+  await page.reload();
+  await expect(resume).toBeVisible();
+  await resume.click();
+  await expect(pause).toBeVisible();
+  await expect(page.getByRole("heading", { name: "No patients in this queue", exact: true })).toBeVisible();
 
   rows = fixtures;
   await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("queue-fixture-refresh")));
@@ -167,15 +219,39 @@ try {
   await expect(page.getByRole("heading", { name: serving.patient.name, exact: true })).toHaveCount(1);
   await expect(page.getByText(serving.patient.name, { exact: true })).toHaveCount(1);
   await expect(page.getByText(appointment.patient.name, { exact: true })).toHaveCount(0);
-  assert.deepEqual(await page.getByRole("article").getByRole("heading").allTextContents(), [serving.patient.name, waiting.patient.name, called.patient.name, regular.patient.name, finished.patient.name, skipped.patient.name], "Schedule rows follow the global server positions, then terminal queue numbers.");
+  assert.deepEqual(await page.getByRole("article").getByRole("heading").allTextContents(), [serving.patient.name, waiting.patient.name, called.patient.name, regular.patient.name, skipped.patient.name], "Active schedule rows follow server positions while skipped visits keep their recall action.");
+  await expect(page.getByText(finished.patient.name, { exact: true })).toHaveCount(0);
   await expect(waitingRow.getByText("Next up", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("article").getByText("WAITING", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("article").getByText(/^(?:Person with disability|Senior citizen|Pregnant) · (?:Pending|Priority|Not approved)$/iu)).toHaveCount(0);
+  await expect(page.getByRole("article").getByText("09:00 - 09:30", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("article").getByText(/^Position \d+$/u)).toHaveCount(0);
+  await expect(servingRow.getByText("Now serving", { exact: true })).toBeVisible();
+  await expect(row(called.patient.name).getByText("CALLED", { exact: true })).toBeVisible();
+  await expect(callNext).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Next patient is in Appointments", exact: true })).toHaveAttribute("href", "/secretary/appointments");
+  await expect(waitingRow.locator("summary")).toHaveAttribute("aria-label", `Actions for ${waiting.patient.name}`);
+  await expect(waitingRow.locator("summary")).toHaveText("");
+  await expect(waitingRow.locator("summary svg")).toBeVisible();
+  await expect(waitingRow.locator("summary")).toBeVisible();
+  await expect(waitingRow.getByRole("button", { name: "Skip patient", exact: true })).toBeHidden();
+  await expect(waitingRow.getByRole("button", { name: "Cancel visit", exact: true })).toBeHidden();
+  await expect(row(skipped.patient.name).getByRole("button", { name: "Recall patient", exact: true })).toBeHidden();
   await expect(servingRow.getByRole("button", { name: "Complete", exact: true })).toHaveCount(0);
-  await expect(servingRow.getByText("The doctor will save the diagnosis and finish this visit.", { exact: true })).toBeVisible();
+  await expect(servingRow.getByRole("button", { name: "Finish", exact: true })).toBeVisible();
   await expect(row(called.patient.name).getByRole("button", { name: "Serve now", exact: true })).toBeVisible();
   await expect(waitingRow.getByRole("button", { name: "Notify patient", exact: true })).toBeHidden();
   await waitingRow.locator("summary").click();
-  await waitingRow.getByRole("button", { name: "Notify patient", exact: true }).click();
-  assert.deepEqual(writes.at(-1), { action: "notification", id: "queue-waiting", noticeType: "TURN" });
+  await expect(waitingRow.getByRole("button", { name: "Call patient", exact: true })).toHaveCount(0);
+  await expect(waitingRow.getByRole("button", { name: "Skip patient", exact: true })).toBeVisible();
+  await expect(waitingRow.getByRole("button", { name: "Cancel visit", exact: true })).toBeVisible();
+  const writesBeforeNotification = writes.length;
+  await waitingRow.getByRole("button", { name: "Notify patient", exact: true })
+    .evaluate((button) => { button.click(); button.click(); });
+  await expect(page.getByText(`In-app notification sent for queue #${waiting.queue.queueNumber}.`, { exact: true })).toBeVisible();
+  await expect(waitingRow.locator("details")).not.toHaveAttribute("open", "");
+  assert.deepEqual(writes.slice(writesBeforeNotification), [{ action: "notification", id: "queue-waiting", noticeType: "TURN" }]);
+  await waitingRow.locator("summary").click();
   const note = waitingRow.getByPlaceholder("ID or record checked");
   await expect(waitingRow.getByRole("button", { name: "Reject", exact: true })).toBeDisabled();
   await note.fill("Physical ID checked");
@@ -188,22 +264,88 @@ try {
   assert.deepEqual(writes.at(-1), { action: "priority-verify", id: "priority-waiting", status: "APPROVED", verificationNote: "Physical ID checked" });
   await row(skipped.patient.name).locator("summary").click();
   await expect(row(skipped.patient.name).getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
-  await expect(row(skipped.patient.name).getByRole("button", { name: "Call patient", exact: true })).toBeVisible();
+  await expect(row(skipped.patient.name).getByRole("button", { name: "Recall patient", exact: true })).toBeVisible();
+  await expect(row(skipped.patient.name).getByRole("button", { name: "Recall patient", exact: true })).toBeDisabled();
   await row(skipped.patient.name).locator("summary").click();
-  await waitingRow.getByRole("button", { name: "Call patient", exact: true }).click();
-  await expect(page.getByText("Finish the current consultation first.", { exact: true })).toBeVisible();
-  await expect(waitingRow.getByRole("button", { name: "Call patient", exact: true })).toBeVisible();
 
-  // Once the current consultation finishes elsewhere, the same Call action proceeds to Serve now.
-  rows = fixtures.filter((item) => ![serving.id, appointment.id, called.id].includes(item.id));
+  // One call control follows the global next patient while every row keeps a quiet exception action.
+  rows = fixtures.filter((item) => item.id !== appointment.id);
   await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("queue-fixture-refresh")));
   await expect(waitingRow.getByText("Next up", { exact: true })).toBeVisible();
-  await waitingRow.getByRole("button", { name: "Call patient", exact: true }).click();
+  await expect(callNext).toHaveCount(1);
+  await expect(callNext).toBeDisabled();
+  await expect(page.getByRole("link", { name: "Next patient is in Appointments", exact: true })).toHaveCount(0);
+
+  const availableRows = fixtures.filter((item) => ![serving.id, appointment.id, called.id].includes(item.id));
+  const hiddenCalled = { ...appointment, queue: { ...appointment.queue, status: "CALLED" } };
+  rows = [...availableRows, hiddenCalled];
+  await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("queue-fixture-refresh")));
+  await expect(servingRow).toHaveCount(0);
+  await expect(row(called.patient.name)).toHaveCount(0);
+  await expect(callNext).toBeDisabled();
+
+  rows = availableRows;
+  await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("queue-fixture-refresh")));
+  await expect(callNext).toBeEnabled();
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Resume", exact: true })).toBeVisible();
+  await expect(callNext).toBeDisabled();
+  await page.getByRole("button", { name: "Resume", exact: true }).click();
+  await expect(callNext).toBeEnabled();
+  session.status = "CLOSED";
+  await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("queue-fixture-refresh")));
+  await expect(page.getByText("CLOSED", { exact: true })).toBeVisible();
+  await expect(callNext).toBeDisabled();
+  session.status = "OPEN";
+  await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("queue-fixture-refresh")));
+  await expect(callNext).toBeEnabled();
+
+  rows = [skipped, finished];
+  await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("queue-fixture-refresh")));
+  await expect(waitingRow).toHaveCount(0);
+  await expect(callNext).toHaveCount(0);
+  await row(skipped.patient.name).locator("summary").click();
+  await expect(row(skipped.patient.name).getByRole("button", { name: "Recall patient", exact: true })).toBeEnabled();
+  await row(skipped.patient.name).locator("summary").click();
+
+  rows = availableRows;
+  await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("queue-fixture-refresh")));
+  await expect(callNext).toBeEnabled();
+  await waitingRow.locator("summary").click();
+  // Another workstation starts a consultation after this browser's last refresh.
+  rows = [...availableRows, serving];
+  await callNext.click();
+  await expect(page.getByText("Finish the current consultation first.", { exact: true })).toBeVisible();
+  await expect(waitingRow.getByRole("button", { name: "Skip patient", exact: true })).toBeVisible();
+  await waitingRow.locator("summary").click();
+  await expect(waitingRow.getByRole("button", { name: "Skip patient", exact: true })).toBeHidden();
+  await expect(waitingRow.getByRole("button", { name: "Cancel visit", exact: true })).toBeHidden();
+
+  // A successful primary call becomes Serve now and cannot be submitted twice while pending.
+  rows = availableRows;
+  queueStatusGate = new Promise((resolve) => { releaseQueueStatus = resolve; });
+  const callsBeforePending = writes.filter((item) => item.action === "queue-status").length;
+  const pendingCallButton = await callNext.elementHandle();
+  await expect(waitingRow.getByText("Next up", { exact: true })).toBeVisible();
+  await callNext.evaluate((button) => { button.click(); button.click(); });
+  await expect.poll(() => writes.filter((item) => item.action === "queue-status").length).toBe(callsBeforePending + 1);
+  await expect.poll(() => pendingCallButton.isDisabled()).toBe(true);
+  await row(regular.patient.name).locator("summary").click();
+  await expect(row(regular.patient.name).getByRole("button", { name: "Call patient", exact: true })).toHaveCount(0);
+  await row(regular.patient.name).locator("summary").click();
+  await row(skipped.patient.name).locator("summary").click();
+  await expect(row(skipped.patient.name).getByRole("button", { name: "Recall patient", exact: true })).toBeDisabled();
+  await row(skipped.patient.name).locator("summary").click();
+  assert.equal(writes.filter((item) => item.action === "queue-status").length, callsBeforePending + 1, "Repeated call clicks must issue one write while the first call is pending.");
+  releaseQueueStatus();
+  queueStatusGate = null;
   await expect(waitingRow.getByRole("button", { name: "Serve now", exact: true })).toBeVisible();
   await expect(waitingRow.getByRole("button", { name: "Call patient", exact: true })).toHaveCount(0);
+  await expect(callNext).toBeDisabled();
+  assert.deepEqual(writes.filter((item) => item.action === "queue-status").at(-1), { action: "queue-status", id: "queue-waiting", status: "CALLED" });
   await waitingRow.getByRole("button", { name: "Serve now", exact: true }).click();
   await expect(waitingRow.getByRole("button", { name: "Complete", exact: true })).toHaveCount(0);
-  await expect(waitingRow.getByText("The doctor will save the diagnosis and finish this visit.", { exact: true })).toBeVisible();
+  await expect(waitingRow.getByRole("button", { name: "Finish", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: waiting.patient.name, exact: true })).toHaveCount(1);
   await expect(page.getByText(waiting.patient.name, { exact: true })).toHaveCount(1);
   assert.deepEqual(writes.filter((item) => item.action === "queue-status").map((item) => item.status), ["CALLED", "CALLED", "SERVING"]);
@@ -223,6 +365,7 @@ try {
     await page.setViewportSize({ width, height: 844 });
     await expect(dateField).toBeVisible();
     assert.equal(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), true, `${width}px queue layout must not overflow.`);
+    await expect(regularRow.locator("summary svg")).toBeVisible();
     await regularRow.locator("summary").click();
     await expect(regularRow.getByRole("button", { name: "Notify patient", exact: true })).toBeVisible();
     assert.equal(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), true, "Expanded secondary controls must not overflow.");
@@ -230,14 +373,134 @@ try {
     await regularRow.locator("summary").click();
   }
 
+  // Queue history is a separate, read-only worklist with server-filtered pages.
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.clock.pauseAt(new Date(`${today}T09:30:00+08:00`));
+  const writesBeforeQueueHistory = writes.length;
+  const queueTab = page.getByRole("tab", { name: "Queue", exact: true });
+  const historyTab = page.getByRole("tab", { name: "History", exact: true });
+  await expect(queueTab).toHaveAttribute("aria-selected", "true");
+  await queueTab.focus();
+  await queueTab.press("Home");
+  await expect(waitingRow).toBeVisible();
+  await queueTab.press("ArrowRight");
+  await expect(historyTab).toBeFocused();
+  await expect(historyTab).toHaveAttribute("aria-selected", "true");
+  const historyPanel = page.getByRole("tabpanel", { name: "History", exact: true });
+  await expect(historyPanel).toBeVisible();
+  await expect(page.getByText("Loading queue history...", { exact: true })).toBeVisible();
+  await page.clock.runFor(300);
+  const historyTable = historyPanel.getByRole("table", { name: "Past clinic queue visits", exact: true });
+  const patientSearch = historyPanel.getByRole("searchbox", { name: "Patient", exact: true });
+  const historyDate = historyPanel.getByLabel("Visit date (optional)", { exact: true });
+  const nextHistory = historyPanel.getByRole("button", { name: "Next page of queue history", exact: true });
+  const previousHistory = historyPanel.getByRole("button", { name: "Previous page of queue history", exact: true });
+  await expect(historyTable).toBeVisible();
+  await historyTab.press("End");
+  await expect(historyTable).toBeVisible();
+  await expect(historyTable.getByRole("row")).toHaveCount(11);
+  await expect(historyTable.getByRole("columnheader")).toHaveText(["Queue no.", "Patient", "Visit date", "Status"]);
+  await expect(historyTable.getByRole("rowheader").filter({ hasText: finished.patient.name })).toBeVisible();
+  await expect(historyDate).toHaveValue("");
+  await expect(historyDate).toHaveAttribute("max", today);
+  await expect(historyPanel.getByText("Page 1 of 3", { exact: true })).toBeVisible();
+  await expect(previousHistory).toBeDisabled();
+  await expect(nextHistory).toBeEnabled();
+  await expect(historyPanel.locator("summary")).toHaveCount(0);
+  await expect(historyPanel.getByRole("button")).toHaveCount(2);
+  await expect(page.getByRole("button", { name: /^(?:Call|Recall|Notify|Skip|Cancel|Add priority|Approve|Reject|Serve|Record|Pause|Resume)/u })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Register walk-in", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("article")).toHaveCount(0);
+  assert.deepEqual(historyReads.at(-1), { view: "QUEUE_HISTORY", page: "1", pageSize: "10" });
+  await page.screenshot({ path: path.join(temporaryDirectory, "secretary-queue-history-desktop.png"), fullPage: true });
+
+  await nextHistory.click();
+  await page.clock.runFor(300);
+  await expect(historyPanel.getByText("Page 2 of 3", { exact: true })).toBeVisible();
+  await expect(nextHistory).toBeFocused();
+  await expect(previousHistory).toBeEnabled();
+  const readsBeforeSearch = historyReads.length;
+  await patientSearch.fill("History");
+  await patientSearch.fill("History Patient");
+  await expect(historyTable).toHaveCount(0);
+  await page.clock.runFor(200);
+  assert.equal(historyReads.length, readsBeforeSearch, "Typing must wait briefly before requesting a filtered page.");
+  await page.clock.runFor(100);
+  await expect(historyPanel.getByText("Page 1 of 3", { exact: true })).toBeVisible();
+  assert.equal(historyReads.length, readsBeforeSearch + 1, "Rapid search edits must issue one request for the final name.");
+  assert.deepEqual(historyReads.at(-1), { view: "QUEUE_HISTORY", page: "1", pageSize: "10", search: "History Patient" });
+  await expect(historyTable.getByRole("rowheader")).toHaveCount(10);
+  await expect(historyTable.getByRole("rowheader").filter({ hasText: finished.patient.name })).toHaveCount(0);
+
+  await nextHistory.click();
+  await page.clock.runFor(300);
+  await expect(historyPanel.getByText("Page 2 of 3", { exact: true })).toBeVisible();
+  await historyDate.fill("2026-10-29");
+  await page.clock.runFor(300);
+  await expect(historyPanel.getByText("Page 1 of 2", { exact: true })).toBeVisible();
+  assert.deepEqual(historyReads.at(-1), { view: "QUEUE_HISTORY", page: "1", pageSize: "10", date: "2026-10-29", search: "History Patient" });
+  await expect(historyTable.getByRole("rowheader").first()).toContainText("History Patient M");
+  await nextHistory.click();
+  await page.clock.runFor(300);
+  await expect(historyPanel.getByText("Page 2 of 2", { exact: true })).toBeVisible();
+  await expect(historyTable.getByRole("rowheader")).toHaveCount(2);
+  await expect(nextHistory).toBeDisabled();
+
+  await page.setViewportSize({ width: 320, height: 844 });
+  await expect(patientSearch).toBeVisible();
+  await expect(historyDate).toBeVisible();
+  assert.equal(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), true, "320px queue history must keep horizontal scrolling inside its table.");
+  await page.screenshot({ path: path.join(temporaryDirectory, "secretary-queue-history-320.png"), fullPage: true });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await patientSearch.fill("No matching person");
+  await page.clock.runFor(300);
+  await expect(historyPanel.getByRole("heading", { name: "No matching queue visits", exact: true })).toBeVisible();
+  await historyPanel.getByRole("button", { name: "Clear filters", exact: true }).click();
+  await page.clock.runFor(300);
+  await expect(patientSearch).toHaveValue("");
+  await expect(historyDate).toHaveValue("");
+  await expect(historyPanel.getByText("Page 1 of 3", { exact: true })).toBeVisible();
+  await nextHistory.click();
+  await page.clock.runFor(300);
+  await expect(historyPanel.getByText("Page 2 of 3", { exact: true })).toBeVisible();
+  await nextHistory.click();
+  await page.clock.runFor(300);
+  await expect(historyPanel.getByText("Page 3 of 3", { exact: true })).toBeVisible();
+  historyRows = historyRows.slice(0, 8);
+  await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("queue-fixture-refresh")));
+  await expect(historyPanel.getByText("Loading queue history...", { exact: true })).toBeVisible();
+  await page.clock.runFor(300);
+  await expect(historyPanel.getByText("Page 1 of 1", { exact: true })).toBeVisible();
+  await expect(historyTable.getByRole("rowheader")).toHaveCount(8);
+  await expect(nextHistory).toBeDisabled();
+  await expect(previousHistory).toBeDisabled();
+  assert.equal(historyReads.at(-1).page, "1", "A refreshed history that loses its current page must request the remaining valid page.");
+  assert.equal(writes.length, writesBeforeQueueHistory, "History searching, paging, and refreshing must not issue any clinical writes.");
+
+  await historyTab.focus();
+  await historyTab.press("Home");
+  await expect(queueTab).toBeFocused();
+  await expect(queueTab).toHaveAttribute("aria-selected", "true");
+  await expect(waitingRow).toBeVisible();
+  await queueTab.press("End");
+  await expect(historyTab).toBeFocused();
+  await expect(historyTab).toHaveAttribute("aria-selected", "true");
+  await page.clock.runFor(300);
+  await expect(historyPanel.getByText("Page 1 of 1", { exact: true })).toBeVisible();
+  await historyTab.press("ArrowLeft");
+  await expect(queueTab).toBeFocused();
+  await expect(queueTab).toHaveAttribute("aria-selected", "true");
+  await expect(waitingRow).toBeVisible();
+
   pastReadGate = new Promise((resolve) => { releasePastRead = resolve; });
   const writesBeforeHistory = writes.length;
   await dateField.fill("2026-10-29");
   await expect(page.getByText("Loading queue...", { exact: true })).toBeVisible();
   await expect(page.getByRole("article")).toHaveCount(0);
+  assert.equal(await callNext.evaluateAll((buttons) => buttons.every((button) => button.disabled)), true, "A date change must not leave an enabled call action for stale records.");
   releasePastRead();
   await expect(row(pastVisit.patient.name)).toBeVisible();
-  await expect(page.getByRole("article")).toHaveCount(pastRows.length);
+  await expect(page.getByRole("article")).toHaveCount(pastRows.length - 1);
   await expect(page.getByText("Past queue · View only", { exact: true })).toBeVisible();
   await expect(page.getByRole("button")).toHaveCount(0);
   await expect(page.locator("summary")).toHaveCount(0);
@@ -261,8 +524,10 @@ try {
   session.status = "OPEN";
   await dateField.fill(today);
   await expect(waitingRow.getByRole("button", { name: "Complete", exact: true })).toHaveCount(0);
-  await expect(waitingRow.getByText("The doctor will save the diagnosis and finish this visit.", { exact: true })).toBeVisible();
-  await expect(regularRow.getByRole("button", { name: "Call patient", exact: true })).toBeVisible();
+  await expect(waitingRow.getByRole("button", { name: "Finish", exact: true })).toBeVisible();
+  await expect(regularRow.getByRole("button", { name: "Call patient", exact: true })).toBeHidden();
+  await expect(callNext).toHaveCount(1);
+  await expect(callNext).toBeDisabled();
   await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Register walk-in", exact: true })).toBeVisible();
   await page.clock.setSystemTime(new Date("2026-10-31T00:00:01+08:00"));
@@ -273,9 +538,14 @@ try {
   await expect(page.getByRole("link", { name: "Register walk-in", exact: true })).toHaveCount(0);
   await expect(dateField).toHaveValue(today);
   assert.equal(writes.length, writesBeforeHistory, "Crossing hospital midnight must leave the former day's records read-only.");
+  await page.clock.setSystemTime(new Date(`${today}T10:00:00+08:00`));
+  await page.clock.fastForward(30_001);
+  await waitingRow.getByRole("button", { name: "Finish", exact: true }).click();
+  await expect(waitingRow).toHaveCount(0);
+  assert.deepEqual(writes.at(-1), { action: "queue-status", id: "queue-waiting", status: "COMPLETED" });
   assert.deepEqual(errors, []);
   assert.deepEqual(unexpected, []);
-  process.stdout.write(`Secretary queue UI passed: schedule-only global order, one serving row, call/serve and priority guards, session controls, read-only past dates across all queue states, midnight rollover, stale-date loading and 390/320px layouts. Screenshots: ${temporaryDirectory}\n`);
+  process.stdout.write(`Secretary queue UI passed: live call/serve and priority controls, read-only paginated history with debounced filters, keyboard tabs and pager focus, page clamping, past-date/midnight guards, and 390/320px layouts. Screenshots: ${temporaryDirectory}\n`);
 } finally {
   await browser?.close();
   await server.close();

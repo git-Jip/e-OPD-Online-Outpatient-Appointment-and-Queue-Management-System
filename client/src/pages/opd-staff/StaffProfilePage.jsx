@@ -7,7 +7,6 @@ import {
 export function StaffProfilePage() {
   return (
     <PersonnelProfilePage
-      headerClassName="staff-hero-card"
       roleLabel="OPD staff"
       loadProfile={getStaffProfile}
       saveProfile={updateStaffProfile}

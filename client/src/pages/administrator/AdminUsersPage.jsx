@@ -1,4 +1,5 @@
 import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
+import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
@@ -501,24 +502,21 @@ export function AdminUsersPage() {
           setRoleAssignmentForm((current) => reconcileSpecialty(current, catalog, selectedRoleUser));
         }}
       /> : null}
-      <div className="admin-hero-card flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <p className="text-sm font-semibold text-(--hero-eyebrow)">
-            Administration
-          </p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight">User management</h1>
-          <p className="mt-2 text-(--hero-body)">
-            Create personnel accounts and control access to the e-OPD system.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={openCreateForm}
-          className="primary-action"
-        >
-          Add personnel
-        </button>
-      </div>
+      <PageHeader
+        icon="users"
+        eyebrow="Administration"
+        title="User management"
+        description="Create personnel accounts and control access to the e-OPD system."
+        actions={
+          <button
+            type="button"
+            onClick={openCreateForm}
+            className="primary-action"
+          >
+            Add personnel
+          </button>
+        }
+      />
 
       {message ? (
         <div className="status-success">{message}</div>
