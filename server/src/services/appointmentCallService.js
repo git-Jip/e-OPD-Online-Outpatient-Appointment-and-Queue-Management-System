@@ -1,3 +1,4 @@
+import { operationNow } from "../config/operationContext.js";
 import { AppError } from "../common/utils/AppError.js";
 import { getBusinessDateText, getBusinessTimeText } from "../common/utils/date.js";
 import { checkInAppointmentToQueue } from "./appointmentCheckInService.js";
@@ -7,7 +8,7 @@ import { patientAccountUserId } from "./patientRecordAccessService.js";
 
 // The caller supplies a serializable transaction: admission and calling must
 // either both succeed or leave the booking untouched.
-export async function callBookedAppointment(transaction, userId, appointment, doctor, now = new Date()) {
+export async function callBookedAppointment(transaction, userId, appointment, doctor, now = operationNow()) {
   if (appointment.bookingPath !== "APPOINTMENT") {
     throw new AppError("Use the clinic queue to call a by-schedule patient.", 409);
   }

@@ -4,6 +4,10 @@ import { prisma } from "../config/prisma.js";
 import { lockUserForUpdate } from "../common/utils/transaction.js";
 import { writeAuditTrail } from "./auditService.js";
 import { toDatabaseDate } from "./doctorService.js";
+import {
+  canonicalPatientId,
+  patientRecordIds,
+} from "./patientDirectoryRecordsService.js";
 
 /* Archiving hides a patient from the directories. It changes nothing else.
  *
@@ -45,7 +49,47 @@ export async function listArchivedPatientIds(database = prisma) {
     select: { entityId: true },
   });
 
-  return archives.map((archive) => archive.entityId);
+  const groups = await archivedRecordGroups(archives, database);
+  return [...new Set(archives.flatMap((archive) => groups.get(archive.entityId) ?? [archive.entityId]))];
+}
+
+/* A legacy archive may refer to the counter record rather than the online
+   profile. Expand either ID to the whole verified group in two bounded reads. */
+async function archivedRecordGroups(archives, database) {
+  const ids = archives.map((archive) => archive.entityId);
+  if (!ids.length) return new Map();
+
+  const matches = await database.patientRecordAccess.findMany({
+    where: {
+      OR: [
+        { patientId: { in: ids } },
+        { user: { patient: { is: { id: { in: ids } } } } },
+      ],
+    },
+    select: {
+      userId: true,
+      user: { select: { patient: { select: { id: true } } } },
+    },
+  });
+  const groupsByUser = new Map();
+  for (const match of matches) {
+    const canonicalId = match.user.patient?.id;
+    if (canonicalId) groupsByUser.set(match.userId, new Set([canonicalId]));
+  }
+  if (!groupsByUser.size) return new Map();
+
+  const records = await database.patientRecordAccess.findMany({
+    where: { userId: { in: [...groupsByUser.keys()] } },
+    select: { userId: true, patientId: true },
+  });
+  for (const record of records) groupsByUser.get(record.userId).add(record.patientId);
+
+  const groups = new Map();
+  for (const members of groupsByUser.values()) {
+    const group = [...members];
+    for (const id of group) groups.set(id, group);
+  }
+  return groups;
 }
 
 /* A User carries no name of its own; it lives on whichever role profile the
@@ -72,27 +116,31 @@ export async function listArchivedPatients(database = prisma) {
   const archives = await database.archive.findMany({
     where: { entityType: ENTITY_TYPE, restoredAt: null },
     include: archivedByInclude,
+    orderBy: { archivedAt: "desc" },
   });
-
-  return new Map(
-    archives.map((archive) => [
-      archive.entityId,
-      {
-        reason: archive.reason,
-        archivedAt: archive.archivedAt.toISOString(),
-        archivedByName: archivedByName(archive.archivedBy),
-      },
-    ]),
-  );
+  const groups = await archivedRecordGroups(archives, database);
+  const details = new Map();
+  for (const archive of archives) {
+    const value = {
+      reason: archive.reason,
+      archivedAt: archive.archivedAt.toISOString(),
+      archivedByName: archivedByName(archive.archivedBy),
+    };
+    for (const id of groups.get(archive.entityId) ?? [archive.entityId]) {
+      if (!details.has(id)) details.set(id, value);
+    }
+  }
+  return details;
 }
 
-async function findActiveArchive(database, patientId) {
-  return database.archive.findFirst({
-    where: { entityType: ENTITY_TYPE, entityId: patientId, restoredAt: null },
+async function findActiveArchives(database, patientIds) {
+  return database.archive.findMany({
+    where: { entityType: ENTITY_TYPE, entityId: { in: patientIds }, restoredAt: null },
+    orderBy: { archivedAt: "desc" },
   });
 }
 
-async function requireSecretaryPatientScope(transaction, actorUserId, patientId) {
+async function requireSecretaryPatientScope(transaction, actorUserId, patientIds) {
   const secretary = await transaction.doctorSecretary.findUnique({
     where: { userId: actorUserId },
     select: { assignedDoctorId: true, isActive: true },
@@ -100,7 +148,7 @@ async function requireSecretaryPatientScope(transaction, actorUserId, patientId)
   const completedVisit = secretary?.isActive
     ? await transaction.appointment.findFirst({
         where: {
-          patientId,
+          patientId: { in: patientIds },
           doctorId: secretary.assignedDoctorId,
           status: "COMPLETED",
         },
@@ -112,15 +160,23 @@ async function requireSecretaryPatientScope(transaction, actorUserId, patientId)
   }
 }
 
-async function lockPatient(transaction, patientId) {
-  const patient = await transaction.patient.findUnique({
-    where: { id: patientId },
-  });
-  if (!patient) {
+async function lockPatientRecords(transaction, patientId) {
+  const id = await canonicalPatientId(patientId, transaction);
+  const patientIds = await patientRecordIds(patientId, transaction);
+  if (!id || !patientIds.length) {
     throw new AppError("Patient record not found.", 404);
   }
-  await lockUserForUpdate(transaction, patient.userId);
-  return patient;
+  const patients = await transaction.patient.findMany({ where: { id: { in: patientIds } } });
+  const userIds = [...new Set(patients.map((patient) => patient.userId))].sort();
+  for (const userId of userIds) await lockUserForUpdate(transaction, userId);
+
+  // A connection completed while locks were acquired must be retried as one
+  // group; never archive only half of the newly connected directory record.
+  const currentIds = await patientRecordIds(patientId, transaction);
+  if (patientIds.length !== currentIds.length || currentIds.some((value) => !patientIds.includes(value))) {
+    throw new AppError("The patient record connection changed. Please try again.", 409);
+  }
+  return { patient: patients.find((patient) => patient.id === id), patientIds, userIds };
 }
 
 export async function archivePatient(
@@ -130,31 +186,33 @@ export async function archivePatient(
   { assignedDoctorScope = false } = {},
 ) {
   const result = await prisma.$transaction(async (transaction) => {
-    const patient = await lockPatient(transaction, patientId);
+    const { patient, patientIds, userIds } = await lockPatientRecords(transaction, patientId);
 
     /* A physical row-version change makes an older SERIALIZABLE check-in
        snapshot retry after taking this shared lock. The account values stay
        unchanged, including updatedAt. READ COMMITTED guard reads below see
        any activity that committed before this lock was acquired. */
-    await transaction.$executeRaw`
-      UPDATE "User" SET "id" = "id" WHERE "id" = ${patient.userId}::uuid
-    `;
+    for (const userId of userIds) {
+      await transaction.$executeRaw`
+        UPDATE "User" SET "id" = "id" WHERE "id" = ${userId}::uuid
+      `;
+    }
 
     if (assignedDoctorScope) {
       await requireSecretaryPatientScope(
         transaction,
         actor.actorUserId,
-        patientId,
+        patientIds,
       );
     }
 
-    if (await findActiveArchive(transaction, patientId)) {
+    if ((await findActiveArchives(transaction, patientIds)).length) {
       throw new AppError("This patient is already archived.", 409);
     }
 
     const activeVisit = await transaction.appointment.findFirst({
       where: {
-        patientId,
+        patientId: { in: patientIds },
         appointmentDate: toDatabaseDate(getBusinessDateText()),
         status: { in: activeVisitStatuses },
       },
@@ -179,8 +237,8 @@ export async function archivePatient(
         isPosted: true,
         status: "UNPAID",
         OR: [
-          { appointment: { patientId } },
-          { medicalRequest: { patientId } },
+          { appointment: { patientId: { in: patientIds } } },
+          { medicalRequest: { patientId: { in: patientIds } } },
         ],
       },
       orderBy: { createdAt: "asc" },
@@ -198,7 +256,7 @@ export async function archivePatient(
 
     const archive = await transaction.archive.upsert({
       where: {
-        entityType_entityId: { entityType: ENTITY_TYPE, entityId: patientId },
+        entityType_entityId: { entityType: ENTITY_TYPE, entityId: patient.id },
       },
       update: {
         snapshot: archiveSnapshot(patient),
@@ -210,7 +268,7 @@ export async function archivePatient(
       },
       create: {
         entityType: ENTITY_TYPE,
-        entityId: patientId,
+        entityId: patient.id,
         snapshot: archiveSnapshot(patient),
         reason,
         archivedById: actor.actorUserId,
@@ -222,7 +280,7 @@ export async function archivePatient(
       database: transaction,
       action: "PATIENT_ARCHIVED",
       entityType: ENTITY_TYPE,
-      entityId: patientId,
+      entityId: patient.id,
       newValues: { reason },
     });
     return archive;
@@ -245,25 +303,25 @@ export async function restorePatient(
   } = {},
 ) {
   const restore = async (transaction) => {
-    await lockPatient(transaction, patientId);
+    const { patient, patientIds } = await lockPatientRecords(transaction, patientId);
     if (assignedDoctorScope) {
       await requireSecretaryPatientScope(
         transaction,
         actor.actorUserId,
-        patientId,
+        patientIds,
       );
     }
-    const archive = await findActiveArchive(transaction, patientId);
+    const archives = await findActiveArchives(transaction, patientIds);
 
-    if (!archive) {
+    if (!archives.length) {
       if (missingIsError) {
         throw new AppError("This patient is not archived.", 404);
       }
       return { restored: false };
     }
 
-    await transaction.archive.update({
-      where: { id: archive.id },
+    await transaction.archive.updateMany({
+      where: { id: { in: archives.map((archive) => archive.id) }, restoredAt: null },
       data: { restoredById: actor.actorUserId, restoredAt: new Date() },
     });
 
@@ -272,8 +330,8 @@ export async function restorePatient(
       database: transaction,
       action: "PATIENT_RESTORED",
       entityType: ENTITY_TYPE,
-      entityId: patientId,
-      oldValues: { reason: archive.reason },
+      entityId: patient.id,
+      oldValues: { reason: archives[0].reason },
       newValues: { automatic },
     });
 

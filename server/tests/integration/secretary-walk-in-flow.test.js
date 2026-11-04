@@ -48,8 +48,8 @@ async function request(path, options = {}) {
 function newPatientPayload(suffix) {
   return {
     firstName: "Walkin",
-    lastName: `Secretary${suffix}`,
-    contactNumber: `0921${stamp}${suffix}`,
+    lastName: `Secretary${String.fromCharCode(65 + Number(suffix))}`,
+    contactNumber: `092${stamp.slice(-7)}${suffix}`,
     addressLine: "Balayan, Batangas",
     dateOfBirth: "1990-01-15",
   };
@@ -107,10 +107,10 @@ async function main() {
     include: { patient: true },
   });
 
-  // Queue registrations use server arrival time, so independent successful
-  // visits need distinct patients rather than invented consultation slots.
-  const [injectedPatientUser, reusedPatientUser] = await Promise.all(
-    ["injected", "reused"].map((label, index) => prisma.user.create({
+  // Independent same-day visits need distinct patients. The blocked patient
+  // also has no existing visit, so queue-state checks reach the admission guard.
+  const [injectedPatientUser, reusedPatientUser, priorityPatientUser, appointmentPatientUser, blockedPatientUser] = await Promise.all(
+    ["injected", "reused", "priority", "appointment", "blocked"].map((label, index) => prisma.user.create({
       data: {
         email: `secretary-walkin-${label}-${stamp}@eopd.test`,
         passwordHash,
@@ -119,9 +119,9 @@ async function main() {
         termsVersion: "1.0",
         patient: {
           create: {
-            firstName: label === "injected" ? "Injected" : "Reused",
+            firstName: label[0].toUpperCase() + label.slice(1),
             lastName: "Patient",
-            contactNumber: `092${8 + index}${stamp}`,
+            contactNumber: index >= 2 ? `093${index - 2}${stamp}` : `092${8 + index}${stamp}`,
             addressLine: "Balayan, Batangas",
             dateOfBirth: new Date("1992-03-03T00:00:00.000Z"),
           },
@@ -219,6 +219,9 @@ async function main() {
     outsidePatientUser.id,
     injectedPatientUser.id,
     reusedPatientUser.id,
+    priorityPatientUser.id,
+    appointmentPatientUser.id,
+    blockedPatientUser.id,
     doctorUser.id,
     otherDoctorUser.id,
     secretaryUser.id,
@@ -340,7 +343,27 @@ async function main() {
   assert.equal(firstAppointment.endTime, "23:59", "the visit uses the configured clinic closing time");
   assert.ok(firstAppointment.startTime < firstAppointment.endTime);
   assert.equal(firstAppointment.bookedById, secretaryUserId);
-  assert.equal(firstAppointment.queue.priorityRequest.status, "PENDING");
+  const firstPriority = firstAppointment.queue.priorityRequest;
+  assert.equal(firstPriority.status, "APPROVED");
+  assert.equal(firstPriority.category, "SENIOR_CITIZEN");
+  assert.equal(firstPriority.appointmentId, firstAppointment.id);
+  assert.equal(firstPriority.queueEntryId, firstAppointment.queue.id);
+  assert.equal(firstPriority.verifiedById, secretaryUserId);
+  assert.ok(Number.isFinite(firstPriority.verifiedAt?.getTime()));
+  assert.equal(firstPriority.verificationNote, "Verified in person during walk-in registration.");
+  const priorityAudit = await prisma.auditTrail.findFirst({
+    where: { action: "PRIORITY_REQUEST_VERIFIED", entityId: firstPriority.id },
+  });
+  assert.ok(priorityAudit, "in-person priority verification is audited");
+  assert.equal(priorityAudit.actorUserId, secretaryUserId);
+  assert.equal(priorityAudit.newValues.status, "APPROVED");
+  assert.equal(priorityAudit.newValues.category, "SENIOR_CITIZEN");
+  assert.equal(priorityAudit.newValues.doctorId, doctorId);
+  const priorityNotice = await prisma.notification.findFirst({
+    where: { userId: patientUser.id, appointmentId: firstAppointment.id, title: "Priority approved" },
+  });
+  assert.ok(priorityNotice, "the patient receives the priority approval notification");
+  assert.equal(priorityNotice.queueEntryId, firstAppointment.queue.id);
 
   // 3. THE critical test: a posted doctorId must be ignored, not honoured.
   //    Asserting only the 201 would pass with the hole wide open.
@@ -383,6 +406,9 @@ async function main() {
   });
   assert.equal(existingWalkIn.queueNumber, 3);
   assert.equal(await prisma.user.count(), usersBefore);
+  assert.equal(await prisma.priorityRequest.count({
+    where: { appointmentId: { in: [injected.appointmentId, existingWalkIn.appointmentId] } },
+  }), 0, "secretary registrations without a category must not create a priority claim");
 
   const allowedStaffWalkIn = await request("/staff/walk-ins", {
     method: "POST",
@@ -392,11 +418,14 @@ async function main() {
       newPatient: staffNewPatient,
       bookingPath: "SCHEDULE",
       appointmentDate: today,
+      priorityCategory: "PERSON_WITH_DISABILITY",
+      verifyPriorityInPerson: true,
+      status: "APPROVED",
     }),
   });
   const allowedStaffAppointment = await prisma.appointment.findUniqueOrThrow({
     where: { id: allowedStaffWalkIn.appointmentId },
-    include: { patient: true, queue: { include: { queueSession: true } } },
+    include: { patient: true, queue: { include: { queueSession: true, priorityRequest: true } } },
   });
   createdUserIds.push(allowedStaffAppointment.patient.userId);
   assert.equal(allowedStaffWalkIn.queueNumber, 4);
@@ -405,9 +434,40 @@ async function main() {
   assert.equal(allowedStaffAppointment.patient.middleName, "Maria");
   assert.equal(allowedStaffAppointment.queue.queueSession.doctorId, doctorId);
   assert.equal(allowedStaffAppointment.endTime, "23:59");
+  const staffPriority = allowedStaffAppointment.queue.priorityRequest;
+  assert.equal(staffPriority.category, "PERSON_WITH_DISABILITY");
+  assert.equal(staffPriority.status, "PENDING", "posted verification fields cannot approve a staff claim");
+  assert.equal(staffPriority.verifiedById, null);
+  assert.equal(staffPriority.verifiedAt, null);
+  assert.equal(staffPriority.verificationNote, null);
 
-  // Future appointments are available to both counter roles, but remain
-  // pending and outside the queue until the visit day and check-in.
+  // The approved first ticket anchors the next priority position at fourth.
+  // A newly approved fifth ticket advances there without crossing that anchor.
+  const priorityWalkIn = await request("/doctor/walk-ins", {
+    method: "POST",
+    headers: secretaryHeaders,
+    body: JSON.stringify({
+      existingPatientId: priorityPatientUser.patient.id,
+      appointmentDate: today,
+      priorityCategory: "PREGNANT",
+    }),
+  });
+  assert.equal(priorityWalkIn.queueNumber, 5);
+  const priorityAppointment = await prisma.appointment.findUniqueOrThrow({
+    where: { id: priorityWalkIn.appointmentId },
+    include: { queue: { include: { priorityRequest: true } } },
+  });
+  assert.equal(priorityAppointment.queue.priorityRequest.status, "APPROVED");
+  const prioritySession = await prisma.queueSession.findUniqueOrThrow({
+    where: { id: priorityAppointment.queue.queueSessionId },
+    include: { queues: true },
+  });
+  const queueNumbers = new Map(prioritySession.queues.map((queue) => [queue.id, queue.queueNumber]));
+  assert.deepEqual(prioritySession.scheduleQueueOrder.map((id) => queueNumbers.get(id)), [1, 2, 3, 5, 4],
+    "registration must persist the approved priority placement in the same transaction");
+
+  // Future appointments are confirmed outside the queue until check-in.
+  // In-person secretary priority is approved; staff priority awaits review.
   const dayNames = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
   await prisma.doctorSchedule.createMany({
     data: [doctorId, otherDoctorId].map((scheduledDoctorId) => ({
@@ -431,12 +491,12 @@ async function main() {
     assert.ok(availability.appointmentTimes.some((slot) =>
       slot.startTime === "11:00" && slot.endTime === "11:10"));
   }
-  for (const [path, headers, extra] of [
-    ["/doctor/walk-ins", secretaryHeaders, { existingPatientId: patientUser.patient.id }],
+  for (const [path, headers, extra, expectedPriorityStatus] of [
+    ["/doctor/walk-ins", secretaryHeaders, { existingPatientId: patientUser.patient.id }, "APPROVED"],
     ["/staff/walk-ins", staffHeaders, {
       doctorId: otherDoctorId,
       existingPatientId: outsidePatientUser.patient.id,
-    }],
+    }, "PENDING"],
   ]) {
     const result = await request(path, {
       method: "POST",
@@ -447,6 +507,7 @@ async function main() {
         appointmentDate: tomorrow,
         startTime: "11:00",
         endTime: "11:10",
+        priorityCategory: "SENIOR_CITIZEN",
       }),
     });
     assert.equal(result.queueNumber, null);
@@ -457,6 +518,21 @@ async function main() {
     assert.equal(appointment.status, "CONFIRMED");
     assert.equal(appointment.queue, null);
     assert.equal(appointment.checkedInAt, null);
+    const claim = await prisma.priorityRequest.findUniqueOrThrow({
+      where: { appointmentId: appointment.id },
+    });
+    assert.equal(claim.category, "SENIOR_CITIZEN");
+    assert.equal(claim.status, expectedPriorityStatus);
+    assert.equal(claim.queueEntryId, null, "priority approval must not check in a future appointment");
+    if (expectedPriorityStatus === "APPROVED") {
+      assert.equal(claim.verifiedById, secretaryUserId);
+      assert.ok(Number.isFinite(claim.verifiedAt?.getTime()));
+      assert.equal(claim.verificationNote, "Verified in person during walk-in registration.");
+    } else {
+      assert.equal(claim.verifiedById, null);
+      assert.equal(claim.verifiedAt, null);
+      assert.equal(claim.verificationNote, null);
+    }
   }
 
   // Both counter forms can submit a future, complete appointment slot for
@@ -488,7 +564,7 @@ async function main() {
       method: "POST",
       headers: secretaryHeaders,
       body: JSON.stringify({
-        existingPatientId: patientUser.patient.id,
+        existingPatientId: appointmentPatientUser.patient.id,
         bookingPath: "APPOINTMENT",
         appointmentDate: today,
         startTime,
@@ -591,26 +667,31 @@ async function main() {
       // directly on the disposable fixture to exercise closed-queue admission.
       await prisma.queueSession.update({ where: { id: session.id }, data: { status } });
     }
-    const [usersBeforeBlocked, visitsBeforeBlocked, sessionBeforeBlocked] = await Promise.all([
+    const [usersBeforeBlocked, visitsBeforeBlocked, sessionBeforeBlocked, prioritiesBeforeBlocked] = await Promise.all([
       prisma.user.count(),
       prisma.appointment.count({ where: { doctorId } }),
       prisma.queueSession.findUniqueOrThrow({ where: { id: session.id } }),
+      prisma.priorityRequest.count({ where: { appointment: { doctorId } } }),
     ]);
     await assert.rejects(
       request("/doctor/walk-ins", {
         method: "POST",
         headers: secretaryHeaders,
         body: JSON.stringify({
-          existingPatientId: outsidePatientUser.patient.id,
+          existingPatientId: blockedPatientUser.patient.id,
           appointmentDate: today,
+          priorityCategory: "SENIOR_CITIZEN",
         }),
       }),
       new RegExp(`409:.*${status.toLowerCase()}`),
     );
     assert.equal(await prisma.user.count(), usersBeforeBlocked);
     assert.equal(await prisma.appointment.count({ where: { doctorId } }), visitsBeforeBlocked);
+    assert.equal(await prisma.priorityRequest.count({ where: { appointment: { doctorId } } }), prioritiesBeforeBlocked,
+      "a rejected queue admission must roll back its approved priority claim");
     const sessionAfterBlocked = await prisma.queueSession.findUniqueOrThrow({ where: { id: session.id } });
     assert.equal(sessionAfterBlocked.lastIssuedNumber, sessionBeforeBlocked.lastIssuedNumber);
+    assert.deepEqual(sessionAfterBlocked.scheduleQueueOrder, sessionBeforeBlocked.scheduleQueueOrder);
     if (status === "PAUSED") {
       await request(`/doctor/queue-sessions/${session.id}/status`, {
         method: "PATCH",
@@ -771,7 +852,10 @@ main()
       where: { userId: { in: userIds } },
     });
     await prisma.priorityRequest.deleteMany({
-      where: { queue: { queueSession: { doctorId: { in: doctorIds } } } },
+      where: { OR: [
+        { queue: { queueSession: { doctorId: { in: doctorIds } } } },
+        { appointment: { doctorId: { in: doctorIds } } },
+      ] },
     });
     await prisma.queue.deleteMany({
       where: { queueSession: { doctorId: { in: doctorIds } } },

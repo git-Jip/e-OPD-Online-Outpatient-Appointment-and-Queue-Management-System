@@ -1,4 +1,27 @@
 import { api } from "./api.js";
+import { getPwaCachedResponse, isPwaOfflineMode, savePwaOfflineSignature } from "./pwaOffline/index.js";
+
+async function localPdf(editor, draft, { preview = true } = {}) {
+  const { loadOfflineCertificateLogo, renderOfflineCertificatePdf } = await import("../components/medical/offlineCertificatePdf.js");
+  return renderOfflineCertificatePdf({
+    context: editor.context,
+    draft: draft ?? editor.draft,
+    signature: editor.signature,
+    certificateNumber: editor.versions?.[0]?.certificateNumber ?? "",
+    preview,
+    logoDataUrl: await loadOfflineCertificateLogo(),
+  });
+}
+
+async function pdfRequest(online, offline) {
+  if (isPwaOfflineMode()) return offline();
+  try { return await online(); }
+  catch (error) {
+    // The API connectivity check may first discover an outage in this request.
+    if (isPwaOfflineMode()) return offline();
+    throw error;
+  }
+}
 
 export async function getCertificatePatients({ search = "", page = 1, signal } = {}) {
   const response = await api.get("/doctor/certificates/patients", {
@@ -28,8 +51,21 @@ export async function createCertificateFromRequest(requestId) {
 }
 
 export async function previewUnsavedCertificate(details) {
-  const response = await api.post("/doctor/certificates/preview", details, { responseType: "blob" });
-  return response.data;
+  return pdfRequest(async () => {
+    const response = await api.post("/doctor/certificates/preview", details, { responseType: "blob" });
+    return response.data;
+  }, async () => {
+    const result = await getPwaCachedResponse({ url: "/doctor/certificates/patients", params: { patientId: details.patientId } });
+    const patient = result?.patients?.find((item) => item.id === details.patientId);
+    const visit = patient?.visits?.find((item) => item.id === details.appointmentId);
+    if (!patient || !result.doctor || (details.appointmentId && !visit)) throw new Error("Select a patient and visit saved on this device.");
+    return localPdf({ context: {
+      ...details, patientName: patient.name, dateOfBirth: patient.dateOfBirth,
+      consultationDate: visit?.appointmentDate ?? "", doctorName: result.doctor.name,
+      licenseNumber: result.doctor.licenseNumber, specialization: result.doctor.specialization,
+      subSpecialization: result.doctor.subSpecialization,
+    }, signature: result.signature }, details.draft);
+  });
 }
 
 export async function releaseMedicalCertificate(certificateId) {
@@ -38,8 +74,18 @@ export async function releaseMedicalCertificate(certificateId) {
 }
 
 export async function getMedicalCertificateDocument(certificateId) {
-  const response = await api.get(`${certificatePath(certificateId)}/document`, { responseType: "blob" });
-  return response.data;
+  return pdfRequest(async () => {
+    const response = await api.get(`${certificatePath(certificateId)}/document`, { responseType: "blob" });
+    return response.data;
+  }, async () => {
+    const editor = await getPwaCachedResponse({ url: certificatePath(certificateId) });
+    // Regenerating a previously issued document would omit its immutable QR and
+    // could misrepresent it. Only locally prepared, unsynced copies are rendered.
+    if (!editor?.offlinePending || editor.status !== "READY_FOR_RELEASE") {
+      throw new Error("This certificate copy is available when you reconnect.");
+    }
+    return localPdf(editor, null, { preview: false });
+  });
 }
 
 export async function getDoctorSignature() {
@@ -48,6 +94,13 @@ export async function getDoctorSignature() {
 }
 
 export async function uploadDoctorSignature(file) {
+  if (isPwaOfflineMode()) {
+    if (file?.type !== "image/png" || file.size > 2 * 1024 * 1024) throw new Error("Draw and save your signature again.");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let binary = "";
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return savePwaOfflineSignature(`data:image/png;base64,${btoa(binary)}`);
+  }
   const form = new FormData();
   form.append("signature", file);
   const response = await api.put("/doctor/profile/signature", form, { headers: { "Content-Type": "multipart/form-data" } });
@@ -75,12 +128,18 @@ export async function deleteMedicalCertificateDraft(certificateId, revision) {
 }
 
 export async function previewMedicalCertificate(requestId, draft) {
-  const response = await api.post(
-    `${certificatePath(requestId)}/preview`,
-    { draft },
-    { responseType: "blob" },
-  );
-  return response.data;
+  return pdfRequest(async () => {
+    const response = await api.post(
+      `${certificatePath(requestId)}/preview`,
+      { draft },
+      { responseType: "blob" },
+    );
+    return response.data;
+  }, async () => {
+    const editor = await getPwaCachedResponse({ url: certificatePath(requestId) });
+    if (editor.status === "ISSUED") throw new Error("The original issued certificate is available when you reconnect.");
+    return localPdf(editor, draft);
+  });
 }
 
 export async function finalizeMedicalCertificate(requestId, draft, revision) {

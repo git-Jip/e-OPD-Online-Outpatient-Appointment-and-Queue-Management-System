@@ -1,4 +1,5 @@
 import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
+import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getAuditTrail } from "../../services/adminService.js";
@@ -61,17 +62,12 @@ export function AdminAuditPage() {
 
   return (
     <section>
-      <div className="admin-hero-card">
-        <p className="text-sm font-semibold text-(--hero-eyebrow)">
-          Administration
-        </p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight">
-          Audit trail
-        </h1>
-        <p className="mt-2 text-(--hero-body)">
-          Review traceable system actions, responsible users, and affected records.
-        </p>
-      </div>
+      <PageHeader
+        icon="clipboard"
+        eyebrow="Administration"
+        title="Audit trail"
+        description="Review traceable system actions, responsible users, and affected records."
+      />
 
       {error ? (
         <div className="status-error">{error}</div>

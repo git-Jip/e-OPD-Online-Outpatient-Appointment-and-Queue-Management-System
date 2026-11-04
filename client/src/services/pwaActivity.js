@@ -3,9 +3,16 @@ const writes = new Set();
 let connectionAvailable = true;
 
 export const connectionRestoredEvent = "eopd:connection-restored";
+export const connectionLostEvent = "eopd:connection-lost";
 
 export function setPwaConnectionAvailable(available) {
+  const lost = connectionAvailable && !available;
   connectionAvailable = available;
+  if (lost) globalThis.window?.dispatchEvent(new Event(connectionLostEvent));
+}
+
+export function isPwaConnectionAvailable() {
+  return connectionAvailable;
 }
 
 export function beginPwaWrite(config) {

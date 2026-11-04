@@ -14,6 +14,7 @@ import { doctorRouter } from "./routes/doctorRoutes.js";
 import { doctorModuleRouter } from "./routes/doctorModuleRoutes.js";
 import { notificationRouter } from "./routes/notificationRoutes.js";
 import { retiredOfflineRouter } from "./routes/retiredOfflineRoutes.js";
+import { pwaOfflineRouter } from "./routes/pwaOfflineRoutes.js";
 import { patientRouter } from "./routes/patientRoutes.js";
 import { payMongoWebhookRouter } from "./routes/payMongoWebhookRoutes.js";
 import { staffRouter } from "./routes/staffRoutes.js";
@@ -68,6 +69,7 @@ app.use("/api/lan-sync", retiredOfflineRouter);
 app.use("/api/clinic-outage", retiredOfflineRouter);
 
 app.use("/api/webhooks", payMongoWebhookRouter);
+app.use("/api/pwa", pwaOfflineRouter);
 app.use(express.json({ limit: "1mb" }));
 app.get("/api/certificates/verify/:token", rateLimit({ windowMs: 60000, limit: 60, standardHeaders: true, legacyHeaders: false }), verifyCertificate);
 

@@ -13,5 +13,5 @@ doctorRouter.use(authenticate);
 
 doctorRouter.get("/specializations", getSpecializations);
 doctorRouter.get("/", authorizeRoles("PATIENT"), getDoctors);
-doctorRouter.get("/:id/monthly-availability", authorizeRoles("PATIENT", "OPD_STAFF"), getMonthlyAvailability);
+doctorRouter.get("/:id/monthly-availability", authorizeRoles("PATIENT", "DOCTOR_SECRETARY", "OPD_STAFF"), getMonthlyAvailability);
 doctorRouter.get("/:id/availability", authorizeRoles("PATIENT", "DOCTOR_SECRETARY", "OPD_STAFF"), getAvailability);

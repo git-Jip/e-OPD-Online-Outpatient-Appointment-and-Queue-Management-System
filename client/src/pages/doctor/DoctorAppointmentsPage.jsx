@@ -1,5 +1,5 @@
 import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { DiagnosisInput } from "../../components/common/DiagnosisInput.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
@@ -60,6 +60,7 @@ function isNowServing(appointment) {
 
 /* Completed visits are read in bulk, so the history is paged. */
 const historyPerPage = 10;
+const otherDatesPerPage = 10;
 
 function HistoryPriority({ priority }) {
   if (!priority) return <span className="text-xs text-ink-soft">No priority request</span>;
@@ -163,7 +164,6 @@ export function DoctorAppointmentsPage({
   headerEyebrow = "Doctor workspace",
   headerTitle = "Appointment monitoring",
   headerDescription = "Review booked times, called patients, and consultations.",
-  headerClassName = "doctor-hero-card",
   headerVariant = "hero",
   defaultDate = today,
   showSecretaryViews = false,
@@ -171,6 +171,7 @@ export function DoctorAppointmentsPage({
   const [appointments, setAppointments] = useState([]);
   const [historyPage, setHistoryPage] = useState(1);
   const [otherHistoryPage, setOtherHistoryPage] = useState(1);
+  const [otherDatesPage, setOtherDatesPage] = useState(1);
   const [summary, setSummary] = useState({ total: 0 });
   // Open on today; other dates keep future bookings accessible.
   const [view, setView] = useState(defaultDoctorView);
@@ -185,6 +186,7 @@ export function DoctorAppointmentsPage({
   const [error, setError] = useState("");
   const [assigningAppointmentId, setAssigningAppointmentId] = useState("");
   const [queueActionKey, setQueueActionKey] = useState("");
+  const queueActionRef = useRef(false);
   const [currentTime, setCurrentTime] = useState(() => new Date());
   const visibleStatuses = view === "HISTORY" ? historyStatuses : statuses;
   const statusDefaultLabel = view === "HISTORY" ? "All history statuses" : "Active statuses";
@@ -216,7 +218,9 @@ export function DoctorAppointmentsPage({
         ...(!isSecretaryHistory && status ? { status } : {}),
       });
       const scoped = result.appointments.filter(
-        (appointment) => appointment.bookingPath === "APPOINTMENT",
+        (appointment) =>
+          appointment.bookingPath === "APPOINTMENT" &&
+          (view !== "FILTERS" || date || appointment.appointmentDate > today),
       );
       const listed = isSecretaryHistory
         ? scoped
@@ -243,6 +247,7 @@ export function DoctorAppointmentsPage({
   useEffect(() => {
     setHistoryPage(1);
     setOtherHistoryPage(1);
+    setOtherDatesPage(1);
   }, [date, status, view]);
 
   useEffect(() => {
@@ -306,6 +311,12 @@ export function DoctorAppointmentsPage({
 
   /* Secretaries can run the appointment lane beside the booking details. */
   async function handleQueueStatus(queueId, status) {
+    if (queueActionRef.current) return;
+    if (status === "COMPLETED") {
+      const appointment = appointments.find((entry) => entry.queue?.id === queueId);
+      if (!showSecretaryViews || appointment?.appointmentDate !== getHospitalDateText() || !isNowServing(appointment)) return;
+    }
+    queueActionRef.current = true;
     setError("");
     setMessage("");
     setQueueActionKey(`${queueId}:${status}`);
@@ -322,6 +333,7 @@ export function DoctorAppointmentsPage({
     } catch (requestError) {
       setError(getApiError(requestError));
     } finally {
+      queueActionRef.current = false;
       setQueueActionKey("");
     }
   }
@@ -365,8 +377,7 @@ export function DoctorAppointmentsPage({
         : "text-ink-soft hover:bg-brand-50 hover:text-brand-800"
     }`;
 
-  /* History is a long read-only list, so it is paged; the live views stay
-     whole, because the doctor works down them. */
+  // Today stays whole for clinic work; other dates and history are paged.
   const isHistoryView = view === "HISTORY";
   const secretaryCompleted = showSecretaryViews && isHistoryView
     ? appointments.filter((appointment) => appointment.status === "COMPLETED")
@@ -418,18 +429,28 @@ export function DoctorAppointmentsPage({
           String(right.createdAt ?? "").localeCompare(String(left.createdAt ?? "")) ||
           String(right.id).localeCompare(String(left.id)),
       );
+  const otherDatesPageCount = Math.max(
+    1,
+    Math.ceil(liveAppointments.length / otherDatesPerPage),
+  );
+  const currentOtherDatesPage = Math.min(otherDatesPage, otherDatesPageCount);
   const listedAppointments = isHistoryView
     ? appointments.slice(
         (currentHistoryPage - 1) * historyPerPage,
         currentHistoryPage * historyPerPage,
       )
-    : liveAppointments;
+    : view === "FILTERS"
+      ? liveAppointments.slice(
+          (currentOtherDatesPage - 1) * otherDatesPerPage,
+          currentOtherDatesPage * otherDatesPerPage,
+        )
+      : liveAppointments;
 
   return (
     <section>
       {isCompactHeader ? (
         <>
-          <PageHeader title={headerTitle} description={headerDescription} />
+          <PageHeader icon="calendar" eyebrow={headerEyebrow} title={headerTitle} description={headerDescription} />
           <div className="mt-5 overflow-hidden rounded-2xl border border-hairline bg-white">
             <div className="flex flex-wrap items-center justify-between gap-3 p-3 sm:px-4">
               <nav aria-label="Appointment views" className="flex flex-wrap gap-1 rounded-xl bg-canvas-soft p-1">
@@ -482,17 +503,7 @@ export function DoctorAppointmentsPage({
           </div>
         </>
       ) : (
-        <div className={headerClassName}>
-          <p className="text-sm font-semibold text-(--hero-eyebrow)">
-            {headerEyebrow}
-          </p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight">
-            {headerTitle}
-          </h1>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-(--hero-body) sm:text-base">
-            {headerDescription}
-          </p>
-        </div>
+        <PageHeader icon="calendar" eyebrow={headerEyebrow} title={headerTitle} description={headerDescription} />
       )}
 
       {message ? (
@@ -563,7 +574,11 @@ export function DoctorAppointmentsPage({
             type="button"
             data-view-tab
             aria-pressed={view === "FILTERS"}
-            onClick={() => setView("FILTERS")}
+            onClick={() => {
+              setView("FILTERS");
+              setDate("");
+              setStatus("");
+            }}
             className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
               view === "FILTERS"
                 ? "bg-accent-cta text-white"
@@ -613,16 +628,26 @@ export function DoctorAppointmentsPage({
         </div>
         {(showSecretaryViews && view === "HISTORY") ||
         (!showSecretaryViews && view === "FILTERS") ? (
-          <label className="rounded-xl border border-hairline bg-white p-4 text-sm font-semibold text-ink">
-            {showSecretaryViews ? "History date (optional)" : "Appointment date"}
+          <div className="rounded-xl border border-hairline bg-white p-4 text-sm font-semibold text-ink">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label htmlFor="doctor-appointment-date">
+                {showSecretaryViews ? "History date (optional)" : "Appointment date (optional)"}
+              </label>
+              {date ? (
+                <button type="button" onClick={() => setDate("")} className="text-xs font-medium text-brand-800 underline underline-offset-2">
+                  Clear date
+                </button>
+              ) : null}
+            </div>
             <input
+              id="doctor-appointment-date"
               type="date"
               max={showSecretaryViews ? today : undefined}
               value={date}
               onChange={(event) => setDate(event.target.value)}
               className="aesthetic-input mt-2 py-2.5"
             />
-          </label>
+          </div>
         ) : null}
         <label className="rounded-xl border border-hairline bg-white p-4 text-sm font-semibold text-ink">
           Status
@@ -707,14 +732,20 @@ export function DoctorAppointmentsPage({
                     {showSecretaryViews ? (
                       <PriorityRequestSummary priority={appointment.priority} canView />
                     ) : null}
-                    {isServing ? (
-                      <p className="mt-1 text-xs font-semibold text-ink-soft">
-                        The doctor will save the diagnosis and finish this visit.
-                      </p>
-                    ) : null}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 md:justify-end">
+                    {isNowServing(appointment) && appointment.appointmentDate === getHospitalDateText(currentTime) ? (
+                      <button
+                        type="button"
+                        onClick={() => handleQueueStatus(queue.id, "COMPLETED")}
+                        disabled={queueBusy}
+                        aria-busy={busy("COMPLETED")}
+                        className="primary-action inline-flex h-10 items-center px-4 py-0 text-sm disabled:opacity-60"
+                      >
+                        {busy("COMPLETED") ? "Finishing..." : "Finish"}
+                      </button>
+                    ) : null}
                     {queue.status === "WAITING" ? (
                       <button
                         type="button"
@@ -872,6 +903,9 @@ export function DoctorAppointmentsPage({
               runsQueueFromCard && queueStatus === "WAITING" && callWindow.canCall;
             const canServeQueue =
               runsQueueFromCard && queueStatus === "CALLED" && callWindow.canCall;
+            const canFinishQueue =
+              runsQueueFromCard && isNowServing(appointment) &&
+              appointment.appointmentDate === getHospitalDateText(currentTime);
             const canSkipQueue =
               runsQueueFromCard && ["WAITING", "CALLED"].includes(queueStatus);
             const isWaitingForTurn =
@@ -1006,6 +1040,18 @@ export function DoctorAppointmentsPage({
                     </button>
                   </div>
                 )
+              ) : canFinishQueue ? (
+                <div className="mt-4">
+                  <button
+                    type="button"
+                    onClick={() => handleQueueStatus(appointment.queue.id, "COMPLETED")}
+                    disabled={queueBusy}
+                    aria-busy={queueActionKey === `${appointment.queue.id}:COMPLETED`}
+                    className="primary-action inline-flex h-10 items-center px-4 py-0 text-sm disabled:opacity-60"
+                  >
+                    {queueActionKey === `${appointment.queue.id}:COMPLETED` ? "Finishing..." : "Finish"}
+                  </button>
+                </div>
               ) : isWaitingForTurn ? (
                 <p className="mt-4 text-sm font-semibold text-ink-soft">
                   Diagnosis entry becomes available after the secretary starts the consultation.
@@ -1123,6 +1169,18 @@ export function DoctorAppointmentsPage({
         })
         )}
 
+        {view === "FILTERS" && liveAppointments.length > otherDatesPerPage ? (
+          <Pager
+            className="px-5 py-3"
+            itemName="appointments"
+            page={currentOtherDatesPage}
+            pageCount={otherDatesPageCount}
+            hasPrevious={currentOtherDatesPage > 1}
+            hasNext={currentOtherDatesPage < otherDatesPageCount}
+            onPrevious={() => setOtherDatesPage(currentOtherDatesPage - 1)}
+            onNext={() => setOtherDatesPage(currentOtherDatesPage + 1)}
+          />
+        ) : null}
         {isHistoryView && appointments.length > historyPerPage ? (
           <Pager
             className="px-5 py-3"

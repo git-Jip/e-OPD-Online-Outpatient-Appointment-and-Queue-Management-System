@@ -6,6 +6,10 @@ import { BrandMark } from "./BrandMark.jsx";
 import { HospitalLogo } from "./HospitalLogo.jsx";
 import { connectionRestoredEvent, setPwaConnectionAvailable } from "../../services/pwaActivity.js";
 import { applyPwaUpdate, getPwaUpdateBlocker } from "../../services/pwaUpdateSafety.js";
+import { usePwaOfflineStatus } from "../../hooks/usePwaOfflineStatus.js";
+import {
+  isPwaOfflineUsable, restorePwaOfflineUser, setPwaOfflineConnectionAvailable,
+} from "../../services/pwaOffline/index.js";
 
 const DASHBOARD_ROUTE_PATTERN =
   /^\/(?:patient|doctor|secretary|staff|admin|notifications)(?:\/|$)|^\/account\/security(?:\/|$)/;
@@ -114,11 +118,14 @@ function OfflineScreen({ onRetry, hasOpenApp }) {
 
 export function ConnectivityGate({ children }) {
   const [connection, setConnection] = useState({ reachable: null, opened: false });
+  const [restored, setRestored] = useState(false);
+  usePwaOfflineStatus();
   const reachableRef = useRef(null);
   function commitConnection(reachable) {
     const previous = reachableRef.current;
     reachableRef.current = reachable;
     setPwaConnectionAvailable(reachable);
+    setPwaOfflineConnectionAvailable(reachable);
     setConnection((current) => ({ reachable, opened: current.opened || reachable }));
     if (reachable && previous === false) window.dispatchEvent(new Event(connectionRestoredEvent));
   }
@@ -142,6 +149,9 @@ export function ConnectivityGate({ children }) {
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
     const timer = window.setInterval(check, 15000);
+    void restorePwaOfflineUser().catch(() => null).finally(() => {
+      if (active) setRestored(true);
+    });
     void check();
 
     return () => {
@@ -152,10 +162,11 @@ export function ConnectivityGate({ children }) {
     };
   }, []);
 
-  if (connection.reachable === null) return <main className="grid min-h-[100svh] place-items-center">Checking connection…</main>;
+  if (connection.reachable === null || !restored) return <main className="grid min-h-[100svh] place-items-center">Checking connection…</main>;
+  const available = connection.reachable || isPwaOfflineUsable();
   return <>
-    {connection.opened ? <div hidden={!connection.reachable} inert={!connection.reachable}>{children}</div> : null}
-    {!connection.reachable ? <OfflineScreen hasOpenApp={connection.opened} onRetry={async () => {
+    {connection.opened || available ? <div hidden={!available} inert={!available}>{children}</div> : null}
+    {!available ? <OfflineScreen hasOpenApp={connection.opened} onRetry={async () => {
       const result = await checkConnection();
       commitConnection(result);
       return result;

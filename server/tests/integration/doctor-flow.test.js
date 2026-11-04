@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { mock } from "node:test";
 import { hash } from "bcryptjs";
 import { app } from "../../src/app.js";
 import { getBusinessDateText } from "../../src/common/utils/date.js";
@@ -6,6 +7,10 @@ import { prisma } from "../../src/config/prisma.js";
 import { ensureSystemRoles } from "../../src/services/roleService.js";
 
 const stamp = Date.now().toString().slice(-8);
+// This worklist fixture expects its 07:00 booking to remain active. Keep the
+// clinic clock before closing time so running the regression later in the day
+// cannot turn that booking into a no-show before the worklist is asserted.
+mock.timers.enable({ apis: ["Date"], now: new Date(`${getBusinessDateText()}T07:15:00+08:00`) });
 const doctorEmail = `doctor-module-${stamp}@eopd.test`;
 const patientEmail = `doctor-patient-${stamp}@eopd.test`;
 const password = "DoctorFlow123!";

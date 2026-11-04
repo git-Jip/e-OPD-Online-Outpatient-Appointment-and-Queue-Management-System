@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import {
   getSensitiveActionError,
@@ -161,20 +162,12 @@ export function AdminPrivilegesPage() {
 
   return (
     <section>
-      <div className="admin-hero-card">
-        <div className="relative max-w-3xl">
-          <p className="text-sm font-semibold text-(--hero-eyebrow)">
-            Role access
-          </p>
-          <h1 className="mt-3 text-3xl font-semibold tracking-tight">
-            Access privileges
-          </h1>
-          <p className="mt-2 text-(--hero-body)">
-            Configure module access by role. Required administrator privileges are
-            locked to prevent system lockout.
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        icon="shield"
+        eyebrow="Role access"
+        title="Access privileges"
+        description="Configure module access by role. Required administrator privileges are locked to prevent system lockout."
+      />
 
       {message ? <div className="status-success">{message}</div> : null}
       {error ? <div className="status-error">{error}</div> : null}

@@ -1,4 +1,5 @@
 import { api } from "./api.js";
+import { withUnbilledConsultations } from "../utils/payments.js";
 
 export async function getDoctorModuleProfile() {
   const response = await api.get("/doctor/profile");
@@ -179,7 +180,7 @@ export async function getSecretaryPayments(filters = {}) {
   const response = await api.get("/doctor/payments", {
     params: filters,
   });
-  return response.data.payments;
+  return withUnbilledConsultations(response.data.payments, response.data.unbilledAppointments);
 }
 
 export async function getSecretaryPaymentHistory(filters = {}) {

@@ -1,46 +1,45 @@
-/* Compact page header for workspace pages.
- *
- * Replaces the large hero on sub-pages: it carries the page title plus the
- * page's own controls in fixed slots, so filters stop appearing in a different
- * place on every page. The full hero is reserved for role dashboards, where the
- * arrival moment earns the space.
- *
- * This renders the page's <h1>. DashboardLayout deliberately shows the page
- * title as a <p>, because every page under it owns its own heading -- so the
- * page must delete its old <h1> when it adopts this.
- *
- * Styled with inline utilities rather than a styles.css class on purpose:
- * rules inside @layer components lose to Tailwind utilities, so a component
- * class here could be silently overridden by any caller.
- */
-export function PageHeader({ title, description, eyebrow, actions, filters, meta }) {
+import { LineIcon } from "../navigation/LineIcon.jsx";
+
+export function PageHeader({
+  icon = "clipboard",
+  title,
+  description,
+  eyebrow,
+  actions,
+  filters,
+  meta,
+  className = "",
+}) {
   return (
-    <header className="rounded-2xl border border-hairline bg-card p-4 sm:p-5">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          {eyebrow ? (
-            <p className="text-sm font-semibold text-accent-700">
-              {eyebrow}
-            </p>
-          ) : null}
+    <header className={`min-w-0 pt-2 ${className}`}>
+      <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-start gap-4">
+          <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl border border-brand-100 bg-brand-50 text-brand-800">
+            <LineIcon name={icon} className="h-6 w-6" />
+          </span>
+          <div className="min-w-0">
+            {eyebrow ? (
+              <p className="text-xs font-semibold uppercase tracking-[0.12em] text-brand-800">
+                {eyebrow}
+              </p>
+            ) : null}
 
-          {/* id + tabIndex cost nothing now and make a skip-link or
-              focus-on-route-change a one-liner later. */}
-          <h1
-            id="page-title"
-            tabIndex={-1}
-            className="text-2xl font-semibold tracking-tight text-ink sm:text-3xl"
-          >
-            {title}
-          </h1>
+            <h1
+              id="page-title"
+              tabIndex={-1}
+              className={`${eyebrow ? "mt-1 " : ""}text-2xl font-semibold tracking-tight text-ink sm:text-3xl`}
+            >
+              {title}
+            </h1>
 
-          {description ? (
-            <p className="mt-1.5 max-w-3xl text-sm leading-6 text-ink-soft">{description}</p>
-          ) : null}
+            {description ? (
+              <p className="mt-2 max-w-3xl text-sm leading-6 text-ink-soft">{description}</p>
+            ) : null}
+          </div>
         </div>
 
         {actions ? (
-          <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">{actions}</div>
         ) : null}
       </div>
 

@@ -1,3 +1,4 @@
+import { operationNow } from "../../config/operationContext.js";
 const businessTimeZone = "Asia/Manila";
 
 function getBusinessDateParts(date) {
@@ -19,7 +20,7 @@ function getBusinessDateParts(date) {
  * @param date - Date to format.
  * @returns Hospital-local date text.
  */
-export function getBusinessDateText(date = new Date()) {
+export function getBusinessDateText(date = operationNow()) {
   const parts = getBusinessDateParts(date);
   return `${parts.year}-${parts.month}-${parts.day}`;
 }
@@ -29,7 +30,7 @@ export function getBusinessDateText(date = new Date()) {
  * @param date - Date to format.
  * @returns Hospital-local time text.
  */
-export function getBusinessTimeText(date = new Date()) {
+export function getBusinessTimeText(date = operationNow()) {
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat("en-US", {
       timeZone: businessTimeZone,

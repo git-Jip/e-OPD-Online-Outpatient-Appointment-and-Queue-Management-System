@@ -14,7 +14,6 @@ export function SecretaryPatientsPage() {
 
   return (
     <PatientDirectoryPage
-      headerClassName="secretary-hero-card"
       title="Patient records"
       subtitle="Completed consultations with your assigned doctor."
       mode="secretary"

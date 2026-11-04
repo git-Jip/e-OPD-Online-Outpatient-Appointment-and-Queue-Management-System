@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { PatientCounterConnection } from "../../components/patient/PatientCounterConnection.jsx";
+import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
@@ -119,30 +120,25 @@ function PatientRecordLinkContent() {
   if (loading) {
     return (
       <section className="mx-auto max-w-3xl">
-        <div className="patient-hero-card">
-          <p className="mt-3 text-2xl font-semibold tracking-tight text-ink">
-            Loading your connection status...
-          </p>
-        </div>
+        <PageHeader
+          icon="folder"
+          eyebrow="Hospital record"
+          title="Loading your connection status..."
+        />
       </section>
     );
   }
 
   return (
     <section className="mx-auto max-w-3xl">
-      <div className="patient-hero-card">
-        <p className="text-sm font-semibold text-accent-700">
-          Hospital record
-        </p>
-        <h1 className="mt-3 text-4xl font-semibold tracking-tight text-ink">
-          {pending ? "Your record connection is pending" : "Connect your hospital record"}
-        </h1>
-        <p className="mt-2 text-sm font-semibold leading-6 text-ink-soft">
-          {pending
+      <PageHeader
+        icon="folder"
+        eyebrow="Hospital record"
+        title={pending ? "Your record connection is pending" : "Connect your hospital record"}
+        description={pending
             ? "Your request was sent to OPD staff. Bring your physical ID to the OPD counter so staff can verify and connect your account."
             : "If OPD staff registered your record before you signed in, they can help you connect it here."}
-        </p>
-      </div>
+      />
 
       {error ? (
         <p

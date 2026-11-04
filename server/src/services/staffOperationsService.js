@@ -1,3 +1,4 @@
+import { operationNow } from "../config/operationContext.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { prisma } from "../config/prisma.js";
@@ -420,6 +421,7 @@ function secretaryPaymentSourceFilter(doctorId, query) {
       doctorId,
       appointmentDate,
       bookingPath: bookingPathFilter,
+      status: "COMPLETED",
     },
   };
   const medicalRequestPaymentFilter = {
@@ -458,6 +460,32 @@ export async function listSecretaryPayments(userId, query) {
     take: 300,
   });
   return payments.map(serializePayment);
+}
+
+export async function listSecretaryUnbilledAppointments(userId, query) {
+  const secretary = await getActiveSecretaryForUser(userId);
+  if (query.type === "MEDICAL_REQUEST" || query.status && query.status !== "UNPAID" || query.view === "HISTORY" || query.channel === "ONLINE") return [];
+  const appointments = await prisma.appointment.findMany({
+    where: {
+      doctorId: secretary.assignedDoctorId,
+      appointmentDate: query.date ? toDatabaseDate(query.date) : undefined,
+      bookingPath: ["APPOINTMENT", "SCHEDULE"].includes(query.type) ? query.type : undefined,
+      status: "COMPLETED",
+      paymentRecord: { is: null },
+    },
+    select: {
+      id: true, appointmentDate: true, startTime: true, endTime: true, bookingPath: true, status: true,
+      patient: { select: { id: true, firstName: true, middleName: true, lastName: true, suffix: true, contactNumber: true } },
+      doctor: { select: { id: true, firstName: true, middleName: true, lastName: true, suffix: true } },
+    },
+    orderBy: [{ appointmentDate: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+  });
+  return appointments.map((appointment) => ({
+    ...appointment,
+    appointmentDate: dateText(appointment.appointmentDate),
+    patient: { id: appointment.patient.id, name: fullName(appointment.patient), contactNumber: appointment.patient.contactNumber },
+    doctor: { id: appointment.doctor.id, name: fullName(appointment.doctor) },
+  }));
 }
 
 export async function listSecretaryPaymentHistory(userId, query) {
@@ -604,7 +632,7 @@ export async function reviewSecretaryCheckoutException(
         reconciliationStatus: "REVIEWED",
         reviewNote,
         reviewedById: userId,
-        reviewedAt: new Date(),
+        reviewedAt: operationNow(),
       },
     });
     if (updated.count !== 1) {
@@ -747,9 +775,9 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
   }
 
   const onsitePaymentSubmitted = input.amountPaid > 0;
-  const onsitePaymentRecordedAt = onsitePaymentSubmitted ? new Date() : null;
+  const onsitePaymentRecordedAt = onsitePaymentSubmitted ? operationNow() : null;
   const status = onsitePaymentSubmitted || fullyDiscounted ? "VERIFIED" : "UNPAID";
-  const verifiedAt = status === "VERIFIED" ? new Date() : null;
+  const verifiedAt = status === "VERIFIED" ? operationNow() : null;
 
   if (existing?.paymongoQrGeneratedAt) {
     await cancelPayMongoPaymentQr(
@@ -892,7 +920,7 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
             : onsitePaymentSubmitted
               ? `Your onsite payment of PHP ${Number(input.amountPaid).toFixed(2)} was recorded and verified.`
               : `Your ${current?.isPosted ? "updated bill" : "bill"} is ready in Payments. The amount due is PHP ${amountDue.toFixed(2)}.`,
-          sentAt: new Date(),
+          sentAt: operationNow(),
         },
       });
       await writeAudit(userId, fullyDiscounted ? "PAYMENT_FULL_DISCOUNT_SETTLED" : "PAYMENT_RECORDED", "PAYMENT", payment.id, {
@@ -978,9 +1006,9 @@ export async function recordSecretaryMedicalRequestPayment(
   }
 
   const onsitePaymentSubmitted = input.amountPaid > 0;
-  const onsitePaymentRecordedAt = onsitePaymentSubmitted ? new Date() : null;
+  const onsitePaymentRecordedAt = onsitePaymentSubmitted ? operationNow() : null;
   const status = onsitePaymentSubmitted || fullyDiscounted ? "VERIFIED" : "UNPAID";
-  const verifiedAt = status === "VERIFIED" ? new Date() : null;
+  const verifiedAt = status === "VERIFIED" ? operationNow() : null;
 
   if (existing?.paymongoQrGeneratedAt) {
     await cancelPayMongoPaymentQr(
@@ -1125,7 +1153,7 @@ export async function recordSecretaryMedicalRequestPayment(
             : onsitePaymentSubmitted
               ? `Your onsite medical request payment of PHP ${Number(input.amountPaid).toFixed(2)} was recorded and verified. The secretary can now send your prepared copy or give it to you at the hospital.`
               : `Your medical request amount due is PHP ${amountDue.toFixed(2)}.`,
-          sentAt: new Date(),
+          sentAt: operationNow(),
         },
       });
 
@@ -1178,7 +1206,7 @@ async function verifyPaymentRecord(userId, payment, input) {
       data: {
         status: input.status,
         verifiedById: userId,
-        verifiedAt: new Date(),
+        verifiedAt: operationNow(),
         rejectionReason:
           input.status === "REJECTED" ? input.rejectionReason : null,
       },
@@ -1207,7 +1235,7 @@ async function verifyPaymentRecord(userId, payment, input) {
               ? "Your medical request payment has been verified. The secretary can now send your prepared copy or give it to you at the hospital."
               : "Your OPD payment has been verified."
             : `Payment verification was rejected: ${input.rejectionReason}`,
-        sentAt: new Date(),
+        sentAt: operationNow(),
       },
     });
     await writeAudit(userId, "PAYMENT_VERIFIED", "PAYMENT", payment.id, {
@@ -1480,7 +1508,7 @@ export async function createReport(userId, input) {
     const exportData = await buildReport(input.type, filters);
     const directory = exportDirectory();
     await fs.mkdir(directory, { recursive: true });
-    const generatedAt = new Date();
+    const generatedAt = operationNow();
     const stamp = generatedAt.toISOString().replace(/[:.]/gu, "-");
     const extension = format === "PDF" ? "pdf" : "xlsx";
     const channelSuffix = filters.channel && filters.channel !== "ALL" ? `-${filters.channel.toLowerCase()}` : "";
@@ -1575,7 +1603,7 @@ async function changeReportArchive(userId, reportId, archive) {
     }
     const updated = await transaction.report.update({
       where: { id: report.id },
-      data: { archivedAt: archive ? new Date() : null },
+      data: { archivedAt: archive ? operationNow() : null },
     });
     await writeAudit(userId, archive ? "REPORT_ARCHIVED" : "REPORT_RESTORED", "REPORT", report.id, {
       ...reportAuditValues(report),

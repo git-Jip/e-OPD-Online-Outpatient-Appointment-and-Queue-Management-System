@@ -21,7 +21,6 @@ export function StaffPatientsPage() {
       </div>
       {view === "directory" ? (
         <PatientDirectoryPage
-          headerClassName="staff-hero-card"
           title="All OPD patients"
           subtitle="View every patient record registered or seen in the outpatient department."
           mode="staff"

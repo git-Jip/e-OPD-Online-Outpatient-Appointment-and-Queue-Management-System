@@ -2,6 +2,7 @@ import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog.jsx";
 import { FormDialog } from "../../components/common/FormDialog.jsx";
+import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import {
   createManagedDoctorPriceRule,
@@ -284,18 +285,12 @@ export function SecretaryPriceRulesPage() {
 
   return (
     <section className="space-y-5">
-      <div className="admin-hero-card">
-        <p className="text-sm font-semibold text-(--hero-eyebrow)">
-          Billing setup
-        </p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight">
-          Price rules
-        </h1>
-        <p className="mt-2 max-w-3xl text-sm leading-6 text-(--hero-body) sm:text-base">
-          Manage consultation and medical request prices for {doctorName || "your assigned doctor"}.
-          These prices apply only to that doctor's future charges.
-        </p>
-      </div>
+      <PageHeader
+        icon="payment"
+        eyebrow="Billing setup"
+        title="Price rules"
+        description={`Manage consultation and medical request prices for ${doctorName || "your assigned doctor"}. These prices apply only to that doctor's future charges.`}
+      />
 
       {message ? <div className="status-success">{message}</div> : null}
       {error ? <div className="status-error">{error}</div> : null}

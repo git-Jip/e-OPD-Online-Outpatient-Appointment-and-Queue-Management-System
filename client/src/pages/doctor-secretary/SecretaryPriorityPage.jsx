@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { PriorityRequestSummary } from "../../components/appointments/PriorityRequestSummary.jsx";
 import { FormDialog } from "../../components/common/FormDialog.jsx";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
+import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { LineIcon } from "../../components/navigation/LineIcon.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
@@ -159,15 +160,12 @@ export function SecretaryPriorityPage() {
 
   return (
     <section className="space-y-5">
-      <div className="admin-hero-card">
-        <div className="flex flex-wrap items-center justify-between gap-6">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-(--hero-eyebrow)">Patient priority</p>
-            <h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink">Priority verification</h1>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-(--hero-body)">Review priority claims for today’s appointments and clinic queue.</p>
-          </div>
-        </div>
-      </div>
+      <PageHeader
+        icon="shield"
+        eyebrow="Patient priority"
+        title="Priority verification"
+        description="Review priority claims for today’s appointments and clinic queue."
+      />
 
       {message ? <div role="status" className="status-success">{message}</div> : null}
       {loadError ? <div role="alert" className="status-error">{loadError}</div> : null}

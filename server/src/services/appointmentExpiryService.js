@@ -1,3 +1,4 @@
+import { operationNow } from "../config/operationContext.js";
 import { patientAccountUserId } from "./patientRecordAccessService.js";
 import { getBusinessDateText, getBusinessTimeText } from "../common/utils/date.js";
 import { runSerializableTransaction } from "../common/utils/transaction.js";
@@ -21,7 +22,7 @@ function toDatabaseDate(dateString) {
  * overdue visits after downtime. Keeps the existing export for read callers.
  */
 export async function expirePastAppointments(scope = {}) {
-  const now = scope.now ?? new Date();
+  const now = scope.now ?? operationNow();
   const currentDateText = scope.currentDateText ?? getBusinessDateText(now);
   const currentTimeText = scope.currentTimeText ?? getBusinessTimeText(now);
   const queueSession = scope.queueSessionId

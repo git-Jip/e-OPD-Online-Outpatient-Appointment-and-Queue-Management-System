@@ -151,8 +151,11 @@ export const cancelAppointmentsByDateSchema = z.object({
 
 export const doctorAppointmentQuerySchema = z.object({
   date: z.string().date().optional(),
-  view: z.enum(["HISTORY", "TODAY"]).optional(),
+  view: z.enum(["HISTORY", "TODAY", "QUEUE_HISTORY"]).optional(),
   scope: z.enum(["ACTIVE", "CLOSED"]).optional(),
+  search: z.string().trim().max(100).optional(),
+  page: z.coerce.number().int().min(1).max(100000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(10),
   status: z
     .enum([
       "PENDING",
@@ -167,6 +170,10 @@ export const doctorAppointmentQuerySchema = z.object({
       "EXPIRED",
     ])
     .optional(),
+}).refine((query) => query.view !== "QUEUE_HISTORY" || !query.status ||
+  ["COMPLETED", "CANCELLED", "REJECTED", "NO_SHOW", "EXPIRED"].includes(query.status), {
+  path: ["status"],
+  message: "Select a closed visit status for queue history.",
 });
 
 export const doctorPatientQuerySchema = z.object({

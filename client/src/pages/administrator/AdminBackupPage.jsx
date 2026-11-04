@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import {
   getSensitiveActionError,
@@ -123,27 +124,22 @@ export function AdminBackupPage() {
 
   return (
     <section>
-      <div className="admin-hero-card flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <p className="text-sm font-semibold text-(--hero-eyebrow)">
-            Administration
-          </p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight">Backups</h1>
-          <p className="mt-2 max-w-3xl text-(--hero-body)">
-            Create encrypted PostgreSQL backups containing the complete
-            database. Keep the encryption key safe; a backup cannot be restored
-            without it.
-          </p>
-        </div>
-        <button
-          type="button"
-          disabled={creating}
-          onClick={makeBackup}
-          className="primary-action disabled:opacity-50"
-        >
-          {creating ? "Creating backup..." : "Create backup"}
-        </button>
-      </div>
+      <PageHeader
+        icon="download"
+        eyebrow="Administration"
+        title="Backups"
+        description="Create encrypted PostgreSQL backups containing the complete database. Keep the encryption key safe; a backup cannot be restored without it."
+        actions={
+          <button
+            type="button"
+            disabled={creating}
+            onClick={makeBackup}
+            className="primary-action disabled:opacity-50"
+          >
+            {creating ? "Creating backup..." : "Create backup"}
+          </button>
+        }
+      />
 
       {message ? (
         <div className="status-success">{message}</div>

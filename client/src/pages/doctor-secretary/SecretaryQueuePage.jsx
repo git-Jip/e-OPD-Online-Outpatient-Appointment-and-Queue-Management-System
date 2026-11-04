@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import { LineIcon } from "../../components/navigation/LineIcon.jsx";
+import { QueueHistory } from "../../components/queue/QueueHistory.jsx";
 import { getApiError } from "../../services/api.js";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import {
@@ -22,6 +23,8 @@ import {
 
 const queueReadyStatuses = ["CONFIRMED", "CHECKED_IN"];
 const legacyAutoAssignStatuses = ["CHECKED_IN"];
+const closedQueueStatuses = ["COMPLETED", "CANCELLED", "NO_SHOW", "EXPIRED"];
+const emptyAppointments = [];
 const secondaryQueueActions = {
   WAITING: ["SKIPPED", "CANCELLED"],
   CALLED: ["SKIPPED", "CANCELLED"],
@@ -29,21 +32,23 @@ const secondaryQueueActions = {
   SKIPPED: ["CANCELLED"],
 };
 
-function priorityStateLabel(status) {
-  const labels = {
-    PENDING: "Pending",
-    APPROVED: "Priority",
-    REJECTED: "Not approved",
-  };
-  return labels[status] ?? status;
-}
-
 function formatStatus(status) {
   return status.replaceAll("_", " ");
 }
 
+function queueDataForDate(date, result) {
+  return {
+    date,
+    appointments: result.appointments,
+    session: result.queueSession === undefined
+      ? result.appointments.find((appointment) => appointment.queue?.session)?.queue.session
+      : result.queueSession,
+  };
+}
+
 export function SecretaryQueuePage() {
-  const [appointments, setAppointments] = useState([]);
+  const [view, setView] = useState("QUEUE");
+  const [queueData, setQueueData] = useState(null);
   const [date, setDate] = useState(getHospitalDateText);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -60,12 +65,23 @@ export function SecretaryQueuePage() {
   const [currentTime, setCurrentTime] = useState(() => new Date());
   const today = getHospitalDateText(currentTime);
   const isPastDate = date < today;
+  const appointments = queueData?.date === date ? queueData.appointments : emptyAppointments;
+  const queueSession = queueData?.date === date ? queueData.session : null;
   const autoAssigningRef = useRef(false);
+  const callingQueueRef = useRef(false);
+  const notifyingQueueRef = useRef(false);
+  const updatingQueueRef = useRef(false);
+  const viewRef = useRef(view);
+  const dateRef = useRef(date);
+  const requestRef = useRef(0);
 
   const loadQueue = useCallback(async () => {
+    if (viewRef.current !== "QUEUE" || dateRef.current !== date) return;
+    const requestId = ++requestRef.current;
     setError("");
     try {
       const result = await getDoctorAppointments({ date });
+      if (requestId !== requestRef.current || viewRef.current !== "QUEUE") return;
       const readyForAutoAssignment = result.appointments.filter(
         (appointment) =>
           !appointment.queue &&
@@ -85,30 +101,41 @@ export function SecretaryQueuePage() {
           const assignedAppointments = await autoAssignSecretaryQueues(date);
           if (assignedAppointments.length > 0) {
             const refreshed = await getDoctorAppointments({ date });
-            setAppointments(refreshed.appointments);
+            if (requestId === requestRef.current) setQueueData(queueDataForDate(date, refreshed));
           } else {
-            setAppointments(result.appointments);
+            if (requestId === requestRef.current) setQueueData(queueDataForDate(date, result));
           }
         } catch (assignmentError) {
-          setAppointments(result.appointments);
+          if (requestId === requestRef.current) setQueueData(queueDataForDate(date, result));
           throw assignmentError;
         } finally {
           autoAssigningRef.current = false;
           setAutoAssigning(false);
         }
       } else {
-        setAppointments(result.appointments);
+        setQueueData(queueDataForDate(date, result));
       }
 
     } catch (requestError) {
-      setError(getApiError(requestError));
+      if (requestId === requestRef.current) setError(getApiError(requestError));
     } finally {
-      setLoading(false);
+      if (requestId === requestRef.current) setLoading(false);
     }
   }, [date, today]);
 
+  function changeView(nextView) {
+    if (viewRef.current === nextView) return;
+    viewRef.current = nextView;
+    requestRef.current += 1;
+    setError("");
+    setMessage("");
+    setLoading(true);
+    setView(nextView);
+  }
+
   async function callPatient(queueId) {
-    if (date < getHospitalDateText()) return;
+    if (date !== getHospitalDateText() || !canCallPatient || callingQueueRef.current) return;
+    callingQueueRef.current = true;
     setError("");
     setMessage("");
     setCallingQueueId(queueId);
@@ -119,12 +146,18 @@ export function SecretaryQueuePage() {
     } catch (requestError) {
       setError(getApiError(requestError));
     } finally {
+      callingQueueRef.current = false;
       setCallingQueueId("");
     }
   }
 
   async function changeQueueStatus(queueId, status) {
-    if (date < getHospitalDateText()) return;
+    if (updatingQueueRef.current || date < getHospitalDateText()) return;
+    if (status === "COMPLETED") {
+      const appointment = appointments.find((entry) => entry.queue?.id === queueId);
+      if (date !== getHospitalDateText() || appointment?.status !== "IN_CONSULTATION" || appointment.queue.status !== "SERVING") return;
+    }
+    updatingQueueRef.current = true;
     setError("");
     setMessage("");
     setUpdatingQueueAction(`${queueId}:${status}`);
@@ -135,6 +168,7 @@ export function SecretaryQueuePage() {
     } catch (requestError) {
       setError(getApiError(requestError));
     } finally {
+      updatingQueueRef.current = false;
       setUpdatingQueueAction("");
     }
   }
@@ -145,8 +179,13 @@ export function SecretaryQueuePage() {
     setMessage("");
     setUpdatingSession(true);
     try {
-      await updateSecretaryQueueSessionStatus(sessionId, status);
-      setMessage(`Queue session is now ${status.toLowerCase()}.`);
+      const updatedSession = await updateSecretaryQueueSessionStatus(sessionId, status);
+      if (dateRef.current !== date || viewRef.current !== "QUEUE") return;
+      requestRef.current += 1;
+      setQueueData((current) => current?.date === date && current.session?.id === sessionId
+        ? { ...current, session: { ...current.session, ...updatedSession } }
+        : current);
+      setMessage(`Queue session is now ${updatedSession.status.toLowerCase()}.`);
       await loadQueue();
     } catch (requestError) {
       setError(getApiError(requestError));
@@ -197,24 +236,24 @@ export function SecretaryQueuePage() {
     }
   }
 
-  async function notifyPatient(queueId, noticeType) {
-    if (date < getHospitalDateText()) return;
+  async function notifyPatient(queueId, menu) {
+    if (date < getHospitalDateText() || notifyingQueueRef.current) return;
+    notifyingQueueRef.current = true;
     setError("");
     setMessage("");
-    setNotifyingQueueId(`${queueId}:${noticeType}`);
+    setNotifyingQueueId(queueId);
     try {
-      const queue = await notifySecretaryQueuePatient(queueId, noticeType);
-      setMessage(
-        noticeType === "NEAR"
-          ? queue.smsStatus === "PENDING"
-            ? `Queue #${queue.queueNumber} received an in-app notice. SMS queued for delivery.`
-            : `Queue #${queue.queueNumber} received an in-app notice, but SMS could not be queued. Check the patient's mobile number.`
-          : `Queue number ${queue.queueNumber} was notified that it is their turn.`,
-      );
-      if (noticeType === "NEAR") await loadQueue();
+      const queue = await notifySecretaryQueuePatient(queueId, "TURN");
+      setMessage(`In-app notification sent for queue #${queue.queueNumber}.`);
+      if (menu?.open) {
+        const hadFocus = menu.contains(document.activeElement);
+        menu.open = false;
+        if (hadFocus) menu.querySelector("summary")?.focus();
+      }
     } catch (requestError) {
       setError(getApiError(requestError));
     } finally {
+      notifyingQueueRef.current = false;
       setNotifyingQueueId("");
     }
   }
@@ -236,10 +275,11 @@ export function SecretaryQueuePage() {
   }
 
   useEffect(() => {
+    if (view !== "QUEUE") return undefined;
     loadQueue();
     const timer = window.setInterval(loadQueue, 10000);
-    return () => window.clearInterval(timer);
-  }, [loadQueue]);
+    return () => { requestRef.current += 1; window.clearInterval(timer); };
+  }, [loadQueue, view]);
   useEffect(() => {
     const timer = window.setInterval(() => setCurrentTime(new Date()), 30000);
     return () => window.clearInterval(timer);
@@ -250,7 +290,7 @@ export function SecretaryQueuePage() {
    * position so the schedule line still follows the shared serving order. */
   const queuedAppointments = useMemo(
     () => appointments
-      .filter((appointment) => appointment.queue?.lane === "SCHEDULE")
+      .filter((appointment) => appointment.queue?.lane === "SCHEDULE" && !closedQueueStatuses.includes(appointment.queue.status))
       .sort((left, right) => {
         // Finished entries carry no position and settle at the end.
         const leftPosition = left.queue.boardPosition ?? Number.MAX_SAFE_INTEGER;
@@ -276,21 +316,33 @@ export function SecretaryQueuePage() {
       appointment.queue.priority?.status === "PENDING" &&
       ["WAITING", "CALLED"].includes(appointment.queue.status),
   ).length;
-  const nextUpQueueId = appointments
+  const nextAppointment = appointments
     .filter((appointment) => appointment.queue?.status === "WAITING")
     .sort((left, right) =>
       (left.queue.boardPosition ?? Number.MAX_SAFE_INTEGER) -
       (right.queue.boardPosition ?? Number.MAX_SAFE_INTEGER),
-    )[0]?.queue.id;
+    )[0];
+  const nextUpQueueId = nextAppointment?.queue.id;
   const hasQueueBoardRecords = queuedAppointments.length > 0 || queueReadyAppointments.length > 0;
-  const queueSession = appointments.find((appointment) => appointment.queue?.session)?.queue.session;
+  const activePatient = appointments.find((appointment) => ["CALLED", "SERVING"].includes(appointment.queue?.status));
+  const callUnavailableReason = loading
+    ? "Loading queue."
+    : date !== today
+      ? "Patients can only be called on their visit date."
+      : queueSession?.status !== "OPEN"
+        ? "Open the queue before calling a patient."
+        : activePatient
+          ? activePatient.queue.status === "SERVING" ? "Consultation in progress." : "A patient has already been called."
+          : callingQueueId || updatingQueueAction || updatingSession
+            ? "A queue action is in progress."
+            : "";
+  const canCallPatient = !callUnavailableReason;
 
   /* One row in the same-day schedule line. */
   function renderQueueRow(appointment) {
     const queueId = appointment.queue.id;
     const queueStatus = appointment.queue.status;
     const canNotify = ["WAITING", "SKIPPED", "CALLED"].includes(queueStatus);
-    const activePosition = appointment.queue.boardPosition;
     const priorityClaim = appointment.queue.priority;
     const isApprovedPriority = priorityClaim?.status === "APPROVED";
     const canAddPriority = !priorityClaim && ["WAITING", "CALLED"].includes(queueStatus);
@@ -301,6 +353,7 @@ export function SecretaryQueuePage() {
       ["WAITING", "CALLED"].includes(queueStatus) &&
       date === today;
     const secondaryActions = secondaryQueueActions[queueStatus] ?? [];
+    const canRecall = queueStatus === "SKIPPED";
     const hasMoreActions = canNotify || canAddPriority || canReviewPriority || secondaryActions.length > 0;
 
     return (
@@ -309,38 +362,37 @@ export function SecretaryQueuePage() {
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="break-words font-semibold text-ink">{appointment.patient.name}</h3>
-            <StatusBadge kind="queue" status={queueStatus} label={queueStatus === "SERVING" ? "Now serving" : undefined} />
+            {queueStatus !== "WAITING" ? <StatusBadge kind="queue" status={queueStatus} label={queueStatus === "SERVING" ? "Now serving" : undefined} /> : null}
             {queueId === nextUpQueueId ? <span className="rounded-full border border-brand-200 bg-brand-50 px-2.5 py-1 text-xs font-semibold uppercase text-brand-800">Next up</span> : null}
-            {priorityClaim ? <StatusBadge kind="priority" label={`${formatStatus(priorityClaim.category)} \u00b7 ${priorityStateLabel(priorityClaim.status)}`} status={priorityClaim.status} /> : null}
           </div>
           <p className="mt-2 break-words text-sm text-ink-soft">{appointment.patient.contactNumber || "No contact recorded"}</p>
-          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-ink-soft">
-            <span>{appointment.startTime} - {appointment.endTime}</span>
-            {activePosition ? <span>Position {activePosition}</span> : null}
-          </div>
           {appointment.reasonForVisit ? <p className="mt-2 break-words text-sm text-ink-soft">{appointment.reasonForVisit}</p> : null}
         </div>
 
-        {!isPastDate ? <div className="col-start-2 flex min-w-0 flex-wrap items-center gap-2 xl:col-start-auto xl:max-w-sm xl:justify-end">
-          {["WAITING", "SKIPPED"].includes(queueStatus) ? (
-            <button type="button" onClick={() => callPatient(queueId)} disabled={callingQueueId === queueId} className="primary-action px-3 py-2 text-sm disabled:opacity-50">
-              {callingQueueId === queueId ? "Updating..." : "Call patient"}
-            </button>
-          ) : null}
+        {!isPastDate ? <div className="col-start-2 flex min-w-0 flex-wrap items-center justify-end gap-2 xl:col-start-auto xl:max-w-sm">
           {queueStatus === "CALLED" ? (
             <button type="button" onClick={() => changeQueueStatus(queueId, "SERVING")} disabled={updatingQueueAction === `${queueId}:SERVING`} className="rounded-lg bg-success-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Serve now</button>
           ) : null}
-          {queueStatus === "SERVING" ? (
-            <span className="text-sm text-ink-soft">The doctor will save the diagnosis and finish this visit.</span>
+          {queueStatus === "SERVING" && appointment.status === "IN_CONSULTATION" && date === today ? (
+            <button type="button" onClick={() => changeQueueStatus(queueId, "COMPLETED")} disabled={Boolean(updatingQueueAction)} aria-busy={updatingQueueAction === `${queueId}:COMPLETED`} className="primary-action inline-flex h-10 items-center px-4 py-0 text-sm disabled:opacity-50">
+              {updatingQueueAction === `${queueId}:COMPLETED` ? "Finishing..." : "Finish"}
+            </button>
           ) : null}
 
           {hasMoreActions ? (
             <details className="w-full sm:relative sm:w-auto">
-              <summary className="quiet-action inline-flex cursor-pointer list-none px-3 py-2 text-sm">More</summary>
+              <summary aria-label={`Actions for ${appointment.patient.name}`} title="Patient actions" className="quiet-action ml-auto flex h-10 w-10 shrink-0 cursor-pointer list-none items-center justify-center p-0 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 [&::-webkit-details-marker]:hidden">
+                <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0 fill-current"><circle cx="5" cy="12" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="19" cy="12" r="1.7" /></svg>
+              </summary>
               <div className="mt-2 w-full rounded-lg border border-hairline bg-white p-3 shadow-sm sm:absolute sm:right-0 sm:z-20 sm:w-64">
+                {canRecall ? (
+                  <button type="button" onClick={() => callPatient(queueId)} disabled={!canCallPatient} title={callUnavailableReason || undefined} aria-busy={callingQueueId === queueId} className="mb-2 block w-full rounded-lg border border-hairline px-3 py-2 text-left text-sm font-semibold text-ink disabled:cursor-not-allowed disabled:opacity-50">
+                    Recall patient
+                  </button>
+                ) : null}
                 {canNotify ? (
-                  <button type="button" onClick={() => notifyPatient(queueId, "TURN")} disabled={notifyingQueueId === `${queueId}:TURN`} className="mb-2 block w-full rounded-lg border border-hairline px-3 py-2 text-left text-sm font-semibold text-ink disabled:opacity-50">
-                    {notifyingQueueId === `${queueId}:TURN` ? "Notifying..." : "Notify patient"}
+                  <button type="button" onClick={(event) => notifyPatient(queueId, event.currentTarget.closest("details"))} disabled={Boolean(notifyingQueueId)} className="mb-2 block w-full rounded-lg border border-hairline px-3 py-2 text-left text-sm font-semibold text-ink disabled:opacity-50">
+                    {notifyingQueueId === queueId ? "Notifying..." : "Notify patient"}
                   </button>
                 ) : null}
                 {secondaryActions.map((action) => (
@@ -351,7 +403,7 @@ export function SecretaryQueuePage() {
                     disabled={updatingQueueAction === `${queueId}:${action}`}
                     className="mb-2 block w-full rounded-lg border border-danger-100 px-3 py-2 text-left text-sm font-semibold text-danger-700 last:mb-0 disabled:opacity-50"
                   >
-                    {updatingQueueAction === `${queueId}:${action}` ? "Updating..." : formatStatus(action)}
+                    {updatingQueueAction === `${queueId}:${action}` ? "Updating..." : action === "SKIPPED" ? "Skip patient" : "Cancel visit"}
                   </button>
                 ))}
                 {canReviewPriority ? (
@@ -416,10 +468,10 @@ export function SecretaryQueuePage() {
           </span>
           <div>
             <h1 className="text-3xl font-semibold tracking-tight text-ink">Clinic queue</h1>
-            <p className="mt-2 text-sm leading-6 text-ink-soft">Same-day patients and walk-ins for your assigned doctor.</p>
+            <p className="mt-2 text-sm leading-6 text-ink-soft">{view === "HISTORY" ? "Review past clinic queue visits for your assigned doctor." : "Same-day patients and walk-ins for your assigned doctor."}</p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        {view === "QUEUE" ? <div className="flex flex-wrap items-center gap-2">
           <Link to="/secretary/queue-display" target="_blank" rel="noopener noreferrer" className="quiet-action inline-flex items-center gap-2 px-4 py-2.5 text-sm" aria-label="Open queue display (opens in a new tab)">
             <LineIcon name="display" className="h-4 w-4" />
             Open queue display
@@ -428,9 +480,20 @@ export function SecretaryQueuePage() {
           <LineIcon name="userPlus" className="h-4 w-4" />
           Register walk-in
         </Link> : null}
-        </div>
+        </div> : null}
       </div>
 
+      <div role="tablist" aria-label="Clinic queue views" className="mb-5 inline-flex max-w-full gap-1 rounded-xl border border-hairline bg-canvas-soft/60 p-1" onKeyDown={(event) => {
+        if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+        event.preventDefault();
+        const nextView = event.key === "Home" ? "QUEUE" : event.key === "End" ? "HISTORY" : view === "QUEUE" ? "HISTORY" : "QUEUE";
+        changeView(nextView);
+        document.getElementById(`queue-tab-${nextView}`)?.focus();
+      }}>
+        {[{ value: "QUEUE", label: "Queue" }, { value: "HISTORY", label: "History" }].map((tab) => <button key={tab.value} id={`queue-tab-${tab.value}`} type="button" role="tab" aria-selected={view === tab.value} aria-controls={`queue-panel-${tab.value}`} tabIndex={view === tab.value ? 0 : -1} onClick={() => { if (view !== tab.value) changeView(tab.value); }} className={`rounded-lg px-5 py-2.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 ${view === tab.value ? "bg-brand-900 text-white shadow-sm" : "text-ink-soft hover:bg-canvas-soft"}`}>{tab.label}</button>)}
+      </div>
+
+      {view === "HISTORY" ? <div role="tabpanel" id="queue-panel-HISTORY" aria-labelledby="queue-tab-HISTORY"><QueueHistory /></div> : <div role="tabpanel" id="queue-panel-QUEUE" aria-labelledby="queue-tab-QUEUE">
       {error ? <div className="status-error">{error}</div> : null}
       {message ? <div className="status-success">{message}</div> : null}
 
@@ -443,6 +506,8 @@ export function SecretaryQueuePage() {
               value={date}
               onChange={(event) => {
                 if (!event.target.value) return;
+                dateRef.current = event.target.value;
+                requestRef.current += 1;
                 setDate(event.target.value);
                 setLoading(true);
               }}
@@ -472,6 +537,19 @@ export function SecretaryQueuePage() {
               {queueSession.status === "CLOSED" ? <p className="text-xs text-ink-soft">Closed after clinic hours.</p> : null}
             </div>
           ) : null}
+            {!loading && date === today && nextAppointment?.queue.lane === "SCHEDULE" ? (
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="text-xs text-ink-soft">{activePatient
+                  ? activePatient.queue.status === "SERVING" ? "Consultation in progress" : "Patient already called"
+                  : `Next · #${nextAppointment.queue.queueNumber}`}</span>
+                <button type="button" onClick={() => callPatient(nextUpQueueId)} disabled={!canCallPatient} title={callUnavailableReason || undefined} aria-busy={callingQueueId === nextUpQueueId} className="primary-action inline-flex items-center gap-2 px-4 py-2.5 text-sm disabled:cursor-not-allowed disabled:opacity-50">
+                  <LineIcon name="user" className="h-4 w-4" />
+                  Call next patient
+                </button>
+              </div>
+            ) : !loading && date === today && nextAppointment?.queue.lane === "APPOINTMENT" ? (
+              <Link to="/secretary/appointments" className="text-sm font-medium text-brand-800 underline-offset-4 hover:underline">Next patient is in Appointments</Link>
+            ) : null}
           </div>
         </div>
 
@@ -545,6 +623,7 @@ export function SecretaryQueuePage() {
           </div>
         )}
       </div>
+      </div>}
     </section>
   );
 }

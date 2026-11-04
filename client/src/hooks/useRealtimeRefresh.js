@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { io } from "socket.io-client";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { supabase } from "../config/supabase.js";
-import { connectionRestoredEvent } from "../services/pwaActivity.js";
+import { connectionLostEvent, connectionRestoredEvent, isPwaConnectionAvailable } from "../services/pwaActivity.js";
 
 async function getToken() {
   const { data } = await supabase.auth.getSession();
@@ -36,6 +36,7 @@ function disconnect() {
 }
 
 function connect(userId, getToken) {
+  if (!isPwaConnectionAvailable()) return;
   tokenProvider = getToken;
   if (socket && connectedUserId === userId) {
     return;
@@ -75,13 +76,20 @@ export function useRealtimeRefresh(callback) {
     }
 
     const listener = () => callbackRef.current();
+    const restored = () => { connect(user.id, getToken); listener(); };
     listeners.add(listener);
-    window.addEventListener(connectionRestoredEvent, listener);
+    window.addEventListener(connectionRestoredEvent, restored);
+    window.addEventListener("eopd:pwa-offline-data-changed", listener);
+    window.addEventListener("offline", disconnect);
+    window.addEventListener(connectionLostEvent, disconnect);
     connect(user.id, getToken);
 
     return () => {
       listeners.delete(listener);
-      window.removeEventListener(connectionRestoredEvent, listener);
+      window.removeEventListener(connectionRestoredEvent, restored);
+      window.removeEventListener("eopd:pwa-offline-data-changed", listener);
+      window.removeEventListener("offline", disconnect);
+      window.removeEventListener(connectionLostEvent, disconnect);
       if (listeners.size === 0) {
         disconnect();
       }

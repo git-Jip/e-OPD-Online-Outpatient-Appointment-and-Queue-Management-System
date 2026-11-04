@@ -18,6 +18,10 @@ import { getUserHomePath } from "../utils/auth.js";
 import { beginPatientInvitationSetup, getPatientInvitationSetup,
   rememberInvitedPatientAccount, rememberPatientInvitationPasswordSaved } from "../utils/patientInvitationSetup.js";
 import { getAuthSyncRetryAt } from "./authSyncCooldown.js";
+import { isPwaConnectionAvailable } from "../services/pwaActivity.js";
+import {
+  lockPwaOfflineUser, restorePwaOfflineUser, setPwaOfflineUser,
+} from "../services/pwaOffline/index.js";
 
 const AuthContext = createContext(null);
 const authModeKey = "eopd_supabase_auth_mode";
@@ -187,8 +191,11 @@ export function AuthProvider({ children }) {
     try {
       const result = await synchronize(mode, options);
       if (epoch.current === currentEpoch) {
-        setUser(result.user);
-        setSignedIn(true);
+        await setPwaOfflineUser(result.user);
+        if (epoch.current === currentEpoch) {
+          setUser(result.user);
+          setSignedIn(true);
+        }
       }
       return result;
     } catch (error) {
@@ -209,7 +216,18 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     if (!supabase) { setLoading(false); return undefined; }
     let active = true;
-    supabase.auth.getSession().then(({ data }) => {
+    const resumeSession = async () => {
+      if (!isPwaConnectionAvailable()) {
+        const resumeEpoch = epoch.current;
+        const restored = await restorePwaOfflineUser();
+        if (active && epoch.current === resumeEpoch) {
+          setUser(restored);
+          setSignedIn(Boolean(restored));
+          setLoading(false);
+        }
+        return;
+      }
+      const { data } = await supabase.auth.getSession();
       if (!active) return;
       // The callback page must exchange its code or fragment before a restored
       // session can be used. It owns the explicit completion on this route.
@@ -221,12 +239,16 @@ export function AuthProvider({ children }) {
       if (data.session && synchronizedAccessToken.current !== data.session.access_token) {
         void completeSupabaseSession().catch(() => {});
       } else if (!data.session) {
+        await lockPwaOfflineUser();
+        setUser(null);
         setLoading(false);
       }
-    }).catch(() => { if (active) setLoading(false); });
+    };
+    void resumeSession().catch(() => { if (active) setLoading(false); });
     const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
       if (!active) return;
       if (event === "SIGNED_OUT") {
+        void lockPwaOfflineUser();
         epoch.current += 1;
         sessionSync.current = null;
         synchronizedAccessToken.current = null;
@@ -238,6 +260,7 @@ export function AuthProvider({ children }) {
         setAuthErrorCode("");
         setAuthErrorStatus(0);
       } else if (event === "SIGNED_IN" && session) {
+        if (!isPwaConnectionAvailable()) return;
         if (window.location.pathname === "/auth/complete") return;
         setSignedIn(true);
         if (isPatientPasswordSetup()) return;
@@ -257,6 +280,7 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     const onExpired = () => {
+      void lockPwaOfflineUser();
       setAuthError("Your secure session expired. Please sign in again.");
       clearPatientSignupDraft();
       clearPatientSignupChoice();
@@ -305,14 +329,15 @@ export function AuthProvider({ children }) {
   }, [completeSupabaseSession]);
 
   const logout = useCallback(async (redirectUrl = "/login") => {
+    epoch.current += 1;
+    sessionSync.current = null;
+    await lockPwaOfflineUser();
     clearPatientSignupChoice();
     clearPatientSignupDraft();
-    if (signedIn) {
+    if (signedIn && isPwaConnectionAvailable()) {
       try { await revokeApplicationMfaSession(); } catch { /* May not be enrolled. */ }
       try { await api.post("/auth/session/revoke"); } catch { /* Provider sign-out still follows. */ }
     }
-    epoch.current += 1;
-    sessionSync.current = null;
     synchronizedAccessToken.current = null;
     syncCooldown.current = null;
     setAuthRetryAt(0);
@@ -320,7 +345,8 @@ export function AuthProvider({ children }) {
     setAuthErrorStatus(0);
     setUser(null);
     setSignedIn(false);
-    await supabase?.auth.signOut({ scope: "local" });
+    if (isPwaConnectionAvailable()) await supabase?.auth.signOut({ scope: "local" });
+    else void supabase?.auth.signOut({ scope: "local" }).catch(() => {});
     window.location.assign(redirectUrl);
   }, [signedIn]);
 

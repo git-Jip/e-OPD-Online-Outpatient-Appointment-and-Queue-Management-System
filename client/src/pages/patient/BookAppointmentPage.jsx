@@ -5,6 +5,7 @@ import { AppointmentPriorityFields } from "../../components/appointments/Appoint
 import { DoctorFieldFilter } from "../../components/appointments/DoctorFieldFilter.jsx";
 import { DoctorConsultationSchedule } from "../../components/appointments/DoctorConsultationSchedule.jsx";
 import { FormDialog } from "../../components/common/FormDialog.jsx";
+import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
 import {
@@ -425,19 +426,14 @@ export function BookAppointmentPage({ directoryMode = false }) {
   return (
     <section className="mx-auto max-w-6xl">
       {!routeDoctorId ? (
-        <div className="patient-hero-card">
-          <p className="text-sm font-semibold text-accent-700">
-            {directoryMode ? "Patient doctor directory" : "Patient scheduling"}
-          </p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink">
-            {directoryMode ? "Find a doctor" : "Book an appointment"}
-          </h1>
-          <p className="mt-2 max-w-3xl text-sm leading-6 text-ink-soft sm:text-base">
-            {directoryMode
+        <PageHeader
+          icon={directoryMode ? "users" : "calendar"}
+          eyebrow={directoryMode ? "Patient doctor directory" : "Patient scheduling"}
+          title={directoryMode ? "Find a doctor" : "Book an appointment"}
+          description={directoryMode
               ? "Browse available doctors, specialties, clinic days, and consultation types before choosing a visit."
               : "Choose a doctor, review the clinic details, then select a consultation type."}
-          </p>
-        </div>
+        />
       ) : null}
 
       {error && !detailsOpen ? <div className="status-error">{error}</div> : null}

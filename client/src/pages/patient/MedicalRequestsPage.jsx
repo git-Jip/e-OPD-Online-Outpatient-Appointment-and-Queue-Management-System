@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { FormField } from "../../components/common/FormField.jsx";
+import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { LineIcon } from "../../components/navigation/LineIcon.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
@@ -782,18 +783,12 @@ export function MedicalRequestsPage() {
 
   return (
     <section className="mx-auto w-full max-w-[90rem]">
-      <div className="patient-hero-card flex items-center justify-between gap-5">
-        <div>
-          <p className="text-sm font-semibold text-accent-700">Patient documents</p>
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink">Certificates &amp; Requests</h1>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-ink-soft sm:text-base">
-            Request a document from your most recent completed appointment or clinic visit.
-          </p>
-        </div>
-        <span className="hidden h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-brand-100 bg-white text-brand-700 sm:flex">
-          <LineIcon name="document" className="h-7 w-7" />
-        </span>
-      </div>
+      <PageHeader
+        icon="document"
+        eyebrow="Patient documents"
+        title="Certificates & Requests"
+        description="Request a document from your most recent completed appointment or clinic visit."
+      />
 
       {message ? <div className="status-success" role="status">{message}</div> : null}
       {error ? <div className="status-error" role="alert">{error}</div> : null}

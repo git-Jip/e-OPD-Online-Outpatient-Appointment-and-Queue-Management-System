@@ -8,7 +8,6 @@ import {
 export function StaffWalkInPage() {
   return (
     <WalkInRegistrationPage
-      headerClassName="staff-hero-card"
       headerVariant="workspace"
       headerDescription="Choose an available clinic, then find or register the patient."
       liveSearch

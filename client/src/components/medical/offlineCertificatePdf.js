@@ -1,0 +1,192 @@
+import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { certificateDraftError } from "./medicalCertificateUtils.js";
+
+const PAGE = [595.28, 841.89];
+const MARGIN = 48;
+const WIDTH = PAGE[0] - MARGIN * 2;
+const INK = rgb(0.09, 0.15, 0.13);
+const MUTED = rgb(0.34, 0.39, 0.37);
+const RULE = rgb(0.84, 0.88, 0.85);
+const BRAND = rgb(0.07, 0.37, 0.39);
+const IMAGE_PATTERN = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/u;
+
+function plainText(value) {
+  return String(value ?? "").replace(/\r\n?/gu, "\n")
+    // eslint-disable-next-line no-control-regex -- Preserve visible text, tabs, and line breaks only.
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/gu, "");
+}
+
+function dateText(value) {
+  const text = String(value ?? "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/u.test(text)) throw new Error("The certificate date is invalid.");
+  const date = new Date(`${text}T00:00:00Z`);
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== text) throw new Error("The certificate date is invalid.");
+  return date.toLocaleDateString("en-PH", { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
+}
+
+export function offlineCertificateParagraphs(context, draft) {
+  const specialization = plainText(context.specialization ?? context.doctorSpecialization).trim();
+  const subSpecialization = plainText(context.subSpecialization ?? context.doctorSubSpecialization).trim();
+  const focus = subSpecialization && subSpecialization.toLowerCase() !== specialization.toLowerCase()
+    ? `, with a focus on ${subSpecialization}` : "";
+  const specialty = specialization ? `The issuing physician specializes in ${specialization}${focus}.`
+    : "The issuing physician's specialization is not recorded.";
+  return [
+    `This medical certificate is issued for ${plainText(context.patientName)}. ${specialty} The physician's scope and remarks are provided below.`,
+    plainText(draft.statement),
+    plainText(draft.recommendations),
+  ];
+}
+
+// This reads the bundled, precached logo; it never contacts a third-party host.
+export async function loadOfflineCertificateLogo() {
+  if (typeof document === "undefined" || typeof Image === "undefined") return null;
+  try {
+    const image = new Image();
+    image.src = new URL("../../assets/brand/logo-full.webp", import.meta.url).href;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
+    const context = canvas.getContext("2d");
+    if (!context) return null;
+    context.drawImage(image, 0, 0);
+    return canvas.toDataURL("image/png");
+  } catch { return null; }
+}
+
+/** A local working copy is deliberately distinct from a server-issued certificate. */
+export async function renderOfflineCertificatePdf({ context, draft, signature = null, certificateNumber = "", preview = true, logoDataUrl = null }) {
+  if (!context?.patientId || !context.patientName?.trim() || !context.doctorName?.trim()) {
+    throw new Error("Select a patient saved on this device before preparing a certificate.");
+  }
+  if (!draft || typeof draft.statement !== "string" || typeof draft.recommendations !== "string") {
+    throw new Error("Enter the certificate details before preparing a copy.");
+  }
+  const validation = certificateDraftError(draft);
+  if (validation) throw new Error(validation);
+  const issueDate = dateText(draft.issueDate);
+  if (!preview && (!context.licenseNumber?.trim() || !context.specialization?.trim() || !signature?.dataUrl)) {
+    throw new Error("Your license number, specialization, and saved signature are required.");
+  }
+  if (!preview && !/^LOCAL-[A-Z0-9-]{8,}$/iu.test(certificateNumber)) {
+    throw new Error("An offline certificate needs its device reference before printing.");
+  }
+  if (signature?.dataUrl && (signature.dataUrl.length > 3 * 1024 * 1024 || !IMAGE_PATTERN.test(signature.dataUrl))) {
+    throw new Error("The saved signature is invalid. Draw and save it again.");
+  }
+
+  const pdf = await PDFDocument.create();
+  const regular = await pdf.embedFont(StandardFonts.Helvetica);
+  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const title = await pdf.embedFont(StandardFonts.TimesRoman);
+  const supported = new Set(regular.getCharacterSet());
+  const number = preview ? "DRAFT - OFFLINE PREVIEW" : plainText(certificateNumber);
+  pdf.setTitle(preview ? "Medical Certificate - Offline Draft" : `Medical Certificate - ${number}`);
+  pdf.setCreator("e-OPD - Offline working copy");
+  pdf.setSubject("Pending sync. Online verification and release are not yet available.");
+  const logo = logoDataUrl && IMAGE_PATTERN.test(logoDataUrl) && logoDataUrl.length <= 3 * 1024 * 1024
+    ? await (logoDataUrl.startsWith("data:image/jpeg;") ? pdf.embedJpg(logoDataUrl) : pdf.embedPng(logoDataUrl)) : null;
+  let page;
+  let y;
+  let canvas;
+
+  function textCanvas(size, weight = false) {
+    if (typeof document === "undefined") throw new Error("This text needs the browser to prepare a printable certificate.");
+    canvas ||= document.createElement("canvas");
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("The printable certificate could not be prepared.");
+    context.font = `${weight ? "bold " : ""}${size * 3}px sans-serif`;
+    return context;
+  }
+  const basicText = (text) => Array.from(text).every((character) => supported.has(character.codePointAt(0)));
+  function measure(text, size, weight = false) {
+    return basicText(text) ? (weight ? bold : regular).widthOfTextAtSize(text, size)
+      : textCanvas(size, weight).measureText(text).width / 3;
+  }
+  async function draw(text, x, top, size = 11, weight = false, color = INK) {
+    if (basicText(text)) {
+      page.drawText(text, { x, y: top, size, font: weight ? bold : regular, color });
+      return;
+    }
+    // Browser canvas preserves names/remarks outside the built-in PDF font's
+    // alphabet. It paints plain text only, never HTML or a remote font.
+    const width = Math.max(1, Math.ceil(measure(text, size, weight) * 3));
+    canvas.width = width; canvas.height = Math.ceil(size * 4.5);
+    const context = textCanvas(size, weight);
+    context.fillStyle = `rgb(${Math.round(color.red * 255)},${Math.round(color.green * 255)},${Math.round(color.blue * 255)})`;
+    context.textBaseline = "top"; context.fillText(text, 0, 0);
+    const image = await pdf.embedPng(canvas.toDataURL("image/png"));
+    page.drawImage(image, { x, y: top - size * 0.3, width: width / 3, height: canvas.height / 3 });
+  }
+  function newPage() {
+    page = pdf.addPage(PAGE);
+    [rgb(0.09, 0.54, 0.57), rgb(0.07, 0.47, 0.49), rgb(0.07, 0.38, 0.4), rgb(0.05, 0.27, 0.29)].forEach((color, index) => {
+      page.drawRectangle({ x: index * PAGE[0] / 4, y: PAGE[1] - 12, width: PAGE[0] / 4, height: 12, color });
+    });
+    if (logo) page.drawImage(logo, { x: MARGIN, y: 740, ...logo.scaleToFit(170, 58) });
+    else page.drawText("BALAYAN BAYVIEW HOSPITAL", { x: MARGIN, y: 780, size: 13, font: bold, color: BRAND });
+    page.drawText("OUTPATIENT DEPARTMENT", { x: MARGIN, y: 728, size: 8, font: regular, color: MUTED });
+    page.drawText("Medical Certificate", { x: MARGIN, y: 682, size: 31, font: title, color: BRAND });
+    page.drawText(preview ? "OFFLINE DRAFT - NOT FOR USE" : "OFFLINE COPY - PENDING SYNC", {
+      x: MARGIN, y: 658, size: 9, font: bold, color: MUTED,
+    });
+    page.drawLine({ start: { x: MARGIN, y: 642 }, end: { x: PAGE[0] - MARGIN, y: 642 }, color: RULE, thickness: 0.8 });
+    y = 620;
+  }
+  function ensureSpace(height) { if (y - height < 95) newPage(); }
+  async function paragraph(value, { size = 11, weight = false, color = INK, gap = 14 } = {}) {
+    for (const raw of plainText(value).split("\n")) {
+      let line = "";
+      const words = raw.replace(/\t/gu, "    ").split(/ +/u);
+      for (const word of words) {
+        const next = line ? `${line} ${word}` : word;
+        if (measure(next, size, weight) <= WIDTH) { line = next; continue; }
+        if (line) { ensureSpace(size + 5); await draw(line, MARGIN, y, size, weight, color); y -= size + 5; line = ""; }
+        for (const character of word) {
+          if (line && measure(line + character, size, weight) > WIDTH) {
+            ensureSpace(size + 5); await draw(line, MARGIN, y, size, weight, color); y -= size + 5; line = "";
+          }
+          line += character;
+        }
+      }
+      ensureSpace(size + 5); await draw(line, MARGIN, y, size, weight, color); y -= size + 5;
+    }
+    y -= gap;
+  }
+  async function section(label, value) {
+    if (!value) return;
+    ensureSpace(48);
+    await paragraph(label.toUpperCase(), { size: 9, weight: true, color: MUTED, gap: 3 });
+    await paragraph(value);
+  }
+
+  newPage();
+  await section("Device reference", number);
+  await section("Date prepared", issueDate);
+  const paragraphs = offlineCertificateParagraphs(context, draft);
+  await paragraph(paragraphs[0]);
+  await section("Scope and remarks", paragraphs[1]);
+  await section("Additional remarks", paragraphs[2]);
+  if (draft.validUntil) await section("Valid until", dateText(draft.validUntil));
+  ensureSpace(177);
+  y -= 5;
+  if (signature?.dataUrl && !preview) {
+    const image = IMAGE_PATTERN.exec(signature.dataUrl)[1] === "jpeg"
+      ? await pdf.embedJpg(signature.dataUrl) : await pdf.embedPng(signature.dataUrl);
+    const dimensions = image.scaleToFit(255, 86);
+    page.drawImage(image, { x: MARGIN + (255 - dimensions.width) / 2, y: y - 86, ...dimensions });
+  }
+  y -= 95;
+  page.drawLine({ start: { x: MARGIN, y }, end: { x: MARGIN + 255, y }, thickness: 0.7, color: RULE });
+  y -= 19;
+  await paragraph(context.doctorName, { weight: true, gap: 2 });
+  await paragraph(`PRC License No. ${plainText(context.licenseNumber)}`, { size: 9, color: MUTED, gap: 4 });
+  await paragraph("Online verification and release are unavailable until this certificate is synced. Payment and delivery checks still apply.", { size: 9, color: MUTED });
+  const pages = pdf.getPages();
+  for (let index = 0; index < pages.length; index += 1) {
+    pages[index].drawLine({ start: { x: MARGIN, y: 57 }, end: { x: PAGE[0] - MARGIN, y: 57 }, color: RULE, thickness: 0.7 });
+    pages[index].drawText("OFFLINE COPY - Verification and release pending", { x: MARGIN, y: 40, size: 8, font: regular, color: MUTED });
+    pages[index].drawText(`${index + 1} / ${pages.length}`, { x: PAGE[0] - MARGIN - 32, y: 40, size: 8, font: regular, color: MUTED });
+  }
+  return new Blob([await pdf.save()], { type: "application/pdf" });
+}

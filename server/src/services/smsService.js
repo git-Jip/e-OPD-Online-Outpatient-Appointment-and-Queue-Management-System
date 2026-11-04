@@ -1,4 +1,5 @@
 import { patientAccountUserId } from "./patientRecordAccessService.js";
+import { afterOperationCommit } from "../config/operationContext.js";
 import { prisma } from "../config/prisma.js";
 import { philSmsEnv } from "../config/env.js";
 import { orderQueueBoard } from "./queueOrderService.js";
@@ -372,6 +373,7 @@ export async function dispatchPendingSms({
 }
 
 export function triggerSmsDispatch() {
+  if (afterOperationCommit(() => triggerSmsDispatch())) return Promise.resolve();
   if (!philSmsEnv.isConfigured) return Promise.resolve();
   if (!activeDispatch) {
     // Queue mutations already trigger this worker after commit. The five-second
