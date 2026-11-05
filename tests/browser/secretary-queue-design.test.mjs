@@ -89,11 +89,13 @@ try {
     ...visit(`past-${status.toLowerCase()}`, `Past ${status.toLowerCase()} patient`, status, index + 51, null),
     appointmentDate: "2026-10-29", diagnosis: "Previously recorded diagnosis",
   })), { ...visit("past-unqueued", "Past unassigned patient", "WAITING", 0, null), appointmentDate: "2026-10-29", status: "CHECKED_IN", queue: null }];
-  let historyRows = [{ ...finished, createdAt: `${today}T01:00:00.000Z` }, ...Array.from({ length: 24 }, (_, index) => {
+  const latestHistoryDate = "2026-10-29";
+  const olderHistoryDate = "2026-10-26";
+  let historyRows = [{ ...finished, appointmentDate: latestHistoryDate, createdAt: `${today}T01:00:00.000Z` }, ...Array.from({ length: 24 }, (_, index) => {
     const status = ["COMPLETED", "CANCELLED", "NO_SHOW", "EXPIRED", "REJECTED"][index % 5];
     return {
       ...visit(`history-${index}`, `History Patient ${String.fromCharCode(65 + index)}`, status, index + 101, null),
-      status, appointmentDate: index < 12 ? today : "2026-10-29",
+      status, appointmentDate: index < 12 ? latestHistoryDate : olderHistoryDate,
       createdAt: new Date(Date.parse(`${today}T00:00:00.000Z`) - index * 1000).toISOString(),
     };
   })];
@@ -109,20 +111,25 @@ try {
     const request = route.request();
     const url = new URL(request.url());
     if (request.method() === "GET" && url.pathname === "/api/doctor/appointments") {
-      if (url.searchParams.get("view") === "QUEUE_HISTORY") {
+      if (url.searchParams.get("view") === "QUEUE_HISTORY_DAY") {
         const params = Object.fromEntries(url.searchParams);
         historyReads.push(params);
         assert.equal(params.pageSize, "10");
         const searchTokens = (params.search ?? "").toLowerCase().split(/\s+/u).filter(Boolean);
-        const filtered = historyRows.filter((record) => record.bookingPath === "SCHEDULE" &&
+        const eligible = historyRows.filter((record) => record.bookingPath === "SCHEDULE" &&
           ["COMPLETED", "CANCELLED", "NO_SHOW", "EXPIRED", "REJECTED"].includes(record.status) &&
-          record.appointmentDate <= today && (!params.date || record.appointmentDate === params.date) &&
+          record.appointmentDate <= today);
+        const dates = [...new Set(eligible.map((record) => record.appointmentDate))].sort().reverse();
+        const visitDate = params.date ?? dates[0] ?? null;
+        const filtered = eligible.filter((record) => record.appointmentDate === visitDate &&
           searchTokens.every((token) => record.patient.name.toLowerCase().includes(token)))
-          .sort((left, right) => right.appointmentDate.localeCompare(left.appointmentDate) ||
-            right.createdAt.localeCompare(left.createdAt) || right.id.localeCompare(left.id));
+          .sort((left, right) => right.createdAt.localeCompare(left.createdAt) || right.id.localeCompare(left.id));
         const pageNumber = Number(params.page ?? 1);
         const pageSize = Number(params.pageSize);
         return route.fulfill({ json: {
+          visitDate,
+          previousVisitDate: dates.find((date) => date < visitDate) ?? null,
+          nextVisitDate: dates.findLast((date) => date > visitDate) ?? null,
           appointments: filtered.slice((pageNumber - 1) * pageSize, pageNumber * pageSize),
           summary: { total: filtered.length },
           pageInfo: { page: pageNumber, pageSize, total: filtered.length, pageCount: Math.max(1, Math.ceil(filtered.length / pageSize)) },
@@ -373,7 +380,7 @@ try {
     await regularRow.locator("summary").click();
   }
 
-  // Queue history is a separate, read-only worklist with server-filtered pages.
+  // Queue history opens on the newest visit date and pages within the selected day.
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.clock.pauseAt(new Date(`${today}T09:30:00+08:00`));
   const writesBeforeQueueHistory = writes.length;
@@ -392,32 +399,38 @@ try {
   await page.clock.runFor(300);
   const historyTable = historyPanel.getByRole("table", { name: "Past clinic queue visits", exact: true });
   const patientSearch = historyPanel.getByRole("searchbox", { name: "Patient", exact: true });
-  const historyDate = historyPanel.getByLabel("Visit date (optional)", { exact: true });
+  const historyDate = historyPanel.getByLabel("Visit date", { exact: true });
+  const previousDay = historyPanel.getByRole("button", { name: "Previous visit day", exact: true });
+  const nextDay = historyPanel.getByRole("button", { name: "Next visit day", exact: true });
   const nextHistory = historyPanel.getByRole("button", { name: "Next page of queue history", exact: true });
   const previousHistory = historyPanel.getByRole("button", { name: "Previous page of queue history", exact: true });
   await expect(historyTable).toBeVisible();
   await historyTab.press("End");
   await expect(historyTable).toBeVisible();
   await expect(historyTable.getByRole("row")).toHaveCount(11);
-  await expect(historyTable.getByRole("columnheader")).toHaveText(["Queue no.", "Patient", "Visit date", "Status"]);
+  await expect(historyTable.getByRole("columnheader")).toHaveText(["Queue no.", "Patient", "Status"]);
   await expect(historyTable.getByRole("rowheader").filter({ hasText: finished.patient.name })).toBeVisible();
-  await expect(historyDate).toHaveValue("");
+  await expect(historyTable.getByText("History Patient M", { exact: true })).toHaveCount(0);
+  await expect(historyPanel.getByRole("heading", { name: "October 29, 2026", exact: true })).toBeVisible();
+  await expect(historyDate).toHaveValue(latestHistoryDate);
   await expect(historyDate).toHaveAttribute("max", today);
-  await expect(historyPanel.getByText("Page 1 of 3", { exact: true })).toBeVisible();
+  await expect(historyPanel.getByText("Page 1 of 2", { exact: true })).toBeVisible();
   await expect(previousHistory).toBeDisabled();
   await expect(nextHistory).toBeEnabled();
+  await expect(previousDay).toBeEnabled();
+  await expect(nextDay).toBeDisabled();
   await expect(historyPanel.locator("summary")).toHaveCount(0);
-  await expect(historyPanel.getByRole("button")).toHaveCount(2);
   await expect(page.getByRole("button", { name: /^(?:Call|Recall|Notify|Skip|Cancel|Add priority|Approve|Reject|Serve|Record|Pause|Resume)/u })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Register walk-in", exact: true })).toHaveCount(0);
   await expect(page.getByRole("article")).toHaveCount(0);
-  assert.deepEqual(historyReads.at(-1), { view: "QUEUE_HISTORY", page: "1", pageSize: "10" });
+  assert.deepEqual(historyReads[0], { view: "QUEUE_HISTORY_DAY", page: "1", pageSize: "10" });
   await page.screenshot({ path: path.join(temporaryDirectory, "secretary-queue-history-desktop.png"), fullPage: true });
 
   await nextHistory.click();
   await page.clock.runFor(300);
-  await expect(historyPanel.getByText("Page 2 of 3", { exact: true })).toBeVisible();
-  await expect(nextHistory).toBeFocused();
+  await expect(historyPanel.getByText("Page 2 of 2", { exact: true })).toBeVisible();
+  await expect(historyTable.getByRole("rowheader")).toHaveCount(3);
+  await expect(historyTable.getByText("History Patient M", { exact: true })).toHaveCount(0);
   await expect(previousHistory).toBeEnabled();
   const readsBeforeSearch = historyReads.length;
   await patientSearch.fill("History");
@@ -426,19 +439,23 @@ try {
   await page.clock.runFor(200);
   assert.equal(historyReads.length, readsBeforeSearch, "Typing must wait briefly before requesting a filtered page.");
   await page.clock.runFor(100);
-  await expect(historyPanel.getByText("Page 1 of 3", { exact: true })).toBeVisible();
+  await expect(historyPanel.getByText("Page 1 of 2", { exact: true })).toBeVisible();
   assert.equal(historyReads.length, readsBeforeSearch + 1, "Rapid search edits must issue one request for the final name.");
-  assert.deepEqual(historyReads.at(-1), { view: "QUEUE_HISTORY", page: "1", pageSize: "10", search: "History Patient" });
+  assert.deepEqual(historyReads.at(-1), { view: "QUEUE_HISTORY_DAY", page: "1", pageSize: "10", date: latestHistoryDate, search: "History Patient" });
   await expect(historyTable.getByRole("rowheader")).toHaveCount(10);
   await expect(historyTable.getByRole("rowheader").filter({ hasText: finished.patient.name })).toHaveCount(0);
 
   await nextHistory.click();
   await page.clock.runFor(300);
-  await expect(historyPanel.getByText("Page 2 of 3", { exact: true })).toBeVisible();
-  await historyDate.fill("2026-10-29");
+  await expect(historyPanel.getByText("Page 2 of 2", { exact: true })).toBeVisible();
+  await previousDay.click();
   await page.clock.runFor(300);
+  await expect(historyDate).toHaveValue(olderHistoryDate);
+  await expect(historyPanel.getByRole("heading", { name: "October 26, 2026", exact: true })).toBeVisible();
   await expect(historyPanel.getByText("Page 1 of 2", { exact: true })).toBeVisible();
-  assert.deepEqual(historyReads.at(-1), { view: "QUEUE_HISTORY", page: "1", pageSize: "10", date: "2026-10-29", search: "History Patient" });
+  assert.deepEqual(historyReads.at(-1), { view: "QUEUE_HISTORY_DAY", page: "1", pageSize: "10", date: olderHistoryDate, search: "History Patient" });
+  await expect(previousDay).toBeDisabled();
+  await expect(nextDay).toBeEnabled();
   await expect(historyTable.getByRole("rowheader").first()).toContainText("History Patient M");
   await nextHistory.click();
   await page.clock.runFor(300);
@@ -455,18 +472,23 @@ try {
   await patientSearch.fill("No matching person");
   await page.clock.runFor(300);
   await expect(historyPanel.getByRole("heading", { name: "No matching queue visits", exact: true })).toBeVisible();
-  await historyPanel.getByRole("button", { name: "Clear filters", exact: true }).click();
+  await historyPanel.getByRole("button", { name: "Clear search", exact: true }).click();
   await page.clock.runFor(300);
   await expect(patientSearch).toHaveValue("");
-  await expect(historyDate).toHaveValue("");
-  await expect(historyPanel.getByText("Page 1 of 3", { exact: true })).toBeVisible();
+  await expect(historyDate).toHaveValue(olderHistoryDate);
+  await expect(historyPanel.getByText("Page 1 of 2", { exact: true })).toBeVisible();
+  await historyDate.fill("2026-10-28");
+  await page.clock.runFor(300);
+  await expect(historyPanel.getByRole("heading", { name: "No queue visits on this date", exact: true })).toBeVisible();
+  await expect(historyTable).toHaveCount(0);
+  await nextDay.click();
+  await page.clock.runFor(300);
+  await expect(historyDate).toHaveValue(latestHistoryDate);
+  await expect(historyPanel.getByText("Page 1 of 2", { exact: true })).toBeVisible();
   await nextHistory.click();
   await page.clock.runFor(300);
-  await expect(historyPanel.getByText("Page 2 of 3", { exact: true })).toBeVisible();
-  await nextHistory.click();
-  await page.clock.runFor(300);
-  await expect(historyPanel.getByText("Page 3 of 3", { exact: true })).toBeVisible();
-  historyRows = historyRows.slice(0, 8);
+  await expect(historyPanel.getByText("Page 2 of 2", { exact: true })).toBeVisible();
+  historyRows = historyRows.filter((record, index) => index < 8 || record.appointmentDate !== latestHistoryDate);
   await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("queue-fixture-refresh")));
   await expect(historyPanel.getByText("Loading queue history...", { exact: true })).toBeVisible();
   await page.clock.runFor(300);
@@ -474,7 +496,7 @@ try {
   await expect(historyTable.getByRole("rowheader")).toHaveCount(8);
   await expect(nextHistory).toBeDisabled();
   await expect(previousHistory).toBeDisabled();
-  assert.equal(historyReads.at(-1).page, "1", "A refreshed history that loses its current page must request the remaining valid page.");
+  assert.deepEqual(historyReads.at(-1), { view: "QUEUE_HISTORY_DAY", page: "1", pageSize: "10", date: latestHistoryDate }, "Refresh must return to the remaining page of the selected day.");
   assert.equal(writes.length, writesBeforeQueueHistory, "History searching, paging, and refreshing must not issue any clinical writes.");
 
   await historyTab.focus();
@@ -545,7 +567,7 @@ try {
   assert.deepEqual(writes.at(-1), { action: "queue-status", id: "queue-waiting", status: "COMPLETED" });
   assert.deepEqual(errors, []);
   assert.deepEqual(unexpected, []);
-  process.stdout.write(`Secretary queue UI passed: live call/serve and priority controls, read-only paginated history with debounced filters, keyboard tabs and pager focus, page clamping, past-date/midnight guards, and 390/320px layouts. Screenshots: ${temporaryDirectory}\n`);
+  process.stdout.write(`Secretary queue UI passed: live call/serve and priority controls, read-only daily history with per-day pagination and debounced search, keyboard tabs, page clamping, past-date/midnight guards, and 390/320px layouts. Screenshots: ${temporaryDirectory}\n`);
 } finally {
   await browser?.close();
   await server.close();

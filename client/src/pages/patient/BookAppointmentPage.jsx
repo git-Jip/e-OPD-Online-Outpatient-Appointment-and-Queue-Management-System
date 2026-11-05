@@ -411,6 +411,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
       navigate("/patient/appointments", {
         replace: true,
         state: {
+          bookingPath,
           message: appointment.queue
             ? `You joined today's clinic. Your queue number is ${appointment.queue.queueNumber}.`
             : "Appointment booked.",

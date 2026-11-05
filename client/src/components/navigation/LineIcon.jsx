@@ -4,6 +4,8 @@ const iconPaths = {
   archive: "M5 8h14M7 8v10h10V8M9 12h6M6 4h12l1 4H5l1-4Z",
   calendar: "M7 3v4M17 3v4M4 9h16M6 5h12a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z",
   chart: "M5 19V9M12 19V5M19 19v-7M4 19h16",
+  chevronLeft: "m15 18-6-6 6-6",
+  chevronRight: "m9 18 6-6-6-6",
   clipboard: "M9 5h6M9 13h6M9 17h4M8 3h8l1 3h2v14H5V6h2l1-3Z",
   dashboard: "M4 5h7v7H4V5Zm9 0h7v4h-7V5ZM4 14h7v5H4v-5Zm9-3h7v8h-7v-8Z",
   download: "M12 4v10m0 0 4-4m-4 4-4-4M5 18v2h14v-2",
