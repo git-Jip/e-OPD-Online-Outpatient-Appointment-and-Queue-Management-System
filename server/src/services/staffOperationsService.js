@@ -765,6 +765,12 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
   }
 
   const billing = await resolveBillingInput(input, secretary.assignedDoctorId, existing);
+  if (!existing && input.amountPaid > 0 && (
+    Math.round(input.subtotal * 100) !== Math.round(billing.subtotal * 100) ||
+    Math.round(input.totalDiscount * 100) !== Math.round(billing.totalDiscount * 100)
+  )) {
+    throw new AppError("The service price changed. Refresh the bill before recording payment.", 409);
+  }
   const amountDue = billing.amountDue;
   const fullyDiscounted = billing.subtotal > 0 && amountDue === 0;
   if (fullyDiscounted && input.amountPaid > 0) {
@@ -806,14 +812,19 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
           missingIsError: false,
         });
       }
-      if (existing) {
-        await transaction.$queryRaw`
-          SELECT "id" FROM "Payment" WHERE "id" = ${existing.id}::uuid FOR UPDATE
-        `;
-      }
+      // Lock the owner even before billing exists, then any current payment.
+      await transaction.$queryRaw`
+        SELECT "id" FROM "Appointment" WHERE "id" = ${appointmentId}::uuid FOR NO KEY UPDATE
+      `;
+      await transaction.$queryRaw`
+        SELECT "id" FROM "Payment" WHERE "appointmentId" = ${appointmentId}::uuid FOR UPDATE
+      `;
       const current = await transaction.paymentRecord.findUnique({
         where: { appointmentId },
       });
+      if (!existing && current && onsitePaymentSubmitted) {
+        throw new AppError("The bill was prepared while payment was being recorded. Refresh the bill before continuing.", 409);
+      }
       if (["VERIFIED", "PENDING_VERIFICATION", "REFUNDED"].includes(current?.status)) {
         throw new AppError("This payment changed while the bill was being posted. Refresh the payment list.", 409);
       }
@@ -996,6 +1007,12 @@ export async function recordSecretaryMedicalRequestPayment(
   }
 
   const billing = await resolveBillingInput(input, secretary.assignedDoctorId, existing);
+  if (!existing && input.amountPaid > 0 && (
+    Math.round(input.subtotal * 100) !== Math.round(billing.subtotal * 100) ||
+    Math.round(input.totalDiscount * 100) !== Math.round(billing.totalDiscount * 100)
+  )) {
+    throw new AppError("The service price changed. Refresh the bill before recording payment.", 409);
+  }
   const amountDue = billing.amountDue;
   const fullyDiscounted = billing.subtotal > 0 && amountDue === 0;
   if (fullyDiscounted && input.amountPaid > 0) {
@@ -1037,14 +1054,19 @@ export async function recordSecretaryMedicalRequestPayment(
           missingIsError: false,
         });
       }
-      if (existing) {
-        await transaction.$queryRaw`
-          SELECT "id" FROM "Payment" WHERE "id" = ${existing.id}::uuid FOR UPDATE
-        `;
-      }
+      // Lock the owner even before billing exists, then any current payment.
+      await transaction.$queryRaw`
+        SELECT "id" FROM "MedicalRequest" WHERE "id" = ${medicalRequestId}::uuid FOR NO KEY UPDATE
+      `;
+      await transaction.$queryRaw`
+        SELECT "id" FROM "Payment" WHERE "medicalRequestId" = ${medicalRequestId}::uuid FOR UPDATE
+      `;
       const current = await transaction.paymentRecord.findUnique({
         where: { medicalRequestId },
       });
+      if (!existing && current && onsitePaymentSubmitted) {
+        throw new AppError("The bill was prepared while payment was being recorded. Refresh the bill before continuing.", 409);
+      }
       if (["VERIFIED", "PENDING_VERIFICATION", "REFUNDED"].includes(current?.status)) {
         throw new AppError("This payment changed while the bill was being posted. Refresh the payment list.", 409);
       }

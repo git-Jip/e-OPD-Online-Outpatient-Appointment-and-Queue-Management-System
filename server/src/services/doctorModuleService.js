@@ -972,16 +972,25 @@ export async function removeDoctorUnavailability(userId, exceptionId) {
 async function listDoctorQueueHistory(doctorId, query, currentDateText) {
   const page = query.page ?? 1;
   const pageSize = query.pageSize ?? 10;
+  const byDay = query.view === "QUEUE_HISTORY_DAY";
+  if (byDay && query.date > currentDateText) {
+    throw new AppError("Select today or an earlier visit date for queue history.", 400);
+  }
+  const dateLimit = toDatabaseDate(currentDateText);
   const searchTokens = query.search?.trim().split(/\s+/u).filter(Boolean) ?? [];
-  const where = {
+  const historyScope = {
     doctorId,
     bookingPath: "SCHEDULE",
+    status: { in: closedAppointmentStatuses },
+  };
+  const where = {
+    ...historyScope,
     status: {
-      in: closedAppointmentStatuses,
+      ...historyScope.status,
       ...(query.status ? { equals: query.status } : {}),
     },
     appointmentDate: {
-      lte: toDatabaseDate(currentDateText),
+      lte: dateLimit,
       ...(query.date ? { equals: toDatabaseDate(query.date) } : {}),
     },
     ...(searchTokens.length ? {
@@ -995,6 +1004,36 @@ async function listDoctorQueueHistory(doctorId, query, currentDateText) {
     } : {}),
   };
   return prisma.$transaction(async (database) => {
+    let navigation;
+    if (byDay) {
+      const findVisitDate = async (direction, bounds = {}) => {
+        const match = await database.appointment.findFirst({
+          where: { ...historyScope, appointmentDate: { lte: dateLimit, ...bounds } },
+          select: { appointmentDate: true },
+          orderBy: { appointmentDate: direction },
+        });
+        return match?.appointmentDate ?? null;
+      };
+      const visitDate = where.appointmentDate.equals ?? await findVisitDate("desc");
+      if (!visitDate) {
+        return {
+          appointments: [],
+          summary: { total: 0 },
+          pageInfo: { page, pageSize, total: 0, pageCount: 1 },
+          visitDate: null,
+          previousVisitDate: null,
+          nextVisitDate: null,
+        };
+      }
+      where.appointmentDate.equals = visitDate;
+      const previous = await findVisitDate("desc", { lt: visitDate });
+      const next = query.date ? await findVisitDate("asc", { gt: visitDate }) : null;
+      navigation = {
+        visitDate: dateText(visitDate),
+        previousVisitDate: previous && dateText(previous),
+        nextVisitDate: next && dateText(next),
+      };
+    }
     const counts = await database.appointment.groupBy({ by: ["status"], where, _count: { _all: true } });
     const appointments = await database.appointment.findMany({
       where,
@@ -1003,7 +1042,11 @@ async function listDoctorQueueHistory(doctorId, query, currentDateText) {
         queue: { include: { priorityRequest: true, queueSession: true } },
         priorityRequest: true,
       },
-      orderBy: [{ appointmentDate: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+      orderBy: [
+        byDay ? { queue: { queueNumber: "asc" } } : { appointmentDate: "desc" },
+        { createdAt: "desc" },
+        { id: "desc" },
+      ],
       skip: (page - 1) * pageSize,
       take: pageSize,
     });
@@ -1016,6 +1059,7 @@ async function listDoctorQueueHistory(doctorId, query, currentDateText) {
       appointments: appointments.map(serializeDoctorAppointment),
       summary,
       pageInfo: { page, pageSize, total: summary.total, pageCount: Math.max(1, Math.ceil(summary.total / pageSize)) },
+      ...navigation,
     };
   }, { isolationLevel: "RepeatableRead" });
 }
@@ -1025,7 +1069,7 @@ export async function listDoctorAppointments(userId, query) {
   await expirePastAppointments({ doctorId: doctor.id });
   await autoCloseEndedQueueSessions({ doctorId: doctor.id });
   const currentDateText = getBusinessDateText();
-  if (query.view === "QUEUE_HISTORY") {
+  if (["QUEUE_HISTORY", "QUEUE_HISTORY_DAY"].includes(query.view)) {
     return listDoctorQueueHistory(doctor.id, query, currentDateText);
   }
   const isHistoryView = query.view === "HISTORY";

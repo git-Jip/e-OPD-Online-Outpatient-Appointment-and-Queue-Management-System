@@ -266,7 +266,7 @@ function paymentChargeFormValues(payment) {
     paymentProvider: "",
     paidOnsite: false,
     servicePriceRuleId: payment.servicePriceRule?.id ?? "",
-    subtotal: payment.needsBilling ? "" : String(baseLineItem?.amount ?? payment.subtotal),
+    subtotal: payment.needsBilling ? "" : String(baseLineItem?.amount ?? 0),
     totalDiscount: String(payment.totalDiscount),
     additionalServices,
   };
@@ -1283,13 +1283,15 @@ export function PaymentWorkspacePage({
     canVerifyPayments &&
     selectedReviewPayment?.status === "PENDING_VERIFICATION";
   const selectedPaymentIsPosted = Boolean(selectedReviewPayment?.isPosted);
+  const selectedPaymentCanReceive = selectedPaymentCanEditCharge &&
+    (selectedPaymentIsPosted ||
+      (!selectedReviewPayment.needsBilling && Number(selectedReviewPayment.amountDue) > 0));
   const selectedPaymentHasActiveQr = isPaymentQrActive(
     selectedReviewPayment,
   );
   const showChargeEditor = selectedPaymentCanEditCharge && chargeEditorOpen;
   const showOnsitePaymentForm =
-    selectedPaymentCanEditCharge &&
-    selectedPaymentIsPosted &&
+    selectedPaymentCanReceive &&
     onsitePaymentOpen;
   const hasSelectedReviewTarget = Boolean(
     selectedReviewPayment || selectedAppointment,
@@ -1566,22 +1568,23 @@ export function PaymentWorkspacePage({
   }
 
   function openOnsitePayment() {
-    if (!selectedPaymentIsPosted) {
-      setError("Save charges before recording a received payment.");
+    if (!selectedPaymentCanReceive) {
+      setError("Set the charges before recording a received payment.");
       return;
     }
 
     setError("");
     setChargeEditorOpen(false);
     setOnsitePaymentOpen(true);
-    setForm((current) => ({
-      ...current,
+    setForm({
+      ...getSelectedChargeForm(),
       paidOnsite: true,
-      amountPaid: String(computedDue),
-    }));
+      amountPaid: String(selectedAmountDue),
+    });
   }
 
   function closeOnsitePayment() {
+    if (savingPaymentRef.current) return;
     setOnsitePaymentOpen(false);
     resetSelectedChargeForm();
   }
@@ -2211,7 +2214,7 @@ export function PaymentWorkspacePage({
                         <p className="mt-3 rounded-lg border border-pending-100 bg-pending-50 px-3 py-2 text-sm font-semibold text-pending-800">
                           {selectedReviewPayment.needsBilling
                             ? "Set the consultation fee, then post the bill for the patient."
-                            : "Add any services or discounts, then save charges to make the bill available to the patient."}
+                            : "Use Prepare charges for services or discounts, or Payment received after the clinic collects the displayed amount."}
                         </p>
                       ) : selectedReviewPayment.status === "UNPAID" &&
                         selectedPaymentHasActiveQr ? (
@@ -2388,13 +2391,13 @@ export function PaymentWorkspacePage({
                           </button>
                         ) : null
                       ) : null}
-                      {selectedPaymentIsPosted ? (
+                      {selectedPaymentCanReceive ? (
                         <button
                           type="button"
                           onClick={openOnsitePayment}
                           className="rounded-lg border border-pending-200 bg-white px-3 py-2 text-sm font-semibold text-pending-700 hover:bg-pending-50"
                         >
-                          Record payment received
+                          Payment received
                         </button>
                       ) : null}
                     </div>
@@ -2675,6 +2678,7 @@ export function PaymentWorkspacePage({
               <form
                 aria-modal="true"
                 role="dialog"
+                aria-label="Record received payment"
                 onSubmit={submitPayment}
                 className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-hairline bg-white"
               >
@@ -2701,7 +2705,7 @@ export function PaymentWorkspacePage({
                 <div className="space-y-5 p-5">
                   <p className="rounded-lg border border-pending-100 bg-pending-50 px-3 py-2 text-sm font-semibold text-pending-900">
                     Use this only after the clinic has received the full
-                    payment. Confirming it will mark the bill paid and verified
+                    payment. Confirming it will {selectedPaymentIsPosted ? "mark the bill paid and verified" : "save the displayed charges and mark the bill paid and verified"}
                     {selectedPaymentHasActiveQr
                       ? " and cancel the active QR to prevent duplicate payment."
                       : "."}

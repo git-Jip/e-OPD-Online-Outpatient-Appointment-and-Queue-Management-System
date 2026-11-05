@@ -11,14 +11,17 @@ const pageSize = 10;
 
 export function QueueHistory() {
   const [query, setQuery] = useState({ search: "", date: "", page: 1 });
+  const [day, setDay] = useState({ visitDate: null, previousVisitDate: null, nextVisitDate: null });
   const [records, setRecords] = useState([]);
   const [pageInfo, setPageInfo] = useState({ page: 1, pageCount: 1 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const requestRef = useRef(0);
+  const defaultDateRef = useRef(null);
 
   const updateQuery = useCallback((changes) => {
     requestRef.current += 1;
+    if (changes.date === "") defaultDateRef.current = null;
     setLoading(true);
     setError("");
     setQuery((current) => ({ ...current, page: 1, ...changes }));
@@ -26,18 +29,22 @@ export function QueueHistory() {
 
   const loadHistory = useCallback(async () => {
     const requestId = ++requestRef.current;
+    const date = query.date || defaultDateRef.current;
     try {
       const result = await getDoctorAppointments({
-        view: "QUEUE_HISTORY", page: query.page, pageSize,
-        ...(query.date ? { date: query.date } : {}),
+        view: "QUEUE_HISTORY_DAY", page: query.page, pageSize,
+        ...(date ? { date } : {}),
         ...(query.search.trim() ? { search: query.search.trim() } : {}),
       });
       if (requestId !== requestRef.current) return;
+      // Keep the initially resolved day selected while searching, paging and refreshing.
+      if (!date) defaultDateRef.current = result.visitDate;
       const lastPage = Math.max(1, result.pageInfo.pageCount);
       if (query.page > lastPage) {
         updateQuery({ page: lastPage });
         return;
       }
+      setDay({ visitDate: result.visitDate, previousVisitDate: result.previousVisitDate, nextVisitDate: result.nextVisitDate });
       setRecords(result.appointments);
       setPageInfo({ ...result.pageInfo, pageCount: lastPage });
       setError("");
@@ -55,14 +62,23 @@ export function QueueHistory() {
   }, [loadHistory]);
   useRealtimeRefresh(loadHistory);
 
-  const hasFilters = Boolean(query.search.trim() || query.date);
-  function clearFilters() {
-    updateQuery({ search: "", date: "" });
-  }
+  const hasSearch = Boolean(query.search.trim());
 
   return (
     <section aria-label="Queue history" className="overflow-hidden rounded-xl border border-hairline bg-white">
       <div className="flex flex-col gap-4 border-b border-hairline p-5 sm:flex-row sm:items-end sm:justify-between sm:px-6">
+        <div className="min-w-0 sm:w-72">
+          <label htmlFor="queue-history-date" className="text-xs font-medium text-ink-soft">Visit date</label>
+          <div className="mt-1.5 flex items-center gap-2">
+            <button type="button" aria-label="Previous visit day" title="Previous visit day" disabled={Boolean(error) || !day.previousVisitDate} onClick={() => { if (!loading) updateQuery({ date: day.previousVisitDate }); }} className="quiet-action grid h-10 w-10 shrink-0 place-items-center p-0 disabled:cursor-not-allowed disabled:opacity-40">
+              <LineIcon name="chevronLeft" className="h-4 w-4" />
+            </button>
+            <input id="queue-history-date" type="date" value={query.date || day.visitDate || ""} max={getHospitalDateText()} onChange={(event) => updateQuery({ date: event.target.value })} className="aesthetic-input min-w-0 w-full py-2.5 text-sm" />
+            <button type="button" aria-label="Next visit day" title="Next visit day" disabled={Boolean(error) || !day.nextVisitDate} onClick={() => { if (!loading) updateQuery({ date: day.nextVisitDate }); }} className="quiet-action grid h-10 w-10 shrink-0 place-items-center p-0 disabled:cursor-not-allowed disabled:opacity-40">
+              <LineIcon name="chevronRight" className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
         <label className="block w-full sm:max-w-sm">
           <span className="text-xs font-medium text-ink-soft">Patient</span>
           <span className="relative mt-1.5 block">
@@ -70,22 +86,19 @@ export function QueueHistory() {
             <input type="search" value={query.search} maxLength={100} placeholder="Search patient name" onChange={(event) => updateQuery({ search: event.target.value })} className="aesthetic-input w-full py-2.5 pl-10 text-sm" />
           </span>
         </label>
-        <label className="block w-full text-xs font-medium text-ink-soft sm:w-56">
-          Visit date (optional)
-          <input type="date" value={query.date} max={getHospitalDateText()} onChange={(event) => updateQuery({ date: event.target.value })} className="aesthetic-input mt-1.5 w-full py-2.5 text-sm" />
-        </label>
       </div>
       {error ? <div role="alert" className="m-5 rounded-lg border border-danger-200 bg-danger-50 p-4 text-sm text-danger-700">
         <p>{error}</p>
         <button type="button" onClick={() => { setLoading(true); loadHistory(); }} className="mt-2 font-semibold underline underline-offset-4">Try again</button>
       </div> : null}
       <div aria-busy={loading}>
+        {!loading && !error && day.visitDate ? <h2 className="border-b border-hairline px-5 py-4 text-base font-semibold text-ink sm:px-6">{formatLongDate(day.visitDate)}</h2> : null}
         {loading ? <p role="status" className="px-6 py-16 text-center text-sm text-ink-soft">Loading queue history...</p> : error ? null : records.length === 0 ? (
           <div className="flex flex-col items-center px-6 py-16 text-center">
             <span className="grid h-12 w-12 place-items-center rounded-2xl bg-canvas-soft text-ink-soft"><LineIcon name="queue" className="h-6 w-6" /></span>
-            <h2 className="mt-4 text-base font-semibold text-ink">{hasFilters ? "No matching queue visits" : "No queue history yet"}</h2>
-            <p className="mt-2 max-w-sm text-sm leading-6 text-ink-soft">{hasFilters ? "Try another patient name or visit date." : "Completed, cancelled, and missed clinic visits will appear here."}</p>
-            {hasFilters ? <button type="button" onClick={clearFilters} className="mt-4 text-sm font-semibold text-brand-800 underline underline-offset-4">Clear filters</button> : null}
+            <h2 className="mt-4 text-base font-semibold text-ink">{hasSearch ? "No matching queue visits" : day.visitDate ? "No queue visits on this date" : "No queue history yet"}</h2>
+            <p className="mt-2 max-w-sm text-sm leading-6 text-ink-soft">{hasSearch ? "Try another patient name or visit date." : day.visitDate ? "Choose another visit date to see its history." : "Completed, cancelled, and missed clinic visits will appear here."}</p>
+            {hasSearch ? <button type="button" onClick={() => updateQuery({ search: "" })} className="mt-4 text-sm font-semibold text-brand-800 underline underline-offset-4">Clear search</button> : null}
           </div>
         ) : (
           <>
@@ -93,7 +106,7 @@ export function QueueHistory() {
               <table className="w-full text-left text-sm">
                 <caption className="sr-only">Past clinic queue visits</caption>
                 <thead className="border-b border-hairline bg-canvas-soft/60 text-xs font-medium text-ink-soft">
-                  <tr><th scope="col" className="whitespace-nowrap px-5 py-3 font-medium sm:px-6">Queue no.</th><th scope="col" className="px-4 py-3 font-medium">Patient</th><th scope="col" className="px-4 py-3 font-medium">Visit date</th><th scope="col" className="px-5 py-3 font-medium sm:px-6">Status</th></tr>
+                  <tr><th scope="col" className="whitespace-nowrap px-5 py-3 font-medium sm:px-6">Queue no.</th><th scope="col" className="px-4 py-3 font-medium">Patient</th><th scope="col" className="px-5 py-3 font-medium sm:px-6">Status</th></tr>
                 </thead>
                 <tbody className="divide-y divide-hairline">
                   {records.map((record) => <tr key={record.id} className="align-top">
@@ -103,7 +116,6 @@ export function QueueHistory() {
                       {record.patient.contactNumber ? <span className="mt-1 block text-xs text-ink-soft">{record.patient.contactNumber}</span> : null}
                       {record.reasonForVisit ? <span className="mt-2 block break-words text-xs leading-5 text-ink-soft">{record.reasonForVisit}</span> : null}
                     </th>
-                    <td className="min-w-36 px-4 py-5 text-ink-soft">{formatLongDate(record.appointmentDate.slice(0, 10))}</td>
                     <td className="px-5 py-5 sm:px-6"><StatusBadge kind="appointment" status={record.status} className="whitespace-nowrap normal-case" /></td>
                   </tr>)}
                 </tbody>

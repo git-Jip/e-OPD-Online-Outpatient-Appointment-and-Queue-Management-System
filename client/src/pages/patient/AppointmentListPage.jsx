@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
+import { Pager } from "../../components/common/Pager.jsx";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { LineIcon } from "../../components/navigation/LineIcon.jsx";
@@ -21,9 +22,10 @@ const activeStatuses = [
   "IN_CONSULTATION",
 ];
 const cancellableStatuses = ["PENDING", "CONFIRMED", "CHECKED_IN", "IN_QUEUE"];
-const appointmentTabs = [
-  { label: "Active", value: "ACTIVE" },
-  { label: "History", value: "PAST" },
+const visitTabs = [
+  { label: "By appointment", value: "APPOINTMENT" },
+  { label: "By schedule", value: "SCHEDULE" },
+  { label: "History", value: "HISTORY" },
 ];
 
 function appointmentTimeLabel(appointment) {
@@ -244,28 +246,29 @@ function PastAppointmentRow({ appointment }) {
 export function AppointmentListPage() {
   const location = useLocation();
   const [appointments, setAppointments] = useState([]);
-  const [activeTab, setActiveTab] = useState("ACTIVE");
+  const [activeTab, setActiveTab] = useState(
+    location.state?.bookingPath === "SCHEDULE" ? "SCHEDULE" : "APPOINTMENT",
+  );
   const [cancelId, setCancelId] = useState("");
   const [cancellingId, setCancellingId] = useState("");
   const [message, setMessage] = useState(location.state?.message ?? "");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [showAll, setShowAll] = useState(false);
+  const [historyPage, setHistoryPage] = useState(1);
 
-  const activeAppointments = useMemo(
-    () =>
-      appointments
-        .filter((appointment) => activeStatuses.includes(appointment.status))
-        .sort(newestAppointmentFirst),
-    [appointments],
-  );
-
-  const pastAppointments = useMemo(
-    () =>
-      appointments
-        .filter((appointment) => !activeStatuses.includes(appointment.status))
-        .sort(newestAppointmentFirst),
-    [appointments],
+  const visibleAppointments = useMemo(
+    () => appointments
+      .filter((appointment) => (
+        activeTab === "HISTORY"
+          ? !activeStatuses.includes(appointment.status)
+          : activeStatuses.includes(appointment.status) &&
+            (activeTab === "SCHEDULE"
+              ? appointment.bookingPath === "SCHEDULE"
+              : appointment.bookingPath !== "SCHEDULE")
+      ))
+      .sort(newestAppointmentFirst),
+    [appointments, activeTab],
   );
 
   const loadAppointments = useCallback(async () => {
@@ -306,16 +309,27 @@ export function AppointmentListPage() {
     }
   }
 
-  const visibleAppointments =
-    activeTab === "ACTIVE" ? activeAppointments : pastAppointments;
-  /* Start with the next active visits or the most recent past visits. */
   const previewCount = 5;
-  const listedAppointments = showAll
-    ? visibleAppointments
-    : visibleAppointments.slice(0, previewCount);
+  const historyPageCount = Math.max(1, Math.ceil(visibleAppointments.length / previewCount));
+  const currentHistoryPage = Math.min(historyPage, historyPageCount);
+  const historyStart = (currentHistoryPage - 1) * previewCount;
+  let listedAppointments = visibleAppointments;
+  if (activeTab === "HISTORY") {
+    listedAppointments = visibleAppointments.slice(historyStart, historyStart + previewCount);
+  } else if (!showAll) {
+    listedAppointments = visibleAppointments.slice(0, previewCount);
+  }
   const hasMoreAppointments = visibleAppointments.length > previewCount;
   const showPastList =
-    !loading && activeTab === "PAST" && visibleAppointments.length > 0;
+    !loading && activeTab === "HISTORY" && visibleAppointments.length > 0;
+  const emptyTitle = activeTab === "HISTORY"
+    ? "No visit history yet"
+    : activeTab === "SCHEDULE" ? "No active clinic visits" : "No active appointments";
+  const emptyDescription = activeTab === "HISTORY"
+    ? "Your previous visits and their details will appear here."
+    : activeTab === "SCHEDULE"
+      ? "Join a doctor's clinic queue to see your visit here."
+      : "Book an appointment with a doctor to see it here.";
 
   return (
     <section aria-labelledby="page-title" className="min-w-0">
@@ -335,31 +349,35 @@ export function AppointmentListPage() {
       {message ? <div role="status" className="status-success">{message}</div> : null}
       {error ? <div role="alert" className="status-error">{error}</div> : null}
 
-      <div role="group" aria-label="Visit views" className="mt-5 inline-flex max-w-full gap-1 rounded-xl border border-hairline bg-canvas-soft p-1">
-        {appointmentTabs.map((tab) => {
-          const selected = activeTab === tab.value;
+      <div className="mt-5">
+        <div role="group" aria-label="Visit views" className="inline-flex max-w-full flex-wrap gap-1 rounded-xl border border-hairline bg-canvas-soft p-1">
+          {visitTabs.map((tab) => {
+            const selected = activeTab === tab.value;
 
-          return (
-            <button
-              key={tab.value}
-              type="button"
-              aria-pressed={selected}
-              data-view-tab
-              onClick={() => {
-                setActiveTab(tab.value);
-                setCancelId("");
-                setShowAll(false);
-              }}
-              className={`inline-flex min-h-11 min-w-24 items-center justify-center rounded-lg px-5 py-2.5 text-sm font-semibold transition ${
-                selected
-                  ? "bg-brand-800 text-white shadow-sm"
-                  : "text-ink-soft hover:text-ink"
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
+            return (
+              <button
+                key={tab.value}
+                type="button"
+                aria-pressed={selected}
+                data-view-tab
+                onClick={() => {
+                  setActiveTab(tab.value);
+                  setCancelId("");
+                  setShowAll(false);
+                  setHistoryPage(1);
+                }}
+                className={`inline-flex min-h-11 items-center justify-center rounded-lg px-2.5 py-2.5 text-xs font-semibold transition sm:px-4 sm:text-sm ${
+                  selected
+                    ? "bg-brand-800 text-white shadow-sm"
+                    : "text-ink-soft hover:text-ink"
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
       </div>
 
       <div
@@ -382,22 +400,18 @@ export function AppointmentListPage() {
         ) : visibleAppointments.length === 0 ? (
           <div className="rounded-2xl border border-hairline bg-white px-5 py-12 text-center">
             <span className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-canvas-soft text-ink-soft">
-              <LineIcon name={activeTab === "ACTIVE" ? "calendar" : "archive"} />
+            <LineIcon name={activeTab === "HISTORY" ? "archive" : "calendar"} />
             </span>
             <p className="font-semibold text-ink">
-              {activeTab === "ACTIVE"
-                ? "No active visits"
-                : "No visit history yet"}
+              {emptyTitle}
             </p>
             <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-ink-soft">
-              {activeTab === "ACTIVE"
-                ? "Find a doctor to book an appointment or join a clinic queue."
-                : "Your previous visits and their details will appear here."}
+              {emptyDescription}
             </p>
           </div>
         ) : (
           listedAppointments.map((appointment) => {
-            if (activeTab === "PAST") {
+          if (activeTab === "HISTORY") {
               return (
                 <PastAppointmentRow
                   key={appointment.id}
@@ -420,14 +434,20 @@ export function AppointmentListPage() {
           })
         )}
 
-        {!loading && hasMoreAppointments ? (
-          <div
-            className={
-              showPastList
-                ? "bg-canvas-soft/60 px-5 py-3 text-center"
-                : "text-center"
-            }
-          >
+        {showPastList && historyPageCount > 1 ? (
+          <Pager
+            page={currentHistoryPage}
+            pageCount={historyPageCount}
+            hasPrevious={currentHistoryPage > 1}
+            hasNext={currentHistoryPage < historyPageCount}
+            onPrevious={() => setHistoryPage(currentHistoryPage - 1)}
+            onNext={() => setHistoryPage(currentHistoryPage + 1)}
+            itemName="visit history"
+            className="bg-canvas-soft/60 px-5 py-3"
+          />
+        ) : null}
+        {!loading && activeTab !== "HISTORY" && hasMoreAppointments ? (
+          <div className="text-center">
             <button
               type="button"
               onClick={() => setShowAll((current) => !current)}
@@ -435,9 +455,7 @@ export function AppointmentListPage() {
             >
               {showAll
                 ? `Show only the latest ${previewCount}`
-                : `See all ${visibleAppointments.length} ${
-                    activeTab === "ACTIVE" ? "visits" : "records"
-                  }`}
+                : `See all ${visibleAppointments.length} visits`}
             </button>
           </div>
         ) : null}

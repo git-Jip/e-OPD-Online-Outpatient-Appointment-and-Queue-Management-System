@@ -107,12 +107,31 @@ try {
 
   assert.equal(roleNavigation.PATIENT.find((item) => item.to === "/patient/appointments").label, "My visits");
   await expect(page.getByRole("heading", { name: "My visits" })).toBeVisible();
-  const activeTab = page.getByRole("button", { name: "Active", exact: true });
+  const appointmentTab = page.getByRole("button", { name: "By appointment", exact: true });
+  const scheduleTab = page.getByRole("button", { name: "By schedule", exact: true });
   const pastTab = page.getByRole("button", { name: "History", exact: true });
-  await expect(activeTab).toHaveAttribute("aria-pressed", "true");
+  await expect(appointmentTab).toHaveAttribute("aria-pressed", "true");
+  await expect(scheduleTab).toHaveAttribute("aria-pressed", "false");
   await expect(pastTab).toHaveAttribute("aria-pressed", "false");
   const clinic = page.locator("article").filter({ hasText: "Today's clinic queue" });
   const booked = page.locator("article").filter({ hasText: "Upcoming appointment" });
+  await expect(page.locator("article")).toHaveCount(1);
+  await expect(clinic).toHaveCount(0);
+  await expect(booked).toContainText("By appointment");
+  await expect(booked.getByText(/^confirmed$/i)).toHaveCount(0);
+  await expect(booked).toContainText("Oct 29, 2026");
+  await expect(booked).toContainText("9:00 AM – 9:30 AM");
+  await expect(booked).toContainText("Room 203");
+  await expect(page.locator("article").first()).toContainText("Alexandra Catherine Mendoza de los Santos");
+  await expect(booked).toContainText("Please be at the clinic before your appointment time.");
+  await expect(booked).toContainText("The secretary will call you when the doctor is ready.");
+  await expect(booked.getByText("Queue number", { exact: true })).toHaveCount(0);
+
+  await scheduleTab.click();
+  await expect(appointmentTab).toHaveAttribute("aria-pressed", "false");
+  await expect(scheduleTab).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("article")).toHaveCount(1);
+  await expect(booked).toHaveCount(0);
   await expect(clinic).toContainText("By schedule");
   await expect(clinic).toContainText("Oct 28, 2026");
   await expect(clinic.getByText("Today's clinic queue", { exact: true })).toBeVisible();
@@ -123,23 +142,14 @@ try {
   await expect(clinic.locator("time")).toHaveCount(0);
   await expect(clinic.getByRole("link", { name: "Open live queue" })).toHaveCount(0);
   await expect(clinic.getByText("Follow your turn on the dashboard.", { exact: true })).toHaveCount(0);
-  await expect(booked).toContainText("By appointment");
-  await expect(booked.getByText(/^confirmed$/i)).toHaveCount(0);
   await expect(clinic.getByText(/^in queue$/i)).toBeVisible();
-  await expect(booked).toContainText("Oct 29, 2026");
-  await expect(booked).toContainText("9:00 AM – 9:30 AM");
-  await expect(booked).toContainText("Room 203");
-  await expect(page.locator("article").first()).toContainText("Alexandra Catherine Mendoza de los Santos");
   await expect(clinic).not.toContainText("Room null");
-  await expect(booked).toContainText("Please be at the clinic before your appointment time.");
-  await expect(booked).toContainText("The secretary will call you when the doctor is ready.");
-  await expect(booked.getByText("Queue number", { exact: true })).toHaveCount(0);
 
   const output = await fs.mkdtemp(path.join(os.tmpdir(), "eopd-patient-visits-"));
   async function checkResponsiveLayout(width, name) {
     await page.setViewportSize({ width, height: width === 1440 ? 1000 : 844 });
     await expect(page.getByRole("heading", { name: "My visits" })).toBeVisible();
-    if (await activeTab.getAttribute("aria-pressed") === "true") {
+    if (await scheduleTab.getAttribute("aria-pressed") === "true") {
       await expect(queueBadge).toBeVisible();
       await expect(clinic.getByText("12", { exact: true })).toHaveCount(1);
       await expect(clinic.getByText(doctor.name, { exact: true })).toBeVisible();
@@ -165,7 +175,7 @@ try {
     });
     assert.ok(geometry.pageWidth <= width + 1, `${name} should not scroll horizontally: ${JSON.stringify(geometry)}`);
     assert.deepEqual(geometry.overflow, [], `${name} cards and actions should stay inside the viewport.`);
-    if (width < 640 && await activeTab.getAttribute("aria-pressed") === "true") {
+    if (width < 640 && await appointmentTab.getAttribute("aria-pressed") === "true") {
       const guidance = await booked.getByText(/Please be at the clinic before your appointment time/).boundingBox();
       const cancellation = await booked.getByRole("button", { name: "Cancel appointment", exact: true }).boundingBox();
       assert.ok(guidance.width >= width / 2, "Check-in guidance must retain readable width on small screens.");
@@ -175,14 +185,18 @@ try {
     await page.screenshot({ path: screenshot, fullPage: true, animations: "disabled" });
     console.log(`SCREENSHOT: ${screenshot}`);
   }
-  await checkResponsiveLayout(1440, "active-desktop");
-  await checkResponsiveLayout(390, "active-mobile");
-  await checkResponsiveLayout(320, "active-small-mobile");
+  await checkResponsiveLayout(1440, "schedule-desktop");
+  await checkResponsiveLayout(390, "schedule-mobile");
+  await checkResponsiveLayout(320, "schedule-small-mobile");
 
   await clinic.getByRole("button", { name: "Leave queue" }).click();
   await expect(clinic).toContainText("Leave this clinic queue?");
   await expect(clinic).toContainText("This cancels your clinic visit and removes your queue number.");
   await clinic.getByRole("button", { name: "Stay in queue" }).click();
+  await appointmentTab.click();
+  await checkResponsiveLayout(1440, "appointment-desktop");
+  await checkResponsiveLayout(390, "appointment-mobile");
+  await checkResponsiveLayout(320, "appointment-small-mobile");
   await booked.getByRole("button", { name: "Cancel appointment" }).click();
   await expect(booked).toContainText("Cancel this appointment?");
 
@@ -197,7 +211,7 @@ try {
   await expect(booked.getByText("Queue number", { exact: true })).toHaveCount(0);
   await expect(booked.getByRole("link", { name: "Open live queue" })).toHaveCount(0);
   await expect(booked.getByRole("button", { name: "Cancel appointment", exact: true })).toBeVisible();
-  await expect(queueBadge).toBeVisible();
+  await expect(queueBadge).toHaveCount(0);
 
   appointments[1].queue.status = "CALLED";
   await page.reload();
@@ -223,6 +237,7 @@ try {
     appointments[0].queue.status = status;
     appointments[0].status = appointmentStatus;
     await page.reload();
+    await scheduleTab.click();
     await expect(queueBadge).toBeVisible();
     await expect(clinic.getByRole("button", { name: "Leave queue", exact: true })).toHaveCount(0);
   }
@@ -231,7 +246,8 @@ try {
   await page.reload();
 
   await pastTab.click();
-  await expect(activeTab).toHaveAttribute("aria-pressed", "false");
+  await expect(appointmentTab).toHaveAttribute("aria-pressed", "false");
+  await expect(scheduleTab).toHaveAttribute("aria-pressed", "false");
   await expect(pastTab).toHaveAttribute("aria-pressed", "true");
   const past = page.locator("article");
   await expect(past.filter({ hasText: "By schedule · Clinic queue" })).toHaveCount(1);
@@ -241,7 +257,35 @@ try {
   await expect(past.getByRole("button", { name: "Cancel appointment" })).toHaveCount(0);
   await checkResponsiveLayout(1440, "past-desktop");
   await checkResponsiveLayout(320, "past-small-mobile");
-  await activeTab.click();
+  for (let index = 1; index <= 5; index += 1) {
+    appointments.push({
+      ...visit(`archived-${index}`, "SCHEDULE", "COMPLETED", "2026-10-20", null, null),
+      reasonForVisit: `Archived clinic visit ${index}`,
+      createdAt: `2026-10-${String(20 - index).padStart(2, "0")}T01:00:00.000Z`,
+    });
+  }
+  await page.reload();
+  await pastTab.click();
+  await expect(past).toHaveCount(5);
+  await expect(page.getByText("Page 1 of 2", { exact: true })).toBeVisible();
+  const previousHistory = page.getByRole("button", { name: "Previous page of visit history", exact: true });
+  const nextHistory = page.getByRole("button", { name: "Next page of visit history", exact: true });
+  await expect(previousHistory).toBeDisabled();
+  await nextHistory.click();
+  await expect(past).toHaveCount(2);
+  await expect(page.getByText("Page 2 of 2", { exact: true })).toBeVisible();
+  await expect(nextHistory).toBeDisabled();
+  await expect(past.first()).toContainText("Archived clinic visit 4");
+  await previousHistory.click();
+  await expect(past).toHaveCount(5);
+  await expect(page.getByText("Page 1 of 2", { exact: true })).toBeVisible();
+  await nextHistory.click();
+  await scheduleTab.click();
+  await expect(nextHistory).toHaveCount(0);
+  await pastTab.click();
+  await expect(past).toHaveCount(5);
+  await expect(page.getByText("Page 1 of 2", { exact: true })).toBeVisible();
+  await scheduleTab.click();
   await clinic.getByRole("button", { name: "Leave queue", exact: true }).click();
   await expect(clinic.getByText("Leave this clinic queue?", { exact: true })).toBeVisible();
   await clinic.getByRole("button", { name: "Leave queue", exact: true }).click();
@@ -250,8 +294,21 @@ try {
   assert.deepEqual(cancellations, [{ method: "PATCH", path: "/api/patient/appointments/clinic/cancel" }]);
   await pastTab.click();
   await expect(page.locator("article").filter({ hasText: "Follow-up consultation and review of recent laboratory results." })).toContainText(/cancelled/iu);
+
+  // Returning after joining a clinic selects the new visit's schedule view.
+  appointments[0].status = "IN_QUEUE";
+  appointments[0].queue.status = "WAITING";
+  await page.evaluate(() => globalThis.history.replaceState({
+    usr: { bookingPath: "SCHEDULE", message: "Added to the clinic queue." }, key: "schedule-booking", idx: 0,
+  }, "", globalThis.location.href));
+  await page.reload();
+  await expect(scheduleTab).toHaveAttribute("aria-pressed", "true");
+  await expect(appointmentTab).toHaveAttribute("aria-pressed", "false");
+  await expect(queueBadge).toBeVisible();
+  await expect(booked).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: "Added to the clinic queue." })).toBeVisible();
   assert.deepEqual(errors, []);
-  console.log("PASS: clinic queue card stays within 240px on desktop with priority details and preserves queue/date, visit reason, cancellation, appointment dates/guidance, history, 12-hour times, accessible filters, and 1440/390/320px layouts.");
+  console.log("PASS: separate appointment and schedule views, schedule-booking return, clinic card under 240px, queue/date and priority details, cancellation, appointment guidance, five-row history pagination/reset, 12-hour times, and 1440/390/320px layouts.");
 } finally {
   await browser?.close();
   await server.close();

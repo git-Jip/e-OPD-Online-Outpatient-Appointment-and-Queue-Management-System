@@ -54,6 +54,7 @@ try {
   const past = { ...visit("older", "2026-11-02"), bookingPath: "APPOINTMENT" }, current = visit("completed", "2026-11-04");
   const appointmentRate = { id: "appointment-rate", code: "OPD_CONSULTATION", name: "By appointment consultation", amount: 180 };
   const scheduleRate = { id: "schedule-rate", code: "OPD_SCHEDULE_CONSULTATION", name: "By schedule consultation", amount: 200 };
+  const requestRate = { id: "request-rate", code: "REQUEST_MEDICAL_CERTIFICATE", name: "Medical certificate", amount: 100 };
   let priceRules = [];
   const confirmed = { ...visit("confirmed-appointment", "2026-11-04"), bookingPath: "APPOINTMENT", status: "CONFIRMED" };
   const inConsultation = { ...visit("in-consultation-schedule", "2026-11-04"), status: "IN_CONSULTATION" };
@@ -65,11 +66,33 @@ try {
     patient: { id: "patient-medical-request", name: "Fictional medical request" }, doctor: current.doctor,
     appointment: confirmed,
   } };
+  const cashScheduleBill = { ...savedBill("cash-schedule-payment", visit("cash-schedule", "2026-11-04"), 200),
+    isPosted: false, servicePriceRule: { ...scheduleRate } };
+  const cashMedicalRequestBill = { ...savedBill("cash-medical-request-payment", null, 100),
+    isPosted: false, servicePriceRule: { ...requestRate }, medicalRequest: {
+      ...medicalRequestBill.medicalRequest, id: "cash-medical-request",
+      patient: { id: "patient-cash-medical-request", name: "Fictional cash medical request" },
+    } };
+  const servicesOnlyBill = { ...savedBill("cash-services-payment", visit("cash-services", "2026-11-04"), 50),
+    isPosted: false, lineItems: [{ id: "services-only-line", label: "Dressing", amount: 50, unitAmount: 25, quantity: 2, sortOrder: 1 }] };
+  const legacyBill = { ...savedBill("cash-legacy-payment", visit("cash-legacy", "2026-11-04"), 75),
+    isPosted: false, lineItems: [] };
+  const receivedPaymentBills = {
+    "/api/doctor/appointments/cash-schedule/payment": cashScheduleBill,
+    "/api/doctor/medical-requests/cash-medical-request/payment": cashMedicalRequestBill,
+    "/api/doctor/appointments/cash-services/payment": servicesOnlyBill,
+    "/api/doctor/appointments/cash-legacy/payment": legacyBill,
+  };
+  const receivedPaymentWrites = [];
   let unbilled = [past], payments = [
     savedBill("premature-appointment-payment", confirmed, 200),
     savedBill("premature-schedule-payment", inConsultation, 200),
     savedBill("completed-appointment-payment", completedAppointment, 300),
     medicalRequestBill,
+    cashScheduleBill,
+    cashMedicalRequestBill,
+    servicesOnlyBill,
+    legacyBill,
   ];
   await page.route("**/api/**", async route => {
     const request = route.request(), url = new URL(request.url());
@@ -83,11 +106,24 @@ try {
         ] };
       payments = [...payments.filter(entry => entry.id !== payment.id), payment]; unbilled = [past]; return json({ payment });
     }
+    if (request.method() === "POST" && receivedPaymentBills[url.pathname]) {
+      const input = request.postDataJSON();
+      writes.push(input);
+      receivedPaymentWrites.push({ path: url.pathname, data: input });
+      const payment = receivedPaymentBills[url.pathname];
+      Object.assign(payment, { isPosted: true, status: "VERIFIED", method: input.method, amountPaid: input.amountPaid,
+        subtotal: input.subtotal, totalDiscount: input.totalDiscount, amountDue: input.subtotal - input.totalDiscount,
+        paidAt: "2026-11-04T02:00:00Z", verifiedAt: "2026-11-04T02:00:00Z" });
+      return json({ payment });
+    }
     if (request.method() === "GET") {
       if (url.pathname === "/api/doctor/payments") return json({ payments, unbilledAppointments: unbilled });
       if (url.pathname === "/api/doctor/appointments") return json({ appointments: [] });
       if (url.pathname === "/api/doctor/price-rules") return json({ priceRules });
-      if (url.pathname === "/api/doctor/payments/history") return json({ payments: [], pageInfo: { total: 0, pageCount: 1, page: 1, pageSize: 10 } });
+      if (url.pathname === "/api/doctor/payments/history") {
+        const history = payments.filter(payment => payment.status === "VERIFIED");
+        return json({ payments: history, pageInfo: { total: history.length, pageCount: 1, page: 1, pageSize: 10 } });
+      }
       if (url.pathname === "/api/doctor/payments/reconciliation") return json({ exceptions: [], nextCursor: null });
     }
     unexpected.push(`${request.method()} ${url.pathname}`); return route.fulfill({ status: 404, json: { message: "Unexpected fixture request" } });
@@ -105,7 +141,10 @@ try {
   await expect(row("Fictional older")).toBeVisible();
   await expect(row("Fictional older").getByText("Not set", { exact: true })).toBeVisible();
   await expectEligibleSavedBills();
-  priceRules = [appointmentRate, scheduleRate];
+  await row("Fictional older").click();
+  await expect(page.getByRole("button", { name: "Prepare charges", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Payment received", exact: true })).toHaveCount(0);
+  priceRules = [appointmentRate, scheduleRate, requestRate];
   unbilled = [current, past];
   await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("billing-refresh")));
   await expect(row("Fictional completed")).toBeVisible();
@@ -113,7 +152,22 @@ try {
   await expect(row("Fictional older").getByText("₱180.00", { exact: true })).toBeVisible();
   await expectEligibleSavedBills();
   await row("Fictional completed").click();
-  await expect(page.getByRole("button", { name: "Record payment received", exact: true })).toHaveCount(0);
+  const prepareCharges = page.getByRole("button", { name: "Prepare charges", exact: true });
+  const paymentReceived = page.getByRole("button", { name: "Payment received", exact: true });
+  await expect(paymentReceived).toBeVisible();
+  const prepareBounds = await prepareCharges.boundingBox();
+  const receivedBounds = await paymentReceived.boundingBox();
+  assert.ok(receivedBounds.y >= prepareBounds.y + prepareBounds.height, "A draft's received-payment shortcut must appear below Prepare charges.");
+  await paymentReceived.click();
+  const receivedDialog = page.getByRole("dialog", { name: "Record received payment", exact: true });
+  await expect(receivedDialog.getByText("Record received payment", { exact: true })).toBeVisible();
+  await expect(receivedDialog.getByRole("spinbutton", { name: "Amount paid", exact: true })).toHaveValue("200");
+  await expect(receivedDialog.getByRole("combobox", { name: "Method", exact: true })).toHaveValue("Cash");
+  await expect(receivedDialog.getByText("₱200.00", { exact: true })).toBeVisible();
+  assert.equal(writes.length, 0, "Opening received payment must not post charges or record a payment.");
+  await receivedDialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(receivedDialog).toHaveCount(0);
+  assert.equal(writes.length, 0, "Cancelling received payment must leave the draft unsaved.");
   await page.getByRole("button", { name: "Prepare charges", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Prepare charges", exact: true });
   const amount = dialog.getByRole("spinbutton", { name: "Base amount", exact: true });
@@ -131,19 +185,51 @@ try {
   await expectEligibleSavedBills();
   assert.equal(writes.length, 1); assert.equal(writes[0].subtotal, 250); assert.equal(writes[0].amountPaid, 0);
   assert.equal(writes[0].servicePriceRuleId, scheduleRate.id);
-  priceRules = [appointmentRate, { ...scheduleRate, amount: 400 }];
+  priceRules = [appointmentRate, { ...scheduleRate, amount: 400 }, { ...requestRate, amount: 175 }];
   await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("billing-refresh")));
   await row("Fictional completed").click();
   await expect(page.getByRole("button", { name: "Edit charges", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Record payment received", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Payment received", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Edit charges", exact: true }).click();
   const editDialog = page.getByRole("dialog", { name: "Edit charges", exact: true });
   await expect(editDialog.getByRole("spinbutton", { name: "Base amount", exact: true })).toHaveValue("200");
   await expect(editDialog.getByRole("spinbutton", { name: "Service unit price 1", exact: true })).toHaveValue("50");
   await editDialog.getByRole("button", { name: "Cancel", exact: true }).click();
+
+  for (const [patientName, amountPaid, path, lineItems] of [
+    ["Fictional cash-schedule", 200, "/api/doctor/appointments/cash-schedule/payment", []],
+    ["Fictional cash medical request", 100, "/api/doctor/medical-requests/cash-medical-request/payment", []],
+    ["Fictional cash-services", 50, "/api/doctor/appointments/cash-services/payment", [{ label: "Dressing", amount: 25, quantity: 2 }]],
+    ["Fictional cash-legacy", 75, "/api/doctor/appointments/cash-legacy/payment", []],
+  ]) {
+    await row(patientName).click();
+    await expect(prepareCharges).toBeVisible();
+    const writesBeforeReceived = writes.length;
+    await paymentReceived.click();
+    await expect(receivedDialog.getByRole("spinbutton", { name: "Amount paid", exact: true })).toHaveValue(String(amountPaid));
+    await expect(receivedDialog.getByRole("combobox", { name: "Method", exact: true })).toHaveValue("Cash");
+    assert.equal(writes.length, writesBeforeReceived, "Opening a saved draft must not publish it before confirmation.");
+    await receivedDialog.getByRole("button", { name: "Confirm payment received", exact: true }).click();
+    await expect(receivedDialog).toHaveCount(0);
+    await expect(page.getByText("Payment recorded and verified. It is now in History.", { exact: true })).toBeVisible();
+    await expect(row(patientName)).toHaveCount(0);
+    assert.equal(writes.length, writesBeforeReceived + 1, "Confirming received payment must save the bill and payment in one call.");
+    const receivedWrite = receivedPaymentWrites.at(-1);
+    assert.equal(receivedWrite.path, path);
+    assert.equal(receivedWrite.data.paidOnsite, true);
+    assert.equal(receivedWrite.data.method, "CASH");
+    assert.equal(receivedWrite.data.subtotal, amountPaid, "Saved charges must be counted exactly once and survive a later price-rule increase.");
+    assert.equal(receivedWrite.data.amountPaid, amountPaid);
+    assert.deepEqual(receivedWrite.data.lineItems, lineItems);
+  }
+  await page.getByRole("button", { name: "History (4)", exact: true }).click();
+  await expect(row("Fictional cash-schedule")).toBeVisible();
+  await expect(row("Fictional cash medical request")).toBeVisible();
+  await expect(row("Fictional cash-services")).toBeVisible();
+  await expect(row("Fictional cash-legacy")).toBeVisible();
   await page.screenshot({ path: path.join(temporaryDirectory, "completed-billing.png"), fullPage: true });
   assert.deepEqual(errors, []); assert.deepEqual(unexpected, []);
-  process.stdout.write(`Secretary completed billing browser passed: appointment and schedule fees appear immediately, unfinished visits excluded, saved amounts preserved after rate changes, additional services included, and no duplicate bills. Screenshot: ${temporaryDirectory}\n`);
+  process.stdout.write(`Secretary completed billing browser passed: appointment and schedule fees appear immediately, unfinished visits excluded, draft received-payment shortcuts open without writes and confirm cash payments once, saved amounts survive rate changes, services-only and legacy drafts retain exact totals, and verified payments reach History. Screenshot: ${temporaryDirectory}\n`);
 } finally {
   await browser?.close();
   await server.close();

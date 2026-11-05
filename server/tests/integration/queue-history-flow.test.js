@@ -62,23 +62,29 @@ try {
   const expected = [];
   for (let index = 0; index < 12; index++) {
     expected.push(await appointment({
-      appointmentDate: day(index < 10 ? 0 : -1),
+      appointmentDate: day(index < 10 ? 0 : -3),
       startTime: `09:${String(index).padStart(2, "0")}`,
       status: closed[index % closed.length],
       // Identical registration times exercise the deterministic ID tie-break.
       createdAt: new Date(Date.now() - (index < 2 ? 0 : index * 1000)),
     }));
   }
+  const currentSession = await prisma.queueSession.create({ data: {
+    doctorId: doctor.doctor.id, queueDate: day(0), openedById: secretary.id, lastIssuedNumber: 10,
+  } });
+  await prisma.queue.createMany({ data: [8, 4, 6, 2, 1, 7, 3, 10].map((queueNumber, index) => ({
+    queueSessionId: currentSession.id, appointmentId: expected[index].id, patientId: patient.patient.id,
+    queueNumber, status: "COMPLETED", createdById: secretary.id,
+  })) });
   const pastSession = await prisma.queueSession.create({ data: {
-    doctorId: doctor.doctor.id, queueDate: day(-1), openedById: secretary.id, lastIssuedNumber: 71,
+    doctorId: doctor.doctor.id, queueDate: day(-3), openedById: secretary.id, lastIssuedNumber: 71,
   } });
   await prisma.queue.create({ data: {
     queueSessionId: pastSession.id, appointmentId: expected[11].id, patientId: patient.patient.id,
     queueNumber: 71, status: "CANCELLED", createdById: secretary.id,
   } });
-  const foreign = await appointment({ doctorId: otherDoctor.doctor.id });
   const future = await appointment({ appointmentDate: day(1) });
-  const booked = await appointment({ bookingPath: "APPOINTMENT", startTime: "10:00" });
+  const booked = await appointment({ appointmentDate: day(-1), bookingPath: "APPOINTMENT", startTime: "10:00" });
   const active = await appointment({ status: "IN_QUEUE", startTime: "11:00" });
   expected.sort((left, right) => right.appointmentDate - left.appointmentDate ||
     right.createdAt - left.createdAt || right.id.localeCompare(left.id));
@@ -108,6 +114,14 @@ try {
   const secretaryQueue = await read({ date: tomorrow }, token(secretary, "DOCTOR_SECRETARY"));
   assert.equal(secretaryQueue.queueSession, null);
 
+  const otherToken = token(otherDoctor, "DOCTOR");
+  const noDays = await read({ view: "QUEUE_HISTORY_DAY" }, otherToken);
+  assert.deepEqual(noDays, {
+    appointments: [], summary: { total: 0 }, pageInfo: { page: 1, pageSize: 10, total: 0, pageCount: 1 },
+    visitDate: null, previousVisitDate: null, nextVisitDate: null,
+  });
+  const foreign = await appointment({ doctorId: otherDoctor.doctor.id, appointmentDate: day(-1) });
+
   const first = await read({ view: "QUEUE_HISTORY", doctorId: otherDoctor.doctor.id, bookingPath: "APPOINTMENT", scope: "ACTIVE" });
   assert.deepEqual(first.pageInfo, { page: 1, pageSize: 10, total: 12, pageCount: 2 });
   assert.deepEqual(first.appointments.map((row) => row.id), expected.slice(0, 10).map((row) => row.id));
@@ -125,6 +139,41 @@ try {
   assert.equal(queuedHistory.queue.session.status, "CLOSED");
   assert.equal((await prisma.queueSession.findUniqueOrThrow({ where: { id: pastSession.id } })).status, "CLOSED");
   assert.ok(![...first.appointments, ...second.appointments].some((row) => [foreign.id, future.id, booked.id, active.id].includes(row.id)));
+  assert.equal(Object.hasOwn(first, "visitDate"), false);
+
+  const olderDay = day(-3).toISOString().slice(0, 10);
+  const gapDay = day(-1).toISOString().slice(0, 10);
+  const readDay = (query = {}) => read({ view: "QUEUE_HISTORY_DAY", ...query }, token(secretary, "DOCTOR_SECRETARY"));
+  const queueNumbers = (result) => result.appointments.map((row) => row.queue?.queueNumber ?? null);
+  const latest = await readDay({ pageSize: 5 });
+  assert.equal(latest.visitDate, today);
+  assert.equal(latest.previousVisitDate, olderDay);
+  assert.equal(latest.nextVisitDate, null);
+  assert.deepEqual(latest.pageInfo, { page: 1, pageSize: 5, total: 10, pageCount: 2 });
+  assert.deepEqual(queueNumbers(latest), [1, 2, 3, 4, 6]);
+  const latestNextPage = await readDay({ date: today, pageSize: 5, page: 2 });
+  assert.deepEqual(queueNumbers(latestNextPage), [7, 8, 10, null, null]);
+  assert.deepEqual(latestNextPage.appointments.slice(-2).map((row) => row.id), expected.slice(8, 10).map((row) => row.id));
+  const earlier = await readDay({ date: olderDay });
+  assert.equal(earlier.visitDate, olderDay);
+  assert.equal(earlier.previousVisitDate, null);
+  assert.equal(earlier.nextVisitDate, today);
+  assert.deepEqual(earlier.appointments.map((row) => row.id), [expected[11].id, expected[10].id]);
+  const noMatches = await readDay({ date: olderDay, search: "missing patient", status: "NO_SHOW" });
+  assert.equal(noMatches.visitDate, olderDay);
+  assert.equal(noMatches.nextVisitDate, today);
+  assert.deepEqual(noMatches.appointments, []);
+  const gap = await readDay({ date: gapDay });
+  assert.equal(gap.visitDate, gapDay);
+  assert.equal(gap.previousVisitDate, olderDay);
+  assert.equal(gap.nextVisitDate, today);
+  assert.deepEqual(gap.appointments, []);
+  const otherLatest = await read({ view: "QUEUE_HISTORY_DAY" }, otherToken);
+  assert.equal(otherLatest.visitDate, gapDay);
+  assert.deepEqual(otherLatest.appointments.map((row) => row.id), [foreign.id]);
+  await read({ view: "QUEUE_HISTORY_DAY", date: tomorrow }, doctorToken, 400);
+  await read({ view: "QUEUE_HISTORY_DAY", status: "IN_QUEUE" }, doctorToken, 400);
+  await read({ view: "QUEUE_HISTORY_DAY" }, token(patient, "PATIENT"), 403);
 
   const selected = await read({ view: "QUEUE_HISTORY", date: today, status: "CANCELLED", search: "  REYES clara  ", pageSize: 1, page: 2 });
   const matches = expected.filter((row) => row.appointmentDate.getTime() === day(0).getTime() && row.status === "CANCELLED");
@@ -155,7 +204,7 @@ try {
   assert.equal(lifecycle.appointments[0].id, overdue.id);
   assert.equal(lifecycle.appointments[0].status, "NO_SHOW");
   assert.equal((await prisma.appointment.findUniqueOrThrow({ where: { id: overdue.id } })).status, "NO_SHOW");
-  console.log("Queue history API passed: doctor scope, terminal schedule visits, today/past filtering, search, deterministic server pagination, validation, secretary access, legacy views, and lifecycle resolution.");
+  console.log("Queue history API passed: doctor scope, day navigation, terminal schedule visits, today/past filtering, search, deterministic server pagination, validation, secretary access, legacy views, and lifecycle resolution.");
 } finally {
   if (server) await new Promise((resolve) => server.close(resolve));
   await prisma.$disconnect();
