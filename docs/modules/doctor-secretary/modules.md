@@ -312,7 +312,7 @@ The Notification List submodule displays persisted notifications for the secreta
 
 ### 1.10.3 Read Status Management
 
-The Read Status Management submodule allows the secretary to mark individual notifications as read or mark all notifications as read.
+The Read Status Management submodule allows the secretary to mark individual notifications as read or mark all notifications as read. The Clear button removes read notifications from the inbox and keeps unread notifications visible.
 
 ## 1.11 Account Security Module
 

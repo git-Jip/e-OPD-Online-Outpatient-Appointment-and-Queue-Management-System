@@ -14,6 +14,7 @@ import {
   getPatientSignupRecoveryDraftForUser,
 } from "../utils/patientSignupDraft.js";
 import {
+  deleteReadNotifications,
   getNotifications,
   markAllNotificationsRead,
   markNotificationRead,
@@ -170,25 +171,31 @@ function IconAction({ as: Component = "button", children, label, className = "",
 
 function NotificationDropdown() {
   const dropdownRef = useRef(null);
+  const latestLoad = useRef(0);
   const [open, setOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [hasReadNotifications, setHasReadNotifications] = useState(false);
   const [expandedId, setExpandedId] = useState("");
   const [loading, setLoading] = useState(false);
+  const [updating, setUpdating] = useState(false);
   const [error, setError] = useState("");
 
   const loadNotifications = useCallback(async () => {
+    const requestId = ++latestLoad.current;
     setLoading(true);
     setError("");
 
     try {
       const result = await getNotifications(false);
+      if (requestId !== latestLoad.current) return;
       setNotifications(result.notifications);
       setUnreadCount(result.unreadCount);
+      setHasReadNotifications(result.hasReadNotifications);
     } catch (requestError) {
-      setError(getApiError(requestError));
+      if (requestId === latestLoad.current) setError(getApiError(requestError));
     } finally {
-      setLoading(false);
+      if (requestId === latestLoad.current) setLoading(false);
     }
   }, []);
 
@@ -248,19 +255,24 @@ function NotificationDropdown() {
 
     try {
       await markNotificationRead(notification.id);
+      setHasReadNotifications(true);
     } catch (requestError) {
       setError(getApiError(requestError));
       await loadNotifications();
     }
   }
 
-  async function readAll() {
+  async function updateInbox(action) {
+    setUpdating(true);
+    setError("");
     try {
-      await markAllNotificationsRead();
+      await action();
       setExpandedId("");
       await loadNotifications();
     } catch (requestError) {
       setError(getApiError(requestError));
+    } finally {
+      setUpdating(false);
     }
   }
 
@@ -282,29 +294,43 @@ function NotificationDropdown() {
       </IconAction>
 
       {open ? (
-        <div className="fixed inset-x-4 top-24 z-50 max-h-[calc(100vh-7rem)] w-auto overflow-hidden rounded-xl border border-hairline bg-white sm:absolute sm:inset-x-auto sm:right-0 sm:top-14 sm:max-h-none sm:w-[min(calc(100vw-2rem),26rem)]">
-          <div className="flex items-center justify-between gap-3 border-b border-hairline px-4 py-3">
+        <div className="fixed inset-x-4 top-24 z-50 flex max-h-[calc(100vh-7rem)] w-auto flex-col overflow-hidden rounded-xl border border-hairline bg-white sm:absolute sm:inset-x-auto sm:right-0 sm:top-14 sm:max-h-none sm:w-[min(calc(100vw-2rem),26rem)]">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-hairline px-4 py-3">
             <div>
               <p className="font-semibold text-ink">Notifications</p>
               <p className="text-xs font-medium text-ink-soft">
                 {unreadCount === 0 ? "All caught up" : `${unreadCount} unread`}
               </p>
             </div>
-            <button
-              type="button"
-              disabled={unreadCount === 0}
-              onClick={readAll}
-              className="quiet-action px-3 py-1.5 text-xs disabled:opacity-40"
-            >
-              Mark all read
-            </button>
+            <div className="grid grid-cols-[auto_auto] items-center gap-x-2 gap-y-1">
+              <button
+                type="button"
+                disabled={loading || updating || unreadCount === 0}
+                onClick={() => updateInbox(markAllNotificationsRead)}
+                className="quiet-action whitespace-nowrap px-3 py-1.5 text-xs disabled:opacity-40"
+              >
+                Mark all as read
+              </button>
+              <button
+                type="button"
+                disabled={loading || updating || !hasReadNotifications}
+                onClick={() => updateInbox(deleteReadNotifications)}
+                aria-describedby="clear-read-alerts-help"
+                className="quiet-action whitespace-nowrap px-3 py-1.5 text-xs text-danger-700 enabled:hover:border-danger-200 enabled:hover:bg-danger-50 disabled:opacity-40"
+              >
+                Clear
+              </button>
+              <p id="clear-read-alerts-help" className="col-span-2 justify-self-end text-xs text-ink-soft">
+                read notification only
+              </p>
+            </div>
           </div>
 
           {error ? (
             <div className="status-error">{error}</div>
           ) : null}
 
-          <div className="max-h-[28rem] overflow-y-auto p-2">
+          <div className="max-h-[28rem] min-h-0 overflow-y-auto p-2">
             {loading ? (
               <div className="p-5 text-center text-sm font-medium text-ink-soft">
                 Loading notifications...
@@ -322,6 +348,7 @@ function NotificationDropdown() {
                   <button
                     key={notification.id}
                     type="button"
+                    disabled={updating}
                     onClick={() => selectNotification(notification)}
                     className={`mb-2 w-full rounded-xl border p-3 text-left transition last:mb-0 ${
                       isExpanded

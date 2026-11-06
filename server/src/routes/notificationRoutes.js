@@ -2,6 +2,7 @@ import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import {
+  deleteReadNotifications,
   getNotifications,
   readAllNotifications,
   readNotification,
@@ -14,6 +15,7 @@ export const notificationRouter = Router();
 notificationRouter.use(authenticate);
 notificationRouter.get("/", getNotifications);
 notificationRouter.patch("/read-all", readAllNotifications);
+notificationRouter.delete("/read", deleteReadNotifications);
 notificationRouter.post(
   "/admin-events/bulk-archive-failure",
   authorizeRoles("OPD_STAFF", "DOCTOR_SECRETARY"),

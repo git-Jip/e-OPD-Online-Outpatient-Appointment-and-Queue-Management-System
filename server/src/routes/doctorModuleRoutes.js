@@ -1,6 +1,6 @@
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
-import { certificateDocument, createCertificate, deleteCertificateDraft, finishCertificate, fromRequest, getCertificateEditor, getCertificateVisits, getCertificates, legacyCertificateEditor, legacyFinishCertificate, legacyPreviewCertificate, legacySaveCertificate, previewCertificate, previewUnsavedCertificate, releaseCertificate, saveCertificateDraft } from "../controllers/medicalCertificateController.js";
+import { archiveCertificate, certificateDocument, createCertificate, deleteCertificateDraft, finishCertificate, fromRequest, getCertificateEditor, getCertificateVisits, getCertificates, legacyCertificateEditor, legacyFinishCertificate, legacyPreviewCertificate, legacySaveCertificate, previewCertificate, previewUnsavedCertificate, releaseCertificate, restoreCertificate, saveCertificateDraft } from "../controllers/medicalCertificateController.js";
 import { getSignature, removeSignature, saveSignature } from "../controllers/doctorSignatureController.js";
 import { uploadDoctorSignature } from "../middleware/doctorSignatureUpload.js";
 import {
@@ -127,6 +127,8 @@ doctorModuleRouter.post("/certificates/from-request/:id", authorizeRoles("DOCTOR
 doctorModuleRouter.get("/certificates/:id", authorizeRoles("DOCTOR"), getCertificateEditor);
 doctorModuleRouter.put("/certificates/:id", authorizeRoles("DOCTOR"), certificateLimit, saveCertificateDraft);
 doctorModuleRouter.delete("/certificates/:id", authorizeRoles("DOCTOR"), certificateLimit, deleteCertificateDraft);
+doctorModuleRouter.post("/certificates/:id/archive", authorizeRoles("DOCTOR"), certificateLimit, archiveCertificate);
+doctorModuleRouter.post("/certificates/:id/restore", authorizeRoles("DOCTOR"), certificateLimit, restoreCertificate);
 doctorModuleRouter.post("/certificates/:id/preview", authorizeRoles("DOCTOR"), certificateLimit, previewCertificate);
 doctorModuleRouter.post("/certificates/:id/finalize", authorizeRoles("DOCTOR"), certificateLimit, finishCertificate);
 doctorModuleRouter.patch("/certificates/:id/release", authorizeRoles("DOCTOR"), certificateLimit, releaseCertificate);

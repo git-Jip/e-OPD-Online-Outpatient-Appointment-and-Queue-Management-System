@@ -61,6 +61,9 @@ assert.equal(paragraphs[1], draft.statement);
 const preview = await inspectPdf(await renderOfflineCertificatePdf({ context, draft, signature, preview: true }));
 assert.equal(preview.pdf.getPageCount(), 1);
 assert.match(preview.text, /OFFLINE DRAFT - NOT FOR USE/u);
+assert.match(preview.text, /MEDICAL CERTIFICATE/u);
+assert.match(preview.text, /DATE PREPARED\nJanuary 1, 2026/u);
+assert.match(preview.text, /To Whom It May Concern:/u);
 assert.match(preview.text, /Test Patient/u);
 assert.equal(preview.pdf.getPage(0).node.Resources().lookup(PDFName.of("XObject")).keys().length, 0, "Draft previews must not carry the saved signature");
 
@@ -68,13 +71,17 @@ const finished = await inspectPdf(await renderOfflineCertificatePdf({ context, d
 assert.equal(finished.pdf.getPageCount(), 1);
 assert.match(finished.text, /LOCAL-12345678-ABCD/u);
 assert.match(finished.text, /OFFLINE COPY - PENDING SYNC/u);
-assert.match(finished.text, /Online verification and release are unavailable/u);
+assert.match(finished.text, /SCOPE AND REMARKS\nThe patient was examined/u);
+assert.match(finished.text, /REMARKS AND RECOMMENDATIONS\nReturn if symptoms persist/u);
+assert.match(finished.text.replace(/\s+/gu, " "), /Online verification and release are unavailable/u);
 assert.doesNotMatch(finished.text, /https?:\/\/|verified: true/iu);
 assert.equal(finished.pdf.getPage(0).node.Resources().lookup(PDFName.of("XObject")).keys().length, 1, "Local copy contains its signature, without a verification QR");
 assert.match(finished.content, /255 0 0 85 0 0 cm/u, "The cropped signature must occupy a readable 255-point area");
 
 const long = await inspectPdf(await renderOfflineCertificatePdf({ context, draft: { ...draft, statement: "A".repeat(2000), recommendations: "Advice. ".repeat(120) }, signature, certificateNumber: "LOCAL-12345678-ABCD", preview: false }));
 assert.ok(long.pdf.getPageCount() >= 2, "Long valid remarks should flow across pages");
+assert.equal((long.text.match(/A{5,}/gu) ?? []).reduce((length, line) => length + line.length, 0), 2000);
+assert.equal((long.text.match(/Advice\./gu) ?? []).length, 120);
 assert.equal((long.text.match(/OFFLINE COPY - Verification and release pending/gu) ?? []).length, long.pdf.getPageCount(), "Every page must identify its pending status");
 
 await assert.rejects(renderOfflineCertificatePdf({ context, draft, preview: false, certificateNumber: "MC-EXISTING", signature }), /device reference/u);

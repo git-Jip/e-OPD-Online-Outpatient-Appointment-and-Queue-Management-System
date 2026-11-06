@@ -3,6 +3,7 @@ import {
   operationIdSchema,
 } from "../common/validators/operationsSchemas.js";
 import {
+  dismissReadNotifications,
   listUserNotifications,
   markAllNotificationsRead,
   markNotificationRead,
@@ -26,4 +27,9 @@ export async function readNotification(req, res) {
 export async function readAllNotifications(req, res) {
   const updatedCount = await markAllNotificationsRead(req.auth.userId);
   res.json({ message: "All notifications marked as read.", updatedCount });
+}
+
+export async function deleteReadNotifications(req, res) {
+  const deletedCount = await dismissReadNotifications(req.auth.userId);
+  res.json({ deletedCount });
 }

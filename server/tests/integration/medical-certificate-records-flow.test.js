@@ -7,8 +7,10 @@ import jwt from "jsonwebtoken";
 import sharp from "sharp";
 import { app } from "../../src/app.js";
 import { env } from "../../src/config/env.js";
+import { operationContext } from "../../src/config/operationContext.js";
 import { prisma } from "../../src/config/prisma.js";
 import { getSessionVersion } from "../../src/services/authService.js";
+import { listMedicalCertificates } from "../../src/services/medicalCertificateService.js";
 import { ensureSystemRoles } from "../../src/services/roleService.js";
 import { deleteMedicalRequestDocument, medicalRequestDocumentDirectory } from "../../src/services/documentStorageService.js";
 
@@ -505,6 +507,77 @@ try {
     assert.equal(foreignExceptions.body.exceptions.some((item) => item.id === exception.id), false);
   });
 
+  await check("archiving issued certificates is private, reversible and preserves the signed copy", async () => {
+    const original = await prisma.medicalCertificate.findUniqueOrThrow({ where: { id: ownCertificateId } });
+    const request = await prisma.medicalRequest.findUniqueOrThrow({ where: { id: original.requestId }, include: { paymentRecord: true } });
+    const pdf = await api(`/doctor/certificates/${ownCertificateId}/document`, { headers: doctorHeaders });
+    assert.equal(pdf.status, 200);
+    const token = new URL(finished.certificate.verificationUrl).pathname.split("/").at(-1);
+    const verify = await api(`/certificates/verify/${token}`);
+    const sent = await records(doctorHeaders, "?status=ISSUED");
+    assert.equal(sent.certificates.find(({ id }) => id === ownCertificateId).archivedAt, null);
+
+    const mutate = (action, headers = doctorHeaders, id = ownCertificateId) =>
+      api(`/doctor/certificates/${id}/${action}`, { headers, method: "POST" });
+    for (const action of ["archive", "restore"]) {
+      assert.equal((await api(`/doctor/certificates/${ownCertificateId}/${action}`, { method: "POST" })).status, 401);
+      assert.equal((await mutate(action, foreignHeaders)).status, 404);
+      assert.equal((await mutate(action, secretaryHeaders)).status, 403);
+      assert.equal((await mutate(action, patientHeaders)).status, 403);
+      assert.equal((await mutate(action, doctorHeaders, counterCertificateId)).status, 409);
+    }
+
+    const archives = await Promise.all([mutate("archive"), mutate("archive")]);
+    for (const result of archives) assert.equal(result.status, 200, JSON.stringify(result.body));
+    const archiveDate = archives[0].body.certificate.archivedAt;
+    assert.match(archiveDate, /^\d{4}-\d{2}-\d{2}T/u);
+    assert.equal(archives[1].body.certificate.archivedAt, archiveDate);
+    assert.equal(archives[0].body.certificate.status, "ISSUED");
+    assert.equal((await records(doctorHeaders)).certificates.some(({ id }) => id === ownCertificateId), false);
+    const archived = await records(doctorHeaders, "?status=ARCHIVED&search=NoVisits");
+    assert.equal(archived.counts.ISSUED, sent.counts.ISSUED - 1);
+    assert.equal(archived.counts.ARCHIVED, sent.counts.ARCHIVED + 1);
+    assert.equal(archived.certificates[0].id, ownCertificateId);
+    assert.equal(archived.certificates[0].canDeleteDraft, false);
+    assert.deepEqual((await records(doctorHeaders, "?status=ARCHIVED&search=NoMatchingPatient")).certificates, []);
+    assert.deepEqual((await records(foreignHeaders, "?status=ARCHIVED")).certificates, []);
+    const bootstrapRecords = await prisma.$transaction(transaction =>
+      operationContext.run({ transaction }, () => listMedicalCertificates(doctor.id)));
+    assert.deepEqual(bootstrapRecords.counts, archived.counts);
+    assert.equal(bootstrapRecords.certificates.some(({ id }) => id === ownCertificateId), false);
+
+    const doctorPdf = await api(`/doctor/certificates/${ownCertificateId}/document`, { headers: doctorHeaders });
+    const patientPdf = await api(`/patient/medical-requests/${request.id}/document`, { headers: noVisitHeaders });
+    assert.equal(doctorPdf.status, 200);
+    assert.equal(patientPdf.status, 200);
+    assert.deepEqual(doctorPdf.body, pdf.body);
+    assert.deepEqual(patientPdf.body, pdf.body);
+    assert.deepEqual((await api(`/certificates/verify/${token}`)).body, verify.body);
+    assert.deepEqual(await prisma.medicalRequest.findUniqueOrThrow({ where: { id: request.id }, include: { paymentRecord: true } }), request);
+    assert.equal((await api(`/doctor/certificates/${ownCertificateId}`, {
+      headers: doctorHeaders, method: "DELETE", body: { revision: original.revision },
+    })).status, 409);
+
+    const restores = await Promise.all([mutate("restore"), mutate("restore")]);
+    for (const result of restores) {
+      assert.equal(result.status, 200, JSON.stringify(result.body));
+      assert.equal(result.body.certificate.archivedAt, null);
+    }
+    const restored = await prisma.medicalCertificate.findUniqueOrThrow({ where: { id: ownCertificateId } });
+    assert.deepEqual({ ...restored, updatedAt: original.updatedAt }, original);
+    assert.deepEqual((await records(doctorHeaders, "?status=ISSUED")).counts, sent.counts);
+    assert.deepEqual((await records(doctorHeaders, "?status=ARCHIVED")).certificates, []);
+
+    const audit = await prisma.auditTrail.findMany({
+      where: { entityId: ownCertificateId, action: { in: ["MEDICAL_CERTIFICATE_ARCHIVED", "MEDICAL_CERTIFICATE_RESTORED"] } },
+      orderBy: { action: "asc" }, select: { action: true, actorUserId: true, oldValues: true, newValues: true },
+    });
+    assert.deepEqual(audit, [
+      { action: "MEDICAL_CERTIFICATE_ARCHIVED", actorUserId: doctor.id, oldValues: { archivedAt: null }, newValues: { archivedAt: archiveDate } },
+      { action: "MEDICAL_CERTIFICATE_RESTORED", actorUserId: doctor.id, oldValues: { archivedAt: archiveDate }, newValues: { archivedAt: null } },
+    ]);
+  });
+
   await check("patient requests attach once and retain their existing bill and delivery", async () => {
     const request = await prisma.medicalRequest.create({ data: {
       patientId: online.patient.id, appointmentId: completed.id, requestType: "MEDICAL_CERTIFICATE", purpose: "Patient's original purpose",
@@ -547,6 +620,11 @@ try {
       const row = (await records(doctorHeaders)).certificates.find((item) => item.id === id);
       assert.equal(row.canDeleteDraft, false);
       assert.equal((await api(`/doctor/certificates/${id}`, { headers: doctorHeaders, method: "DELETE", body: { revision: before.revision } })).status, 409);
+      if (row.status === "READY_FOR_RELEASE") {
+        for (const action of ["archive", "restore"]) {
+          assert.equal((await api(`/doctor/certificates/${id}/${action}`, { headers: doctorHeaders, method: "POST" })).status, 409);
+        }
+      }
       assert.deepEqual(await prisma.medicalCertificate.findUniqueOrThrow({ where: { id } }), before);
       assert.deepEqual(await sideEffectCounts(), effects);
     }

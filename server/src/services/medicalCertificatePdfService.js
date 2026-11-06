@@ -9,7 +9,7 @@ const LOGO_PATH = path.join(
   "..", "assets", "brand", "logo-lockup.png",
 );
 const MARGIN = 48;
-const CONTENT_TOP = 178;
+const CONTENT_TOP = 181;
 const BOTTOM_MARGIN = 64;
 const INK = "#172723";
 const MUTED = "#56635E";
@@ -100,7 +100,6 @@ export async function renderMedicalCertificatePdf({
     throw new TypeError("An issued certificate requires its number and verification URL.");
   }
   const scopeTemplate = snapshot.template === "PATIENT_SCOPE_V1";
-  const contentTop = scopeTemplate ? 200 : CONTENT_TOP;
   const strokes = signatureStrokes(snapshot.signature);
   let signatureImage;
   if (!preview && snapshot.signatureImage?.dataUrl) {
@@ -128,7 +127,7 @@ export async function renderMedicalCertificatePdf({
     size: "A4",
     layout: "portrait",
     bufferPages: true,
-    margins: { left: MARGIN, right: MARGIN, top: contentTop, bottom: BOTTOM_MARGIN },
+    margins: { left: MARGIN, right: MARGIN, top: CONTENT_TOP, bottom: BOTTOM_MARGIN },
     info: {
       Title: preview ? "Medical Certificate - Draft" : `Medical Certificate ${number}`,
       Author: plainText(snapshot.doctorName),
@@ -168,50 +167,43 @@ export async function renderMedicalCertificatePdf({
       doc.image(logo, MARGIN, 37, { width: logoWidth });
       doc.font("Helvetica").fontSize(8).fillColor(MUTED)
         .text("OUTPATIENT DEPARTMENT", MARGIN, 101, { width: width - 100, lineBreak: false });
-      drawVerification(doc.page.width - MARGIN - 70, 35, 70, { label: false });
-      doc.font("Times-Roman").fontSize(31).fillColor("#115E63")
-        .text("Medical Certificate", MARGIN, 133, { width, lineBreak: false });
-      doc.moveTo(MARGIN, 180).lineTo(doc.page.width - MARGIN, 180)
-        .strokeColor(RULE).lineWidth(0.8).stroke();
     } else {
       const logoWidth = Math.min(248, (64 * logo.width) / logo.height);
       doc.image(logo, (doc.page.width - logoWidth) / 2, 31, { width: logoWidth });
-      doc.moveTo(MARGIN, 108).lineTo(doc.page.width - MARGIN, 108)
-        .strokeColor(BRAND).lineWidth(1).stroke();
-      doc.font("Helvetica-Bold").fontSize(20).fillColor(INK)
-        .text("MEDICAL CERTIFICATE", MARGIN, 125, {
-          width, align: "center", lineBreak: false,
-        });
-      if (preview) {
-        doc.font("Helvetica-Bold").fontSize(9).fillColor(MUTED)
-          .text("DRAFT — Not for use", MARGIN, 153, {
-            width, align: "center", lineBreak: false,
-          });
-      }
+    }
+    doc.moveTo(MARGIN, 118).lineTo(doc.page.width - MARGIN, 118)
+      .strokeColor(INK).lineWidth(1).stroke();
+    doc.font("Times-Bold").fontSize(24).fillColor(INK)
+      .text("MEDICAL CERTIFICATE", MARGIN, 130, { width, align: "center", characterSpacing: 1.2 });
+    if (preview) {
+      doc.font("Helvetica-Bold").fontSize(9).fillColor(MUTED)
+        .text("DRAFT — Not for use", MARGIN, 157, { width, align: "center" });
     }
     doc.restore();
     bodyFont();
     doc.x = MARGIN;
-    doc.y = contentTop;
+    doc.y = CONTENT_TOP;
   }
 
-  function drawVerification(x, y, qrWidth, { label = true } = {}) {
+  const verificationWidth = 165;
+  const verificationHeight = 109;
+  function drawVerification(y) {
+    const qrWidth = 76;
+    const x = MARGIN + (verificationWidth - qrWidth) / 2;
+    doc.rect(MARGIN, y, verificationWidth, verificationHeight)
+      .strokeColor(RULE).lineWidth(0.8).stroke();
     if (qr) {
-      doc.image(qr, x, y, { width: qrWidth, height: qrWidth, link: String(verificationUrl) });
+      doc.image(qr, x, y + 7, { width: qrWidth, height: qrWidth, link: String(verificationUrl) });
     } else {
-      doc.rect(x + 4, y + 4, qrWidth - 8, qrWidth - 8)
+      doc.rect(x + 4, y + 11, qrWidth - 8, qrWidth - 8)
         .strokeColor(RULE).lineWidth(0.8).stroke();
-      doc.font("Helvetica").fontSize(scopeTemplate ? 7 : 9).fillColor(MUTED)
-        .text("Verification QR\navailable when issued", x + (scopeTemplate ? 9 : 10), y + (scopeTemplate ? 20 : 34), {
-          width: qrWidth - (scopeTemplate ? 18 : 20), align: "center", lineGap: scopeTemplate ? 2 : 3,
-        });
-    }
-    if (label) {
       doc.font("Helvetica").fontSize(8).fillColor(MUTED)
-        .text("Verify this certificate", x - 15, y + qrWidth + 6, {
-          width: qrWidth + 30, align: "center", lineBreak: false,
+        .text("Verification QR\navailable when issued", x + 8, y + 26, {
+          width: qrWidth - 16, align: "center", lineGap: 2,
         });
     }
+    doc.font("Helvetica").fontSize(8).fillColor(MUTED)
+      .text("Verify this certificate", MARGIN, y + 88, { width: verificationWidth, align: "center" });
   }
 
   // PDFKit flows long text within these margins; every automatically added page
@@ -220,7 +212,7 @@ export async function renderMedicalCertificatePdf({
   drawHeader();
 
   function ensureSpace(height) {
-    if (doc.y + height > bottom && doc.y > contentTop) doc.addPage();
+    if (doc.y + height > bottom && doc.y > CONTENT_TOP) doc.addPage();
   }
 
   function section(label, text, { gap = 15 } = {}) {
@@ -229,9 +221,14 @@ export async function renderMedicalCertificatePdf({
     bodyFont();
     const labelHeight = doc.heightOfString(label, { width });
     const lineHeight = doc.currentLineHeight(true) + 3;
-    ensureSpace(labelHeight + lineHeight + 8);
-    doc.font("Helvetica-Bold").fontSize(9).fillColor(MUTED)
-      .text(label.toUpperCase(), MARGIN, doc.y, { width });
+    ensureSpace(labelHeight + lineHeight + 14);
+    const heading = label.toUpperCase();
+    const headingTop = doc.y;
+    doc.font("Helvetica-Bold").fontSize(9).fillColor(MUTED);
+    const ruleStart = MARGIN + doc.widthOfString(heading) + 10;
+    doc.text(heading, MARGIN, headingTop, { width });
+    doc.moveTo(ruleStart, headingTop + 7).lineTo(doc.page.width - MARGIN, headingTop + 7)
+      .strokeColor(RULE).lineWidth(0.7).stroke();
     doc.y += 5;
     bodyFont();
     doc.text(value, MARGIN, doc.y, { width, lineGap: 3, paragraphGap: 5 });
@@ -244,7 +241,7 @@ export async function renderMedicalCertificatePdf({
     const values = entries.map(([label, value]) => [label, plainText(value)]);
     const rowHeight = 20 + Math.max(...values.map(([, value]) =>
       doc.heightOfString(value, { width: columnWidth, lineGap: 2 })));
-    if (rowHeight > bottom - contentTop) {
+    if (rowHeight > bottom - CONTENT_TOP) {
       for (const [label, value] of values) section(label, value);
       return;
     }
@@ -261,9 +258,15 @@ export async function renderMedicalCertificatePdf({
     doc.x = MARGIN;
   }
 
-  metadataRow([["Certificate reference", number], ["Date issued", issuedOn]]);
+  doc.font("Helvetica-Bold").fontSize(9).fillColor(MUTED)
+    .text("CERTIFICATE REFERENCE", MARGIN, CONTENT_TOP, { width: width / 2 });
+  bodyFont();
+  doc.text(number, MARGIN, CONTENT_TOP + 14, { width: width / 2 });
+  doc.text(`Date issued: ${issuedOn}`, MARGIN + width / 2, CONTENT_TOP + 14, { width: width / 2, align: "right" });
+  doc.y += 24;
+  doc.text("To Whom It May Concern:", MARGIN, doc.y, { width });
+  doc.y += 12;
   if (scopeTemplate) {
-    bodyFont();
     const specialization = plainText(snapshot.doctorSpecialization).trim();
     const subSpecialization = plainText(snapshot.doctorSubSpecialization).trim();
     const focus = subSpecialization && subSpecialization.toLowerCase() !== specialization.toLowerCase()
@@ -272,39 +275,36 @@ export async function renderMedicalCertificatePdf({
       ? `The issuing physician specializes in ${specialization}${focus}.`
       : "The issuing physician's specialization is not recorded.";
     doc.text(`This medical certificate is issued for ${plainText(snapshot.patientName)}. ${specialtySentence} The physician's scope and remarks are provided below.`,
-      MARGIN, doc.y + 6, { width, lineGap: 4, paragraphGap: 5 });
-    doc.y += 24;
+      MARGIN, doc.y, { width, lineGap: 4, paragraphGap: 5 });
+    doc.y += 20;
     section("Scope and remarks", snapshot.statement, { gap: 22 });
-    section("Additional remarks", snapshot.recommendations, { gap: 20 });
   } else {
-    const identityTop = doc.y;
-    doc.moveTo(MARGIN, identityTop).lineTo(doc.page.width - MARGIN, identityTop)
-      .strokeColor(RULE).lineWidth(0.7).stroke();
-    doc.y += 13;
-    section("Patient", snapshot.patientName, { gap: 10 });
+    doc.text(`This medical certificate is issued for ${plainText(snapshot.patientName)}.`,
+      MARGIN, doc.y, { width, lineGap: 4, paragraphGap: 5 });
+    doc.y += 16;
     if (snapshot.consultationDate) {
       metadataRow([["Date of birth", birthDate], ["Consultation date", consultationDate]]);
     } else {
       section("Date of birth", birthDate, { gap: 14 });
     }
-    section("Purpose", snapshot.purpose);
     section("Medical statement", snapshot.statement, { gap: 20 });
-    section("Recommendations", snapshot.recommendations, { gap: 20 });
   }
+  section("Remarks and recommendations", snapshot.recommendations, { gap: 20 });
+  if (!scopeTemplate) section("Purpose", snapshot.purpose);
   if (validUntil) section("Valid until", validUntil, { gap: 18 });
 
   const signatureWidth = 255;
+  const signatureX = doc.page.width - MARGIN - signatureWidth;
   const signatureImageHeight = scopeTemplate ? 86 : 68;
   const signatureLineOffset = signatureImageHeight + 8;
-  const identityWidth = width - 142;
   doc.font("Helvetica-Bold").fontSize(11);
   const name = plainText(snapshot.doctorName);
-  const nameHeight = doc.heightOfString(name, { width: identityWidth, lineGap: 2 });
+  const nameHeight = doc.heightOfString(name, { width: signatureWidth, lineGap: 2 });
   doc.font("Helvetica").fontSize(9);
   const license = `PRC License No. ${plainText(snapshot.licenseNumber)}`;
-  const licenseHeight = doc.heightOfString(license, { width: identityWidth, lineGap: 2 });
+  const licenseHeight = doc.heightOfString(license, { width: signatureWidth, lineGap: 2 });
   const signatureHeight = signatureLineOffset + 9 + nameHeight + licenseHeight + 20;
-  const identityFitsWithSignature = signatureHeight + 22 <= bottom - contentTop;
+  const identityFitsWithSignature = signatureHeight + 22 <= bottom - CONTENT_TOP;
   if (!identityFitsWithSignature) {
     // Unusually long supplied identities still print in full, using ordinary
     // page flow before the final signature rather than overflowing a fixed box.
@@ -313,23 +313,22 @@ export async function renderMedicalCertificatePdf({
   }
   // Keep the doctor's complete identity, vector signature and verification QR
   // together on the final page. Nothing is drawn into a fixed-height text box.
-  ensureSpace(Math.max(identityFitsWithSignature ? signatureHeight : 0, 139) + 22);
-  const signatureTop = scopeTemplate && identityFitsWithSignature
-    ? Math.max(doc.y + 15, bottom - signatureHeight - 3)
-    : doc.y + 15;
+  const closingHeight = Math.max(identityFitsWithSignature ? signatureHeight : signatureLineOffset + 28, verificationHeight);
+  ensureSpace(closingHeight + 22);
+  const signatureTop = Math.max(doc.y + 15, bottom - closingHeight - 3);
   const signatureScale = signatureWidth / 600;
   doc.save().strokeColor(INK).fillColor(INK).lineWidth(1.15).lineCap("round").lineJoin("round");
   for (const stroke of signatureImage || (scopeTemplate && preview) ? [] : strokes) {
     if (!stroke.length) continue;
     if (stroke.length === 1) {
-      doc.circle(MARGIN + stroke[0][0] * signatureScale,
+      doc.circle(signatureX + stroke[0][0] * signatureScale,
         signatureTop + stroke[0][1] * signatureScale, 0.6).fill();
       continue;
     }
-    doc.moveTo(MARGIN + stroke[0][0] * signatureScale,
+    doc.moveTo(signatureX + stroke[0][0] * signatureScale,
       signatureTop + stroke[0][1] * signatureScale);
     for (const [x, y] of stroke.slice(1)) {
-      doc.lineTo(MARGIN + x * signatureScale, signatureTop + y * signatureScale);
+      doc.lineTo(signatureX + x * signatureScale, signatureTop + y * signatureScale);
     }
     doc.stroke();
   }
@@ -339,24 +338,24 @@ export async function renderMedicalCertificatePdf({
     const scale = Math.min(signatureWidth / image.width, signatureImageHeight / image.height);
     const displayedWidth = image.width * scale;
     const displayedHeight = image.height * scale;
-    doc.image(image, MARGIN + (signatureWidth - displayedWidth) / 2,
+    doc.image(image, signatureX + (signatureWidth - displayedWidth) / 2,
       signatureTop + (signatureImageHeight - displayedHeight) / 2,
       { width: displayedWidth, height: displayedHeight });
   }
   const signatureLine = signatureTop + signatureLineOffset;
-  doc.moveTo(MARGIN, signatureLine).lineTo(MARGIN + signatureWidth, signatureLine)
+  doc.moveTo(signatureX, signatureLine).lineTo(signatureX + signatureWidth, signatureLine)
     .strokeColor(RULE).lineWidth(0.7).stroke();
   if (identityFitsWithSignature) {
     doc.font("Helvetica-Bold").fontSize(11).fillColor(INK)
-      .text(name, MARGIN, signatureLine + 9, { width: identityWidth, lineGap: 2 });
+      .text(name, signatureX, signatureLine + 9, { width: signatureWidth, lineGap: 2 });
     doc.font("Helvetica").fontSize(9).fillColor(MUTED)
-      .text(license, MARGIN, doc.y + 4, { width: identityWidth, lineGap: 2 });
+      .text(license, signatureX, doc.y + 4, { width: signatureWidth, lineGap: 2 });
   } else {
     doc.font("Helvetica").fontSize(9).fillColor(MUTED)
-      .text("Doctor's signature", MARGIN, signatureLine + 9, { width: identityWidth });
+      .text("Doctor's signature", signatureX, signatureLine + 9, { width: signatureWidth });
   }
 
-  if (!scopeTemplate) drawVerification(doc.page.width - MARGIN - 94, signatureTop, 94);
+  drawVerification(signatureTop + Math.max(0, closingHeight - verificationHeight - 14));
 
   const pages = doc.bufferedPageRange();
   for (let index = 0; index < pages.count; index += 1) {

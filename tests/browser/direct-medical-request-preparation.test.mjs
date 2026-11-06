@@ -142,6 +142,7 @@ try {
   await expect(page.getByRole("heading", { name: "Certificates & Requests", exact: true })).toBeVisible();
   await expect(article("Elena Santos")).toBeVisible();
   await expect(article("Marco Reyes")).toBeVisible();
+  await expect(article("Elena Santos").getByText("Submitted", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /approve/i })).toHaveCount(0);
   await expect(page.getByText(/approve valid|needs review|requests need review|approved and sent/i)).toHaveCount(0);
   await expect(article("Elena Santos").getByText("Pick it up at the hospital", { exact: true })).toBeVisible();

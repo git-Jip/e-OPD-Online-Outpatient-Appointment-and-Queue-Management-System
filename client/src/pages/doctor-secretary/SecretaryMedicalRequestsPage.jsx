@@ -209,7 +209,10 @@ export function SecretaryMedicalRequestsPage() {
             <div className="col-span-2 min-w-0 xl:col-span-1">
               <h2 className="break-words text-base font-semibold leading-6 text-ink">{request.patient?.name ?? "Patient"}</h2>
               <p className="mt-1 break-words text-sm text-ink-soft">{request.priceRule?.name ?? formatLabel(request.requestType)}</p>
-              <div className="mt-2.5 flex flex-wrap items-center gap-2"><StatusBadge kind="medicalRequest" status={request.status} label={deliveryStatus(request)} className="normal-case" /><span className="text-xs text-ink-soft">{dateLabel(request.createdAt)}</span></div>
+              <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                {request.status !== "PENDING" ? <StatusBadge kind="medicalRequest" status={request.status} label={deliveryStatus(request)} className="normal-case" /> : null}
+                <span className="text-xs text-ink-soft">{dateLabel(request.createdAt)}</span>
+              </div>
             </div>
             <div className="min-w-0">
               <p className="mb-2 text-xs font-medium text-ink-soft xl:hidden">Delivery</p>
@@ -241,7 +244,10 @@ export function SecretaryMedicalRequestsPage() {
         className="border-t border-hairline px-5 py-3 sm:px-6" /> : null}
     </section>
     {detailsRequest ? <FormDialog open onClose={closeDetails} closeDisabled={Boolean(updatingId)} title="Request details" description={detailsRequest.patient?.name ?? "Patient"} maxWidthClassName="max-w-2xl" scrollBody footer={<div className="flex justify-end"><button type="button" disabled={Boolean(updatingId)} onClick={closeDetails} className="quiet-action">Close details</button></div>}>
-      <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="text-base font-semibold text-ink">{detailsRequest.priceRule?.name ?? formatLabel(detailsRequest.requestType)}</h3><StatusBadge kind="medicalRequest" status={detailsRequest.status} label={deliveryStatus(detailsRequest)} className="normal-case" /></div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h3 className="text-base font-semibold text-ink">{detailsRequest.priceRule?.name ?? formatLabel(detailsRequest.requestType)}</h3>
+        {detailsRequest.status !== "PENDING" ? <StatusBadge kind="medicalRequest" status={detailsRequest.status} label={deliveryStatus(detailsRequest)} className="normal-case" /> : null}
+      </div>
       <dl className="mt-5 grid gap-x-6 gap-y-5 text-sm sm:grid-cols-2">
         <div><dt className="text-xs text-ink-soft">Purpose</dt><dd className="mt-1.5 whitespace-pre-wrap break-words font-medium text-ink">{detailsRequest.purpose}</dd></div>
         <div><dt className="text-xs text-ink-soft">Delivery</dt><dd className="mt-1.5 text-ink">{medicalRequestDeliveryLabel(detailsRequest.deliveryMethod)}</dd></div>

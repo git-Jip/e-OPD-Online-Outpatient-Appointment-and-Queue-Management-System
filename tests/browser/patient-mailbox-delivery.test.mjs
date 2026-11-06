@@ -1,4 +1,4 @@
-// Runs the real dashboard mailbox with fictional responses; never contacts the app API.
+// Runs the real dashboard inboxes with fictional responses; never contacts the app API.
 // Run from the repository root: node tests/browser/patient-mailbox-delivery.test.mjs
 import assert from "node:assert/strict";
 import console from "node:console";
@@ -57,6 +57,7 @@ try {
   const unexpected = [];
   const readIds = [];
   const downloadIds = [];
+  let deleteReadCalls = 0;
   page.on("pageerror", (error) => errors.push(error.message));
 
   const fixture = (id, deliveryMethod, { status = "RELEASED", read = false } = {}) => ({
@@ -72,11 +73,26 @@ try {
     fixture("pickup-second", "HOSPITAL_PICKUP"), fixture("online-read", "ONLINE", { read: true }),
     fixture("online-not-sent", "ONLINE", { status: "READY_FOR_RELEASE" }),
   ];
+  const createdAt = "2026-10-30T02:00:00Z";
+  let notifications = [
+    { id: "unread", title: "Unread visit update", createdAt, readAt: null },
+    { id: "read", title: "Read visit update", createdAt, readAt: createdAt },
+  ];
   await page.route("**/api/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     if (request.method() === "GET" && url.pathname === "/api/notifications") {
-      return route.fulfill({ json: { notifications: [], unreadCount: 0 } });
+      return route.fulfill({ json: {
+        notifications,
+        unreadCount: notifications.filter((notice) => !notice.readAt).length,
+        hasReadNotifications: notifications.some((notice) => notice.readAt),
+      } });
+    }
+    if (request.method() === "DELETE" && url.pathname === "/api/notifications/read") {
+      deleteReadCalls += 1;
+      const before = notifications.length;
+      notifications = notifications.filter((notice) => !notice.readAt);
+      return route.fulfill({ json: { deletedCount: before - notifications.length } });
     }
     if (request.method() === "GET" && url.pathname === "/api/patient/profile") {
       return route.fulfill({ json: { profile: { hasMatchingPreviousRecord: false, recordConnected: false } } });
@@ -110,8 +126,25 @@ try {
   });
   const open = () => page.goto(`http://127.0.0.1:${server.httpServer.address().port}/patient/dashboard`);
   const mailbox = page.getByRole("button", { name: "Mailbox", exact: true });
+  const notificationBell = page.getByRole("button", { name: "Notifications", exact: true });
+  const deleteRead = page.getByRole("button", { name: "Clear", exact: true });
+  const markAllRead = page.getByRole("button", { name: "Mark all as read", exact: true });
 
   await open();
+  await expect(notificationBell).toHaveText("1");
+  await notificationBell.click();
+  await expect(markAllRead).toBeEnabled();
+  await expect(deleteRead).toBeEnabled();
+  await expect(deleteRead).toHaveAccessibleDescription("read notification only");
+  await expect(page.getByText("Read visit update", { exact: true })).toBeVisible();
+  await deleteRead.click();
+  await expect(page.getByText("Unread visit update", { exact: true })).toBeVisible();
+  await expect(page.getByText("Read visit update", { exact: true })).toHaveCount(0);
+  await expect(deleteRead).toBeDisabled();
+  await expect(notificationBell).toHaveText("1");
+  assert.equal(deleteReadCalls, 1);
+  await notificationBell.click();
+
   await expect(mailbox).toHaveText("1");
   await mailbox.click();
   await expect(page.getByText("1 unread • 2 total", { exact: true })).toBeVisible();
@@ -150,6 +183,12 @@ try {
   requests = [fixture("mobile-online", "ONLINE"), fixture("mobile-onsite", "HOSPITAL_PICKUP")];
   await page.setViewportSize({ width: 390, height: 844 });
   await open();
+  await notificationBell.click();
+  await expect(markAllRead).toBeInViewport();
+  await expect(deleteRead).toBeInViewport();
+  await expect(deleteRead).toBeDisabled();
+  await expect(page.getByText("Unread visit update", { exact: true })).toBeVisible();
+  await notificationBell.click();
   await expect(mailbox).toHaveText("1");
   await mailbox.click();
   await expect(page.getByText("1 unread • 1 total", { exact: true })).toBeVisible();
@@ -159,7 +198,7 @@ try {
   assert.deepEqual(downloadIds, ["online-unread"]);
   assert.deepEqual(unexpected, []);
   assert.deepEqual(errors, []);
-  console.log("PASS online-only mailbox counts, entries, read and download actions; pickup-only empty state; mobile mailbox.");
+  console.log("PASS deleting read notifications preserves unread items and badge, plus online-only mailbox read and download actions on desktop and mobile.");
 } finally {
   if (browser) await browser.close();
   await server.close();

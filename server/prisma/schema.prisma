@@ -1285,6 +1285,7 @@ model MedicalCertificate {
   revision            Int @default(0)
   documentStoragePath String? @db.VarChar(500)
   issuedAt            DateTime?
+  archivedAt          DateTime?
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
   doctor              Doctor @relation(fields: [doctorId], references: [id], onDelete: Restrict)
@@ -1334,6 +1335,7 @@ model Notification {
   lastAttemptAt     DateTime?
   sentAt            DateTime?
   readAt            DateTime?
+  dismissedAt       DateTime?
   failureReason     String?             @db.VarChar(500)
   createdAt         DateTime            @default(now())
   user              User                @relation(fields: [userId], references: [id], onDelete: Cascade)
