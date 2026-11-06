@@ -9,7 +9,8 @@ function readPages(bytes) {
   assert.equal(bytes.subarray(0, 5).toString(), "%PDF-");
   const source = bytes.toString("latin1");
   const pages = [];
-  for (const match of source.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/gu)) {
+  // PDFKit writes LF separators. A trailing CR can be part of the compressed stream.
+  for (const match of source.matchAll(/stream\n([\s\S]*?)\nendstream/gu)) {
     let content;
     try {
       content = inflateSync(Buffer.from(match[1], "latin1")).toString("latin1");
@@ -50,13 +51,14 @@ const normal = readPages(await renderMedicalCertificatePdf(issued));
 assert.equal(normal.pages.length, 1, "a normal certificate should fit one A4 page");
 assert.match(normal.source, /\/MediaBox \[0 0 595\.28 841\.89\]/u);
 for (const expected of [
-  "MEDICAL CERTIFICATE", snapshot.patientName, snapshot.doctorName,
+  "MEDICAL CERTIFICATE", "To Whom It May Concern:", "Date issued: October 30, 2026",
+  snapshot.patientName, snapshot.doctorName, "REMARKS AND RECOMMENDATIONS",
   "PRC License No. 0012345", "MC-20261030-TEST-001", "November 2, 2026",
   "Verify this certificate", "Page 1 of 1",
 ]) assert.ok(normal.pages[0].text.includes(expected), expected);
 assert.match(normal.source, /hospital\.example\/verify\/opaque-test-token/u);
-assert.match(normal.pages[0].content, /60\.75 [\d.]+ m\n90\.5 [\d.]+ l/u,
-  "the signature should be present as vector path coordinates");
+assert.match(normal.pages[0].content, /305\.03 [\d.]+ m\n334\.78 [\d.]+ l/u,
+  "the vector signature should sit on the right side of the closing block");
 
 const uploadedSignature = await readFile(new URL("../../src/assets/brand/logo-lockup.png", import.meta.url));
 const imageSnapshot = { ...snapshot, signature: [], signatureImage: {
@@ -130,7 +132,7 @@ const scopeSnapshot = {
 };
 const scopeCertificate = readPages(await renderMedicalCertificatePdf({ ...issued, snapshot: scopeSnapshot }));
 assert.equal(scopeCertificate.pages.length, 1, "a short scope certificate fits a single A4 page");
-for (const expected of ["Medical Certificate", "OUTPATIENT DEPARTMENT", "SCOPE AND REMARKS",
+for (const expected of ["MEDICAL CERTIFICATE", "OUTPATIENT DEPARTMENT", "SCOPE AND REMARKS", "To Whom It May Concern:",
   "This medical certificate is issued for Ana Test Patient.",
   "PRC License No. 0012345", "Fit to resume usual activities."]) {
   assert.ok(scopeCertificate.pages[0].text.includes(expected), expected);
@@ -150,8 +152,9 @@ const repeatedSpecialization = readPages(await renderMedicalCertificatePdf({
 assert.ok(!repeatedSpecialization.pages[0].text.includes("with a focus on"), "identical specialty and subspecialty must not repeat");
 assert.ok(!scopeCertificate.pages[0].text.includes("MEDICAL STATEMENT"));
 assert.ok(!scopeCertificate.pages[0].text.includes("CONSULTATION DATE"));
-assert.match(scopeCertificate.pages[0].content, /\/I2 Do/u, "the scope layout embeds verification in its header");
-assert.match(scopeCertificate.pages[0].content, /\/I3 Do/u, "the scope layout retains the doctor's uploaded signature");
+assert.match(scopeCertificate.pages[0].content, /\/I2 Do/u, "the scope layout retains the doctor's uploaded signature");
+assert.match(scopeCertificate.pages[0].content, /76 0 0 -76 92\.5 [\d.]+ cm\s*\/I3 Do/u,
+  "the scope layout places the QR in the lower-left verification box");
 const scopePreview = readPages(await renderMedicalCertificatePdf({ ...issued, snapshot: scopeSnapshot, preview: true }));
 assert.ok(!scopePreview.source.includes("opaque-test-token"));
 assert.ok(!scopePreview.pages[0].content.includes("/I2 Do"), "scope previews have no applied signature or real QR");
@@ -163,7 +166,7 @@ const pagedScope = readPages(await renderMedicalCertificatePdf({
 }));
 assert.ok(pagedScope.pages.length > 2);
 for (const [index, page] of pagedScope.pages.entries()) {
-  assert.ok(page.text.includes("Medical Certificate"), "scope continuation pages retain their header");
+  assert.ok(page.text.includes("MEDICAL CERTIFICATE"), "scope continuation pages retain their header");
   assert.ok(page.text.includes(`Page ${index + 1} of ${pagedScope.pages.length}`));
 }
 const scopeText = pagedScope.pages.map((page) => page.text).join("\n");
@@ -188,7 +191,7 @@ for (const [bytes, mimeType] of [[transparentPadded, "image/png"], [whitePadded,
   assert.equal(enlarged.pages.length, 1, "padding removal must not force an extra signature page");
   assert.ok(embeddedImageSizes(enlarged.source).some(({ width, height }) => width >= 80 && width < 110 && height >= 24 && height < 50),
     "the embedded signature should contain the ink with a small margin, not the 1200x400 empty canvas");
-  const transform = enlarged.pages[0].content.match(/([\d.]+) 0 0 -([\d.]+) [\d.]+ [\d.]+ cm\s*\/I3 Do/u);
+  const transform = enlarged.pages[0].content.match(/([\d.]+) 0 0 -([\d.]+) [\d.]+ [\d.]+ cm\s*\/I2 Do/u);
   assert.ok(transform && Number(transform[1]) > 220 && Number(transform[2]) >= 80,
     "the actual signature should fill its 255x86-point box without distortion");
   assert.equal(bytes.toString("base64"), before, "rendering must not change the saved signature bytes");

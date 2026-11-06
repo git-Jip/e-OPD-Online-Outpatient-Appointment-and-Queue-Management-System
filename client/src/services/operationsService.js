@@ -17,6 +17,11 @@ export async function markAllNotificationsRead() {
   return response.data.updatedCount;
 }
 
+export async function deleteReadNotifications() {
+  const response = await api.delete("/notifications/read");
+  return response.data.deletedCount;
+}
+
 export async function getReports() {
   const response = await api.get("/staff/reports");
   return response.data.reports;

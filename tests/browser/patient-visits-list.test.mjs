@@ -107,8 +107,8 @@ try {
 
   assert.equal(roleNavigation.PATIENT.find((item) => item.to === "/patient/appointments").label, "My visits");
   await expect(page.getByRole("heading", { name: "My visits" })).toBeVisible();
-  const appointmentTab = page.getByRole("button", { name: "By appointment", exact: true });
-  const scheduleTab = page.getByRole("button", { name: "By schedule", exact: true });
+  const appointmentTab = page.getByRole("button", { name: "Appointments", exact: true });
+  const scheduleTab = page.getByRole("button", { name: "Clinic queue", exact: true });
   const pastTab = page.getByRole("button", { name: "History", exact: true });
   await expect(appointmentTab).toHaveAttribute("aria-pressed", "true");
   await expect(scheduleTab).toHaveAttribute("aria-pressed", "false");

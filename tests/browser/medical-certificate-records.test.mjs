@@ -20,7 +20,9 @@ const entry = `
   import {DoctorMedicalRequestsPage} from '/src/pages/doctor/DoctorMedicalRequestsPage.jsx';
   import {CertificateVerificationPage} from '/src/pages/CertificateVerificationPage.jsx';
   import {api} from '/src/services/api.js';
+  import {setPwaConnectionAvailable} from '/src/services/pwaActivity.js';
   import '/src/styles.css';
+  globalThis.setCertificateFixtureConnection = setPwaConnectionAvailable;
   api.defaults.baseURL=location.origin+'/api';
   createRoot(document.getElementById('root')).render(
     <MemoryRouter initialEntries={[location.pathname]}><Routes>
@@ -135,12 +137,15 @@ try {
   let patientRequests = [];
   let failNextDraftDelete = false;
   let draftDeleteGate;
-  const counts = () => Object.fromEntries(["DRAFT", "READY_FOR_RELEASE", "ISSUED"].map((status) => [status, [...rows.values()].filter((row) => row.status === status).length]));
+  const inView = (row, status) => status === "ARCHIVED"
+    ? row.status === "ISSUED" && Boolean(row.archivedAt)
+    : !row.archivedAt && (!status || row.status === status);
+  const counts = () => Object.fromEntries(["DRAFT", "READY_FOR_RELEASE", "ISSUED", "ARCHIVED"].map((status) => [status, [...rows.values()].filter((row) => inView(row, status)).length]));
   function createFixture(id, input) {
     const patient = patients.find((item) => item.id === input.patientId);
     const appointment = patient.visits.find((visit) => visit.id === input.appointmentId) ?? null;
     rows.set(id, { id, status: "DRAFT", patient, purpose: input.purpose, deliveryMethod: input.deliveryMethod, appointment,
-      updatedAt: "2026-10-30T02:00:00Z", createdAt: "2026-10-30T02:00:00Z", issuedAt: null, certificateNumber: null, payment: null, requestId: null });
+      updatedAt: "2026-10-30T02:00:00Z", createdAt: "2026-10-30T02:00:00Z", issuedAt: null, archivedAt: null, certificateNumber: null, payment: null, requestId: null });
     editors.set(id, { status: "DRAFT", context: { patient, patientId: patient.id, patientName: patient.name, dateOfBirth: patient.dateOfBirth,
       appointmentId: appointment?.id ?? null, consultationDate: appointment?.appointmentDate ?? "", doctorName: doctor.name, licenseNumber: doctor.licenseNumber,
       specialization: doctor.specialization, subSpecialization: doctor.subSpecialization,
@@ -184,7 +189,7 @@ try {
     if (url.pathname === "/api/doctor/certificates" && method === "GET") {
       const status = url.searchParams.get("status");
       const search = (url.searchParams.get("search") ?? "").toLowerCase();
-      return route.fulfill({ json: { certificates: [...rows.values()].filter((row) => (!status || row.status === status)
+      return route.fulfill({ json: { certificates: [...rows.values()].filter((row) => inView(row, status)
         && `${row.patient.name} ${row.purpose}`.toLowerCase().includes(search)).map((row) => ({ ...row,
           revision: editors.get(row.id).revision,
           canDeleteDraft: row.status === "DRAFT" && !row.documentAvailable && !editors.get(row.id).versions.length,
@@ -216,7 +221,7 @@ try {
       }
       return route.fulfill({ status: 201, json: { certificateId: "from-request", reused: true, deliveryMethod: "ONLINE" } });
     }
-    const match = url.pathname.match(/^\/api\/doctor\/certificates\/([^/]+)(?:\/(preview|finalize|release|document))?$/u);
+    const match = url.pathname.match(/^\/api\/doctor\/certificates\/([^/]+)(?:\/(preview|finalize|release|document|archive|restore))?$/u);
     if (match && editors.has(match[1])) {
       const [, id, action] = match;
       const editor = editors.get(id);
@@ -226,6 +231,12 @@ try {
         return route.fulfill({ json: { ...editor, signature: editor.status === "ISSUED" ? editor.draft.signatureImage : profileSignature } });
       }
       if (method === "GET" && action === "document") return route.fulfill({ contentType: "application/pdf", body: pdf });
+      if (method === "POST" && (action === "archive" || action === "restore")) {
+        assert.equal(record.status, "ISSUED");
+        writes.push({ action, id });
+        record.archivedAt = action === "archive" ? "2026-10-30T03:15:00Z" : null;
+        return route.fulfill({ json: { certificate: record } });
+      }
       if (method === "DELETE" && !action) {
         const input = request.postDataJSON();
         writes.push({ action: "delete-draft", id, input });
@@ -266,6 +277,14 @@ try {
   const baseUrl = `http://127.0.0.1:${server.httpServer.address().port}`;
   const workspace = page.getByRole("region", { name: "Certificate workspace", exact: true });
   const records = page.getByRole("region", { name: "Certificate records", exact: true });
+  const moreActions = (row, patientName) => row.getByRole("button", { name: `More actions for ${patientName}`, exact: true });
+  const recordMenu = (patientName) => page.getByRole("menu", { name: `Certificate actions for ${patientName}`, exact: true });
+  async function chooseRecordAction(row, patientName, action) {
+    await moreActions(row, patientName).click();
+    const menu = recordMenu(patientName);
+    await menu.getByRole("menuitem", { name: action, exact: true }).click();
+    await expect(menu).toHaveCount(0);
+  }
   const statement = workspace.getByRole("textbox", { name: /^Scope \/ remarks/ });
   const confirm = workspace.getByRole("checkbox", { name: "I have reviewed this certificate and my signature.", exact: true });
   const finish = workspace.getByRole("button", { name: "Sign and finish", exact: true });
@@ -470,17 +489,34 @@ try {
   await expect(confirm).not.toBeChecked();
   await records.getByRole("tab", { name: /^With secretary 1$/ }).click();
   const readyRow = records.getByRole("row").filter({ hasText: "Amelia Garcia" });
-  await expect(readyRow.getByRole("button", { name: "Delete draft", exact: true })).toHaveCount(0);
+  await expect(readyRow.getByRole("button", { name: "Resume", exact: true })).toBeVisible();
+  await expect(readyRow.getByRole("button", { name: "View PDF", exact: true })).toHaveCount(0);
   await expect(readyRow.getByText("Secretary handles payment and delivery", { exact: true })).toBeVisible();
   await expect(readyRow.getByRole("button", { name: "Release", exact: true })).toHaveCount(0);
-  await readyRow.getByRole("button", { name: "View PDF", exact: true }).click();
+  const readyMoreActions = moreActions(readyRow, "Amelia Garcia");
+  const ameliaMenu = recordMenu("Amelia Garcia");
+  await readyMoreActions.focus();
+  await page.keyboard.press("Enter");
+  await expect(ameliaMenu).toBeVisible();
+  await expect(ameliaMenu.getByRole("menuitem", { name: "Delete draft", exact: true })).toHaveCount(0);
+  await expect(ameliaMenu.getByRole("menuitem", { name: "Archive", exact: true })).toHaveCount(0);
+  const viewPdfItem = ameliaMenu.getByRole("menuitem", { name: "View PDF", exact: true });
+  await expect(viewPdfItem).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(ameliaMenu.getByRole("menuitem", { name: "Download", exact: true })).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(viewPdfItem).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(ameliaMenu).toHaveCount(0);
+  await expect(readyMoreActions).toBeFocused();
+  await chooseRecordAction(readyRow, "Amelia Garcia", "View PDF");
   const documentDialog = page.getByRole("dialog");
   await expect(documentDialog.getByTitle("Certificate record PDF")).toHaveAttribute("src", /^blob:/);
   const recordPreviewUrl = await documentDialog.getByTitle("Certificate record PDF").getAttribute("src");
   await documentDialog.getByRole("button", { name: "Close", exact: true }).last().click();
   await expect.poll(() => urls.revoked.includes(recordPreviewUrl)).toBe(true);
   const downloadEvent = page.waitForEvent("download");
-  await readyRow.getByRole("button", { name: "Download", exact: true }).click();
+  await chooseRecordAction(readyRow, "Amelia Garcia", "Download");
   assert.match((await downloadEvent).suggestedFilename(), /^MC-.*\.pdf$/);
   await page.clock.fastForward(1100);
   rows.get("certificate-1").payment.status = "VERIFIED";
@@ -496,7 +532,52 @@ try {
   await records.getByRole("tab", { name: /^Sent \/ completed 1$/ }).click();
   assert.equal(writes.filter((write) => write.action === "release").length, 0);
   const issuedRow = records.getByRole("row").filter({ hasText: "Amelia Garcia" });
-  await expect(issuedRow.getByRole("button", { name: "Delete draft", exact: true })).toHaveCount(0);
+  await expect(issuedRow.getByRole("button", { name: "View details", exact: true })).toBeVisible();
+  const archiveDialog = page.getByRole("alertdialog", { name: "Archive certificate?", exact: true });
+  await moreActions(issuedRow, "Amelia Garcia").click();
+  await expect(ameliaMenu).toBeVisible();
+  await page.screenshot({ path: path.join(temporaryDirectory, "certificate-records-menu-desktop.png") });
+  await expect(ameliaMenu.getByRole("menuitem", { name: "Delete draft", exact: true })).toHaveCount(0);
+  await ameliaMenu.getByRole("menuitem", { name: "Archive", exact: true }).click();
+  await expect(ameliaMenu).toHaveCount(0);
+  await expect(archiveDialog).toContainText("Amelia Garcia");
+  await archiveDialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  assert.equal(writes.filter((write) => write.action === "archive").length, 0);
+  await chooseRecordAction(issuedRow, "Amelia Garcia", "Archive");
+  await page.evaluate(() => globalThis.setCertificateFixtureConnection(false));
+  await archiveDialog.getByRole("button", { name: "Archive", exact: true }).click();
+  await expect(archiveDialog.getByRole("alert")).toHaveText("Reconnect to archive certificates.");
+  assert.equal(writes.filter((write) => write.action === "archive").length, 0);
+  await page.evaluate(() => globalThis.setCertificateFixtureConnection(true));
+  await archiveDialog.getByRole("button", { name: "Archive", exact: true }).click();
+  await expect(records.getByRole("status")).toHaveText("Certificate archived.");
+  await expect(issuedRow).toHaveCount(0);
+  const archivedTab = records.getByRole("tab", { name: "Archived 1", exact: true });
+  await page.evaluate(() => globalThis.setCertificateFixtureConnection(false));
+  await archivedTab.focus();
+  await page.keyboard.press("Enter");
+  await expect(records.getByRole("alert")).toHaveText("Reconnect to view archived certificates.");
+  await expect(records.getByText("No certificates in this view.")).toHaveCount(0);
+  await page.evaluate(() => globalThis.setCertificateFixtureConnection(true));
+  await records.getByRole("tab", { name: "Sent / completed 0", exact: true }).click();
+  await archivedTab.click();
+  await moreActions(issuedRow, "Amelia Garcia").click();
+  await expect(ameliaMenu.getByRole("menuitem", { name: "Delete draft", exact: true })).toHaveCount(0);
+  await expect(ameliaMenu.getByRole("menuitem", { name: "Download", exact: true })).toBeVisible();
+  await expect(ameliaMenu.getByRole("menuitem", { name: "Print", exact: true })).toBeVisible();
+  await ameliaMenu.getByRole("menuitem", { name: "View PDF", exact: true }).click();
+  await expect(ameliaMenu).toHaveCount(0);
+  await expect(documentDialog.getByTitle("Certificate record PDF")).toHaveAttribute("src", /^blob:/);
+  await documentDialog.getByRole("button", { name: "Close", exact: true }).last().click();
+  await chooseRecordAction(issuedRow, "Amelia Garcia", "Restore");
+  await page.getByRole("alertdialog", { name: "Restore certificate?", exact: true }).getByRole("button", { name: "Restore", exact: true }).click();
+  await expect(records.getByRole("status")).toHaveText("Certificate restored.");
+  await expect(issuedRow).toHaveCount(0);
+  await expect(records.getByRole("tab", { name: "Archived 0", exact: true })).toBeVisible();
+  assert.deepEqual(writes.filter((write) => ["archive", "restore"].includes(write.action)), [
+    { action: "archive", id: "certificate-1" }, { action: "restore", id: "certificate-1" },
+  ]);
+  await records.getByRole("tab", { name: "Sent / completed 1", exact: true }).click();
   await issuedRow.getByRole("button", { name: "View details", exact: true }).click();
   await expect(statement).toBeDisabled();
   await expect(workspace.getByRole("checkbox")).toHaveCount(0);
@@ -627,18 +708,21 @@ try {
   const otherDeleteRow = records.getByRole("row").filter({ hasText: "Draft deletion other" });
   const historyDraftRow = records.getByRole("row").filter({ hasText: "Draft with generated history" });
   const deleteDialog = page.getByRole("alertdialog", { name: "Delete draft?", exact: true });
-  await expect(historyDraftRow.getByRole("button", { name: "Delete draft", exact: true })).toHaveCount(0);
+  await expect(moreActions(historyDraftRow, "Amelia Garcia")).toHaveCount(0);
   await activeDeleteRow.getByRole("button", { name: "Resume", exact: true }).click();
   await expect(statement).toHaveValue("Saved scope for Draft deletion active.");
   const beforeDeleteCancel = writes.filter((write) => write.action === "delete-draft").length;
-  await activeDeleteRow.getByRole("button", { name: "Delete draft", exact: true }).click();
+  await moreActions(activeDeleteRow, "Amelia Garcia").click();
+  await expect(ameliaMenu.getByRole("menuitem")).toHaveCount(1);
+  await ameliaMenu.getByRole("menuitem", { name: "Delete draft", exact: true }).click();
+  await expect(ameliaMenu).toHaveCount(0);
   await expect(deleteDialog).toContainText("Amelia Garcia");
   await deleteDialog.getByRole("button", { name: "Keep draft", exact: true }).click();
   await expect(deleteDialog).toHaveCount(0);
   assert.equal(writes.filter((write) => write.action === "delete-draft").length, beforeDeleteCancel, "Cancelling deletion must not send a request.");
   await expect(statement).toHaveValue("Saved scope for Draft deletion active.");
   failNextDraftDelete = true;
-  await activeDeleteRow.getByRole("button", { name: "Delete draft", exact: true }).click();
+  await chooseRecordAction(activeDeleteRow, "Amelia Garcia", "Delete draft");
   await deleteDialog.getByRole("button", { name: "Delete draft", exact: true }).click();
   await expect(deleteDialog).toContainText("This draft changed. Reload it before deleting.");
   assert.ok(rows.has("delete-active"));
@@ -650,7 +734,7 @@ try {
   await workspace.getByRole("button", { name: "Change signature", exact: true }).click();
   await drawSignature(signatureCanvas);
   const preservedDeleteDrawing = await signatureCanvas.evaluate((canvas) => canvas.toDataURL());
-  await otherDeleteRow.getByRole("button", { name: "Delete draft", exact: true }).click();
+  await chooseRecordAction(otherDeleteRow, "Amelia Garcia", "Delete draft");
   draftDeleteGate = deferred();
   await deleteDialog.getByRole("button", { name: "Delete draft", exact: true }).click();
   await expect(deleteDialog.getByRole("button", { name: "Working...", exact: true })).toBeDisabled();
@@ -665,7 +749,7 @@ try {
   assert.equal(await signatureCanvas.evaluate((canvas) => canvas.toDataURL()), preservedDeleteDrawing, "Deleting another draft must preserve the current unsaved drawing.");
   await expect(records.getByRole("tab", { name: `Drafts ${counts().DRAFT}`, exact: true })).toBeVisible();
 
-  await activeDeleteRow.getByRole("button", { name: "Delete draft", exact: true }).click();
+  await chooseRecordAction(activeDeleteRow, "Amelia Garcia", "Delete draft");
   await deleteDialog.getByRole("button", { name: "Delete draft", exact: true }).click();
   await expect(deleteDialog).toHaveCount(0);
   await expect(activeDeleteRow).toHaveCount(0);
@@ -676,7 +760,7 @@ try {
   assert.ok(rows.has("delete-history"), "A draft with a generated version must remain protected.");
   assert.deepEqual(unexpected, []); assert.deepEqual(errors, []);
   assert.ok(reads.includes("/api/doctor/certificates/patients"));
-  process.stdout.write(`Certificate records browser checks passed: ordinary certificate form without paper decoration, keyboard patient autocomplete, focused PDF preview dialog, automatic doctor specialty and selectable delivery, registered patients and walk-ins without linked visits, certificate-only signature drawing/save/reuse without profile controls, empty/dot/undo/clear validation and failed/pending-save preservation, separate patient-request tab, private draft records and pure previews, CAS and retry recovery, signature/review gates, secretary delivery handoff, PDF view/download cleanup, read-only issued copies, and desktop/mobile fit. Screenshots: ${temporaryDirectory}\n`);
+  process.stdout.write(`Certificate records browser checks passed: ordinary certificate form without paper decoration, keyboard patient autocomplete, focused PDF preview dialog, automatic doctor specialty and selectable delivery, registered patients and walk-ins without linked visits, certificate-only signature drawing/save/reuse without profile controls, empty/dot/undo/clear validation and failed/pending-save preservation, separate patient-request tab, private draft records and pure previews, CAS and retry recovery, signature/review gates, secretary delivery handoff, PDF view/download cleanup, issued archive/restore with connection checks, read-only issued copies, and desktop/mobile fit. Screenshots: ${temporaryDirectory}\n`);
 } finally {
   await browser?.close();
   await server.close();

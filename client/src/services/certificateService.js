@@ -1,5 +1,7 @@
 import { api } from "./api.js";
+import { isPwaConnectionAvailable } from "./pwaActivity.js";
 import { getPwaCachedResponse, isPwaOfflineMode, savePwaOfflineSignature } from "./pwaOffline/index.js";
+import { offlineError } from "./pwaOffline/policy.js";
 
 async function localPdf(editor, draft, { preview = true } = {}) {
   const { loadOfflineCertificateLogo, renderOfflineCertificatePdf } = await import("../components/medical/offlineCertificatePdf.js");
@@ -41,7 +43,13 @@ function certificatePath(certificateId) {
 }
 
 export async function getMedicalCertificates({ status = "DRAFT", search = "", signal } = {}) {
-  const response = await api.get("/doctor/certificates", { params: { status, search }, signal });
+  const archived = status === "ARCHIVED";
+  if (archived && !isPwaConnectionAvailable()) {
+    throw offlineError("Reconnect to view archived certificates.");
+  }
+  const response = await api.get("/doctor/certificates", {
+    params: { status, search }, signal, pwaBypass: archived,
+  });
   return response.data;
 }
 
@@ -124,6 +132,18 @@ export async function saveMedicalCertificateDraft(requestId, draft, revision) {
 
 export async function deleteMedicalCertificateDraft(certificateId, revision) {
   const response = await api.delete(certificatePath(certificateId), { data: { revision } });
+  return response.data;
+}
+
+export async function archiveMedicalCertificate(certificateId) {
+  if (!isPwaConnectionAvailable()) throw offlineError("Reconnect to archive certificates.");
+  const response = await api.post(`${certificatePath(certificateId)}/archive`, null, { pwaBypass: true });
+  return response.data;
+}
+
+export async function restoreMedicalCertificate(certificateId) {
+  if (!isPwaConnectionAvailable()) throw offlineError("Reconnect to restore certificates.");
+  const response = await api.post(`${certificatePath(certificateId)}/restore`, null, { pwaBypass: true });
   return response.data;
 }
 

@@ -87,7 +87,7 @@ This figure illustrates the Appointment Management Module, which consists of Act
 
 ### 1.3.1 Active Appointments
 
-The Active Appointments submodule displays pending, confirmed, checked-in, in-queue, and in-consultation appointments with doctor information, appointment date and time or clinic-queue context, checkup concern, current status, and access to the Doctors Module for another booking. The My visits page groups these records into By appointment and By schedule views and opens the corresponding view after a successful booking. Each active view initially displays up to five records and offers access to the complete list. A confirmed by-appointment record explains that clinic check-in is available from thirty minutes before through fifteen minutes after the reserved start time and that the queue number is issued after arrival is verified. Active records prioritize the nearest scheduled visit.
+The Active Appointments submodule displays pending, confirmed, checked-in, in-queue, and in-consultation appointments with doctor information, appointment date and time or clinic-queue context, checkup concern, current status, and access to the Doctors Module for another booking. The My visits page groups these records into Appointments and Clinic queue views and opens the corresponding view after a successful booking. Each active view initially displays up to five records and offers access to the complete list. A confirmed by-appointment record explains that clinic check-in is available from thirty minutes before through fifteen minutes after the reserved start time and that the queue number is issued after arrival is verified. Active records prioritize the nearest scheduled visit.
 
 ### 1.3.2 Past Appointment Records
 
@@ -256,7 +256,7 @@ The Notification List submodule displays persisted notifications for the patient
 
 ### 1.8.3 Read Status Management
 
-The Read Status Management submodule allows the patient to mark individual notifications as read or mark all notifications as read.
+The Read Status Management submodule allows the patient to mark individual notifications as read or mark all notifications as read. The Clear button removes read notifications from the inbox and keeps unread notifications visible.
 
 ## 1.9 Account Security Module
 

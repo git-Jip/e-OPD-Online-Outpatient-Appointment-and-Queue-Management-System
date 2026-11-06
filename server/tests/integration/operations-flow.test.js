@@ -158,7 +158,8 @@ try {
     },
   });
   appointmentId = appointment.id;
-  await prisma.notification.create({
+  const notificationKey = `operations-notification-${stamp}`;
+  const readNotification = await prisma.notification.create({
     data: {
       userId: patientUserId,
       appointmentId,
@@ -168,6 +169,7 @@ try {
       title: "Operations test",
       message: "Notification inbox test.",
       sentAt: new Date(),
+      deduplicationKey: notificationKey,
     },
   });
 
@@ -187,12 +189,46 @@ try {
   };
   const inbox = await request("/notifications", { headers: patientHeaders });
   assert.equal(inbox.unreadCount, 1);
+  assert.equal(inbox.hasReadNotifications, false);
   await request(`/notifications/${inbox.notifications[0].id}/read`, {
     method: "PATCH",
     headers: patientHeaders,
   });
   const readInbox = await request("/notifications", { headers: patientHeaders });
   assert.equal(readInbox.unreadCount, 0);
+  assert.equal(readInbox.hasReadNotifications, true);
+
+  const [unreadNotification, smsNotification, staffNotification] = await Promise.all([
+    prisma.notification.create({ data: {
+      userId: patientUserId, type: "GENERAL", channel: "IN_APP",
+      title: "Unread in-app notification", message: "Keep this unread notification.",
+    } }),
+    prisma.notification.create({ data: {
+      userId: patientUserId, type: "GENERAL", channel: "SMS", status: "SENT",
+      title: "Read SMS notification", message: "Keep the SMS record.", readAt: new Date(),
+    } }),
+    prisma.notification.create({ data: {
+      userId: staffUserId, type: "GENERAL", channel: "IN_APP",
+      title: "Another user's read notification", message: "Keep the staff notification.", readAt: new Date(),
+    } }),
+  ]);
+  const deleteOptions = { method: "DELETE", headers: patientHeaders };
+  assert.equal((await request("/notifications/read", deleteOptions)).deletedCount, 1);
+  assert.equal((await request("/notifications/read", deleteOptions)).deletedCount, 0);
+  const remainingInbox = await request("/notifications", { headers: patientHeaders });
+  assert.deepEqual(remainingInbox.notifications.map(({ id }) => id), [unreadNotification.id]);
+  assert.equal(remainingInbox.unreadCount, 1);
+  assert.equal(remainingInbox.hasReadNotifications, false);
+  const retained = await prisma.notification.findUniqueOrThrow({ where: { deduplicationKey: notificationKey } });
+  assert.equal(retained.id, readNotification.id);
+  assert.ok(retained.dismissedAt);
+  assert.equal(await prisma.notification.count({
+    where: { id: { in: [unreadNotification.id, smsNotification.id, staffNotification.id] }, dismissedAt: null },
+  }), 3);
+  const markDismissed = await request(`/notifications/${retained.id}/read`, {
+    method: "PATCH", headers: patientHeaders, raw: true,
+  });
+  assert.equal(markDismissed.status, 404);
 
   const staffLogin = await request("/auth/login", {
     method: "POST",

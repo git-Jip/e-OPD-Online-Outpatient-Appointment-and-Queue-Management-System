@@ -529,7 +529,7 @@ This table stores requests for documents such as medical certificates, abstracts
 | --- | --- |
 | **Name:** | `Notification` |
 | **Description:** | This table stores in-app and SMS messages addressed to one account, with their delivery and read state. |
-| **Contents:** | Notification = (id + userId + appointmentId + queueEntryId + medicalRequestId + type + channel + status + title + message + recipient + deduplicationKey + providerMessageId + attemptCount + lastAttemptAt + sentAt + readAt + failureReason + createdAt) |
+| **Contents:** | Notification = (id + userId + appointmentId + queueEntryId + medicalRequestId + type + channel + status + title + message + recipient + deduplicationKey + providerMessageId + attemptCount + lastAttemptAt + sentAt + readAt + dismissedAt + failureReason + createdAt) |
 
 | Field Name | Data type | Null | Description |
 | --- | --- | --- | --- |
@@ -550,6 +550,7 @@ This table stores requests for documents such as medical certificates, abstracts
 | lastAttemptAt | timestamp | Yes | Date and time of the last delivery attempt |
 | sentAt | timestamp | Yes | Date and time the message was sent |
 | readAt | timestamp | Yes | Date and time the recipient read the message |
+| dismissedAt | timestamp | Yes | Date and time the recipient removed the read notification from the inbox |
 | failureReason | varchar(500) | Yes | Reason delivery failed |
 | createdAt | timestamp | No | Date and time the record was created |
 

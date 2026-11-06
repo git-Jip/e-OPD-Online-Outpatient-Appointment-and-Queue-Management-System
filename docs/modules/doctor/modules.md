@@ -159,22 +159,23 @@ The Professional Information submodule allows the doctor to update editable pers
 
 The Booking Configuration submodule allows the doctor to set whether patients can see the doctor in the booking list and whether the doctor accepts visits by schedule or by appointment.
 
-## 1.6 Medical Requests Module
+## 1.6 Certificates & Requests Module
 
-The Medical Requests Module allows the doctor to prepare approved patient medical document requests, monitor secretary-posted payment readiness, and release prepared documents after secretary payment verification.
+The Certificates & Requests Module allows the doctor to manage their certificates, prepare approved patient medical document requests, monitor secretary-posted payment readiness, and release prepared documents after secretary payment verification.
 
-### Figure 6: Hierarchical Diagram of Medical Requests Module
+### Figure 6: Hierarchical Diagram of Certificates & Requests Module
 
 ```mermaid
 flowchart TB
-    M["Medical Requests<br/>1.6"]
+    M["Certificates & Requests<br/>1.6"]
     M --> A["Preparation Filters<br/>1.6.1"]
     M --> B["Compact Request Worklist<br/>1.6.2"]
     M --> C["Request Details<br/>1.6.3"]
     M --> D["Document Actions<br/>1.6.4"]
+    M --> E["Certificate Records<br/>1.6.5"]
 ```
 
-This figure illustrates the Medical Requests Module, which consists of Preparation Filters, Compact Request Worklist, Request Details, and Document Actions submodules.
+This figure illustrates the Certificates & Requests Module, which consists of Preparation Filters, Compact Request Worklist, Request Details, Document Actions, and Certificate Records submodules.
 
 ### 1.6.1 Preparation Filters
 
@@ -191,6 +192,10 @@ The Request Details submodule opens only when the doctor selects View details an
 ### 1.6.4 Document Actions
 
 The Document Actions submodule allows the doctor to upload or replace a prepared PDF, JPG, or PNG document for in-review or ready requests, remove an editable prepared document, and release a prepared document only after the related payment is verified by the secretary. Medical certificate upload requires an issue date, defaulted to the current hospital date, and provides an optional doctor-controlled valid-until date. File selection is retained immediately, invalid type, size, or certificate date order is reported before upload, progress remains visible during transfer, background worklist refresh pauses until completion, and document uploads use a longer request timeout than ordinary page data.
+
+### 1.6.5 Certificate Records
+
+The Certificate Records submodule groups the doctor's certificates into Drafts, With secretary, Sent / completed, and Archived. Each row displays Resume or View details and groups its other available actions in the More actions menu. The doctor can delete an eligible unfinished draft. Archive moves a sent or completed certificate to Archived, and Restore returns it to Sent / completed. Archived certificates retain their signed PDF, patient access, payment history, and verification. The doctor needs an active connection to view or change the archive.
 
 ## 1.7 Notifications Module
 
@@ -218,7 +223,7 @@ The Notification List submodule displays persisted notifications for the signed-
 
 ### 1.7.3 Read Status Management
 
-The Read Status Management submodule allows the user to mark individual notifications as read or mark all notifications as read.
+The Read Status Management submodule allows the user to mark individual notifications as read or mark all notifications as read. The Clear button removes read notifications from the inbox and keeps unread notifications visible.
 
 ## 1.8 Account Security Module
 

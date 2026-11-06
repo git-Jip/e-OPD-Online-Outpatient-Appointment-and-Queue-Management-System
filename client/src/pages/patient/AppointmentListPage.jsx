@@ -23,8 +23,8 @@ const activeStatuses = [
 ];
 const cancellableStatuses = ["PENDING", "CONFIRMED", "CHECKED_IN", "IN_QUEUE"];
 const visitTabs = [
-  { label: "By appointment", value: "APPOINTMENT" },
-  { label: "By schedule", value: "SCHEDULE" },
+  { label: "Appointments", value: "APPOINTMENT" },
+  { label: "Clinic queue", value: "SCHEDULE" },
   { label: "History", value: "HISTORY" },
 ];
 

@@ -4,6 +4,8 @@ import { certificateDraftError } from "./medicalCertificateUtils.js";
 const PAGE = [595.28, 841.89];
 const MARGIN = 48;
 const WIDTH = PAGE[0] - MARGIN * 2;
+const CONTENT_TOP = 620;
+const CONTENT_BOTTOM = 95;
 const INK = rgb(0.09, 0.15, 0.13);
 const MUTED = rgb(0.34, 0.39, 0.37);
 const RULE = rgb(0.84, 0.88, 0.85);
@@ -78,7 +80,7 @@ export async function renderOfflineCertificatePdf({ context, draft, signature = 
   const pdf = await PDFDocument.create();
   const regular = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
-  const title = await pdf.embedFont(StandardFonts.TimesRoman);
+  const title = await pdf.embedFont(StandardFonts.TimesRomanBold);
   const supported = new Set(regular.getCharacterSet());
   const number = preview ? "DRAFT - OFFLINE PREVIEW" : plainText(certificateNumber);
   pdf.setTitle(preview ? "Medical Certificate - Offline Draft" : `Medical Certificate - ${number}`);
@@ -126,62 +128,99 @@ export async function renderOfflineCertificatePdf({ context, draft, signature = 
     if (logo) page.drawImage(logo, { x: MARGIN, y: 740, ...logo.scaleToFit(170, 58) });
     else page.drawText("BALAYAN BAYVIEW HOSPITAL", { x: MARGIN, y: 780, size: 13, font: bold, color: BRAND });
     page.drawText("OUTPATIENT DEPARTMENT", { x: MARGIN, y: 728, size: 8, font: regular, color: MUTED });
-    page.drawText("Medical Certificate", { x: MARGIN, y: 682, size: 31, font: title, color: BRAND });
-    page.drawText(preview ? "OFFLINE DRAFT - NOT FOR USE" : "OFFLINE COPY - PENDING SYNC", {
-      x: MARGIN, y: 658, size: 9, font: bold, color: MUTED,
+    page.drawLine({ start: { x: MARGIN, y: 712 }, end: { x: PAGE[0] - MARGIN, y: 712 }, color: INK, thickness: 0.8 });
+    const heading = "MEDICAL CERTIFICATE";
+    page.drawText(heading, {
+      x: (PAGE[0] - title.widthOfTextAtSize(heading, 26)) / 2, y: 676, size: 26, font: title, color: INK,
     });
-    page.drawLine({ start: { x: MARGIN, y: 642 }, end: { x: PAGE[0] - MARGIN, y: 642 }, color: RULE, thickness: 0.8 });
-    y = 620;
+    const status = preview ? "OFFLINE DRAFT - NOT FOR USE" : "OFFLINE COPY - PENDING SYNC";
+    page.drawText(status, { x: (PAGE[0] - bold.widthOfTextAtSize(status, 9)) / 2, y: 655, size: 9, font: bold, color: MUTED });
+    y = CONTENT_TOP;
   }
-  function ensureSpace(height) { if (y - height < 95) newPage(); }
-  async function paragraph(value, { size = 11, weight = false, color = INK, gap = 14 } = {}) {
+  function ensureSpace(height) { if (y - height < CONTENT_BOTTOM) newPage(); }
+  function wrap(value, size, weight, width) {
+    const lines = [];
     for (const raw of plainText(value).split("\n")) {
       let line = "";
       const words = raw.replace(/\t/gu, "    ").split(/ +/u);
       for (const word of words) {
         const next = line ? `${line} ${word}` : word;
-        if (measure(next, size, weight) <= WIDTH) { line = next; continue; }
-        if (line) { ensureSpace(size + 5); await draw(line, MARGIN, y, size, weight, color); y -= size + 5; line = ""; }
+        if (measure(next, size, weight) <= width) { line = next; continue; }
+        if (line) { lines.push(line); line = ""; }
         for (const character of word) {
-          if (line && measure(line + character, size, weight) > WIDTH) {
-            ensureSpace(size + 5); await draw(line, MARGIN, y, size, weight, color); y -= size + 5; line = "";
+          if (line && measure(line + character, size, weight) > width) {
+            lines.push(line);
+            line = "";
           }
           line += character;
         }
       }
-      ensureSpace(size + 5); await draw(line, MARGIN, y, size, weight, color); y -= size + 5;
+      lines.push(line);
+    }
+    return lines;
+  }
+  async function paragraph(value, { x = MARGIN, width = WIDTH, size = 11, weight = false, color = INK, gap = 14 } = {}) {
+    for (const line of wrap(value, size, weight, width)) {
+      ensureSpace(size + 5);
+      await draw(line, x, y, size, weight, color);
+      y -= size + 5;
     }
     y -= gap;
   }
-  async function section(label, value) {
+  async function section(label, value, { ruled = false } = {}) {
     if (!value) return;
     ensureSpace(48);
-    await paragraph(label.toUpperCase(), { size: 9, weight: true, color: MUTED, gap: 3 });
+    const heading = label.toUpperCase();
+    await draw(heading, MARGIN, y, 9, true, MUTED);
+    if (ruled) {
+      const start = MARGIN + measure(heading, 9, true) + 9;
+      page.drawLine({ start: { x: start, y: y + 2 }, end: { x: PAGE[0] - MARGIN, y: y + 2 }, color: RULE, thickness: 0.8 });
+    }
+    y -= 17;
     await paragraph(value);
   }
 
   newPage();
-  await section("Device reference", number);
-  await section("Date prepared", issueDate);
+  const rightEdge = PAGE[0] - MARGIN;
+  const dateLabel = "DATE PREPARED";
+  await draw(dateLabel, rightEdge - measure(dateLabel, 9, true), y, 9, true, MUTED);
+  await draw(issueDate, rightEdge - measure(issueDate, 11), y - 17);
+  await paragraph("DEVICE REFERENCE", { size: 9, weight: true, color: MUTED, gap: 3 });
+  await paragraph(number, { width: WIDTH - 160, gap: 19 });
   const paragraphs = offlineCertificateParagraphs(context, draft);
+  await paragraph("To Whom It May Concern:", { gap: 9 });
   await paragraph(paragraphs[0]);
-  await section("Scope and remarks", paragraphs[1]);
-  await section("Additional remarks", paragraphs[2]);
+  await section("Scope and remarks", paragraphs[1], { ruled: true });
+  await section("Remarks and recommendations", paragraphs[2], { ruled: true });
   if (draft.validUntil) await section("Valid until", dateText(draft.validUntil));
-  ensureSpace(177);
-  y -= 5;
+  const signatureWidth = 255;
+  const signatureX = rightEdge - signatureWidth;
+  const license = `PRC License No. ${plainText(context.licenseNumber)}`;
+  const identityHeight = wrap(context.doctorName, 11, true, signatureWidth).length * 16 + 2 +
+    wrap(license, 9, false, signatureWidth).length * 14 + 4;
+  const signatureBlockHeight = Math.min(114 + identityHeight, CONTENT_TOP - CONTENT_BOTTOM - 5);
+  ensureSpace(signatureBlockHeight + 5);
+  y = Math.min(y - 5, CONTENT_BOTTOM + signatureBlockHeight);
   if (signature?.dataUrl && !preview) {
     const image = IMAGE_PATTERN.exec(signature.dataUrl)[1] === "jpeg"
       ? await pdf.embedJpg(signature.dataUrl) : await pdf.embedPng(signature.dataUrl);
-    const dimensions = image.scaleToFit(255, 86);
-    page.drawImage(image, { x: MARGIN + (255 - dimensions.width) / 2, y: y - 86, ...dimensions });
+    const dimensions = image.scaleToFit(signatureWidth, 86);
+    page.drawImage(image, { x: signatureX + (signatureWidth - dimensions.width) / 2, y: y - 86, ...dimensions });
   }
   y -= 95;
-  page.drawLine({ start: { x: MARGIN, y }, end: { x: MARGIN + 255, y }, thickness: 0.7, color: RULE });
+  page.drawLine({ start: { x: signatureX, y }, end: { x: rightEdge, y }, thickness: 0.7, color: RULE });
   y -= 19;
-  await paragraph(context.doctorName, { weight: true, gap: 2 });
-  await paragraph(`PRC License No. ${plainText(context.licenseNumber)}`, { size: 9, color: MUTED, gap: 4 });
-  await paragraph("Online verification and release are unavailable until this certificate is synced. Payment and delivery checks still apply.", { size: 9, color: MUTED });
+  await paragraph(context.doctorName, { x: signatureX, width: signatureWidth, weight: true, gap: 2 });
+  await paragraph(license, { x: signatureX, width: signatureWidth, size: 9, color: MUTED, gap: 4 });
+
+  const noticeWidth = signatureX - MARGIN - 28;
+  const notice = "Online verification and release are unavailable until this certificate is synced. Payment and delivery checks still apply.";
+  const noticeLines = wrap(notice, 9, false, noticeWidth - 20);
+  const noticeHeight = noticeLines.length * 13 + 17;
+  page.drawRectangle({ x: MARGIN, y: CONTENT_BOTTOM, width: noticeWidth, height: noticeHeight, borderColor: RULE, borderWidth: 0.8 });
+  for (const [index, line] of noticeLines.entries()) {
+    await draw(line, MARGIN + 10, CONTENT_BOTTOM + noticeHeight - 16 - index * 13, 9, false, MUTED);
+  }
   const pages = pdf.getPages();
   for (let index = 0; index < pages.length; index += 1) {
     pages[index].drawLine({ start: { x: MARGIN, y: 57 }, end: { x: PAGE[0] - MARGIN, y: 57 }, color: RULE, thickness: 0.7 });

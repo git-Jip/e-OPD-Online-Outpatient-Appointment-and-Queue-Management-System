@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { certificateForLegacyRequest, createMedicalCertificateFromRequest, deleteMedicalCertificateDraft, finishMedicalCertificate, getMedicalCertificateDocument, getMedicalCertificateEditor, listMedicalCertificatePatients, listMedicalCertificates, previewMedicalCertificate, previewUnsavedMedicalCertificate, releaseMedicalCertificate, saveMedicalCertificateDraft, startMedicalCertificate, verifyMedicalCertificate } from "../services/medicalCertificateService.js";
+import { certificateForLegacyRequest, changeMedicalCertificateArchive, createMedicalCertificateFromRequest, deleteMedicalCertificateDraft, finishMedicalCertificate, getMedicalCertificateDocument, getMedicalCertificateEditor, listMedicalCertificatePatients, listMedicalCertificates, previewMedicalCertificate, previewUnsavedMedicalCertificate, releaseMedicalCertificate, saveMedicalCertificateDraft, startMedicalCertificate, verifyMedicalCertificate } from "../services/medicalCertificateService.js";
 const idOf = req => z.string().uuid().parse(req.params.id);
 const pdf = (res, bytes, fileName = "medical-certificate-preview.pdf") => res.type("application/pdf").set("Content-Disposition", `inline; filename="${fileName}"`).send(bytes);
 export async function getCertificateVisits(req, res) { res.json(await listMedicalCertificatePatients(req.auth.userId, req.query)); }
@@ -9,6 +9,8 @@ export async function fromRequest(req, res) { res.status(201).json(await createM
 export async function getCertificateEditor(req, res) { res.json(await getMedicalCertificateEditor(req.auth.userId, idOf(req))); }
 export async function saveCertificateDraft(req, res) { res.json(await saveMedicalCertificateDraft(req.auth.userId, idOf(req), req.body)); }
 export async function deleteCertificateDraft(req, res) { res.json(await deleteMedicalCertificateDraft(req.auth.userId, idOf(req), req.body, { ipAddress: req.ip, userAgent: req.get("user-agent") })); }
+export async function archiveCertificate(req, res) { res.json(await changeMedicalCertificateArchive(req.auth.userId, idOf(req), true, { ipAddress: req.ip, userAgent: req.get("user-agent") })); }
+export async function restoreCertificate(req, res) { res.json(await changeMedicalCertificateArchive(req.auth.userId, idOf(req), false, { ipAddress: req.ip, userAgent: req.get("user-agent") })); }
 export async function previewCertificate(req, res) { pdf(res, await previewMedicalCertificate(req.auth.userId, idOf(req), req.body)); }
 export async function previewUnsavedCertificate(req, res) { pdf(res, await previewUnsavedMedicalCertificate(req.auth.userId, req.body)); }
 export async function finishCertificate(req, res) { res.status(201).json(await finishMedicalCertificate(req.auth.userId, idOf(req), req.body)); }

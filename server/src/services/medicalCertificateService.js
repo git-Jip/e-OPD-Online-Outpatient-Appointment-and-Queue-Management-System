@@ -93,6 +93,7 @@ function row(c) {
   return { id: c.id, status: c.status, revision: c.revision, canDeleteDraft: canDeleteDraft(c), purpose: c.purpose, deliveryMethod: c.deliveryMethod, requestId: c.requestId,
     patient: { id: c.patientId, name: nameOf(c.patient) }, appointment: c.appointment ? { id: c.appointment.id, appointmentDate: dateOf(c.appointment.appointmentDate), startTime: c.appointment.startTime, bookingPath: c.appointment.bookingPath } : null,
     updatedAt: c.updatedAt.toISOString(), createdAt: c.createdAt.toISOString(), issuedAt: c.issuedAt?.toISOString() ?? null,
+    archivedAt: c.archivedAt?.toISOString() ?? null,
     certificateNumber: version?.certificateNumber ?? null, documentAvailable: Boolean(c.documentStoragePath),
     payment: p ? { id: p.id, status: p.status, isPosted: p.isPosted, amountDue: Number(p.amountDue) } : null };
 }
@@ -108,13 +109,24 @@ export async function listMedicalCertificatePatients(userId, query = {}) {
     doctor: { name: nameOf(doctor), licenseNumber: doctor.licenseNumber, specialization: doctor.specialization, subSpecialization: doctor.subSpecialization }, signature: signatureOf(doctor), pagination: { page: q.page, pageSize: q.pageSize, total, totalPages: Math.ceil(total / q.pageSize) } };
 }
 export async function listMedicalCertificates(userId, query = {}) {
-  const q = z.object({ status: z.enum(["DRAFT", "READY_FOR_RELEASE", "ISSUED"]).optional(), search: z.string().trim().max(100).default("") }).parse(query);
+  const q = z.object({ status: z.enum(["DRAFT", "READY_FOR_RELEASE", "ISSUED", "ARCHIVED"]).optional(), search: z.string().trim().max(100).default("") }).parse(query);
   const doctor = await doctorFor(userId);
   const base = { doctorId: doctor.id, OR: [{ requestId: null }, { request: { status: { notIn: ["REJECTED", "CANCELLED"] } } }] };
-  const certificates = await prisma.medicalCertificate.findMany({ where: { ...base, ...(q.status ? { status: q.status } : {}), ...(q.search ? { patient: buildPatientSearchWhere(q.search) } : {}) }, include, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 100 });
-  const counts = { DRAFT: 0, READY_FOR_RELEASE: 0, ISSUED: 0 };
-  for (const group of await prisma.medicalCertificate.groupBy({ by: ["status"], where: base, _count: true })) counts[group.status] = group._count;
-  return { certificates: certificates.map(row), counts };
+  const active = { ...base, archivedAt: null };
+  const archived = { ...base, archivedAt: { not: null }, status: "ISSUED" };
+  const view = q.status === "ARCHIVED" ? archived : { ...active, status: q.status };
+  return prisma.$transaction(async (db) => {
+    const certificates = await db.medicalCertificate.findMany({
+      where: { ...view, ...(q.search ? { patient: buildPatientSearchWhere(q.search) } : {}) },
+      include, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 100,
+    });
+    const counts = { DRAFT: 0, READY_FOR_RELEASE: 0, ISSUED: 0, ARCHIVED: 0 };
+    for (const group of await db.medicalCertificate.groupBy({ by: ["status"], where: active, _count: true })) {
+      counts[group.status] = group._count;
+    }
+    counts.ARCHIVED = await db.medicalCertificate.count({ where: archived });
+    return { certificates: certificates.map(row), counts };
+  }, { isolationLevel: "RepeatableRead" });
 }
 export async function startMedicalCertificate(userId, rawInput, metadata = {}) {
   const input = detailsSchema.extend({ idempotencyKey: z.string().uuid() }).parse(rawInput);
@@ -185,6 +197,25 @@ export async function deleteMedicalCertificateDraft(userId, id, input, metadata 
       oldValues: { revision, requestId: c.requestId }, ipAddress: metadata.ipAddress ?? null, userAgent: metadata.userAgent?.slice(0, 500) ?? null,
     } });
     return { certificateId: id, message: "Draft deleted." };
+  });
+}
+export async function changeMedicalCertificateArchive(userId, id, archive, metadata = {}) {
+  return runSerializableTransaction(prisma, async (db) => {
+    const certificate = await owned(userId, id, db);
+    if (certificate.status !== "ISSUED") throw new AppError("Only sent or completed certificates can be archived or restored.", 409);
+    if (Boolean(certificate.archivedAt) === archive) return { certificate: row(certificate) };
+
+    const updated = await db.medicalCertificate.update({
+      where: { id }, data: { archivedAt: archive ? operationNow() : null }, include,
+    });
+    await db.auditTrail.create({ data: {
+      actorUserId: userId, action: archive ? "MEDICAL_CERTIFICATE_ARCHIVED" : "MEDICAL_CERTIFICATE_RESTORED",
+      entityType: "MEDICAL_CERTIFICATE", entityId: id,
+      oldValues: { archivedAt: certificate.archivedAt?.toISOString() ?? null },
+      newValues: { archivedAt: updated.archivedAt?.toISOString() ?? null },
+      ipAddress: metadata.ipAddress ?? null, userAgent: metadata.userAgent?.slice(0, 500) ?? null,
+    } });
+    return { certificate: row(updated) };
   });
 }
 export async function previewUnsavedMedicalCertificate(userId, input) {
