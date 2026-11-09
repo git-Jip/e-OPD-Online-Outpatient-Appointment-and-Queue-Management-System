@@ -23,6 +23,7 @@ import {
 import { registerWalkInVisit } from "./walkInService.js";
 import {
   fingerprintAuditValue,
+  auditRecordChange,
   shouldWriteRepeatedAudit,
   writeAuditTrail,
 } from "./auditService.js";
@@ -41,6 +42,7 @@ import {
   matchingPatientRecordWhere,
   loadPatientDirectoryRecords,
 } from "./patientDirectoryRecordsService.js";
+import { syncCompletedPatientHistory } from "./patientHospitalHistoryService.js";
 import {
   enqueueDoctorCancellationSms,
   enqueueThirdInLineSms,
@@ -372,7 +374,7 @@ export async function updateDoctorModuleProfile(userId, input) {
       });
 
       if (user.role.code === "DOCTOR" && user.doctor) {
-        await transaction.doctor.update({
+        const updatedDoctor = await transaction.doctor.update({
           where: { id: user.doctor.id },
           data: {
             firstName: input.firstName,
@@ -389,11 +391,14 @@ export async function updateDoctorModuleProfile(userId, input) {
             isAcceptingAppointments: input.isAcceptingAppointments,
           },
         });
+        await auditRecordChange({ database: transaction, actorUserId: userId, action: "DOCTOR_PROFILE_UPDATED", entityType: "DOCTOR", entityId: user.doctor.id,
+          before: { ...user.doctor, email: user.email }, after: { ...updatedDoctor, email: input.email },
+          fields: ["firstName", "middleName", "lastName", "suffix", "email", "contactNumber", "specialization", "subSpecialization", "roomNumber", "secretaryName", "secretaryContactNumber", "bio", "isAcceptingAppointments"] });
         return;
       }
 
       if (user.role.code === "DOCTOR_SECRETARY" && user.doctorSecretary) {
-        await transaction.doctorSecretary.update({
+        const updatedSecretary = await transaction.doctorSecretary.update({
           where: { id: user.doctorSecretary.id },
           data: {
             firstName: input.firstName,
@@ -404,6 +409,9 @@ export async function updateDoctorModuleProfile(userId, input) {
             position: input.position,
           },
         });
+        await auditRecordChange({ database: transaction, actorUserId: userId, action: "SECRETARY_PROFILE_UPDATED", entityType: "DOCTOR_SECRETARY", entityId: user.doctorSecretary.id,
+          before: { ...user.doctorSecretary, email: user.email }, after: { ...updatedSecretary, email: input.email },
+          fields: ["firstName", "middleName", "lastName", "suffix", "email", "contactNumber", "position"] });
         return;
       }
 
@@ -521,7 +529,7 @@ function validateBatchSessions(inputs) {
   }
 }
 
-async function replaceExistingScheduleRanges(transaction, doctorId, inputs, replacementToken) {
+async function replaceExistingScheduleRanges(transaction, doctorId, inputs, replacementToken, actorUserId) {
   const ranges = [...new Map(inputs.map((input) => [input.dayOfWeek, input])).values()];
   const existing = await transaction.doctorSchedule.findMany({
     where: { doctorId, OR: ranges.map((range) => ({
@@ -563,6 +571,9 @@ async function replaceExistingScheduleRanges(transaction, doctorId, inputs, repl
   // optional SetNull relation. Outside bookings are rebound to the preserved
   // segment so schedule-scoped cancellation still finds them.
   await transaction.doctorSchedule.deleteMany({ where: { id: { in: existing.map((schedule) => schedule.id) } } });
+  for (const schedule of existing) await auditRecordChange({ database: transaction, actorUserId,
+    action: "DOCTOR_SCHEDULE_REPLACED", entityType: "DOCTOR_SCHEDULE", entityId: schedule.id,
+    before: serializeSchedule(schedule), after: null, fields: Object.keys(serializeSchedule(schedule)), reason: "Clinic hours replaced after review." });
   for (const remainder of remainders) {
     const preserved = await transaction.doctorSchedule.create({ data: remainder.data });
     const appointmentIds = appointments.filter((appointment) =>
@@ -588,7 +599,7 @@ export async function createDoctorSchedulesBatch(userId, rawSchedules, { replace
       // in the selected week rolls back every newly created session.
       await lockDoctorSchedules(transaction, doctor.id);
       const previousAppointments = replacementAware
-        ? await replaceExistingScheduleRanges(transaction, doctor.id, inputs, replacementToken)
+        ? await replaceExistingScheduleRanges(transaction, doctor.id, inputs, replacementToken, userId)
         : [];
       const created = [];
       for (const input of inputs) {
@@ -598,6 +609,8 @@ export async function createDoctorSchedulesBatch(userId, rawSchedules, { replace
         }));
       }
       for (const schedule of created) {
+          await auditRecordChange({ database: transaction, actorUserId: userId, action: "DOCTOR_SCHEDULE_CREATED", entityType: "DOCTOR_SCHEDULE", entityId: schedule.id,
+            before: null, after: schedule, fields: ["doctorId", "dayOfWeek", "startTime", "endTime", "patientBookingOpensAt", "bookingMethod", "slotDurationMinutes", "maxPatients", "effectiveFrom", "effectiveUntil", "isActive"] });
         const appointmentIds = previousAppointments.filter((appointment) =>
           dayOfWeekByIndex[appointment.appointmentDate.getUTCDay()] === schedule.dayOfWeek &&
           appointment.appointmentDate >= schedule.effectiveFrom &&
@@ -630,10 +643,13 @@ export async function updateDoctorSchedule(userId, scheduleId, rawInput) {
       });
       if (!existing) throw new AppError("Schedule not found.", 404);
       await ensureNoScheduleConflict(doctor.id, input, scheduleId, transaction);
-      return transaction.doctorSchedule.update({
+      const updated = await transaction.doctorSchedule.update({
         where: { id: scheduleId },
         data: input,
       });
+      await auditRecordChange({ database: transaction, actorUserId: userId, action: "DOCTOR_SCHEDULE_UPDATED", entityType: "DOCTOR_SCHEDULE", entityId: scheduleId,
+        before: existing, after: updated, fields: Object.keys(input) });
+      return updated;
     });
     return serializeSchedule(schedule);
   } catch (error) {
@@ -652,8 +668,11 @@ export async function deleteDoctorSchedule(userId, scheduleId) {
     throw new AppError("Schedule not found.", 404);
   }
 
-  const deleted = await prisma.doctorSchedule.delete({
-    where: { id: scheduleId },
+  const deleted = await prisma.$transaction(async transaction => {
+    const result = await transaction.doctorSchedule.delete({ where: { id: scheduleId } });
+    await auditRecordChange({ database: transaction, actorUserId: userId, action: "DOCTOR_SCHEDULE_DELETED", entityType: "DOCTOR_SCHEDULE", entityId: scheduleId,
+      before: schedule, after: null, fields: ["doctorId", "dayOfWeek", "startTime", "endTime", "bookingMethod", "maxPatients", "effectiveFrom", "effectiveUntil"] });
+    return result;
   });
   return serializeSchedule(deleted);
 }
@@ -804,8 +823,12 @@ export async function addDoctorUnavailability(userId, input) {
         cancellationReason:
           input.reason || "Doctor is unavailable at the scheduled time.",
       });
+      await writeAuditTrail({ database: transaction, actorUserId: userId, action: "APPOINTMENT_CANCELLED", entityType: "APPOINTMENT", entityId: appointment.id,
+        oldValues: { status: appointment.status }, newValues: { status: "CANCELLED" }, reason: input.reason || "Doctor unavailable." });
     }
 
+      await writeAuditTrail({ database: transaction, actorUserId: userId, action: "DOCTOR_UNAVAILABILITY_CREATED", entityType: "SCHEDULE_EXCEPTION", entityId: exception.id,
+        newValues: { doctorId: doctor.id, exceptionDate, startTime, endTime, cancelledCount: affected.length }, reason: input.reason });
       return {
         exception: serializeException(exception),
         cancelledAppointments: affected.length,
@@ -931,6 +954,8 @@ export async function cancelDoctorAppointmentsByDate(userId, input) {
             ),
             cancellationReason: reason,
           });
+          await writeAuditTrail({ database: transaction, actorUserId: userId, action: "APPOINTMENT_CANCELLED", entityType: "APPOINTMENT", entityId: appointment.id,
+            oldValues: { status: appointment.status }, newValues: { status: "CANCELLED" }, reason });
         }
 
         return appointments.length;
@@ -966,7 +991,11 @@ export async function removeDoctorUnavailability(userId, exceptionId) {
     throw new AppError("Unavailable period not found.", 404);
   }
 
-  await prisma.scheduleException.delete({ where: { id: exceptionId } });
+  await prisma.$transaction(async transaction => {
+    await transaction.scheduleException.delete({ where: { id: exceptionId } });
+    await writeAuditTrail({ database: transaction, actorUserId: userId, action: "DOCTOR_UNAVAILABILITY_REMOVED", entityType: "SCHEDULE_EXCEPTION", entityId: exceptionId,
+      oldValues: { doctorId: doctor.id, exceptionDate: exception.exceptionDate, startTime: exception.startTime, endTime: exception.endTime } });
+  });
 }
 
 async function listDoctorQueueHistory(doctorId, query, currentDateText) {
@@ -1237,6 +1266,7 @@ export async function recordDoctorAppointmentDiagnosis(
         where: { id: appointment.queue.queueSessionId, currentlyServingNumber: appointment.queue.queueNumber },
         data: { currentlyServingNumber: null },
       });
+      await syncCompletedPatientHistory(transaction, appointment.patientId, userId);
       await ensureConsultationCharge(transaction, userId, appointment.id);
       await transaction.notification.create({ data: {
         userId: await patientAccountUserId(appointment.patient, transaction), appointmentId: appointment.id, queueEntryId: appointment.queue.id,
@@ -1713,6 +1743,7 @@ export async function updateSecretaryQueueEntryStatus(
             where: { id: queue.queueSessionId, currentlyServingNumber: queue.queueNumber },
             data: { currentlyServingNumber: null },
           });
+          await syncCompletedPatientHistory(transaction, queue.patientId, userId);
           await ensureConsultationCharge(transaction, userId, queue.appointmentId);
         } else if (
           ["SKIPPED", "CANCELLED"].includes(status) &&
@@ -2338,6 +2369,8 @@ export async function cancelDoctorAppointment(
         appointmentWhen: appointmentWhen(appointment),
         cancellationReason,
       });
+      await writeAuditTrail({ database: transaction, actorUserId: userId, action: "APPOINTMENT_CANCELLED", entityType: "APPOINTMENT", entityId: appointment.id,
+        oldValues: { status: appointment.status }, newValues: { status: "CANCELLED" }, reason: cancellationReason });
       return transaction.appointment.findUniqueOrThrow({
         where: { id: appointment.id },
         include: {

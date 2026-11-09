@@ -74,7 +74,7 @@ async function grantAssurance(tx, { userId, clerkSessionId, version, now }) {
   }
 }
 
-export async function getApplicationMfaStatus({ userId, clerkSessionId }, database = prisma) {
+export async function getApplicationMfaStatus({ userId, clerkSessionId, now = new Date() }, database = prisma) {
   requireSessionId(clerkSessionId);
   const [factor, session] = await Promise.all([
     database.userMfaFactor.findUnique({
@@ -91,7 +91,8 @@ export async function getApplicationMfaStatus({ userId, clerkSessionId }, databa
     enrolled,
     sessionVerified: enrolled && Boolean(session) &&
       session.factorVersion === factor.version &&
-      session.revokedAt === null && session.expiresAt > new Date(),
+      session.revokedAt === null && session.expiresAt > now,
+    sessionExpired: Boolean(session && (session.revokedAt || session.expiresAt <= now)),
   };
 }
 

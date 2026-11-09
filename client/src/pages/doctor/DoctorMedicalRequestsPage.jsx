@@ -404,7 +404,6 @@ export function DoctorMedicalRequestsPage() {
         }}
         onPrepared={() => {
           setCertificateStatus("READY_FOR_RELEASE");
-          setMessage("Certificate prepared. The secretary will handle payment and delivery.");
           setCertificateRevision((current) => current + 1);
           loadRequests({ silent: true, showError: false }).then((refreshed) => {
             if (!refreshed) setRefreshWarning("The request list could not refresh. Check the latest request details.");

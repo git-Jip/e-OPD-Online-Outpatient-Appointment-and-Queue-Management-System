@@ -3,6 +3,7 @@ import {
   cancelAppointmentSchema,
   cancelMedicalRequestSchema,
   createMedicalRequestSchema,
+  deletePatientMailboxSchema,
   idParamSchema,
   medicalRequestPriceQuerySchema,
   recordClaimFromProfileSchema,
@@ -26,7 +27,8 @@ import {
   getPatientProfileForUser,
   updatePatientProfile,
 } from "../services/patientService.js";
-import { requestAuditContext } from "../services/auditService.js";
+import { requestAuditContext, writeAuditTrail } from "../services/auditService.js";
+import { deletePatientMailboxDocuments } from "../services/patientMailboxService.js";
 import {
   dismissRecordClaim,
   findMyRecordClaimMatches,
@@ -183,6 +185,12 @@ export async function getMedicalRequests(req, res) {
   res.json({ requests });
 }
 
+export async function deleteMailboxDocuments(req, res) {
+  const { requestIds } = deletePatientMailboxSchema.parse(req.body);
+  const result = await deletePatientMailboxDocuments(requestAuditContext(req), requestIds);
+  res.json({ message: "Selected documents removed from your mailbox.", ...result });
+}
+
 export async function getMedicalRequestVisits(req, res) {
   const visits = await listPatientMedicalRequestVisits(req.auth.userId);
   res.json({ visits });
@@ -219,6 +227,7 @@ export async function markMedicalRequestRead(req, res) {
 export async function downloadMedicalRequestDocument(req, res) {
   const { id } = idParamSchema.parse(req.params);
   const document = await getPatientMedicalRequestDocument(req.auth.userId, id);
+  await writeAuditTrail({ ...requestAuditContext(req), action: "MEDICAL_REQUEST_DOWNLOAD_STARTED", entityType: "MEDICAL_REQUEST", entityId: id });
   res.type(document.mimeType);
   res.attachment(document.fileName);
   res.send(document.body);

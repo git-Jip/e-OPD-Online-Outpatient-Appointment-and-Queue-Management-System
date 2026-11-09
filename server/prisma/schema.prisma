@@ -194,7 +194,7 @@ enum ReportType {
   QUEUE
   PAYMENTS
   DOCTOR_SCHEDULES
-  PATIENT_VISITS
+  PATIENT_VISITS // Retired from generation; retained for historical exports.
   AUDIT_TRAIL
 }
 
@@ -519,10 +519,13 @@ model Patient {
   province                  String?              @db.VarChar(100)
   postalCode                String?              @db.VarChar(20)
   dateOfBirth               DateTime             @db.Date
+  /// Also set automatically after the first completed consultation.
   isExistingHospitalPatient Boolean              @default(false)
   hospitalPatientNumber     String?              @db.VarChar(50)
+  /// Maintained from the most recent completed consultation once one exists.
   lastHospitalVisitDate     DateTime?            @db.Date
-  previousHospitalDoctor    String?              @db.VarChar(100)
+  /// Full name of that consultation's doctor, including middle name and suffix.
+  previousHospitalDoctor    String?              @db.VarChar(350)
   priorityCategory          PriorityCategory?
   createdAt                 DateTime             @default(now())
   updatedAt                 DateTime             @updatedAt
@@ -1567,9 +1570,23 @@ model Report {
   @@map("ReportExport")
 }
 
+enum AuditOutcome {
+  SUCCESS
+  FAILED
+  DENIED
+  UNKNOWN
+}
+
 model AuditTrail {
   id          String   @id @default(uuid()) @db.Uuid
   actorUserId String?  @db.Uuid
+  actorRole   String? @db.VarChar(50)
+  actorLabel  String? @db.VarChar(350)
+  outcome     AuditOutcome @default(SUCCESS)
+  reason      String? @db.VarChar(500)
+  changedFields String[] @default([])
+  requestId   String? @db.Uuid
+  eventKey    String? @unique @db.VarChar(100)
   action      String   @db.VarChar(100)
   entityType  String   @db.VarChar(100)
   entityId    String?  @db.VarChar(100)
@@ -1583,9 +1600,14 @@ model AuditTrail {
   @@index([actorUserId, createdAt])
   @@index([entityType, entityId])
   @@index([action, createdAt])
+  @@index([createdAt, id])
+  @@index([outcome, createdAt, id])
+  @@index([actorRole, createdAt, id])
   @@map("AuditLog")
 }
 
+// PATIENT_MAILBOX_DOCUMENT entries store per-account document-version visibility
+// preferences. They do not archive the underlying medical request or PDF.
 model Archive {
   id           String    @id @default(uuid()) @db.Uuid
   entityType   String    @db.VarChar(100)

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { auditCategories, auditOutcomes } from "../../../../shared/audit.js";
 import { normalizeDoctorSpecialization } from "../utils/doctorSpecialization.js";
 import { personnelFieldSchema } from "./personnelSchemas.js";
 
@@ -112,8 +113,15 @@ export const auditTrailQuerySchema = z.object({
   action: optionalText(100),
   entityType: optionalText(100),
   exact: z.enum(["true"]).optional(),
-  limit: z.coerce.number().int().min(1).max(200).default(100),
-});
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  cursor: z.uuid().optional(),
+  category: z.enum(auditCategories.map(item => item.value)).optional(),
+  outcome: z.enum(auditOutcomes).optional(),
+  actorRole: z.enum(["PATIENT", "DOCTOR", "DOCTOR_SECRETARY", "OPD_STAFF", "ADMIN"]).optional(),
+  dateFrom: z.iso.date().optional(),
+  dateTo: z.iso.date().optional(),
+}).refine(value => !value.dateFrom || !value.dateTo || value.dateTo >= value.dateFrom,
+  { path: ["dateTo"], message: "End date cannot be earlier than start date." });
 
 export const archiveUserSchema = z.object({
   reason: z.string().trim().min(3).max(500),

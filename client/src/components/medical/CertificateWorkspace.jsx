@@ -51,6 +51,7 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [noticeRevision, setNoticeRevision] = useState(0);
   const [confirmed, setConfirmed] = useState(false);
   const [previewUrl, setPreviewUrl] = useState("");
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -149,7 +150,6 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
   const pickupRequired = patient?.hasOnlineAccount === false;
   const actualDelivery = data?.context?.deliveryMethod ?? (pickupRequired ? "HOSPITAL_PICKUP" : deliveryMethod);
   const hasLicense = Boolean(context.licenseNumber?.trim());
-  const specialty = [context.specialization, context.subSpecialization].filter(Boolean).join(" · ");
   const missingSpecialty = draft.template === "PATIENT_SCOPE_V1" && !context.specialization?.trim();
   const preservedDetails = Boolean(certificateId && (draft.template !== "PATIENT_SCOPE_V1" || context.consultationDate || draft.recommendations || draft.validUntil || (purpose && purpose !== "Medical certificate")));
 
@@ -160,6 +160,7 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
 
   async function refreshSignature() {
     if (busyRef.current) return;
+    setNoticeRevision((current) => current + 1); setMessage("");
     signatureEpochRef.current += 1;
     busyRef.current = true; setBusy("signature"); setError("");
     try {
@@ -176,6 +177,7 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
 
   async function saveSignature(file) {
     if (busyRef.current || !canEdit || !file) return false;
+    setNoticeRevision((current) => current + 1);
     setError(""); setMessage("");
     if (file.type !== "image/png" || file.size > 2 * 1024 * 1024) {
       setError("The signature could not be saved. Clear the pad and draw it again.");
@@ -218,6 +220,9 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
 
   async function perform(action) {
     if (busyRef.current || !sourceReady || (action !== "preview" && !canEdit)) return;
+    // Remount the toast on each attempt so a repeated validation error is
+    // visible again after the previous toast has dismissed itself.
+    setNoticeRevision((current) => current + 1); setMessage("");
     const validation = certificateDraftError(draft, { requireStatement: action !== "save" });
     if (validation) { setError(validation); return; }
     if (action === "finish" && (drawingSignature || signatureDirty)) { setError("Save or cancel your signature drawing before finishing this certificate."); return; }
@@ -263,8 +268,8 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
     </div>
     <div className="space-y-3 px-5 empty:hidden sm:px-6">
       {pendingSelection ? <div role="alert" className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950"><p>{signatureDirty ? "You have an unsaved signature. Save it or discard your changes before switching certificates." : "You have unsaved changes. Save your draft or discard them to switch certificates."}</p><div className="mt-3 flex flex-wrap gap-2"><button type="button" onClick={() => setPendingSelection(null)} className="quiet-action">Keep editing</button><button type="button" onClick={() => applySelection(pendingSelection)} className="quiet-action">Discard changes</button></div></div> : null}
-      {error ? <p role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p> : null}
-      {message ? <p role="status" className="mt-4 rounded-xl border border-brand-200 bg-brand-50 p-3 text-sm text-brand-900">{message}</p> : null}
+      {error ? <p key={`error-${noticeRevision}`} role="alert" className="status-error">{error}</p> : null}
+      {message ? <p key={`success-${noticeRevision}`} role="status" className="status-success">{message}</p> : null}
       {recoveredDraft ? <div className="mt-4 flex flex-wrap gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3"><button type="button" className="quiet-action" disabled={Boolean(busy)} onClick={() => { setDraft(recoveredDraft); setRecoveredDraft(null); edited(); }}>Restore my unsaved draft</button><button type="button" className="quiet-action" onClick={() => setRecoveredDraft(null)}>Keep saved draft</button></div> : null}
       {canEdit && context.doctorName && !hasLicense ? <p role="alert" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Your license number is missing. Ask an administrator to update your doctor profile before finishing a certificate. You can save a draft.</p> : null}
       {canEdit && context.doctorName && missingSpecialty ? <p role="alert" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Add your specialization to your doctor profile before finishing a certificate. You can still save a draft.</p> : null}
@@ -276,11 +281,7 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
             pagination={pagination} page={page} onPageChange={(nextPage) => { setPatientsLoading(true); setPage(nextPage); }}
             onSearch={(value) => { if (value !== search || page !== 1) setPatientsLoading(true); setSearch(value); setPage(1); }}
             onSelect={(item) => selectSource({ patient: item })} disabled={Boolean(busy)} readOnly={Boolean(certificateId) || !canEdit} />
-          <label className="block text-sm font-medium text-ink">Date issued<input aria-label="Date issued" readOnly value={displayCertificateDate(draft.issueDate)} className={automaticField} /><span className="mt-2 block text-xs text-ink-soft">Filled in automatically.</span></label>
-        </div>
-        <div className="grid gap-5 sm:grid-cols-2">
-          <label className="block text-sm font-medium text-ink">Doctor<input readOnly value={context.doctorName || "Loading doctor details..."} className={automaticField} /></label>
-          <label className="block text-sm font-medium text-ink">Doctor's specialization<input aria-label="Doctor's specialization" readOnly value={specialty || "Not recorded in your profile"} className={automaticField} /></label>
+          <label className="block text-sm font-medium text-ink">Date issued<input aria-label="Date issued" readOnly value={displayCertificateDate(draft.issueDate)} className={automaticField} /></label>
         </div>
         {!certificateId ? <fieldset disabled={Boolean(busy) || !patient} className="space-y-2">
           <legend className="text-sm font-medium text-ink">How will the patient receive it?</legend>

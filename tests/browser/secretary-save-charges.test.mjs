@@ -184,7 +184,7 @@ try {
   assert.deepEqual(writes.at(-1).data.lineItems, [{ label: "Wound dressing", amount: 200, quantity: 2 }]);
   await patientPage.reload();
   await expect(patientPage.getByRole("button", { name: "Pay now", exact: true })).toBeVisible();
-  await patientPage.getByRole("button", { name: /View bill breakdown/ }).click();
+  await patientPage.getByRole("button", { name: "Pay now", exact: true }).click();
   const patientBill = patientPage.getByRole("dialog");
   await expect(patientBill).toContainText("Wound dressing");
   await expect(patientBill.getByText("2 × ₱200.00", { exact: true })).toBeVisible();

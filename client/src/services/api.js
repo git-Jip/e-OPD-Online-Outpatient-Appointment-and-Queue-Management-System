@@ -77,12 +77,7 @@ api.interceptors.response.use(
       requestUrl.startsWith(path),
     );
 
-    const isExpiredSession =
-      error.response?.status === 401 &&
-      [
-        expiredSessionMessage,
-        "Authentication is required.",
-      ].includes(error.response?.data?.message);
+    const isExpiredSession = isExpiredSessionError(error);
 
     if (isExpiredSession && isAuthenticatedRequest && !isPublicAuthRequest) {
       window.dispatchEvent(new Event(sessionExpiredEvent));
@@ -103,9 +98,20 @@ api.interceptors.response.use(
 initializePwaOffline({ transport: (config) => api.request({ ...config, pwaBypass: true }) });
 
 export function isExpiredSessionError(error) {
+  const status = error.response?.status;
+  const message = error.response?.data?.message;
+  if (status === 403 && [
+    "Your account is not active yet. Please contact the hospital administrator or OPD staff.",
+    "This account role is not active.",
+  ].includes(message)) return true;
   return (
-    error.response?.status === 401 &&
-    error.response?.data?.message === expiredSessionMessage
+    status === 401 &&
+    [
+      expiredSessionMessage,
+      "Authentication is required.",
+      "Your account is unavailable or has not been linked to e-OPD.",
+      "User account is unavailable.",
+    ].includes(message)
   );
 }
 

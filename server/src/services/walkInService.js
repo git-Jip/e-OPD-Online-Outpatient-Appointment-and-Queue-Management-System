@@ -489,6 +489,10 @@ export async function registerWalkInVisit({
         },
       });
     }
+    await transaction.auditTrail.create({ data: { actorUserId, action: auditAction, entityType: "APPOINTMENT", entityId: appointment.id,
+      newValues: { appointmentId: appointment.id, queueNumber: queue?.queueNumber ?? null, bookingPath, patientSource: input.existingPatientId ? "EXISTING" : "NEW", doctorId: doctor.id } } });
+    if (!input.existingPatientId) await transaction.auditTrail.create({ data: { actorUserId, action: "PATIENT_REGISTERED", entityType: "PATIENT", entityId: patient.id,
+      newValues: { source: "WALK_IN", appointmentId: appointment.id } } });
     return {
       appointmentId: appointment.id,
       registrationCreatedAt: appointment.createdAt,
@@ -515,28 +519,6 @@ export async function registerWalkInVisit({
     throw error;
   }
   void triggerSmsDispatch();
-
-  try {
-    await prisma.auditTrail.create({
-      data: {
-        actorUserId,
-        action: auditAction,
-        entityType: "APPOINTMENT",
-        entityId: result.appointmentId,
-        // doctorId is recorded so the scoping is provable from the log alone.
-        newValues: {
-          appointmentId: result.appointmentId,
-          queueNumber: result.queueNumber,
-          bookingPath,
-          patientSource: result.patientSource,
-          doctorId: doctor.id,
-        },
-      },
-    });
-  } catch {
-    // A committed visit or request must still return if auditing fails.
-    console.warn("Walk-in registration audit could not be recorded.");
-  }
 
   const response = {
     appointmentId: result.appointmentId,

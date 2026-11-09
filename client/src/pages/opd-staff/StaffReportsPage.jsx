@@ -23,7 +23,6 @@ const reportTypeOptions = [
   { label: "Queue", value: "QUEUE" },
   { label: "Payments", value: "PAYMENTS" },
   { label: "Doctor schedules", value: "DOCTOR_SCHEDULES" },
-  { label: "Completed patient visits", value: "PATIENT_VISITS" },
 ];
 
 const emptyForm = {
@@ -290,11 +289,9 @@ export function StaffReportsPage() {
           <label className="text-sm font-medium text-ink">
             Report type
             <SearchableSelect value={form.type} onChange={(event) => setForm((current) => ({ ...current, type: event.target.value }))} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2">
-              <option value="APPOINTMENTS">Appointments</option>
-              <option value="QUEUE">Queue</option>
-              <option value="PAYMENTS">Payments</option>
-              <option value="DOCTOR_SCHEDULES">Doctor schedules</option>
-              <option value="PATIENT_VISITS">Completed patient visits</option>
+              {reportTypeOptions.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
             </SearchableSelect>
           </label>
           <label className="text-sm font-medium text-ink">

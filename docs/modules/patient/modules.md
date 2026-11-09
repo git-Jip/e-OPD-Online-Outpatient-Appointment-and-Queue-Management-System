@@ -132,7 +132,7 @@ The Request Tracking List submodule displays pending, in-review, ready-for-relea
 
 ### 1.4.4 Document Download and Cancellation
 
-The Document Download and Cancellation submodule lets the patient cancel pending or in-review medical requests when cancellation is still allowed. After cancellation, the request is removed from patient tracking. Released documents are downloaded from the patient mailbox using the signed-in session without an additional verification prompt. Downloads remain limited to the patient's own released requests. Medical certificates retain their issue date and optional valid-until date; expired certificates remain available for reference and download.
+The Document Download and Cancellation submodule lets the patient cancel pending or in-review medical requests when cancellation is still allowed. After cancellation, the request is removed from patient tracking. Released documents are downloaded from the patient mailbox using the signed-in session without an additional verification prompt. Downloads remain limited to the patient's own released requests. Medical certificates retain their issue date and optional valid-until date; expired certificates remain available for reference and download unless the patient explicitly removes that entry from the mailbox. Mailbox removal retains the hospital document, request and payment history; cancellation remains a separate action for eligible unfinished requests.
 
 ## 1.5 Payments Module
 
@@ -153,7 +153,7 @@ This figure illustrates the Payments Module, which consists of Current Payment W
 
 ### 1.5.1 Current Payment Worklist
 
-The Current Payment Worklist submodule displays posted unpaid, pending-verification, and rejected payment records with appointment or medical request context, doctor, service price rule, bill line items, method, provider, reference, hosted-checkout or secretary-generated QR state when present, rejection reason, and verification status. Filters narrow the current worklist by payable, pending, or correction-required status. Consultation and medical request draft bills remain hidden until the secretary posts the final bill.
+The Current Payment Worklist submodule displays posted unpaid, pending-verification, and rejected payment records with appointment or medical request context, doctor, service price rule, bill line items, method, provider, reference, hosted-checkout or secretary-generated QR state when present, rejection reason, and verification status. The Current view lists all posted bills awaiting payment or verification. Pay now opens the bill details and payment options for an eligible bill. Consultation and medical request draft bills remain hidden until the secretary posts the final bill.
 
 ### 1.5.2 Amount Due Details
 
@@ -224,7 +224,7 @@ The Patient Information Form submodule collects and updates the patient's name, 
 
 ### 1.7.3 Hospital History Fields
 
-The Hospital History Fields submodule appears for existing hospital patients and captures prior hospital visit information such as last visit date and previous doctor.
+The Hospital History Fields submodule initially captures the last visit date and previous doctor for patients who report an earlier hospital visit. After the first completed consultation, the patient automatically becomes an existing hospital patient. The most recent completed consultation supplies the visit date and doctor's full name, and these fields become read-only in the patient profile. Profile edits preserve the automatic history. Pending, cancelled and other unfinished visits do not update it.
 
 ### 1.7.4 Priority Declaration
 
@@ -248,7 +248,7 @@ This figure illustrates the Notifications Module, which consists of Notification
 
 ### 1.8.1 Notification Dropdown
 
-The Notification Dropdown submodule displays recent notifications from the top navigation. The separate patient mailbox lists every released medical document in a scrollable compact list and displays a badge for unread documents only. Selecting a document immediately marks it as read, decreases the badge, and saves its read state while keeping it available in the mailbox. The selected document opens in a focused modal with its request type, releasing doctor, related appointment, release time, file information, and download action. Medical certificate details show the issue date and optional valid-until date. When that date has passed, the modal warns that the certificate is expired but keeps its download available because external recipients determine whether a newer certificate is required. The modal renders outside the sticky topbar and stays within the visible browser height by keeping its header and actions fixed while only its details area scrolls. Prepared documents that have not yet been released do not appear in the patient mailbox.
+The Notification Dropdown submodule displays recent notifications from the top navigation. The separate patient mailbox lists released online medical documents not removed by the current account in a scrollable compact list and displays a badge for visible unread documents only. Opening a document immediately marks it as read, decreases the badge, and saves its read state while keeping it available in the mailbox. Checkboxes select documents without marking them as read. Patients may select individual entries or up to the first 100 documents, then choose Delete selected and confirm. Removal updates the list and counts immediately, persists across sessions for that document version, and retains hospital copies, requests and payments. Failed removal leaves the confirmation open with an error and preserves the selection for retry. A newly released version appears again. The selected document opens in a focused modal with its request type, releasing doctor, related appointment, release time, file information, and download action. Medical certificate details show the issue date and optional valid-until date. When that date has passed, the modal warns that the certificate is expired but keeps its download available because external recipients determine whether a newer certificate is required. The modal renders outside the sticky topbar and stays within the visible browser height by keeping its header and actions fixed while only its details area scrolls. Prepared documents that have not yet been released do not appear in the patient mailbox.
 
 ### 1.8.2 Notification List
 

@@ -508,13 +508,22 @@ export function AdminUsersPage() {
         title="User management"
         description="Create personnel accounts and control access to the e-OPD system."
         actions={
-          <button
-            type="button"
-            onClick={openCreateForm}
-            className="primary-action"
-          >
-            Add personnel
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={() => setManagingSpecializations({ specialization: "" })}
+              className="quiet-action"
+            >
+              Manage specializations
+            </button>
+            <button
+              type="button"
+              onClick={openCreateForm}
+              className="primary-action"
+            >
+              Add personnel
+            </button>
+          </>
         }
       />
 

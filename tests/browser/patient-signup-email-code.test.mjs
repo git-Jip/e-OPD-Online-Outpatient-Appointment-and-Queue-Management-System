@@ -163,7 +163,7 @@ try {
   assert.equal(context.pages().length, 1);
 
   const code = page.getByLabel("Verification code", {exact: true});
-  const verify = page.getByRole("button", {name: "Verify email", exact: true});
+  const verify = page.getByRole("button", {name: "Create Account", exact: true});
   await code.fill("00123456");
   await expect(code).toHaveValue("00123456");
   await expect(verify).toBeEnabled();
@@ -235,7 +235,7 @@ try {
     const boundaryCode = boundary.getByLabel("Verification code", {exact: true});
     await boundaryCode.fill(token);
     await expect(boundaryCode).toHaveValue(token);
-    await boundary.getByRole("button", {name: "Verify email", exact: true}).click();
+    await boundary.getByRole("button", {name: "Create Account", exact: true}).click();
     await expect(boundary.getByRole("heading", {name: "Patient information setup", exact: true})).toBeVisible();
     assert.deepEqual(await boundary.evaluate(() => globalThis.authActions.filter((action) => action.type === "verify").map((action) => action.input)), [
       {email: boundaryEmail, token, type: "email"},

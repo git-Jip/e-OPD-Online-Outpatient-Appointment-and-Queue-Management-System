@@ -99,10 +99,12 @@ export function createAuthenticate({
     if (!authConfigured) throw new AppError("Supabase authentication is not configured.", 503);
     const identity = await verifyIdentity(bearerToken(req));
     const user = await findIdentityUser(database, identity);
+    // Identity attribution precedes the MFA gate, but next() still runs only
+    // after that gate succeeds. Denied actions can identify the verified actor.
+    setRequestIdentity(req, identity, user);
     await rememberSession(identity, user.id, database);
     enforcePersonnelPasswordSetup(user);
     await enforceSessionMfa({ authSession: identity, user, database });
-    setRequestIdentity(req, identity, user);
     next();
   };
 }

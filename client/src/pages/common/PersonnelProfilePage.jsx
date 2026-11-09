@@ -8,22 +8,46 @@ import { getSensitiveActionError, useReverifiedAction } from "../../hooks/useRev
 import { getApiError } from "../../services/api.js";
 import { getPersonnelFieldError, personnelFieldRules } from "../../../../shared/personnelValidation.js";
 
-function ReadOnlyInfo({ label, value }) {
+function ProfileDetail({ label, value, wide = false }) {
   return (
-    <div className="rounded-xl border border-hairline bg-canvas-soft px-4 py-3">
-      <p className="text-sm font-medium text-ink-soft">
-        {label}
-      </p>
-      <p className="mt-1 truncate text-sm font-semibold text-ink">
-        {value || "Not assigned"}
-      </p>
+    <div className={wide ? "sm:col-span-2" : undefined}>
+      <dt className="text-ink-soft">{label}</dt>
+      <dd className="mt-1 whitespace-pre-wrap break-words text-ink">{value || "Not provided"}</dd>
     </div>
+  );
+}
+
+function ProfileDetails({ profile }) {
+  return (
+    <dl className="mt-5 grid gap-5 text-sm sm:grid-cols-2">
+      <ProfileDetail label="Full name" value={[profile.firstName, profile.middleName, profile.lastName, profile.suffix].filter(Boolean).join(" ")} />
+      <ProfileDetail label="Email address" value={profile.email} />
+      <ProfileDetail label="Contact number" value={profile.contactNumber} />
+      {profile.role === "DOCTOR" ? <>
+        <ProfileDetail label="License number" value={profile.licenseNumber} />
+        <ProfileDetail label="Specialization" value={profile.specialization} />
+        {profile.subSpecialization ? <ProfileDetail label="Sub-specialization" value={profile.subSpecialization} /> : null}
+        <ProfileDetail label="Room number" value={profile.roomNumber} />
+        <ProfileDetail label="Accepting appointments" value={profile.isAcceptingAppointments ? "Yes" : "No"} />
+        {profile.secretaryName ? <ProfileDetail label="Secretary name" value={profile.secretaryName} /> : null}
+        {profile.secretaryContactNumber ? <ProfileDetail label="Secretary contact" value={profile.secretaryContactNumber} /> : null}
+        {profile.bio ? <ProfileDetail label="Professional bio" value={profile.bio} wide /> : null}
+      </> : <>
+        <ProfileDetail label="Employee number" value={profile.employeeNumber} />
+        <ProfileDetail label="Position" value={profile.position} />
+      </>}
+      {profile.assignedDoctor ? <>
+        <ProfileDetail label="Assigned doctor" value={profile.assignedDoctor.name} />
+        <ProfileDetail label="Doctor's specialization" value={[profile.assignedDoctor.specialization, profile.assignedDoctor.subSpecialization].filter(Boolean).join(" · ")} />
+        {profile.assignedDoctor.roomNumber ? <ProfileDetail label="Clinic room" value={profile.assignedDoctor.roomNumber} /> : null}
+      </> : null}
+    </dl>
   );
 }
 
 function ProfileLoading({ roleLabel }) {
   return (
-    <section className="mx-auto max-w-5xl">
+    <section className="mx-auto max-w-4xl">
       <PageHeader icon="user" eyebrow="Account details" title={`${roleLabel} profile`} description={`Please wait while we get your ${roleLabel.toLowerCase()} details.`} />
     </section>
   );
@@ -66,12 +90,16 @@ export function PersonnelProfilePage({
   const { refreshUser } = useAuth();
   const saveProfileWithVerification = useReverifiedAction(saveProfile);
   const [profile, setProfile] = useState(null);
+  const [savedProfile, setSavedProfile] = useState(null);
+  const [editing, setEditing] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [touched, setTouched] = useState({});
   const dirtyRef = useRef(false);
+  const formRef = useRef(null);
+  const editButtonRef = useRef(null);
 
   const refreshProfile = useCallback(async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
@@ -88,6 +116,7 @@ export function PersonnelProfilePage({
       if (silent && dirtyRef.current) return;
 
       setProfile(nextProfile);
+      setSavedProfile(nextProfile);
     } catch (requestError) {
       setError(getApiError(requestError));
     } finally {
@@ -98,6 +127,10 @@ export function PersonnelProfilePage({
   useEffect(() => {
     refreshProfile();
   }, [refreshProfile]);
+
+  useEffect(() => {
+    if (editing) formRef.current?.elements.namedItem("firstName")?.focus();
+  }, [editing]);
 
   useRealtimeRefresh(() => {
     if (!dirtyRef.current) refreshProfile({ silent: true });
@@ -110,6 +143,17 @@ export function PersonnelProfilePage({
       ...current,
       [name]: type === "checkbox" ? checked : value,
     }));
+  }
+
+  function cancelEditing() {
+    if (saving) return;
+    setProfile(savedProfile);
+    setTouched({});
+    setError("");
+    setMessage("");
+    dirtyRef.current = false;
+    setEditing(false);
+    window.requestAnimationFrame(() => editButtonRef.current?.focus());
   }
 
   function validationProps(name, required = false) {
@@ -141,10 +185,13 @@ export function PersonnelProfilePage({
     try {
       const nextProfile = await saveProfileWithVerification(payload);
       setProfile(nextProfile);
+      setSavedProfile(nextProfile);
+      setEditing(false);
       setTouched({});
       dirtyRef.current = false;
       await refreshUser();
       setMessage("Profile updated successfully.");
+      window.requestAnimationFrame(() => editButtonRef.current?.focus());
     } catch (requestError) {
       setError(getSensitiveActionError(requestError));
     } finally {
@@ -159,68 +206,34 @@ export function PersonnelProfilePage({
   }
 
   return (
-    <section className="mx-auto grid max-w-6xl gap-6 xl:grid-cols-[0.85fr_1.4fr]">
-      <aside className="section-card self-start">
-        <div className="flex items-start gap-4">
-          <div className="grid h-16 w-16 shrink-0 place-items-center rounded-xl bg-accent-cta text-xl font-semibold text-white">
-            {`${profile?.firstName?.charAt(0) ?? ""}${profile?.lastName?.charAt(0) ?? ""}`.toUpperCase() ||
-              "PR"}
-          </div>
-          <div className="min-w-0">
-            <p className="soft-pill inline-block">{roleLabel}</p>
-            <h2 className="mt-4 text-2xl font-semibold tracking-tight text-ink">
-              {[profile?.firstName, profile?.lastName].filter(Boolean).join(" ") ||
-                "Personnel profile"}
-            </h2>
-            <p className="mt-2 break-words text-sm font-semibold text-ink-soft">
-              {profile?.email}
-            </p>
-          </div>
-        </div>
-
-        <div className="mt-6 grid gap-3">
-          {profile?.role === "DOCTOR" ? (
-            <>
-              <ReadOnlyInfo label="License number" value={profile.licenseNumber} />
-              <ReadOnlyInfo label="Specialization" value={profile.specialization} />
-              {profile.subSpecialization ? <ReadOnlyInfo label="Sub-specialization" value={profile.subSpecialization} /> : null}
-              <ReadOnlyInfo label="Room" value={profile.roomNumber} />
-            </>
-          ) : (
-            <>
-              <ReadOnlyInfo label="Employee number" value={profile?.employeeNumber} />
-              <ReadOnlyInfo label="Position" value={profile?.position} />
-            </>
-          )}
-
-          {profile?.assignedDoctor ? (
-            <div className="rounded-xl border border-brand-200 bg-brand-50 p-4">
-              <p className="text-xs font-semibold text-brand-800">
-                Assigned doctor
-              </p>
-              <p className="mt-2 font-semibold text-ink">
-                {profile.assignedDoctor.name}
-              </p>
-              <p className="mt-1 text-sm font-semibold text-ink-soft">
-                {profile.assignedDoctor.specialization}
-                {profile.assignedDoctor.subSpecialization ? ` · ${profile.assignedDoctor.subSpecialization}` : ""}
-                {profile.assignedDoctor.roomNumber
-                  ? ` - Room ${profile.assignedDoctor.roomNumber}`
-                  : ""}
-              </p>
-            </div>
-          ) : null}
-        </div>
-      </aside>
-
-      <div>
+    <section className="mx-auto max-w-4xl">
         <PageHeader icon="user" eyebrow="Account details" title={`${roleLabel} profile`} description="Keep the information used by patients and hospital personnel accurate." />
 
         {message ? <div className="status-success">{message}</div> : null}
         {error ? <div className="status-error">{error}</div> : null}
 
-        {profile ? (
-          <form noValidate onSubmit={handleSubmit} className="section-card mt-6 grid gap-4 sm:grid-cols-2">
+        {profile && !editing ? (
+          <section aria-labelledby="saved-personnel-details" className="mt-6 rounded-xl border border-hairline bg-white p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 id="saved-personnel-details" className="text-lg font-semibold text-ink">Your details</h2>
+              <button ref={editButtonRef} type="button" onClick={() => { setError(""); setMessage(""); setEditing(true); }} className="secondary-action">
+                Edit profile
+              </button>
+            </div>
+            <ProfileDetails profile={profile} />
+          </section>
+        ) : null}
+
+        {profile && editing ? (
+          <form ref={formRef} aria-label={`${roleLabel} profile`} noValidate onSubmit={handleSubmit} className="mt-6 grid gap-4 rounded-xl border border-hairline bg-white p-5 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <h2 className="text-lg font-semibold text-ink">Edit profile</h2>
+              <dl className="mt-4 grid gap-5 text-sm sm:grid-cols-2">
+                {profile.role === "DOCTOR" ? <ProfileDetail label="License number" value={profile.licenseNumber} />
+                  : <ProfileDetail label="Employee number" value={profile.employeeNumber} />}
+                {profile.assignedDoctor ? <ProfileDetail label="Assigned doctor" value={profile.assignedDoctor.name} /> : null}
+              </dl>
+            </div>
             <FormField
               label="First name"
               name="firstName"
@@ -355,12 +368,15 @@ export function PersonnelProfilePage({
               <p className="text-sm font-semibold text-ink-soft">
                 Locked identifiers can only be changed by an administrator.
               </p>
-              <button disabled={saving} className="primary-action px-6">
-                {saving ? "Saving..." : "Save profile"}
-              </button>
+              <div className="flex flex-wrap justify-end gap-3">
+                <button type="button" disabled={saving} onClick={cancelEditing} className="secondary-action">Cancel</button>
+                <button disabled={saving} className="primary-action px-6">
+                  {saving ? "Saving..." : "Save profile"}
+                </button>
+              </div>
             </div>
           </form>
-        ) : (
+        ) : !profile ? (
           <div className="section-card mt-6">
             <p className="font-semibold text-ink-soft">We could not open your profile.</p>
             <p className="mt-2 text-sm text-ink-soft">
@@ -371,8 +387,7 @@ export function PersonnelProfilePage({
               Try again
             </button>
           </div>
-        )}
-      </div>
+        ) : null}
     </section>
   );
 }

@@ -584,12 +584,12 @@ try {
   });
   assert.doesNotMatch(JSON.stringify(yesterdayPaymentsExcel.getSheetValues()), /123\.45/u);
 
-  /* The table header is the contract these two assertions guard: completed
-     visits carry a diagnosis and no status, appointments are untouched. */
-  const visitsExcel = await generateReportExcel("PATIENT_VISITS");
-  const visitsHeader = JSON.stringify(visitsExcel.getRow(10).values);
-  assert.match(visitsHeader, /Diagnosis/u);
-  assert.doesNotMatch(visitsHeader, /Status/u);
+  for (const format of ["XLSX", "PDF"]) {
+    await assert.rejects(request("/staff/reports", {
+      method: "POST", headers: staffHeaders,
+      body: JSON.stringify({ type: "PATIENT_VISITS", format }),
+    }), /400:/u);
+  }
 
   const appointmentsExcel = await generateReportExcel("APPOINTMENTS");
   const appointmentsHeader = JSON.stringify(appointmentsExcel.getRow(10).values);
@@ -599,7 +599,7 @@ try {
   const pdfReport = await request("/staff/reports", {
     method: "POST",
     headers: staffHeaders,
-    body: JSON.stringify({ type: "PATIENT_VISITS", format: "PDF" }),
+    body: JSON.stringify({ type: "APPOINTMENTS", format: "PDF" }),
   });
   assert.equal(pdfReport.report.status, "READY");
   assert.equal(pdfReport.report.format, "PDF");
@@ -624,7 +624,7 @@ try {
   assert.ok(secondReportPage.reports.every((report) =>
     firstReportPage.reports.every((first) => first.id !== report.id)));
   const filteredReports = await request(
-    "/staff/reports?type=PATIENT_VISITS&format=PDF&limit=10",
+    "/staff/reports?type=APPOINTMENTS&format=PDF&limit=10",
     { headers: staffHeaders },
   );
   assert.deepEqual(filteredReports.reports.map((report) => report.id), [pdfReport.report.id]);

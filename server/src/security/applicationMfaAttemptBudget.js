@@ -45,6 +45,7 @@ export async function limitApplicationMfaAttempts(req, _res, next) {
     await writeAuditTrail({
       ...requestAuditContext(req),
       action: "MFA_ATTEMPT_BLOCKED",
+      outcome: "DENIED",
       entityType: "USER_MFA",
       entityId: req.auth.userId,
       newValues: { attemptCount },

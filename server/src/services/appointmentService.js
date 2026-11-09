@@ -1,4 +1,5 @@
 import { prisma } from "../config/prisma.js";
+import { writeAuditTrail } from "./auditService.js";
 import { AppError } from "../common/utils/AppError.js";
 import {
   isSerializationConflict,
@@ -353,6 +354,8 @@ export async function bookPatientAppointment(userId, input, file) {
                 confirmedAt: new Date(),
               },
             });
+            await writeAuditTrail({ database: transaction, actorUserId: userId, action: "APPOINTMENT_BOOKED", entityType: "APPOINTMENT", entityId: createdAppointment.id,
+              newValues: { patientId: patient.id, doctorId: input.doctorId, appointmentDate, startTime: bookingSlot.startTime, endTime: bookingSlot.endTime, bookingPath, status: createdAppointment.status } });
 
             if (input.priorityCategory) {
               await transaction.priorityRequest.create({
@@ -531,6 +534,8 @@ export async function cancelPatientAppointment(userId, appointmentId, reason) {
         }
 
         await cancelActiveQueueEntry(transaction, appointment.queue);
+        await writeAuditTrail({ database: transaction, actorUserId: userId, action: "APPOINTMENT_CANCELLED", entityType: "APPOINTMENT", entityId: appointment.id,
+          oldValues: { status: appointment.status }, newValues: { status: "CANCELLED" }, reason });
 
         await transaction.notification.create({
           data: {

@@ -22,7 +22,7 @@ const ADDRESS = "Balayan-Batangas Rd, Balayan, Batangas";
 /* 1280x720 is Chromium's default and is set explicitly so the assertion
    does not silently start measuring a different viewport if playwright.config
    ever gains one. */
-test("Create Account follows the hero introduction while Sign In stays in the header at 1280x720", async ({ page }) => {
+test("the hero omits Create Account while Sign In stays in the header at 1280x720", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto("/");
 
@@ -30,11 +30,7 @@ test("Create Account follows the hero introduction while Sign In stays in the he
   const header = page.locator("header.public-navbar");
 
   const signUp = hero.getByRole("link", { name: "Create Account", exact: true });
-  await expect(signUp).toBeInViewport();
-  await expect(signUp).toHaveAttribute("href", "/signup");
-  const introduction = await hero.locator("p").boundingBox();
-  const action = await signUp.boundingBox();
-  expect(action.y).toBeGreaterThanOrEqual(introduction.y + introduction.height);
+  await expect(signUp).toHaveCount(0);
   await expect(hero.getByRole("button")).toHaveCount(0);
   await expect(header.getByRole("link", { name: "Sign In", exact: true })).toBeInViewport();
   await expect(header.getByRole("link", { name: "Sign Up", exact: true })).toHaveCount(0);
@@ -203,8 +199,8 @@ test("before you visit keeps the preparation items and the address", async ({
   }
 });
 
-/* Mobile keeps Sign In in the header, Create Account below the intro and the photo edge to edge. */
-test("at 390px Create Account follows the introduction and the photo runs edge to edge", async ({
+/* Mobile keeps Sign In in the header and the photo edge to edge. */
+test("at 390px the hero omits Create Account and the photo runs edge to edge", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -213,11 +209,7 @@ test("at 390px Create Account follows the introduction and the photo runs edge t
   const hero = page.locator("main.landing-page > section").first();
 
   const signUp = hero.getByRole("link", { name: "Create Account", exact: true });
-  await expect(signUp).toBeInViewport();
-  await expect(signUp).toHaveAttribute("href", "/signup");
-  const introduction = await hero.locator("p").boundingBox();
-  const action = await signUp.boundingBox();
-  expect(action.y).toBeGreaterThanOrEqual(introduction.y + introduction.height);
+  await expect(signUp).toHaveCount(0);
   await expect(hero.getByRole("button")).toHaveCount(0);
   await expect(
     page.locator("header.public-navbar").getByRole("link", { name: "Sign In", exact: true }),

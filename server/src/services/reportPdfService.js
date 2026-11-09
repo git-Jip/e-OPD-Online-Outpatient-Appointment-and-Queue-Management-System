@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import PDFDocument from "pdfkit";
 import { cellText, columnWidths, wrapCellLines } from "./reportPdfLayout.js";
+import { reportSummary } from "./reportSummary.js";
 
 /* Renders an operations report as a printable PDF.
  *
@@ -195,6 +196,7 @@ export async function renderReportPdf({
       .fontSize(10)
       .fillColor("#666666")
       .text("No records matched this report.", PAGE_MARGIN, y + 6);
+    y += 28;
   }
 
   doc.font("Helvetica").fontSize(8.5).fillColor("#222222");
@@ -260,6 +262,25 @@ export async function renderReportPdf({
     });
     y += height + ROW_PADDING;
   }
+
+  const summary = reportSummary(type, rows);
+  doc.font("Helvetica-Bold").fontSize(8.5);
+  const totalCells = summary.values ? headers.map((header, index) => ({
+    text: index === 0 ? summary.label : summary.values[header.key] === undefined ? ""
+      : `PHP ${Number(summary.values[header.key]).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+    width: widths[index] - ROW_PADDING,
+    align: header.align ?? "left",
+  })) : [{ text: summary.label, width: contentWidth, align: "left" }];
+  const totalHeight = Math.max(...totalCells.map(cell => doc.heightOfString(cell.text, { width: cell.width }))) + 16;
+  if (y + totalHeight > rowLimit) nextPage();
+  doc.font("Helvetica-Bold").fontSize(8.5).fillColor("#006B4F");
+  doc.moveTo(PAGE_MARGIN, y + 2).lineTo(doc.page.width - PAGE_MARGIN, y + 2)
+    .lineWidth(0.75).strokeColor("#006B4F").stroke();
+  let totalX = PAGE_MARGIN;
+  totalCells.forEach((cell, index) => {
+    doc.text(cell.text, totalX, y + 9, { width: cell.width, align: cell.align });
+    totalX += widths[index];
+  });
 
   /* Second pass. Every page exists now, so the total is known and each page can
      carry both the author and its own number. */

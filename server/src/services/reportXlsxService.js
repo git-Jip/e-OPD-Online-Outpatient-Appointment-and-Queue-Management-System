@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import ExcelJS from "exceljs";
+import { reportSummary } from "./reportSummary.js";
 
 const LOGO_PATH = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -229,7 +230,25 @@ export async function renderReportXlsx({
   if (rows.length === 0) {
     mergedText(HEADER_ROW + 1, "No records matched this report.");
   }
-  sheet.pageSetup.printArea = `A1:${sheet.getColumn(lastColumn).letter}${Math.max(HEADER_ROW + rows.length, HEADER_ROW + 1)}`;
+  const summary = reportSummary(type, rows);
+  const totalRowNumber = HEADER_ROW + Math.max(rows.length, 1) + 1;
+  const totalRow = sheet.getRow(totalRowNumber);
+  totalRow.height = 30;
+  if (!summary.values && lastColumn > 1) sheet.mergeCells(totalRowNumber, 1, totalRowNumber, lastColumn);
+  headers.forEach((header, index) => {
+    const cell = totalRow.getCell(index + 1);
+    if (summary.values) {
+      cell.value = index === 0 ? summary.label : cellValue(header.key, summary.values[header.key] ?? "");
+      if (["due", "paid"].includes(header.key)) cell.numFmt = CURRENCY_FORMAT;
+    } else if (index === 0) {
+      cell.value = summary.label;
+    }
+    cell.font = { name: "Calibri", size: 11, bold: true, color: { argb: BRAND_GREEN } };
+    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: SOFT_FILL } };
+    cell.border = { top: { style: "thin", color: { argb: BRAND_GREEN } } };
+    cell.alignment = { horizontal: summary.values ? header.align ?? "left" : "left", vertical: "middle", indent: 1 };
+  });
+  sheet.pageSetup.printArea = `A1:${sheet.getColumn(lastColumn).letter}${totalRowNumber}`;
 
   // Await the file close, so the caller can safely mark the report ready.
   await workbook.xlsx.writeFile(storagePath);

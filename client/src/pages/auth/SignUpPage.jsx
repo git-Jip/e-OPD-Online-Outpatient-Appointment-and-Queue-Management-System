@@ -304,7 +304,7 @@ export function SignUpPage() {
         </> : <p role="status" className="text-center text-sm text-ink-soft">Your email is verified. Continue to finish setup.</p>}
         <button type="submit" disabled={busy || (!emailVerified && !verificationCodePattern.test(verificationCode))}
           className="primary-action w-full disabled:cursor-not-allowed">
-          {busy ? "Verifying..." : emailVerified ? "Continue account setup" : "Verify email"}
+          {busy ? "Verifying..." : emailVerified ? "Continue account setup" : "Create Account"}
         </button>
       </form>
       <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-3 text-sm">

@@ -128,6 +128,13 @@ const reportStatuses = {
   UNKNOWN: { tone: "neutral", icon: "dash" },
 };
 
+const auditStatuses = {
+  SUCCESS: { tone: "success", icon: "check", label: "Successful" },
+  FAILED: { tone: "danger", icon: "cross", label: "Failed" },
+  DENIED: { tone: "danger", icon: "cross", label: "Denied" },
+  UNKNOWN: { tone: "neutral", icon: "dash", label: "Not recorded" },
+};
+
 const statusSets = {
   appointment: { map: appointmentStatuses, fallback: "NO_SHOW" },
   queue: { map: queueStatuses, fallback: "WAITING" },
@@ -140,6 +147,7 @@ const statusSets = {
   recordLink: { map: recordLinkStatuses, fallback: "PENDING" },
   backup: { map: backupStatuses, fallback: "UNKNOWN" },
   report: { map: reportStatuses, fallback: "UNKNOWN" },
+  audit: { map: auditStatuses, fallback: "UNKNOWN" },
 };
 
 /**

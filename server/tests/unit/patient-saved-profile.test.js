@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import test from "node:test";
+import test, { beforeEach } from "node:test";
 
 process.env.NODE_ENV = "test";
 process.env.DATABASE_URL = "postgresql://placeholder:placeholder@127.0.0.1:5432/placeholder";
@@ -9,6 +9,8 @@ const { prisma } = await import("../../src/config/prisma.js");
 const { Prisma } = await import("../../src/generated/prisma/client.ts");
 const { updateProfile } = await import("../../src/controllers/patientController.js");
 const { getPatientProfileForUser } = await import("../../src/services/patientService.js");
+
+beforeEach(t => { replace(t, prisma.appointment, "findFirst", async () => null); });
 
 function replace(t, object, key, implementation) {
   const original = object[key];
@@ -101,6 +103,7 @@ function saveFixture(t, { matched = true, pending = false, ownsPatient = false, 
           upsert: async () => assert.fail("saving signup details does not submit a request"),
         },
         patientAccountPairing: { findFirst: async () => null },
+        appointment: { findFirst: query => prisma.appointment.findFirst(query) },
         auditTrail: { create: audit },
       });
       durableSnapshot = stagedSnapshot;
@@ -128,6 +131,26 @@ test("a matching signup creates only the current profile, without granting acces
   assert.equal(fixture.transaction.mock.calls[0].arguments[1].isolationLevel, "Serializable");
   assert.equal(fixture.operations.at(-1), "commit");
   assert.ok(fixture.audit.mock.calls.some(call => call.arguments[0].data.action === "PATIENT_RECORD_MATCH_SURFACED"));
+});
+
+test("profile edits cannot reset an existing patient or overwrite completed-visit history", async t => {
+  const fixture = saveFixture(t, { ownsPatient: true, matched: false });
+  const latestVisit = {
+    appointmentDate: new Date("2026-11-04"),
+    doctor: { firstName: "Jeff", middleName: "Ortega", lastName: "Lagan", suffix: null },
+  };
+  prisma.appointment.findFirst = t.mock.fn(async () => latestVisit);
+  let response;
+  await updateProfile(requestFor(fixture.userId, profileInput({
+    needsCompletion: undefined, isExistingHospitalPatient: false,
+    lastHospitalVisitDate: "", previousHospitalDoctor: "Wrong doctor",
+  })), { json: body => { response = body; } });
+  const saved = fixture.updated.mock.calls[0].arguments[0].data;
+  assert.equal(saved.isExistingHospitalPatient, true);
+  assert.equal(saved.lastHospitalVisitDate, latestVisit.appointmentDate);
+  assert.equal(saved.previousHospitalDoctor, "Jeff Ortega Lagan");
+  assert.equal(response.profile.hospitalHistoryManaged, true);
+  assert.equal(response.profile.lastHospitalVisitDate, "2026-11-04");
 });
 
 test("pending verification does not prevent current profile creation", async t => {

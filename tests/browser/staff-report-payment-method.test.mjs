@@ -3,7 +3,6 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
@@ -11,49 +10,50 @@ import { chromium, expect } from "@playwright/test";
 import { nativeSelect, selectDropdown } from "../helpers/searchableSelect.js";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const temporaryDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "eopd-staff-report-payment-method-"));
-const { createServer } = await import(pathToFileURL(path.join(root, "client/node_modules/vite/dist/node/index.js")));
+const temporaryDirectory = path.join(root, "node_modules/.cache/eopd-staff-reports");
+await fs.mkdir(temporaryDirectory, { recursive: true });
+const { build } = await import(pathToFileURL(path.join(root, "client/node_modules/vite/dist/node/index.js")));
 const { default: react } = await import(pathToFileURL(path.join(root, "client/node_modules/@vitejs/plugin-react/dist/index.js")));
 const { default: tailwindcss } = await import(pathToFileURL(path.join(root, "client/node_modules/@tailwindcss/vite/dist/index.mjs")));
+const entryId = path.join(root, "client/report-fixture.jsx").replaceAll("\\", "/");
+const origin = "http://reports.fixture.test";
 const entry = `
   import React from 'react';import {createRoot} from 'react-dom/client';
   import {StaffReportsPage} from '/src/pages/opd-staff/StaffReportsPage.jsx';
   import {api} from '/src/services/api.js';import '/src/styles.css';
   api.defaults.baseURL=location.origin+'/api';
+  const createObjectURL=URL.createObjectURL.bind(URL);
+  URL.createObjectURL=blob=>{window.fixtureDownloadBlob=blob;return createObjectURL(blob);};
   createRoot(document.getElementById('root')).render(<main className="mx-auto max-w-7xl p-4 sm:p-6"><StaffReportsPage/></main>);
 `;
-const server = await createServer({
-  configFile: false, root: path.join(root, "client"), cacheDir: temporaryDirectory, logLevel: "error",
+const built = await build({
+  configFile: false, root: path.join(root, "client"), logLevel: "error",
+  define: { "process.env.NODE_ENV": JSON.stringify("production") },
   plugins: [{
     name: "staff-report-payment-method-fixture", enforce: "pre",
-    resolveId(id) { if (id === "/report-fixture.jsx") return "/__report-fixture.jsx"; },
+    resolveId(id) { if (id.replaceAll("\\", "/") === entryId) return entryId; },
     load(id) {
-      if (id === "/__report-fixture.jsx") return entry;
+      if (id.replaceAll("\\", "/") === entryId) return entry;
       if (id.replaceAll("\\", "/").endsWith("/hooks/useRealtimeRefresh.js")) return "export function useRealtimeRefresh(){}";
-    },
-    configureServer(instance) {
-      instance.middlewares.use(async (req, res, next) => {
-        if (req.url !== "/staff/reports") return next();
-        res.setHeader("Content-Type", "text/html");
-        res.end(await instance.transformIndexHtml(req.url, '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module" src="/report-fixture.jsx"></script></body></html>'));
-      });
     },
   }, react(), tailwindcss()],
   resolve: { dedupe: ["react", "react-dom"] },
-  server: { host: "127.0.0.1", port: 0, fs: { allow: [root, temporaryDirectory, await fs.realpath(path.join(root, "client/node_modules"))] } },
-  optimizeDeps: { entries: [], include: ["react", "react-dom/client", "axios"] },
+  build: { write: false, minify: false, lib: { entry: entryId, formats: ["iife"], name: "ReportsFixture" } },
 });
+const outputs = (Array.isArray(built) ? built : [built]).flatMap(result => result.output);
+const script = outputs.filter(output => output.type === "chunk").map(output => output.code).join("\n");
+const css = outputs.filter(output => output.type === "asset" && output.fileName.endsWith(".css"))
+  .map(output => output.source).join("\n").replace(/@import[^;]+;/gu, "");
 
 let browser;
 try {
-  await server.listen();
   browser = await chromium.launch({ headless: true, channel: "chrome" });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "Asia/Singapore", acceptDownloads: true });
   await page.clock.setFixedTime(new Date("2026-11-04T04:00:00Z"));
   const errors = [], unexpected = [], writes = [], queries = [], downloadRequests = [];
   page.on("pageerror", error => errors.push(error.message));
   const reports = [
-    { id: "legacy", type: "PAYMENTS", format: "CSV", filters: null },
+    { id: "legacy", type: "PATIENT_VISITS", format: "CSV", filters: null },
     { id: "appointments", type: "APPOINTMENTS", format: "CSV", filters: { channel: "CASH" } },
   ].map(report => ({ ...report, status: "READY", createdAt: "2026-10-20T08:00:00.000Z", fileName: `${report.id}.${report.format.toLowerCase()}` }));
   let failNextGeneration = false;
@@ -64,8 +64,14 @@ try {
     : Buffer.from(report.format === "PDF"
       ? `%PDF-1.4\n% Isolated ${report.filters?.channel ?? "ALL"} report download fixture\n%%EOF\n`
       : `Method,Amount\n${report.filters?.channel ?? "ALL"},200\n`);
-  await page.route("**/api/**", async route => {
+  await page.route("**/*", async route => {
     const request = route.request(), url = new URL(request.url());
+    assert.equal(url.origin, origin, "The fixture never contacts a real service.");
+    if (url.pathname === "/fixture.js") return route.fulfill({ contentType: "application/javascript", body: script });
+    if (url.pathname === "/fixture.css") return route.fulfill({ contentType: "text/css", body: css });
+    if (url.pathname === "/staff/reports") return route.fulfill({ contentType: "text/html", body:
+      '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fixture.css"></head><body><div id="root"></div><script src="/fixture.js"></script></body></html>' });
+    if (url.pathname === "/favicon.ico") return route.fulfill({ status: 204 });
     if (url.pathname === "/api/staff/reports" && request.method() === "GET") {
       queries.push(Object.fromEntries(url.searchParams));
       const filtered = reports.filter(report => (!url.searchParams.has("type") || report.type === url.searchParams.get("type"))
@@ -74,6 +80,7 @@ try {
     }
     if (url.pathname === "/api/staff/reports" && request.method() === "POST") {
       const input = request.postDataJSON();
+      assert.notEqual(input.type, "PATIENT_VISITS", "Retired report types cannot be generated.");
       assert.ok(["XLSX", "PDF"].includes(input.format), "New reports must use Excel or PDF.");
       writes.push(input);
       if (failNextGeneration) {
@@ -95,11 +102,20 @@ try {
     unexpected.push(`${request.method()} ${url.pathname}`);
     return route.fulfill({ status: 500, json: { message: "Unexpected fixture request" } });
   });
-  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/staff/reports`);
+  await page.goto(`${origin}/staff/reports`);
   await expect(page.getByRole("heading", { name: "Reports", exact: true })).toBeVisible();
   await expect(page.getByText("2 generated reports on this page", { exact: true })).toBeVisible();
   await expect(page.getByText("Page 1", { exact: true })).toBeVisible();
   const type = page.getByRole("combobox", { name: "Report type", exact: true });
+  const typeFilter = page.getByRole("combobox", { name: "Filter by type", exact: true });
+  const activeTypes = ["Appointments", "Queue", "Payments", "Doctor schedules"];
+  assert.deepEqual(await nativeSelect(type).locator("option").allTextContents(), activeTypes);
+  assert.deepEqual(await nativeSelect(typeFilter).locator("option").allTextContents(), ["All types", ...activeTypes]);
+  await type.click();
+  await expect(page.getByRole("option", { name: "Completed patient visits", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("option", { name: "Doctor schedules", exact: true })).toBeVisible();
+  await page.screenshot({ path: path.join(temporaryDirectory, "active-report-options.png"), fullPage: true });
+  await type.press("Escape");
   const format = page.getByRole("combobox", { name: "Format", exact: true });
   const formatFilter = page.getByRole("combobox", { name: "Filter by format", exact: true });
   const period = page.getByRole("combobox", { name: "Time period", exact: true });
@@ -148,9 +164,9 @@ try {
     const download = await pendingDownload;
     assert.equal((await pendingResponse).headers()["content-type"], contentTypes[report.format]);
     assert.equal(download.suggestedFilename(), report.fileName);
-    const stream = await download.createReadStream(), chunks = [];
-    for await (const chunk of stream) chunks.push(chunk);
-    const bytes = Buffer.concat(chunks);
+    // Verify the actual download Blob without depending on a host download folder.
+    const bytes = Buffer.from(await page.evaluate(async () =>
+      Array.from(new Uint8Array(await window.fixtureDownloadBlob.arrayBuffer()))));
     assert.deepEqual(bytes, fileBody(report));
     if (report.format === "XLSX") {
       assert.equal(download.suggestedFilename().endsWith(".xlsx"), true);
@@ -160,7 +176,7 @@ try {
   };
   await downloadAndCheck(cashRow, cashReport);
   const legacyReport = reports.find(report => report.id === "legacy");
-  const legacyRow = page.getByRole("row").filter({ has: page.getByRole("cell", { name: "PAYMENTS", exact: true }) })
+  const legacyRow = page.getByRole("row").filter({ has: page.getByRole("cell", { name: "PATIENT VISITS", exact: true }) })
     .filter({ has: page.getByRole("button", { name: "Download CSV", exact: true }) });
   await expect(legacyRow.getByRole("cell", { name: "CSV", exact: true })).toBeVisible();
   await downloadAndCheck(legacyRow, legacyReport);
@@ -200,7 +216,7 @@ try {
   await expect(page.getByText("Report generation is temporarily unavailable.", { exact: true })).toHaveCount(0);
 
   // A retained payment choice must never leak into another report's request.
-  for (const reportType of ["APPOINTMENTS", "QUEUE", "PATIENT_VISITS", "DOCTOR_SCHEDULES"]) {
+  for (const reportType of ["APPOINTMENTS", "QUEUE", "DOCTOR_SCHEDULES"]) {
     await selectDropdown(type, reportType);
     await expect(method).toHaveCount(0);
     const range = reportType === "DOCTOR_SCHEDULES" ? { dateFrom: "", dateTo: "" } : { dateFrom: "2026-10-08", dateTo: "2026-10-12" };
@@ -237,5 +253,4 @@ try {
   process.stdout.write(`Staff report payment methods passed: Excel default, Cash XLSX, Online PDF, legacy CSV download, Excel filter, date ranges, download blobs, scoped labels, failure retention, nonpayment isolation and 390px layout. Screenshots: ${temporaryDirectory}\n`);
 } finally {
   await browser?.close();
-  await server.close();
 }

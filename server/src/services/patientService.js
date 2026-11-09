@@ -1,8 +1,10 @@
 import { prisma } from "../config/prisma.js";
+import { auditRecordChange } from "./auditService.js";
 import { Prisma } from "../generated/prisma/client.ts";
 import { AppError } from "../common/utils/AppError.js";
 import { updatePatientProfileSchema } from "../common/validators/patientSchemas.js";
 import { patientContactFields } from "../common/utils/phone.js";
+import { getPatientHospitalHistory } from "./patientHospitalHistoryService.js";
 import {
   lockUserForUpdate,
   runSerializableTransaction,
@@ -95,7 +97,8 @@ export async function getPatientProfileForUser(userId) {
 }
 
 async function patientProfileWithRecordMatch(patient, userId, database = prisma) {
-  const profile = serializePatientProfile(patient);
+  const history = await getPatientHospitalHistory(patient.id, database);
+  const profile = serializePatientProfile({ ...patient, ...history });
   const candidates = profile.recordConnected ? [] : await findClaimCandidates(database, {
     firstName: patient.firstName,
     lastName: patient.lastName,
@@ -106,6 +109,7 @@ async function patientProfileWithRecordMatch(patient, userId, database = prisma)
   });
   return {
     ...profile,
+    hospitalHistoryManaged: Boolean(history),
     // Shared family contact numbers alone must not prompt a record connection.
     hasMatchingPreviousRecord: candidates.some(({ matchReason }) =>
       matchReason === "NAME_DOB" || matchReason === "PHONE_AND_NAME_DOB"),
@@ -178,6 +182,9 @@ export async function updatePatientProfile(context, input) {
           if (candidates.length) await auditMatchSurfaced({ ...context, database: transaction }, candidates.length);
         }
 
+        const history = existingPatient
+          ? await getPatientHospitalHistory(existingPatient.id, transaction)
+          : null;
         const profileData = {
           firstName: input.firstName,
           middleName: input.middleName || null,
@@ -200,6 +207,7 @@ export async function updatePatientProfile(context, input) {
           previousHospitalDoctor: input.isExistingHospitalPatient
             ? input.previousHospitalDoctor || null
             : null,
+          ...history,
         };
 
         const patient = existingPatient
@@ -215,6 +223,10 @@ export async function updatePatientProfile(context, input) {
               },
               include: { user: { select: { email: true, status: true, claimedAt: true } } },
             });
+
+        await auditRecordChange({ database: transaction, actorUserId: userId,
+          action: existingPatient ? "PATIENT_PROFILE_UPDATED" : "PATIENT_REGISTERED", entityType: "PATIENT", entityId: patient.id,
+          before: existingPatient, after: patient, fields: Object.keys(profileData) });
 
         if (!existingPatient) {
           await transaction.user.update({

@@ -207,6 +207,7 @@ test("app MFA recovery keeps the factor when a Clerk revocation fails", async ()
   ), { statusCode: 502 });
   assert.equal(resetCalls, 0);
   assert.equal(audits[0].action, "USER_MFA_RECOVERY_PARTIAL");
+  assert.equal(audits[0].outcome, "FAILED");
   assert.deepEqual(audits[0].newValues, {
     identityVerificationReason: reason,
     verifierUserId,
@@ -241,6 +242,7 @@ test("app MFA recovery refuses reset while Clerk still reports an active session
   ), { statusCode: 502 });
   assert.equal(resetCalls, 0);
   assert.equal(audits[0].newValues.failedSessionCount, 1);
+  assert.equal(audits[0].outcome, "FAILED");
 });
 
 test("app MFA recovery audits a failed final Clerk check after revocation", async () => {
@@ -263,6 +265,7 @@ test("app MFA recovery audits a failed final Clerk check after revocation", asyn
     },
   ), { statusCode: 502 });
   assert.equal(audits.length, 1);
+  assert.equal(audits[0].outcome, "FAILED");
   assert.deepEqual(audits[0].newValues, {
     identityVerificationReason: reason,
     verifierUserId,
@@ -294,6 +297,7 @@ test("app MFA recovery audits a failed local reset after Clerk revocation", asyn
     },
   ), { statusCode: 503 });
   assert.equal(audits.length, 1);
+  assert.equal(audits[0].outcome, "FAILED");
   assert.deepEqual(audits[0].newValues, {
     identityVerificationReason: reason,
     verifierUserId,

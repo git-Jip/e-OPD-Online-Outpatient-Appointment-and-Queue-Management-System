@@ -1,6 +1,7 @@
 import jwt from "jsonwebtoken";
 import { ZodError } from "zod";
 import { AppError } from "../common/utils/AppError.js";
+import { auditRequestFailure } from "../services/auditFailureService.js";
 
 const { JsonWebTokenError, TokenExpiredError } = jwt;
 
@@ -8,7 +9,8 @@ export function notFound(req, _res, next) {
   next(new AppError(`Route not found: ${req.method} ${req.originalUrl}`, 404));
 }
 
-export function errorHandler(error, req, res, _next) {
+export async function errorHandler(error, req, res, _next) {
+  await auditRequestFailure(error, req);
   if (error instanceof ZodError) {
     return res.status(400).json({
       message: "Please check the submitted information.",

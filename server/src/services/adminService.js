@@ -11,6 +11,7 @@ import { isApplicationMfaAuthorizationEnabled } from "../middleware/auth.js";
 import { writeAuditTrail } from "./auditService.js";
 import { resetApplicationMfaFactor } from "./applicationMfaService.js";
 import { restorePatient } from "./patientArchiveService.js";
+import { patientMailboxArchiveType } from "./patientMailboxService.js";
 import { copySharedPricesToDoctor } from "./doctorPriceRuleService.js";
 import { resolveDoctorSpecialization, resolveDoctorSubSpecialization } from "./doctorSpecializationService.js";
 import { employeeNumberInUseError, isEmployeeNumberUniqueError, reserveEmployeeNumber } from "./employeeNumberService.js";
@@ -322,6 +323,7 @@ export async function recoverApplicationManagedUserMfa(actor, userId, clerkUserI
   const auditPartialRecovery = async (failureStage) => audit({
     ...actor,
     action: "USER_MFA_RECOVERY_PARTIAL",
+    outcome: "FAILED",
     entityType: "USER",
     entityId: userId,
     newValues: {
@@ -454,6 +456,7 @@ export async function recoverManagedUserMfa(actor, userId, reason, verifierEmail
       failedSessionCount === 0
         ? "USER_MFA_RECOVERY_COMPLETED"
         : "USER_MFA_RECOVERY_PARTIAL",
+    outcome: failedSessionCount === 0 ? "SUCCESS" : "FAILED",
     entityType: "USER",
     entityId: userId,
     newValues: {
@@ -1169,16 +1172,17 @@ export async function archiveUser(actor, userId, reason) {
 }
 
 export async function listArchives({ cursor, limit = 50 } = {}) {
-  /* Every entity type, not just USER. The page is the only place an
-     administrator can see or undo an archive, and patient archives exist now;
-     filtering them out here is what made them invisible and their Restore
-     unreachable. Spec r2 D11. */
+  // Include archived hospital entities. Private mailbox visibility markers
+  // do not belong in the administrative restoration worklist.
   if (cursor && !await prisma.archive.findUnique({
     where: { id: cursor }, select: { id: true },
   })) {
     throw new AppError("Archive page cursor is invalid.", 400);
   }
   const rows = await prisma.archive.findMany({
+    // Mailbox removals are private visibility preferences, not archived
+    // hospital entities offered for administrative restoration.
+    where: { entityType: { not: patientMailboxArchiveType } },
     include: {
       archivedBy: { include: userInclude },
       restoredBy: { include: userInclude },

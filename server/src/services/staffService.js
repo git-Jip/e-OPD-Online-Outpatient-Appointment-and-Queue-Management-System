@@ -1,5 +1,7 @@
 import { patientAccountUserId } from "./patientRecordAccessService.js";
 import { prisma } from "../config/prisma.js";
+import { auditRecordChange } from "./auditService.js";
+import { syncCompletedPatientHistory } from "./patientHospitalHistoryService.js";
 import { AppError } from "../common/utils/AppError.js";
 import {
   isSerializationConflict,
@@ -202,6 +204,7 @@ export async function getStaffProfileForUser(userId) {
 export async function updateStaffProfile(userId, input) {
   const staff = await prisma.oPDStaff.findUnique({
     where: { userId },
+    include: { user: { select: { email: true } } },
   });
 
   if (!staff?.isActive) {
@@ -214,7 +217,7 @@ export async function updateStaffProfile(userId, input) {
         where: { id: userId },
         data: { email: input.email },
       });
-      await transaction.oPDStaff.update({
+      const updatedStaff = await transaction.oPDStaff.update({
         where: { id: staff.id },
         data: {
           firstName: input.firstName,
@@ -225,6 +228,9 @@ export async function updateStaffProfile(userId, input) {
           position: input.position,
         },
       });
+      await auditRecordChange({ database: transaction, actorUserId: userId, action: "STAFF_PROFILE_UPDATED", entityType: "OPD_STAFF", entityId: staff.id,
+        before: { ...staff, email: staff.user?.email }, after: { ...updatedStaff, email: input.email },
+        fields: ["firstName", "middleName", "lastName", "suffix", "email", "contactNumber", "position"] });
     });
   } catch (error) {
     if (error.code === "P2002") {
@@ -801,6 +807,7 @@ export async function updateQueueEntryStatus(userId, queueId, status) {
             throw new AppError("The visit changed. Refresh the queue and try again.", 409);
           }
           if (appointmentData.status === "COMPLETED") {
+            await syncCompletedPatientHistory(transaction, queue.patientId, userId);
             await ensureConsultationCharge(
               transaction,
               userId,

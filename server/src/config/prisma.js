@@ -2,10 +2,30 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../generated/prisma/client.ts";
 import { env } from "./env.js";
 import { operationContext } from "./operationContext.js";
+import { auditTransactionContext } from "./auditContext.js";
+import { createAuditExtension } from "../services/auditExtension.js";
 
 const adapter = new PrismaPg(env.DATABASE_URL);
 
-export const rootPrisma = new PrismaClient({ adapter });
+const basePrisma = new PrismaClient({ adapter });
+const nameFields = { firstName: true, middleName: true, lastName: true, suffix: true };
+const auditedPrisma = basePrisma.$extends(createAuditExtension(userId => (auditTransactionContext.getStore() ?? basePrisma).user.findUnique({
+  where: { id: userId },
+  select: { email: true, role: { select: { code: true } },
+    patient: { select: nameFields }, doctor: { select: nameFields }, doctorSecretary: { select: nameFields },
+    opdStaff: { select: nameFields }, administrator: { select: nameFields } },
+})));
+export const rootPrisma = new Proxy(auditedPrisma, {
+  get(target, property) {
+    const value = Reflect.get(target, property, target);
+    if (property === "$transaction") {
+      return (operation, options) => typeof operation === "function"
+        ? value.call(target, transaction => auditTransactionContext.run(transaction, () => operation(transaction)), options)
+        : value.call(target, operation, options);
+    }
+    return typeof value === "function" ? value.bind(target) : value;
+  },
+});
 export const prisma = new Proxy(rootPrisma, {
   get(target, property) {
     const transaction = operationContext.getStore()?.transaction;

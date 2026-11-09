@@ -45,14 +45,13 @@ export function CertificatePatientField({ patient, patients, loading, error, pag
       value={expanded ? query : patient?.name ?? ""} disabled={disabled} readOnly={readOnly}
       aria-autocomplete="list" aria-expanded={expanded} aria-controls={expanded ? `${id}-patients` : undefined}
       aria-activedescendant={expanded && !loading && active ? `${id}-${active.id}` : undefined}
-      aria-describedby={`${id}-hint`} placeholder="Type the patient's name and choose a match"
+      aria-describedby={patient ? undefined : `${id}-hint`} placeholder="Type the patient's name and choose a match"
       onFocus={begin} onClick={() => { if (!open) begin(); }} onKeyDown={keyDown}
       onChange={(event) => { setQuery(event.target.value); setActiveId(null); onSearch(event.target.value); setOpen(true); }}
       className="aesthetic-input mt-1.5 w-full min-w-0 rounded-lg text-sm disabled:bg-canvas-soft disabled:opacity-70 read-only:bg-canvas-soft/60" />
-    <p id={`${id}-hint`} className="mt-2 text-xs leading-5 text-ink-soft">
-      {patient ? <>Selected: <span className="font-medium text-ink">{patient.name}</span> · Born {displayCertificateDate(patient.dateOfBirth)}{readOnly ? ". Start a new certificate to choose another patient." : ""}</>
-        : "Select a hospital record to link this certificate to the correct patient."}
-    </p>
+    {!patient ? <p id={`${id}-hint`} className="mt-2 text-xs leading-5 text-ink-soft">
+      Select a hospital record to link this certificate to the correct patient.
+    </p> : null}
     {expanded ? <div className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-xl border border-hairline bg-white shadow-xl">
       <div id={`${id}-patients`} role="listbox" aria-label="Matching patients" aria-busy={loading} className="max-h-56 overflow-y-auto overscroll-contain p-1.5">
         {loading ? <p role="status" className="px-3 py-4 text-sm text-ink-soft">Finding patients...</p>

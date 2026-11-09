@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { inflateSync } from "node:zlib";
+import { pdfStreams } from "../helpers/pdfStreams.js";
 import ExcelJS from "exceljs";
 import { createReportSchema } from "../../src/common/validators/operationsSchemas.js";
 
@@ -37,13 +37,10 @@ function matches(row, where) {
 }
 
 function pdfText(bytes) {
-  return [...bytes.toString("latin1").matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/gu)].flatMap(match => {
-    try {
-      const content = inflateSync(Buffer.from(match[1], "latin1")).toString("latin1");
-      return [...content.matchAll(/\[([^\]]+)\]\s*TJ/gu)].map(run =>
-        [...run[1].matchAll(/<([0-9A-Fa-f]+)>/gu)].map(part => Buffer.from(part[1], "hex").toString("latin1")).join(""));
-    } catch { return []; }
-  }).join("\n");
+  return pdfStreams(bytes).flatMap(content =>
+    [...content.matchAll(/\[([^\]]+)\]\s*TJ/gu)].map(run =>
+      [...run[1].matchAll(/<([0-9A-Fa-f]+)>/gu)].map(part => Buffer.from(part[1], "hex").toString("latin1")).join("")),
+  ).join("\n");
 }
 
 const payment = (name, method, extra = {}) => ({
@@ -105,9 +102,15 @@ test("cash and online report exports share list classification, date scope, stor
       assert.equal(workbook.creator, "Test Staff - OPD Staff");
       assert.equal(Math.floor(workbook.created.getTime() / 1000), Math.floor(new Date(result.generatedAt).getTime() / 1000));
       assert.equal(workbook.worksheets[0].getImages().length, 1);
+      const sheet = workbook.worksheets[0];
+      const count = channel === "CASH" ? 1 : 3;
+      assert.equal(sheet.columnCount, 6);
+      assert.equal(sheet.getCell(11 + count, 1).value, "Total");
+      assert.equal(sheet.getCell(11 + count, 4).value, 200 * count);
+      assert.equal(sheet.getCell(11 + count, 5).value, channel === "CASH" ? 0 : 600);
     }
     const expected = channel === "CASH" ? ["Cash Example"] : ["Online Example", "GatewayCard Example", "GatewayWallet Example"];
-    for (const name of expected) assert.ok(text.includes(name), `${format} must contain ${name}`);
+    for (const name of expected) assert.ok(text.includes(name), `${format} must contain ${name}:\n${text}`);
     for (const row of records) {
       const name = `${row.id} Example`;
       if (!expected.includes(name)) assert.equal(text.includes(name), false, `${format} must exclude ${name}`);
@@ -115,7 +118,10 @@ test("cash and online report exports share list classification, date scope, stor
     if (format === "PDF") {
       assert.match(text, new RegExp(`${channel === "CASH" ? "Cash" : "Online"} Payments Report`, "u"));
       assert.match(text, /Test Staff/u);
+      assert.match(text, /Total/u);
+      assert.match(text, channel === "CASH" ? /PHP 0\.00/u : /PHP 600\.00/u);
     }
+    assert.doesNotMatch(text, /Status|VERIFIED|UNPAID/u);
     assert.equal(audit.mock.calls.at(-1).arguments[0].data.newValues.channel, channel);
     assert.equal(audit.mock.calls.at(-1).arguments[0].data.newValues.rows, expected.length);
   }

@@ -48,6 +48,10 @@ try {
     amount: 400, createdById: doctor.id, updatedById: doctor.id } });
   const unpriced = await appointment();
   await recordDoctorAppointmentDiagnosis(doctor.id, unpriced.id, { diagnosis: "Routine outpatient care", finishConsultation: true });
+  const hospitalHistory = await prisma.patient.findUniqueOrThrow({ where: { id: patient.patient.id } });
+  assert.equal(hospitalHistory.isExistingHospitalPatient, true);
+  assert.equal(hospitalHistory.lastHospitalVisitDate.toISOString().slice(0, 10), date.toISOString().slice(0, 10));
+  assert.equal(hospitalHistory.previousHospitalDoctor, "Billing Doctor");
   assert.equal(await prisma.paymentRecord.count({ where: { appointmentId: unpriced.id } }), 0);
   assert.deepEqual((await read()).unbilledAppointments.map(a => a.id), [unpriced.id]);
   assert.equal((await read()).payments.length, 0);

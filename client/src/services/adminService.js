@@ -61,11 +61,6 @@ export async function getBackups() {
   return response.data.backups;
 }
 
-export async function getOffsiteBackupStatus() {
-  const response = await api.get("/admin/backups/offsite-status");
-  return response.data;
-}
-
 export async function createBackup() {
   const response = await api.post("/admin/backups");
   return response.data.backup;

@@ -1,4 +1,5 @@
 import { createReadStream } from "node:fs";
+import { requestAuditContext, writeAuditTrail } from "../services/auditService.js";
 import { pipeline } from "node:stream/promises";
 import {
   createReportSchema,
@@ -79,6 +80,7 @@ export async function deleteGeneratedReport(req, res) {
 export async function downloadReport(req, res) {
   const { id } = operationIdSchema.parse(req.params);
   const report = await getReportDownload(req.auth.userId, id);
+  await writeAuditTrail({ ...requestAuditContext(req), action: "REPORT_DOWNLOAD_STARTED", entityType: "REPORT", entityId: id });
   res.attachment(report.fileName);
   res.type({
     PDF: "application/pdf",

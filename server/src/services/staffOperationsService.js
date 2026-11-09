@@ -1329,12 +1329,10 @@ function paymentRecordDateFilter(filters) {
 async function buildReport(type, filters) {
   const dateFilter = appointmentDateFilter(filters);
 
-  if (type === "APPOINTMENTS" || type === "PATIENT_VISITS") {
-    const completedOnly = type === "PATIENT_VISITS";
+  if (type === "APPOINTMENTS") {
     const appointments = await prisma.appointment.findMany({
       where: {
         appointmentDate: dateFilter,
-        status: completedOnly ? "COMPLETED" : undefined,
       },
       include: { patient: true, doctor: true },
       orderBy: [{ appointmentDate: "asc" }, { startTime: "asc" }],
@@ -1353,16 +1351,6 @@ async function buildReport(type, filters) {
       doctor: fullName(appointment.doctor),
       source: appointment.source,
     });
-
-    if (completedOnly) {
-      return {
-        headers: [...sharedHeaders, { key: "diagnosis", label: "Diagnosis" }],
-        rows: appointments.map((appointment) => ({
-          ...sharedRow(appointment),
-          diagnosis: appointment.diagnosis ?? "",
-        })),
-      };
-    }
 
     return {
       headers: [...sharedHeaders, { key: "status", label: "Status" }],
@@ -1419,7 +1407,6 @@ async function buildReport(type, filters) {
         { key: "due", label: "Amount Due", align: "right" },
         { key: "paid", label: "Amount Paid", align: "right" },
         { key: "method", label: "Method" },
-        { key: "status", label: "Status" },
       ],
       rows: payments.map((payment) => {
         const patient = payment.appointment?.patient ?? payment.medicalRequest?.patient;
@@ -1431,7 +1418,6 @@ async function buildReport(type, filters) {
           due: Number(payment.amountDue).toFixed(2),
           paid: Number(payment.amountPaid).toFixed(2),
           method: payment.method,
-          status: payment.status,
         };
       }),
     };
@@ -1508,6 +1494,9 @@ export async function listReports(userId, query) {
 
 export async function createReport(userId, input) {
   const staff = await getStaffForUser(userId);
+  if (input.type === "PATIENT_VISITS") {
+    throw new AppError("Completed patient visits reports are no longer available for generation.", 400);
+  }
   const filters = {
     dateFrom: input.dateFrom || null,
     dateTo: input.dateTo || null,

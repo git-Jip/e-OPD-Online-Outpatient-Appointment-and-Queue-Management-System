@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { maxPatientMailboxSelection } from "../../../../shared/patientMailbox.js";
 
 const optionalText = (maximum) =>
   z.string().trim().max(maximum).optional().or(z.literal(""));
@@ -35,7 +36,7 @@ export const updatePatientProfileSchema = z.object({
   isExistingHospitalPatient: z.boolean().optional().default(false),
   hospitalPatientNumber: optionalText(50),
   lastHospitalVisitDate: optionalPastDate,
-  previousHospitalDoctor: optionalText(100),
+  previousHospitalDoctor: optionalText(350),
 });
 
 export const availabilityQuerySchema = z.object({
@@ -99,6 +100,10 @@ export const createMedicalRequestSchema = z.object({
 export const cancelMedicalRequestSchema = z.object({
   reason: optionalText(500),
 });
+
+export const deletePatientMailboxSchema = z.object({
+  requestIds: z.array(z.string().uuid()).min(1).max(maxPatientMailboxSelection),
+}).strict();
 
 export const idParamSchema = z.object({
   id: z.string().uuid(),

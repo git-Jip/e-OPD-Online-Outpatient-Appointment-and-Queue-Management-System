@@ -125,6 +125,8 @@ The Completed Patient List submodule displays patients who have at least one com
 
 ### 1.4.2 Patient Record Details
 
+The hospital patient type becomes Existing hospital patient after the first completed consultation. The last hospital visit and previous doctor are maintained automatically from the patient's most recent completed visit, including explicitly verified connected records; the consultation history below remains limited to the authenticated doctor.
+
 The Patient Record Details submodule opens after selecting a patient and displays personal details, hospital patient details, gender when provided, contact information, address, and latest completed OPD visit information for the authenticated doctor.
 
 ### 1.4.3 Completed Consultation History
@@ -149,7 +151,7 @@ This figure illustrates the Doctor Profile Module, which consists of Profile Sum
 
 ### 1.5.1 Profile Summary
 
-The Profile Summary submodule displays read-only identifiers and key doctor details such as license number, specialization, booking type, and room assignment.
+The Profile Summary submodule uses the patient profile's centered layout and Your details card. It shows the doctor's full name, contact information, license number, specialization, room, accepting-appointments state and other saved professional details in a responsive definition list. Edit profile opens the existing editable fields; Save returns to the updated summary, Cancel discards unsaved edits, and a failed save keeps the form and entered values. The license number remains controlled by administrators.
 
 ### 1.5.2 Professional Information
 
@@ -195,6 +197,8 @@ The Document Actions submodule allows the doctor to upload or replace a prepared
 
 ### 1.6.5 Certificate Records
 
+The certificate editor obtains the doctor's name and specialization automatically and omits their read-only form fields. The selected patient name and automatic issue date stay in their inputs without repeated selected-patient or automatic-fill helper lines. Certificate submission errors and action confirmations appear as upper-right toasts instead of banners inside the form; repeated invalid submissions show the error again. Unsaved-change decisions and signature-specific guidance remain with their controls. Certificate generation retains the same patient and doctor metadata and validation.
+
 The Certificate Records submodule groups the doctor's certificates into Drafts, With secretary, Sent / completed, and Archived. Each row displays Resume or View details and groups its other available actions in the More actions menu. The doctor can delete an eligible unfinished draft. Archive moves a sent or completed certificate to Archived, and Restore returns it to Sent / completed. Archived certificates retain their signed PDF, patient access, payment history, and verification. The doctor needs an active connection to view or change the archive.
 
 ## 1.7 Notifications Module
@@ -226,6 +230,8 @@ The Notification List submodule displays persisted notifications for the signed-
 The Read Status Management submodule allows the user to mark individual notifications as read or mark all notifications as read. The Clear button removes read notifications from the inbox and keeps unread notifications visible.
 
 ## 1.8 Account Security Module
+
+When an existing doctor authenticator session expires or is revoked, e-OPD signs the browser out fully and returns it to sign-in, including after session restoration. A fresh sign-in still requires authenticator verification. No additional inactivity timer is used.
 
 The Account Security Module lets the doctor manage a Clerk username, sign-in methods, required authenticator-app MFA, backup codes, passwords, connected accounts, and active sessions. The doctor cannot access the personnel workspace or protected APIs until an authenticator is enrolled and the current session has verified the second factor. Uploading, replacing, or deleting a patient medical document requires recent strict multi-factor reverification. Releasing a prepared document uses the signed-in session without an extra challenge and still requires verified payment.
 
