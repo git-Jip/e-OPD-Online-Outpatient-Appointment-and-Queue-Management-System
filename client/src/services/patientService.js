@@ -116,6 +116,11 @@ export async function markMedicalRequestRead(requestId) {
   return response.data.request;
 }
 
+export async function deleteMailboxDocuments(requestIds) {
+  const response = await api.delete("/patient/medical-requests/mailbox", { data: { requestIds } });
+  return response.data;
+}
+
 export async function downloadMedicalRequestDocument(requestId) {
   const response = await api.get(`/patient/medical-requests/${requestId}/document`, {
     responseType: "blob",

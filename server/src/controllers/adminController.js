@@ -21,14 +21,14 @@ import {
   getAccessMatrix,
   listArchives,
   listAuditTrailFilters,
-  listAuditTrails,
   listManagedUsers,
   recoverManagedUserMfa,
   restoreArchive,
   updateManagedUserStatus,
   updateRoleAccess,
 } from "../services/adminService.js";
-import { requestAuditContext } from "../services/auditService.js";
+import { auditSensitiveAccess, requestAuditContext, writeAuditTrail } from "../services/auditService.js";
+import { readAuditTrailPage } from "../services/auditTrailReadService.js";
 import { resolveClientOrigin } from "../config/allowedOrigin.js";
 import {
   createBackup,
@@ -114,11 +114,12 @@ export async function updatePermissions(req, res) {
 
 export async function getAuditTrail(req, res) {
   const query = auditTrailQuerySchema.parse(req.query);
-  const [auditTrails, filters] = await Promise.all([
-    listAuditTrails(query),
+  await auditSensitiveAccess(req, "AUDIT_TRAIL", ["ADMIN_REVIEW"], "AUDIT_TRAIL_VIEWED");
+  const [page, filters] = await Promise.all([
+    readAuditTrailPage(query),
     listAuditTrailFilters(),
   ]);
-  res.json({ auditTrails, filters });
+  res.json({ ...page, filters });
 }
 
 export async function getBackups(_req, res) {
@@ -142,6 +143,7 @@ export async function makeBackup(req, res) {
 export async function downloadBackup(req, res) {
   const { id } = adminIdSchema.parse(req.params);
   const backup = await getBackupDownload(id);
+  await writeAuditTrail({ ...requestAuditContext(req), action: "BACKUP_DOWNLOAD_STARTED", entityType: "BACKUP", entityId: id });
   res.attachment(backup.fileName);
   res.type("application/octet-stream");
   await pipeline(createReadStream(backup.storagePath), res);

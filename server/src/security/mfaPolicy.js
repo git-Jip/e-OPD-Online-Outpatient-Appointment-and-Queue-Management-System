@@ -28,6 +28,7 @@ export function getApplicationRoleMfaState(role, status) {
     required,
     enrolled,
     sessionVerified,
+    sessionExpired: Boolean(status.sessionExpired),
     accessBlocked: (required || enrolled) && !sessionVerified,
   };
 }

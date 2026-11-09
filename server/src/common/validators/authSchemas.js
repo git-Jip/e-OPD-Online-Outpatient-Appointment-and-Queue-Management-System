@@ -35,7 +35,7 @@ export const signUpSchema = z.object({
   isExistingHospitalPatient: z.boolean().optional().default(false),
   hospitalPatientNumber: z.string().trim().max(50).optional().or(z.literal("")),
   lastHospitalVisitDate: optionalPastDateSchema,
-  previousHospitalDoctor: z.string().trim().max(100).optional().or(z.literal("")),
+  previousHospitalDoctor: z.string().trim().max(350).optional().or(z.literal("")),
   email: z.string().trim().toLowerCase().email(),
   password: passwordSchema,
   termsAccepted: z.literal(true, {

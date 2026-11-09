@@ -285,8 +285,9 @@ function PatientProfileContent() {
           <FormField label="Date of birth" name="dateOfBirth" type="date" max={today} required value={profile.dateOfBirth} onChange={updateField} />
           {shouldShowHospitalFields ? (
             <>
-              <FormField label="Last visit date" name="lastHospitalVisitDate" type="date" max={today} value={profile.lastHospitalVisitDate} onChange={updateField} />
-              <FormField label="Previous doctor" name="previousHospitalDoctor" value={profile.previousHospitalDoctor} onChange={updateField} className="sm:col-span-2" />
+              {profile.hospitalHistoryManaged ? <p className="text-sm text-ink-soft sm:col-span-2">Your last visit and doctor are updated automatically after each completed consultation.</p> : null}
+              <FormField label="Last visit date" name="lastHospitalVisitDate" type="date" max={today} readOnly={profile.hospitalHistoryManaged} value={profile.lastHospitalVisitDate} onChange={updateField} />
+              <FormField label="Previous doctor" name="previousHospitalDoctor" maxLength={350} readOnly={profile.hospitalHistoryManaged} value={profile.previousHospitalDoctor} onChange={updateField} className="sm:col-span-2" />
             </>
           ) : null}
           <FormField label="Address" name="addressLine" required value={profile.addressLine} onChange={updateField} className="sm:col-span-2" />

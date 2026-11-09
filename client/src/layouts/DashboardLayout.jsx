@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { maxPatientMailboxSelection } from "../../../shared/patientMailbox.js";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { HospitalLogo } from "../components/common/HospitalLogo.jsx";
 import { PwaInstallControl } from "../components/common/PwaInstall.jsx";
 import { PwaOfflineStatus } from "../components/common/PwaOfflineStatus.jsx";
+import { ConfirmDialog } from "../components/common/ConfirmDialog.jsx";
 import { PatientRecordConnectionAction } from "../components/patient/PatientRecordConnectionAction.jsx";
 import { useAuth } from "../contexts/AuthContext.jsx";
 import { useRealtimeRefresh } from "../hooks/useRealtimeRefresh.js";
@@ -21,6 +23,7 @@ import {
 } from "../services/operationsService.js";
 import {
   downloadMedicalRequestDocument,
+  deleteMailboxDocuments,
   getMedicalRequests,
   markMedicalRequestRead,
 } from "../services/patientService.js";
@@ -663,29 +666,53 @@ function MailboxDocumentModal({
 
 function PatientMailboxDropdown() {
   const dropdownRef = useRef(null);
+  const selectAllRef = useRef(null);
+  const mailboxEpoch = useRef(0);
+  const deletionInFlight = useRef(false);
   const [open, setOpen] = useState(false);
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(false);
   const [selectedRequest, setSelectedRequest] = useState(null);
   const [downloadingId, setDownloadingId] = useState("");
   const [error, setError] = useState("");
+  const [selectedDocumentIds, setSelectedDocumentIds] = useState([]);
+  const [deleteTargetIds, setDeleteTargetIds] = useState([]);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   const documents = requests.filter(
     (request) => request.document && request.status === "RELEASED" && request.deliveryMethod === "ONLINE",
   );
   const unreadDocuments = documents.filter((request) => !request.mailboxReadAt);
+  const selectableDocuments = documents.slice(0, maxPatientMailboxSelection);
+  const allSelected = selectableDocuments.length > 0 &&
+    selectableDocuments.every(request => selectedDocumentIds.includes(request.id));
+
+  useEffect(() => {
+    const available = new Set(requests.filter(request => request.document && request.status === "RELEASED" &&
+      request.deliveryMethod === "ONLINE").map(request => request.id));
+    setSelectedDocumentIds(current => current.every(id => available.has(id))
+      ? current : current.filter(id => available.has(id)));
+  }, [requests]);
+
+  useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = selectedDocumentIds.length > 0 && !allSelected;
+    }
+  }, [allSelected, selectedDocumentIds.length, open]);
 
   const loadMailbox = useCallback(async () => {
+    const requestEpoch = ++mailboxEpoch.current;
     setLoading(true);
     setError("");
 
     try {
       const nextRequests = await getMedicalRequests();
-      setRequests(nextRequests);
+      if (mailboxEpoch.current === requestEpoch) setRequests(nextRequests);
     } catch (requestError) {
-      setError(getApiError(requestError));
+      if (mailboxEpoch.current === requestEpoch) setError(getApiError(requestError));
     } finally {
-      setLoading(false);
+      if (mailboxEpoch.current === requestEpoch) setLoading(false);
     }
   }, []);
 
@@ -695,12 +722,14 @@ function PatientMailboxDropdown() {
 
   useEffect(() => {
     function closeWhenOutside(event) {
+      if (deleteTargetIds.length) return;
       if (!dropdownRef.current?.contains(event.target)) {
         setOpen(false);
       }
     }
 
     function closeOnEscape(event) {
+      if (deleteTargetIds.length) return;
       if (event.key === "Escape") {
         setOpen(false);
         setSelectedRequest(null);
@@ -714,7 +743,36 @@ function PatientMailboxDropdown() {
       document.removeEventListener("mousedown", closeWhenOutside);
       document.removeEventListener("keydown", closeOnEscape);
     };
-  }, []);
+  }, [deleteTargetIds.length]);
+
+  function selectDocument(id, checked) {
+    setSelectedDocumentIds(current => checked
+      ? current.length < maxPatientMailboxSelection ? [...new Set([...current, id])] : current
+      : current.filter(value => value !== id));
+  }
+
+  async function deleteSelectedDocuments() {
+    if (deletionInFlight.current || !deleteTargetIds.length) return;
+    deletionInFlight.current = true;
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      const result = await deleteMailboxDocuments(deleteTargetIds);
+      const deletedIds = new Set(result.deletedIds);
+      mailboxEpoch.current += 1;
+      setLoading(false);
+      setRequests(current => current.filter(request => !deletedIds.has(request.id)));
+      setSelectedDocumentIds(current => current.filter(id => !deletedIds.has(id)));
+      setSelectedRequest(current => deletedIds.has(current?.id) ? null : current);
+      setDeleteTargetIds([]);
+      setError("");
+    } catch (requestError) {
+      setDeleteError(getApiError(requestError));
+    } finally {
+      deletionInFlight.current = false;
+      setDeleting(false);
+    }
+  }
 
   async function toggleDropdown() {
     const nextOpen = !open;
@@ -806,8 +864,8 @@ function PatientMailboxDropdown() {
         </IconAction>
 
         {open ? (
-          <div className="fixed inset-x-4 top-24 z-50 max-h-[calc(100vh-7rem)] w-auto overflow-hidden rounded-xl border border-hairline bg-white sm:absolute sm:inset-x-auto sm:right-0 sm:top-14 sm:max-h-none sm:w-[min(calc(100vw-2rem),27rem)]">
-            <div className="border-b border-hairline px-4 py-3">
+          <div className="fixed inset-x-4 top-24 z-50 flex max-h-[calc(100dvh-7rem)] w-auto flex-col overflow-hidden rounded-xl border border-hairline bg-white sm:absolute sm:inset-x-auto sm:right-0 sm:top-14 sm:w-[min(calc(100vw-2rem),27rem)]">
+            <div className="shrink-0 border-b border-hairline px-4 py-3">
               <p className="font-semibold text-ink">Mailbox</p>
               <p className="text-xs font-medium text-ink-soft">
                 {documents.length === 0
@@ -820,7 +878,24 @@ function PatientMailboxDropdown() {
 
             {error ? <div className="status-error">{error}</div> : null}
 
-            <div className="max-h-[26rem] divide-y divide-hairline overflow-y-auto">
+            {documents.length > 0 ? (
+              <div className="flex shrink-0 items-center justify-between gap-3 border-b border-hairline bg-canvas-soft px-4 py-2.5">
+                <label className="flex items-center gap-2 text-xs font-semibold text-ink">
+                  <input ref={selectAllRef} type="checkbox" checked={allSelected} disabled={loading || deleting}
+                    onChange={event => setSelectedDocumentIds(event.target.checked ? selectableDocuments.map(request => request.id) : [])}
+                    className="h-4 w-4 accent-brand-700" />
+                  {documents.length > maxPatientMailboxSelection ? `Select first ${maxPatientMailboxSelection}` : "Select all"}
+                </label>
+                <button type="button" disabled={!selectedDocumentIds.length || loading || deleting}
+                  onClick={() => { setDeleteError(""); setDeleteTargetIds([...selectedDocumentIds]); }}
+                  className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-danger-700 transition hover:bg-danger-50 disabled:cursor-not-allowed disabled:opacity-40">
+                  <LineIcon name="trash" className="h-4 w-4" />
+                  Delete selected ({selectedDocumentIds.length})
+                </button>
+              </div>
+            ) : null}
+
+            <div className="max-h-[26rem] min-h-0 divide-y divide-hairline overflow-y-auto">
               {loading ? (
                 <div className="p-5 text-center text-sm font-medium text-ink-soft">
                   Loading mailbox...
@@ -836,11 +911,16 @@ function PatientMailboxDropdown() {
                 </div>
               ) : (
                 documents.map((request) => (
+                  <div key={request.id} className={`flex items-start gap-1 pl-4 ${request.mailboxReadAt ? "bg-white" : "bg-brand-50/40"}`}>
+                    <input type="checkbox" aria-label={`Select ${request.document.fileName}`}
+                      checked={selectedDocumentIds.includes(request.id)}
+                      disabled={loading || deleting || (!selectedDocumentIds.includes(request.id) && selectedDocumentIds.length >= maxPatientMailboxSelection)}
+                      onChange={event => selectDocument(request.id, event.target.checked)}
+                      className="mt-4 h-4 w-4 shrink-0 accent-brand-700" />
                   <button
-                    key={request.id}
                     type="button"
                     onClick={() => openDocument(request)}
-                    className={`flex w-full items-start gap-3 px-4 py-3 text-left transition hover:bg-brand-50/70 ${request.mailboxReadAt ? "bg-white" : "bg-brand-50/40"}`}
+                    className="flex min-w-0 flex-1 items-start gap-3 py-3 pl-2 pr-4 text-left transition hover:bg-brand-50/70"
                   >
                     <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand-50 text-brand-800 ring-1 ring-brand-100">
                       <LineIcon name="document" className="h-4 w-4" />
@@ -877,16 +957,23 @@ function PatientMailboxDropdown() {
                     </span>
                     <span className="mt-2 text-lg leading-none text-neutral-300">›</span>
                   </button>
+                  </div>
                 ))
               )}
             </div>
 
-            <div className="border-t border-hairline bg-canvas-soft px-4 py-2.5 text-center text-xs font-semibold text-ink-soft">
-              All released documents are shown here.
+            <div className="shrink-0 border-t border-hairline bg-canvas-soft px-4 py-2.5 text-center text-xs font-semibold text-ink-soft">
+              Only released online documents appear here.
             </div>
           </div>
         ) : null}
       </div>
+
+      <ConfirmDialog open={deleteTargetIds.length > 0} title="Delete selected documents?"
+        description={`${deleteTargetIds.length} document${deleteTargetIds.length === 1 ? "" : "s"} will be removed from your mailbox. Hospital copies and payment history will be kept.`}
+        confirmLabel={deleteTargetIds.length === 1 ? "Delete document" : "Delete documents"}
+        tone="danger" busy={deleting} error={deleteError} onConfirm={deleteSelectedDocuments}
+        onCancel={() => { if (!deleting) { setDeleteTargetIds([]); setDeleteError(""); } }} />
 
       {selectedRequest
         ? createPortal(

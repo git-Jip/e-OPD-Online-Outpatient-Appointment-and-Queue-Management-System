@@ -33,6 +33,7 @@
     "test:report-pdf": "node tests/unit/report-pdf-service.test.js",
     "test:admin": "tsx tests/run-integration-test.js tests/integration/admin-users-flow.test.js",
     "test:admin-utils": "tsx tests/run-integration-test.js tests/integration/admin-utilities-flow.test.js",
+    "test:audit": "node --import tsx --test tests/unit/audit-privacy.test.js tests/unit/audit-failure.test.js && node tests/run-disposable-integration-test.js tests/integration/audit-trail-flow.test.js",
     "prisma:format": "prisma format",
     "prisma:validate": "prisma validate",
     "prisma:generate": "prisma generate",

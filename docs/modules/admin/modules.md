@@ -48,6 +48,8 @@ This figure illustrates the User Management Module, which consists of User Direc
 
 The User Directory submodule displays managed user accounts with the user's name, email address, role, contact number, status, creation date, and available access-control actions. The directory supports searching by name or email and filtering by role and account status, including Patient, Doctor, Doctor Secretary, OPD Staff, Administrator, Active, Inactive, Suspended, and Archived records.
 
+Manage specializations appears beside Add personnel in the page header and opens the existing specialization management dialog directly. Administrators can add or remove specialization and sub-specialization choices through the same catalog used by personnel forms. Saved doctor profiles retain historical values when an option is removed.
+
 ### 1.2.2 Personnel Account Creation
 
 The Personnel Account Creation submodule allows administrators to create Doctor, Doctor Secretary, OPD Staff, and Administrator accounts. The form collects the user's email address and role-specific profile information, including doctor license and specialization details, employee information for staff roles, and assigned doctor selection for doctor secretaries. Clerk sends a seven-day invitation so the user chooses their username and password and completes required authenticator enrollment; administrators do not choose or view a temporary password. Personnel workspace and protected API access remain blocked until the invited user verifies the second factor in the current session.
@@ -126,7 +128,7 @@ The Price Rule Form submodule creates or updates centralized service price rules
 
 ## 1.5 Audit Trail Module
 
-The Audit Trail Module allows administrators to review traceable system actions, responsible users, affected records, and recorded before-and-after values.
+The Audit Trail Module allows administrators with audit-viewing permission to review traceable system actions, responsible users, affected records, and action results. Audit entries retain the actor's recorded name and role at the time of the action, request information, and privacy-filtered change details. The module provides read-only access, and opening it is itself audited.
 
 ### Figure 5: Hierarchical Diagram of Audit Trail Module
 
@@ -142,19 +144,19 @@ This figure illustrates the Audit Trail Module, which consists of Audit Record S
 
 ### 1.5.1 Audit Record Search
 
-The Audit Record Search submodule filters audit records by action and entity type. The implemented view requests up to one hundred matching records and allows administrators to narrow the audit list to a specific activity pattern or affected record category.
+The Audit Record Search submodule filters audit records by exact action, record type, functional area, result, role at the time of the action, and an optional inclusive date range interpreted in Philippine time. Administrators apply the selected filters and choose ten, twenty, or fifty entries per page. The available areas cover accounts and security, patient records, appointments and queue, medical documents, payments, configuration, and reports and backups.
 
 ### 1.5.2 Audit Record List
 
-The Audit Record List submodule displays each audit entry with the action, actor name, actor email address, creation date and time, entity type, and entity identifier when available. System-generated entries are shown without requiring a linked account.
+The Audit Record List submodule displays entries from newest to oldest with a stable order for entries recorded at the same time. Each entry shows its action, recorded actor and role, Philippine date and time, affected record, and a result badge with both text and a glyph. Results distinguish successful actions, failures, denied access, and historical results that were not recorded. Previous and Next controls provide access to older records. If a request fails, the page offers Retry without displaying entries from a different page or filter selection. System-generated and unidentified entries do not require a linked account.
 
 ### 1.5.3 Recorded Change Details
 
-The Recorded Change Details submodule provides an expandable view of stored before-and-after values for audit entries that include changed data. This gives administrators a direct way to inspect recorded changes without leaving the audit trail page.
+The Recorded Change Details submodule provides an expandable view of the actor identifier, request identifier, IP address, browser or client, and recorded before-and-after values when available. Entries may also identify the reason and changed fields. Credential material, clinical document content, and named demographic fields are omitted from the change values, including when older entries are read. Missing historical metadata is shown as not recorded. Repeated session synchronization and repeated authorized reads are deduplicated, while download entries identify that access started rather than claiming that the entire file was received.
 
 ## 1.6 Backups Module
 
-The Backups Module allows administrators to create, download, and restore protected PostgreSQL database backups for the application.
+The Backups Module allows administrators to create, download, and restore protected PostgreSQL database backups for the application. The page shows backup creation and the backup register without the Daily offsite backup status panel. Configured server-side scheduled backups continue independently of this page.
 
 ### Figure 6: Hierarchical Diagram of Backups Module
 
@@ -203,7 +205,7 @@ This figure illustrates the Archive Management Module, which consists of Archive
 
 ### 1.7.1 Archived Account List
 
-The Archived Account List submodule displays user archive records ordered by archive date. It shows archived account snapshots and separates accounts that remain archived from accounts that have already been restored.
+The Archived Account List submodule displays user archive records ordered by archive date. Private patient mailbox removal markers are excluded because they record an account visibility preference rather than an archived hospital entity. It shows archived account snapshots and separates accounts that remain archived from accounts that have already been restored.
 
 ### 1.7.2 Archived Account Details
 
@@ -242,6 +244,8 @@ The Notification List submodule displays the administrator's notifications on th
 The Read Status Management submodule allows administrators to mark one notification as read or mark all unread notifications as read. Notification records are scoped to the authenticated user, so administrators manage only notifications addressed to their own account.
 
 ## 1.9 Account Security Module
+
+When an existing administrator authenticator session expires or is revoked, e-OPD signs the browser out fully and returns it to sign-in, including after session restoration. A fresh sign-in still requires authenticator verification. No additional inactivity timer is used.
 
 The Account Security Module provides Clerk-managed username, sign-in, and security settings for the administrator's own account. Authenticator-app MFA is required, and the administrator cannot access the personnel workspace or protected APIs until an authenticator is enrolled and the current session has verified the second factor.
 

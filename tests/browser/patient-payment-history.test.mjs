@@ -72,7 +72,6 @@ try {
       await new Promise((resolve) => { releaseCashResponse = resolve; });
     }
     let rows = params.get("view") === "HISTORY" ? history : currentRecords;
-    if (params.get("view") !== "HISTORY" && params.get("filter") === "PENDING_VERIFICATION") rows = [];
     if (params.get("view") === "HISTORY") {
       const type = params.get("type");
       const method = params.get("method");
@@ -94,20 +93,24 @@ try {
   await expect(page.getByRole("button", { name: "Current", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Current", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("navigation", { name: "Payment views" }).getByRole("button")).toHaveText(["Current", "Payment history"]);
+  for (const label of ["All", "To pay", "Pending", "Needs correction"]) {
+    await expect(page.getByRole("button", { name: label, exact: true })).toHaveCount(0);
+  }
   await expect(page.getByText("Under review", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Next page of payments" })).toHaveCount(0);
   await expect(page.getByText("Amount due", { exact: true })).toBeVisible();
   const currentBill = page.getByRole("article");
-  await expect(currentBill.getByRole("button")).toHaveCount(2);
+  await expect(currentBill.getByRole("button")).toHaveCount(1);
   await expect(currentBill.getByText("Subtotal", { exact: true })).toHaveCount(0);
   await expect(currentBill.getByText("Discount", { exact: true })).toHaveCount(0);
-  await currentBill.getByRole("button", { name: /View bill breakdown/ }).click();
+  await expect(currentBill.getByRole("button", { name: /View bill/ })).toHaveCount(0);
+  await currentBill.getByRole("button", { name: "Pay now", exact: true }).click();
   const billDialog = page.getByRole("dialog", { name: "Bill breakdown" });
   await expect(billDialog.getByText("Subtotal", { exact: true })).toBeVisible();
   await expect(billDialog.getByText("Discount", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(billDialog).toHaveCount(0);
-  await expect(currentBill.getByRole("button", { name: /View bill breakdown/ })).toBeFocused();
+  await expect(currentBill.getByRole("button", { name: "Pay now", exact: true })).toBeFocused();
   await page.screenshot({ path: path.join(screenshotDirectory, "payment-current-desktop.png"), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), true);
@@ -124,19 +127,17 @@ try {
   await page.reload();
   await expect(currentBill.getByText("Payment pending", { exact: true })).toBeVisible();
   await expect(currentBill.getByRole("button", { name: "Pay now", exact: true })).toHaveCount(0);
-  await currentBill.getByRole("button", { name: /View bill breakdown/ }).click();
-  await expect(billDialog.getByRole("heading", { name: "Choose how to pay", exact: true })).toHaveCount(0);
-  await page.keyboard.press("Escape");
+  await expect(currentBill.getByRole("button", { name: /View bill/ })).toHaveCount(0);
+  await expect(billDialog).toHaveCount(0);
   currentRecords = [{ ...current, status: "REJECTED", rejectionReason: "Please check your payment reference." }];
   await page.reload();
   await expect(currentBill.getByText("Please check your payment reference.", { exact: true })).toBeVisible();
   await expect(currentBill.getByRole("button", { name: "Pay now", exact: true })).toBeVisible();
   currentRecords = [current];
   await page.reload();
-  await page.getByRole("button", { name: "Pending", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "No bills match this filter" })).toBeVisible();
+  await expect(currentBill).toBeVisible();
+  assert.equal(queries.at(-1).filter, "ALL", "Current bills load together without a status filter.");
   await expect(page.getByRole("button", { name: "Next page of payments" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Show all bills", exact: true }).click();
   await expect(page.getByRole("button", { name: "Pay now", exact: true })).toBeVisible();
   currentRecords = [];
   await page.reload();

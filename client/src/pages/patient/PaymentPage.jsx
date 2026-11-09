@@ -21,13 +21,6 @@ const emptyPaymentForm = {
   method: "ONLINE_CHECKOUT",
 };
 
-const filters = [
-  { label: "All", value: "ALL" },
-  { label: "To pay", value: "PAYABLE" },
-  { label: "Pending", value: "PENDING_VERIFICATION" },
-  { label: "Needs correction", value: "REJECTED" },
-];
-
 const paymentViews = [
   { label: "Current", value: "CURRENT" },
   { label: "Payment history", value: "HISTORY" },
@@ -800,7 +793,6 @@ export function PaymentPage() {
   const [paymentView, setPaymentView] = useState("CURRENT");
   const [selectedReceiptPayment, setSelectedReceiptPayment] = useState(null);
   const [breakdownPaymentId, setBreakdownPaymentId] = useState("");
-  const [activeFilter, setActiveFilter] = useState("ALL");
   const [historyFilters, setHistoryFilters] = useState(emptyHistoryFilters);
   const [form, setForm] = useState(emptyPaymentForm);
   const [message, setMessage] = useState("");
@@ -832,7 +824,7 @@ export function PaymentPage() {
         page: paymentPage,
         pageSize: 10,
         view: paymentView,
-        filter: activeFilter,
+        filter: "ALL",
         ...(paymentView === "HISTORY" ? historyFilters : {}),
       });
       if (request !== paymentRequestRef.current) return;
@@ -848,7 +840,7 @@ export function PaymentPage() {
     } finally {
       if (request === paymentRequestRef.current) setLoading(false);
     }
-  }, [paymentPage, paymentView, activeFilter, historyFilters, invalidHistoryDateRange]);
+  }, [paymentPage, paymentView, historyFilters, invalidHistoryDateRange]);
   const hasPendingSecretaryQr = useMemo(
     () => payments.some((payment) => hasActivePaymentQr(payment)),
     [payments],
@@ -1062,8 +1054,7 @@ export function PaymentPage() {
     }
   }
 
-  /* One entry point for the row and for Pay now. The bill panel is where a
-     payment is chosen now, so opening it is also what arms the method form. */
+  /* Pay now opens the bill details and payment-method form together. */
   function openBill(payment) {
     setBreakdownPaymentId(payment.id);
     setForm({
@@ -1161,12 +1152,6 @@ export function PaymentPage() {
     setSelectedReceiptPayment(null);
   }
 
-  function clearCurrentFilter() {
-    setActiveFilter("ALL");
-    setPaymentPage(1);
-    setLoading(true);
-  }
-
   function clearHistoryFilters() {
     setHistoryFilters(emptyHistoryFilters);
     setPaymentPage(1);
@@ -1217,36 +1202,6 @@ export function PaymentPage() {
         </div>
         <p className="text-xs text-ink-soft">{paymentView === "HISTORY" ? "Your payment records and receipts" : "Bills ready for payment"}</p>
       </nav>
-
-      {paymentView === "CURRENT" && (paymentCounts.current > 0 || activeFilter !== "ALL") ? (
-          <div aria-label="Filter current bills" className="flex flex-wrap items-center gap-2 border-t border-hairline bg-canvas-soft/60 px-4 py-3 sm:px-5">
-            <span className="mr-2 text-xs font-semibold text-ink-soft">Show</span>
-            {filters.map((filter) => {
-              const selected = activeFilter === filter.value;
-              return (
-                <button
-                  key={filter.value}
-                  type="button"
-                  aria-pressed={selected}
-                  data-view-tab
-                  onClick={() => {
-                    setActiveFilter(filter.value);
-                    setPaymentPage(1);
-                    setLoading(true);
-                    setBreakdownPaymentId("");
-                  }}
-                  className={`min-h-9 rounded-lg border px-3 py-1.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
-                    selected
-                      ? "border-brand-200 bg-brand-50 text-brand-800"
-                      : "border-transparent text-ink-soft hover:border-hairline hover:bg-white hover:text-ink"
-                  }`}
-                >
-                  {filter.label}
-                </button>
-              );
-            })}
-          </div>
-      ) : null}
 
       {paymentView === "HISTORY" ? (
         <section className="border-t border-hairline bg-canvas-soft/60 p-4 sm:p-5" aria-label="Payment history filters">
@@ -1326,23 +1281,19 @@ export function PaymentPage() {
             <h2 className="mt-5 text-lg font-semibold tracking-tight text-ink">
               {error ? "Unable to load payments" : paymentView === "HISTORY"
                 ? hasHistoryFilters ? "No matching payments" : "No payment history yet"
-                : activeFilter !== "ALL" ? "No bills match this filter" : "No bills to pay"}
+                : "No bills to pay"}
             </h2>
             <p className="mt-2 max-w-md text-sm leading-6 text-ink-soft">
               {error ? "Please try again to view your payment records." : paymentView === "HISTORY"
                 ? hasHistoryFilters
                   ? "No payments match these filters. Try another date, type, or payment method."
                   : "Your receipts will appear here once your payments are complete."
-                : activeFilter !== "ALL"
-                  ? "Choose another filter or view all your current bills."
-                  : "Any bills ready for payment will appear here. You can find your previous payments in Payment history."}
+                : "Any bills ready for payment will appear here. You can find your previous payments in Payment history."}
             </p>
             {error ? (
               <button type="button" onClick={() => { setLoading(true); loadPayments(); }} className="quiet-action mt-5">Try again</button>
             ) : paymentView === "HISTORY" && hasHistoryFilters ? (
               <button type="button" onClick={clearHistoryFilters} className="quiet-action mt-5">Clear filters</button>
-            ) : paymentView === "CURRENT" && activeFilter !== "ALL" ? (
-              <button type="button" onClick={clearCurrentFilter} className="quiet-action mt-5">Show all bills</button>
             ) : paymentView === "CURRENT" && paymentCounts.history > 0 ? (
               <button type="button" onClick={() => selectPaymentView("HISTORY")} className="quiet-action mt-5 inline-flex items-center gap-2">View payment history <span aria-hidden="true">→</span></button>
             ) : null}
@@ -1390,7 +1341,7 @@ export function PaymentPage() {
 
             return (
               <article key={payment.id} className="border-b border-hairline last:border-b-0">
-                <div className="grid gap-4 p-5 sm:p-6 lg:grid-cols-[minmax(0,1fr)_auto_auto] lg:items-center lg:gap-8">
+                <div className={`grid gap-4 p-5 sm:p-6 lg:items-center lg:gap-8 ${canPay ? "lg:grid-cols-[minmax(0,1fr)_auto_auto]" : "lg:grid-cols-[minmax(0,1fr)_auto]"}`}>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs text-ink-soft">{paymentTypeLabel(payment)}</span>
@@ -1421,20 +1372,18 @@ export function PaymentPage() {
                     <p className="text-2xl font-semibold tabular-nums text-ink lg:mt-1">{money(payment.amountDue)}</p>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-end gap-4">
-                    <button type="button" onClick={() => openBill(payment)} aria-haspopup="dialog" aria-label={`View bill breakdown for ${paymentTitle(payment)}`} className="min-h-11 text-sm text-ink-soft underline underline-offset-4 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">
-                      View bill
-                    </button>
-                    {canPay ? (
+                  {canPay ? (
+                    <div className="flex justify-end">
                       <button
                         type="button"
                         onClick={() => openBill(payment)}
+                        aria-haspopup="dialog"
                         className="primary-action min-w-28 text-sm"
                       >
                         Pay now
                       </button>
-                    ) : null}
-                  </div>
+                    </div>
+                  ) : null}
                 </div>
 
                 {payment.paidAt ? (

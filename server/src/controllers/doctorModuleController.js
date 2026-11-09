@@ -55,7 +55,7 @@ import {
   archivePatient,
   restorePatient,
 } from "../services/patientArchiveService.js";
-import { requestAuditContext } from "../services/auditService.js";
+import { auditSensitiveAccess, requestAuditContext, writeAuditTrail } from "../services/auditService.js";
 import { getSecretaryQueueDisplay } from "../services/queueDisplayService.js";
 import { createServicePriceRuleSchema, updateServicePriceRuleSchema } from "../common/validators/adminSchemas.js";
 import { createDoctorPriceRule, listDoctorPriceRules, removeDoctorPriceRule, removeDoctorPriceTemplate, updateDoctorPriceRule } from "../services/doctorPriceRuleService.js";
@@ -189,6 +189,7 @@ export async function getQueueDisplay(req, res) {
 export async function getPatients(req, res) {
   const query = doctorPatientQuerySchema.parse(req.query);
   const result = await listDoctorPatients(req.auth.userId, query);
+  await auditSensitiveAccess(req, "PATIENT", (query.pageSize ? result.patients : result).map(patient => patient.id));
   res.json(query.pageSize ? result : { patients: result });
 }
 
@@ -281,6 +282,7 @@ export async function fulfillMedicalRequest(req, res) {
 export async function downloadMedicalRequestDocument(req, res) {
   const { id } = doctorModuleIdSchema.parse(req.params);
   const document = await getSecretaryMedicalRequestDocument(req.auth.userId, id);
+  await writeAuditTrail({ ...requestAuditContext(req), action: "MEDICAL_REQUEST_DOWNLOAD_STARTED", entityType: "MEDICAL_REQUEST", entityId: id });
   res.set("Cache-Control", "private, no-store");
   res.type(document.mimeType);
   res.attachment(document.fileName);
@@ -453,6 +455,7 @@ export async function getPriorityRequests(req, res) {
 export async function downloadPriorityDocument(req, res) {
   const { id } = doctorModuleIdSchema.parse(req.params);
   const document = await getSecretaryPriorityDocument(req.auth.userId, id);
+  await writeAuditTrail({ ...requestAuditContext(req), action: "PRIORITY_DOCUMENT_DOWNLOAD_STARTED", entityType: "PRIORITY_REQUEST", entityId: id });
   res.set("Cache-Control", "private, no-store");
   res.type(document.mimeType);
   res.attachment(document.fileName);

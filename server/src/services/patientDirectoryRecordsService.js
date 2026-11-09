@@ -1,5 +1,6 @@
 import { prisma } from "../config/prisma.js";
 import { accessiblePatientIds } from "./patientRecordAccessService.js";
+import { completedHospitalHistory, latestCompletedPatientVisits } from "./patientHospitalHistoryService.js";
 
 // Only a completed, verified connection joins directory records. Matching names
 // and pending connection requests must never combine patients or expose history.
@@ -99,6 +100,16 @@ export async function loadPatientDirectoryRecords(patients, {
     for (const field of ["hospitalPatientNumber", "lastHospitalVisitDate", "previousHospitalDoctor"]) {
       if (!patient[field] && record[field]) patient[field] = record[field];
     }
+  }
+  // Project existing records from completed visits too, so directories remain
+  // accurate while the data backfill is being rolled out.
+  const completed = await latestCompletedPatientVisits([...canonicalByRecordId.keys()], database);
+  const updatedPatients = new Set();
+  for (const visit of completed) {
+    const patientId = canonicalByRecordId.get(visit.patientId);
+    if (updatedPatients.has(patientId)) continue;
+    Object.assign(combined.get(patientId), completedHospitalHistory(visit));
+    updatedPatients.add(patientId);
   }
   return {
     patients: patients.map((patient) => combined.get(patient.id)),

@@ -21,10 +21,12 @@ async function runAuditedMfaAction(req, action, work) {
     await writeAuditTrail({
       ...context,
       action: `${action}_FAILED`,
+      outcome: "FAILED",
       entityType: "USER_MFA",
       entityId: req.auth.userId,
       newValues: { statusCode: error.statusCode ?? 500 },
     });
+    req.auditFailureRecorded = true;
     throw error;
   }
 }

@@ -26,8 +26,8 @@ function emptyDetails() {
 
 function validateDetails(details, isExistingPatient) {
   const errors = validatePatientDetails(details, today);
-  if (details.previousHospitalDoctor.trim().length > 100) {
-    errors.previousHospitalDoctor = "Use 100 characters or fewer.";
+  if (details.previousHospitalDoctor.trim().length > 350) {
+    errors.previousHospitalDoctor = "Use 350 characters or fewer.";
   }
   if (isExistingPatient && details.lastHospitalVisitDate && !isPastPatientDate(details.lastHospitalVisitDate, today)) {
     errors.lastHospitalVisitDate = "Last visit date must be before today.";
@@ -39,16 +39,24 @@ function validateDetails(details, isExistingPatient) {
 export function PreAccountPatientForm({ patientChoice, initialDetails, onChangeType, onContinue }) {
   const [details, setDetails] = useState(() => ({ ...emptyDetails(), ...initialDetails }));
   const [errors, setErrors] = useState({});
+  const [attemptedContinue, setAttemptedContinue] = useState(false);
   const isExistingPatient = patientChoice === "old";
 
   function updateField(event) {
     const { name, value } = event.target;
-    setDetails((current) => ({ ...current, [name]: value }));
-    setErrors((current) => ({ ...current, [name]: undefined }));
+    const nextDetails = { ...details, [name]: value };
+    const incompleteName = (name === "firstName" || name === "lastName")
+      && value.trim().length < 2 && !/\p{N}/u.test(value);
+    const fieldError = !attemptedContinue && incompleteName
+      ? undefined
+      : validateDetails(nextDetails, isExistingPatient)[name];
+    setDetails(nextDetails);
+    setErrors((current) => ({ ...current, [name]: fieldError }));
   }
 
   function continueToAccount(event) {
     event.preventDefault();
+    setAttemptedContinue(true);
     const nextErrors = validateDetails(details, isExistingPatient);
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
@@ -77,11 +85,11 @@ export function PreAccountPatientForm({ patientChoice, initialDetails, onChangeT
       </div>
 
       <form onSubmit={continueToAccount} noValidate className="mt-5 grid gap-4 sm:grid-cols-2">
-        <FormField label="First name" name="firstName" autoComplete="off" required maxLength={100} value={details.firstName} error={errors.firstName} onChange={updateField} />
+        <FormField label="First name" name="firstName" autoComplete="off" required showRequiredIndicator maxLength={100} value={details.firstName} error={errors.firstName} onChange={updateField} />
         <FormField label="Middle name" name="middleName" autoComplete="off" maxLength={100} value={details.middleName} error={errors.middleName} onChange={updateField} />
-        <FormField label="Last name" name="lastName" autoComplete="off" required maxLength={100} value={details.lastName} error={errors.lastName} onChange={updateField} />
+        <FormField label="Last name" name="lastName" autoComplete="off" required showRequiredIndicator maxLength={100} value={details.lastName} error={errors.lastName} onChange={updateField} />
         <FormField label="Suffix" name="suffix" autoComplete="off" maxLength={20} value={details.suffix} error={errors.suffix} onChange={updateField} />
-        <FormField label="Contact number" name="contactNumber" type="tel" inputMode="numeric" autoComplete="off" required maxLength={11} value={details.contactNumber} error={errors.contactNumber} onChange={updateField} />
+        <FormField label="Contact number" name="contactNumber" type="tel" inputMode="numeric" autoComplete="off" required showRequiredIndicator maxLength={11} value={details.contactNumber} error={errors.contactNumber} onChange={updateField} />
         <label className="block text-sm font-semibold text-ink">
           Gender
           <SearchableSelect name="gender" value={details.gender} onChange={updateField} className="aesthetic-input mt-1.5">
@@ -90,12 +98,12 @@ export function PreAccountPatientForm({ patientChoice, initialDetails, onChangeT
             <option value="Male">Male</option>
           </SearchableSelect>
         </label>
-        <FormField label="Date of birth" name="dateOfBirth" type="date" autoComplete="off" required max={latestPastDate} value={details.dateOfBirth} error={errors.dateOfBirth} onChange={updateField} />
-        <FormField label="Address" name="addressLine" autoComplete="off" required maxLength={255} value={details.addressLine} error={errors.addressLine} onChange={updateField} className="sm:col-span-2" />
+        <FormField label="Date of birth" name="dateOfBirth" type="date" autoComplete="off" required showRequiredIndicator max={latestPastDate} value={details.dateOfBirth} error={errors.dateOfBirth} onChange={updateField} />
+        <FormField label="Address" name="addressLine" autoComplete="off" required showRequiredIndicator maxLength={255} value={details.addressLine} error={errors.addressLine} onChange={updateField} className="sm:col-span-2" />
         {isExistingPatient ? (
           <>
             <FormField label="Last visit date" name="lastHospitalVisitDate" type="date" autoComplete="off" max={latestPastDate} value={details.lastHospitalVisitDate} error={errors.lastHospitalVisitDate} onChange={updateField} />
-            <FormField label="Previous doctor" name="previousHospitalDoctor" autoComplete="off" maxLength={100} value={details.previousHospitalDoctor} error={errors.previousHospitalDoctor} onChange={updateField} />
+            <FormField label="Previous doctor" name="previousHospitalDoctor" autoComplete="off" maxLength={350} value={details.previousHospitalDoctor} error={errors.previousHospitalDoctor} onChange={updateField} />
           </>
         ) : null}
         <button type="submit" className="primary-action w-full sm:col-span-2">Continue</button>

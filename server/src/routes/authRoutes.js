@@ -28,6 +28,7 @@ import {
 import { AppError } from "../common/utils/AppError.js";
 import { prisma } from "../config/prisma.js";
 import { limitApplicationMfaAttempts } from "../security/applicationMfaAttemptBudget.js";
+import { requestAuditContext, writeAuditTrail } from "../services/auditService.js";
 
 const attemptLimitOptions = {
   windowMs: 15 * 60 * 1000,
@@ -80,16 +81,25 @@ authRouter.post("/personnel/setup-password", authLimiter, authenticateMfaIdentit
   setupInvitedPersonnelPassword);
 authRouter.get("/me", authenticate, currentUser);
 authRouter.post("/session/revoke", authenticateMfaIdentity, async (req, res) => {
-  await prisma.userAuthSession.updateMany({
+  await prisma.$transaction(async transaction => {
+    const result = await transaction.userAuthSession.updateMany({
     where: { id: req.auth.authSessionId, userId: req.auth.userId, revokedAt: null },
     data: { revokedAt: new Date() },
+    });
+    if (result.count) await writeAuditTrail({ ...requestAuditContext(req), database: transaction,
+      action: "AUTH_SIGNED_OUT", entityType: "USER", entityId: req.auth.userId });
   });
   res.json({ revoked: true });
 });
 authRouter.post("/sessions/revoke-all", authenticateMfaIdentity, async (req, res) => {
-  const result = await prisma.userAuthSession.updateMany({
+  const result = await prisma.$transaction(async transaction => {
+    const result = await transaction.userAuthSession.updateMany({
     where: { userId: req.auth.userId, revokedAt: null },
     data: { revokedAt: new Date() },
+    });
+    if (result.count) await writeAuditTrail({ ...requestAuditContext(req), database: transaction,
+      action: "AUTH_ALL_SESSIONS_REVOKED", entityType: "USER", entityId: req.auth.userId, newValues: { revokedCount: result.count } });
+    return result;
   });
   res.json({ revoked: result.count });
 });
@@ -107,9 +117,14 @@ authRouter.post("/sessions/:id/revoke", authenticate, requireReverification, asy
   if (!/^[0-9a-f-]{36}$/i.test(req.params.id) || req.params.id === req.auth.authSessionId) {
     throw new AppError("Choose another active session to revoke.", 400);
   }
-  const result = await prisma.userAuthSession.updateMany({
+  const result = await prisma.$transaction(async transaction => {
+    const result = await transaction.userAuthSession.updateMany({
     where: { id: req.params.id, userId: req.auth.userId, revokedAt: null },
     data: { revokedAt: new Date() },
+    });
+    if (result.count) await writeAuditTrail({ ...requestAuditContext(req), database: transaction,
+      action: "AUTH_SESSION_REVOKED", entityType: "USER", entityId: req.auth.userId, newValues: { revokedCount: result.count } });
+    return result;
   });
   if (!result.count) throw new AppError("Session not found.", 404);
   res.json({ revoked: true });

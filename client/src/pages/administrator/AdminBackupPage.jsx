@@ -9,7 +9,6 @@ import {
   createBackup,
   downloadBackup,
   getBackups,
-  getOffsiteBackupStatus,
   restoreDatabaseBackup,
 } from "../../services/adminService.js";
 import { getApiError } from "../../services/api.js";
@@ -34,8 +33,6 @@ export function AdminBackupPage() {
   const downloadWithVerification = useReverifiedAction(downloadBackup);
   const restoreWithVerification = useReverifiedAction(restoreDatabaseBackup);
   const [backups, setBackups] = useState([]);
-  const [offsiteStatus, setOffsiteStatus] = useState(null);
-  const [offsiteError, setOffsiteError] = useState("");
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [restoringId, setRestoringId] = useState("");
@@ -56,9 +53,6 @@ export function AdminBackupPage() {
 
   useEffect(() => {
     loadBackups();
-    getOffsiteBackupStatus()
-      .then(setOffsiteStatus)
-      .catch(() => setOffsiteError("Unable to check the offsite backup status."));
   }, []);
 
   useRealtimeRefresh(loadBackups);
@@ -147,27 +141,6 @@ export function AdminBackupPage() {
       {error ? (
         <div className="status-error">{error}</div>
       ) : null}
-
-      <div className="mt-5 rounded-2xl border border-hairline bg-white p-4 text-sm">
-        <h2 className="font-semibold text-ink">Daily offsite backup</h2>
-        {offsiteError ? <p className="mt-2 text-danger-600">{offsiteError}</p> : null}
-        {!offsiteError && !offsiteStatus ? (
-          <p className="mt-2 text-ink-soft">Checking backup status...</p>
-        ) : null}
-        {offsiteStatus ? (
-          <p className="mt-2 text-ink-soft">
-            {offsiteStatus.enabled
-              ? offsiteStatus.healthy
-                ? `Current. Last completed ${new Date(offsiteStatus.completedAt).toLocaleString()}.`
-                : "No recent completed offsite backup. Check the server logs and Backblaze storage cap."
-              : "Offsite backup is not enabled."}
-            {offsiteStatus.running ? " A backup is running now." : ""}
-            {offsiteStatus.lastFailureCategory
-              ? ` Last attempt failed (${offsiteStatus.lastFailureCategory}).`
-              : ""}
-          </p>
-        ) : null}
-      </div>
 
       <div className="mt-5 rounded-xl border border-pending-200 bg-pending-50 p-3 text-sm text-pending-800">
         Restoring replaces the current database. Create a fresh backup first

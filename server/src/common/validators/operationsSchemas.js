@@ -128,7 +128,6 @@ export const createReportSchema = z
       "QUEUE",
       "PAYMENTS",
       "DOCTOR_SCHEDULES",
-      "PATIENT_VISITS",
     ]),
     format: z.enum(["XLSX", "PDF"]).default("XLSX"),
     channel: z.enum(["ALL", "CASH", "ONLINE"]).optional(),
@@ -150,6 +149,7 @@ export const createReportSchema = z
 
 export const reportQuerySchema = z.object({
   view: z.enum(["ACTIVE", "ARCHIVED"]).default("ACTIVE"),
+  // Retain the retired type for queries over previously generated exports.
   type: z.enum([
     "APPOINTMENTS",
     "QUEUE",

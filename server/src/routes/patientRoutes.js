@@ -11,6 +11,7 @@ import {
   createRecordClaim,
   createRecordClaimFromProfile,
   downloadMedicalRequestDocument,
+  deleteMailboxDocuments,
   getAppointments,
   getMedicalRequestPriceRules,
   getMedicalRequests,
@@ -123,6 +124,7 @@ patientRouter.patch(
 patientRouter.get("/medical-request-price-rules", getMedicalRequestPriceRules);
 patientRouter.get("/medical-request-visits", getMedicalRequestVisits);
 patientRouter.get("/medical-requests", getMedicalRequests);
+patientRouter.delete("/medical-requests/mailbox", deleteMailboxDocuments);
 patientRouter.post("/medical-requests", createMedicalRequest);
 patientRouter.get(
   "/medical-requests/:id/document",

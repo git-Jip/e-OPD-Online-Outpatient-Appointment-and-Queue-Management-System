@@ -4,6 +4,7 @@ import { AppError } from "../common/utils/AppError.js";
 import { getBusinessDateText } from "../common/utils/date.js";
 import { lockUserForUpdate, runSerializableTransaction } from "../common/utils/transaction.js";
 import { prisma } from "../config/prisma.js";
+import { writeAuditTrail } from "./auditService.js";
 import {
   deleteMedicalRequestDocument,
   getMedicalRequestDocument,
@@ -12,6 +13,7 @@ import {
 import { getPatientForUser } from "./patientService.js";
 import { accessiblePatientIds, patientAccountUserId } from "./patientRecordAccessService.js";
 import { notifyMedicalRequestSubmitted } from "./staffNotificationService.js";
+import { filterPatientMailboxDocuments } from "./patientMailboxService.js";
 
 const cancellableStatuses = ["PENDING", "IN_REVIEW"];
 
@@ -436,11 +438,11 @@ export async function listPatientMedicalRequestVisits(userId) {
 export async function listPatientMedicalRequests(userId) {
   await getPatientForUser(userId);
   const patientIds = await accessiblePatientIds(userId);
-  const requests = await prisma.medicalRequest.findMany({
-      where: { patientId: { in: patientIds } },
-      include: medicalRequestInclude,
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    });
+  const requests = await filterPatientMailboxDocuments(userId, await prisma.medicalRequest.findMany({
+    where: { patientId: { in: patientIds } },
+    include: medicalRequestInclude,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+  }));
   const doctorIds = [...new Set(requests.map((request) => request.appointment?.doctorId).filter(Boolean))];
   const priceMaps = new Map(await Promise.all([
     null, ...doctorIds,
@@ -631,6 +633,8 @@ export async function createPatientMedicalRequest(userId, input) {
     });
 
     await notifyMedicalRequestSubmitted(transaction, request);
+    await writeAuditTrail({ database: transaction, actorUserId: userId, action: "MEDICAL_REQUEST_SUBMITTED", entityType: "MEDICAL_REQUEST", entityId: request.id,
+      newValues: { patientId: request.patientId, appointmentId, requestType: request.requestType, deliveryMethod: request.deliveryMethod, status: request.status } });
     return serializeMedicalRequest(request, priceRulesByRequestType);
   });
 }
@@ -672,6 +676,8 @@ export async function reviewSecretaryMedicalRequest(
     const request = await transaction.medicalRequest.findUniqueOrThrow({
       where: { id: existing.id }, include: medicalRequestInclude,
     });
+    await writeAuditTrail({ database: transaction, actorUserId: userId, action: "MEDICAL_REQUEST_REJECTED", entityType: "MEDICAL_REQUEST", entityId: request.id,
+      oldValues: { status: existing.status }, newValues: { status: request.status }, reason: rejectionReason });
     const notification = medicalRequestNotification("REJECTED", request);
 
     if (notification) {
@@ -837,6 +843,10 @@ export async function saveDoctorMedicalRequestDocument(
         },
       });
 
+      await writeAuditTrail({ database: transaction, actorUserId: userId,
+        action: existing.documentStoragePath ? "MEDICAL_REQUEST_DOCUMENT_REPLACED" : "MEDICAL_REQUEST_DOCUMENT_UPLOADED", entityType: "MEDICAL_REQUEST", entityId: request.id,
+        oldValues: { status: existing.status, revision: existing.certificateRevision },
+        newValues: { status: request.status, revision: request.certificateRevision, mimeType: request.documentMimeType } });
       return request;
     });
   } catch (error) {
@@ -915,6 +925,9 @@ export async function removeDoctorMedicalRequestDocument(userId, requestId) {
     if (removed.count !== 1) {
       throw new AppError("This request or its payment changed before removal. Refresh it and try again.", 409);
     }
+    await writeAuditTrail({ database: transaction, actorUserId: userId, action: "MEDICAL_REQUEST_DOCUMENT_REMOVED", entityType: "MEDICAL_REQUEST", entityId: requestId,
+      oldValues: { status: existing.status, revision: existing.certificateRevision, hasDocument: true },
+      newValues: { status: nextStatus, revision: existing.certificateRevision + 1, hasDocument: false } });
     await transaction.medicalCertificate.updateMany({
       where: { requestId: existing.id, status: { not: "ISSUED" } },
       data: { status: "DRAFT", documentStoragePath: null, revision: { increment: 1 } },
@@ -1186,6 +1199,9 @@ export async function cancelPatientMedicalRequest(userId, requestId, reason) {
         where: { id: current.paymentRecord.id },
       });
     }
+
+    await writeAuditTrail({ database: transaction, actorUserId: userId, action: "MEDICAL_REQUEST_CANCELLED", entityType: "MEDICAL_REQUEST", entityId: request.id,
+      oldValues: { status: current.status }, newValues: { status: "CANCELLED" }, reason });
 
     return transaction.medicalRequest.findUniqueOrThrow({
       where: { id: request.id },

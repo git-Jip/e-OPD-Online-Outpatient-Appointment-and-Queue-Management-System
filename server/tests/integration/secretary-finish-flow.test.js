@@ -86,6 +86,10 @@ try {
       assert.equal(result.queue.status, "COMPLETED");
       const after = await snapshot(appointment);
       assert.equal(after.appointment.status, "COMPLETED");
+      const hospitalHistory = await prisma.patient.findUniqueOrThrow({ where: { id: patient.patient.id } });
+      assert.equal(hospitalHistory.isExistingHospitalPatient, true);
+      assert.equal(hospitalHistory.lastHospitalVisitDate.toISOString().slice(0, 10), today.toISOString().slice(0, 10));
+      assert.equal(hospitalHistory.previousHospitalDoctor, "Assigned Doctor");
       assert.equal(after.queue.status, "COMPLETED");
       assert.equal(after.appointment.diagnosis, diagnosis);
       assert.ok(after.appointment.completedAt instanceof Date);

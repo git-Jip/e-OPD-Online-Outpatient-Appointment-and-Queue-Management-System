@@ -201,7 +201,7 @@ export function PublicNavbar({ variant = "solid", sections = PUBLIC_NAV_SECTIONS
             <>
               <Link
                 to="/login"
-                className="inline-flex rounded-full px-4 py-2.5 text-sm font-semibold text-ink transition hover:bg-black/5"
+                className="landing-cta inline-flex items-center justify-center px-4 py-2.5 text-sm"
               >
                 Sign In
               </Link>

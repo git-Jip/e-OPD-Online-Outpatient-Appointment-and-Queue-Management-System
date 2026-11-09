@@ -1,19 +1,20 @@
+/* global document, window */
 // Runs the real dashboard inboxes with fictional responses; never contacts the app API.
 // Run from the repository root: node tests/browser/patient-mailbox-delivery.test.mjs
 import assert from "node:assert/strict";
 import console from "node:console";
 import { Buffer } from "node:buffer";
 import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { chromium, expect } from "@playwright/test";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const { createServer } = await import(pathToFileURL(path.join(root, "client/node_modules/vite/dist/node/index.js")));
+const { build } = await import(pathToFileURL(path.join(root, "client/node_modules/vite/dist/node/index.js")));
 const { default: react } = await import(pathToFileURL(path.join(root, "client/node_modules/@vitejs/plugin-react/dist/index.js")));
 const { default: tailwindcss } = await import(pathToFileURL(path.join(root, "client/node_modules/@tailwindcss/vite/dist/index.mjs")));
-const cacheDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "eopd-mailbox-delivery-"));
+const entryId = path.join(root, "client/mailbox-fixture.jsx").replaceAll("\\", "/");
+const origin = "http://mailbox.fixture.test";
 const entry = `
   import React from 'react';
   import {createRoot} from 'react-dom/client';
@@ -24,33 +25,29 @@ const entry = `
   api.defaults.baseURL=location.origin+'/api';
   createRoot(document.getElementById('root')).render(<MemoryRouter initialEntries={['/patient/dashboard']}><DashboardLayout/></MemoryRouter>);
 `;
-const server = await createServer({
-  configFile: false, root: path.join(root, "client"), cacheDir: cacheDirectory, logLevel: "error",
+const built = await build({
+  configFile: false, root: path.join(root, "client"), logLevel: "error",
+  define: { "process.env.NODE_ENV": JSON.stringify("production") },
   plugins: [{
     name: "isolated-patient-mailbox", enforce: "pre",
-    resolveId(id) { if (id === "/mailbox-fixture.jsx") return "/__mailbox-fixture.jsx"; },
+    resolveId(id) { if (id.replaceAll("\\", "/") === entryId) return entryId; },
     load(id) {
-      if (id === "/__mailbox-fixture.jsx") return entry;
+      if (id.replaceAll("\\", "/") === entryId) return entry;
       const normalized = id.replaceAll("\\", "/");
       if (normalized.endsWith("/contexts/AuthContext.jsx")) return `export function useAuth(){return {user:{id:'fictional-patient',role:'PATIENT',displayName:'Maya Patient',firstName:'Maya',lastName:'Patient',profileComplete:true},logout:async()=>{}}}`;
       if (normalized.endsWith("/hooks/useRealtimeRefresh.js")) return "export function useRealtimeRefresh(){}";
     },
-    configureServer(instance) {
-      instance.middlewares.use(async (req, res, next) => {
-        if (req.url !== "/patient/dashboard") return next();
-        res.setHeader("Content-Type", "text/html");
-        res.end(await instance.transformIndexHtml(req.url, '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module" src="/mailbox-fixture.jsx"></script></body></html>'));
-      });
-    },
   }, react(), tailwindcss()],
   resolve: { dedupe: ["react", "react-dom"] },
-  server: { host: "127.0.0.1", port: 0, fs: { allow: [root, cacheDirectory, await fs.realpath(path.join(root, "client/node_modules"))] } },
-  optimizeDeps: { entries: [], include: ["react", "react-dom/client", "react-router-dom", "axios"] },
+  build: { write: false, minify: false, lib: { entry: entryId, formats: ["iife"], name: "MailboxFixture" } },
 });
+const outputs = (Array.isArray(built) ? built : [built]).flatMap(result => result.output);
+const script = outputs.filter(output => output.type === "chunk").map(output => output.code).join("\n");
+const css = outputs.filter(output => output.type === "asset" && output.fileName.endsWith(".css"))
+  .map(output => output.source).join("\n").replace(/@import[^;]+;/gu, "");
 
 let browser;
 try {
-  await server.listen();
   browser = await chromium.launch({ headless: true, channel: "chrome" });
   const page = await browser.newPage({ viewport: { width: 1360, height: 1000 }, timezoneId: "Asia/Manila", acceptDownloads: true });
   const errors = [];
@@ -58,6 +55,9 @@ try {
   const readIds = [];
   const downloadIds = [];
   let deleteReadCalls = 0;
+  const removedDocuments = new Set();
+  const mailboxDeleteCalls = [];
+  let failMailboxDeletion = false;
   page.on("pageerror", (error) => errors.push(error.message));
 
   const fixture = (id, deliveryMethod, { status = "RELEASED", read = false } = {}) => ({
@@ -78,9 +78,15 @@ try {
     { id: "unread", title: "Unread visit update", createdAt, readAt: null },
     { id: "read", title: "Read visit update", createdAt, readAt: createdAt },
   ];
-  await page.route("**/api/**", async (route) => {
+  await page.route("**/*", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    assert.equal(url.origin, origin, "The fixture never contacts a real service.");
+    if (url.pathname === "/fixture.js") return route.fulfill({ contentType: "application/javascript", body: script });
+    if (url.pathname === "/fixture.css") return route.fulfill({ contentType: "text/css", body: css });
+    if (url.pathname === "/patient/dashboard") return route.fulfill({ contentType: "text/html", body:
+      '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fixture.css"></head><body><div id="root"></div><script src="/fixture.js"></script></body></html>' });
+    if (url.pathname === "/favicon.ico") return route.fulfill({ status: 204 });
     if (request.method() === "GET" && url.pathname === "/api/notifications") {
       return route.fulfill({ json: {
         notifications,
@@ -101,7 +107,14 @@ try {
       return route.fulfill({ json: { claims: [] } });
     }
     if (request.method() === "GET" && url.pathname === "/api/patient/medical-requests") {
-      return route.fulfill({ json: { requests } });
+      return route.fulfill({ json: { requests: requests.filter(row => !removedDocuments.has(row.id)) } });
+    }
+    if (request.method() === "DELETE" && url.pathname === "/api/patient/medical-requests/mailbox") {
+      const { requestIds } = request.postDataJSON();
+      mailboxDeleteCalls.push(requestIds);
+      if (failMailboxDeletion) return route.fulfill({ status: 503, json: { message: "Please retry removing documents." } });
+      requestIds.forEach(id => removedDocuments.add(id));
+      return route.fulfill({ json: { deletedCount: requestIds.length, deletedIds: requestIds } });
     }
     const readMatch = url.pathname.match(/^\/api\/patient\/medical-requests\/([^/]+)\/read$/);
     if (request.method() === "PATCH" && readMatch) {
@@ -124,7 +137,7 @@ try {
     unexpected.push(`${request.method()} ${url.pathname}`);
     return route.fulfill({ status: 500, json: { message: "Unexpected fixture request." } });
   });
-  const open = () => page.goto(`http://127.0.0.1:${server.httpServer.address().port}/patient/dashboard`);
+  const open = () => page.goto(`${origin}/patient/dashboard`);
   const mailbox = page.getByRole("button", { name: "Mailbox", exact: true });
   const notificationBell = page.getByRole("button", { name: "Notifications", exact: true });
   const deleteRead = page.getByRole("button", { name: "Clear", exact: true });
@@ -194,12 +207,62 @@ try {
   await expect(page.getByText("1 unread • 1 total", { exact: true })).toBeVisible();
   await expect(page.getByText("mobile-online.pdf", { exact: true })).toBeVisible();
   await expect(page.getByText("mobile-onsite.pdf", { exact: true })).toHaveCount(0);
+  await page.getByRole("checkbox", { name: "Select mobile-online.pdf", exact: true }).check();
+  assert.deepEqual(readIds, ["online-unread"], "selection never marks a document as read");
+  await page.getByRole("button", { name: "Delete selected (1)", exact: true }).click();
+  const confirm = page.getByRole("alertdialog", { name: "Delete selected documents?", exact: true });
+  await expect(confirm).toBeInViewport();
+  await expect(confirm).toContainText("Hospital copies and payment history will be kept.");
+  await expect(confirm.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
+  await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
+  assert.equal(mailboxDeleteCalls.length, 0);
+  await expect(page.getByRole("checkbox", { name: "Select mobile-online.pdf", exact: true })).toBeChecked();
+
+  failMailboxDeletion = true;
+  await page.getByRole("button", { name: "Delete selected (1)", exact: true }).click();
+  await confirm.getByRole("button", { name: "Delete document", exact: true }).click();
+  await expect(confirm.getByRole("alert")).toHaveText("Please retry removing documents.");
+  assert.equal(removedDocuments.size, 0);
+  failMailboxDeletion = false;
+  await confirm.getByRole("button", { name: "Delete document", exact: true }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(page.getByText("Your mailbox is empty.", { exact: true })).toBeVisible();
+  await expect(mailbox).toHaveText("");
+  assert.equal(requests.length, 2, "the source requests and documents remain retained");
+  await open();
+  await mailbox.click();
+  await expect(page.getByText("Your mailbox is empty.", { exact: true })).toBeVisible();
+
+  requests = Array.from({ length: 105 }, (_, index) => fixture(`bulk-${index}`, "ONLINE"));
+  await page.setViewportSize({ width: 320, height: 568 });
+  await open();
+  await mailbox.click();
+  await page.getByRole("checkbox", { name: "Select first 100", exact: true }).check();
+  await expect(page.getByRole("button", { name: "Delete selected (100)", exact: true })).toBeInViewport();
+  await expect(page.getByText("Only released online documents appear here.", { exact: true })).toBeInViewport();
+  await expect(page.getByRole("checkbox", { name: "Select bulk-104.pdf", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "Delete selected (100)", exact: true }).click();
+  await expect(confirm).toBeInViewport();
+  const screenshotDirectory = path.join(root, "node_modules/.cache/eopd-mailbox");
+  await fs.mkdir(screenshotDirectory, { recursive: true });
+  await page.screenshot({ path: path.join(screenshotDirectory, "mobile-confirmation.png") });
+  await confirm.getByRole("button", { name: "Delete documents", exact: true }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: "Select all", exact: true })).toBeVisible();
+  await expect(mailbox).toHaveText("5");
+  await expect(page.getByText("bulk-100.pdf", { exact: true })).toBeVisible();
+  assert.equal(mailboxDeleteCalls.at(-1).length, 100);
+  assert.equal(requests.length, 105);
+  await page.reload();
+  await mailbox.click();
+  await expect(page.getByText("bulk-0.pdf", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("checkbox")).toHaveCount(6);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
   assert.deepEqual(readIds, ["online-unread"]);
   assert.deepEqual(downloadIds, ["online-unread"]);
   assert.deepEqual(unexpected, []);
   assert.deepEqual(errors, []);
-  console.log("PASS deleting read notifications preserves unread items and badge, plus online-only mailbox read and download actions on desktop and mobile.");
+  console.log("PASS notification preservation, online-only delivery/read/download, selection, cancel, deletion retry, refresh persistence, and bounded bulk deletion on mobile.");
 } finally {
   if (browser) await browser.close();
-  await server.close();
 }

@@ -50,6 +50,7 @@ function requestName(request) {
 }
 
 function requestStatusLabel(request) {
+  if (request.status === "PENDING") return "Requested";
   if (request.status !== "READY_FOR_RELEASE" || !request.payment) {
     return statusPresentation("medicalRequest", request.status).label;
   }
@@ -59,7 +60,7 @@ function requestStatusLabel(request) {
   }
 
   const labels = {
-    UNPAID: "Payment required",
+    UNPAID: "To Pay",
     REJECTED: "Payment correction needed",
     PENDING_VERIFICATION: "Payment under review",
     VERIFIED: "Ready for release",
@@ -280,7 +281,7 @@ function MedicalRequestDetailsModal({
                 {requestName(request)}
               </h2>
               <p className="mt-1 text-sm font-medium text-ink-soft">
-                Submitted {displayDate(request.createdAt)}
+                Requested {displayDate(request.createdAt)}
               </p>
             </div>
           </div>

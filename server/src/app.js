@@ -19,6 +19,7 @@ import { patientRouter } from "./routes/patientRoutes.js";
 import { payMongoWebhookRouter } from "./routes/payMongoWebhookRoutes.js";
 import { staffRouter } from "./routes/staffRoutes.js";
 import { errorHandler, notFound } from "./middleware/errorHandler.js";
+import { auditRequestContext } from "./config/auditContext.js";
 
 export const app = express();
 
@@ -37,6 +38,7 @@ app.use(
   }),
 );
 app.use(morgan(env.NODE_ENV === "production" ? "combined" : "dev"));
+app.use(auditRequestContext);
 
 app.use("/api", (_req, res, next) => {
   res.set("Cache-Control", "no-store");

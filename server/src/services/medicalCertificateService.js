@@ -5,6 +5,7 @@ import path from "node:path";
 import { z } from "zod";
 import { Prisma } from "../generated/prisma/client.ts";
 import { prisma } from "../config/prisma.js";
+import { writeAuditTrail } from "./auditService.js";
 import { env } from "../config/env.js";
 import { AppError } from "../common/utils/AppError.js";
 import { getBusinessDateText } from "../common/utils/date.js";
@@ -174,6 +175,8 @@ export async function saveMedicalCertificateDraft(userId, id, input) {
     const saved = await db.medicalCertificate.updateMany({ where: { id, revision, status: c.status }, data: { draft, revision: { increment: 1 }, status: "DRAFT" } });
     if (saved.count !== 1) throw new AppError("This certificate changed. Reopen it to load the latest draft.", 409);
     if (c.requestId) await db.medicalRequest.update({ where: { id: c.requestId }, data: { certificateDraft: draft, certificateRevision: { increment: 1 }, status: "IN_REVIEW" } });
+    await writeAuditTrail({ database: db, actorUserId: userId, action: "MEDICAL_CERTIFICATE_DRAFT_SAVED", entityType: "MEDICAL_CERTIFICATE", entityId: id,
+      changedFields: ["draft", "revision"], oldValues: { revision }, newValues: { revision: revision + 1 } });
   });
   return getMedicalCertificateEditor(userId, id);
 }

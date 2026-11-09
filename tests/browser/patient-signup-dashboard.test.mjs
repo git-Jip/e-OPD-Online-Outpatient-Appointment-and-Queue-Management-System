@@ -195,7 +195,7 @@ try {
     await test.page.getByRole("checkbox").check();
     await test.page.getByRole("button", {name: "Send verification code", exact: true}).click();
     await test.page.getByLabel("Verification code", {exact: true}).fill("00123456");
-    await test.page.getByRole("button", {name: "Verify email", exact: true}).click();
+    await test.page.getByRole("button", {name: "Create Account", exact: true}).click();
   }
 
   for (const choice of ["new", "old"]) {

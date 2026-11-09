@@ -18,8 +18,8 @@ export function getPatientFieldError(name, value, today) {
   const text = typeof value === "string" ? value.trim() : "";
   const rule = nameFields[name];
   if (rule) {
-    if (text.length < rule.minimum) return `${rule.label} must contain at least ${rule.minimum} characters.`;
     if (/\p{N}/u.test(text)) return `${rule.label} cannot contain numbers.`;
+    if (text.length < rule.minimum) return `${rule.label} must contain at least ${rule.minimum} characters.`;
     if (text.length > rule.maximum) return `Use ${rule.maximum} characters or fewer.`;
   }
   if (name === "contactNumber" && !/^[0-9]{11}$/.test(text)) return "Enter an 11-digit contact number.";

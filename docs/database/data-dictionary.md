@@ -172,10 +172,10 @@ This table remains for the isolated legacy test path. Live password-reset codes 
 | province | varchar(100) | Yes | Province of the patient address |
 | postalCode | varchar(20) | Yes | Postal code of the patient address |
 | dateOfBirth | date | No | Patient date of birth |
-| isExistingHospitalPatient | boolean | No | Whether the patient already has a hospital record |
+| isExistingHospitalPatient | boolean | No | Prior hospital attendance reported at registration; automatically true after a completed consultation |
 | hospitalPatientNumber | varchar(50) | Yes | Hospital patient number for an existing patient |
-| lastHospitalVisitDate | date | Yes | Date of the patient's last hospital visit |
-| previousHospitalDoctor | varchar(100) | Yes | Doctor seen during the previous hospital visit |
+| lastHospitalVisitDate | date | Yes | Most recent completed visit date once consultation history exists; prior reported visit date before then |
+| previousHospitalDoctor | varchar(350) | Yes | Full name of the doctor for that completed visit, including middle name and suffix; prior reported doctor before then |
 | priorityCategory | enum PriorityCategory | Yes | Declared priority lane: senior citizen, person with disability or pregnancy |
 | createdAt | timestamp | No | Date and time the record was created |
 | updatedAt | timestamp | No | Date and time the record was last updated |
@@ -742,7 +742,7 @@ This table keeps payment attempts separate from the bill itself, so an expired Q
 | Field Name | Data type | Null | Description |
 | --- | --- | --- | --- |
 | id | uuid | No | Unique identifier for the report (Primary Key) |
-| type | enum ReportType | No | Type of report generated |
+| type | enum ReportType | No | Type of report generated; PATIENT_VISITS is retained only for historical exports and cannot be newly generated |
 | format | enum ReportFormat | No | File format of the report |
 | status | enum ReportStatus | No | Generation status of the report |
 | filters | jsonb | Yes | Filters the report was generated with |
@@ -761,23 +761,30 @@ This table stores one row for each report run from the staff Reports module. It 
 | | |
 | --- | --- |
 | **Name:** | `AuditLog` (Prisma model `AuditTrail`) |
-| **Description:** | This table stores traceable system actions with the responsible account and the recorded before-and-after values. |
-| **Contents:** | AuditLog = (id + actorUserId + action + entityType + entityId + oldValues + newValues + ipAddress + userAgent + createdAt) |
+| **Description:** | This table stores traceable system actions, actor snapshots, results, request correlation, and privacy-filtered change values. |
+| **Contents:** | AuditLog = (id + actorUserId + actorRole + actorLabel + outcome + reason + changedFields + requestId + eventKey + action + entityType + entityId + oldValues + newValues + ipAddress + userAgent + createdAt) |
 
 | Field Name | Data type | Null | Description |
 | --- | --- | --- | --- |
 | id | uuid | No | Unique identifier for the audit entry (Primary Key) |
 | actorUserId | uuid | Yes | Reference to the account that performed the action (Foreign Key) |
+| actorRole | varchar(50) | Yes | Role recorded at the time of the action; absent for older or unidentified events |
+| actorLabel | varchar(350) | Yes | Actor name or account label recorded at the time of the action |
+| outcome | enum AuditOutcome | No | SUCCESS, FAILED, DENIED, or UNKNOWN when historical evidence is unavailable |
+| reason | varchar(500) | Yes | Privacy-filtered reason recorded for the action |
+| changedFields | text[] | No | Names of changed fields; an empty array when no field list was recorded |
+| requestId | uuid | Yes | Server-generated identifier linking entries from one HTTP request |
+| eventKey | varchar(100) | Yes | Unique secret-keyed fingerprint used to suppress repeated session and sensitive-read entries |
 | action | varchar(100) | No | Action that was performed |
 | entityType | varchar(100) | No | Type of record the action affected |
 | entityId | varchar(100) | Yes | Identifier of the record the action affected |
-| oldValues | jsonb | Yes | Values recorded before the change |
-| newValues | jsonb | Yes | Values recorded after the change |
+| oldValues | jsonb | Yes | Privacy-filtered values recorded before the change |
+| newValues | jsonb | Yes | Privacy-filtered values recorded after the change |
 | ipAddress | varchar(45) | Yes | IP address the action came from |
 | userAgent | varchar(500) | Yes | Browser or device agent the action came from |
 | createdAt | timestamp | No | Date and time the record was created |
 
-This table stores one row for each traceable action, such as a privilege change, a price change, an archive, a restore, or a record link decision. The actor column is optional so that system-generated entries can be recorded without an account, and the value columns let an administrator inspect exactly what changed.
+This table records traceable changes, authentication events, denied or failed actions, and selected sensitive reads and downloads. Actor snapshots preserve attribution when an account's current details change. The audit-coverage migration retains existing rows with UNKNOWN outcomes and empty or absent new metadata; it does not infer historical roles or results. New application writes populate actor and request metadata and sanitize change values. Unique non-null event keys prevent duplicate session and repeated-read records, and compound date-and-identifier indexes support stable pagination with result and role filters. Browser database roles cannot read or change this table directly; the administrator API enforces audit-viewing permission and sanitizes older change values on read.
 
 ### Table 29: Data Dictionary for Archive Record
 
@@ -790,16 +797,18 @@ This table stores one row for each traceable action, such as a privilege change,
 | Field Name | Data type | Null | Description |
 | --- | --- | --- | --- |
 | id | uuid | No | Unique identifier for the archive record (Primary Key) |
-| entityType | varchar(100) | No | Type of record that was archived |
-| entityId | varchar(100) | No | Identifier of the archived record |
-| snapshot | jsonb | No | Stored copy of the record's values |
+| entityType | varchar(100) | No | Type of archived record or PATIENT_MAILBOX_DOCUMENT visibility marker |
+| entityId | varchar(100) | No | Archived record identifier; mailbox markers combine the account and request identifiers |
+| snapshot | jsonb | No | Record snapshot; mailbox markers store the request identifier and document-version fingerprint |
 | reason | varchar(500) | Yes | Reason the record was archived |
-| archivedById | uuid | No | Reference to the administrator who archived it (Foreign Key) |
+| archivedById | uuid | No | Reference to the user who archived the record or removed the mailbox entry (Foreign Key) |
 | archivedAt | timestamp | No | Date and time the record was archived |
 | restoredById | uuid | Yes | Reference to the administrator who restored it (Foreign Key) |
 | restoredAt | timestamp | Yes | Date and time the record was restored |
 
 This table stores one row per archived record, holding a snapshot of the record's values so it can be reviewed later. The administrator screens currently archive user accounts. The restore columns stay empty while the record remains archived and are filled when it is brought back.
+
+Patient mailbox removals also use this table with the PATIENT_MAILBOX_DOCUMENT entity type. Each marker belongs to one account and one request, and its fingerprint identifies the released document version that account removed. These entries are excluded from the administrative archive list and preserve the medical request, stored document and payment records. A new document version remains visible until separately removed. This use requires no new columns, enums or migration.
 
 ### Table 30: Data Dictionary for Backup Record
 

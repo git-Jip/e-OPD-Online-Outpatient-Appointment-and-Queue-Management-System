@@ -63,7 +63,9 @@ The Patient Name List submodule displays matching patients by patient name only,
 
 ### 1.2.3 Patient Record Details
 
-The Patient Record Details submodule opens after selecting a patient name and displays the patient's contact information, online-account state, gender when provided, birth date, hospital patient details, address, total OPD visits, latest checkup concern, doctor's diagnosis when available, and latest appointment status. A record created at the OPD counter that no patient has claimed shows that it is not yet linked to an online account instead of an email address, and is marked as a counter record in the directory list. It also provides a read-only completed consultation history across all OPD doctors, showing each visit date, checkup concern, diagnosis, and responsible doctor.
+The Patient Record Details submodule opens after selecting a patient name and displays the patient's contact information, online-account state, gender when provided, birth date, hospital patient details, address, total OPD visits, latest checkup concern, doctor's diagnosis when available, and latest appointment status. A record created at the OPD counter that no patient has claimed shows that it is not yet linked to an online account instead of an email address. Directory rows show the new or existing hospital patient type without a Counter record label. It also provides a read-only completed consultation history across all OPD doctors, showing each visit date, checkup concern, diagnosis, and responsible doctor.
+
+After the first completed consultation, the patient is automatically classified as an existing hospital patient. The last hospital visit and previous doctor are populated from the most recent completed consultation across the patient's own and explicitly verified connected records. Existing completed visits follow the same rule.
 
 ### 1.2.4 Counter Account Connection
 
@@ -169,7 +171,7 @@ The Payment History submodule lists verified payments as read-only records for m
 
 ## 1.6 Reports Module
 
-The Reports Module allows staff to generate and download CSV or printable PDF reports for OPD operations.
+The Reports Module allows staff to generate and download Excel (XLSX) or printable PDF reports for OPD operations.
 
 ### Figure 6: Hierarchical Diagram of Reports Module
 
@@ -185,15 +187,15 @@ This figure illustrates the Reports Module, which consists of Report Generation 
 
 ### 1.6.1 Report Generation Form
 
-The Report Generation Form submodule lets staff choose CSV or PDF for appointments, queue, payments, doctor schedules, and completed patient visits, with optional date range filters. Completed patient visits include the diagnosis in place of the constant Completed status in both formats.
+The Report Generation Form submodule lets staff choose Excel (XLSX) or PDF for appointments, queue, payments, and doctor schedules, with optional date range filters. Completed patient visits is no longer a selectable report type, and the server rejects new generation of that retired type. Every report ends with a Total row for the filtered records: appointments, queue entries and doctor schedules show their record count; payments show sums of Amount Due and Amount Paid. Empty reports show zero totals. All, cash and online payment reports omit the Status column. Spreadsheet totals are bold and excluded from the filter range; PDF totals print after the final record, continuing onto a headed page when needed.
 
 ### 1.6.2 Report Register
 
-The Report Register submodule displays generated report records with type, format, creation time, status, file information, and error messages when generation fails.
+The Report Register submodule displays generated report records with type, format, creation time, status, file information, and error messages when generation fails. Its type filter offers the four active report types. Previously generated Completed patient visits exports remain available in All types and retain their download, archive, restore and delete actions.
 
 ### 1.6.3 Report Download
 
-The Report Download submodule allows staff to download ready CSV or PDF files. Each PDF page bears the hospital letterhead, report dates, the generating staff member's name and position, and its page number.
+The Report Download submodule allows staff to download ready XLSX or PDF files. Each PDF page bears the hospital letterhead, report dates, the generating staff member's name and position, and its page number.
 
 ## 1.7 Staff Profile Module
 
@@ -212,7 +214,7 @@ This figure illustrates the Staff Profile Module, which consists of Profile Summ
 
 ### 1.7.1 Profile Summary
 
-The Profile Summary submodule displays the staff member's employee number, position, name, email, and contact details.
+The Profile Summary submodule uses the patient profile's centered layout and Your details card, showing the staff member's employee number, position, full name, email and contact details in a responsive definition list. Edit profile opens the existing editable fields. Save returns to the updated summary, Cancel discards unsaved edits, and a failed save keeps the form and entered values. Employee identifiers remain controlled by administrators.
 
 ### 1.7.2 Editable Profile Form
 
@@ -247,6 +249,8 @@ The Notification List submodule displays persisted notifications for the staff a
 The Read Status Management submodule allows staff to mark individual notifications as read or mark all notifications as read. The Clear button removes read notifications from the inbox and keeps unread notifications visible.
 
 ## 1.9 Account Security Module
+
+When an existing OPD staff authenticator session expires or is revoked, e-OPD signs the browser out fully and returns it to sign-in, including after session restoration. A fresh sign-in still requires authenticator verification. No additional inactivity timer is used.
 
 The Account Security Module lets OPD staff manage a Clerk username, sign-in methods, required authenticator-app MFA, backup codes, passwords, connected accounts, and active sessions. OPD staff cannot access the personnel workspace or protected APIs until an authenticator is enrolled and the current session has verified the second factor. Protected personnel actions generally require recent strict multi-factor reverification; account-code issuance, older-record connection and pending-request refusal use the current authenticator-backed staff session without an extra prompt. OPD staff retain read-only payment monitoring; payment verification remains with the assigned doctor's secretary.
 

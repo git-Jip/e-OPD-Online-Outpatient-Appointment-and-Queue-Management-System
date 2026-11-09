@@ -1,9 +1,14 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import { prisma } from "../config/prisma.js";
+import { env } from "../config/env.js";
+import { auditContext } from "../config/auditContext.js";
+import { auditReason, changedAuditFields, sanitizeAuditValues } from "../security/auditPrivacy.js";
 
 export function requestAuditContext(req) {
   return {
     actorUserId: req.auth.userId,
+    actorRole: req.auth.role,
+    requestId: req.auditRequestId,
     ipAddress: req.ip,
     userAgent: req.get("user-agent")?.slice(0, 500) ?? null,
   };
@@ -19,6 +24,13 @@ export async function writeAuditTrail({
   newValues,
   ipAddress,
   userAgent,
+  actorRole,
+  actorLabel,
+  outcome,
+  reason,
+  changedFields,
+  requestId,
+  eventKey,
 }) {
   return database.auditTrail.create({
     data: {
@@ -30,8 +42,59 @@ export async function writeAuditTrail({
       newValues: newValues ?? undefined,
       ipAddress: ipAddress ?? null,
       userAgent: userAgent ?? null,
+      ...(actorRole ? { actorRole } : {}),
+      ...(actorLabel ? { actorLabel } : {}),
+      ...(outcome ? { outcome } : {}),
+      ...(reason ? { reason: auditReason(reason) } : {}),
+      ...(changedFields ? { changedFields } : {}),
+      ...(requestId ? { requestId } : {}),
+      ...(eventKey ? { eventKey } : {}),
     },
   });
+}
+
+export async function auditRecordChange({ database = prisma, actorUserId, action, entityType, entityId, before, after, fields, reason }) {
+  const pick = record => record == null ? null : Object.fromEntries(fields.map(key => [key, record[key] ?? null]));
+  const oldValues = pick(before);
+  const newValues = pick(after);
+  const changedFields = before && after ? changedAuditFields(oldValues, newValues) : fields;
+  if (before && after && !changedFields.length) return null;
+  return writeAuditTrail({ database, actorUserId, action, entityType, entityId, oldValues, newValues, changedFields, reason });
+}
+
+// Stable, secret-keyed fingerprints make concurrent/repeated reads and restored
+// sessions idempotent without placing usable session IDs in the audit trail.
+export function auditEventKey(...parts) {
+  return createHmac("sha256", env.JWT_SECRET).update(JSON.stringify(parts)).digest("hex");
+}
+
+export async function recordAuditOnce(data, database = prisma) {
+  const { oldValues, newValues, ...rest } = data;
+  return database.auditTrail.createMany({ skipDuplicates: true, data: [{ ...rest,
+    ...(oldValues == null ? {} : { oldValues: sanitizeAuditValues(oldValues) }),
+    ...(newValues == null ? {} : { newValues: sanitizeAuditValues(newValues) }),
+  }] });
+}
+
+export async function auditSensitiveAccess(req, entityType, ids, action = `${entityType}_VIEWED`, database = prisma) {
+  if (!req.auth?.userId) return;
+  const bucket = Math.floor(Date.now() / (15 * 60 * 1000));
+  const data = [...new Set(ids.filter(Boolean))].map(entityId => ({ ...requestAuditContext(req),
+    action, entityType, entityId: String(entityId), outcome: "SUCCESS",
+    eventKey: auditEventKey("sensitive-access", req.auth.userId, req.auth.authSessionId ?? "legacy", action, entityType, entityId, bucket),
+    newValues: { access: "AUTHORIZED_READ" },
+  }));
+  if (data.length) await database.auditTrail.createMany({ data, skipDuplicates: true });
+}
+
+export async function auditAuthenticatedSession(req, user, sessionId, database = prisma) {
+  const scope = auditContext.getStore();
+  if (scope) scope.req.auth = { ...scope.req.auth, userId: user.id, role: user.role };
+  await recordAuditOnce({ actorUserId: user.id, actorRole: user.role,
+    actorLabel: user.displayName ?? user.email, action: "AUTH_SIGN_IN_SUCCEEDED", entityType: "USER",
+    entityId: user.id, outcome: "SUCCESS", ipAddress: req.ip, userAgent: req.get("user-agent")?.slice(0, 500),
+    eventKey: auditEventKey("sign-in", user.id, sessionId),
+  }, database);
 }
 
 /* Suppresses repeat audit rows for an unchanged lookup.

@@ -193,6 +193,8 @@ The Patient Name List submodule displays matching completed-care patients by pat
 
 ### 1.6.3 Patient Record Details
 
+Finishing a consultation automatically marks the patient as an existing hospital patient and updates the last hospital visit and previous doctor from the most recent completed visit. The same rule applies to visits completed before this update. Hospital summary fields may include explicitly verified connected records, while the displayed consultation history remains limited to the assigned doctor.
+
 The Patient Record Details submodule opens after selecting a patient name and displays the patient's contact information, email address, gender when provided, birth date, hospital patient details, address, total OPD visits, latest checkup concern, doctor's diagnosis when available, and latest appointment status for the assigned doctor. It also provides a read-only completed consultation history limited to visits under the secretary's assigned doctor, showing each visit date, checkup concern, and diagnosis.
 
 ## 1.7 Medical Requests Module
@@ -276,7 +278,7 @@ This figure illustrates the Secretary Profile Module, which consists of Profile 
 
 ### 1.9.1 Profile Summary
 
-The Profile Summary submodule displays the secretary's employee number, position, name, email, and contact details.
+The Profile Summary submodule uses the patient profile's centered layout and Your details card, showing the secretary's employee number, position, full name, email, contact details and assigned doctor. Edit profile opens the existing editable fields. Save returns to the updated summary, Cancel discards unsaved edits, and a failed save keeps the form and entered values. Employee and assigned-doctor identifiers remain controlled by administrators.
 
 ### 1.9.2 Assigned Doctor Context
 
@@ -315,6 +317,8 @@ The Notification List submodule displays persisted notifications for the secreta
 The Read Status Management submodule allows the secretary to mark individual notifications as read or mark all notifications as read. The Clear button removes read notifications from the inbox and keeps unread notifications visible.
 
 ## 1.11 Account Security Module
+
+When an existing secretary authenticator session expires or is revoked, e-OPD signs the browser out fully and returns it to sign-in, including after session restoration. A fresh sign-in still requires authenticator verification. No additional inactivity timer is used. An external queue monitor remains on its number-only unavailable screen after sign-out.
 
 The Account Security Module lets the doctor secretary manage a Clerk username, sign-in methods, required authenticator-app MFA, backup codes, passwords, connected accounts, and active sessions. The secretary cannot access the personnel workspace or protected APIs until an authenticator is enrolled and the current session has verified the second factor. Posting or changing bills, recording clinic-received payment, reviewing exceptional payments, and generating a payment QR use the signed-in session without an extra reverification prompt. Assigned-doctor, payment-state, and gateway-confirmation rules still apply.
 

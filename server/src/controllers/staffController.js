@@ -37,7 +37,7 @@ import {
   updateStaffProfile,
   verifyPriorityRequest,
 } from "../services/staffService.js";
-import { requestAuditContext } from "../services/auditService.js";
+import { auditSensitiveAccess, requestAuditContext } from "../services/auditService.js";
 import { resolveClientOrigin } from "../config/allowedOrigin.js";
 import {
   archivePatient,
@@ -92,6 +92,7 @@ export async function getDoctors(req, res) {
 export async function findPatients(req, res) {
   const { search, doctorId, view, pageSize, cursor } = patientSearchSchema.parse(req.query);
   const result = await searchPatients(search, view, { doctorId, pageSize, cursor });
+  await auditSensitiveAccess(req, "PATIENT", (pageSize ? result.patients : result).map(patient => patient.id));
   res.json(pageSize ? result : { patients: result });
 }
 

@@ -593,6 +593,7 @@ try {
     return route.fulfill({ json: { profile: { ...doctor, isAcceptingAppointments: true } } });
   });
   await page.goto(`${baseUrl}/doctor/profile`);
+  await page.getByRole("button", { name: "Edit profile", exact: true }).click();
   const profileSpecialty = page.getByRole("combobox", { name: "Specialization", exact: true });
   const profileChildSpecialty = page.getByRole("combobox", { name: "Sub-specialization", exact: true });
   await expect(nativeSelect(profileSpecialty)).toHaveValue("INTERNAL MEDICINE");
@@ -602,10 +603,12 @@ try {
   await expect(page.getByRole("button", { name: "Manage sub-specializations", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Save profile", exact: true }).click();
   await expect.poll(() => savedProfile?.subSpecialization).toBe("RETIRED OPTION");
+  await page.getByRole("button", { name: "Edit profile", exact: true }).click();
   await selectDropdown(profileChildSpecialty, "NEURO");
   await page.getByRole("button", { name: "Save profile", exact: true }).click();
   await expect.poll(() => savedProfile?.subSpecialization).toBe("NEURO");
   assert.equal(savedProfile.specialization, "INTERNAL MEDICINE");
+  await page.getByRole("button", { name: "Edit profile", exact: true }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   for (const select of [profileSpecialty, profileChildSpecialty]) {
     const childBounds = await select.boundingBox();
@@ -617,6 +620,7 @@ try {
   await page.getByRole("button", { name: "Save profile", exact: true }).click();
   await expect.poll(() => savedProfile?.specialization).toBe("ENT");
   assert.equal(savedProfile.subSpecialization, "");
+  await page.getByRole("button", { name: "Edit profile", exact: true }).click();
   await selectDropdown(profileSpecialty, "INTERNAL MEDICINE");
   await expect(nativeSelect(profileChildSpecialty)).toHaveValue("");
   await expect(nativeSelect(profileChildSpecialty).getByRole("option", { name: /RETIRED OPTION/, includeHidden: true })).toHaveCount(0);

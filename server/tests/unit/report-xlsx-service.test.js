@@ -102,6 +102,11 @@ try {
     assert.equal(sheet.views[0].ySplit, 10);
     assert.equal(sheet.views[0].zoomScale, 100);
     assert.equal(sheet.autoFilter, "A10:D11");
+    assert.match(sheet.getCell("A12").value, /^Total/u);
+    const recordLabels = { APPOINTMENTS: "appointment", QUEUE: "queue entry", DOCTOR_SCHEDULES: "schedule", PATIENT_VISITS: "completed visit" };
+    assert.equal(sheet.getCell("A12").value, type === "PAYMENTS" ? "Total" : `Total: 1 ${recordLabels[type]}`);
+    assert.equal(sheet.getCell("A12").font.bold, true);
+    assert.match(sheet.pageSetup.printArea, /12$/u);
     assertLogoFitsBand(workbook, sheet, 2);
     assertOpaqueColors(sheet);
   }
@@ -205,6 +210,34 @@ try {
   assert.match(payments.getCell("B11").numFmt, /PHP.*#,##0\.00/u);
   assert.equal(payments.getCell("B11").alignment.horizontal, "right");
   assert.equal(payments.getCell("B11").alignment.vertical, "middle");
+  assert.equal(payments.getCell("A13").value, "Total");
+  assert.equal(payments.getCell("B13").value, 2134.5);
+  assert.equal(payments.getCell("C13").value, 900);
+  assert.equal(payments.getCell("B13").type, ExcelJS.ValueType.Number);
+  assert.match(payments.getCell("B13").numFmt, /PHP.*#,##0\.00/u);
+  assert.equal(payments.autoFilter, "A10:C12", "totals stay outside the sortable/filterable records");
+
+  const paymentHeaders = [
+    { key: "date", label: "Record Date" },
+    { key: "due", label: "Amount Due", align: "right" },
+    { key: "paid", label: "Amount Paid", align: "right" },
+  ];
+  const { sheet: emptyPayments } = await readReport("empty-payments.xlsx", { type: "PAYMENTS", headers: paymentHeaders, rows: [] });
+  assert.equal(emptyPayments.getCell("A12").value, "Total");
+  assert.equal(emptyPayments.getCell("B12").value, 0);
+  assert.equal(emptyPayments.getCell("C12").value, 0);
+  const { sheet: cents } = await readReport("decimal-payments.xlsx", {
+    type: "PAYMENTS", headers: paymentHeaders,
+    rows: [{ due: "0.10", paid: "0.10" }, { due: "0.20", paid: "0.20" }],
+  });
+  assert.equal(cents.getCell("B13").value, 0.3);
+
+  for (const [type, label] of [["APPOINTMENTS", "appointments"], ["QUEUE", "queue entries"],
+    ["DOCTOR_SCHEDULES", "schedules"], ["PATIENT_VISITS", "completed visits"]]) {
+    const { sheet } = await readReport(`zero-total-${type}.xlsx`, { type, rows: [] });
+    assert.equal(sheet.getCell("A12").value, `Total: 0 ${label}`);
+    assert.equal(sheet.getCell("D12").master.address, "A12");
+  }
 
   const missingLogoPath = path.join(directory, "missing-logo.xlsx");
   await assert.rejects(renderReportXlsx({

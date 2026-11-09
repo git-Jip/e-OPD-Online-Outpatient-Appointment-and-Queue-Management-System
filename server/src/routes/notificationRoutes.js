@@ -32,6 +32,7 @@ notificationRouter.post(
     }).refine((input) => input.failureCount <= input.selectedCount).parse(req.body);
     await writeAuditTrail({
       ...requestAuditContext(req), action: "BULK_PATIENT_ARCHIVE_FAILED",
+      outcome: "FAILED",
       entityType: "PATIENT_DIRECTORY", newValues: { selectedCount, failureCount },
     });
     res.status(202).json({ message: "Bulk archive failure reported to administrators." });

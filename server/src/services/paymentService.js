@@ -2009,6 +2009,7 @@ export async function createPatientPayMongoCheckout(
             data: {
               actorUserId: userId,
               action: "PAYMONGO_CHECKOUT_FAILED",
+              outcome: "FAILED",
               entityType: "PAYMENT",
               entityId: payment.id,
               newValues: { checkoutHistoryId: claim.historyId },

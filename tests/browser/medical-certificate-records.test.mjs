@@ -320,7 +320,8 @@ try {
   await expect(workspace.getByRole("radio", { name: "Send it online", exact: true })).toBeChecked();
   await expect(workspace.getByLabel("Issue date", { exact: true })).toHaveCount(0);
   await expect(workspace.getByLabel("Valid until (optional)", { exact: true })).toHaveCount(0);
-  await expect(workspace.getByRole("textbox", { name: "Doctor's specialization", exact: true })).toHaveValue("INTERNAL MEDICINE · GASTRO");
+  await expect(workspace.getByRole("textbox", { name: "Doctor's specialization", exact: true })).toHaveCount(0);
+  await expect(workspace.getByRole("textbox", { name: "Doctor", exact: true })).toHaveCount(0);
   await expect(workspace.getByRole("textbox", { name: "Date issued", exact: true })).toHaveAttribute("readonly", "");
   await expect(patientName).toHaveAttribute("aria-expanded", "false");
   await expect(workspace.getByRole("region", { name: "Certificate details", exact: true })).toBeVisible();

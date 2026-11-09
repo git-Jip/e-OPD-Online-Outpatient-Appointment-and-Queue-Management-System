@@ -2,21 +2,13 @@ import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { inflateSync } from "node:zlib";
+import { pdfStreams } from "../helpers/pdfStreams.js";
 import { renderReportPdf } from "../../src/services/reportPdfService.js";
 
 function pageTextStreams(bytes) {
   const source = bytes.toString("latin1");
   const pageCount = [...source.matchAll(/\/Type\s*\/Page\b/gu)].length;
-  const streams = [];
-  for (const match of source.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/gu)) {
-    try {
-      const content = inflateSync(Buffer.from(match[1], "latin1")).toString("latin1");
-      if (content.includes("/I1 Do") && content.includes("BT")) streams.push(content);
-    } catch {
-      // Images and other streams are not page text content.
-    }
-  }
+  const streams = pdfStreams(bytes).filter(content => content.includes("/I1 Do") && content.includes("BT"));
   assert.equal(streams.length, pageCount, "every PDF page should have a content stream");
   return streams.map((content) =>
     [...content.matchAll(/\[([^\]]+)\]\s*TJ/gu)]
@@ -34,6 +26,7 @@ const output = path.join(directory, "long-diagnosis.pdf");
 const longAuthorOutput = path.join(directory, "long-author.pdf");
 const longAuthorPagedOutput = path.join(directory, "long-author-paged.pdf");
 const missingLogoOutput = path.join(directory, "missing-logo.pdf");
+const summaryOutputs = [];
 const baseReport = {
   type: "PATIENT_VISITS",
   headers: [
@@ -58,6 +51,35 @@ try {
   }
   assert.equal(pages.join("\n").match(/Dx/gu)?.length, 250);
   assert.equal(pages.join("\n").match(/W/gu)?.length, 1000);
+  assert.match(pages.at(-1), /Total: 2 completed visits/u);
+  assert.equal(pages.join("\n").match(/Total: /gu)?.length, 1);
+
+  for (const [type, label] of [["APPOINTMENTS", "appointments"], ["QUEUE", "queue entries"],
+    ["DOCTOR_SCHEDULES", "schedules"], ["PATIENT_VISITS", "completed visits"]]) {
+    for (const count of [0, 2]) {
+      const storagePath = path.join(directory, `${type}-${count}.pdf`);
+      summaryOutputs.push(storagePath);
+      await renderReportPdf({ ...baseReport, type, storagePath,
+        rows: Array.from({ length: count }, (_, index) => ({ patient: `Patient ${index}`, diagnosis: "Routine visit" })),
+      });
+      const text = pageTextStreams(await fs.readFile(storagePath));
+      assert.match(text.at(-1), new RegExp(`Total: ${count} ${label}`, "u"));
+    }
+  }
+  for (const count of [0, 60]) {
+    const storagePath = path.join(directory, `payment-total-${count}.pdf`);
+    summaryOutputs.push(storagePath);
+    await renderReportPdf({ ...baseReport, type: "PAYMENTS", storagePath,
+      headers: [{ key: "patient", label: "Patient" }, { key: "due", label: "Amount Due", align: "right" },
+        { key: "paid", label: "Amount Paid", align: "right" }],
+      rows: Array.from({ length: count }, (_, index) => ({ patient: `Patient ${index}`, due: "20.10", paid: "10.20" })),
+    });
+    const paymentPages = pageTextStreams(await fs.readFile(storagePath));
+    if (count) assert.ok(paymentPages.length > 1);
+    assert.match(paymentPages.at(-1), /Total/u);
+    assert.ok(paymentPages.at(-1).includes(count ? "PHP 1,206.00" : "PHP 0.00"));
+    assert.ok(paymentPages.at(-1).includes(count ? "PHP 612.00" : "PHP 0.00"));
+  }
 
   const longAuthor = {
     name: ["F".repeat(100), "M".repeat(100), "L".repeat(100), "S".repeat(20)].join(" "),
@@ -104,6 +126,7 @@ try {
   await assert.rejects(fs.access(missingLogoOutput), { code: "ENOENT" });
   console.log("Long diagnoses and staff identities retain page headings; missing logos fail.");
 } finally {
+  for (const filename of summaryOutputs) await fs.rm(filename, { force: true });
   await fs.rm(output, { force: true });
   await fs.rm(longAuthorOutput, { force: true });
   await fs.rm(longAuthorPagedOutput, { force: true });

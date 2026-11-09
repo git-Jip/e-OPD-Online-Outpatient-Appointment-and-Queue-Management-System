@@ -22,9 +22,18 @@ import { getApplicationMfaStatus } from "../services/applicationMfaService.js";
 import { alertForAdminSignIn } from "../services/adminNotificationService.js";
 import { signInWithPassword } from "../services/passwordLoginService.js";
 import { createInvitedPersonnelPassword } from "../services/personnelInvitationService.js";
+import { auditAuthenticatedSession, auditEventKey, writeAuditTrail } from "../services/auditService.js";
 
 export async function passwordLogin(req, res) {
-  const result = await signInWithPassword(passwordLoginSchema.parse(req.body));
+  const input = passwordLoginSchema.parse(req.body);
+  const result = await signInWithPassword(input);
+  if (result.statusCode >= 400) {
+    await writeAuditTrail({ actorUserId: null, action: "AUTH_SIGN_IN_FAILED", entityType: "USER",
+      outcome: [403, 429].includes(result.statusCode) ? "DENIED" : "FAILED",
+      reason: result.body.details?.code ?? "PASSWORD_SIGN_IN_FAILED",
+      newValues: { accountReference: auditEventKey("password-attempt", input.email.trim().toLowerCase()), statusCode: result.statusCode },
+      ipAddress: req.ip, userAgent: req.get("user-agent")?.slice(0, 500) });
+  }
   if (result.retryAfter) res.set("Retry-After", String(result.retryAfter));
   res.status(result.statusCode).json(result.body);
 }
@@ -49,6 +58,7 @@ export async function signUp(req, res) {
 export async function logIn(req, res) {
   const input = loginSchema.parse(req.body);
   const result = await login(input);
+  await auditAuthenticatedSession(req, result.user, randomUUID());
   await recordAdminSignIn(result.user, randomUUID());
 
   res.json({
@@ -70,7 +80,10 @@ export async function supabaseSync(req, res) {
     clerkSessionId: identity.sessionId,
   });
   const mfa = getApplicationRoleMfaState(result.user.role, status);
-  if (!mfa.accessBlocked) await recordAdminSignIn(result.user, identity.sessionId);
+  if (!mfa.accessBlocked) {
+    await auditAuthenticatedSession(req, result.user, identity.sessionId);
+    await recordAdminSignIn(result.user, identity.sessionId);
+  }
   res.json({
     message: "Sign-in successful.",
     mfaMode: "application",

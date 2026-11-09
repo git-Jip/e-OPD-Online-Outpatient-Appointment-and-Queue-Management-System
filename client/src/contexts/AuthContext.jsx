@@ -5,7 +5,7 @@ import { isSupabaseConfigured, supabase } from "../config/supabase.js";
 import { getCurrentUser, syncSupabaseSession } from "../services/authService.js";
 import { revokeApplicationMfaSession } from "../services/applicationMfaService.js";
 import {
-  api, getApiError, personnelMfaRequiredEvent, sessionExpiredEvent,
+  api, getApiError, isExpiredSessionError, personnelMfaRequiredEvent, sessionExpiredEvent,
   setApiAccessTokenProvider,
 } from "../services/api.js";
 import { clearPatientSignupChoice } from "../utils/patientSignupChoice.js";
@@ -32,6 +32,12 @@ function isPatientPasswordSetup() {
   return window.location.pathname === "/patient/setup-password";
 }
 
+function expiredSessionRedirect() {
+  // External queue monitors must keep their number-only unavailable screen.
+  return window.location.pathname === "/secretary/queue-display"
+    ? "/secretary/queue-display" : "/login";
+}
+
 export function rememberAuthMode(mode, termsAccepted = false) {
   sessionStorage.setItem(authModeKey, mode);
   if (termsAccepted) sessionStorage.setItem(termsAcceptedKey, "true");
@@ -55,6 +61,7 @@ export function AuthProvider({ children }) {
   const sessionSync = useRef(null);
   const synchronizedAccessToken = useRef(null);
   const syncCooldown = useRef(null);
+  const logoutInProgress = useRef(false);
 
   useEffect(() => {
     localStorage.removeItem(retiredTokenKey);
@@ -181,7 +188,36 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
+  const logout = useCallback(async (redirectUrl = "/login") => {
+    if (logoutInProgress.current) return;
+    logoutInProgress.current = true;
+    epoch.current += 1;
+    sessionSync.current = null;
+    synchronizedAccessToken.current = null;
+    syncCooldown.current = null;
+    setAuthRetryAt(0);
+    setAuthErrorCode("");
+    setAuthErrorStatus(0);
+    setUser(null);
+    setSignedIn(false);
+    setLoading(false);
+    clearPatientSignupChoice();
+    clearPatientSignupDraft();
+    await lockPwaOfflineUser().catch(() => {});
+    if (supabase && isPwaConnectionAvailable()) {
+      try { await revokeApplicationMfaSession(); } catch { /* May already be expired. */ }
+      try { await api.post("/auth/session/revoke"); } catch { /* Provider sign-out still follows. */ }
+    }
+    try {
+      if (isPwaConnectionAvailable()) await supabase?.auth.signOut({ scope: "local" });
+      else void supabase?.auth.signOut({ scope: "local" }).catch(() => {});
+    } finally {
+      window.location.replace(redirectUrl);
+    }
+  }, []);
+
   const completeSupabaseSession = useCallback(async (mode = requestedMode(), options) => {
+    if (logoutInProgress.current) throw new Error("Sign-out is in progress.");
     const currentEpoch = ++epoch.current;
     setLoading(true);
     setAuthError("");
@@ -191,6 +227,10 @@ export function AuthProvider({ children }) {
     try {
       const result = await synchronize(mode, options);
       if (epoch.current === currentEpoch) {
+        if (result.user.role !== "PATIENT" && result.user.mfa?.sessionExpired) {
+          await logout(expiredSessionRedirect());
+          throw new Error("Your personnel session expired. Please sign in again.");
+        }
         await setPwaOfflineUser(result.user);
         if (epoch.current === currentEpoch) {
           setUser(result.user);
@@ -199,6 +239,10 @@ export function AuthProvider({ children }) {
       }
       return result;
     } catch (error) {
+      if (epoch.current === currentEpoch && isExpiredSessionError(error)) {
+        setAuthError(getApiError(error));
+        await logout(expiredSessionRedirect());
+      }
       if (epoch.current === currentEpoch) {
         synchronizedAccessToken.current = null;
         setUser(null);
@@ -211,7 +255,7 @@ export function AuthProvider({ children }) {
     } finally {
       if (epoch.current === currentEpoch) setLoading(false);
     }
-  }, [synchronize]);
+  }, [synchronize, logout]);
 
   useEffect(() => {
     if (!supabase) { setLoading(false); return undefined; }
@@ -228,7 +272,7 @@ export function AuthProvider({ children }) {
         return;
       }
       const { data } = await supabase.auth.getSession();
-      if (!active) return;
+      if (!active || logoutInProgress.current) return;
       // The callback page must exchange its code or fragment before a restored
       // session can be used. It owns the explicit completion on this route.
       if (window.location.pathname === "/auth/complete") return;
@@ -246,7 +290,7 @@ export function AuthProvider({ children }) {
     };
     void resumeSession().catch(() => { if (active) setLoading(false); });
     const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
-      if (!active) return;
+      if (!active || (logoutInProgress.current && event !== "SIGNED_OUT")) return;
       if (event === "SIGNED_OUT") {
         void lockPwaOfflineUser();
         epoch.current += 1;
@@ -280,19 +324,13 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     const onExpired = () => {
-      void lockPwaOfflineUser();
       setAuthError("Your secure session expired. Please sign in again.");
-      clearPatientSignupDraft();
-      clearPatientSignupChoice();
-      void supabase?.auth.signOut({ scope: "local" });
+      void logout(expiredSessionRedirect()).catch(() => {});
     };
     const onMfaRequired = () => {
-      void completeSupabaseSession("sign-in").catch(() => {}).finally(() => {
-        // An external monitor must stay on its number-only unavailable screen.
-        if (window.location.pathname !== "/secretary/queue-display") {
-          window.location.assign("/account/mfa-enrollment");
-        }
-      });
+      // Fresh sign-ins use the normal MFA gate. Losing an existing personnel
+      // session must also remove its first-factor identity from the browser.
+      void logout(expiredSessionRedirect()).catch(() => {});
     };
     window.addEventListener(sessionExpiredEvent, onExpired);
     window.addEventListener(personnelMfaRequiredEvent, onMfaRequired);
@@ -300,7 +338,7 @@ export function AuthProvider({ children }) {
       window.removeEventListener(sessionExpiredEvent, onExpired);
       window.removeEventListener(personnelMfaRequiredEvent, onMfaRequired);
     };
-  }, [completeSupabaseSession]);
+  }, [logout]);
 
   useEffect(() => {
     const recheckDraft = () => getPatientSignupDraft();
@@ -327,28 +365,6 @@ export function AuthProvider({ children }) {
   const retryAuthSync = useCallback(async () => {
     return completeSupabaseSession();
   }, [completeSupabaseSession]);
-
-  const logout = useCallback(async (redirectUrl = "/login") => {
-    epoch.current += 1;
-    sessionSync.current = null;
-    await lockPwaOfflineUser();
-    clearPatientSignupChoice();
-    clearPatientSignupDraft();
-    if (signedIn && isPwaConnectionAvailable()) {
-      try { await revokeApplicationMfaSession(); } catch { /* May not be enrolled. */ }
-      try { await api.post("/auth/session/revoke"); } catch { /* Provider sign-out still follows. */ }
-    }
-    synchronizedAccessToken.current = null;
-    syncCooldown.current = null;
-    setAuthRetryAt(0);
-    setAuthErrorCode("");
-    setAuthErrorStatus(0);
-    setUser(null);
-    setSignedIn(false);
-    if (isPwaConnectionAvailable()) await supabase?.auth.signOut({ scope: "local" });
-    else void supabase?.auth.signOut({ scope: "local" }).catch(() => {});
-    window.location.assign(redirectUrl);
-  }, [signedIn]);
 
   const value = useMemo(() => ({
     user, loading, authError, authErrorCode, authErrorStatus, authRetryAt,

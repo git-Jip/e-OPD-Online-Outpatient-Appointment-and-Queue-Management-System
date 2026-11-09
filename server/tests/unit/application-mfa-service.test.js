@@ -168,7 +168,7 @@ test("enrollment confirms a TOTP code and binds the session without issuing reco
   assert.match(started.uri, /^otpauth:\/\/totp\//);
   assert.deepEqual(await getApplicationMfaStatus({
     userId, clerkSessionId: sessionId,
-  }, store), { enrolled: false, sessionVerified: false });
+  }, store), { enrolled: false, sessionVerified: false, sessionExpired: false });
 
   const now = new Date();
   const code = totpAtStep(started.secret, Math.floor(now.getTime() / 30_000));
@@ -184,7 +184,7 @@ test("enrollment confirms a TOTP code and binds the session without issuing reco
   assert.equal(store.inspect().recoveryCodes.length, 0);
   assert.deepEqual(await getApplicationMfaStatus({
     userId, clerkSessionId: sessionId,
-  }, store), { enrolled: true, sessionVerified: true });
+  }, store), { enrolled: true, sessionVerified: true, sessionExpired: false });
   assert.equal(store.inspect().sessions.get(sessionId).factorVersion, 1);
   assert.deepEqual(store.inspect().auditRows.map((row) => row.action), [
     "MFA_ENROLL_SUCCEEDED", "MFA_ENROLL_CONFIRMED",
@@ -196,7 +196,33 @@ test("enrollment confirms a TOTP code and binds the session without issuing reco
   );
   assert.deepEqual(await getApplicationMfaStatus({
     userId, clerkSessionId: anotherSessionId,
-  }, store), { enrolled: true, sessionVerified: false });
+  }, store), { enrolled: true, sessionVerified: false, sessionExpired: false });
+});
+
+test("expired assurance is distinguished from a fresh sign-in without adding an idle timeout", async () => {
+  const store = makeStore();
+  const now = new Date();
+  const enrolledAt = new Date(now.getTime() - 13 * 60 * 60_000);
+  const started = await beginApplicationMfaEnrollment({
+    userId, email: "staff@example.com",
+  }, store);
+  await confirmApplicationMfaEnrollment({
+    userId, clerkSessionId: sessionId, now: enrolledAt,
+    code: totpAtStep(started.secret, Math.floor(enrolledAt.getTime() / 30_000)),
+  }, store);
+  const expiresAt = store.inspect().sessions.get(sessionId).expiresAt;
+  assert.equal(expiresAt.getTime() - enrolledAt.getTime(), 12 * 60 * 60_000);
+  for (const checkedAt of [expiresAt, now]) {
+    assert.deepEqual(await getApplicationMfaStatus({
+      userId, clerkSessionId: sessionId, now: checkedAt,
+    }, store), { enrolled: true, sessionVerified: false, sessionExpired: true });
+  }
+  assert.deepEqual(await getApplicationMfaStatus({
+    userId, clerkSessionId: sessionId, now: new Date(expiresAt.getTime() - 1),
+  }, store), { enrolled: true, sessionVerified: true, sessionExpired: false });
+  assert.deepEqual(await getApplicationMfaStatus({
+    userId, clerkSessionId: anotherSessionId, now,
+  }, store), { enrolled: true, sessionVerified: false, sessionExpired: false });
 });
 
 test("sign-out revokes only the current MFA session and cannot restore its assurance", async () => {
@@ -214,7 +240,7 @@ test("sign-out revokes only the current MFA session and cannot restore its assur
   }, store), { revoked: true });
   assert.deepEqual(await getApplicationMfaStatus({
     userId, clerkSessionId: sessionId,
-  }, store), { enrolled: true, sessionVerified: false });
+  }, store), { enrolled: true, sessionVerified: false, sessionExpired: true });
   assert.deepEqual(await revokeCurrentApplicationMfaSession({
     userId, clerkSessionId: sessionId,
   }, store), { revoked: false });
@@ -242,7 +268,7 @@ test("verification advances the accepted step and never reuses a code", async ()
   }, store);
   assert.deepEqual(await getApplicationMfaStatus({
     userId, clerkSessionId: anotherSessionId,
-  }, store), { enrolled: true, sessionVerified: true });
+  }, store), { enrolled: true, sessionVerified: true, sessionExpired: false });
   assert.equal(store.inspect().factor.lastAcceptedStep, BigInt(step));
   assert.equal(store.inspect().sessions.get(anotherSessionId).stepUpAt.getTime(),
     now.getTime());
@@ -354,7 +380,7 @@ test("a revoked session cannot regain MFA assurance with another valid code", as
   });
   assert.deepEqual(await getApplicationMfaStatus({
     userId, clerkSessionId: sessionId,
-  }, store), { enrolled: true, sessionVerified: false });
+  }, store), { enrolled: true, sessionVerified: false, sessionExpired: true });
   const acceptedStep = store.inspect().factor.lastAcceptedStep;
   const now = new Date();
   await assert.rejects(
@@ -451,5 +477,5 @@ test("administrator recovery removes the factor and rolls back if audit fails", 
   assert.equal(store.inspect().auditRows.at(-1).newValues.verifierUserId,
     input.verifierUserId);
   assert.deepEqual(await getApplicationMfaStatus({ userId, clerkSessionId: sessionId }, store),
-    { enrolled: false, sessionVerified: false });
+    { enrolled: false, sessionVerified: false, sessionExpired: true });
 });

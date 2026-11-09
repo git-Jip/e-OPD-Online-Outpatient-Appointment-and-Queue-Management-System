@@ -12,6 +12,8 @@ process.env.JWT_SECRET = "test-only-jwt-secret-with-32-characters";
 process.env.EXPORT_DIRECTORY = directory;
 const { prisma } = await import("../../src/config/prisma.js");
 const { downloadReport, generateReport } = await import("../../src/controllers/staffOperationsController.js");
+const { createReport } = await import("../../src/services/staffOperationsService.js");
+const { createReportSchema, reportQuerySchema } = await import("../../src/common/validators/operationsSchemas.js");
 const reportId = "11111111-1111-4111-8111-111111111111";
 function replace(t, model, key, implementation) {
   const original = model[key];
@@ -30,7 +32,7 @@ test("Excel and PDF downloads use the correct file type; older CSV downloads ret
     const fileName = `report.${format.toLowerCase()}`;
     const storagePath = path.join(directory, fileName);
     await fs.writeFile(storagePath, bytes);
-    const lookup = replace(t, prisma.report, "findFirst", async () => ({ format, fileName, storagePath }));
+    const lookup = replace(t, prisma.report, "findFirst", async () => ({ type: "PATIENT_VISITS", format, fileName, storagePath }));
     const response = new PassThrough();
     let contentType, attachment;
     response.type = value => { contentType = value; };
@@ -50,5 +52,20 @@ test("CSV and unknown formats cannot create new report records", async t => {
   for (const format of ["CSV", "XLS", "HTML"]) {
     await assert.rejects(generateReport({ auth: { userId: "staff-fixture" }, body: { type: "PAYMENTS", format } }, {}));
   }
+  assert.equal(create.mock.calls.length, 0);
+});
+
+test("retired completed patient visit reports reject generation while historical filters remain valid", async t => {
+  replace(t, prisma.oPDStaff, "findUnique", async () => ({ isActive: true }));
+  const create = replace(t, prisma.report, "create", async () => assert.fail("retired reports must not reach storage"));
+  for (const format of ["XLSX", "PDF"]) {
+    const input = { type: "PATIENT_VISITS", format };
+    await assert.rejects(generateReport({ auth: { userId: "staff-fixture" }, body: input }, {}));
+    await assert.rejects(createReport("staff-fixture", input), { statusCode: 400 });
+  }
+  for (const type of ["APPOINTMENTS", "QUEUE", "PAYMENTS", "DOCTOR_SCHEDULES"]) {
+    assert.equal(createReportSchema.parse({ type }).type, type);
+  }
+  assert.equal(reportQuerySchema.parse({ type: "PATIENT_VISITS" }).type, "PATIENT_VISITS");
   assert.equal(create.mock.calls.length, 0);
 });

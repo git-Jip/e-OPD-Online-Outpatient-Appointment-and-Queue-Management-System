@@ -11,7 +11,7 @@ test("application MFA sync blocks every personnel role until this session verifi
   for (const role of ["DOCTOR", "DOCTOR_SECRETARY", "OPD_STAFF", "ADMIN"]) {
     assert.deepEqual(getApplicationRoleMfaState(role, {
       enrolled: false, sessionVerified: false,
-    }), { required: true, enrolled: false, sessionVerified: false,
+    }), { required: true, enrolled: false, sessionVerified: false, sessionExpired: false,
       accessBlocked: true });
     assert.equal(getApplicationRoleMfaState(role, {
       enrolled: true, sessionVerified: false,

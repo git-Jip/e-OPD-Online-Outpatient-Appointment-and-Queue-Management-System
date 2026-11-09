@@ -49,7 +49,7 @@ export function PatientDirectoryTableRow({ patient, mode, isSelected, onClick, l
           </button>
           {mode === "staff" ? (
             <p className="mt-1 text-xs leading-5 text-ink-soft">
-              {formatPatientType(patient)}{patient.hasOnlineAccount === false ? " · Counter record" : ""}
+              {formatPatientType(patient)}
             </p>
           ) : null}
           {archived && patient.archive?.reason ? <p className="mt-1 break-words text-xs leading-5 text-ink-soft">{patient.archive.reason}</p> : null}
@@ -133,9 +133,6 @@ export function PatientNameItem({ patient, isSelected, onClick, action, leading 
 
           <div className="flex min-w-0 flex-wrap items-center gap-2 xl:justify-end">
             <PatientMeta>{formatPatientType(patient)}</PatientMeta>
-            {patient.hasOnlineAccount === false ? (
-              <PatientMeta>Counter record</PatientMeta>
-            ) : null}
             <PatientMeta>{`${patient.appointmentCount ?? 0} OPD visits`}</PatientMeta>
             {latest ? (
               <PatientMeta>{formatStatus(latest.status)}</PatientMeta>
