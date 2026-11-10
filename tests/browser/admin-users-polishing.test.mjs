@@ -373,7 +373,7 @@ try {
   await selectDropdown(role, "PATIENT");
   const patientRow = table.getByRole("row").filter({ hasText: "patient-0@demo.eopd.test" });
   await patientRow.getByRole("button", { name: "Manage", exact: true }).click();
-  await expect(manageDialog.getByRole("button", { name: "Reset MFA", exact: true })).toBeDisabled();
+  await expect(manageDialog.getByRole("button", { name: "Reset MFA", exact: true })).toHaveCount(0);
   await manageDialog.getByRole("button", { name: "Change role", exact: true }).click();
   await expect(dialog.getByText("patient-0@demo.eopd.test", { exact: true })).toBeVisible();
   await expect(dialog.getByLabel("First name", { exact: true })).toHaveValue("Jose");

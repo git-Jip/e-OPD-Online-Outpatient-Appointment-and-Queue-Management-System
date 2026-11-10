@@ -95,10 +95,13 @@ try {
     { id: "skipped-visit", doctorId: "gabriel", appointmentDate: "2098-04-17", status: "NO_SHOW", bookingPath: "SCHEDULE" },
   ];
   let visitCheckFails = false;
+  let clinicAvailability = "OPEN";
+  let releaseClinicAvailability;
   const bookingDays = [today, "2098-04-15", "2098-04-16", "2098-04-17"];
-  await page.route("**/api/**", route => {
+  const handleApiRoute = async route => {
     const request = route.request();
-    const requestPath = new URL(request.url()).pathname;
+    const requestUrl = new URL(request.url());
+    const requestPath = requestUrl.pathname;
     requests.push({ method: request.method(), path: requestPath });
     assert.equal(request.method(), "GET", "The browser regression must not modify records.");
     if (requestPath === "/api/doctors") return route.fulfill({ json: { doctors } });
@@ -108,7 +111,12 @@ try {
         : route.fulfill({ json: { appointments: patientVisits } });
     }
     if (requestPath === "/api/doctors/amelia/availability") {
-      return route.fulfill({ json: { bookingStatus: "OPEN", slots: [{ startTime: "08:00", endTime: "16:00" }] } });
+      assert.equal(requestUrl.searchParams.get("date"), today, "Clinic availability must use today's hospital date.");
+      if (clinicAvailability === "PENDING") await new Promise(resolve => { releaseClinicAvailability = resolve; });
+      if (clinicAvailability === "FAILED") return route.fulfill({ status: 500, json: { message: "Clinic availability is temporarily unavailable." } });
+      return route.fulfill({ json: clinicAvailability === "NONE"
+        ? { hasClinicSchedule: false, bookingStatus: "NO_SLOTS", slots: [] }
+        : { hasClinicSchedule: true, bookingStatus: "OPEN", slots: [{ startTime: "08:00", endTime: "16:00" }] } });
     }
     assert.equal(requestPath, "/api/doctors/amelia/monthly-availability");
     return route.fulfill({ json: { days: bookingDays.map(date => ({
@@ -117,7 +125,8 @@ try {
         { startTime: "09:00", endTime: "09:30", available: true },
       ],
     })) } });
-  });
+  };
+  await page.route("**/api/**", handleApiRoute);
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/patient/doctors`);
   const search = page.getByLabel("Search doctors", { exact: true });
   const field = page.getByRole("combobox", { name: "Field", exact: true });
@@ -250,13 +259,48 @@ try {
   }
   await search.fill("");
   await expect(cards).toHaveCount(4);
-  assert.equal(requests.length, 1, "Local filtering must reuse the loaded roster.");
+  assert.equal(requests.filter(request => request.path === "/api/doctors").length, 1, "Local filtering must reuse the loaded roster.");
   assert.equal(requests.filter(request => request.path === "/api/patient/appointments").length, 0,
     "Browsing doctor profiles must not fetch private visits until booking begins.");
 
-  // A visit with another doctor blocks both booking methods on the same date.
+  // A weekly clinic-list method alone does not mean the doctor has a clinic today.
+  const joinClinic = page.getByRole("button", { name: "Join today's clinic list", exact: true });
+  const bookAppointment = page.getByRole("button", { name: "Book an appointment", exact: true });
+  clinicAvailability = "NONE";
   await search.fill("amelia");
   await cards.getByRole("button").click();
+  await expect(page.getByText("No clinic schedule today.", { exact: true })).toBeVisible();
+  await expect(joinClinic).toBeDisabled();
+  await expect(bookAppointment).toBeEnabled();
+  await page.getByRole("button", { name: "Back to doctors", exact: true }).click();
+
+  clinicAvailability = "FAILED";
+  await search.fill("amelia");
+  await cards.getByRole("button").click();
+  await expect(page.getByText("Unable to check today's clinic schedule. Refresh to try again.", { exact: true })).toBeVisible();
+  await expect(joinClinic).toBeDisabled();
+  await expect(bookAppointment).toBeEnabled();
+  await page.getByRole("button", { name: "Back to doctors", exact: true }).click();
+
+  clinicAvailability = "PENDING";
+  await search.fill("amelia");
+  await cards.getByRole("button").click();
+  await expect.poll(() => typeof releaseClinicAvailability).toBe("function");
+  await expect(joinClinic).toBeDisabled();
+  await expect(bookAppointment).toBeEnabled();
+  clinicAvailability = "NONE";
+  releaseClinicAvailability();
+  await expect(page.getByText("No clinic schedule today.", { exact: true })).toBeVisible();
+  await expect(joinClinic).toBeDisabled();
+  await page.getByRole("button", { name: "Back to doctors", exact: true }).click();
+  assert.equal(requests.filter(request => request.path === "/api/patient/appointments").length, 0,
+    "Unavailable clinic checks must not begin a patient booking.");
+
+  // A visit with another doctor blocks both booking methods on the same date.
+  clinicAvailability = "OPEN";
+  await search.fill("amelia");
+  await cards.getByRole("button").click();
+  await expect(joinClinic).toBeEnabled();
   await page.getByRole("button", { name: "Join today's clinic list", exact: true }).click();
   const dailyLimit = "You already have a visit on this date. You can book another day.";
   await expect(page.getByText(dailyLimit, { exact: true })).toBeVisible();
@@ -348,10 +392,21 @@ try {
   await page.getByRole("button", { name: "Try again", exact: true }).click();
   await expect(page.getByRole("button", { name: "Continue to visit details", exact: true })).toBeEnabled();
   await expect(page.getByRole("alert")).toHaveCount(0);
+
+  // A patient outside the hospital timezone still checks the Manila clinic day.
+  const overseasPage = await browser.newPage({ timezoneId: "America/Los_Angeles" });
+  overseasPage.on("pageerror", error => errors.push(error.message));
+  await overseasPage.clock.install({ time: new Date(`${today}T08:00:00+08:00`) });
+  await overseasPage.route("**/api/**", handleApiRoute);
+  await overseasPage.goto(`http://127.0.0.1:${server.httpServer.address().port}/patient/doctors`);
+  await overseasPage.getByLabel("Search doctors", { exact: true }).fill("amelia");
+  await overseasPage.locator("article").getByRole("button").click();
+  await expect(overseasPage.getByRole("button", { name: "Join today's clinic list", exact: true })).toBeEnabled();
+  await overseasPage.close();
   assert.deepEqual(errors, []);
   assert.equal(requests.filter(request => request.method === "POST").length, 0,
     "Blocked booking flows must not submit a visit.");
-  console.log("PASS: doctor directory, biography, separate clinic methods, 320px layout, deferred visit fetch, cross-doctor daily limit, completed appointment rebooking, preserved clinic limit, mixed active/completed visits, next-day booking, cancelled/rejected release, No show limit, and failed-check retry.");
+  console.log("PASS: doctor directory, biography, separate clinic methods, 320px layout, unavailable/pending/failed clinic gating and recovery, preserved appointment action, hospital-date availability, deferred visit fetch, cross-doctor daily limit, completed appointment rebooking, preserved clinic limit, mixed active/completed visits, next-day booking, cancelled/rejected release, No show limit, and failed-check retry.");
 } finally {
   await browser?.close();
   await server.close();

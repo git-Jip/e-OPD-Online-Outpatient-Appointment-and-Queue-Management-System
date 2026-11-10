@@ -62,6 +62,7 @@ export function AuthProvider({ children }) {
   const synchronizedAccessToken = useRef(null);
   const syncCooldown = useRef(null);
   const logoutInProgress = useRef(false);
+  const sessionRole = useRef(null);
 
   useEffect(() => {
     localStorage.removeItem(retiredTokenKey);
@@ -116,8 +117,7 @@ export function AuthProvider({ children }) {
       if (mode === "sign-up") {
         reconcilePatientSignupDraft(result.user, result.createdDuringSync);
         const draft = getPatientSignupDraftForUser(result.user.id);
-        if (draft && result.user.role === "PATIENT" && !result.user.profileComplete &&
-            !result.user.mfa?.accessBlocked) {
+        if (draft && result.user.role === "PATIENT" && !result.user.profileComplete) {
           const authorization = { headers: { Authorization: `Bearer ${accessToken}` } };
           let profileSaved = false;
           try {
@@ -170,6 +170,7 @@ export function AuthProvider({ children }) {
       sessionStorage.removeItem(authModeKey);
       sessionStorage.removeItem(termsAcceptedKey);
       synchronizedAccessToken.current = accessToken;
+      sessionRole.current = result.user.role;
       return result;
     })().catch((error) => {
       const retryAt = getAuthSyncRetryAt(error);
@@ -191,6 +192,8 @@ export function AuthProvider({ children }) {
   const logout = useCallback(async (redirectUrl = "/login") => {
     if (logoutInProgress.current) return;
     logoutInProgress.current = true;
+    const signingOutRole = sessionRole.current;
+    sessionRole.current = null;
     epoch.current += 1;
     sessionSync.current = null;
     synchronizedAccessToken.current = null;
@@ -205,7 +208,9 @@ export function AuthProvider({ children }) {
     clearPatientSignupDraft();
     await lockPwaOfflineUser().catch(() => {});
     if (supabase && isPwaConnectionAvailable()) {
-      try { await revokeApplicationMfaSession(); } catch { /* May already be expired. */ }
+      if (signingOutRole && signingOutRole !== "PATIENT") {
+        try { await revokeApplicationMfaSession(); } catch { /* May already be expired. */ }
+      }
       try { await api.post("/auth/session/revoke"); } catch { /* Provider sign-out still follows. */ }
     }
     try {
@@ -265,6 +270,7 @@ export function AuthProvider({ children }) {
         const resumeEpoch = epoch.current;
         const restored = await restorePwaOfflineUser();
         if (active && epoch.current === resumeEpoch) {
+          sessionRole.current = restored?.role ?? null;
           setUser(restored);
           setSignedIn(Boolean(restored));
           setLoading(false);
@@ -284,6 +290,7 @@ export function AuthProvider({ children }) {
         void completeSupabaseSession().catch(() => {});
       } else if (!data.session) {
         await lockPwaOfflineUser();
+        sessionRole.current = null;
         setUser(null);
         setLoading(false);
       }
@@ -297,6 +304,7 @@ export function AuthProvider({ children }) {
         sessionSync.current = null;
         synchronizedAccessToken.current = null;
         syncCooldown.current = null;
+        sessionRole.current = null;
         setUser(null);
         setSignedIn(false);
         setLoading(false);
@@ -355,6 +363,7 @@ export function AuthProvider({ children }) {
     const currentEpoch = epoch.current;
     const result = await getCurrentUser();
     if (epoch.current !== currentEpoch) throw new Error("Your sign-in changed.");
+    sessionRole.current = result.user.role;
     setUser((current) => ({
       ...result.user,
       ...(result.user.mfa || !current?.mfa ? {} : { mfa: current.mfa }),

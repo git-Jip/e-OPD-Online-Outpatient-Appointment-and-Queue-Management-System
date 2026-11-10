@@ -42,7 +42,7 @@ const server = await createServer({
           user:null, loading:false, authenticationConfigured:true, supabaseSignedIn:false,
           completeSupabaseSession:async(mode)=>{
             window.authActions.push({type:'complete',mode});
-            return {user:{role:'PATIENT',profileComplete:true,mfa:{accessBlocked:!!window.mfaBlocked}}};
+            return {user:{id:'fixture-patient',role:'PATIENT',profileComplete:true,mfa:{accessBlocked:!!window.mfaBlocked}}};
           }
         }; }
       `;
@@ -152,13 +152,14 @@ try {
   await password.fill("fixture-correct-password");
   await page.evaluate(() => { globalThis.mfaBlocked = true; });
   await signIn.click();
-  await expect(page.getByRole("heading", { name: "Authenticator verification" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Patient workspace" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Authenticator verification" })).toHaveCount(0);
   assert.deepEqual(requests.at(-1), { email: "patient@example.test", password: "fixture-correct-password" });
   assert.deepEqual(await page.evaluate(() => globalThis.authActions.filter((action) => ["setSession", "complete"].includes(action.type))), [
     { type: "setSession", session }, { type: "complete", mode: "sign-in" },
   ]);
   assert.deepEqual(errors, []);
-  console.log("Password login browser checks passed: attempts, cooldown, refresh, account changes, recovery, Google, provider limits, and MFA handoff.");
+  console.log("Password login browser checks passed: attempts, cooldown, refresh, account changes, recovery, Google, provider limits, and patient access despite stale MFA state.");
 } finally {
   await browser?.close();
   await server.close();

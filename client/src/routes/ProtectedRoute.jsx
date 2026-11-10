@@ -27,7 +27,7 @@ export function ProtectedRoute({ allowedRoles }) {
     return <Navigate to={personnelPasswordSetupPath} replace />;
   }
 
-  if (user.mfa?.accessBlocked) {
+  if (user.role !== "PATIENT" && user.mfa?.accessBlocked) {
     return <Navigate to={personnelMfaEnrollmentPath} replace />;
   }
 

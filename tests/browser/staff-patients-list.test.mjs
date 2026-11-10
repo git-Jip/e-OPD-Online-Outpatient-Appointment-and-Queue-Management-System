@@ -149,7 +149,8 @@ try {
   const search = page.getByRole("textbox", { name: "Search patients", exact: true });
   const doctorFilter = page.getByRole("combobox", { name: "Doctor", exact: true });
   const chooseDoctor = async (query, id) => {
-    await doctorFilter.fill(query);
+    if (await doctorFilter.getAttribute("readonly") !== null) await doctorFilter.click();
+    else await doctorFilter.fill(query);
     await page.locator(`[role="option"][data-value="${id}"]`).click();
   };
   const archive = page.getByRole("button", { name: "Archive", exact: true });
@@ -176,7 +177,7 @@ try {
   await expect(doctorFilter).toHaveValue("All doctors");
   assert.equal(reads.at(-1).doctorId, undefined);
 
-  // Searchable doctor filtering includes an earlier visit and an uncompleted booking, resets paging/selection,
+  // Doctor filtering includes an earlier visit and an uncompleted booking, resets paging/selection,
   // and composes with patient search and Archived without losing the all-patient default.
   await nextPage.click(); await expect(record("Patient Example 12")).toBeVisible();
   await page.getByRole("checkbox", { name: "Select Patient Example 12", exact: true }).check();
@@ -329,7 +330,7 @@ try {
   await page.getByRole("button", { name: "Patient directory", exact: true }).click();
   await expect(record(counter.name)).toBeVisible(); await expect(archive).toBeDisabled();
   assert.deepEqual(errors, []); assert.deepEqual(unexpected, []);
-  process.stdout.write(`Staff patients passed: all records, searchable Doctor filter, live search, paging, account connection eligibility, all-doctor history, archive/restore, Record Links and 320px layout. Screenshots: ${temporaryDirectory}\n`);
+  process.stdout.write(`Staff patients passed: all records, Doctor filter, live search, paging, account connection eligibility, all-doctor history, archive/restore, Record Links and 320px layout. Screenshots: ${temporaryDirectory}\n`);
 } finally {
   await browser?.close();
   await server.close();

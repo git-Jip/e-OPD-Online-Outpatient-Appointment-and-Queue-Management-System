@@ -248,7 +248,7 @@ context for the update.
 - The system has no separate consultation record. The doctor's diagnosis is a
   single column on `Appointment`, and the project is not an electronic medical
   record system.
-- The Account Security module is backed by Clerk. This schema holds no table for
+- The Password and Security module is backed by Clerk. This schema holds no table for
   authenticator enrollment, backup codes, or reverification.
 - The doctor module reads payment state but does not own it. Charge entry and
   verification belong to the assigned doctor's secretary; see the

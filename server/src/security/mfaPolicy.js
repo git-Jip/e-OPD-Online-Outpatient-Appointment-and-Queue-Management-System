@@ -22,6 +22,15 @@ export function getRoleMfaState({ auth, role, totpEnabled = false }) {
 
 export function getApplicationRoleMfaState(role, status) {
   const required = requiresPersonnelMfa(role);
+  if (!required) {
+    return {
+      required: false,
+      enrolled: false,
+      sessionVerified: false,
+      sessionExpired: false,
+      accessBlocked: false,
+    };
+  }
   const enrolled = Boolean(status.enrolled);
   const sessionVerified = Boolean(status.sessionVerified);
   return {
@@ -29,6 +38,6 @@ export function getApplicationRoleMfaState(role, status) {
     enrolled,
     sessionVerified,
     sessionExpired: Boolean(status.sessionExpired),
-    accessBlocked: (required || enrolled) && !sessionVerified,
+    accessBlocked: !sessionVerified,
   };
 }

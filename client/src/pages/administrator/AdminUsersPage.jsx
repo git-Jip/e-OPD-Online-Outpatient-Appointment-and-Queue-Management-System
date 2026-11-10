@@ -339,6 +339,7 @@ export function AdminUsersPage() {
   }
 
   function openMfaReset() {
+    if (!selectedActionUser || selectedActionUser.role === "PATIENT" || updatingId) return;
     setMessage("");
     setError("");
     setMfaRecoveryForm({ reason: "", verifierEmail: "" });
@@ -466,7 +467,7 @@ export function AdminUsersPage() {
 
   async function recoverMfa(event) {
     event.preventDefault();
-    if (!selectedActionUser || updatingId) return;
+    if (!selectedActionUser || selectedActionUser.role === "PATIENT" || updatingId) return;
     const user = selectedActionUser;
     setUpdatingId(user.id);
     setMessage("");
@@ -479,11 +480,7 @@ export function AdminUsersPage() {
       );
       setShowMfaReset(false);
       setMfaRecoveryForm({ reason: "", verifierEmail: "" });
-      setMessage(
-        user.role === "PATIENT"
-          ? "MFA methods were reset and active app sessions were revoked. Authenticator MFA is optional for patients, so the patient may sign in and enroll again from Account Security."
-          : "MFA methods were reset and active app sessions were revoked. Personnel access remains blocked until the user enrolls an authenticator again and signs in with it.",
-      );
+      setMessage("MFA methods were reset and active app sessions were revoked. Personnel access remains blocked until the user enrolls an authenticator again and signs in with it.");
     } catch (requestError) {
       setError(getSensitiveActionError(requestError));
     } finally {
@@ -566,7 +563,7 @@ export function AdminUsersPage() {
                 >
                   Change role <span aria-hidden="true">&#8250;</span>
                 </button>
-                <button
+                {selectedActionUser.role !== "PATIENT" ? <button
                   type="button"
                   disabled={!selectedActionUser.clerkLinked}
                   onClick={openMfaReset}
@@ -576,7 +573,7 @@ export function AdminUsersPage() {
                     : "The user must accept the Supabase invitation first"}
                 >
                   Reset MFA <span aria-hidden="true">&#8250;</span>
-                </button>
+                </button> : null}
               </div>
               <button
                 type="button"

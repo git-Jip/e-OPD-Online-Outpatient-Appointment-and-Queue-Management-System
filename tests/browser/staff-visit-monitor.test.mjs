@@ -157,7 +157,11 @@ try {
   const doctorFilter = page.getByRole("combobox", { name: "Doctor", exact: true });
   const choose = async (control, text, value) => {
     if (await control.evaluate((element) => element.tagName === "SELECT")) await control.selectOption(value);
-    else { await control.fill(text); await page.locator(`[role="option"][data-value="${value}"]`).click(); }
+    else {
+      if (await control.getAttribute("readonly") !== null) await control.click();
+      else await control.fill(text);
+      await page.locator(`[role="option"][data-value="${value}"]`).click();
+    }
   };
   const chooseDoctor = (text, value) => choose(doctorFilter, text, value);
   const closeDialog = async () => page.getByRole("dialog").getByRole("button", { name: /^Close/iu }).click();

@@ -39,6 +39,7 @@ export const roleNavigation = {
     { label: "Patients", to: "/staff/patients", icon: "users" },
     { label: "Walk-ins", to: "/staff/walk-ins", icon: "userPlus" },
     { label: "Visits & Queue", tabLabel: "Visits", to: "/staff/appointments", icon: "calendar" },
+    { label: "Schedules", tabLabel: "Schedules", to: "/staff/schedules", icon: "calendar" },
     { label: "Payments", to: "/staff/payments", icon: "payment" },
     { label: "Reports", to: "/staff/reports", icon: "chart" },
   ],
@@ -70,7 +71,7 @@ export function getPageTitle(pathname, navigation) {
   }
 
   if (pathname.startsWith("/account/security")) {
-    return "Account security";
+    return "Password and Security";
   }
 
   if (pathname.endsWith("/profile")) {

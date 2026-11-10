@@ -13,7 +13,7 @@ import {
 } from "../controllers/authController.js";
 import { isLegacyPasswordAuthEnabled, supabaseAuthEnv } from "../config/env.js";
 import {
-  authenticate, authenticateMfaIdentity, requirePersonnelPasswordSetupComplete,
+  authenticate, authenticateMfaIdentity, requirePersonnelMfaRole, requirePersonnelPasswordSetupComplete,
   requireReverification,
 } from "../middleware/auth.js";
 import {
@@ -164,15 +164,15 @@ authRouter.use("/mfa", (req, _res, next) => {
   if (isApplicationMfaRouteAvailable(req)) return next();
   next(new AppError("Authenticator setup is not available yet.", 503));
 });
-authRouter.get("/mfa/status", authenticateMfaIdentity, mfaStatus);
-authRouter.post("/mfa/revoke", mfaRequestLimiter, authenticateMfaIdentity, mfaRevoke);
+authRouter.get("/mfa/status", authenticateMfaIdentity, requirePersonnelMfaRole, mfaStatus);
+authRouter.post("/mfa/revoke", mfaRequestLimiter, authenticateMfaIdentity, requirePersonnelMfaRole, mfaRevoke);
 authRouter.post("/mfa/enroll", mfaRequestLimiter, authenticateMfaIdentity,
-  requirePersonnelPasswordSetupComplete, limitApplicationMfaAttempts, mfaEnroll);
+  requirePersonnelMfaRole, requirePersonnelPasswordSetupComplete, limitApplicationMfaAttempts, mfaEnroll);
 authRouter.post("/mfa/confirm", mfaRequestLimiter, authenticateMfaIdentity,
-  requirePersonnelPasswordSetupComplete, limitApplicationMfaAttempts, mfaConfirm);
+  requirePersonnelMfaRole, requirePersonnelPasswordSetupComplete, limitApplicationMfaAttempts, mfaConfirm);
 authRouter.post("/mfa/verify", mfaRequestLimiter, authenticateMfaIdentity,
-  requirePersonnelPasswordSetupComplete, limitApplicationMfaAttempts, mfaVerify);
+  requirePersonnelMfaRole, requirePersonnelPasswordSetupComplete, limitApplicationMfaAttempts, mfaVerify);
 authRouter.post("/mfa/recover", mfaRequestLimiter, authenticateMfaIdentity,
-  requirePersonnelPasswordSetupComplete, limitApplicationMfaAttempts, mfaRecover);
+  requirePersonnelMfaRole, requirePersonnelPasswordSetupComplete, limitApplicationMfaAttempts, mfaRecover);
 authRouter.post("/mfa/step-up", mfaRequestLimiter, authenticateMfaIdentity,
-  requirePersonnelPasswordSetupComplete, limitApplicationMfaAttempts, mfaStepUp);
+  requirePersonnelMfaRole, requirePersonnelPasswordSetupComplete, limitApplicationMfaAttempts, mfaStepUp);

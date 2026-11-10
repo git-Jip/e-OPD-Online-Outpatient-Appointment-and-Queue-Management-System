@@ -44,6 +44,7 @@ import { StaffDashboard } from "./pages/opd-staff/StaffDashboard.jsx";
 import { StaffPatientsPage } from "./pages/opd-staff/StaffPatientsPage.jsx";
 import { StaffProfilePage } from "./pages/opd-staff/StaffProfilePage.jsx";
 import { StaffReportsPage } from "./pages/opd-staff/StaffReportsPage.jsx";
+import { StaffSchedulesPage } from "./pages/opd-staff/StaffSchedulesPage.jsx";
 import { StaffPaymentsPage } from "./pages/opd-staff/StaffPaymentsPage.jsx";
 import { StaffWalkInPage } from "./pages/opd-staff/StaffWalkInPage.jsx";
 import { AppointmentListPage } from "./pages/patient/AppointmentListPage.jsx";
@@ -138,6 +139,7 @@ export function App() {
           <Route path="/staff/walk-ins" element={<StaffWalkInPage />} />
           <Route path="/staff/record-claims" element={<Navigate to="/staff/patients" replace />} />
           <Route path="/staff/appointments" element={<StaffAppointmentsPage />} />
+          <Route path="/staff/schedules" element={<StaffSchedulesPage />} />
           <Route path="/staff/payments" element={<StaffPaymentsPage />} />
           <Route path="/staff/reports" element={<StaffReportsPage />} />
         </Route>

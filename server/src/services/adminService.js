@@ -406,12 +406,15 @@ export async function recoverManagedUserMfa(actor, userId, reason, verifierEmail
       id: true,
       firebaseUid: true,
       status: true,
-      role: { select: { isActive: true } },
+      role: { select: { code: true, isActive: true } },
     },
   });
 
   if (!user || user.status !== "ACTIVE" || !user.role.isActive) {
     throw new AppError("The target account is unavailable.", 409);
+  }
+  if (user.role.code === "PATIENT") {
+    throw new AppError("Authenticator recovery is available only for hospital personnel.", 409);
   }
 
   const clerkUserId = getLinkedClerkUserId(user.firebaseUid);

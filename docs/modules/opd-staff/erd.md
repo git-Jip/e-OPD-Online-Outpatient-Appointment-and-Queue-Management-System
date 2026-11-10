@@ -294,7 +294,7 @@ refer to an appointment, queue entry, or medical request for context.
 - The possible-duplicate list in Patients is a read-only
   comparison of existing patient records. The schema has no merged-record entity
   and the system does not merge records that both hold visit history.
-- The Account Security module is backed by Clerk. This schema holds no table for
+- The Password and Security module is backed by Clerk. This schema holds no table for
   authenticator enrollment, backup codes, or reverification.
 
 **Schema names:** Prisma `Patient`, `Doctor`, `OPDStaff`, `Queue`,

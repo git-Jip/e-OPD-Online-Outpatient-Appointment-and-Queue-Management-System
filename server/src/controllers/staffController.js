@@ -16,6 +16,7 @@ import {
   staffAppointmentQuerySchema,
   staffVisitMonitorQueueQuerySchema,
   staffDoctorQuerySchema,
+  staffScheduleQuerySchema,
   staffIdSchema,
   staffProfileSchema,
   verifyPrioritySchema,
@@ -52,6 +53,7 @@ import {
   rejectRecordClaim,
 } from "../services/patientRecordClaimService.js";
 import { listRecordLinks, reviewDuplicateFlag } from "../services/recordLinkInboxService.js";
+import { listStaffSchedules } from "../services/staffScheduleService.js";
 
 export async function getRecordLinks(req, res) {
   res.json(await listRecordLinks(recordLinkQuerySchema.parse(req.query)));
@@ -87,6 +89,10 @@ export async function getDoctors(req, res) {
   const query = staffDoctorQuerySchema.parse(req.query);
   const doctors = await listStaffDoctors(query);
   res.json({ doctors });
+}
+
+export async function getSchedules(req, res) {
+  res.json(await listStaffSchedules(staffScheduleQuerySchema.parse(req.query)));
 }
 
 export async function findPatients(req, res) {

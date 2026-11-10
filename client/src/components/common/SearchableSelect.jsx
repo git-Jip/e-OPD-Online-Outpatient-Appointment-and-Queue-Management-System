@@ -31,6 +31,7 @@ export function SearchableSelect({ children, value, defaultValue, onChange, onFo
   const wrapperRef = useRef(null);
   const popupRef = useRef(null);
   const options = useMemo(() => collectOptions(children), [children]);
+  const isSearchable = options.filter((option) => !option.hidden).length >= 5;
   const [uncontrolledValue, setUncontrolledValue] = useState(() => String(defaultValue ?? options[0]?.value ?? ""));
   const selectedValue = String(value ?? uncontrolledValue);
   const [open, setOpen] = useState(false);
@@ -39,12 +40,17 @@ export function SearchableSelect({ children, value, defaultValue, onChange, onFo
   const [position, setPosition] = useState(null);
   const [validationError, setValidationError] = useState("");
   const selected = options.find((option) => option.value === selectedValue);
-  const matches = options.filter((option) => !option.hidden && searchableText(option.label).includes(searchableText(query.trim())));
+  const searchQuery = isSearchable ? searchableText(query.trim()) : "";
+  const matches = options.filter((option) => !option.hidden && searchableText(option.label).includes(searchQuery));
   const enabledOptions = matches.filter((option) => !option.disabled);
   const activeOption = enabledOptions.find((option) => option.value === activeValue) ?? enabledOptions[0];
   const activeIndex = activeOption ? matches.indexOf(activeOption) : -1;
   const activeId = activeIndex >= 0 ? `${listId}-${activeIndex}` : undefined;
   const isDisabled = () => disabled || inputRef.current?.matches(":disabled");
+
+  useEffect(() => {
+    if (!isSearchable) setQuery("");
+  }, [isSearchable]);
 
   useLayoutEffect(() => {
     nativeRef.current?.setCustomValidity(!selected && selectedValue ? "Choose an available option." : "");
@@ -122,6 +128,11 @@ export function SearchableSelect({ children, value, defaultValue, onChange, onFo
       event.preventDefault();
       event.stopPropagation();
       choose(activeOption);
+    } else if (!isSearchable && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (open) choose(activeOption);
+      else openOptions();
     } else if (open && event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -136,15 +147,16 @@ export function SearchableSelect({ children, value, defaultValue, onChange, onFo
   return <div ref={wrapperRef} data-searchable-select className="relative min-w-0">
     <input {...inputProps} ref={inputRef} id={inputId} type="text" role="combobox"
       disabled={disabled} aria-required={required || undefined} autoComplete="off"
-      aria-expanded={open} aria-controls={open ? listId : undefined} aria-autocomplete="list"
+      readOnly={!isSearchable}
+      aria-expanded={open} aria-controls={open ? listId : undefined} aria-autocomplete={isSearchable ? "list" : "none"}
       aria-activedescendant={open ? activeId : undefined} aria-invalid={validationError ? "true" : inputProps["aria-invalid"]}
       aria-describedby={validationError ? `${inputId}-error` : inputProps["aria-describedby"]}
-      data-value={selectedValue} value={open ? query : selected?.label ?? ""}
-      placeholder={open ? "Type to search..." : inputProps.placeholder ?? "Select an option"}
-      className={`${className} searchable-select-input`} style={style}
+      data-value={selectedValue} value={open && isSearchable ? query : selected?.label ?? ""}
+      placeholder={open && isSearchable ? "Type to search..." : inputProps.placeholder ?? "Select an option"}
+      className={`${className} searchable-select-input${isSearchable ? "" : " cursor-pointer"}`} style={style}
       onFocus={(event) => { openOptions(); onFocus?.(event); }}
       onClick={() => { if (!open) openOptions(); }}
-      onChange={(event) => { setQuery(event.target.value); setActiveValue(null); setOpen(true); }}
+      onChange={(event) => { if (isSearchable) { setQuery(event.target.value); setActiveValue(null); setOpen(true); } }}
       onBlur={(event) => { setOpen(false); setQuery(""); onBlur?.(event); }}
       onKeyDown={handleKeyDown} />
     <svg aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-soft" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="m6 8 4 4 4-4" /></svg>

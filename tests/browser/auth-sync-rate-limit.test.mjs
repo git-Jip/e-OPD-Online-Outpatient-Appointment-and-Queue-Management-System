@@ -14,7 +14,7 @@ const entry = `
   import {BrowserRouter,Routes,Route} from 'react-router-dom';
   import {AuthProvider,useAuth} from '/src/contexts/AuthContext.jsx';
   import {LoginPage} from '/src/pages/auth/LoginPage.jsx';
-  import {AuthCompletePage} from '/src/pages/auth/SupabaseSecurityPages.jsx';
+  import {AccountSecurityPage,AuthCompletePage} from '/src/pages/auth/SupabaseSecurityPages.jsx';
   import {ApplicationMfaPage} from '/src/pages/auth/ApplicationMfaPage.jsx';
   import {ProtectedRoute} from '/src/routes/ProtectedRoute.jsx';
   import {api} from '/src/services/api.js'; api.defaults.baseURL=location.origin+'/api';
@@ -25,7 +25,9 @@ const entry = `
     <Route path="/account/mfa-enrollment" element={<ApplicationMfaPage/>}/>
     <Route element={<ProtectedRoute/>}>
       <Route path="/patient/dashboard" element={<h1>Patient dashboard</h1>}/>
+      <Route path="/patient/profile" element={<h1>Patient profile setup</h1>}/>
       <Route path="/admin/dashboard" element={<h1>Admin dashboard</h1>}/>
+      <Route path="/account/security" element={<AccountSecurityPage/>}/>
     </Route>
   </Routes></AuthProvider></BrowserRouter></React.StrictMode>);
 `;
@@ -37,18 +39,19 @@ const server = await createServer({
     load(id) {
       if (id === "/__auth-sync-fixture.jsx") return entry;
       if (id.replaceAll("\\", "/").endsWith("/config/supabase.js")) return `
-        const listeners=new Set(); let session={access_token:'identity-a',refresh_token:'fixture-refresh'};
+        const listeners=new Set(); const identity={id:'fixture-identity',email:'user@example.test'};
+        let session=sessionStorage.getItem('fixtureSignOutScope')?null:{access_token:'identity-a',refresh_token:'fixture-refresh',user:identity};
         const notify=(event)=>listeners.forEach(callback=>callback(event,session));
         window.fixtureIdentity={emit(event,token){
           if(event==='SIGNED_OUT')session=null;
-          else if(token)session={access_token:token,refresh_token:'fixture-refresh'};
+          else if(token)session={access_token:token,refresh_token:'fixture-refresh',user:identity};
           notify(event);
         }};
         export const isSupabaseConfigured=true;
         export const supabase={auth:{
           getSession:async()=>({data:{session}}),
           onAuthStateChange(callback){listeners.add(callback);return {data:{subscription:{unsubscribe(){listeners.delete(callback)}}}}},
-          signOut:async()=>{session=null;notify('SIGNED_OUT');return {error:null}},
+          signOut:async(options)=>{session=null;sessionStorage.setItem('fixtureSignOutScope',options.scope);notify('SIGNED_OUT');return {error:null}},
           exchangeCodeForSession:async()=>{notify('SIGNED_IN');return {data:{session},error:null}},
           setSession:async()=>{throw new Error('This flow must not sign in with a password again')},
           signInWithOAuth:async()=>{throw new Error('This fixture must not contact Google')}
@@ -56,7 +59,7 @@ const server = await createServer({
       `;
     },
     configureServer(instance) { instance.middlewares.use(async (req, res, next) => {
-      if (!["/login", "/auth/complete", "/account/mfa-enrollment", "/patient/dashboard", "/admin/dashboard"].includes(new URL(req.url, "http://fixture.test").pathname)) return next();
+      if (!["/login", "/auth/complete", "/account/mfa-enrollment", "/patient/dashboard", "/patient/profile", "/admin/dashboard", "/account/security"].includes(new URL(req.url, "http://fixture.test").pathname)) return next();
       res.setHeader("Content-Type", "text/html");
       res.end(await instance.transformIndexHtml(req.url, '<!doctype html><html><body><div id="root"></div><script type="module" src="/auth-sync-fixture.jsx"></script></body></html>'));
     }); },
@@ -71,12 +74,13 @@ try {
   browser = await chromium.launch({ headless: true, channel: "chrome" });
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
   async function fixture({ status = 429, headers = {}, details = { code: "AUTH_SYNC_LIMIT", retryAfterSeconds: 60 },
-    message = "Too many sign-in requests. Please wait a few minutes and try again.", role = "PATIENT", route = "/login" } = {}) {
+    message = "Too many sign-in requests. Please wait a few minutes and try again.", role = "PATIENT", route = "/login",
+    mfaBlocked = role === "ADMIN", profileComplete = true } = {}) {
     const context = await browser.newContext();
     const page = await context.newPage();
     await page.clock.install();
     let outcome = { status, headers, details, message };
-    let verified = role !== "ADMIN";
+    let verified = !mfaBlocked;
     let gate = null;
     let release = () => {};
     const calls = [];
@@ -92,9 +96,11 @@ try {
         if (gate) await gate;
         if (outcome.status !== 200) return routeRequest.fulfill({ status: outcome.status, headers: outcome.headers,
           json: { message: outcome.message, details: outcome.details } });
-        return routeRequest.fulfill({ json: { user: { id: "local-user", role, profileComplete: true,
-          mfa: { accessBlocked: !verified } } } });
+        return routeRequest.fulfill({ json: { user: { id: "local-user", role, email: "user@example.test", profileComplete,
+          mfa: { enrolled: true, accessBlocked: !verified } } } });
       }
+      if (url.pathname === "/api/auth/sessions") return routeRequest.fulfill({ json: { sessions: [] } });
+      if (["/api/auth/session/revoke", "/api/auth/mfa/revoke"].includes(url.pathname)) return routeRequest.fulfill({ json: { revoked: true } });
       if (url.pathname === "/api/auth/mfa/status") return routeRequest.fulfill({ json: { enrolled: true, required: true, sessionVerified: verified } });
       if (url.pathname === "/api/auth/mfa/verify") {
         verified = true;
@@ -169,6 +175,52 @@ try {
     assert.deepEqual(registration.errors, []);
   } finally { await registration.close(); }
 
+  // Previously enrolled patients ignore stale MFA state throughout routing and security settings.
+  for (const [route, profileComplete, heading] of [
+    ["/login", true, "Patient dashboard"],
+    ["/patient/dashboard", true, "Patient dashboard"],
+    ["/account/mfa-enrollment", true, "Patient dashboard"],
+    ["/account/mfa-enrollment", false, "Patient profile setup"],
+    ["/account/security", true, "Password and Security"],
+  ]) {
+    const patient = await fixture({ status: 200, route, profileComplete, mfaBlocked: true });
+    try {
+      await expect(patient.page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+      await expect(patient.page.getByRole("heading", { name: "Authenticator app", exact: true })).toHaveCount(0);
+      await expect(patient.page.getByRole("link", { name: "Manage authenticator", exact: true })).toHaveCount(0);
+      if (route === "/account/security") {
+        await expect(patient.page.getByRole("heading", { name: "Password", exact: true })).toBeVisible();
+        await expect(patient.page.getByRole("heading", { name: "Active sessions", exact: true })).toBeVisible();
+        await Promise.all([
+          patient.page.waitForEvent("load"),
+          patient.page.getByRole("button", { name: "Sign out", exact: true }).click(),
+        ]);
+        await expect(patient.page.getByRole("button", { name: "Sign in with password", exact: true })).toBeVisible();
+        assert.equal(patient.calls.filter(call => call.path === "/api/auth/session/revoke").length, 1);
+        assert.equal(await patient.page.evaluate(() => window.sessionStorage.getItem("fixtureSignOutScope")), "local");
+      }
+      assert.equal(patient.calls.filter(call => call.path.startsWith("/api/auth/mfa/")).length, 0,
+        "Patient navigation must not request authenticator status, enrollment or verification.");
+      assert.deepEqual(patient.errors, []);
+    } finally { await patient.close(); }
+  }
+
+  const personnelSecurity = await fixture({ status: 200, role: "ADMIN", route: "/account/security", mfaBlocked: false });
+  try {
+    await expect(personnelSecurity.page.getByRole("heading", { name: "Password and Security", exact: true })).toBeVisible();
+    await expect(personnelSecurity.page.getByRole("heading", { name: "Authenticator app", exact: true })).toBeVisible();
+    await expect(personnelSecurity.page.getByRole("link", { name: "Manage authenticator", exact: true })).toHaveAttribute("href", "/account/mfa-enrollment");
+    await Promise.all([
+      personnelSecurity.page.waitForEvent("load"),
+      personnelSecurity.page.getByRole("button", { name: "Sign out", exact: true }).click(),
+    ]);
+    await expect(personnelSecurity.page.getByRole("button", { name: "Sign in with password", exact: true })).toBeVisible();
+    assert.equal(personnelSecurity.calls.filter(call => call.path === "/api/auth/mfa/revoke").length, 1);
+    assert.equal(personnelSecurity.calls.filter(call => call.path === "/api/auth/session/revoke").length, 1);
+    assert.equal(await personnelSecurity.page.evaluate(() => window.sessionStorage.getItem("fixtureSignOutScope")), "local");
+    assert.deepEqual(personnelSecurity.errors, []);
+  } finally { await personnelSecurity.close(); }
+
   const mfa = await fixture({ status: 200, role: "ADMIN" });
   try {
     const { page } = mfa;
@@ -181,5 +233,5 @@ try {
     assert.ok(mfa.calls.every(call => call.token === "Bearer identity-a"));
     assert.deepEqual(mfa.errors, []);
   } finally { await mfa.close(); }
-  console.log("PASS: auth sync cooldown, focus/manual retry suppression, expiry recovery, identity change, retry coalescing, registration guidance and same-token MFA verification.");
+  console.log("PASS: auth sync cooldown, focus/manual retry suppression, expiry recovery, identity change, retry coalescing, registration guidance, patient MFA removal and setup routing, personnel security card and same-token MFA verification.");
 } finally { await browser?.close(); await server.close(); }

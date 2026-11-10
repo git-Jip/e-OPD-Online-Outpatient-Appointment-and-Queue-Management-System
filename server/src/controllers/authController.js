@@ -67,30 +67,40 @@ export async function logIn(req, res) {
   });
 }
 
-export async function supabaseSync(req, res) {
-  const token = req.headers.authorization?.startsWith("Bearer ")
-    ? req.headers.authorization.slice(7)
-    : null;
-  const identity = await verifySupabaseAccessToken(token);
-  const input = supabaseSyncSchema.parse(req.body);
-  const result = await syncSupabaseUser(identity, input);
-  await rememberAuthSession(identity, result.user.id);
-  const status = await getApplicationMfaStatus({
-    userId: result.user.id,
-    clerkSessionId: identity.sessionId,
-  });
-  const mfa = getApplicationRoleMfaState(result.user.role, status);
-  if (!mfa.accessBlocked) {
-    await auditAuthenticatedSession(req, result.user, identity.sessionId);
-    await recordAdminSignIn(result.user, identity.sessionId);
-  }
-  res.json({
-    message: "Sign-in successful.",
-    mfaMode: "application",
-    ...result,
-    user: { ...result.user, mfa },
-  });
+export function createSupabaseSync({
+  verifyIdentity = verifySupabaseAccessToken,
+  syncUser = syncSupabaseUser,
+  rememberSession = rememberAuthSession,
+  getMfaStatus = getApplicationMfaStatus,
+  auditSession = auditAuthenticatedSession,
+  recordAdminSession = recordAdminSignIn,
+} = {}) {
+  return async function supabaseSyncHandler(req, res) {
+    const token = req.headers.authorization?.startsWith("Bearer ")
+      ? req.headers.authorization.slice(7)
+      : null;
+    const identity = await verifyIdentity(token);
+    const input = supabaseSyncSchema.parse(req.body);
+    const result = await syncUser(identity, input);
+    await rememberSession(identity, result.user.id);
+    const status = result.user.role === "PATIENT" ? {} : await getMfaStatus({
+      userId: result.user.id,
+      clerkSessionId: identity.sessionId,
+    });
+    const mfa = getApplicationRoleMfaState(result.user.role, status);
+    if (!mfa.accessBlocked) {
+      await auditSession(req, result.user, identity.sessionId);
+      await recordAdminSession(result.user, identity.sessionId);
+    }
+    res.json({
+      message: "Sign-in successful.",
+      mfaMode: "application",
+      ...result,
+      user: { ...result.user, mfa },
+    });
+  };
 }
+export const supabaseSync = createSupabaseSync();
 
 export async function setupInvitedPersonnelPassword(req, res) {
   const { password } = personnelInvitationPasswordSchema.parse(req.body);

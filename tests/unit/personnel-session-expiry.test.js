@@ -15,11 +15,15 @@ test("every personnel role distinguishes an expired session from first-time veri
   }
 });
 
-test("patient access still follows their optional authenticator choice", () => {
-  assert.equal(getApplicationRoleMfaState("PATIENT", {
-    enrolled: false, sessionVerified: false,
-  }).accessBlocked, false);
-  assert.equal(getApplicationRoleMfaState("PATIENT", {
-    enrolled: true, sessionVerified: false, sessionExpired: true,
-  }).accessBlocked, true);
+test("patient access ignores historical authenticator enrollment and expiry", () => {
+  for (const status of [
+    { enrolled: false, sessionVerified: false },
+    { enrolled: true, sessionVerified: false, sessionExpired: true },
+    { enrolled: true, sessionVerified: true },
+  ]) {
+    assert.deepEqual(getApplicationRoleMfaState("PATIENT", status), {
+      required: false, enrolled: false, sessionVerified: false,
+      sessionExpired: false, accessBlocked: false,
+    });
+  }
 });

@@ -212,18 +212,18 @@ try {
   const clinicBox = await page.getByRole("region", { name: "Choose clinic", exact: true }).boundingBox();
   const patientBox = await page.getByRole("region", { name: "Patient information", exact: true }).boundingBox();
   assert.ok(clinicBox && patientBox && clinicBox.y + clinicBox.height <= patientBox.y, "Clinic selection must precede patient entry.");
-  await doctor.fill("Mira");
+  await doctor.click();
   const unavailableDoctor = page.getByRole("option", { name: /Dr\. Mira Example.*No clinic today/u });
   await expect(unavailableDoctor).toHaveAttribute("aria-disabled", "true");
   await unavailableDoctor.click({ force: true });
   await expect(doctor).toHaveAttribute("data-value", "");
   await expect(search).toBeDisabled();
   await doctor.press("Escape");
-  await specialization.fill("Family");
+  await specialization.click();
   await expect(page.getByRole("option", { name: "Family medicine", exact: true })).toBeVisible();
-  await expect(page.getByRole("option", { name: "Pediatrics", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("option", { name: "Pediatrics", exact: true })).toBeVisible();
   await page.getByRole("option", { name: "Family medicine", exact: true }).click();
-  await doctor.fill("Luis");
+  await doctor.click();
   await expect(page.getByRole("option", { name: /Dr\. Mira Example/u })).toHaveCount(0);
   await page.getByRole("option", { name: /Dr\. Luis Example/u }).click();
   await expect(doctor).toHaveAttribute("data-value", secondDoctorId);
@@ -626,5 +626,5 @@ try {
   assert.ok(monthlyRequests.slice(secretaryMonthStart).length > 0 && monthlyRequests.slice(secretaryMonthStart).every(url => url.includes(doctorId)), "Secretary calendar must request only the assigned doctor's dates.");
   await assertScheduleControls();
   assert.deepEqual(errors, []); assert.deepEqual(unexpected, []);
-  process.stdout.write(`Staff walk-in passed: hospital-date initialization despite browser timezone, automatic midnight and resumed-tab rollover, future appointment preservation, schedule-only Today display, clinic-first gating, no automatic doctor selection, unavailable doctors, searchable specialization/doctor choices, appointment calendar loading and disabled dates, multiple-month/year navigation without changing selection, uninterrupted typing during same-query refresh with submission blocked, loading and unavailable-state input preservation, optional middle name and success display, direct selected-doctor queue registration, omitted schedule times after appointment toggles, required appointment slots, blank middle name, invitation, duplicate safeguards, natural panel heights and 320px calendar layout. Screenshots: ${temporaryDirectory}\n`);
+  process.stdout.write(`Staff walk-in passed: hospital-date initialization despite browser timezone, automatic midnight and resumed-tab rollover, future appointment preservation, schedule-only Today display, clinic-first gating, no automatic doctor selection, unavailable doctors, specialization/doctor selection, appointment calendar loading and disabled dates, multiple-month/year navigation without changing selection, uninterrupted typing during same-query refresh with submission blocked, loading and unavailable-state input preservation, optional middle name and success display, direct selected-doctor queue registration, omitted schedule times after appointment toggles, required appointment slots, blank middle name, invitation, duplicate safeguards, natural panel heights and 320px calendar layout. Screenshots: ${temporaryDirectory}\n`);
 } finally { await browser?.close(); await server.close(); }

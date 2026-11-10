@@ -75,9 +75,9 @@ on the doctor's records creates a notification, which the doctor opens from the
 topbar dropdown or the notifications page, and the read state is saved when the
 doctor marks one or all as read.
 
-### Figure 08: Process Flowchart of Account Security Module
+### Figure 08: Process Flowchart of Password and Security Module
 
-![Process flowchart of the Account Security module.](./flowcharts/08-account-security.png)
+![Process flowchart of the Password and Security module.](./flowcharts/08-account-security.png)
 
 The figure shows the account security actions for a doctor. Authenticator
 enrollment is required before the personnel workspace opens at all, document
