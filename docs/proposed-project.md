@@ -201,7 +201,7 @@ OPD staff may generate appointments, queue, payments, and doctor schedules repor
 ### Administration
 
 - Administrators with user-management permission can add and remove selectable doctor specializations from the Users page. A Manage specializations button beside Add personnel opens the existing specialization and sub-specialization management dialog directly. Changes are persisted in system configuration and audited. Duplicate names are rejected without regard to letter case or repeated spaces. Removing an option hides it from new assignments while preserving the specialization on existing doctor profiles; an unchanged historical value remains valid when saving that profile.
-- The administrator Backups page provides manual backup creation, a backup register, downloads and restoration controls. The Daily offsite backup status panel is removed from this page; the configured server backup scheduler and storage services retain their existing behavior.
+- The administrator Backups page provides manual backup creation, a backup register, downloads and restoration controls. Administrators with backup-management permission may select completed, restored, or failed entries and confirm permanent deletion of those backup files and register entries. Backups still being created cannot be deleted. Deletion is audited and does not change the current application database or unselected backups. The Daily offsite backup status panel is removed from this page; the configured server backup scheduler and storage services retain their existing behavior.
 
 ## Business Rules
 

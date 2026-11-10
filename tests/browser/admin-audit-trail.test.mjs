@@ -6,7 +6,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { chromium, expect } from "@playwright/test";
-import { selectDropdown } from "../helpers/searchableSelect.js";
+import { nativeSelect, selectDropdown } from "../helpers/searchableSelect.js";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const { createServer } = await import(pathToFileURL(path.join(root, "client/node_modules/vite/dist/node/index.js")));
@@ -57,7 +57,9 @@ let browser;
 try {
   await server.listen();
   browser = await chromium.launch({ headless: true, channel: "chrome" });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "Asia/Manila" });
+  // The clinic has already entered the new year while this browser is still in December.
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "America/Los_Angeles" });
+  await page.clock.setFixedTime(new Date("2026-12-31T16:30:00.000Z"));
   const errors = [];
   const reads = [];
   const unexpected = [];
@@ -86,6 +88,8 @@ try {
     const query = Object.fromEntries(url.searchParams);
     reads.push(query);
     assert.equal(query.exact, "true");
+    assert.equal(query.limit, "20");
+    assert.equal(query.period, undefined);
     const filtered = query.outcome === "DENIED";
     if (query.cursor && failNext || filtered && failFilters) {
       if (query.cursor) failNext = false;
@@ -103,8 +107,20 @@ try {
   const next = page.getByRole("button", { name: "Next page of audit entries", exact: true });
   const previous = page.getByRole("button", { name: "Previous page of audit entries", exact: true });
   const retry = page.getByRole("button", { name: "Retry loading audit records", exact: true });
+  const apply = page.getByRole("button", { name: "Apply", exact: true });
+  const period = page.getByRole("combobox", { name: "Period", exact: true });
+  const moreFilters = page.locator("form summary");
   await expect(entries).toHaveCount(4);
-  assert.equal(reads.at(-1).limit, "20");
+  assert.deepEqual(reads.at(-1), { limit: "20", exact: "true" });
+  await expect(page.getByRole("combobox")).toHaveCount(3);
+  const detailedControls = page.locator('form details input[role="combobox"]');
+  await expect(detailedControls).toHaveCount(3);
+  for (const control of await detailedControls.all()) await expect(control).toBeHidden();
+  await expect(page.getByLabel("Entries per page", { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel("Date from", { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel("Date to", { exact: true })).toHaveCount(0);
+  await expect(nativeSelect(period).locator("option")).toHaveText(["All dates", "Today", "Last 7 days", "Last 30 days", "Custom range"]);
+  await page.screenshot({ path: path.join(temporaryDirectory, "audit-filters-desktop.png"), fullPage: true });
   await expect(previous).toBeDisabled();
 
   // A refused page must not relabel the preceding page's records as the next page.
@@ -137,14 +153,52 @@ try {
   await expect(entries.first().locator("pre")).toContainText('"before"');
   await expect(entries.first().locator("pre")).toContainText('"after"');
 
+  // Presets use inclusive Philippine dates, independent of the browser's time zone.
+  for (const [value, dateFrom] of [["TODAY", "2027-01-01"], ["LAST_7_DAYS", "2026-12-26"], ["LAST_30_DAYS", "2026-12-03"]]) {
+    await selectDropdown(period, value);
+    await apply.click();
+    await expect(entries).toHaveCount(4);
+    assert.deepEqual(reads.at(-1), { dateFrom, dateTo: "2027-01-01", limit: "20", exact: "true" });
+  }
+  await page.clock.setFixedTime(new Date("2027-01-01T16:30:00.000Z"));
+  await next.click();
+  await expect(page.getByText("Page 2", { exact: true })).toBeVisible();
+  await expect(entries).toHaveCount(1);
+  assert.equal(reads.at(-1).dateFrom, "2026-12-03");
+  assert.equal(reads.at(-1).dateTo, "2027-01-01");
+  await previous.click();
+  await expect(entries).toHaveCount(4);
+  const beforeRefresh = reads.length;
+  // Draft changes do not affect the applied range used by a live refresh.
+  await selectDropdown(period, "ALL");
+  await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("audit-fixture-refresh")));
+  await expect.poll(() => reads.length).toBe(beforeRefresh + 1);
+  assert.equal(reads.at(-1).dateTo, "2027-01-01");
+  await apply.click();
+  await expect(entries).toHaveCount(4);
+  assert.deepEqual(reads.at(-1), { limit: "20", exact: "true" });
+
   // Failed filter application must not display records fetched under the old filters.
+  await selectDropdown(period, "CUSTOM");
+  const beforeInvalidRange = reads.length;
+  await page.getByLabel("Date from", { exact: true }).fill("2026-11-08");
+  await apply.click();
+  assert.equal(reads.length, beforeInvalidRange, "A custom range needs both dates.");
+  await page.getByLabel("Date to", { exact: true }).fill("2026-11-07");
+  await apply.click();
+  assert.equal(reads.length, beforeInvalidRange, "Reversed custom dates must be refused before fetching.");
+  await page.getByLabel("Date to", { exact: true }).fill("2026-11-09");
+  await moreFilters.press("Enter");
+  await expect(page.getByRole("combobox", { name: "Action", exact: true })).toBeVisible();
+  await selectDropdown(page.getByRole("combobox", { name: "Action", exact: true }), "AUTH_ACCESS_DENIED");
+  await selectDropdown(page.getByRole("combobox", { name: "Record type", exact: true }), "USER");
+  await selectDropdown(page.getByRole("combobox", { name: "Role at action", exact: true }), "ADMIN");
   await selectDropdown(page.getByRole("combobox", { name: "Result", exact: true }), "DENIED");
   await selectDropdown(page.getByRole("combobox", { name: "Area", exact: true }), "SECURITY");
-  await selectDropdown(page.getByRole("combobox", { name: "Role at action", exact: true }), "ADMIN");
-  await selectDropdown(page.getByRole("combobox", { name: "Entries per page", exact: true }), "10");
-  await page.getByLabel("Date from", { exact: true }).fill("2026-11-08");
-  await page.getByLabel("Date to", { exact: true }).fill("2026-11-09");
-  await page.getByRole("button", { name: "Apply filters", exact: true }).click();
+  await moreFilters.press("Enter");
+  for (const control of await detailedControls.all()) await expect(control).toBeHidden();
+  await expect(moreFilters).toHaveText("More filters (3)");
+  await apply.click();
   await expect(retry).toBeVisible();
   await expect(entries).toHaveCount(0);
   await expect(next).toBeDisabled();
@@ -152,8 +206,21 @@ try {
   await retry.click();
   await expect(entries).toHaveCount(1);
   await expect(entries.first()).toContainText("Example administrator 6");
-  assert.deepEqual(reads.at(-1), { category: "SECURITY", outcome: "DENIED", actorRole: "ADMIN",
-    dateFrom: "2026-11-08", dateTo: "2026-11-09", limit: "10", exact: "true" });
+  assert.deepEqual(reads.at(-1), { action: "AUTH_ACCESS_DENIED", entityType: "USER", category: "SECURITY", outcome: "DENIED", actorRole: "ADMIN",
+    dateFrom: "2026-11-08", dateTo: "2026-11-09", limit: "20", exact: "true" });
+
+  // Leaving Custom range clears its dates from the request and retains detailed filters.
+  await selectDropdown(period, "ALL");
+  await apply.click();
+  await expect(entries).toHaveCount(1);
+  assert.deepEqual(reads.at(-1), { action: "AUTH_ACCESS_DENIED", entityType: "USER", category: "SECURITY", outcome: "DENIED", actorRole: "ADMIN", limit: "20", exact: "true" });
+  await expect(page.getByLabel("Date from", { exact: true })).toHaveCount(0);
+  await selectDropdown(period, "CUSTOM");
+  await expect(page.getByLabel("Date from", { exact: true })).toHaveValue("2026-11-08");
+  await expect(page.getByLabel("Date to", { exact: true })).toHaveValue("2026-11-09");
+  await moreFilters.press("Enter");
+  await expect(page.getByRole("combobox", { name: "Action", exact: true })).toHaveAttribute("data-value", "AUTH_ACCESS_DENIED");
+  await page.screenshot({ path: path.join(temporaryDirectory, "audit-filters-expanded.png"), fullPage: true });
 
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 844 });
@@ -161,10 +228,16 @@ try {
     assert.equal(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), true,
       `${width}px audit layout must not overflow.`);
     await page.screenshot({ path: path.join(temporaryDirectory, `audit-trail-${width}.png`), fullPage: true });
+    await moreFilters.click();
+    await selectDropdown(period, "ALL");
+    await expect(page.getByRole("combobox")).toHaveCount(3);
+    await page.screenshot({ path: path.join(temporaryDirectory, `audit-filters-simple-${width}.png`), fullPage: true });
+    await selectDropdown(period, "CUSTOM");
+    await moreFilters.click();
   }
   assert.deepEqual(errors, []);
   assert.deepEqual(unexpected, []);
-  process.stdout.write(`Audit trail browser checks passed: filters, pagination failure/retry, stale-record protection, details, shared result glyphs, and 390/320px layouts. Screenshots: ${temporaryDirectory}\n`);
+  process.stdout.write(`Audit trail browser checks passed: simple filters, Philippine date presets, custom validation, detailed filter retention, fixed pagination, failure/retry, recorded details, and 390/320px layouts. Screenshots: ${temporaryDirectory}\n`);
 } finally {
   await browser?.close();
   await server.close();

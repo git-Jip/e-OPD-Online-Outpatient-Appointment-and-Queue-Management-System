@@ -170,6 +170,11 @@ export const restoreBackupSchema = z.object({
   }),
 });
 
+export const deleteBackupsSchema = z.object({
+  backupIds: z.array(z.uuid()).min(1, "Select at least one backup.").max(100)
+    .transform(ids => [...new Set(ids)]),
+});
+
 export const adminIdSchema = z.object({
   id: z.string().uuid(),
 });

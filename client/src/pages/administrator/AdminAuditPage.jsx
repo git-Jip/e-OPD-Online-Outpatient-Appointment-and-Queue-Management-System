@@ -6,9 +6,10 @@ import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getAuditTrail } from "../../services/adminService.js";
 import { getApiError } from "../../services/api.js";
+import { getHospitalDateText } from "../../utils/date.js";
 import { auditActionLabel, auditCategories, auditOutcomes } from "../../../../shared/audit.js";
 
-const initialFilters = { action: "", entityType: "", category: "", outcome: "", actorRole: "", dateFrom: "", dateTo: "", limit: "20" };
+const initialFilters = { period: "ALL", action: "", entityType: "", category: "", outcome: "", actorRole: "", dateFrom: "", dateTo: "" };
 const outcomeLabels = { SUCCESS: "Successful", FAILED: "Failed", DENIED: "Denied", UNKNOWN: "Not recorded" };
 const roleLabels = { ADMIN: "Administrator", DOCTOR: "Doctor", DOCTOR_SECRETARY: "Secretary", OPD_STAFF: "OPD staff", PATIENT: "Patient" };
 
@@ -18,16 +19,27 @@ function Filter({ label, name, value, onChange, children }) {
   </label>;
 }
 
+function filterDateRange({ period, dateFrom, dateTo }) {
+  if (period === "CUSTOM") return { dateFrom, dateTo };
+  const daysBeforeToday = { TODAY: 0, LAST_7_DAYS: 6, LAST_30_DAYS: 29 }[period];
+  if (daysBeforeToday === undefined) return {};
+  const today = getHospitalDateText();
+  const start = new Date(`${today}T00:00:00Z`);
+  start.setUTCDate(start.getUTCDate() - daysBeforeToday);
+  return { dateFrom: start.toISOString().slice(0, 10), dateTo: today };
+}
+
 export function AdminAuditPage() {
   const [logs, setLogs] = useState([]);
   const [filterOptions, setFilterOptions] = useState({ actions: [], entityTypes: [] });
   const [filters, setFilters] = useState(initialFilters);
-  const [pagination, setPagination] = useState({ filters: initialFilters, cursor: null, history: [] });
+  const [pagination, setPagination] = useState({ filters: {}, cursor: null, history: [] });
   const [nextCursor, setNextCursor] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [error, setError] = useState("");
   const requestRef = useRef(0);
+  const moreFilterCount = [filters.action, filters.entityType, filters.actorRole].filter(Boolean).length;
 
   const loadLogs = useCallback(async (activePage, { silent = false } = {}) => {
     const request = ++requestRef.current;
@@ -35,7 +47,7 @@ export function AdminAuditPage() {
     setError("");
     try {
       const query = Object.fromEntries(Object.entries(activePage.filters).filter(([, value]) => value !== ""));
-      const result = await getAuditTrail({ ...query, exact: "true", ...(activePage.cursor ? { cursor: activePage.cursor } : {}) });
+      const result = await getAuditTrail({ ...query, limit: 20, exact: "true", ...(activePage.cursor ? { cursor: activePage.cursor } : {}) });
       if (request !== requestRef.current) return;
       setLogs(result.auditTrails);
       setLoadFailed(false);
@@ -66,7 +78,10 @@ export function AdminAuditPage() {
     event.preventDefault();
     setLoading(true);
     setNextCursor(null);
-    setPagination({ filters: { ...filters }, cursor: null, history: [] });
+    setPagination({ filters: {
+      action: filters.action, entityType: filters.entityType, category: filters.category,
+      outcome: filters.outcome, actorRole: filters.actorRole, ...filterDateRange(filters),
+    }, cursor: null, history: [] });
   }
   function previousPage() {
     if (loading || !pagination.history.length) return;
@@ -83,28 +98,41 @@ export function AdminAuditPage() {
     <PageHeader icon="clipboard" eyebrow="Administration" title="Audit trail"
       description="Review who acted, what changed, and whether the action succeeded." />
     {error ? <div role="alert" className="status-error">{error}</div> : null}
-    <form onSubmit={submitFilters} className="mt-6 grid items-end gap-3 rounded-2xl border border-hairline bg-white p-4 sm:grid-cols-2 lg:grid-cols-3">
-      <Filter label="Action" name="action" value={filters.action} onChange={updateFilter}>
-        <option value="">All actions</option>{filterOptions.actions.map(action => <option key={action} value={action}>{auditActionLabel(action)}</option>)}
-      </Filter>
-      <Filter label="Record type" name="entityType" value={filters.entityType} onChange={updateFilter}>
-        <option value="">All record types</option>{filterOptions.entityTypes.map(type => <option key={type} value={type}>{auditActionLabel(type)}</option>)}
-      </Filter>
-      <Filter label="Area" name="category" value={filters.category} onChange={updateFilter}>
-        <option value="">All areas</option>{auditCategories.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
-      </Filter>
-      <Filter label="Result" name="outcome" value={filters.outcome} onChange={updateFilter}>
-        <option value="">All results</option>{auditOutcomes.map(value => <option key={value} value={value}>{outcomeLabels[value]}</option>)}
-      </Filter>
-      <Filter label="Role at action" name="actorRole" value={filters.actorRole} onChange={updateFilter}>
-        <option value="">All roles</option>{Object.entries(roleLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-      </Filter>
-      <Filter label="Entries per page" name="limit" value={filters.limit} onChange={updateFilter}>
-        {[10, 20, 50].map(value => <option key={value} value={value}>{value}</option>)}
-      </Filter>
-      <label className="min-w-0 text-sm font-medium text-ink">Date from<input name="dateFrom" type="date" value={filters.dateFrom} onChange={updateFilter} max={filters.dateTo || undefined} className="aesthetic-input mt-1 w-full min-w-0" /></label>
-      <label className="min-w-0 text-sm font-medium text-ink">Date to<input name="dateTo" type="date" value={filters.dateTo} onChange={updateFilter} min={filters.dateFrom || undefined} className="aesthetic-input mt-1 w-full min-w-0" /></label>
-      <button disabled={loading} className="primary-action disabled:opacity-50">Apply filters</button>
+    <form onSubmit={submitFilters} className="mt-6 rounded-2xl border border-hairline bg-white p-4">
+      <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
+        <Filter label="Period" name="period" value={filters.period} onChange={updateFilter}>
+          <option value="ALL">All dates</option>
+          <option value="TODAY">Today</option>
+          <option value="LAST_7_DAYS">Last 7 days</option>
+          <option value="LAST_30_DAYS">Last 30 days</option>
+          <option value="CUSTOM">Custom range</option>
+        </Filter>
+        <Filter label="Area" name="category" value={filters.category} onChange={updateFilter}>
+          <option value="">All areas</option>{auditCategories.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+        </Filter>
+        <Filter label="Result" name="outcome" value={filters.outcome} onChange={updateFilter}>
+          <option value="">All results</option>{auditOutcomes.map(value => <option key={value} value={value}>{outcomeLabels[value]}</option>)}
+        </Filter>
+        <button disabled={loading} className="primary-action disabled:opacity-50">Apply</button>
+      </div>
+      {filters.period === "CUSTOM" ? <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:max-w-2xl">
+        <label className="min-w-0 text-sm font-medium text-ink">Date from<input name="dateFrom" type="date" required value={filters.dateFrom} onChange={updateFilter} max={filters.dateTo || undefined} className="aesthetic-input mt-1 w-full min-w-0" /></label>
+        <label className="min-w-0 text-sm font-medium text-ink">Date to<input name="dateTo" type="date" required value={filters.dateTo} onChange={updateFilter} min={filters.dateFrom || undefined} className="aesthetic-input mt-1 w-full min-w-0" /></label>
+      </div> : null}
+      <details className="mt-4 border-t border-hairline pt-3">
+        <summary className="w-fit cursor-pointer text-sm font-medium text-ink">More filters{moreFilterCount ? ` (${moreFilterCount})` : ""}</summary>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <Filter label="Action" name="action" value={filters.action} onChange={updateFilter}>
+            <option value="">All actions</option>{filterOptions.actions.map(action => <option key={action} value={action}>{auditActionLabel(action)}</option>)}
+          </Filter>
+          <Filter label="Record type" name="entityType" value={filters.entityType} onChange={updateFilter}>
+            <option value="">All record types</option>{filterOptions.entityTypes.map(type => <option key={type} value={type}>{auditActionLabel(type)}</option>)}
+          </Filter>
+          <Filter label="Role at action" name="actorRole" value={filters.actorRole} onChange={updateFilter}>
+            <option value="">All roles</option>{Object.entries(roleLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </Filter>
+        </div>
+      </details>
     </form>
 
     <div aria-live="polite" aria-busy={loading} className="mt-5 grid gap-3">

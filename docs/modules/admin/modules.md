@@ -144,7 +144,7 @@ This figure illustrates the Audit Trail Module, which consists of Audit Record S
 
 ### 1.5.1 Audit Record Search
 
-The Audit Record Search submodule filters audit records by exact action, record type, functional area, result, role at the time of the action, and an optional inclusive date range interpreted in Philippine time. Administrators apply the selected filters and choose ten, twenty, or fifty entries per page. The available areas cover accounts and security, patient records, appointments and queue, medical documents, payments, configuration, and reports and backups.
+The Audit Record Search submodule presents Period, Area, and Result filters with an Apply control. Period defaults to All dates and offers Today, Last 7 days, Last 30 days, and Custom range. The day-based periods include the current Philippine calendar day, and Custom range reveals the required start and end dates. Applying the filters fixes the inclusive date range for subsequent pages, refreshes, and retries. A collapsed More filters section provides exact action, record type, and role at the time of the action, with a count of selected detailed filters visible when collapsed. Results appear in pages of twenty entries. The available areas cover accounts and security, patient records, appointments and queue, medical documents, payments, configuration, and reports and backups.
 
 ### 1.5.2 Audit Record List
 
@@ -156,7 +156,7 @@ The Recorded Change Details submodule provides an expandable view of the actor i
 
 ## 1.6 Backups Module
 
-The Backups Module allows administrators to create, download, and restore protected PostgreSQL database backups for the application. The page shows backup creation and the backup register without the Daily offsite backup status panel. Configured server-side scheduled backups continue independently of this page.
+The Backups Module allows administrators with backup-management permission to create, download, restore, and delete protected PostgreSQL database backups for the application. The page shows backup creation and the backup register without the Daily offsite backup status panel. Configured server-side scheduled backups continue independently of this page.
 
 ### Figure 6: Hierarchical Diagram of Backups Module
 
@@ -177,7 +177,7 @@ The Backup Creation submodule creates an encrypted PostgreSQL backup of the appl
 
 ### 1.6.2 Backup Register
 
-The Backup Register submodule lists backup records with the backup file name, creation date and time, file size, status, and any available error message. The register displays completed, restored, pending, and failed backup states according to the stored backup record.
+The Backup Register submodule lists backup records with the backup file name, creation date and time, file size, status, and any available error message. Administrators can select completed, restored, and failed backups individually or select all eligible entries in the displayed list. The same checkboxes allow deselection. Backups still being created cannot be selected for deletion. Delete selected opens a confirmation before permanently removing the selected backup files and list entries; failed entries whose files are already absent can also be removed. Each deletion is audited, and the current application database and unselected backups are preserved. Successful deletions leave the list, while entries that could not be removed remain selected for review or retry.
 
 ### 1.6.3 Backup Download
 
