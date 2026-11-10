@@ -230,7 +230,7 @@ async function findBackupFile(backupId) {
 function beginMaintenanceOperation() {
   if (maintenanceOperationInProgress) {
     throw new AppError(
-      "Another backup or restore operation is already running.",
+      "Another backup operation is already running.",
       409,
     );
   }
@@ -354,6 +354,87 @@ export async function listBackups() {
     take: 100,
   });
   return records.map(serializeBackup);
+}
+
+async function managedBackupDeletionPath(record) {
+  const directory = backupDirectory();
+  const resolvedPath = path.resolve(record.storagePath);
+  const isWithin = (parent, candidate) => {
+    const relative = path.relative(parent, candidate);
+    return relative && relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+  };
+  if (!isWithin(directory, resolvedPath) || path.basename(resolvedPath) !== record.fileName) {
+    throw new AppError("The backup path is invalid.", 400);
+  }
+  try {
+    const canonicalDirectory = await fs.realpath(directory);
+    const canonicalParent = await fs.realpath(path.dirname(resolvedPath));
+    if (!isWithin(canonicalDirectory, path.join(canonicalParent, path.basename(resolvedPath)))) {
+      throw new AppError("The backup path is invalid.", 400);
+    }
+    const file = await fs.lstat(resolvedPath);
+    if (!file.isFile() || file.isSymbolicLink()) throw new AppError("The backup path is invalid.", 400);
+  } catch (error) {
+    // A failed backup, or a file already removed from disk, can still be
+    // removed from the register. Never remove a directory or follow a link.
+    if (error.code !== "ENOENT") throw error;
+  }
+  return resolvedPath;
+}
+
+async function deleteBackup(actor, backupId) {
+  let removedFile = false;
+  try {
+    await prisma.$transaction(async transaction => {
+      await transaction.$queryRaw`SELECT id FROM "BackupRecord" WHERE id = ${backupId}::uuid FOR UPDATE`;
+      const record = await transaction.backupRecord.findUnique({ where: { id: backupId } });
+      if (!record) throw new AppError("This backup is no longer in the list. Refresh and try again.", 404);
+      if (!["COMPLETED", "RESTORED", "FAILED"].includes(record.status)) {
+        throw new AppError("A backup still being created cannot be deleted.", 409);
+      }
+      await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${record.storagePath}))::text`;
+      const storagePath = await managedBackupDeletionPath(record);
+      const sharedFile = await transaction.backupRecord.count({ where: { id: { not: backupId }, storagePath: record.storagePath } });
+      await writeAuditTrail({ ...actor, database: transaction, action: "BACKUP_DELETED", entityType: "BACKUP", entityId: backupId,
+        oldValues: { fileName: record.fileName, status: record.status, checksum: record.checksum } });
+      await transaction.backupRecord.delete({ where: { id: backupId } });
+      if (!sharedFile) {
+        try {
+          // Persist the audit and delete statement first. Filesystem errors
+          // roll back their transaction, and missing files allow safe retries.
+          await fs.unlink(storagePath);
+          removedFile = true;
+        } catch (error) {
+          if (error.code !== "ENOENT") throw new AppError("The backup file could not be removed. This backup was kept; try again.", 503);
+        }
+      }
+    });
+  } catch (error) {
+    if (removedFile) throw new AppError("The backup file was removed, but deleting its list entry could not finish. Retry deleting this backup.", 503);
+    throw error;
+  }
+}
+
+export async function deleteBackups(actor, backupIds) {
+  beginMaintenanceOperation();
+  const deletedIds = [];
+  const failures = [];
+  try {
+    for (const id of new Set(backupIds)) {
+      try {
+        await deleteBackup(actor, id);
+        deletedIds.push(id);
+      } catch (error) {
+        failures.push({ id, message: error instanceof AppError ? error.message : "This backup could not be deleted. Try again." });
+        await writeAuditTrail({ ...actor, action: "BACKUP_DELETE_FAILED", entityType: "BACKUP", entityId: id,
+          outcome: "FAILED", newValues: { statusCode: error.statusCode ?? 500 } })
+          .catch(() => console.error("Unable to record backup deletion failure.", { backupId: id }));
+      }
+    }
+    return { deletedIds, failures };
+  } finally {
+    maintenanceOperationInProgress = false;
+  }
 }
 
 export async function getBackupDownload(backupId) {

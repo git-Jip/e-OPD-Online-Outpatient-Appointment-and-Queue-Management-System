@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ConfirmDialog } from "../../components/common/ConfirmDialog.jsx";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import {
@@ -7,6 +8,7 @@ import {
 } from "../../hooks/useReverifiedAction.js";
 import {
   createBackup,
+  deleteBackups,
   downloadBackup,
   getBackups,
   restoreDatabaseBackup,
@@ -32,32 +34,50 @@ export function AdminBackupPage() {
   const createWithVerification = useReverifiedAction(createBackup);
   const downloadWithVerification = useReverifiedAction(downloadBackup);
   const restoreWithVerification = useReverifiedAction(restoreDatabaseBackup);
+  const deleteWithVerification = useReverifiedAction(deleteBackups);
   const [backups, setBackups] = useState([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [restoringId, setRestoringId] = useState("");
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [deleteTargets, setDeleteTargets] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const busyRef = useRef(false);
+  const requestRef = useRef(0);
+  const busy = creating || Boolean(restoringId) || deleting;
+  const selectableBackups = backups.filter(backup => ["COMPLETED", "RESTORED", "FAILED"].includes(backup.status));
+  const allSelected = selectableBackups.length > 0 && selectableBackups.every(backup => selectedIds.has(backup.id));
 
-  async function loadBackups() {
+  const loadBackups = useCallback(async () => {
+    const request = ++requestRef.current;
     setLoading(true);
     setError("");
     try {
-      setBackups(await getBackups());
+      const records = await getBackups();
+      if (request !== requestRef.current) return;
+      setBackups(records);
+      setSelectedIds(current => new Set(records.filter(backup => current.has(backup.id) &&
+        ["COMPLETED", "RESTORED", "FAILED"].includes(backup.status)).map(backup => backup.id)));
     } catch (requestError) {
-      setError(getApiError(requestError));
+      if (request === requestRef.current) setError(getApiError(requestError));
     } finally {
-      setLoading(false);
+      if (request === requestRef.current) setLoading(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
     loadBackups();
-  }, []);
+    return () => { requestRef.current += 1; };
+  }, [loadBackups]);
 
-  useRealtimeRefresh(loadBackups);
+  useRealtimeRefresh(() => { if (!busyRef.current) loadBackups(); });
 
   async function makeBackup() {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setCreating(true);
     setMessage("");
     setError("");
@@ -69,10 +89,12 @@ export function AdminBackupPage() {
       setError(getSensitiveActionError(requestError));
     } finally {
       setCreating(false);
+      busyRef.current = false;
     }
   }
 
   async function download(record) {
+    if (busyRef.current) return;
     setError("");
     try {
       const { blob, fileName } = await downloadWithVerification(record);
@@ -90,6 +112,7 @@ export function AdminBackupPage() {
   }
 
   async function restore(record) {
+    if (busyRef.current) return;
     const confirmation = window.prompt(
       "This replaces the current database with the selected backup. Type RESTORE E-OPD DATABASE to continue:",
     );
@@ -101,6 +124,7 @@ export function AdminBackupPage() {
     }
 
     setRestoringId(record.id);
+    busyRef.current = true;
     setMessage("");
     setError("");
     try {
@@ -113,11 +137,45 @@ export function AdminBackupPage() {
       setError(getSensitiveActionError(requestError));
     } finally {
       setRestoringId("");
+      busyRef.current = false;
+    }
+  }
+
+  function toggleSelection(id) {
+    setSelectedIds(current => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }
+
+  async function deleteSelected() {
+    if (!deleteTargets?.length || busyRef.current) return;
+    busyRef.current = true;
+    requestRef.current += 1;
+    setDeleting(true);
+    setDeleteError("");
+    setMessage("");
+    setError("");
+    try {
+      const result = await deleteWithVerification(deleteTargets);
+      const deleted = new Set(result.deletedIds);
+      setBackups(current => current.filter(backup => !deleted.has(backup.id)));
+      setSelectedIds(current => new Set([...current].filter(id => !deleted.has(id))));
+      await loadBackups();
+      setDeleteTargets(null);
+      if (result.deletedIds.length) setMessage(`${result.deletedIds.length} ${result.deletedIds.length === 1 ? "backup deleted" : "backups deleted"}.`);
+      if (result.failures.length) setError(`${result.failures.length} ${result.failures.length === 1 ? "backup could" : "backups could"} not be deleted. ${result.failures[0].message}`);
+    } catch (requestError) {
+      setDeleteError(getSensitiveActionError(requestError));
+    } finally {
+      setDeleting(false);
+      busyRef.current = false;
     }
   }
 
   return (
-    <section>
+    <section className="min-w-0">
       <PageHeader
         icon="download"
         eyebrow="Administration"
@@ -126,7 +184,7 @@ export function AdminBackupPage() {
         actions={
           <button
             type="button"
-            disabled={creating}
+            disabled={loading || busy}
             onClick={makeBackup}
             className="primary-action disabled:opacity-50"
           >
@@ -147,10 +205,26 @@ export function AdminBackupPage() {
         and restore only during a maintenance window.
       </div>
 
+      <div className="mt-5 flex flex-wrap items-center gap-3">
+        <p className="text-sm text-ink-soft" aria-live="polite">{selectedIds.size} selected</p>
+        <button type="button" disabled={loading || busy || !selectedIds.size}
+          onClick={() => { setDeleteError(""); setDeleteTargets([...selectedIds]); }}
+          className="rounded-xl border border-danger-200 bg-danger-50 px-4 py-2.5 text-sm font-semibold text-danger-700 hover:bg-danger-100 disabled:opacity-50">
+          Delete selected
+        </button>
+      </div>
+
       <div className="mt-6 overflow-x-auto rounded-2xl border border-hairline bg-white">
         <table className="min-w-full text-left text-sm">
           <thead className="bg-canvas-soft text-ink-soft">
             <tr>
+              <th className="px-4 py-3">
+                <input type="checkbox" aria-label="Select all deletable backups" checked={allSelected}
+                  ref={element => { if (element) element.indeterminate = selectedIds.size > 0 && !allSelected; }}
+                  disabled={loading || busy || !selectableBackups.length}
+                  onChange={() => setSelectedIds(allSelected ? new Set() : new Set(selectableBackups.map(backup => backup.id)))}
+                  className="h-4 w-4 accent-[var(--color-brand-700)]" />
+              </th>
               <th className="px-4 py-3">Backup file</th>
               <th className="px-4 py-3">Created</th>
               <th className="px-4 py-3">Size</th>
@@ -161,21 +235,26 @@ export function AdminBackupPage() {
           <tbody>
             {loading ? (
               <tr>
-                <td className="px-4 py-6 text-ink-soft" colSpan="5">
+                <td className="px-4 py-6 text-ink-soft" colSpan="6">
                   Loading backups...
                 </td>
               </tr>
             ) : null}
             {!loading && backups.length === 0 ? (
               <tr>
-                <td className="px-4 py-6 text-ink-soft" colSpan="5">
+                <td className="px-4 py-6 text-ink-soft" colSpan="6">
                   No backups have been created.
                 </td>
               </tr>
             ) : null}
             {!loading
               ? backups.map((backup) => (
-                  <tr key={backup.id} className="border-t border-hairline">
+                  <tr key={backup.id} className={`border-t border-hairline ${selectedIds.has(backup.id) ? "bg-brand-50/60" : ""}`}>
+                    <td className="px-4 py-3">
+                      <input type="checkbox" aria-label={`Select ${backup.fileName}`} checked={selectedIds.has(backup.id)}
+                        disabled={loading || busy || !["COMPLETED", "RESTORED", "FAILED"].includes(backup.status)}
+                        onChange={() => toggleSelection(backup.id)} className="h-4 w-4 accent-[var(--color-brand-700)]" />
+                    </td>
                     <td className="px-4 py-3 font-medium text-ink-soft">
                       {backup.fileName}
                     </td>
@@ -191,6 +270,7 @@ export function AdminBackupPage() {
                         <div className="flex gap-3">
                           <button
                             type="button"
+                            disabled={busy}
                             onClick={() => download(backup)}
                             className="font-semibold text-brand-700 hover:underline"
                           >
@@ -198,7 +278,7 @@ export function AdminBackupPage() {
                           </button>
                           <button
                             type="button"
-                            disabled={restoringId === backup.id}
+                            disabled={busy}
                             onClick={() => restore(backup)}
                             className="font-semibold text-danger-600 hover:underline disabled:opacity-50"
                           >
@@ -219,6 +299,10 @@ export function AdminBackupPage() {
           </tbody>
         </table>
       </div>
+      <ConfirmDialog open={Boolean(deleteTargets)} title="Delete selected backups?"
+        description={`Permanently delete ${deleteTargets?.length ?? 0} selected ${deleteTargets?.length === 1 ? "backup" : "backups"} and their files? This cannot be undone. Your current database will stay unchanged.`}
+        confirmLabel="Delete backups" tone="danger" busy={deleting} error={deleteError}
+        onConfirm={deleteSelected} onCancel={() => { if (!deleting) { setDeleteTargets(null); setDeleteError(""); } }} />
     </section>
   );
 }

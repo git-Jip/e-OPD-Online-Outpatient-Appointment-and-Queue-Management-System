@@ -8,6 +8,7 @@ import {
   assignUserRoleSchema,
   auditTrailQuerySchema,
   createManagedUserSchema,
+  deleteBackupsSchema,
   recoverUserMfaSchema,
   restoreBackupSchema,
   roleCodeParamSchema,
@@ -32,6 +33,7 @@ import { readAuditTrailPage } from "../services/auditTrailReadService.js";
 import { resolveClientOrigin } from "../config/allowedOrigin.js";
 import {
   createBackup,
+  deleteBackups,
   getBackupDownload,
   listBackups,
   restoreBackup,
@@ -138,6 +140,12 @@ export async function makeBackup(req, res) {
     message: "Backup created successfully.",
     backup,
   });
+}
+
+export async function deleteSelectedBackups(req, res) {
+  const { backupIds } = deleteBackupsSchema.parse(req.body);
+  const result = await deleteBackups(requestAuditContext(req), backupIds);
+  res.json(result);
 }
 
 export async function downloadBackup(req, res) {

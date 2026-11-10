@@ -3,6 +3,7 @@ import {
   assignUserRole,
   archiveUserAccount,
   createUser,
+  deleteSelectedBackups,
   downloadBackup,
   getArchives,
   getAuditTrail,
@@ -98,6 +99,12 @@ adminRouter.post(
   authorizePermission("MANAGE_BACKUPS"),
   requireReverification,
   makeBackup,
+);
+adminRouter.delete(
+  "/backups",
+  authorizePermission("MANAGE_BACKUPS"),
+  requireReverification,
+  deleteSelectedBackups,
 );
 adminRouter.get(
   "/backups/:id/download",

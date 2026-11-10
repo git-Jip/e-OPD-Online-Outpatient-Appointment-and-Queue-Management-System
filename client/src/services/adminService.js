@@ -66,6 +66,11 @@ export async function createBackup() {
   return response.data.backup;
 }
 
+export async function deleteBackups(backupIds) {
+  const response = await api.delete("/admin/backups", { data: { backupIds } });
+  return response.data;
+}
+
 export async function downloadBackup(backup) {
   const response = await api.get(`/admin/backups/${backup.id}/download`, {
     responseType: "blob",
