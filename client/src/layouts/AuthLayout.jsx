@@ -19,7 +19,7 @@ const pageCopy = {
       "Register once, then use your account to book appointments and follow your outpatient visit.",
   },
   security: {
-    eyebrow: "Account security",
+    eyebrow: "Password and Security",
     title: "Protect your e-OPD account",
     description:
       "Complete the requested security step before continuing to your hospital workspace.",

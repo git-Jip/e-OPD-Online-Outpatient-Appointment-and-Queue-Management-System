@@ -58,16 +58,19 @@ test("sensitive actions reuse the current authenticator session without another 
       }
       assert.equal(state.authenticatedAt, oldSignIn);
     });
-    await t.test("patients without an authenticator use their existing authenticated session", async () => {
+    await t.test("patients use their authenticated session even with historical authenticator enrollment", async () => {
       state.role = "PATIENT";
       state.enrolled = false;
       state.stepUpAt = null;
       assert.equal((await request()).status, 204);
       state.enrolled = true;
       state.verified = false;
-      const response = await request();
-      assert.equal(response.status, 403);
-      assert.equal(response.body.details.code, "PATIENT_MFA_REQUIRED");
+      assert.equal((await request()).status, 204);
+      state.revokedAt = new Date();
+      state.expiresAt = new Date(Date.now() - 1000);
+      assert.equal((await request()).status, 204);
+      state.revokedAt = null;
+      state.expiresAt = new Date(Date.now() + 60 * 60_000);
       state.verified = true;
     });
     await t.test("personnel require an enrolled, valid authenticator session", async () => {

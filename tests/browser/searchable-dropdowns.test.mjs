@@ -27,6 +27,7 @@ const entry = `
     const [doctor,setDoctor]=useState('all');
     const [mutable,setMutable]=useState('gastro');
     const [options,setOptions]=useState(baseOptions);
+    const [boundaryCount,setBoundaryCount]=useState(4);
     const [modal,setModal]=useState(false);
     const [draft,setDraft]=useState('Unsaved clinic note');
     const [modalValue,setModalValue]=useState('');
@@ -60,6 +61,19 @@ const entry = `
         </SearchableSelect>
         <button type="button" onClick={()=>setOptions([['gastro','Digestive clinic'],['cardio','Cardiology']])}>Update choices</button>
         <button type="button" onClick={()=>{setOptions([['cardio','Cardiology']]);setMutable('');}}>Remove selected choice</button>
+        <label htmlFor="boundary">Boundary choices</label>
+        <SearchableSelect id="boundary" name="boundary" required defaultValue="alpha" className="aesthetic-input">
+          <option value="alpha">Alpha</option>
+          <optgroup label="Other choices">
+            <option value="beta" disabled>Beta</option>
+            <option value="gamma">Gamma</option>
+            <option value="delta">Delta</option>
+            {boundaryCount===5?<option value="epsilon">Epsilon</option>:null}
+            <option value="hidden" hidden>Hidden choice</option>
+          </optgroup>
+        </SearchableSelect>
+        <button type="button" onClick={()=>setBoundaryCount(4)}>Use four choices</button>
+        <button type="button" onClick={()=>setBoundaryCount(5)}>Use five choices</button>
         <button type="submit" className="btn-primary">Save selection</button>
       </form>
       <output className="block break-all" data-testid="event-details">{JSON.stringify(eventDetails)}</output>
@@ -139,14 +153,53 @@ try {
   await save.click();
   await expect(page.getByTestId("submitted")).toContainText('"specialty":"neuro"');
 
+  // Four visible rows stay simple; five become searchable, including disabled rows.
+  const boundary = page.getByRole("combobox", { name: "Boundary choices", exact: true });
+  await expect(boundary).toHaveAttribute("readonly", "");
+  await expect(boundary).toHaveAttribute("aria-autocomplete", "none");
+  await boundary.click();
+  await expect(boundary).toHaveValue("Alpha");
+  await expect(boundary).not.toHaveAttribute("placeholder", "Type to search...");
+  await expect(options).toHaveText(["Alpha", "Beta", "Gamma", "Delta"]);
+  await expect(options.filter({ hasText: "Beta" })).toHaveAttribute("aria-disabled", "true");
+  await boundary.press("ArrowDown");
+  await boundary.press("Space");
+  await expect(boundary).toHaveValue("Gamma");
+  await expect(boundary).toHaveAttribute("aria-expanded", "false");
+  await save.click();
+  await expect(page.getByTestId("submitted")).toContainText('"boundary":"gamma"');
+  await page.getByRole("button", { name: "Use five choices", exact: true }).click();
+  await expect(boundary).toBeEditable();
+  await expect(boundary).toHaveAttribute("aria-autocomplete", "list");
+  await boundary.fill("eps");
+  await expect(options).toHaveText("Epsilon");
+  await expect(boundary).toBeEditable();
+  // Change the catalog without blurring so a stale query cannot hide the small list.
+  await page.getByRole("button", { name: "Use four choices", exact: true }).dispatchEvent("click");
+  await expect(boundary).toHaveAttribute("readonly", "");
+  await expect(boundary).toHaveAttribute("aria-autocomplete", "none");
+  await expect(boundary).toHaveValue("Gamma");
+  await expect(options).toHaveText(["Alpha", "Beta", "Gamma", "Delta"]);
+  await boundary.press("Escape");
+  await boundary.press("Space");
+  await expect(boundary).toHaveAttribute("aria-expanded", "true");
+  await boundary.press("Tab");
+  await expect(boundary).toHaveAttribute("aria-expanded", "false");
+  await expect(boundary).toHaveValue("Gamma");
+  await page.getByRole("button", { name: "Use five choices", exact: true }).click();
+  await boundary.fill("EPSILON");
+  await boundary.press("Enter");
+  await save.click();
+  await expect(page.getByTestId("submitted")).toContainText('"boundary":"epsilon"');
+
   // Typing never saves a made-up value; leaving returns to the committed choice.
   await specialty.fill("No imaginary clinic");
   await expect(options).toHaveCount(0);
   await doctor.click();
   await expect(specialty).toHaveValue("Neurology");
-  await doctor.fill("ReYeS");
-  await expect(options).toHaveText("Amelia Reyes");
-  await options.click();
+  await expect(doctor).toHaveAttribute("readonly", "");
+  await expect(options).toHaveText(["All doctors", "Amelia Reyes", "Gabriel Santos"]);
+  await options.getByText("Amelia Reyes", { exact: true }).click();
   await expect(doctor).toHaveValue("Amelia Reyes");
   await expect(specialty).toHaveValue("Neurology");
 
@@ -169,13 +222,14 @@ try {
   await expect(doctor).toBeFocused();
 
   // All/empty choices remain available and native disabled/current values display.
-  await doctor.fill("All doctors");
-  await options.click();
+  await doctor.click();
+  await options.getByText("All doctors", { exact: true }).click();
   await expect(doctor).toHaveValue("All doctors");
   const historical = page.getByRole("combobox", { name: "Historical specialty", exact: true });
   await expect(historical).toHaveValue("Retired clinic (current)");
-  await historical.fill("retired");
-  await expect(options).toHaveAttribute("aria-disabled", "true");
+  await historical.click();
+  await expect(historical).toHaveAttribute("readonly", "");
+  await expect(options.getByText("Retired clinic (current)", { exact: true })).toHaveAttribute("aria-disabled", "true");
   await historical.press("Escape");
   await expect(page.getByRole("combobox", { name: "Locked role", exact: true })).toBeDisabled();
   await expect(page.getByRole("combobox", { name: "Inherited locked role", exact: true })).toBeDisabled();
@@ -189,14 +243,14 @@ try {
   await options.click();
   await page.getByRole("button", { name: "Update choices", exact: true }).click();
   await expect(live).toHaveValue("Digestive clinic");
-  await live.fill("neuro");
-  await expect(options).toHaveCount(0);
+  await live.click();
+  await expect(live).toHaveAttribute("readonly", "");
+  await expect(options).toHaveText(["Select live choice", "Digestive clinic", "Cardiology"]);
   await live.press("Escape");
   await page.getByRole("button", { name: "Remove selected choice", exact: true }).click();
   await expect(live).toHaveValue("Select live choice");
-  await live.fill("card");
-  await expect(options).toHaveText("Cardiology");
-  await options.click();
+  await live.click();
+  await options.getByText("Cardiology", { exact: true }).click();
   await save.click();
   await expect(page.getByTestId("submitted")).toContainText('"mutable":"cardio"');
 
@@ -244,16 +298,14 @@ try {
   await expect(child).toBeVisible();
   await child.click();
   const beforeTyping = requests.length;
-  await child.fill("ne");
-  await expect(options).toHaveText("NEURO");
-  await child.fill("pu");
-  await expect(options).toHaveText("PULMO");
-  await options.click();
-  assert.equal(requests.length, beforeTyping, "Typing filters loaded choices without extra requests.");
+  await expect(child).toHaveAttribute("readonly", "");
+  await expect(options).toHaveText(["Select sub-specialization (optional)", "GASTRO", "NEURO", "PULMO"]);
+  await options.getByText("PULMO", { exact: true }).click();
+  assert.equal(requests.length, beforeTyping, "Selecting loaded choices must not add catalog requests.");
   await expect(child).toHaveValue("PULMO");
 
   assert.deepEqual(errors, []);
-  console.log("PASS: searchable choices, real form values, keyboard/required/disabled behavior, dependent catalog reuse, modal drafts, clipping, and 320px layout.");
+  console.log("PASS: four/five visible-choice threshold, hidden/disabled rows, dynamic mode changes, simple-picker keyboard controls, controlled/uncontrolled native form values, required/disabled behavior, catalog reuse, modal drafts, clipping, and 320px layout.");
 } finally {
   await browser?.close();
   await server.close();

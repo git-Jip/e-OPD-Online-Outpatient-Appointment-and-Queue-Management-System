@@ -81,9 +81,9 @@ Notifications addressed to the account are opened from the topbar dropdown or
 the notifications page, and the read state is saved when one or all unread items
 are marked as read.
 
-### Figure 09: Process Flowchart of Account Security Module
+### Figure 09: Process Flowchart of Password and Security Module
 
-![Process flowchart of the Account Security module.](./flowcharts/09-account-security.png)
+![Process flowchart of the Password and Security module.](./flowcharts/09-account-security.png)
 
 The figure shows the account security actions for an administrator.
 Authenticator enrollment is required before the personnel workspace opens,

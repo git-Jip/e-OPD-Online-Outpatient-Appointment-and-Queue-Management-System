@@ -15,7 +15,8 @@ export async function selectDropdown(combobox, value) {
     if (option.disabled || option.parentElement?.disabled) throw new Error(`Choice ${expected} is disabled.`);
     return option.label;
   }, value);
-  await combobox.fill(label);
+  if (await combobox.evaluate((element) => element.readOnly)) await combobox.click();
+  else await combobox.fill(label);
   await combobox.page().getByRole("option", { name: label, exact: true }).and(
     combobox.page().locator(`[data-value=${JSON.stringify(value)}]`),
   ).click();

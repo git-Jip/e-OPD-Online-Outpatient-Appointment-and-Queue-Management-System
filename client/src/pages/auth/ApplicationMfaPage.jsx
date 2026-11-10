@@ -25,7 +25,7 @@ export function ApplicationMfaPage() {
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
-    if (loading || !supabaseSignedIn || user?.personnelPasswordSetupRequired) return undefined;
+    if (loading || !supabaseSignedIn || user?.role === "PATIENT" || user?.personnelPasswordSetupRequired) return undefined;
     let active = true;
     const showEnrollment = async (request) => {
       setBusy(true);
@@ -67,10 +67,13 @@ export function ApplicationMfaPage() {
         if (active) setError(getApiError(requestError));
       });
     return () => { active = false; };
-  }, [supabaseSignedIn, loading, reload, user?.personnelPasswordSetupRequired]);
+  }, [supabaseSignedIn, loading, reload, user?.role, user?.personnelPasswordSetupRequired]);
 
   if (!loading && !supabaseSignedIn) {
     return <Navigate to="/login" replace />;
+  }
+  if (!loading && user?.role === "PATIENT") {
+    return <Navigate to={getUserHomePath(user)} replace />;
   }
   if (!loading && user?.personnelPasswordSetupRequired) {
     return <Navigate to={personnelPasswordSetupPath} replace />;

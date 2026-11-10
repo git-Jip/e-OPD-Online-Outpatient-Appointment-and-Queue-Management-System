@@ -45,7 +45,7 @@ test("current Clerk recovery validates and audits a supplied offline verifier", 
     user: {
       async findUnique({ where }) {
         if (where.id === userId) return { id: userId, status: "ACTIVE",
-          firebaseUid: "clerk:user_target", role: { isActive: true } };
+          firebaseUid: "supabase:user_target", role: { code: "DOCTOR", isActive: true } };
         if (where.email === verifierEmail) return verifier;
         return null;
       },
@@ -87,7 +87,7 @@ test("enabled recovery entry validates verifier and revokes sessions before rese
   const database = {
     user: { async findUnique({ where }) {
       if (where.id === userId) return { id: userId, status: "ACTIVE",
-        firebaseUid: "clerk:user_target", role: { isActive: true } };
+        firebaseUid: "supabase:user_target", role: { code: "DOCTOR", isActive: true } };
       if (where.email === verifierEmail) return verifier;
       return null;
     } },

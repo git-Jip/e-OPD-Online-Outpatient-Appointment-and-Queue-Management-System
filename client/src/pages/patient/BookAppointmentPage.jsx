@@ -15,9 +15,9 @@ import {
   getDoctorMonthlyAvailability,
   getDoctors,
 } from "../../services/patientService.js";
-import { getLocalDateText } from "../../utils/date.js";
+import { getHospitalDateText } from "../../utils/date.js";
 
-const today = getLocalDateText();
+const today = getHospitalDateText();
 const dailyVisitLimitMessage = "You already have a visit on this date. You can book another day.";
 
 function getDoctorField(doctor) {
@@ -153,6 +153,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
   const [checking, setChecking] = useState(false);
   const [booking, setBooking] = useState(false);
   const [loadingDoctors, setLoadingDoctors] = useState(true);
+  const [todayClinicAvailability, setTodayClinicAvailability] = useState(null);
   const [patientVisits, setPatientVisits] = useState([]);
   const [checkingPatientVisits, setCheckingPatientVisits] = useState(true);
   const [patientVisitsError, setPatientVisitsError] = useState("");
@@ -309,6 +310,28 @@ export function BookAppointmentPage({ directoryMode = false }) {
     () => doctors.find((doctor) => doctor.id === doctorId),
     [doctors, doctorId],
   );
+  const todayClinic = todayClinicAvailability?.doctorId === doctorId
+    ? todayClinicAvailability
+    : null;
+  const canJoinTodayClinic = todayClinic?.hasClinicSchedule === true;
+
+  useEffect(() => {
+    if (isScheduling || !offersMethod(selectedDoctor, "SCHEDULE")) return undefined;
+
+    let isActive = true;
+    setTodayClinicAvailability(null);
+    getDoctorAvailability(doctorId, today)
+      .then((result) => {
+        if (isActive) {
+          setTodayClinicAvailability({ doctorId, hasClinicSchedule: result.hasClinicSchedule === true });
+        }
+      })
+      .catch(() => {
+        if (isActive) setTodayClinicAvailability({ doctorId, failed: true });
+      });
+
+    return () => { isActive = false; };
+  }, [doctorId, selectedDoctor, isScheduling, realtimeRevision]);
   const doctorFields = useMemo(
     () =>
       Array.from(new Set(doctors.map(getDoctorField)))
@@ -357,6 +380,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
       setError("This consultation type is not available for the selected doctor.");
       return;
     }
+    if (nextBookingPath === "SCHEDULE" && !canJoinTodayClinic) return;
 
     setBookingPath(nextBookingPath);
     setDetailsOpen(false);
@@ -640,13 +664,26 @@ export function BookAppointmentPage({ directoryMode = false }) {
 
                   <div className="mt-6 grid gap-3">
                     {offersMethod(selectedDoctor, "SCHEDULE") ? (
-                      <button
-                        type="button"
-                        onClick={() => startBooking("SCHEDULE")}
-                        className="primary-action w-full"
-                      >
-                        Join today&apos;s clinic list
-                      </button>
+                      <div className="grid gap-2">
+                        <button
+                          type="button"
+                          onClick={() => startBooking("SCHEDULE")}
+                          disabled={!canJoinTodayClinic}
+                          aria-describedby={!canJoinTodayClinic ? "today-clinic-status" : undefined}
+                          className="primary-action w-full"
+                        >
+                          Join today&apos;s clinic list
+                        </button>
+                        {!canJoinTodayClinic ? (
+                          <p id="today-clinic-status" role="status" className="text-xs leading-5 text-ink-soft">
+                            {!todayClinic
+                              ? "Checking today's clinic schedule..."
+                              : todayClinic.failed
+                                ? "Unable to check today's clinic schedule. Refresh to try again."
+                                : "No clinic schedule today."}
+                          </p>
+                        ) : null}
+                      </div>
                     ) : null}
                     {offersMethod(selectedDoctor, "APPOINTMENT") ? (
                       <button

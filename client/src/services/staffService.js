@@ -15,6 +15,11 @@ export async function getStaffDoctors(query = {}) {
   return response.data.doctors;
 }
 
+export async function getStaffSchedules(query) {
+  const response = await api.get("/staff/schedules", { params: query });
+  return response.data;
+}
+
 export async function searchStaffPatients(search, { signal } = {}) {
   const response = await api.get("/staff/patients", {
     params: { search },

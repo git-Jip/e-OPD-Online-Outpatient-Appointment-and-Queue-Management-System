@@ -265,7 +265,7 @@ function PatientProfileContent() {
               disabled
             />
             <p className="mt-1.5 text-sm font-semibold text-ink-soft">
-              Your verified sign-in address. Change it from Account security.
+              Your verified sign-in address. Change it from Password and Security.
             </p>
           </div>
           <FormField label="Contact number" name="contactNumber" required value={profile.contactNumber} onChange={updateField} inputMode="numeric" />

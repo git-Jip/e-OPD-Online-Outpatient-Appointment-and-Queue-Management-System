@@ -1,6 +1,6 @@
 # OPD Staff Modules
 
-The OPD Staff role provides operational control for patient intake, walk-in registration, appointment processing, payment monitoring, reports, profile management, and notifications. OPD staff routes require OPD Operations permission and operate across OPD doctors and patients rather than a single assigned doctor.
+The OPD Staff role provides operational control for patient intake, walk-in registration, appointment processing, doctor schedule monitoring, payment monitoring, reports, profile management, and notifications. OPD staff routes require OPD Operations permission and operate across OPD doctors and patients rather than a single assigned doctor.
 
 ## 1.1 Staff Dashboard Module
 
@@ -248,23 +248,23 @@ The Notification List submodule displays persisted notifications for the staff a
 
 The Read Status Management submodule allows staff to mark individual notifications as read or mark all notifications as read. The Clear button removes read notifications from the inbox and keeps unread notifications visible.
 
-## 1.9 Account Security Module
+## 1.9 Password and Security Module
 
 When an existing OPD staff authenticator session expires or is revoked, e-OPD signs the browser out fully and returns it to sign-in, including after session restoration. A fresh sign-in still requires authenticator verification. No additional inactivity timer is used.
 
-The Account Security Module lets OPD staff manage a Clerk username, sign-in methods, required authenticator-app MFA, backup codes, passwords, connected accounts, and active sessions. OPD staff cannot access the personnel workspace or protected APIs until an authenticator is enrolled and the current session has verified the second factor. Protected personnel actions generally require recent strict multi-factor reverification; account-code issuance, older-record connection and pending-request refusal use the current authenticator-backed staff session without an extra prompt. OPD staff retain read-only payment monitoring; payment verification remains with the assigned doctor's secretary.
+The Password and Security Module lets OPD staff manage a Clerk username, sign-in methods, required authenticator-app MFA, backup codes, passwords, connected accounts, and active sessions. OPD staff cannot access the personnel workspace or protected APIs until an authenticator is enrolled and the current session has verified the second factor. Protected personnel actions generally require recent strict multi-factor reverification; account-code issuance, older-record connection and pending-request refusal use the current authenticator-backed staff session without an extra prompt. OPD staff retain read-only payment monitoring; payment verification remains with the assigned doctor's secretary.
 
-### Figure 9: Hierarchical Diagram of Account Security Module
+### Figure 9: Hierarchical Diagram of Password and Security Module
 
 ```mermaid
 flowchart TB
-    M["Account Security<br/>1.9"]
+    M["Password and Security<br/>1.9"]
     M --> A["MFA and Recovery Codes<br/>1.9.1"]
     M --> B["Sign-in Methods and Sessions<br/>1.9.2"]
     M --> C["Email-Verified Password Change<br/>1.9.3"]
 ```
 
-This figure illustrates the Account Security Module, which consists of MFA and Recovery Codes, Sign-in Methods and Sessions, and Email-Verified Password Change submodules.
+This figure illustrates the Password and Security Module, which consists of MFA and Recovery Codes, Sign-in Methods and Sessions, and Email-Verified Password Change submodules.
 
 ### 1.9.1 MFA and Recovery Codes
 
@@ -277,3 +277,30 @@ The Sign-in Methods and Sessions submodule supports password and connected-accou
 ### 1.9.3 Email-Verified Password Change
 
 The Email-Verified Password Change submodule sends a six-digit Clerk code to the staff member's verified primary email before accepting the current and replacement passwords. A successful change revokes the staff member's other sessions.
+
+## 1.10 Schedules Module
+
+The Schedules Module provides read-only monitoring of clinic hours and schedule changes across doctors with active accounts. It uses the staff member's existing OPD Operations permission. Doctors and their assigned secretaries retain schedule management.
+
+### Figure 10: Hierarchical Diagram of Schedules Module
+
+```mermaid
+flowchart TB
+    M["Schedules<br/>1.10"]
+    M --> A["Doctor Schedule List<br/>1.10.1"]
+    M --> B["Doctor Schedule Details<br/>1.10.2"]
+```
+
+This figure illustrates the Schedules Module, which consists of Doctor Schedule List and Doctor Schedule Details submodules.
+
+### 1.10.1 Doctor Schedule List
+
+The Doctor Schedule List submodule opens on the current hospital date and presents doctor names, specializations, and rooms in a compact table. Staff may choose another date, narrow the list by specialization, or select one doctor. The doctor filter follows the selected specialization. Selecting a doctor's row opens the schedule details; the doctor-name control also supports keyboard selection. Changing a filter or date closes those details.
+
+The view reloads when the application receives a live data-change event or the browser window regains focus. A failed load clears the displayed records and details until a successful update. The list does not book visits, change schedules, or modify patient and queue records.
+
+### 1.10.2 Doctor Schedule Details
+
+The Doctor Schedule Details submodule opens a dialog for the selected doctor, showing the specialization, room when recorded, and by-schedule and by-appointment clinic hours for the selected date. Full-day and timed unavailability are removed from the displayed hours, while additional clinic hours are included. Schedule changes show their times and recorded reasons. A doctor who is not accepting online appointments remains visible with that state identified. Clinic hours do not guarantee a free appointment slot and do not indicate that the queue is open.
+
+The same dialog displays weekly clinic hours immediately, including active recurring schedules that have not ended before the selected date and schedules that start later. By schedule appears on the left and By appointment on the right; narrow screens stack those groups in the same order. Sessions supporting both methods appear in both groups. Each group presents the weekday, clinic hours, and effective dates, with online queue registration opening times in By schedule and appointment duration in By appointment. These recurring hours remain separate from the selected date's schedule changes. Staff may close the dialog through Close or Escape to return to the list.

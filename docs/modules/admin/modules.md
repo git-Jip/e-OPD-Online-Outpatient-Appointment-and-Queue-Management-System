@@ -68,7 +68,7 @@ The Account Archiving submodule allows administrators to archive user accounts a
 
 ### 1.2.6 MFA Recovery
 
-The MFA Recovery submodule allows a different administrator to reset a Clerk-linked user's MFA only after the hospital has verified that user's identity. The administrator records how identity was verified, completes strict MFA reverification for the recovery action, and then removes the target user's enrolled MFA methods and revokes every active Clerk session. A patient may sign in without reenrolling and may add an authenticator again from Account Security. Personnel access remains blocked until the user enrolls an authenticator again and signs in with the second factor. The action is written to the audit trail, self-reset is blocked, and unlinked or unavailable accounts cannot use this workflow.
+The MFA Recovery submodule allows a different administrator to reset a linked personnel account's e-OPD authenticator after the hospital verifies the user's identity. The administrator records the identity-verification evidence and reason and uses the current authenticated personnel session. Recovery resets the target's authenticator and revokes active application sessions. Personnel access remains blocked until the user enrolls an authenticator again and verifies the second factor. Patient accounts are excluded. The action is written to the audit trail; self-reset, unlinked accounts, and unavailable accounts are blocked.
 
 ## 1.3 Access Privileges Module
 
@@ -243,24 +243,24 @@ The Notification List submodule displays the administrator's notifications on th
 
 The Read Status Management submodule allows administrators to mark one notification as read or mark all unread notifications as read. Notification records are scoped to the authenticated user, so administrators manage only notifications addressed to their own account.
 
-## 1.9 Account Security Module
+## 1.9 Password and Security Module
 
 When an existing administrator authenticator session expires or is revoked, e-OPD signs the browser out fully and returns it to sign-in, including after session restoration. A fresh sign-in still requires authenticator verification. No additional inactivity timer is used.
 
-The Account Security Module provides Clerk-managed username, sign-in, and security settings for the administrator's own account. Authenticator-app MFA is required, and the administrator cannot access the personnel workspace or protected APIs until an authenticator is enrolled and the current session has verified the second factor.
+The Password and Security Module provides Clerk-managed username, sign-in, and security settings for the administrator's own account. Authenticator-app MFA is required, and the administrator cannot access the personnel workspace or protected APIs until an authenticator is enrolled and the current session has verified the second factor.
 
-### Figure 9: Hierarchical Diagram of Account Security Module
+### Figure 9: Hierarchical Diagram of Password and Security Module
 
 ```mermaid
 flowchart TB
-    M["Account Security<br/>1.9"]
+    M["Password and Security<br/>1.9"]
     M --> A["MFA and Backup Codes<br/>1.9.1"]
     M --> B["Sign-in Methods and Active Sessions<br/>1.9.2"]
     M --> C["Sensitive-Action Reverification<br/>1.9.3"]
     M --> D["Email-Verified Password Change<br/>1.9.4"]
 ```
 
-This figure illustrates the Account Security Module, which consists of MFA and Backup Codes, Sign-in Methods and Active Sessions, Sensitive-Action Reverification, and Email-Verified Password Change submodules.
+This figure illustrates the Password and Security Module, which consists of MFA and Backup Codes, Sign-in Methods and Active Sessions, Sensitive-Action Reverification, and Email-Verified Password Change submodules.
 
 ### 1.9.1 MFA and Backup Codes
 

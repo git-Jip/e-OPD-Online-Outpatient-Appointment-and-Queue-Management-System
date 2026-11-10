@@ -62,7 +62,7 @@ The Doctor Profile submodule presents the selected doctor's name, specialization
 
 ### 1.2.3 Clinic and Booking Availability
 
-The Clinic and Booking Availability submodule shows the selected doctor's clinic-day information and booking methods. For by-appointment requests, a responsive scheduler card provides month navigation, disables past dates and elapsed times, and presents only complete visit times aligned to the doctor's schedule. Booked times and times affected by a partial absence are unavailable; the secretary must still approve a request. By-schedule booking remains limited to the current clinic day and configured opening time.
+The Clinic and Booking Availability submodule shows the selected doctor's clinic-day information and booking methods. For by-appointment requests, a responsive scheduler card provides month navigation, disables past dates and elapsed times, and presents only complete visit times aligned to the doctor's schedule. Booked times and times affected by a partial absence are unavailable; the secretary must still approve a request. By-schedule booking remains limited to the current clinic day and configured opening time. The doctor profile disables joining today's clinic list until today's schedule is verified and when the doctor has no by-schedule clinic today, using the hospital's date.
 
 ### 1.2.4 Appointment Booking
 
@@ -220,7 +220,7 @@ The Patient Type Selection submodule appears when profile completion is required
 
 ### 1.7.2 Patient Information Form
 
-The Patient Information Form submodule collects and updates the patient's name, contact number, gender when provided, date of birth, address, city, province, and postal code. The account email address is shown but not editable here, because it is the address verified at sign-in and is managed from Account Security. A contact number may be shared with a family member, so it is not required to be unique.
+The Patient Information Form submodule collects and updates the patient's name, contact number, gender when provided, date of birth, address, city, province, and postal code. The account email address is shown but not editable here, because it is the address verified at sign-in and is managed from Password and Security. A contact number may be shared with a family member, so it is not required to be unique.
 
 ### 1.7.3 Hospital History Fields
 
@@ -258,36 +258,26 @@ The Notification List submodule displays persisted notifications for the patient
 
 The Read Status Management submodule allows the patient to mark individual notifications as read or mark all notifications as read. The Clear button removes read notifications from the inbox and keeps unread notifications visible.
 
-## 1.9 Account Security Module
+## 1.9 Password and Security Module
 
-The Account Security Module lets the patient request a verified-email password-reset link, manage optional e-OPD authenticator MFA and one-time recovery codes, and revoke active app sessions. Patients sign in with verified email/password or Google. Protected profile changes require recent first-factor proof or, when enrolled, recent authenticator proof. Downloading their own released medical documents and normal payment actions use the signed-in session without an extra prompt while ownership, release, and payment checks continue to apply.
+The Password and Security Module lets the patient request a verified-email password-reset link and review or revoke active application sessions. Patients sign in with verified email/password or Google and use their active session for authenticated actions. Patient accounts do not enroll or verify an e-OPD authenticator, including accounts with historical authenticator enrollment. Role, permission, ownership, document-release, and payment checks continue to apply.
 
-### Figure 9: Hierarchical Diagram of Account Security Module
+### Figure 9: Hierarchical Diagram of Password and Security Module
 
 ```mermaid
 flowchart TB
-    M["Account Security<br/>1.9"]
-    M --> A["MFA and Recovery Codes<br/>1.9.1"]
-    M --> B["Sign-in Methods and Sessions<br/>1.9.2"]
-    M --> C["Sensitive-Action Reverification<br/>1.9.3"]
-    M --> D["Verified-Email Password Reset<br/>1.9.4"]
+    M["Password and Security<br/>1.9"]
+    M --> A["Active Sessions<br/>1.9.1"]
+    M --> B["Verified-Email Password Reset<br/>1.9.2"]
 ```
 
-This figure illustrates the Account Security Module, which consists of MFA and Recovery Codes, Sign-in Methods and Sessions, Sensitive-Action Reverification, and Verified-Email Password Reset submodules.
+This figure illustrates the Password and Security Module, which consists of Active Sessions and Verified-Email Password Reset submodules.
 
-### 1.9.1 MFA and Recovery Codes
+### 1.9.1 Active Sessions
 
-The MFA and Recovery Codes submodule allows the patient to enroll an e-OPD authenticator app and manage one-time e-OPD recovery codes. Enrollment is optional for the Patient role.
+The Active Sessions submodule identifies the current device and other locally tracked sessions. The patient may revoke another session or sign out of the current session without an authenticator challenge.
 
-### 1.9.2 Sign-in Methods and Sessions
-
-The Sign-in Methods and Sessions submodule supports password reset requests and review or revocation of locally tracked sessions.
-
-### 1.9.3 Sensitive-Action Reverification
-
-The Sensitive-Action Reverification submodule requires recent Supabase first-factor proof for protected profile updates when the patient has not enrolled an authenticator, or recent e-OPD authenticator proof when enrolled. Downloads of the patient's own released medical documents and payment actions do not request this additional challenge.
-
-### 1.9.4 Verified-Email Password Reset
+### 1.9.2 Verified-Email Password Reset
 
 The Verified-Email Password Reset submodule sends a Supabase recovery link to the verified email. After the user sets a replacement password, e-OPD revokes locally tracked sessions and Supabase signs out its sessions.
 

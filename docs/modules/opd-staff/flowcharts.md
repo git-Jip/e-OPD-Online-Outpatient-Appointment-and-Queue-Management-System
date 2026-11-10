@@ -84,9 +84,9 @@ records creates a notification, which staff open from the topbar dropdown or the
 notifications page, and the read state is saved when one or all are marked as
 read.
 
-### Figure 09: Process Flowchart of Account Security Module
+### Figure 09: Process Flowchart of Password and Security Module
 
-![Process flowchart of the Account Security module.](./flowcharts/09-account-security.png)
+![Process flowchart of the Password and Security module.](./flowcharts/09-account-security.png)
 
 The figure shows the account security actions for OPD staff. Authenticator
 enrollment is required before the personnel workspace opens, protected personnel
@@ -105,3 +105,26 @@ account with the person present before connecting the record, or refuse with a
 reason. Earlier pending requests remain visible for this counter workflow. The
 action uses the staff member's signed-in MFA session and separate permission,
 without another Clerk reverification prompt. Decisions are audited.
+
+### Figure 11: Process Flowchart of Schedules Module
+
+```mermaid
+flowchart TD
+    A([Start]) --> B[Open Schedules]
+    B --> C[Load doctor schedules for the current hospital date]
+    C --> D[Choose specialization, doctor, and date filters]
+    D --> E[Display doctor names, specializations, and rooms]
+    E --> F[Select a doctor row]
+    F --> G[Open dialog with selected-date hours, schedule changes, and weekly hours]
+    G --> H[Close schedule details]
+    H --> I{Review another date or doctor?}
+    I -->|Yes| D
+    I -->|No| J([End])
+```
+
+The figure shows read-only schedule monitoring across OPD doctors. Staff filter
+the compact doctor list by specialization, doctor, and date, then select a row
+to open the schedule details. The dialog shows clinic hours after recorded
+unavailability and additional hours are applied, together with schedule changes
+and recurring weekly hours. Doctors who are not accepting online appointments
+remain visible. Schedule editing and visit booking are outside this flow.

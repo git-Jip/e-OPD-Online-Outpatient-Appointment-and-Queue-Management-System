@@ -36,7 +36,7 @@ export function getUserHomePath(user) {
     return personnelPasswordSetupPath;
   }
 
-  if (user?.mfa?.accessBlocked) {
+  if (user?.role !== "PATIENT" && user?.mfa?.accessBlocked) {
     return personnelMfaEnrollmentPath;
   }
 

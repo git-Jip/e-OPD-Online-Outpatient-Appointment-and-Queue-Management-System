@@ -16,6 +16,7 @@ import {
   getAppointments,
   getVisitMonitorQueues,
   getDoctors,
+  getSchedules,
   getProfile,
   processAppointment,
   updateProfile,
@@ -59,6 +60,7 @@ staffRouter.use(
 staffRouter.get("/profile", getProfile);
 staffRouter.put("/profile", requireProfileReverification, updateProfile);
 staffRouter.get("/doctors", getDoctors);
+staffRouter.get("/schedules", getSchedules);
 staffRouter.get("/patients", findPatients);
 staffRouter.post(
   "/patients/:id/invitation/resend",

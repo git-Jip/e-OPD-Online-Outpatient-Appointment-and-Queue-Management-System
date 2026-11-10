@@ -249,7 +249,7 @@ export function AccountSecurityPage() {
   }
 
   return <div className="mx-auto max-w-3xl space-y-6 p-4">
-    <h1 className="text-2xl font-semibold">Account security</h1>
+    <h1 className="text-2xl font-semibold">Password and Security</h1>
     <p className="text-sm text-ink-soft">Signed in as {user.email}</p>
     {error ? <p role="alert" className="rounded-xl bg-danger-50 p-3 text-danger-800">{error}</p> : null}
     {message ? <p role="status" className="rounded-xl bg-brand-50 p-3 text-brand-900">{message}</p> : null}
@@ -260,15 +260,15 @@ export function AccountSecurityPage() {
         Send password reset link
       </button>
     </section>
-    <section className="space-y-3 rounded-2xl border border-hairline bg-white p-5">
+    {user.role !== "PATIENT" ? <section className="space-y-3 rounded-2xl border border-hairline bg-white p-5">
       <h2 className="text-lg font-semibold">Authenticator app</h2>
       <p className="text-sm text-ink-soft">
-        Required for personnel, optional for patients. Contact an administrator if you lose access to your authenticator.
+        Required for hospital personnel. Contact an administrator if you lose access to your authenticator.
       </p>
       <Link to="/account/mfa-enrollment" className="quiet-action inline-block">
         Manage authenticator
       </Link>
-    </section>
+    </section> : null}
     <section className="space-y-3 rounded-2xl border border-hairline bg-white p-5">
       <h2 className="text-lg font-semibold">Active sessions</h2>
       {sessions.length ? sessions.map((session) =>

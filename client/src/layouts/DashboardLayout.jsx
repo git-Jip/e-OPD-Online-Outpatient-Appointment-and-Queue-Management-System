@@ -1095,7 +1095,7 @@ function ProfileMenu({ initials, logout, profilePath, role, userName }) {
             className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-ink transition hover:bg-brand-50 hover:text-brand-900"
           >
             <LineIcon name="shield" className="h-4 w-4" />
-            Account security
+            Password and Security
           </Link>
           <PwaInstallControl menuItem onActivate={() => {
             setOpen(false);

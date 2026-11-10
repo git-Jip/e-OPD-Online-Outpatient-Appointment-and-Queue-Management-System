@@ -18,18 +18,22 @@ export function enforcePersonnelPasswordSetup(user) {
 }
 
 export async function enforceSessionMfa({ authSession, user, database = prisma }) {
+  if (!requiresPersonnelMfa(user.role.code)) return;
   const status = await getApplicationMfaStatus({
     userId: user.id, clerkSessionId: authSession.sessionId,
   }, database);
-  if (requiresPersonnelMfa(user.role.code) &&
-      (!status.enrolled || !status.sessionVerified)) {
+  if (!status.enrolled || !status.sessionVerified) {
     throw new AppError("Complete authenticator verification before accessing hospital tools.",
       403, { code: "PERSONNEL_MFA_REQUIRED" });
   }
-  if (user.role.code === "PATIENT" && status.enrolled && !status.sessionVerified) {
-    throw new AppError("Complete authenticator verification before accessing your account.",
-      403, { code: "PATIENT_MFA_REQUIRED" });
+}
+
+export function requirePersonnelMfaRole(req, _res, next) {
+  if (!requiresPersonnelMfa(req.auth.role)) {
+    throw new AppError("Authenticator access is available only to hospital personnel.",
+      403, { code: "PERSONNEL_ONLY_MFA" });
   }
+  next();
 }
 
 async function authenticateLegacyTestToken(req) {

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { GoogleAuthButton } from "../../components/common/GoogleAuthButton.jsx";
+import { EyeIcon, EyeOffIcon } from "../../components/common/PasswordField.jsx";
 import { PwaInstallControl } from "../../components/common/PwaInstall.jsx";
 import { supabase } from "../../config/supabase.js";
 import { rememberAuthMode, useAuth } from "../../contexts/AuthContext.jsx";
@@ -152,9 +153,12 @@ export function LoginPage() {
               type={showPassword ? "text" : "password"} autoComplete="current-password"
               value={password} onChange={(event) => setPassword(event.target.value)}
               disabled={busy} required />
-            <button type="button" className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-ink-soft"
+            <button type="button"
+              aria-label={showPassword ? "Hide password" : "Show password"}
+              aria-controls="login-password" aria-pressed={showPassword}
+              className="absolute right-3 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-xl text-ink-soft hover:bg-canvas-muted"
               onClick={() => setShowPassword((value) => !value)}>
-              {showPassword ? "Hide" : "Show"}
+              {showPassword ? <EyeOffIcon /> : <EyeIcon />}
             </button>
           </div>
           <button type="submit" className="primary-action w-full" disabled={busy || passwordBlocked}>

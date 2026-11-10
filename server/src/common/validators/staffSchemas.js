@@ -8,6 +8,10 @@ import {
 const optionalText = (maximum) =>
   z.string().trim().max(maximum).optional().or(z.literal(""));
 
+export const staffScheduleQuerySchema = z.object({
+  date: z.string().date(),
+});
+
 export const staffDoctorQuerySchema = z.object({
   date: z.string().date().optional(),
   bookingPath: z.enum(["SCHEDULE", "APPOINTMENT"]).optional(),

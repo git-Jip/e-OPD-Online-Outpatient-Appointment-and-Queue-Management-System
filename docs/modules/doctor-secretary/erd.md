@@ -314,7 +314,7 @@ once, because the pair is the row's primary key.
 - The walk-in flow does not create patient records. It reuses an existing
   `Patient` row; first-time patients are registered by OPD staff, as shown in
   the [OPD staff ERD](../opd-staff/erd.md).
-- The Account Security module is backed by Clerk. This schema holds no table for
+- The Password and Security module is backed by Clerk. This schema holds no table for
   authenticator enrollment, backup codes, or reverification.
 
 **Schema names:** Prisma `Doctor`, `Patient`, `DoctorSecretary`, `Queue`, and

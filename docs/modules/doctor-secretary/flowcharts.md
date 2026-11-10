@@ -108,9 +108,9 @@ assigned doctor's records creates a notification, which the secretary opens from
 the topbar dropdown or the notifications page, and the read state is saved when
 one or all are marked as read.
 
-### Figure 11: Process Flowchart of Account Security Module
+### Figure 11: Process Flowchart of Password and Security Module
 
-![Process flowchart of the Account Security module.](./flowcharts/11-account-security.png)
+![Process flowchart of the Password and Security module.](./flowcharts/11-account-security.png)
 
 The figure shows the account security actions for a secretary. Authenticator
 enrollment is required before the personnel workspace opens, passwords change

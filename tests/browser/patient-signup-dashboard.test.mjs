@@ -352,18 +352,21 @@ try {
     assert.deepEqual(conflict.errors, []);
   } finally { await conflict.close(); }
 
-  for (const [options, heading] of [
-    [{noDraft: true}, "Patient profile setup fallback"],
-    [{blocked: true}, "Authenticator enrollment"],
-  ]) {
-    const test = await fixture(options);
-    try {
-      if (!options.noDraft) await verifySignup(test);
-      await expect(test.page.getByRole("heading", {name: heading, exact: true})).toBeVisible();
-      assert.equal(test.writes().length, 0, "Missing draft or blocked assurance must retain its existing setup gate.");
-      assert.deepEqual(test.errors, []);
-    } finally { await test.close(); }
-  }
+  const missingDraft = await fixture({noDraft: true});
+  try {
+    await expect(missingDraft.page.getByRole("heading", {name: "Patient profile setup fallback", exact: true})).toBeVisible();
+    assert.equal(missingDraft.writes().length, 0, "A missing draft must retain its existing profile setup gate.");
+    assert.deepEqual(missingDraft.errors, []);
+  } finally { await missingDraft.close(); }
+
+  const stalePatientMfa = await fixture({blocked: true});
+  try {
+    await verifySignup(stalePatientMfa);
+    await expect(stalePatientMfa.page.getByRole("heading", {name: "Patient dashboard", exact: true})).toBeVisible();
+    assert.equal(stalePatientMfa.writes().length, 1, "Stale patient MFA must not prevent saving a valid signup draft.");
+    await expect(stalePatientMfa.page.getByRole("heading", {name: "Authenticator enrollment", exact: true})).toHaveCount(0);
+    assert.deepEqual(stalePatientMfa.errors, []);
+  } finally { await stalePatientMfa.close(); }
 
   const stale = await fixture({gate: true});
   try {
@@ -384,7 +387,7 @@ try {
     assert.deepEqual(stale.errors, []);
   } finally { await stale.close(); }
 
-  console.log("Patient signup dashboard checks passed: durable email/Google sync, existing incomplete account, pending link, interrupted sync retry, identity mismatch, profile fallback, MFA, and stale session.");
+  console.log("Patient signup dashboard checks passed: durable email/Google sync, existing incomplete account, pending link, interrupted sync retry, identity mismatch, profile fallback, stale patient MFA, and stale session.");
 } finally {
   await browser?.close();
   await server.close();

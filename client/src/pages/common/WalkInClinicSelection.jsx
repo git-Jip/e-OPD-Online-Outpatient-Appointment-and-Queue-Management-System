@@ -51,13 +51,6 @@ export function WalkInClinicSelection({
             {specializations.map((item) => <option key={item} value={item}>{item}</option>)}
           </SearchableSelect>
         </label>
-        <label className="min-w-0 text-sm font-medium text-ink">
-          Visit type
-          <SearchableSelect aria-label="Visit type" required name="bookingPath" value={visit.bookingPath} onChange={updateVisit} className="aesthetic-input mt-2">
-            <option value="SCHEDULE">By schedule</option>
-            <option value="APPOINTMENT">By appointment</option>
-          </SearchableSelect>
-        </label>
         {doctorSelectable ? (
           <label className="min-w-0 text-sm font-medium text-ink">
             Doctor
@@ -84,6 +77,13 @@ export function WalkInClinicSelection({
             <p className="mt-2 rounded-xl border border-hairline bg-canvas-soft px-3 py-2 text-ink-soft">{fixedDoctorName}</p>
           </div>
         )}
+        <label className="min-w-0 text-sm font-medium text-ink">
+          Visit type
+          <SearchableSelect aria-label="Visit type" required name="bookingPath" value={visit.bookingPath} onChange={updateVisit} className="aesthetic-input mt-2">
+            <option value="SCHEDULE">By schedule</option>
+            <option value="APPOINTMENT">By appointment</option>
+          </SearchableSelect>
+        </label>
         <div className="min-w-0 text-sm font-medium text-ink">
           {isAppointment ? <>
             <span>Visit date</span>

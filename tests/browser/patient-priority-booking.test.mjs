@@ -75,7 +75,7 @@ await context.route("**/api/**", async (route) => {
   if (req.method() === "GET" && url.pathname === "/api/doctors") result = { doctors: [doctor] };
   else if (req.method() === "GET" && url.pathname === "/api/patient/appointments") result = { appointments: [] };
   else if (url.pathname.includes("/monthly-availability")) result = { days: [{ date: "2026-10-19", methods: ["APPOINTMENT"], appointmentSlots: [{ startTime: "09:00", available, reason: available ? null : "TAKEN" }] }] };
-  else if (url.pathname.includes("/availability")) result = { slots: [{ startTime: "09:00", endTime: "09:30" }], bookingStatus: "OPEN" };
+  else if (url.pathname.includes("/availability")) result = { hasClinicSchedule: true, slots: [{ startTime: "09:00", endTime: "09:30" }], bookingStatus: "OPEN" };
   else if (req.method() === "POST" && url.pathname === "/api/patient/appointments") {
     const contentType = req.headers()["content-type"];
     const body = contentType.startsWith("multipart/") ? Object.fromEntries(await new globalThis.Response(req.postDataBuffer(), { headers: { "Content-Type": contentType } }).formData()) : req.postDataJSON();

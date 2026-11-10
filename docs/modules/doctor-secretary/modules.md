@@ -316,24 +316,24 @@ The Notification List submodule displays persisted notifications for the secreta
 
 The Read Status Management submodule allows the secretary to mark individual notifications as read or mark all notifications as read. The Clear button removes read notifications from the inbox and keeps unread notifications visible.
 
-## 1.11 Account Security Module
+## 1.11 Password and Security Module
 
 When an existing secretary authenticator session expires or is revoked, e-OPD signs the browser out fully and returns it to sign-in, including after session restoration. A fresh sign-in still requires authenticator verification. No additional inactivity timer is used. An external queue monitor remains on its number-only unavailable screen after sign-out.
 
-The Account Security Module lets the doctor secretary manage a Clerk username, sign-in methods, required authenticator-app MFA, backup codes, passwords, connected accounts, and active sessions. The secretary cannot access the personnel workspace or protected APIs until an authenticator is enrolled and the current session has verified the second factor. Posting or changing bills, recording clinic-received payment, reviewing exceptional payments, and generating a payment QR use the signed-in session without an extra reverification prompt. Assigned-doctor, payment-state, and gateway-confirmation rules still apply.
+The Password and Security Module lets the doctor secretary manage a Clerk username, sign-in methods, required authenticator-app MFA, backup codes, passwords, connected accounts, and active sessions. The secretary cannot access the personnel workspace or protected APIs until an authenticator is enrolled and the current session has verified the second factor. Posting or changing bills, recording clinic-received payment, reviewing exceptional payments, and generating a payment QR use the signed-in session without an extra reverification prompt. Assigned-doctor, payment-state, and gateway-confirmation rules still apply.
 
-### Figure 11: Hierarchical Diagram of Account Security Module
+### Figure 11: Hierarchical Diagram of Password and Security Module
 
 ```mermaid
 flowchart TB
-    M["Account Security<br/>1.11"]
+    M["Password and Security<br/>1.11"]
     M --> A["MFA and Recovery Codes<br/>1.11.1"]
     M --> B["Sign-in Methods and Sessions<br/>1.11.2"]
     M --> C["Payment Access Control<br/>1.11.3"]
     M --> D["Email-Verified Password Change<br/>1.11.4"]
 ```
 
-This figure illustrates the Account Security Module, which consists of MFA and Recovery Codes, Sign-in Methods and Sessions, Payment Access Control, and Email-Verified Password Change submodules.
+This figure illustrates the Password and Security Module, which consists of MFA and Recovery Codes, Sign-in Methods and Sessions, Payment Access Control, and Email-Verified Password Change submodules.
 
 ### 1.11.1 MFA and Recovery Codes
 

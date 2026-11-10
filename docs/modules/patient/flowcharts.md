@@ -108,15 +108,28 @@ queue status change, or a medical request update. The system prepares the
 message for that activity, sends the notification, and the patient receives and
 reads it in the dropdown or the notifications page.
 
-### Figure 09: Process Flowchart of Account Security Module
+### Figure 09: Process Flowchart of Password and Security Module
 
-![Process flowchart of the Account Security module.](./flowcharts/09-account-security.png)
+```mermaid
+flowchart TD
+    A["Open Password and Security"] --> B{"Choose an action"}
+    B --> C["Request a password reset link"]
+    C --> D["Receive a Supabase link at the verified email"]
+    D --> E["Set a replacement password"]
+    E --> F["Revoke application sessions and sign out Supabase sessions"]
+    B --> G["Review active sessions"]
+    G --> H{"Revoke another session?"}
+    H -->|Yes| I["Revoke the selected session"]
+    H -->|No| J["Continue using the account"]
+    I --> J
+    F --> K["Return to sign in"]
+```
 
-The figure shows the account security actions available to a patient. The
-patient may enroll an authenticator app, which is optional for this role, change
-the password after verifying a six-digit code sent to the verified email, or
-review and revoke active sessions. Clerk applies the change, and a password
-change also revokes the patient's other sessions.
+The figure shows the password and session actions available to a patient.
+Supabase sends a password-reset link to the verified email address. A successful
+password change revokes locally tracked sessions and signs out Supabase
+sessions. Patients may also review and revoke other active sessions. Patient
+authenticator enrollment and verification are unavailable.
 
 ### Figure 10: Process Flowchart of Hospital Record Link Module
 

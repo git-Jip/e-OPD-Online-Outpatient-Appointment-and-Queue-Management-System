@@ -824,7 +824,7 @@ export function MedicalRequestsPage() {
               <div className="flex items-start gap-3">
                 <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand-50 text-sm font-semibold text-brand-800">1</span>
                 <div>
-                  <h2 className="text-lg font-semibold text-ink">Choose your visit</h2>
+                  <h2 className="text-lg font-semibold text-ink">Choose your latest completed consultation</h2>
                   <p className="mt-1 text-sm leading-6 text-ink-soft">Your latest completed visit of each type is available below.</p>
                 </div>
               </div>
