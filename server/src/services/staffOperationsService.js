@@ -1,6 +1,7 @@
 import { afterOperationRollback, operationNow } from "../config/operationContext.js";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { calculateRuleDiscountCents } from "../../../shared/discount.js";
 import { prisma } from "../config/prisma.js";
 import { env } from "../config/env.js";
 import { AppError } from "../common/utils/AppError.js";
@@ -54,6 +55,7 @@ function serializePayment(payment) {
     payment.paymongoQrExpiresAt.getTime() > Date.now() &&
     ["awaiting_next_action", "processing"].includes(qrGatewayStatus);
   const requestDoctor = payment.medicalRequest?.doctor ?? payment.medicalRequest?.appointment?.doctor;
+  const appliedDiscount = payment.discounts?.[0];
 
   return {
     id: payment.id,
@@ -67,6 +69,9 @@ function serializePayment(payment) {
       : null,
     subtotal: Number(payment.subtotal),
     totalDiscount: Number(payment.totalDiscount),
+    appliedDiscount: appliedDiscount
+      ? { id: appliedDiscount.discountRuleId, name: appliedDiscount.ruleName, amount: Number(appliedDiscount.amount) }
+      : null,
     amountDue: Number(payment.amountDue),
     amountPaid: Number(payment.amountPaid),
     method: payment.method,
@@ -152,6 +157,12 @@ function serializePayment(payment) {
   };
 }
 
+const namedDiscountInclude = {
+  where: { ruleName: { not: null } },
+  orderBy: { approvedAt: "desc" },
+  take: 1,
+};
+
 const paymentInclude = {
   appointment: {
     include: {
@@ -168,6 +179,7 @@ const paymentInclude = {
   },
   servicePriceRule: true,
   doctorServicePriceRule: true,
+  discounts: namedDiscountInclude,
   lineItems: {
     orderBy: { sortOrder: "asc" },
   },
@@ -229,6 +241,15 @@ export async function listActiveServicePriceRules(options = {}) {
 }
 
 async function resolveBillingInput(input, doctorId, existing = null) {
+  const discountRule = input.discountRuleId
+    ? await prisma.discountRule.findFirst({
+        where: { id: input.discountRuleId, doctorId, isActive: true },
+        select: { id: true, name: true, valueType: true, value: true },
+      })
+    : null;
+  if (input.discountRuleId && !discountRule) {
+    throw new AppError("Select an active discount for your assigned doctor.", 409);
+  }
   const selectedServiceIds = [...new Set(input.lineItems.map((item) => item.servicePriceRuleId).filter(Boolean))];
   const selectedServices = selectedServiceIds.length
     ? await prisma.doctorServicePriceRule.findMany({
@@ -256,13 +277,37 @@ async function resolveBillingInput(input, doctorId, existing = null) {
     };
   });
   const additionalSubtotal = additionalLineItems.reduce((sum, item) => sum + Math.round(item.amount * 100), 0) / 100;
-  const discountCents = Math.round(input.totalDiscount * 100);
+  const enteredDiscountCents = Math.round(input.totalDiscount * 100);
+  const savedDiscount = existing?.discounts[0];
   const totals = (subtotal) => {
     const subtotalCents = Math.round(subtotal * 100);
-    if (subtotalCents > 100_000_000 || discountCents > subtotalCents) {
-      throw new AppError(discountCents > subtotalCents ? "Discount cannot exceed the subtotal." : "The subtotal cannot exceed PHP 1,000,000.", 400);
+    if (subtotalCents > 100_000_000) {
+      throw new AppError("The subtotal cannot exceed PHP 1,000,000.", 400);
     }
-    return { subtotal: subtotalCents / 100, totalDiscount: discountCents / 100, amountDue: (subtotalCents - discountCents) / 100 };
+    const discountCents = discountRule
+      ? calculateRuleDiscountCents(subtotalCents, discountRule)
+      : enteredDiscountCents;
+    if (discountRule && (discountCents !== enteredDiscountCents || subtotalCents !== Math.round(input.subtotal * 100))) {
+      throw new AppError("The charges or discount changed. Refresh the bill and select the discount again.", 409);
+    }
+    if (discountCents > subtotalCents) {
+      throw new AppError("Discount cannot exceed the subtotal.", 400);
+    }
+
+    const retainDiscount = input.discountRuleId === undefined && savedDiscount &&
+      discountCents === Math.min(Math.round(Number(savedDiscount.amount) * 100), subtotalCents);
+    const appliedDiscount = discountRule
+      ? { id: discountRule.id, name: discountRule.name, amount: discountCents / 100 }
+      : retainDiscount
+        ? { id: savedDiscount.discountRuleId, name: savedDiscount.ruleName, amount: discountCents / 100 }
+        : null;
+    return {
+      subtotal: subtotalCents / 100,
+      totalDiscount: discountCents / 100,
+      amountDue: (subtotalCents - discountCents) / 100,
+      appliedDiscount,
+      selectedDiscountRule: discountRule,
+    };
   };
 
   if (!input.servicePriceRuleId) {
@@ -335,6 +380,58 @@ async function resolveBillingInput(input, doctorId, existing = null) {
       ...additionalLineItems,
     ],
   };
+}
+
+async function confirmDiscountForPosting(transaction, current, existing, billing, doctorId) {
+  if ((billing.appliedDiscount || current?.discounts.length || existing?.discounts.length) &&
+      current?.billRevision !== existing?.billRevision) {
+    throw new AppError("This bill changed. Refresh the payment list before continuing.", 409);
+  }
+  const rule = billing.selectedDiscountRule;
+  if (!rule) return;
+
+  // A rule edit or removal must commit before the bill selects it, or wait until posting is complete.
+  const matched = await transaction.$queryRaw`
+    SELECT "id" FROM "DiscountRule"
+    WHERE "id" = ${rule.id}::uuid
+      AND "doctorId" = ${doctorId}::uuid
+      AND "isActive" = true
+      AND "name" = ${rule.name}
+      AND "valueType" = ${rule.valueType}::"DiscountValueType"
+      AND "value" = ${String(rule.value)}::numeric
+    FOR SHARE
+  `;
+  if (matched.length === 0) {
+    throw new AppError("The discount changed. Refresh the bill and select the discount again.", 409);
+  }
+}
+
+async function saveAppliedDiscount(transaction, paymentId, previous, billing, userId) {
+  const discount = billing.appliedDiscount;
+  if (previous && previous.discountRuleId !== discount?.id) {
+    await transaction.paymentDiscount.delete({
+      where: { paymentId_discountRuleId: { paymentId, discountRuleId: previous.discountRuleId } },
+    });
+  }
+  if (!discount) return;
+
+  const discountKey = { paymentId, discountRuleId: discount.id };
+  if (!billing.selectedDiscountRule) {
+    if (Number(previous.amount) !== discount.amount) {
+      await transaction.paymentDiscount.update({
+        where: { paymentId_discountRuleId: discountKey },
+        data: { amount: discount.amount },
+      });
+    }
+    return;
+  }
+
+  const snapshot = { amount: discount.amount, ruleName: discount.name, approvedById: userId, approvedAt: operationNow() };
+  await transaction.paymentDiscount.upsert({
+    where: { paymentId_discountRuleId: discountKey },
+    update: snapshot,
+    create: { ...discountKey, ...snapshot },
+  });
 }
 
 function paymentChannelFilter(channel) {
@@ -761,7 +858,7 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
   }
   const existing = await prisma.paymentRecord.findUnique({
     where: { appointmentId },
-    include: { lineItems: true },
+    include: { lineItems: true, discounts: namedDiscountInclude },
   });
   if (existing?.status === "VERIFIED") {
     throw new AppError("A verified payment cannot be edited.", 409);
@@ -833,6 +930,7 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
       `;
       const current = await transaction.paymentRecord.findUnique({
         where: { appointmentId },
+        include: { discounts: namedDiscountInclude },
       });
       if (!existing && current && onsitePaymentSubmitted) {
         throw new AppError("The bill was prepared while payment was being recorded. Refresh the bill before continuing.", 409);
@@ -851,6 +949,7 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
       if (await hasBlockingPayMongoCheckout(transaction, current) || hasUnresolvedPayMongoQr(current)) {
         throw new AppError("Resolve the active online payment before changing this bill.", 409);
       }
+      await confirmDiscountForPosting(transaction, current, existing, billing, secretary.assignedDoctorId);
       const payment = await transaction.paymentRecord.upsert({
         where: { appointmentId },
         update: {
@@ -928,6 +1027,7 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
           },
         },
       });
+      await saveAppliedDiscount(transaction, payment.id, current?.discounts[0], billing, userId);
       await transaction.notification.create({
         data: {
           userId: await patientAccountUserId(appointment.patient, transaction),
@@ -951,6 +1051,7 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
         doctorServicePriceRuleId: billing.doctorServicePriceRuleId,
         amountDue,
         amountPaid: onsitePaymentSubmitted ? input.amountPaid : 0,
+        ...(billing.appliedDiscount ? { appliedDiscount: billing.appliedDiscount } : {}),
         lineItems: billing.lineItems,
         status,
         verifiedOnRecord: status === "VERIFIED",
@@ -1003,7 +1104,7 @@ export async function recordSecretaryMedicalRequestPayment(
 
   const existing = await prisma.paymentRecord.findUnique({
     where: { medicalRequestId },
-    include: { lineItems: true },
+    include: { lineItems: true, discounts: namedDiscountInclude },
   });
   if (existing?.status === "VERIFIED") {
     throw new AppError("A verified payment cannot be edited.", 409);
@@ -1075,6 +1176,7 @@ export async function recordSecretaryMedicalRequestPayment(
       `;
       const current = await transaction.paymentRecord.findUnique({
         where: { medicalRequestId },
+        include: { discounts: namedDiscountInclude },
       });
       if (!existing && current && onsitePaymentSubmitted) {
         throw new AppError("The bill was prepared while payment was being recorded. Refresh the bill before continuing.", 409);
@@ -1093,6 +1195,7 @@ export async function recordSecretaryMedicalRequestPayment(
       if (await hasBlockingPayMongoCheckout(transaction, current) || hasUnresolvedPayMongoQr(current)) {
         throw new AppError("Resolve the active online payment before changing this bill.", 409);
       }
+      await confirmDiscountForPosting(transaction, current, existing, billing, secretary.assignedDoctorId);
       const payment = await transaction.paymentRecord.upsert({
         where: { medicalRequestId },
         update: {
@@ -1170,6 +1273,7 @@ export async function recordSecretaryMedicalRequestPayment(
           },
         },
       });
+      await saveAppliedDiscount(transaction, payment.id, current?.discounts[0], billing, userId);
 
       if (hasMedicalRequestOnlineAccount(request.patient)) await transaction.notification.create({
         data: {
@@ -1199,6 +1303,7 @@ export async function recordSecretaryMedicalRequestPayment(
         doctorServicePriceRuleId: billing.doctorServicePriceRuleId,
         amountDue,
         amountPaid: onsitePaymentSubmitted ? input.amountPaid : 0,
+        ...(billing.appliedDiscount ? { appliedDiscount: billing.appliedDiscount } : {}),
         lineItems: billing.lineItems,
         status,
         verifiedOnRecord: status === "VERIFIED",

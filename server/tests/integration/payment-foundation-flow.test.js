@@ -7,8 +7,10 @@ import { cancelPatientMedicalRequest } from "../../src/services/medicalRequestSe
 import {
   recordSecretaryMedicalRequestPayment,
   recordSecretaryPayment,
+  listSecretaryPaymentHistory,
   verifySecretaryPayment,
 } from "../../src/services/staffOperationsService.js";
+import { createDoctorDiscountRule, removeDoctorDiscountRule, updateDoctorDiscountRule } from "../../src/services/doctorDiscountRuleService.js";
 import {
   cleanUpFixtures,
   seedPersonnel,
@@ -20,6 +22,7 @@ const prefix = `payment-foundation-${stamp}`;
 const password = "PaymentFoundation123!";
 const createdUserIds = [];
 const medicalRequestIds = [];
+const discountRuleIds = [];
 let doctorId;
 
 async function main() {
@@ -80,6 +83,7 @@ async function main() {
   const medicalAppointment = await appointment("08:30", "09:00");
   const failedAppointment = await appointment("09:00", "09:30");
   const reviewAppointment = await appointment("09:30", "10:00");
+  const namedDiscountAppointment = await appointment("10:00", "10:30");
   const input = {
     servicePriceRuleId: "",
     subtotal: 250,
@@ -133,6 +137,59 @@ async function main() {
   assert.equal(await prisma.auditTrail.count({
     where: { action: "PAYMENT_FULL_DISCOUNT_SETTLED", entityId: medicalBill.id },
   }), 1);
+
+  const actor = { actorUserId: secretary.id, actorRole: "DOCTOR_SECRETARY" };
+  const namedRule = await createDoctorDiscountRule(actor, {
+    name: "Senior Citizen", valueType: "PERCENTAGE", value: 20,
+  });
+  discountRuleIds.push(namedRule.id);
+  const globalRule = await prisma.discountRule.create({
+    data: {
+      name: "Global discount", code: `GLOBAL-TEST-${stamp}`,
+      valueType: "PERCENTAGE", value: 20, createdById: secretary.id,
+    },
+  });
+  discountRuleIds.push(globalRule.id);
+
+  const namedInput = { ...input, subtotal: 250.03, totalDiscount: 50.01, discountRuleId: namedRule.id };
+  await assert.rejects(
+    recordSecretaryPayment(secretary.id, namedDiscountAppointment.id, { ...namedInput, discountRuleId: globalRule.id }),
+    /active discount for your assigned doctor/,
+  );
+  await assert.rejects(
+    recordSecretaryPayment(secretary.id, namedDiscountAppointment.id, { ...namedInput, totalDiscount: 50 }),
+    /charges or discount changed/,
+  );
+  const namedBill = await recordSecretaryPayment(secretary.id, namedDiscountAppointment.id, namedInput);
+  assert.equal(namedBill.amountDue, 200.02);
+  assert.deepEqual(namedBill.appliedDiscount, { id: namedRule.id, name: "Senior Citizen", amount: 50.01 });
+
+  await updateDoctorDiscountRule(actor, namedRule.id, { name: "Updated senior discount", valueType: "FIXED_AMOUNT", value: 75 });
+  const namedMedicalRequest = await prisma.medicalRequest.create({
+    data: {
+      patientId: patient.patient.id, appointmentId: medicalAppointment.id,
+      requestType: "OTHER", purpose: "Named medical request discount",
+    },
+  });
+  medicalRequestIds.push(namedMedicalRequest.id);
+  const namedMedicalBill = await recordSecretaryMedicalRequestPayment(secretary.id, namedMedicalRequest.id, {
+    ...input, subtotal: 50, totalDiscount: 50, discountRuleId: namedRule.id,
+  });
+  assert.equal(namedMedicalBill.method, "FULL_DISCOUNT");
+  assert.deepEqual(namedMedicalBill.appliedDiscount, { id: namedRule.id, name: "Updated senior discount", amount: 50 });
+
+  await removeDoctorDiscountRule(actor, namedRule.id);
+  await assert.rejects(
+    recordSecretaryPayment(secretary.id, namedDiscountAppointment.id, namedInput),
+    /active discount for your assigned doctor/,
+  );
+  const settledNamedBill = await recordSecretaryPayment(secretary.id, namedDiscountAppointment.id, {
+    ...input, subtotal: 250.03, totalDiscount: 50.01, amountPaid: 200.02,
+  });
+  assert.equal(settledNamedBill.status, "VERIFIED");
+  assert.deepEqual(settledNamedBill.appliedDiscount, namedBill.appliedDiscount);
+  const history = await listSecretaryPaymentHistory(secretary.id, { page: 1, pageSize: 10, type: "ALL", search: "" });
+  assert.deepEqual(history.payments.find((bill) => bill.id === namedBill.id).appliedDiscount, namedBill.appliedDiscount);
 
   const cancellableRequest = await prisma.medicalRequest.create({
     data: {
@@ -212,6 +269,10 @@ async function main() {
 try {
   await main();
 } finally {
+  await prisma.paymentRecord.deleteMany({
+    where: { discounts: { some: { discountRuleId: { in: discountRuleIds } } } },
+  });
+  await prisma.discountRule.deleteMany({ where: { id: { in: discountRuleIds } } });
   await prisma.paymentRecord.deleteMany({
     where: { medicalRequestId: { in: medicalRequestIds } },
   });

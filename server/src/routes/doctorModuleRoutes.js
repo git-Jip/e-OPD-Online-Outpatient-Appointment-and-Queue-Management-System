@@ -33,6 +33,10 @@ import {
   getPriorityRequests,
   downloadPriorityDocument,
   getActivePriceRules,
+  getDiscountRules,
+  createManagedDiscountRule,
+  updateManagedDiscountRule,
+  removeManagedDiscountRule,
   getManagedPriceRules,
   createManagedPriceRule,
   updateManagedPriceRule,
@@ -207,6 +211,11 @@ doctorModuleRouter.post("/managed-price-rules", authorizeRoles("DOCTOR_SECRETARY
 doctorModuleRouter.put("/managed-price-rules/:id", authorizeRoles("DOCTOR_SECRETARY"), authorizePermission("MANAGE_PRICE_RULES"), updateManagedPriceRule);
 doctorModuleRouter.delete("/managed-price-rules/templates/:code", authorizeRoles("DOCTOR_SECRETARY"), authorizePermission("MANAGE_PRICE_RULES"), removeManagedPriceTemplate);
 doctorModuleRouter.delete("/managed-price-rules/:id", authorizeRoles("DOCTOR_SECRETARY"), authorizePermission("MANAGE_PRICE_RULES"), removeManagedPriceRule);
+doctorModuleRouter.get("/discount-rules", authorizeRoles("DOCTOR_SECRETARY"), getDiscountRules);
+doctorModuleRouter.get("/managed-discount-rules", authorizeRoles("DOCTOR_SECRETARY"), authorizePermission("MANAGE_PRICE_RULES"), getDiscountRules);
+doctorModuleRouter.post("/managed-discount-rules", authorizeRoles("DOCTOR_SECRETARY"), authorizePermission("MANAGE_PRICE_RULES"), createManagedDiscountRule);
+doctorModuleRouter.put("/managed-discount-rules/:id", authorizeRoles("DOCTOR_SECRETARY"), authorizePermission("MANAGE_PRICE_RULES"), updateManagedDiscountRule);
+doctorModuleRouter.delete("/managed-discount-rules/:id", authorizeRoles("DOCTOR_SECRETARY"), authorizePermission("MANAGE_PRICE_RULES"), removeManagedDiscountRule);
 doctorModuleRouter.post(
   "/appointments/:id/payment",
   authorizeRoles("DOCTOR_SECRETARY"),

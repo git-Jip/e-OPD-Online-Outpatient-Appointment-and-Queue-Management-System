@@ -50,6 +50,18 @@ const optionalTime = timeSchema.optional().or(z.literal(""));
 const optionalReason = z.string().trim().max(500).optional().or(z.literal(""));
 const optionalText = (maximum) =>
   z.string().trim().max(maximum).optional().or(z.literal(""));
+
+export const doctorDiscountRuleSchema = z.object({
+  name: z.string().trim().min(1, "Enter a discount name.").max(150).transform((name) => name.replace(/\s+/g, " ")),
+  valueType: z.enum(["FIXED_AMOUNT", "PERCENTAGE"]),
+  value: z.number().min(0.01, "Enter a discount greater than zero.")
+    .max(1_000_000, "Enter a discount of at most PHP 1,000,000.")
+    .multipleOf(0.01, "Use at most two decimal places."),
+}).refine(({ valueType, value }) => valueType !== "PERCENTAGE" || value <= 100, {
+  path: ["value"],
+  message: "Enter a percentage of at most 100%.",
+});
+
 const scheduleBookingMethodSchema = z.enum([
   "SCHEDULE",
   "APPOINTMENT",

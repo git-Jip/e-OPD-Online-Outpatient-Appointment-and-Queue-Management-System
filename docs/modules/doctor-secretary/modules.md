@@ -258,6 +258,8 @@ The assigned secretary's Payments workspace also lists pending hosted-checkout e
 
 The Charge Entry Form submodule lets the secretary select a completed patient visit or submitted medical request from the payment worklist and review a compact patient and bill summary first. Completed consultations begin as secretary-only draft bills so the secretary can add additional services or discounts before the patient sees the bill. An unposted draft offers Prepare charges and, when a positive bill amount is available, Payment received directly below it. The received-payment confirmation uses the displayed charges and selects Cash by default. After the clinic receives full payment, confirming posts the bill and records the payment together. Opening or cancelling this confirmation makes no changes to the bill or payment. Prepare charges opens the services and discounts editor, and QR generation requires a posted bill. Once posted, the patient can pay online, scan a secretary-generated QR, or choose pay onsite, and the secretary may edit the bill or select Payment received after the clinic receives money. Editing the bill or recording clinic-received payment first cancels any active QR and confirms expiry of any active hosted checkout; an in-progress, paid, or uncertain hosted payment blocks the change until resolved. Bill line items stay behind a bill-breakdown control, while charge editing fields, additional service rows, discount entry, and payment-entry fields open in focused dialogs. The received-payment dialog supports Cash, Card, E-wallet, or Online and warns that confirming a full received payment marks the bill verified. A fully paid secretary-recorded payment moves directly to history. A positive-subtotal bill fully offset by discount instead settles as Full discount with PHP 0 received. Manual verification remains available only for other eligible exceptional payment states; it cannot apply a stale or mismatched hosted payment to the current bill.
 
+The charge editor offers the assigned doctor's active named discounts and manual amount entry. A named discount calculates the deduction from the current subtotal and shows the result before the secretary saves the bill. When editing an existing bill, the secretary can keep its saved discount, select an active rule, or enter a manual amount. The bill breakdown and receipt display the saved discount name when one was applied.
+
 ### 1.8.3 Dynamic QR Payment
 
 The Dynamic QR Payment submodule lets the assigned doctor's secretary generate a PayMongo QR Ph code for the exact outstanding amount of a posted unpaid bill. The focused QR dialog shows the patient, bill source, amount, QR image, and a 30-minute countdown. Reopening an unexpired QR reuses the same code; after expiry, the secretary can generate a replacement. The system checks payment status while the dialog is open and uses PayMongo webhooks as the primary confirmation path. The secretary cannot manually confirm a QR payment: the record remains pending until PayMongo reports a successful transaction, after which a fully paid bill is verified and moved to History automatically.
@@ -380,3 +382,24 @@ The Walk-in Visit Details submodule records the same-day visit time, checkup con
 ### 1.12.3 Immediate Queue Assignment
 
 The Immediate Queue Assignment submodule creates the walk-in appointment for the selected existing patient, records arrival, and issues the next queue number when the assigned doctor's queue can accept an entry.
+
+## 1.13 Price Rules Module
+
+The Price Rules Module lets an authorized secretary manage future charges and reusable discounts for the assigned doctor.
+
+### Figure 13 — Hierarchical Diagram of Price Rules Module
+
+```mermaid
+flowchart TB
+    M["Price Rules<br/>1.13"]
+    M --> A["Prices<br/>1.13.1"]
+    M --> B["Discounts<br/>1.13.2"]
+```
+
+### 1.13.1 Prices
+
+The Prices submodule lets the secretary set and manage the assigned doctor's consultation and medical request rates.
+
+### 1.13.2 Discounts
+
+The Discounts submodule lists active rules with their names and values. The secretary can add a named percentage or fixed peso amount. Selecting a row opens the editor, which also offers removal with confirmation. Removed rules are unavailable for future selections. Bills that used a rule retain the saved name and amount for review.

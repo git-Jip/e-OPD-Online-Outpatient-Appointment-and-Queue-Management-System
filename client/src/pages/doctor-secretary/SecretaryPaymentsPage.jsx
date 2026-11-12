@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { FormDialog } from "../../components/common/FormDialog.jsx";
 import { PaymentWorkspacePage } from "../common/PaymentWorkspacePage.jsx";
 import { getApiError } from "../../services/api.js";
+import { getDoctorDiscountRules } from "../../services/doctorDiscountRuleService.js";
 import {
   generateSecretaryPaymentQr,
   getSecretaryCheckoutExceptions,
@@ -286,6 +287,7 @@ export function SecretaryPaymentsPage() {
       generatePaymentQr={generateSecretaryPaymentQr}
       getPaymentQrStatus={getSecretaryPaymentQrStatus}
       getPriceRules={getDoctorPriceRules}
+      getDiscountRules={getDoctorDiscountRules}
       saveMedicalRequestPaymentRecord={saveSecretaryMedicalRequestPayment}
       savePaymentRecord={saveSecretaryPayment}
       verifyPaymentRecord={verifySecretaryPayment}

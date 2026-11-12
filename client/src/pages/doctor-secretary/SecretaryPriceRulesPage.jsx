@@ -13,6 +13,7 @@ import {
 } from "../../services/doctorModuleService.js";
 import { getApiError } from "../../services/api.js";
 import { money } from "../../utils/money.js";
+import { SecretaryDiscountRules } from "./SecretaryDiscountRules.jsx";
 
 const emptyForm = {
   code: "",
@@ -69,6 +70,7 @@ const serviceTemplates = [
 ];
 
 const consultationTemplates = serviceTemplates.filter((template) => template.group === "Appointments");
+const billingTabs = ["Prices", "Discounts"];
 
 function groupTemplates(templates) {
   return templates.reduce((groups, template) => {
@@ -96,6 +98,7 @@ function codeForNewRate(category, name) {
 }
 
 export function SecretaryPriceRulesPage() {
+  const [view, setView] = useState("Prices");
   const [priceRules, setPriceRules] = useState([]);
   const [removedRules, setRemovedRules] = useState([]);
   const [doctorName, setDoctorName] = useState("");
@@ -283,15 +286,17 @@ export function SecretaryPriceRulesPage() {
   const editingRule = priceRules.find((rule) => rule.id === editingId);
   const editingCategoryLocked = Boolean(editingRule?.category ?? categoryForCode(editingRule?.code ?? ""));
 
-  return (
-    <section className="space-y-5">
-      <PageHeader
-        icon="payment"
-        eyebrow="Billing setup"
-        title="Price rules"
-        description={`Manage consultation and medical request prices for ${doctorName || "your assigned doctor"}. These prices apply only to that doctor's future charges.`}
-      />
+  function navigateTabs(event) {
+    const otherTab = 1 - billingTabs.indexOf(view);
+    const nextIndex = { ArrowLeft: otherTab, ArrowRight: otherTab, Home: 0, End: 1 }[event.key];
+    if (nextIndex === undefined) return;
+    event.preventDefault();
+    setView(billingTabs[nextIndex]);
+    event.currentTarget.querySelectorAll('[role="tab"]')[nextIndex]?.focus();
+  }
 
+  const pricesPanel = (
+    <>
       {message ? <div className="status-success">{message}</div> : null}
       {error ? <div className="status-error">{error}</div> : null}
 
@@ -537,6 +542,49 @@ export function SecretaryPriceRulesPage() {
           setRemovalError("");
         }}
       />
+    </>
+  );
+
+  return (
+    <section className="space-y-5">
+      <PageHeader
+        icon="payment"
+        eyebrow="Billing setup"
+        title="Price rules"
+        description={`Manage consultation prices, medical request prices, and discount categories for ${doctorName || "your assigned doctor"}.`}
+      />
+      <div
+        role="tablist"
+        aria-label="Billing setup views"
+        onKeyDown={navigateTabs}
+        className="inline-flex max-w-full gap-1 rounded-xl border border-hairline bg-canvas-soft p-1"
+      >
+        {billingTabs.map((tab) => {
+          const id = tab.toLowerCase();
+          return (
+            <button
+              key={tab}
+              id={`billing-tab-${id}`}
+              type="button"
+              role="tab"
+              data-view-tab
+              aria-selected={view === tab}
+              aria-controls={`billing-panel-${id}`}
+              tabIndex={view === tab ? 0 : -1}
+              onClick={() => setView(tab)}
+              className="min-h-10 rounded-lg px-4 text-sm font-semibold text-ink-soft transition hover:text-ink"
+            >
+              {tab}
+            </button>
+          );
+        })}
+      </div>
+      <div id="billing-panel-prices" role="tabpanel" aria-labelledby="billing-tab-prices" hidden={view !== "Prices"} className="space-y-5">
+        {pricesPanel}
+      </div>
+      <div id="billing-panel-discounts" role="tabpanel" aria-labelledby="billing-tab-discounts" hidden={view !== "Discounts"}>
+        {view === "Discounts" ? <SecretaryDiscountRules /> : null}
+      </div>
     </section>
   );
 }

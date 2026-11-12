@@ -124,16 +124,18 @@ The proposed Doctor Module includes patient record review. The current implement
 
 The OPD staff Schedules module provides read-only monitoring across doctors with active accounts. It opens on the current hospital date and presents a compact doctor list with specialization, doctor, and date filters. Selecting a doctor's row opens a dialog containing the selected date's by-schedule and by-appointment clinic hours after full-day or timed unavailability and additional clinic hours are applied. The same dialog displays recorded schedule changes and recurring weekly hours, including effective dates, online queue registration opening times, and appointment duration. Weekly hours place By schedule on the left and By appointment on the right, stacking in that order on narrow screens; sessions supporting both methods appear in both groups. Doctors who are not accepting online appointments remain visible. Published clinic hours do not guarantee an available appointment slot. The view updates when clinic data changes or the browser window regains focus. Schedule changes remain with doctors and their assigned secretaries; this module uses the existing OPD Operations permission and does not change patient, appointment, or queue records.
 
-### OPD Staff Discount Management
+### Discount Management
 
-The proposed OPD Staff Module includes discount management. The current implementation allows doctor secretaries to enter a discount amount while recording post-consultation charges, and the database includes discount-related models, but there is no separate OPD staff discount-management page or workflow. Documentation should describe discounts as part of charge entry unless a dedicated discount management surface is implemented.
+Doctor secretaries with the Price Rules permission can add, edit, and remove named fixed-amount or percentage discounts for their assigned doctor under Price Rules. The secretary selects one applicable discount or enters a manual amount when preparing consultation or medical request charges. Discount names do not determine queue priority or automatically establish eligibility. Rule edits and removal affect future selections. Bills retain their applied discount name and amount.
+
+A separate OPD staff discount-management workflow remains proposed.
 
 ## User Roles
 
 - Administrator: manages system users, audit/utility tools, and centralized price rules where used.
 - OPD Staff: supports walk-in operations, doctor schedule monitoring, queue coordination, reports, and payment record monitoring.
 - Doctor: manages professional profile, clinic schedules, appointment monitoring, appointment cancellation workflows, and approved medical request document preparation.
-- Doctor Secretary: manages assigned-doctor schedules, appointment requests, same-day walk-in registration for existing registered patients under the assigned doctor, queue calling/notifications, medical request review, payment verification, and post-consultation charge entry for completed appointments. First-time patients are referred to OPD staff for official patient registration.
+- Doctor Secretary: manages assigned-doctor schedules, appointment requests, same-day walk-in registration for existing registered patients under the assigned doctor, queue calling/notifications, medical request review, payment verification, post-consultation charge entry, and assigned-doctor price and discount rules. First-time patients are referred to OPD staff for official patient registration.
 - Patient: manages profile, browses available doctors, submits appointment and medical document requests, monitors queue status, and pays existing charges.
 
 ## Core Modules
@@ -248,6 +250,7 @@ OPD staff may generate appointments, queue, payments, and doctor schedules repor
 List required entities, fields, relationships, statuses, enums, permissions, and migration expectations.
 
 - Payment records should preserve bill line items for the base fee and any additional services so staff and patients can review the final charge breakdown.
+- A secretary-managed discount rule belongs to one doctor. Removing it deactivates it while preserving prior bill references. A named bill discount stores the applied name, amount, and approving secretary.
 - Payment records should store whether the bill has been posted to the patient, separate from who recorded the payment.
 - Draft consultation and medical request payment records should stay hidden from the patient's payment list until the secretary posts the bill.
 - Payment records should store checkout session ID, checkout URL, payment gateway payment ID, payment intent ID, QR payment-method ID, gateway status, webhook event ID, checkout creation time, QR generation time, and QR expiry time separately from secretary-recorded onsite references.

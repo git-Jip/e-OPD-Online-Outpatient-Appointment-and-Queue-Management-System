@@ -11,15 +11,19 @@ import { applyUnbilledConsultationRates, isPaymentForReview } from "../../utils/
 import { getLocalDateText } from "../../utils/date.js";
 import { medicalRequestDeliveryLabel } from "../../utils/medicalRequestDelivery.js";
 import { getReportDateRange } from "../../utils/reportPeriod.js";
+import { calculateRuleDiscountCents } from "../../../../shared/discount.js";
 
 const today = getLocalDateText();
 const hospitalTimeZone = "Asia/Manila";
+const keepSavedDiscount = "saved";
 
 const emptyForm = {
   appointmentId: "",
   servicePriceRuleId: "",
   subtotal: "",
   totalDiscount: "0",
+  discountChoice: "",
+  savedDiscount: null,
   amountPaid: "",
   method: "CASH",
   paymentProvider: "",
@@ -104,6 +108,10 @@ function money(value, compact = false) {
     currency: "PHP",
     maximumFractionDigits: compact ? 0 : 2,
   }).format(Number(value ?? 0));
+}
+
+function discountRuleValue(rule) {
+  return rule.valueType === "PERCENTAGE" ? `${rule.value}%` : money(rule.value);
 }
 
 function methodLabel(method) {
@@ -254,6 +262,7 @@ function paymentBillItems(payment) {
 function paymentChargeFormValues(payment) {
   const existingLineItems = paymentBillItems(payment);
   const baseLineItem = existingLineItems.find((item) => item.sortOrder === 0);
+  const savedDiscount = payment.appliedDiscount ?? null;
   const additionalServices = existingLineItems
     .filter((item) => item.sortOrder > 0)
     .map((item) => ({
@@ -270,7 +279,9 @@ function paymentChargeFormValues(payment) {
     paidOnsite: false,
     servicePriceRuleId: payment.servicePriceRule?.id ?? "",
     subtotal: payment.needsBilling ? "" : String(baseLineItem?.amount ?? 0),
-    totalDiscount: String(payment.totalDiscount),
+    totalDiscount: savedDiscount ? "0" : String(payment.totalDiscount),
+    discountChoice: savedDiscount ? keepSavedDiscount : "",
+    savedDiscount,
     additionalServices,
   };
 }
@@ -764,7 +775,9 @@ function PaymentReceiptModal({ payment, paymentTimeZone, onClose }) {
                   </dd>
                 </div>
                 <div className="flex items-center justify-between gap-4">
-                  <dt className="text-ink-soft">Discount</dt>
+                  <dt className="min-w-0 break-words text-ink-soft">
+                    {payment.appliedDiscount?.name ?? "Discount"}
+                  </dt>
                   <dd className="font-semibold tabular-nums text-ink">
                     {discount > 0 ? `-${money(discount)}` : money(0)}
                   </dd>
@@ -819,6 +832,7 @@ export function PaymentWorkspacePage({
   savePaymentRecord = emptyListLoader,
   verifyPaymentRecord = emptyListLoader,
   getPriceRules = emptyListLoader,
+  getDiscountRules = null,
   canRecordPayments = true,
   canVerifyPayments = true,
   combinePaymentViews = false,
@@ -846,6 +860,8 @@ export function PaymentWorkspacePage({
   const [selectedDoctor, setSelectedDoctor] = useState(null);
   const doctorId = selectedDoctor?.id ?? "";
   const [priceRules, setPriceRules] = useState([]);
+  const [discountRuleList, setDiscountRuleList] = useState({ rules: [], status: "idle" });
+  const discountRuleRequestId = useRef(0);
   const [form, setForm] = useState(emptyForm);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -1362,11 +1378,17 @@ export function PaymentWorkspacePage({
       ) / 100,
     [form.additionalServices],
   );
-  const computedSubtotal = (Math.round(Number(form.subtotal || 0) * 100) + Math.round(additionalServicesTotal * 100)) / 100;
-  const computedDue = Math.max(
-    (Math.round(computedSubtotal * 100) - Math.round(Number(form.totalDiscount || 0) * 100)) / 100,
-    0,
-  );
+  const subtotalCents = Math.round(Number(form.subtotal || 0) * 100) + Math.round(additionalServicesTotal * 100);
+  const computedSubtotal = subtotalCents / 100;
+  const selectedDiscountRule = discountRuleList.rules.find((rule) => rule.id === form.discountChoice);
+  const previewSubtotalCents = Math.max(0, subtotalCents || 0);
+  let discountCents = Math.round(Number(form.totalDiscount || 0) * 100);
+  if (form.discountChoice === keepSavedDiscount) {
+    discountCents = Math.min(previewSubtotalCents, Math.round(Number(form.savedDiscount.amount) * 100));
+  } else if (selectedDiscountRule) {
+    discountCents = calculateRuleDiscountCents(previewSubtotalCents, selectedDiscountRule);
+  }
+  const computedDue = Math.max(subtotalCents - discountCents, 0) / 100;
 
   useEffect(() => {
     if (!isChargeOnly || !form.paidOnsite) return;
@@ -1396,6 +1418,7 @@ export function PaymentWorkspacePage({
         current.servicePriceRuleId === "" &&
         current.subtotal === "" &&
         current.totalDiscount === "0" &&
+        current.discountChoice === "" &&
         current.amountPaid === "" &&
         current.externalReference === "" &&
         current.method === "CASH" &&
@@ -1407,6 +1430,7 @@ export function PaymentWorkspacePage({
         current.servicePriceRuleId === nextValues.servicePriceRuleId &&
         current.subtotal === nextValues.subtotal &&
         current.totalDiscount === nextValues.totalDiscount &&
+        current.discountChoice === nextValues.discountChoice &&
         current.amountPaid === nextValues.amountPaid &&
         current.externalReference === nextValues.externalReference &&
         current.method === nextValues.method &&
@@ -1583,12 +1607,25 @@ export function PaymentWorkspacePage({
     setForm(getSelectedChargeForm());
   }
 
+  async function loadDiscountRules() {
+    if (!getDiscountRules) return;
+    const requestId = ++discountRuleRequestId.current;
+    setDiscountRuleList({ rules: [], status: "loading" });
+    try {
+      const rules = asList(await getDiscountRules()).filter((rule) => rule.isActive);
+      if (requestId === discountRuleRequestId.current) setDiscountRuleList({ rules, status: "ready" });
+    } catch {
+      if (requestId === discountRuleRequestId.current) setDiscountRuleList({ rules: [], status: "error" });
+    }
+  }
+
   function openChargeEditor() {
     setChargeError("");
     setError("");
     setChargeEditorOpen(true);
     setOnsitePaymentOpen(false);
     setForm(getSelectedChargeForm());
+    void loadDiscountRules();
   }
 
   function closeChargeEditor() {
@@ -1725,6 +1762,10 @@ export function PaymentWorkspacePage({
     const wasPostedBeforeSave = Boolean(selectedReviewPayment?.isPosted);
 
     try {
+      const { discountChoice, savedDiscount: _savedDiscount, ...paymentForm } = form;
+      if (discountChoice && discountChoice !== keepSavedDiscount && !selectedDiscountRule) {
+        throw Object.assign(new Error("Choose an available discount before saving."), { code: "INVALID_CHARGES" });
+      }
       const additionalServices = form.additionalServices
         .map((service) => ({
           label: service.label.trim(),
@@ -1734,12 +1775,12 @@ export function PaymentWorkspacePage({
       if (additionalServices.some((service) => service.label.length < 2 || !Number.isFinite(service.amount) || service.amount <= 0 || !Number.isInteger(service.quantity) || service.quantity < 1 || service.quantity > 999)) {
         throw Object.assign(new Error("Enter a service name, a valid unit price, and a quantity from 1 to 999 for each service."), { code: "INVALID_CHARGES" });
       }
-      if (!Number.isFinite(computedSubtotal) || computedSubtotal > 1_000_000 || Number(form.totalDiscount) > computedSubtotal) {
+      if (!Number.isFinite(computedSubtotal) || computedSubtotal > 1_000_000 || !Number.isFinite(discountCents) || discountCents < 0 || discountCents > subtotalCents) {
         throw Object.assign(new Error("Check the total charges and discount before saving."), { code: "INVALID_CHARGES" });
       }
 
       const paymentPayload = {
-        ...form,
+        ...paymentForm,
         amountPaid:
           isChargeOnly && !form.paidOnsite ? 0 : Number(form.amountPaid),
         method: form.method,
@@ -1748,7 +1789,8 @@ export function PaymentWorkspacePage({
         externalReference:
           isChargeOnly && !form.paidOnsite ? "" : form.externalReference,
         subtotal: computedSubtotal,
-        totalDiscount: Number(form.totalDiscount),
+        totalDiscount: discountCents / 100,
+        ...(getDiscountRules && discountChoice !== keepSavedDiscount ? { discountRuleId: discountChoice || null } : {}),
         lineItems: additionalServices,
       };
 
@@ -2380,7 +2422,9 @@ export function PaymentWorkspacePage({
                               </dd>
                             </div>
                             <div className="flex items-center justify-between gap-3">
-                              <dt className="text-ink-soft">Discount</dt>
+                              <dt className="min-w-0 break-words text-ink-soft">
+                                {selectedReviewPayment.appliedDiscount?.name ?? "Discount"}
+                              </dt>
                               <dd className="font-semibold tabular-nums text-ink">
                                 {Number(selectedReviewPayment.totalDiscount) > 0
                                   ? `-${money(selectedReviewPayment.totalDiscount)}`
@@ -2649,20 +2693,6 @@ export function PaymentWorkspacePage({
                         />
                       </label>
 
-                      <label>
-                        <FieldLabel>Discount</FieldLabel>
-                        <input
-                          required
-                          min="0"
-                          max={computedSubtotal}
-                          step="0.01"
-                          type="number"
-                          name="totalDiscount"
-                          value={form.totalDiscount}
-                          onChange={updateForm}
-                          className="aesthetic-input mt-1 rounded-lg"
-                        />
-                      </label>
                     </div>
                   </div>
 
@@ -2696,6 +2726,60 @@ export function PaymentWorkspacePage({
                         No additional services added.
                       </p>
                     )}
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {getDiscountRules ? (
+                      <label className="min-w-0">
+                        <FieldLabel>Discount type</FieldLabel>
+                        <SearchableSelect
+                          name="discountChoice"
+                          value={form.discountChoice}
+                          onChange={updateForm}
+                          className="aesthetic-input mt-1 rounded-lg"
+                        >
+                          <option value="">Manual or no discount</option>
+                          {form.savedDiscount ? (
+                            <option value={keepSavedDiscount}>Keep {form.savedDiscount.name}</option>
+                          ) : null}
+                          {form.discountChoice && form.discountChoice !== keepSavedDiscount && !selectedDiscountRule ? (
+                            <option value={form.discountChoice} disabled>Choose an available discount</option>
+                          ) : null}
+                          {discountRuleList.rules.map((rule) => (
+                            <option key={rule.id} value={rule.id}>
+                              {rule.name} ({discountRuleValue(rule)})
+                            </option>
+                          ))}
+                        </SearchableSelect>
+                      </label>
+                    ) : null}
+                    <label>
+                      <FieldLabel>Discount amount</FieldLabel>
+                      <input
+                        required
+                        min="0"
+                        max={computedSubtotal}
+                        step="0.01"
+                        type="number"
+                        name="totalDiscount"
+                        value={form.discountChoice ? discountCents / 100 : form.totalDiscount}
+                        readOnly={Boolean(form.discountChoice)}
+                        onChange={updateForm}
+                        className="aesthetic-input mt-1 rounded-lg"
+                      />
+                    </label>
+                    {discountRuleList.status === "loading" ? (
+                      <p role="status" className="text-sm text-ink-soft sm:col-span-2">Loading discount options…</p>
+                    ) : discountRuleList.status === "error" ? (
+                      <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-soft sm:col-span-2">
+                        <span>Discount options could not load.</span>
+                        <button type="button" className="font-semibold text-brand-700 underline" onClick={loadDiscountRules}>Retry</button>
+                      </div>
+                    ) : chargeError && selectedDiscountRule ? (
+                      <button type="button" className="justify-self-start text-sm font-semibold text-brand-700 underline sm:col-span-2" onClick={loadDiscountRules}>
+                        Refresh discount options
+                      </button>
+                    ) : null}
                   </div>
 
                   <div className="rounded-lg bg-canvas-soft p-3">

@@ -120,6 +120,7 @@ try {
       if (url.pathname === "/api/doctor/payments") return json({ payments, unbilledAppointments: unbilled });
       if (url.pathname === "/api/doctor/appointments") return json({ appointments: [] });
       if (url.pathname === "/api/doctor/price-rules") return json({ priceRules });
+      if (url.pathname === "/api/doctor/discount-rules") return json({ discountRules: [] });
       if (url.pathname === "/api/doctor/payments/history") {
         const history = payments.filter(payment => payment.status === "VERIFIED");
         return json({ payments: history, pageInfo: { total: history.length, pageCount: 1, page: 1, pageSize: 10 } });

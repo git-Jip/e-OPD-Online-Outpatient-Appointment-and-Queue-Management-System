@@ -579,6 +579,7 @@ model Doctor {
   certificateSignature            Json?
   certificateSignatureRevision    Int @default(0)
   servicePriceRules               DoctorServicePriceRule[]
+  discountRules                   DiscountRule[]
   offlineGrants                   OfflineAccessGrant[]
   lanScopes                       LanClinicScope[]
 
@@ -1498,6 +1499,7 @@ model DoctorServicePriceRule {
 
 model DiscountRule {
   id                   String            @id @default(uuid()) @db.Uuid
+  doctorId             String?           @db.Uuid
   code                 String            @unique @db.VarChar(50)
   name                 String            @db.VarChar(150)
   description          String?           @db.VarChar(500)
@@ -1510,15 +1512,18 @@ model DiscountRule {
   createdById          String            @db.Uuid
   createdAt            DateTime          @default(now())
   updatedAt            DateTime          @updatedAt
+  doctor               Doctor?           @relation(fields: [doctorId], references: [id], onDelete: Restrict)
   createdBy            User              @relation("DiscountRuleCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   paymentDiscounts     PaymentDiscount[]
 
   @@index([isActive, effectiveFrom, effectiveUntil])
+  @@index([doctorId, isActive])
 }
 
 model PaymentDiscount {
   paymentId         String           @db.Uuid
   discountRuleId    String           @db.Uuid
+  ruleName          String?          @db.VarChar(150)
   priorityRequestId String?          @db.Uuid
   amount            Decimal          @db.Decimal(10, 2)
   approvedById      String           @db.Uuid

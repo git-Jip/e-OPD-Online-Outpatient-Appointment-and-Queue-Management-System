@@ -3,6 +3,7 @@ import {
   doctorAppointmentDiagnosisSchema,
   doctorAppointmentQuerySchema,
   doctorCancellationSchema,
+  doctorDiscountRuleSchema,
   doctorModuleIdSchema,
   archivePatientSchema,
   doctorPatientQuerySchema,
@@ -60,6 +61,12 @@ import { getSecretaryQueueDisplay } from "../services/queueDisplayService.js";
 import { markDoctorAppointmentNoShow } from "../services/doctorAppointmentNoShowService.js";
 import { createServicePriceRuleSchema, updateServicePriceRuleSchema } from "../common/validators/adminSchemas.js";
 import { createDoctorPriceRule, listDoctorPriceRules, removeDoctorPriceRule, removeDoctorPriceTemplate, updateDoctorPriceRule } from "../services/doctorPriceRuleService.js";
+import {
+  createDoctorDiscountRule,
+  listDoctorDiscountRules,
+  removeDoctorDiscountRule,
+  updateDoctorDiscountRule,
+} from "../services/doctorDiscountRuleService.js";
 import {
   operationIdSchema,
   checkoutExceptionReviewSchema,
@@ -334,6 +341,30 @@ export async function reviewCheckoutException(req, res) {
 export async function getActivePriceRules(req, res) {
   const priceRules = await listActiveServicePriceRules({ secretaryUserId: req.auth.userId });
   res.json({ priceRules });
+}
+
+export async function getDiscountRules(req, res) {
+  const discountRules = await listDoctorDiscountRules(req.auth.userId);
+  res.json({ discountRules });
+}
+
+export async function createManagedDiscountRule(req, res) {
+  const input = doctorDiscountRuleSchema.parse(req.body);
+  const discountRule = await createDoctorDiscountRule(requestAuditContext(req), input);
+  res.status(201).json({ discountRule });
+}
+
+export async function updateManagedDiscountRule(req, res) {
+  const { id } = doctorModuleIdSchema.parse(req.params);
+  const input = doctorDiscountRuleSchema.parse(req.body);
+  const discountRule = await updateDoctorDiscountRule(requestAuditContext(req), id, input);
+  res.json({ discountRule });
+}
+
+export async function removeManagedDiscountRule(req, res) {
+  const { id } = doctorModuleIdSchema.parse(req.params);
+  await removeDoctorDiscountRule(requestAuditContext(req), id);
+  res.json({ message: "Discount rule removed." });
 }
 
 export async function getManagedPriceRules(req, res) {

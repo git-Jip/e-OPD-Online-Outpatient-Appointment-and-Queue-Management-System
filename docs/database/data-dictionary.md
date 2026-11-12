@@ -631,19 +631,20 @@ This table stores the itemized breakdown of a payment. Each row carries a label,
 | --- | --- |
 | **Name:** | `PaymentDiscount` |
 | **Description:** | This table stores the discounts applied to a bill and the account that approved each one. |
-| **Contents:** | PaymentDiscount = (paymentId + discountRuleId + priorityRequestId + amount + approvedById + approvedAt + notes) |
+| **Contents:** | PaymentDiscount = (paymentId + discountRuleId + priorityRequestId + ruleName + amount + approvedById + approvedAt + notes) |
 
 | Field Name | Data type | Null | Description |
 | --- | --- | --- | --- |
 | paymentId | uuid | No | Reference to the discounted payment (Primary Key, Foreign Key) |
 | discountRuleId | uuid | No | Reference to the discount rule applied (Primary Key, Foreign Key) |
 | priorityRequestId | uuid | Yes | Reference to the priority claim that justified the discount (Foreign Key) |
+| ruleName | varchar(150) | Yes | Name recorded on the bill when a secretary applied a doctor-scoped rule |
 | amount | numeric(10, 2) | No | Amount deducted from the bill |
 | approvedById | uuid | No | Reference to the account that approved the discount (Foreign Key) |
 | approvedAt | timestamp | No | Date and time the discount was approved |
 | notes | varchar(500) | Yes | Note recorded with the discount |
 
-This table joins a payment to the discount rules applied to it. The payment and rule pair is the primary key, so a rule may be applied to a bill only once. When the discount follows from a verified priority claim, that claim is referenced here as the justification.
+This table joins a payment to its applied discount rules. The payment and rule pair is the primary key. The secretary's charge editor applies at most one named rule per bill and saves the rule name with the amount. The priority claim reference is optional.
 
 ### Table 24: Data Dictionary for Discount Rule
 
@@ -651,11 +652,12 @@ This table joins a payment to the discount rules applied to it. The payment and 
 | --- | --- |
 | **Name:** | `DiscountRule` |
 | **Description:** | This table stores reusable discount definitions expressed as a percentage or a fixed amount. |
-| **Contents:** | DiscountRule = (id + code + name + description + valueType + value + requiresVerification + isActive + effectiveFrom + effectiveUntil + createdById + createdAt + updatedAt) |
+| **Contents:** | DiscountRule = (id + doctorId + code + name + description + valueType + value + requiresVerification + isActive + effectiveFrom + effectiveUntil + createdById + createdAt + updatedAt) |
 
 | Field Name | Data type | Null | Description |
 | --- | --- | --- | --- |
 | id | uuid | No | Unique identifier for the discount rule (Primary Key) |
+| doctorId | uuid | Yes | Reference to the doctor who owns the rule (Foreign Key) |
 | code | varchar(50) | No | Discount code used by the application (unique) |
 | name | varchar(150) | No | Display name of the discount |
 | description | varchar(500) | Yes | Short description of the discount |
@@ -669,7 +671,7 @@ This table joins a payment to the discount rules applied to it. The payment and 
 | createdAt | timestamp | No | Date and time the record was created |
 | updatedAt | timestamp | No | Date and time the record was last updated |
 
-This table stores the discounts the clinic may apply to a bill, such as statutory priority discounts. Each rule states whether its value is a percentage or a fixed amount, whether it may be applied only after verification, and the period during which it is effective.
+This table stores reusable fixed or percentage discounts. Active doctor-scoped rules have unique names per doctor, regardless of letter case. Removal deactivates the rule and retains existing bill references.
 
 ### Table 25: Data Dictionary for Service Price Rule
 

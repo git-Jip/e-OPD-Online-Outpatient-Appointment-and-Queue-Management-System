@@ -11,6 +11,7 @@ export const recordPaymentSchema = z
   .object({
     subtotal: z.coerce.number().nonnegative().max(1_000_000),
     totalDiscount: z.coerce.number().nonnegative().max(1_000_000).default(0),
+    discountRuleId: z.uuid().nullable().optional(),
     amountPaid: z.coerce.number().nonnegative().max(1_000_000),
     method: z.enum(["CASH", "CARD", "E_WALLET", "ONLINE"]),
     paymentProvider: optionalText(100),
@@ -39,7 +40,8 @@ export const recordPaymentSchema = z
 
     if (
       input.amountPaid > 0 &&
-      input.amountPaid < input.subtotal - input.totalDiscount
+      Math.round(input.amountPaid * 100) <
+        Math.round(input.subtotal * 100) - Math.round(input.totalDiscount * 100)
     ) {
       context.addIssue({
         code: "custom",

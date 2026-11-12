@@ -39,7 +39,7 @@ const server = await createServer({
     }); },
   }, react(), tailwindcss()],
   resolve: { dedupe: ["react", "react-dom"] },
-  server: { host: "127.0.0.1", port: 0, fs: { allow: [root, await fs.realpath(path.join(root, "client/node_modules"))] } },
+  server: { host: "127.0.0.1", port: 0, hmr: false, fs: { allow: [root, await fs.realpath(path.join(root, "client/node_modules"))] } },
   optimizeDeps: { entries: [], include: ["react", "react-dom/client", "react-router-dom", "axios"] },
 });
 let browser;
@@ -55,6 +55,8 @@ try {
   const baseRate = { id: "base-rate", code: "OPD_CONSULTATION", name: "Consultation", amount: 500, isActive: true };
   const dressingRate = { id: "dressing-rate", code: "WOUND_DRESSING", name: "Wound dressing", amount: 200, isActive: true };
   const rates = [baseRate, dressingRate];
+  const seniorDiscount = { id: "fd270e57-f739-4a56-b8be-ddfca59a0dde", name: "Senior Citizen", valueType: "PERCENTAGE", value: 20, isActive: true };
+  let failDiscountRules = true;
   const fixture = (id, name) => ({
     id, servicePriceRule: { ...baseRate }, subtotal: 500, totalDiscount: 0, amountDue: 500, amountPaid: 0,
     method: "CASH", status: "UNPAID", isPosted: false, paidAt: null, verifiedAt: null,
@@ -74,6 +76,11 @@ try {
     if (request.method() === "GET") {
       if (url.pathname === "/api/doctor/payments/reconciliation") return route.fulfill({ json: { exceptions: [], nextCursor: null } });
       if (url.pathname === "/api/doctor/price-rules") return route.fulfill({ json: { priceRules: rates } });
+      if (url.pathname === "/api/doctor/discount-rules") {
+        return failDiscountRules
+          ? route.fulfill({ status: 503, json: { message: "Discount rules are unavailable." } })
+          : route.fulfill({ json: { discountRules: [seniorDiscount] } });
+      }
       if (url.pathname === "/api/doctor/appointments") return route.fulfill({ json: { appointments: bills.map(bill => bill.appointment), summary: { total: bills.length } } });
       if (url.pathname === "/api/doctor/payments/history") {
         const filters = Object.fromEntries(url.searchParams);
@@ -112,6 +119,11 @@ try {
     }))];
     bill.subtotal = data.subtotal;
     bill.totalDiscount = data.totalDiscount;
+    if (data.discountRuleId === seniorDiscount.id) {
+      bill.appliedDiscount = { id: seniorDiscount.id, name: seniorDiscount.name, amount: data.totalDiscount };
+    } else if (data.discountRuleId === null) {
+      bill.appliedDiscount = null;
+    }
     bill.amountDue = data.subtotal - data.totalDiscount;
     bill.isPosted = true;
     if (bill.subtotal > 0 && bill.amountDue === 0) {
@@ -144,6 +156,10 @@ try {
   await expect(page.getByRole("button", { name: /Review and post bill|Post bill to patient|^Post bill$/ })).toHaveCount(0);
   await page.getByRole("button", { name: "Prepare charges", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Prepare charges", exact: true });
+  await expect(dialog.getByText("Discount options could not load.", { exact: true })).toBeVisible();
+  failDiscountRules = false;
+  await dialog.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(dialog.getByText("Discount options could not load.", { exact: true })).toHaveCount(0);
   await dialog.getByRole("button", { name: "Add service", exact: true }).click();
   await expect(dialog.getByRole("combobox", { name: "Additional service 1", exact: true })).toHaveCount(0);
   await expect(dialog.locator('select[name="servicePriceRuleId"]')).toHaveCount(1);
@@ -223,10 +239,40 @@ try {
   await page.reload();
   await row("Fictional Ben Reyes").click();
   await page.getByRole("button", { name: "Edit charges", exact: true }).click();
-  await page.getByRole("dialog", { name: "Edit charges", exact: true }).locator('input[name="totalDiscount"]').fill("500");
-  await page.getByRole("dialog", { name: "Edit charges", exact: true }).getByRole("button", { name: "Save charges", exact: true }).click();
+  const discountType = editDialog.getByRole("combobox", { name: "Discount type", exact: true });
+  const discountAmount = editDialog.getByRole("spinbutton", { name: "Discount amount", exact: true });
+  await expect(editDialog.getByText("Loading discount options…", { exact: true })).toHaveCount(0);
+  await discountType.click();
+  await editDialog.getByRole("option", { name: "Senior Citizen (20%)", exact: true }).click();
+  await expect(discountAmount).toHaveValue("100");
+  await expect(discountAmount).not.toBeEditable();
+  await expect(editDialog.getByText("₱400.00", { exact: true })).toBeVisible();
+  await editDialog.getByRole("button", { name: "Save charges", exact: true }).click();
+  await expect(editDialog).toHaveCount(0);
+  assert.equal(writes.at(-1).data.discountRuleId, seniorDiscount.id);
+  assert.equal(writes.at(-1).data.totalDiscount, 100);
+
+  Object.assign(seniorDiscount, { name: "Revised Senior Rate", value: 25, isActive: false });
+  await row("Fictional Ben Reyes").click();
+  await page.getByRole("button", { name: "View breakdown (1)", exact: true }).click();
+  await expect(page.getByText("Senior Citizen", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Edit charges", exact: true }).click();
+  await expect(discountType).toHaveValue("Keep Senior Citizen");
+  await expect(discountAmount).toHaveValue("100");
+  await editDialog.getByRole("button", { name: "Save charges", exact: true }).click();
+  await expect(editDialog).toHaveCount(0);
+  assert.equal(Object.hasOwn(writes.at(-1).data, "discountRuleId"), false);
+  assert.equal(writes.at(-1).data.totalDiscount, 100);
+
+  await row("Fictional Ben Reyes").click();
+  await page.getByRole("button", { name: "Edit charges", exact: true }).click();
+  await discountType.click();
+  await editDialog.getByRole("option", { name: "Manual or no discount", exact: true }).click();
+  await discountAmount.fill("500");
+  await editDialog.getByRole("button", { name: "Save charges", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByText("Charges saved. The bill is fully discounted; no payment is due.", { exact: true })).toBeVisible();
+  assert.equal(writes.at(-1).data.discountRuleId, null);
 
   // Live history search must query the entire history, including later pages.
   for (let index = 1; index <= 22; index += 1) {
@@ -247,7 +293,7 @@ try {
   await expect(page.getByText("Page 1 of 3", { exact: true })).toBeVisible();
   assert.equal(writes.length, writesBeforeSearch, "History filtering must not change a payment.");
   assert.deepEqual(errors, []);
-  console.log(`PASS: icon-only search without Search button, live worklist/history filtering and first-page reset, one Save charges action, manual services without a redundant selector, quantities, failure preservation, busy guards, patient visibility and itemization, saved snapshots, no extras, paid lock and mobile fit. Screenshots: ${output}`);
+  console.log(`PASS: secretary charge editing, saved named-discount snapshots, manual discounts, patient visibility, payment history and mobile fit. Screenshots: ${output}`);
 } finally {
   await browser?.close();
   await server.close();
