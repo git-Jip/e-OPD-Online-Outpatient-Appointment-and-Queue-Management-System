@@ -142,8 +142,8 @@ try {
   const scheduleRadio = page.getByRole("radio", { name: /^By schedule visit on/ });
   const requestType = page.getByRole("combobox", { name: "Request type", exact: true });
   const submit = page.getByRole("button", { name: "Submit request", exact: true });
-  const onlineRadio = page.getByRole("radio", { name: "Send it online", exact: true });
-  const pickupRadio = page.getByRole("radio", { name: "Pick it up at the hospital", exact: true });
+  const onlineRadio = page.getByRole("radio", { name: "Send Online", exact: true });
+  const pickupRadio = page.getByRole("radio", { name: "Pick up", exact: true });
   const summary = page.getByRole("complementary", { name: "Request summary", exact: true });
 
   await page.goto(baseUrl);
@@ -167,7 +167,7 @@ try {
   await expect(requestType).toHaveValue("Medical certificate");
   await expect(onlineRadio).toBeChecked();
   await expect(pickupRadio).not.toBeChecked();
-  await expect(summary.getByText("Send it online", { exact: true })).toBeVisible();
+  await expect(summary.getByText("Send Online", { exact: true })).toBeVisible();
   await page.getByLabel("Purpose", { exact: true }).fill("School enrollment requirement");
   await page.screenshot({ path: path.join(screenshotDirectory, "medical-request-desktop.png"), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -188,7 +188,7 @@ try {
   await expect(nativeSelect(requestType)).toHaveValue(abstract.priceRule.id);
   await selectDropdown(requestType, abstract.priceRule.id);
   await pickupRadio.check();
-  await expect(summary.getByText("Pick it up at the hospital", { exact: true })).toBeVisible();
+  await expect(summary.getByText("Pick up", { exact: true })).toBeVisible();
   await page.getByLabel("Purpose", { exact: true }).fill("Follow-up care summary");
   await page.screenshot({ path: path.join(screenshotDirectory, "medical-request-pickup-desktop.png"), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -202,10 +202,10 @@ try {
   assert.equal(submissions[1].deliveryMethod, "HOSPITAL_PICKUP");
   assert.equal(Object.hasOwn(submissions[1], "preferredDate"), false);
   const pickupRequestRow = page.getByRole("button", { name: "View Medical abstract request details", exact: true });
-  await expect(pickupRequestRow.getByText("Pick it up at the hospital", { exact: true })).toBeVisible();
+  await expect(pickupRequestRow.getByText("Pick up", { exact: true })).toBeVisible();
   await pickupRequestRow.click();
   const detailsDialog = page.getByRole("dialog", { name: "Medical abstract", exact: true });
-  await expect(detailsDialog.getByText("Pick it up at the hospital", { exact: true })).toBeVisible();
+  await expect(detailsDialog.getByText("Pick up", { exact: true })).toBeVisible();
   await expect(detailsDialog.getByText(/preferred release/i)).toHaveCount(0);
   await page.getByRole("button", { name: "Close medical request details", exact: true }).click();
   await page.setViewportSize({ width: 1360, height: 1000 });

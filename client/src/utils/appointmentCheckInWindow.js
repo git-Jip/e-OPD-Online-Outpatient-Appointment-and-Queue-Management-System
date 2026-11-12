@@ -46,6 +46,12 @@ export function getHospitalDateText(now = new Date()) {
   return hospitalDateTime(now).date;
 }
 
+export function isAppointmentStartReached(appointment, now = new Date()) {
+  const current = hospitalDateTime(now);
+  return appointment.appointmentDate === current.date &&
+    current.minutes >= timeToMinutes(appointment.startTime);
+}
+
 /**
  * Mirrors the server's hospital-local check-in policy for UI presentation.
  * Confirmed by-schedule and legacy checked-in rows keep their same-day
@@ -89,10 +95,17 @@ export function getAppointmentCheckInWindow(appointment, now = new Date()) {
   return { phase: "OPEN", canCheckIn: true };
 }
 
-// The secretary may call early or late on the appointment date. The server
-// still checks clinic hours, session status, and the current consultation.
+// A patient who is already at the clinic may be called before the booked time.
+// An unarrived reservation can only be called while its arrival grace is open.
 export function getAppointmentCallWindow(appointment, now = new Date()) {
-  return appointment.appointmentDate === getHospitalDateText(now)
-    ? { phase: "OPEN", canCall: true }
-    : { phase: "OTHER_DATE", canCall: false };
+  const current = hospitalDateTime(now);
+  if (appointment.appointmentDate !== current.date) {
+    return { phase: "OTHER_DATE", canCall: false };
+  }
+  if (appointment.bookingPath === "APPOINTMENT" && appointment.status === "CONFIRMED" &&
+    !appointment.queue && !appointment.checkedInAt &&
+    current.minutes > timeToMinutes(appointment.startTime) + APPOINTMENT_CHECK_IN_GRACE_MINUTES) {
+    return { phase: "LATE", canCall: false };
+  }
+  return { phase: "OPEN", canCall: true };
 }

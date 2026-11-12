@@ -70,6 +70,32 @@ export async function notifyMedicalRequestSubmitted(database, request, { publish
   }, { publish });
 }
 
+export async function notifyMedicalRequestPaymentVerified(database, request, { publish = false } = {}) {
+  const payment = request.paymentRecord;
+  const doctorId = request.doctorId ?? request.appointment?.doctorId;
+  if (!doctorId || payment?.medicalRequestId !== request.id || payment.status !== "VERIFIED") return 0;
+  const secretaries = await database.doctorSecretary.findMany({
+    where: {
+      assignedDoctorId: doctorId,
+      isActive: true,
+      user: { status: "ACTIVE", deletedAt: null, role: { code: "DOCTOR_SECRETARY", isActive: true } },
+    },
+    select: { userId: true },
+  });
+  const patientName = request.patient ? displayName(request.patient) : request.recipientName || "A patient";
+  const fullyDiscounted = payment.method === "FULL_DISCOUNT";
+  const confirmation = fullyDiscounted
+    ? `The medical request bill for ${patientName} was settled by a full discount.`
+    : `Payment of PHP ${Number(payment.amountPaid).toFixed(2)} for ${patientName}'s medical request was verified.`;
+  return notifyRecipients(database, secretaries.map(({ userId }) => userId), {
+    key: `payment-verified:${payment.id}`,
+    title: fullyDiscounted ? "Medical request bill settled" : "Patient payment verified",
+    message: `${confirmation} Open Certificates & Requests to review the document.`,
+    appointmentId: request.appointmentId ?? request.appointment?.id,
+    medicalRequestId: request.id,
+  }, { publish });
+}
+
 export async function notifyRecordClaimSubmitted(database, event, { publish = false } = {}) {
   const staff = await database.oPDStaff.findMany({
     where: {
@@ -135,14 +161,25 @@ export async function checkStaffNotifications(
   });
 
   await forEachRecent(database.paymentRecord, {
-    status: "VERIFIED", amountPaid: { gt: 0 },
+    status: "VERIFIED",
+    OR: [{ amountPaid: { gt: 0 } }, { medicalRequestId: { not: null } }],
     verifiedAt: { gte: since, lte: now },
   }, {
-    id: true, createdAt: true,
+    id: true, createdAt: true, status: true, method: true, amountPaid: true,
+    medicalRequestId: true,
     appointment: { select: { id: true, doctorId: true, patient: { select: { firstName: true, lastName: true } } } },
-    medicalRequest: { select: { appointment: { select: { id: true, doctorId: true, patient: { select: { firstName: true, lastName: true } } } } } },
+    medicalRequest: { select: {
+      id: true, doctorId: true, appointmentId: true, recipientName: true,
+      patient: { select: { firstName: true, lastName: true } },
+      appointment: { select: { id: true, doctorId: true } },
+    } },
   }, async (payment) => {
-    const appointment = payment.appointment ?? payment.medicalRequest?.appointment;
+    if (payment.medicalRequest) {
+      created += await notifyMedicalRequestPaymentVerified(database,
+        { ...payment.medicalRequest, paymentRecord: payment }, { publish: true });
+      return;
+    }
+    const appointment = payment.appointment;
     if (!appointment) return;
     created += await notifyRecipients(database, secretaryIdsFor(appointment.doctorId), {
       key: `payment-verified:${payment.id}`,

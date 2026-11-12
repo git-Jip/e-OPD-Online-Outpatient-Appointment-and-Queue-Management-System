@@ -7,12 +7,12 @@ import { CertificateScopeField } from "./CertificateScopeField.jsx";
 import { SignaturePad } from "./SignaturePad.jsx";
 import { getApiError } from "../../services/api.js";
 import {
-  createCertificateFromRequest, finalizeMedicalCertificate, getCertificatePatients, getDoctorSignature,
+  changeMedicalCertificateLayout, createCertificateFromRequest, finalizeMedicalCertificate, getCertificatePatients, getDoctorSignature,
   getMedicalCertificate, previewMedicalCertificate, previewUnsavedCertificate,
   saveMedicalCertificateDraft, startMedicalCertificate, uploadDoctorSignature,
 } from "../../services/certificateService.js";
 import { medicalRequestDeliveryOptions } from "../../utils/medicalRequestDelivery.js";
-import { certificateDraftError, createCertificateDraft, displayCertificateDate } from "./medicalCertificateUtils.js";
+import { certificateDraftError, createCertificateDraft, displayCertificateDate, hospitalToday } from "./medicalCertificateUtils.js";
 import { CUSTOM_CERTIFICATE_TEMPLATE, PREDEFINED_CERTIFICATE_TEMPLATE, certificateBodyText } from "../../../../shared/certificateBody.js";
 
 const CertificateBodyEditor = lazy(() => import("./CertificateBodyEditor.jsx"));
@@ -168,6 +168,7 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
     specialization: doctor?.specialization ?? "", subSpecialization: doctor?.subSpecialization ?? "",
   };
   const canEdit = certificateId ? Boolean(data?.context?.canEdit ?? data?.status !== "ISSUED") : true;
+  const canChooseLayout = certificateId ? data?.context?.canChangeLayout === true : !creationStarted;
   const sourceReady = Boolean(certificateId ? data : manualRecipient ? recipientName.trim() : patient);
   const layoutChangePending = Boolean(pendingSelection?.layout);
   const certificateActionDisabled = Boolean(busy) || !sourceReady || layoutChangePending;
@@ -188,11 +189,37 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
     edited();
   }
   function chooseLayout(layout) {
-    if (busyRef.current || certificateId || creationStarted || layout === draft.template) return;
+    if (busyRef.current || !canChooseLayout || layout === draft.template) return;
     const target = { layout };
-    if (draft.statement || draft.restPeriod) setPendingSelection(target);
+    if (certificateId || draft.statement || draft.restPeriod) setPendingSelection(target);
     else applySelection(target);
   }
+
+  async function confirmLayoutChange() {
+    if (busyRef.current || !canChooseLayout || !pendingSelection?.layout) return;
+    if (!certificateId) {
+      applySelection(pendingSelection);
+      return;
+    }
+
+    busyRef.current = true;
+    setBusy("layout"); setError(""); setMessage("");
+    setNoticeRevision((current) => current + 1);
+    try {
+      const result = await changeMedicalCertificateLayout(certificateId, pendingSelection.layout, data.revision);
+      if (!mountedRef.current) return;
+      setPendingSelection(null); setRecoveredDraft(null); clearPreview();
+      acceptEditor(result);
+      setMessage("Certificate layout changed.");
+      onChanged?.();
+    } catch (layoutError) {
+      if (mountedRef.current) setError(getApiError(layoutError));
+    } finally {
+      busyRef.current = false;
+      if (mountedRef.current) setBusy("");
+    }
+  }
+
   function details() {
     return {
       ...(manualRecipient ? { recipientName: recipientName.trim() } : { patientId: patient.id }),
@@ -276,7 +303,10 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
     // Remount the toast on each attempt so a repeated validation error is
     // visible again after the previous toast has dismissed itself.
     setNoticeRevision((current) => current + 1); setMessage("");
-    const validation = canEdit ? certificateDraftError(draft, {
+    const actionDraft = canEdit && draft.restPeriod?.type === "DATE_RANGE"
+      ? { ...draft, restPeriod: { ...draft.restPeriod, from: hospitalToday() } }
+      : draft;
+    const validation = canEdit ? certificateDraftError(actionDraft, {
       requireStatement: action === "finish" || (action === "preview" && !custom),
     }) : "";
     if (validation) { setError(validation); return; }
@@ -288,23 +318,27 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
     busyRef.current = true; setBusy(action); setError(""); setMessage("");
     try {
       if (action === "preview" && !certificateId) {
-        const blob = await previewUnsavedCertificate({ ...details(), draft });
+        const blob = await previewUnsavedCertificate({ ...details(), draft: actionDraft });
         if (mountedRef.current) showPreview(blob);
         return;
       }
       const source = await ensureCertificate();
       if (!source || !mountedRef.current) return;
       if (action === "preview") {
-        const blob = await previewMedicalCertificate(source.id, draft);
+        const blob = await previewMedicalCertificate(source.id, actionDraft);
         if (mountedRef.current) showPreview(blob);
       } else if (action === "save") {
-        const result = await saveMedicalCertificateDraft(source.id, draft, source.editor.revision);
+        const result = await saveMedicalCertificateDraft(source.id, actionDraft, source.editor.revision);
         if (!mountedRef.current) return;
         acceptEditor(result); setMessage("Draft saved in Certificate records → Drafts."); onChanged?.("DRAFT");
       } else {
-        await finalizeMedicalCertificate(source.id, draft, source.editor.revision);
+        const finished = await finalizeMedicalCertificate(source.id, actionDraft, source.editor.revision);
         if (!mountedRef.current) return;
-        setDirty(false); setConfirmed(false); setPreviewIsCurrent(false); setMessage("Certificate prepared. The secretary will handle payment and delivery."); onPrepared?.();
+        setDirty(false); setConfirmed(false); setPreviewIsCurrent(false);
+        setMessage(finished.status === "ISSUED"
+          ? "Certificate sent to the patient. Payment is confirmed."
+          : "Certificate prepared. Online copies send automatically after payment is verified.");
+        onPrepared?.(finished.status);
         const result = await getMedicalCertificate(source.id);
         if (mountedRef.current) acceptEditor(result);
       }
@@ -330,15 +364,22 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
       {canEdit && context.doctorName && missingSpecialty ? <p role="alert" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Add your specialization to your doctor profile before finishing a certificate. You can still save a draft.</p> : null}
     </div>
     <div className="space-y-6 p-5 sm:p-6">
-      {!certificateId ? (
-        <CertificateLayoutOptions value={draft.template} onChange={chooseLayout} disabled={disabled || creationStarted || Boolean(pendingSelection)} />
+      {!certificateId || canChooseLayout ? (
+        <CertificateLayoutOptions value={draft.template} onChange={chooseLayout} disabled={disabled || !canChooseLayout || Boolean(pendingSelection)} />
       ) : null}
       {pendingSelection?.layout ? (
         <div role="alert" className="rounded-xl border border-pending-200 bg-pending-50 p-4 text-sm text-pending-900">
-          <p>Changing the layout will discard the content you’ve entered.</p>
+          {certificateId ? (
+            <>
+              <p className="font-medium">Switch to {pendingSelection.layout === CUSTOM_CERTIFICATE_TEMPLATE ? "Blank" : "Predefined"}?</p>
+              <p className="mt-1">Changing the layout clears the draft’s certificate text, recommendations, and rest instructions. The new layout is saved immediately.</p>
+            </>
+          ) : <p>Changing the layout will discard the content you’ve entered.</p>}
           <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" onClick={() => setPendingSelection(null)} className="quiet-action">Keep editing</button>
-            <button type="button" disabled={Boolean(busy)} onClick={() => applySelection(pendingSelection)} className="quiet-action disabled:opacity-50">Discard changes</button>
+              <button type="button" disabled={Boolean(busy)} onClick={() => setPendingSelection(null)} className="quiet-action disabled:opacity-50">Keep editing</button>
+              <button type="button" disabled={Boolean(busy)} onClick={confirmLayoutChange} className="quiet-action disabled:opacity-50">
+                {busy === "layout" ? "Changing layout…" : certificateId ? "Change layout" : "Discard changes"}
+              </button>
           </div>
         </div>
       ) : null}
@@ -382,7 +423,8 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
           </Suspense>
         ) : (
           <>
-            <CertificateRestPeriodFields value={draft.restPeriod} disabled={disabled} onChange={(value) => updateDraft("restPeriod", value)} />
+            <CertificateRestPeriodFields value={draft.restPeriod} startDate={canEdit ? hospitalToday() : draft.restPeriod?.from}
+              disabled={disabled} onChange={(value) => updateDraft("restPeriod", value)} />
             <CertificateScopeField
               value={draft.statement}
               onChange={(value) => updateDraft("statement", value)}

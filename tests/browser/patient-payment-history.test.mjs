@@ -122,6 +122,7 @@ try {
   await page.setViewportSize({ width: 1360, height: 1000 });
   await currentBill.getByRole("button", { name: "Pay now", exact: true }).click();
   await expect(billDialog.getByRole("heading", { name: "Choose how to pay", exact: true })).toBeVisible();
+  await expect(billDialog.getByText("Cash", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   currentRecords = [{ ...current, method: "ONLINE", paymentQr: { active: true, expiresAt: new Date(Date.now() + 300_000).toISOString() } }];
   await page.reload();
@@ -179,7 +180,13 @@ try {
   await expect(page.getByRole("button", { name: "View receipt for Medical certificate" })).toHaveCount(2);
   await page.getByRole("button", { name: "View receipt for Medical certificate" }).first().click();
   await expect(page.getByRole("dialog", { name: "Payment receipt" })).toBeVisible();
-  await page.getByRole("button", { name: "Close payment receipt", exact: true }).click();
+  const closeReceipt = page.getByRole("button", { name: "Close payment receipt", exact: true });
+  await expect(page.getByRole("button", { name: "Close receipt", exact: true })).toHaveCount(0);
+  const closeReceiptBounds = await closeReceipt.boundingBox();
+  assert.ok(closeReceiptBounds.width >= 44 && closeReceiptBounds.height >= 44, "Receipt close has a large hit target.");
+  const closeIconBounds = await closeReceipt.locator("svg").boundingBox();
+  assert.ok(closeIconBounds.width >= 24 && closeIconBounds.height >= 24, "Receipt close icon is visible at 24px.");
+  await closeReceipt.click();
   await page.getByRole("button", { name: "Current", exact: true }).click();
   await expect(page.getByRole("button", { name: "Next page of payments" })).toHaveCount(0);
   assert.equal(queries.at(-1).method, undefined);

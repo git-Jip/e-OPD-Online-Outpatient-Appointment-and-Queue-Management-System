@@ -226,8 +226,11 @@ export const doctorCancellationSchema = z.object({
 });
 
 export const doctorAppointmentDiagnosisSchema = z.object({
-  diagnosis: z.string().trim().min(3).max(1000),
+  diagnosis: z.string().trim().min(3).max(1000).optional(),
   finishConsultation: z.boolean().optional().default(false),
+}).refine((input) => input.finishConsultation || input.diagnosis !== undefined, {
+  path: ["diagnosis"],
+  message: "Enter a diagnosis.",
 });
 
 export const secretaryQueueStatusSchema = z.object({

@@ -152,7 +152,7 @@ try {
     editors.set(id, { status: "DRAFT", context: { patient, patientId: patient.id, patientName: patient.name, dateOfBirth: patient.dateOfBirth,
       appointmentId: appointment?.id ?? null, consultationDate: appointment?.appointmentDate ?? "", doctorName: doctor.name, licenseNumber: doctor.licenseNumber,
       specialization: doctor.specialization, subSpecialization: doctor.subSpecialization,
-      purpose: input.purpose, deliveryMethod: input.deliveryMethod, hasOnlineAccount: patient.hasOnlineAccount, canEdit: true, diagnosis: appointment?.diagnosis ?? "" },
+      purpose: input.purpose, deliveryMethod: input.deliveryMethod, hasOnlineAccount: patient.hasOnlineAccount, canEdit: true, canChangeLayout: true, diagnosis: appointment?.diagnosis ?? "" },
     signature: profileSignature, draft: {
       template, ...(template === CUSTOM_CERTIFICATE_TEMPLATE ? { body: createEmptyCertificateBody() } : {}),
       statement: "", recommendations: "", issueDate: "2026-10-30", validUntil: "", signature: [],
@@ -247,7 +247,7 @@ try {
       }
       return route.fulfill({ status: 201, json: { certificateId: id, reused, deliveryMethod: patientRequest.deliveryMethod } });
     }
-    const match = url.pathname.match(/^\/api\/doctor\/certificates\/([^/]+)(?:\/(preview|finalize|release|document|archive|restore))?$/u);
+    const match = url.pathname.match(/^\/api\/doctor\/certificates\/([^/]+)(?:\/(preview|finalize|release|document|archive|restore|layout))?$/u);
     if (match && editors.has(match[1])) {
       const [, id, action] = match;
       const editor = editors.get(id);
@@ -276,6 +276,23 @@ try {
         rows.delete(id); editors.delete(id);
         return route.fulfill({ json: { certificateId: id, message: "Draft deleted." } });
       }
+      if (method === "PATCH" && action === "layout") {
+        const input = request.postDataJSON();
+        writes.push({ action, id, input });
+        assert.equal(editor.context.canChangeLayout, true, "Only an eligible draft can switch layouts.");
+        assert.equal(input.revision, editor.revision, "Layout changes must use the current draft revision.");
+        assert.ok([PREDEFINED_CERTIFICATE_TEMPLATE, CUSTOM_CERTIFICATE_TEMPLATE].includes(input.template));
+        assert.notEqual(input.template, editor.draft.template);
+        editor.draft = {
+          template: input.template,
+          ...(input.template === CUSTOM_CERTIFICATE_TEMPLATE ? { body: createEmptyCertificateBody() } : {}),
+          statement: "", recommendations: "", issueDate: editor.draft.issueDate,
+          validUntil: editor.draft.validUntil, signature: editor.draft.signature,
+        };
+        editor.revision++;
+        editor.signature = profileSignature;
+        return route.fulfill({ json: editor });
+      }
       const input = method === "PATCH" ? null : request.postDataJSON();
       writes.push({ action: action ?? "save", id, input });
       if (method === "PUT" && !action) {
@@ -291,6 +308,7 @@ try {
         assert.equal(input.confirmed, true); assert.equal(input.revision, editor.revision);
         editor.draft = { ...globalThis.structuredClone(input.draft), signatureImage: globalThis.structuredClone(profileSignature) }; editor.revision++;
         editor.status = record.status = "READY_FOR_RELEASE"; record.requestId = `bridge-${id}`;
+        editor.context.canChangeLayout = false;
         record.payment = { id: `payment-${id}`, status: "UNPAID", isPosted: false };
         record.certificateNumber = `MC-20261030-${id}`;
         editor.versions.push({ id: `version-${id}`, certificateNumber: record.certificateNumber, createdAt: "2026-10-30T02:00:00Z" });
@@ -320,8 +338,8 @@ try {
   const restMode = workspace.getByRole("combobox", { name: "Recommended rest", exact: true });
   const restCount = workspace.getByRole("spinbutton", { name: "Rest duration", exact: true });
   const restUnit = workspace.getByRole("combobox", { name: "Rest unit", exact: true });
-  const restFrom = workspace.getByLabel("Rest from", { exact: true });
-  const restTo = workspace.getByLabel("Rest to", { exact: true });
+  const restFrom = workspace.getByLabel("Rest Start", { exact: true });
+  const restTo = workspace.getByLabel("Rest End", { exact: true });
   const restDates = { type: "DATE_RANGE", from: "2026-10-30", to: "2026-11-05" };
   const confirm = workspace.getByRole("checkbox", { name: "I have reviewed this certificate and my signature.", exact: true });
   const finish = workspace.getByRole("button", { name: "Sign and finish", exact: true });
@@ -489,7 +507,8 @@ try {
   await expect(statement).toHaveValue("");
   await records.getByRole("row").filter({ hasText: "Amelia Garcia" }).getByRole("button", { name: "Resume", exact: true }).click();
   await expect(body.locator("strong")).toHaveText(initialText);
-  await expect(layoutOptions).toHaveCount(0);
+  await expect(blankLayout).toBeChecked();
+  await expect(predefinedLayout).toBeEnabled();
   await expect(body.locator("p")).toHaveCSS("text-align", "center");
 
   const inlineUnsaved = "Unsaved scope must remain in this certificate while the signature is changed.";
@@ -582,9 +601,11 @@ try {
   await expect(page.getByRole("tab", { name: "Patient requests", exact: true })).toBeDisabled();
   assert.equal(writes.filter((write) => write.action === "finalize").length, 1);
   finalizeGate.release();
-  await expect(workspace.getByText("Certificate prepared. The secretary will handle payment and delivery.", { exact: true })).toBeVisible();
+  await expect(workspace.getByText("Certificate prepared. Online copies send automatically after payment is verified.", { exact: true })).toBeVisible();
   assert.equal(writes.find((write) => write.action === "finalize").input.draft.statement, unsaved);
   await expect(confirm).not.toBeChecked();
+  await expect(workspace.getByText("With secretary", { exact: true })).toBeVisible();
+  await expect(layoutOptions).toHaveCount(0);
   await records.getByRole("tab", { name: /^With secretary 1$/ }).click();
   const readyRow = records.getByRole("row").filter({ hasText: "Amelia Garcia" });
   await expect(readyRow.getByRole("button", { name: "Resume", exact: true })).toBeVisible();
@@ -786,12 +807,19 @@ try {
   assert.deepEqual(editors.get("from-request").draft.restPeriod, { type: "DURATION", count: 2, unit: "MONTH" });
   await restMode.selectOption("DATE_RANGE");
   await expect(restCount).toHaveCount(0);
-  await restFrom.fill(restDates.from);
+  await expect(restFrom).toHaveValue(restDates.from);
+  await expect(restFrom).toHaveAttribute("readonly", "");
+  await expect(restTo).toHaveAttribute("min", restDates.from);
+  await expect(restTo).toBeEditable();
   await previewButton.click();
-  await expect(workspace.getByRole("alert")).toHaveText("Enter valid From and To dates for the rest period.");
+  await expect(workspace.getByRole("alert")).toHaveText("Enter a valid Rest End date.");
   await restTo.fill("2026-10-29");
   await previewButton.click();
-  await expect(workspace.getByRole("alert")).toHaveText("The To date cannot be before the From date.");
+  await expect(workspace.getByRole("alert")).toHaveText("Rest End cannot be before Rest Start.");
+  await restTo.fill(restDates.from);
+  await saveDraft.click();
+  await expect(workspace.getByRole("status")).toHaveText("Draft saved in Certificate records → Drafts.");
+  assert.deepEqual(editors.get("from-request").draft.restPeriod, { ...restDates, to: restDates.from });
   await restTo.fill(restDates.to);
   await saveDraft.click();
   await expect(workspace.getByRole("status")).toHaveText("Draft saved in Certificate records → Drafts.");
@@ -861,6 +889,7 @@ try {
     editors.get(id).revision = 7;
   }
   editors.get("delete-history").versions.push({ id: "protected-version", certificateNumber: "MC-EXISTING", createdAt: "2026-10-30T02:00:00Z" });
+  editors.get("delete-history").context.canChangeLayout = false;
   await records.getByRole("tab", { name: /^Drafts / }).click();
   const activeDeleteRow = records.getByRole("row").filter({ hasText: "Draft deletion active" });
   const otherDeleteRow = records.getByRole("row").filter({ hasText: "Draft deletion other" });
@@ -952,7 +981,7 @@ try {
     await expect(workspace).toBeVisible();
     await expect(patientName).toHaveValue(requestedCertificate.patient.name);
     await expect(patientName).toHaveAttribute("readonly", "");
-    await expect(layoutOptions).toHaveCount(0);
+    await expect(layoutOptions.getByRole("radio", { name: selectedLayout, exact: true })).toBeChecked();
     const id = `from-${requestedCertificate.id}`;
     assert.deepEqual(writes.at(-1), { action: "from-request", id, template });
     if (template === PREDEFINED_CERTIFICATE_TEMPLATE) {
@@ -969,6 +998,47 @@ try {
     await expect(workspace.getByRole("status")).toHaveText("Draft saved in Certificate records → Drafts.");
     assert.equal(editors.get(id).draft.template, template);
   }
+
+  const linkedDraftId = "from-request-blank";
+  const linkedDraftRow = records.getByRole("row").filter({ hasText: "Tomas Dela Cruz" }).filter({ hasText: "New requested certificate" });
+  const confirmLayoutChange = workspace.getByRole("button", { name: "Change layout", exact: true });
+  const unsavedLayoutText = "Keep this unsaved certificate text when cancelling.";
+  await body.fill(unsavedLayoutText);
+  await predefinedLayout.click();
+  await expect(confirmLayoutChange).toBeVisible();
+  await workspace.getByRole("button", { name: "Keep editing", exact: true }).click();
+  await expect(blankLayout).toBeChecked();
+  await expect(body).toHaveText(unsavedLayoutText);
+  assert.equal(writes.some((write) => write.action === "layout"), false, "Cancelling a saved layout change must not send a request.");
+
+  const blankRevision = editors.get(linkedDraftId).revision;
+  await predefinedLayout.click();
+  await confirmLayoutChange.click();
+  await expect(predefinedLayout).toBeChecked();
+  await expect(statement).toHaveValue("");
+  await expect(restMode).toHaveValue("NONE");
+  await expect(patientName).toHaveValue("Tomas Dela Cruz");
+  assert.deepEqual(writes.at(-1), { action: "layout", id: linkedDraftId, input: { template: PREDEFINED_CERTIFICATE_TEMPLATE, revision: blankRevision } });
+  assert.equal(rows.get(linkedDraftId).requestId, "request-blank");
+
+  await workspace.getByRole("button", { name: "New certificate", exact: true }).click();
+  await linkedDraftRow.getByRole("button", { name: "Resume", exact: true }).click();
+  await expect(predefinedLayout).toBeChecked();
+  await expect(statement).toHaveValue("");
+  await expect(patientName).toHaveValue("Tomas Dela Cruz");
+  await statement.fill("Predefined scope saved before choosing Blank again.");
+  await restMode.selectOption("DURATION");
+  await saveDraft.click();
+  await expect(workspace.getByRole("status")).toHaveText("Draft saved in Certificate records → Drafts.");
+  const predefinedRevision = editors.get(linkedDraftId).revision;
+  await blankLayout.click();
+  await confirmLayoutChange.click();
+  await expect(blankLayout).toBeChecked();
+  await expect(body).toHaveText("");
+  await expect(restMode).toHaveCount(0);
+  assert.deepEqual(writes.at(-1), { action: "layout", id: linkedDraftId, input: { template: CUSTOM_CERTIFICATE_TEMPLATE, revision: predefinedRevision } });
+  assert.equal(editors.get(linkedDraftId).draft.statement, "");
+  assert.equal(editors.get(linkedDraftId).draft.restPeriod, undefined);
 
   rows.clear();
   editors.clear();
@@ -1033,7 +1103,7 @@ try {
 
   assert.deepEqual(unexpected, []); assert.deepEqual(errors, []);
   assert.ok(reads.includes("/api/doctor/certificates/patients"));
-  process.stdout.write(`Certificate records browser checks passed: predefined and blank layouts, protected unsaved edits, patient request layout selection and cancellation, keyboard patient autocomplete, PDF previews, selectable delivery, signature drawing/save/reuse, private draft records, retry recovery, secretary delivery handoff, PDF view/download cleanup, issued archive/restore, read-only issued copies, desktop/mobile fit, and pagination with search and tab changes. Screenshots: ${temporaryDirectory}\n`);
+  process.stdout.write(`Certificate records browser checks passed: predefined and blank layouts, protected unsaved edits, patient request layout selection and cancellation, saved draft layout changes and reopen, keyboard patient autocomplete, PDF previews, selectable delivery, signature drawing/save/reuse, private draft records, retry recovery, secretary delivery handoff, PDF view/download cleanup, issued archive/restore, read-only issued copies, desktop/mobile fit, and pagination with search and tab changes. Screenshots: ${temporaryDirectory}\n`);
 } finally {
   await browser?.close();
   await server.close();

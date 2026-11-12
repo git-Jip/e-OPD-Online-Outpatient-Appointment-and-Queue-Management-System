@@ -17,8 +17,9 @@ export function certificateRestPeriodError(value) {
     return "";
   }
   if (value.type === "DATE_RANGE") {
-    if (!isDate(value.from) || !isDate(value.to)) return "Enter valid From and To dates for the rest period.";
-    if (value.to < value.from) return "The To date cannot be before the From date.";
+    if (!isDate(value.from)) return "Enter a valid Rest Start date.";
+    if (!isDate(value.to)) return "Enter a valid Rest End date.";
+    if (value.to < value.from) return "Rest End cannot be before Rest Start.";
     return "";
   }
   return "Choose a rest duration or a From/To date range.";

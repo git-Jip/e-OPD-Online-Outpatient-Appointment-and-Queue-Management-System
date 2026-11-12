@@ -19,7 +19,7 @@ import { getStaffForUser } from "./staffService.js";
 import { restorePatient } from "./patientArchiveService.js";
 import { renderReportPdf } from "./reportPdfService.js";
 import { renderReportXlsx } from "./reportXlsxService.js";
-import { hasMedicalRequestOnlineAccount } from "./medicalRequestService.js";
+import { hasMedicalRequestOnlineAccount, processMedicalRequestPayment } from "./medicalRequestService.js";
 import { patientAccountUserId } from "./patientRecordAccessService.js";
 
 function fullName(person) {
@@ -1176,7 +1176,9 @@ export async function recordSecretaryMedicalRequestPayment(
           message: fullyDiscounted
             ? "Your medical request bill was fully discounted. No payment was received or required."
             : onsitePaymentSubmitted
-              ? `Your onsite medical request payment of PHP ${Number(input.amountPaid).toFixed(2)} was recorded and verified. The secretary can now send your prepared copy or give it to you at the hospital.`
+              ? `Your onsite medical request payment of PHP ${Number(input.amountPaid).toFixed(2)} was recorded and verified. ${request.deliveryMethod === "ONLINE"
+                ? "Your online copy is sent automatically once the doctor prepares it."
+                : "The secretary can hand over your prepared copy at the hospital."}`
               : `Your medical request amount due is PHP ${amountDue.toFixed(2)}.`,
           sentAt: operationNow(),
         },
@@ -1192,6 +1194,7 @@ export async function recordSecretaryMedicalRequestPayment(
         status,
         verifiedOnRecord: status === "VERIFIED",
       }, transaction);
+      if (status === "VERIFIED") await processMedicalRequestPayment(transaction, medicalRequestId);
       return payment.id;
     });
   } catch (error) {
@@ -1226,8 +1229,8 @@ async function verifyPaymentRecord(userId, payment, input) {
   }
 
   await prisma.$transaction(async (transaction) => {
-    await transaction.paymentRecord.update({
-      where: { id: payment.id },
+    const saved = await transaction.paymentRecord.updateMany({
+      where: { id: payment.id, status: "PENDING_VERIFICATION" },
       data: {
         status: input.status,
         verifiedById: userId,
@@ -1236,13 +1239,14 @@ async function verifyPaymentRecord(userId, payment, input) {
           input.status === "REJECTED" ? input.rejectionReason : null,
       },
     });
+    if (saved.count !== 1) throw new AppError("This payment changed. Refresh the payment record before reviewing it.", 409);
     const patient = payment.appointment?.patient ?? payment.medicalRequest?.patient;
-    if (!patient) {
+    if (!patient && !payment.medicalRequest?.recipientName) {
       throw new AppError("Payment patient could not be identified.", 409);
     }
     const patientUserId = await patientAccountUserId(patient, transaction);
 
-    await transaction.notification.create({
+    if (patientUserId) await transaction.notification.create({
       data: {
         userId: patientUserId,
         appointmentId: payment.appointmentId,
@@ -1257,7 +1261,9 @@ async function verifyPaymentRecord(userId, payment, input) {
         message:
           input.status === "VERIFIED"
             ? payment.medicalRequestId
-              ? "Your medical request payment has been verified. The secretary can now send your prepared copy or give it to you at the hospital."
+              ? `Your medical request payment has been verified. ${payment.medicalRequest.deliveryMethod === "ONLINE"
+                ? "Your online copy is sent automatically once the doctor prepares it."
+                : "The secretary can hand over your prepared copy at the hospital."}`
               : "Your OPD payment has been verified."
             : `Payment verification was rejected: ${input.rejectionReason}`,
         sentAt: operationNow(),
@@ -1266,6 +1272,9 @@ async function verifyPaymentRecord(userId, payment, input) {
     await writeAudit(userId, "PAYMENT_VERIFIED", "PAYMENT", payment.id, {
       status: input.status,
     }, transaction);
+    if (input.status === "VERIFIED" && payment.medicalRequestId) {
+      await processMedicalRequestPayment(transaction, payment.medicalRequestId);
+    }
   });
 
   const updated = await prisma.paymentRecord.findUniqueOrThrow({

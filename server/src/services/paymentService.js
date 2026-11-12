@@ -9,6 +9,7 @@ import { prisma } from "../config/prisma.js";
 import { getPatientForUser } from "./patientService.js";
 import { accessiblePatientIds, patientAccountUserId } from "./patientRecordAccessService.js";
 import { restorePatient } from "./patientArchiveService.js";
+import { processMedicalRequestPayment } from "./medicalRequestService.js";
 
 const PAYMONGO_QR_EXPIRY_SECONDS = 30 * 60;
 const ACTIVE_PAYMONGO_QR_STATUSES = new Set([
@@ -701,6 +702,9 @@ async function applyPayMongoPayment(payment, event, auditAction) {
   }
   if (payment.status === "VERIFIED" &&
       event.payment?.id && payment.paymongoPaymentId === event.payment.id) {
+    if (payment.medicalRequestId) {
+      await runSerializableTransaction(prisma, database => processMedicalRequestPayment(database, payment.medicalRequestId));
+    }
     return { processed: true, paymentId: payment.id, duplicate: true };
   }
 
@@ -743,6 +747,9 @@ async function applyPayMongoPayment(payment, event, auditAction) {
     const current = await transaction.paymentRecord.findUniqueOrThrow({
       where: { id: payment.id },
     });
+    if (current.status === "VERIFIED" && current.medicalRequestId) {
+      await processMedicalRequestPayment(transaction, current.medicalRequestId);
+    }
     if (current.status === "VERIFIED" && event.payment?.id &&
         current.paymongoPaymentId === event.payment.id) {
       return "duplicate";
@@ -938,6 +945,9 @@ async function applyPayMongoPayment(payment, event, auditAction) {
         },
       },
     });
+    if (isFullyPaid && payment.medicalRequestId) {
+      await processMedicalRequestPayment(transaction, payment.medicalRequestId);
+    }
     return "applied";
   });
 
@@ -2491,6 +2501,9 @@ export async function processPayMongoWebhook(rawBody, signatureHeader) {
   }
 
   if (payment.paymongoWebhookEventId === event.eventId) {
+    if (payment.status === "VERIFIED" && payment.medicalRequestId) {
+      await runSerializableTransaction(prisma, database => processMedicalRequestPayment(database, payment.medicalRequestId));
+    }
     return { processed: true, paymentId: payment.id, duplicate: true };
   }
 

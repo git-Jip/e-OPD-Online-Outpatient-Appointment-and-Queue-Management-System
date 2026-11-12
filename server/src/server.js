@@ -8,6 +8,7 @@ import { expirePastAppointments } from "./services/appointmentExpiryService.js";
 import { autoCloseEndedQueueSessions } from "./services/queueSessionClosureService.js";
 import { startOffsiteBackupScheduler } from "./services/offsiteBackupScheduler.js";
 import { startAdminNotificationScheduler } from "./services/adminNotificationScheduler.js";
+import { reconcilePaidMedicalRequests } from "./services/medicalRequestService.js";
 import { attachRealtime, publishDataChanged } from "./realtime.js";
 import {
   failStaleProcessingSms,
@@ -20,6 +21,7 @@ async function startServer() {
   await expirePastAppointments();
   await autoCloseEndedQueueSessions({ skipAppointmentSweep: true });
   await failStaleProcessingSms();
+  await reconcilePaidMedicalRequests();
   const stopSmsDispatcher = startSmsDispatcher();
   const stopOffsiteBackupScheduler = startOffsiteBackupScheduler();
   const stopAdminNotificationScheduler = startAdminNotificationScheduler();
@@ -30,12 +32,13 @@ async function startServer() {
     clinicLifecycleRunning = true;
     try {
       const now = new Date();
-      const noShowCount = await expirePastAppointments({ now });
+      await expirePastAppointments({ now });
       const closedCount = await autoCloseEndedQueueSessions({
         now,
         skipAppointmentSweep: true,
       });
-      if (noShowCount > 0 || closedCount > 0) publishDataChanged();
+      const releasedCount = await reconcilePaidMedicalRequests();
+      if (closedCount > 0 || releasedCount > 0) publishDataChanged();
     } catch (error) {
       console.error("Unable to resolve ended clinic visits.", error);
     } finally {

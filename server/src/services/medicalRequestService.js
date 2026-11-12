@@ -12,7 +12,7 @@ import {
 } from "./documentStorageService.js";
 import { getPatientForUser } from "./patientService.js";
 import { accessiblePatientIds, patientAccountUserId } from "./patientRecordAccessService.js";
-import { notifyMedicalRequestSubmitted } from "./staffNotificationService.js";
+import { notifyMedicalRequestPaymentVerified, notifyMedicalRequestSubmitted } from "./staffNotificationService.js";
 import { filterPatientMailboxDocuments } from "./patientMailboxService.js";
 
 const cancellableStatuses = ["PENDING", "IN_REVIEW"];
@@ -834,7 +834,8 @@ export async function saveDoctorMedicalRequestDocument(
         include: medicalRequestInclude,
       });
 
-      if (hasMedicalRequestOnlineAccount(request.patient)) await transaction.notification.create({
+      const sentAutomatically = await processMedicalRequestPayment(transaction, request.id);
+      if (!sentAutomatically && hasMedicalRequestOnlineAccount(request.patient)) await transaction.notification.create({
         data: {
           userId: await patientAccountUserId(request.patient, transaction),
           appointmentId: request.appointmentId,
@@ -852,7 +853,7 @@ export async function saveDoctorMedicalRequestDocument(
         action: existing.documentStoragePath ? "MEDICAL_REQUEST_DOCUMENT_REPLACED" : "MEDICAL_REQUEST_DOCUMENT_UPLOADED", entityType: "MEDICAL_REQUEST", entityId: request.id,
         oldValues: { status: existing.status, revision: existing.certificateRevision },
         newValues: { status: request.status, revision: request.certificateRevision, mimeType: request.documentMimeType } });
-      return request;
+      return transaction.medicalRequest.findUniqueOrThrow({ where: { id: request.id }, include: medicalRequestInclude });
     });
   } catch (error) {
     await deleteMedicalRequestDocument(storedDocument.storagePath);
@@ -1040,42 +1041,93 @@ async function completePreparedMedicalRequest(userId, requestId, actorRole, inpu
       throw new AppError("Choose the delivery action that matches this request.", 409);
     }
     const account = request.patient?.verifiedAccountAccess?.user ?? request.patient?.user;
-    if (action === "SEND_ONLINE" && (!hasMedicalRequestOnlineAccount(request.patient) || account.status !== "ACTIVE" ||
+    if (action === "SEND_ONLINE" && (!hasMedicalRequestOnlineAccount(request.patient) || account?.status !== "ACTIVE" ||
       account.deletedAt || account.role?.code !== "PATIENT" || !account.role.isActive)) {
       throw new AppError("This patient has no active online account. The doctor must choose hospital pickup before preparing the certificate.", 409);
     }
     const certificate = await preparedFulfillmentDocument(database, request, doctorId);
-    // A retry after a successful handover/send must not issue it or notify again.
-    if (request.status === "RELEASED") return request;
-    const now = new Date();
-    const saved = await database.medicalRequest.updateMany({
-      where: { id: request.id, status: "READY_FOR_RELEASE", documentStoragePath: request.documentStoragePath,
-        certificateRevision: request.certificateRevision, deliveryMethod: request.deliveryMethod,
-        paymentRecord: { is: { id: request.paymentRecord.id, status: "VERIFIED" } } },
-      data: { status: "RELEASED", completedAt: now, completedById: userId, releasedAt: now,
-        releasedByDoctorId: actorRole === "DOCTOR" ? doctorId : null, mailboxReadAt: null },
-    });
-    if (saved.count !== 1) throw new AppError("This request or its payment changed. Refresh it before completing delivery.", 409);
-    if (certificate) {
-      const issued = await database.medicalCertificate.updateMany({
-        where: { id: certificate.id, status: "READY_FOR_RELEASE", revision: certificate.revision, documentStoragePath: request.documentStoragePath },
-        data: { status: "ISSUED", issuedAt: now, revision: { increment: 1 } },
-      });
-      if (issued.count !== 1) throw new AppError("This certificate changed. Refresh it before completing delivery.", 409);
-    }
-    const notification = medicalRequestNotification("RELEASED", request);
-    if (hasMedicalRequestOnlineAccount(request.patient)) await database.notification.create({ data: {
-      userId: await patientAccountUserId(request.patient, database), appointmentId: request.appointmentId, medicalRequestId: request.id,
-      type: "GENERAL", channel: "IN_APP", status: "SENT", title: notification.title, message: notification.message, sentAt: now,
-    } });
-    await database.auditTrail.create({ data: {
-      actorUserId: userId, action: "MEDICAL_REQUEST_FULFILLED", entityType: "MEDICAL_REQUEST", entityId: request.id,
-      oldValues: { status: request.status },
-      newValues: { action, deliveryMethod: request.deliveryMethod, paymentRecordId: request.paymentRecord.id, certificateId: certificate?.id ?? null },
-    } });
-    return database.medicalRequest.findUniqueOrThrow({ where: { id: request.id }, include: medicalRequestInclude });
+    return completeFulfillment(database, request, certificate, { userId, doctorId, actorRole, action });
   });
   return serializeMedicalRequest(updated);
+}
+
+async function completeFulfillment(database, request, certificate, { userId = null, doctorId, actorRole = "SYSTEM", action = "SEND_ONLINE" }) {
+  // A retry after a successful handover/send must not issue it or notify again.
+  if (request.status === "RELEASED") return request;
+  const now = new Date();
+  const saved = await database.medicalRequest.updateMany({
+    where: { id: request.id, status: "READY_FOR_RELEASE", documentStoragePath: request.documentStoragePath,
+      certificateRevision: request.certificateRevision, deliveryMethod: request.deliveryMethod,
+      paymentRecord: { is: { id: request.paymentRecord.id, status: "VERIFIED" } } },
+    data: { status: "RELEASED", completedAt: now, completedById: userId, releasedAt: now,
+      releasedByDoctorId: actorRole === "DOCTOR" ? doctorId : null, mailboxReadAt: null },
+  });
+  if (saved.count !== 1) throw new AppError("This request or its payment changed. Refresh it before completing delivery.", 409);
+  if (certificate) {
+    const issued = await database.medicalCertificate.updateMany({
+      where: { id: certificate.id, status: "READY_FOR_RELEASE", revision: certificate.revision, documentStoragePath: request.documentStoragePath },
+      data: { status: "ISSUED", issuedAt: now, revision: { increment: 1 } },
+    });
+    if (issued.count !== 1) throw new AppError("This certificate changed. Refresh it before completing delivery.", 409);
+  }
+  const notification = medicalRequestNotification("RELEASED", request);
+  if (hasMedicalRequestOnlineAccount(request.patient)) await database.notification.create({ data: {
+    userId: await patientAccountUserId(request.patient, database), appointmentId: request.appointmentId, medicalRequestId: request.id,
+    type: "GENERAL", channel: "IN_APP", status: "SENT", title: notification.title, message: notification.message, sentAt: now,
+  } });
+  await database.auditTrail.create({ data: {
+    actorUserId: userId, action: "MEDICAL_REQUEST_FULFILLED", entityType: "MEDICAL_REQUEST", entityId: request.id,
+    oldValues: { status: request.status },
+    newValues: { action, automatic: actorRole === "SYSTEM", deliveryMethod: request.deliveryMethod,
+      paymentRecordId: request.paymentRecord.id, certificateId: certificate?.id ?? null },
+  } });
+  return database.medicalRequest.findUniqueOrThrow({ where: { id: request.id }, include: medicalRequestInclude });
+}
+
+export async function processMedicalRequestPayment(database, requestId) {
+  if (!requestId) return false;
+  const request = await database.medicalRequest.findUnique({ where: { id: requestId }, include: medicalRequestInclude });
+  if (!request || request.paymentRecord?.status !== "VERIFIED") return false;
+  await notifyMedicalRequestPaymentVerified(database, request, { publish: false });
+  if (request.deliveryMethod !== "ONLINE" || request.status !== "READY_FOR_RELEASE") return false;
+  const account = request.patient?.verifiedAccountAccess?.user ?? request.patient?.user;
+  if (!hasMedicalRequestOnlineAccount(request.patient) || account?.status !== "ACTIVE" ||
+    account.deletedAt || account.role?.code !== "PATIENT" || !account.role.isActive) return false;
+  const doctorId = request.doctorId ?? request.appointment?.doctorId;
+  if (!doctorId) return false;
+
+  let certificate;
+  try {
+    certificate = await preparedFulfillmentDocument(database, request, doctorId);
+  } catch (error) {
+    // The verified bill stays settled while an unavailable or mismatched copy awaits correction.
+    if (error instanceof AppError && error.statusCode === 409) return false;
+    throw error;
+  }
+  await completeFulfillment(database, request, certificate, { doctorId });
+  return true;
+}
+
+export async function reconcilePaidMedicalRequests() {
+  let cursor;
+  let released = 0;
+  do {
+    const requests = await prisma.medicalRequest.findMany({
+      where: { status: "READY_FOR_RELEASE", deliveryMethod: "ONLINE",
+        ...(cursor ? { id: { gt: cursor } } : {}),
+        paymentRecord: { is: { status: "VERIFIED" } } },
+      select: { id: true }, orderBy: { id: "asc" }, take: 100,
+    });
+    for (const request of requests) {
+      try {
+        if (await runSerializableTransaction(prisma, db => processMedicalRequestPayment(db, request.id))) released++;
+      } catch (error) {
+        console.error("Unable to send a paid medical document.", { requestId: request.id, code: error.code });
+      }
+    }
+    cursor = requests.length === 100 ? requests.at(-1).id : null;
+  } while (cursor);
+  return released;
 }
 
 export async function fulfillSecretaryMedicalRequest(userId, requestId, input) {

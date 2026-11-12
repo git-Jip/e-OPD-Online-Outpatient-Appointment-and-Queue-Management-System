@@ -4,6 +4,7 @@ import { prisma } from "../../src/config/prisma.js";
 import { runSerializableTransaction } from "../../src/common/utils/transaction.js";
 import { ensureSystemRoles } from "../../src/services/roleService.js";
 import { callBookedAppointment } from "../../src/services/appointmentCallService.js";
+import { markDoctorAppointmentNoShow } from "../../src/services/doctorAppointmentNoShowService.js";
 import {
   assignSecretaryAppointmentToQueue,
   recordDoctorAppointmentDiagnosis,
@@ -87,6 +88,8 @@ try {
   await assert.rejects(call(appointmentIds[5]), /Use the clinic queue/);
   await assert.rejects(call(appointmentIds[0], new Date("2098-04-13T10:00:00+08:00")), /appointment date/);
   await assert.rejects(call(appointmentIds[0], new Date("2098-04-15T10:00:00+08:00")), /appointment date/);
+  await assert.rejects(call(appointmentIds[0], clock("10:16")), /15-minute appointment check-in grace period has ended/);
+  await assert.rejects(markDoctorAppointmentNoShow(doctorUser.id, appointmentIds[0]), /once the booked time starts/);
 
   await call(appointmentIds[0], clock("08:00"));
   let first = await load(appointmentIds[0]);
@@ -169,9 +172,11 @@ try {
   assert.equal(doctorAppointmentDiagnosisSchema.safeParse({ diagnosis: "   ", finishConsultation: true }).success, false);
   assert.equal(doctorAppointmentDiagnosisSchema.parse({ diagnosis: "Valid diagnosis", finishConsultation: true }).finishConsultation, true);
   assert.equal(doctorAppointmentDiagnosisSchema.parse({ diagnosis: "Valid diagnosis" }).finishConsultation, false);
+  assert.equal(doctorAppointmentDiagnosisSchema.safeParse({ finishConsultation: true }).success, true);
+  assert.equal(doctorAppointmentDiagnosisSchema.safeParse({ finishConsultation: false }).success, false);
   await assert.rejects(recordDoctorAppointmentDiagnosis(doctorUser.id, first.id, { diagnosis: "   ", finishConsultation: true }), error => error.statusCode === 400);
   await assert.rejects(recordDoctorAppointmentDiagnosis(foreignDoctorUser.id, first.id, { diagnosis: "Wrong owner", finishConsultation: true }), /Appointment not found/);
-  await assert.rejects(updateSecretaryQueueEntryStatus(secretary.id, first.queue.id, "COMPLETED"), error => error.statusCode === 409);
+  await assert.rejects(updateSecretaryQueueEntryStatus(doctorUser.id, first.queue.id, "COMPLETED"), error => error.statusCode === 403);
   assert.equal((await load(first.id)).queue.status, "SERVING");
   assert.equal(await prisma.paymentRecord.count({ where: { appointmentId: first.id } }), 0);
 
@@ -200,7 +205,13 @@ try {
   assert.equal(await prisma.paymentRecord.count({ where: { appointmentId: first.id } }), 0);
   assert.equal(await prisma.notification.count({ where: { appointmentId: first.id, title: "Consultation completed" } }), 0);
 
-  const finished = await recordDoctorAppointmentDiagnosis(doctorUser.id, first.id, { diagnosis: "Acute viral syndrome", finishConsultation: true });
+  await assert.rejects(recordDoctorAppointmentDiagnosis(doctorUser.id, first.id, { finishConsultation: true }), /Save a diagnosis/);
+  const savedDiagnosis = await recordDoctorAppointmentDiagnosis(doctorUser.id, first.id, { diagnosis: "Initial diagnosis" });
+  assert.equal(savedDiagnosis.status, "IN_CONSULTATION");
+  assert.equal(savedDiagnosis.queue.status, "SERVING");
+  assert.equal(await prisma.paymentRecord.count({ where: { appointmentId: first.id } }), 0);
+  await recordDoctorAppointmentDiagnosis(doctorUser.id, first.id, { diagnosis: "Acute viral syndrome" });
+  const finished = await recordDoctorAppointmentDiagnosis(doctorUser.id, first.id, { finishConsultation: true });
   assert.equal(finished.status, "COMPLETED");
   const saved = await load(first.id);
   assert.equal(saved.diagnosis, "Acute viral syndrome");
@@ -236,7 +247,7 @@ try {
   assert.equal(await prisma.queue.count({ where: { queueSessionId: sessionId, status: "CALLED" } }), 1);
   await serve(winner.id);
   await recordDoctorAppointmentDiagnosis(doctorUser.id, winner.id, { diagnosis: "Race winner consultation", finishConsultation: true });
-  const repeated = await Promise.allSettled([call(appointmentIds[3], clock("11:00")), call(appointmentIds[3], clock("11:00"))]);
+  const repeated = await Promise.allSettled([call(appointmentIds[3], clock("10:18")), call(appointmentIds[3], clock("10:18"))]);
   assert.equal(repeated.filter(result => result.status === "fulfilled").length, 2);
   assert.equal(await prisma.queue.count({ where: { appointmentId: appointmentIds[3] } }), 1);
   assert.equal(await prisma.notification.count({ where: { appointmentId: appointmentIds[3] } }), 1);
@@ -290,6 +301,8 @@ try {
   } });
   await prisma.appointment.update({ where: { id: appointmentIds[5] }, data: { status: "IN_QUEUE" } });
   await updateSecretaryQueueEntryStatus(secretary.id, scheduleQueue.id, "CALLED");
+  await assert.rejects(updateSecretaryQueueEntryStatus(secretary.id, scheduleQueue.id, "COMPLETED"),
+    /Only a consultation in progress can be finished/);
   await assert.rejects(recordDoctorAppointmentDiagnosis(doctorUser.id, appointmentIds[5], {
     diagnosis: "Not served yet", finishConsultation: true,
   }), error => error.statusCode === 409);
@@ -297,8 +310,6 @@ try {
   const scheduleSaved = await recordDoctorAppointmentDiagnosis(doctorUser.id, appointmentIds[5], { diagnosis: "Routine follow-up" });
   assert.equal(scheduleSaved.status, "IN_CONSULTATION");
   assert.equal((await load(appointmentIds[5])).queue.status, "SERVING");
-  await assert.rejects(updateSecretaryQueueEntryStatus(secretary.id, scheduleQueue.id, "COMPLETED"),
-    error => error.statusCode === 409 && /doctor finishes/.test(error.message));
   await assert.rejects(recordDoctorAppointmentDiagnosis(secretary.id, appointmentIds[5], {
     diagnosis: "Wrong role", finishConsultation: true,
   }), error => error.statusCode === 403);
@@ -364,7 +375,39 @@ try {
   }), error => error.statusCode === 409);
   assert.equal(await prisma.paymentRecord.count({ where: { appointmentId: appointmentIds[5] } }), 1);
   assert.equal((await load(appointmentIds[5])).diagnosis, "Routine follow-up completed");
-  console.log("Both visit lanes: secretary calls and serves, doctor diagnosis finishes atomically with correct billing, role/ownership guards, rollback and duplicate protection passed.");
+
+  const absentAppointments = [];
+  for (const startTime of ["10:10", "10:11"]) {
+    const appointment = await prisma.appointment.create({ data: {
+      doctorId: doctor.id, patientId: patient.id, bookedById: patient.userId,
+      appointmentDate: date, startTime, endTime: "16:00",
+      source: "ONLINE", bookingPath: "APPOINTMENT", status: "CONFIRMED",
+    } });
+    appointmentIds.push(appointment.id);
+    absentAppointments.push(appointment.id);
+  }
+  const [unqueuedId, calledId] = absentAppointments;
+  mock.timers.setTime(clock("10:12").getTime());
+  await assert.rejects(markDoctorAppointmentNoShow(foreignDoctorUser.id, unqueuedId), (error) => error.statusCode === 404);
+  await assert.rejects(markDoctorAppointmentNoShow(secretary.id, unqueuedId), (error) => error.statusCode === 404);
+  await assert.rejects(markDoctorAppointmentNoShow(doctorUser.id, appointmentIds[0]), (error) => error.statusCode === 409);
+  await call(calledId, clock("10:12"));
+  assert.equal((await markDoctorAppointmentNoShow(doctorUser.id, unqueuedId)).status, "NO_SHOW");
+  assert.equal((await load(unqueuedId)).queue, null);
+  const results = await Promise.all([
+    markDoctorAppointmentNoShow(doctorUser.id, calledId),
+    markDoctorAppointmentNoShow(doctorUser.id, calledId),
+  ]);
+  assert.ok(results.every((result) => result.status === "NO_SHOW" && result.queue.status === "SKIPPED"));
+  assert.equal((await prisma.queueSession.findUniqueOrThrow({ where: { id: sessionId } })).currentlyServingNumber, null);
+  assert.equal(await prisma.notification.count({
+    where: { appointmentId: { in: absentAppointments }, title: "Appointment marked as no show" },
+  }), 2);
+  assert.equal(await prisma.paymentRecord.count({ where: { appointmentId: { in: absentAppointments } } }), 0);
+  assert.equal(await prisma.auditTrail.count({
+    where: { entityId: { in: absentAppointments }, actorUserId: doctorUser.id, action: "APPOINTMENT_NO_SHOW_RECORDED" },
+  }), 2);
+  console.log("Appointment call, save/edit diagnosis, finish, billing, and manual no-show checks passed.");
 } finally {
   mock.timers.reset();
   if (appointmentIds.length) {

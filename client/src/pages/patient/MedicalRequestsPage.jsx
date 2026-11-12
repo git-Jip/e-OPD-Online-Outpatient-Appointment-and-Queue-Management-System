@@ -16,7 +16,7 @@ import {
   getMedicalRequests,
 } from "../../services/patientService.js";
 import { money } from "../../utils/money.js";
-import { medicalRequestDeliveryLabel, medicalRequestDeliveryOptions } from "../../utils/medicalRequestDelivery.js";
+import { medicalRequestDeliveryOptions } from "../../utils/medicalRequestDelivery.js";
 import { statusPresentation } from "../../utils/statusTone.js";
 import { clinicMethodLabel, formatClinicTime } from "../../utils/weeklySchedule.js";
 
@@ -47,6 +47,10 @@ function formatLabel(value) {
 
 function requestName(request) {
   return request.priceRule?.name ?? formatLabel(request.requestType);
+}
+
+function patientDeliveryLabel(value) {
+  return value === "HOSPITAL_PICKUP" ? "Pick up" : "Send Online";
 }
 
 function requestStatusLabel(request) {
@@ -160,7 +164,7 @@ function MedicalRequestRow({ request, onOpen }) {
           How to get it
         </p>
         <p className="mt-1 text-sm font-semibold text-ink">
-          {medicalRequestDeliveryLabel(request.deliveryMethod)}
+          {patientDeliveryLabel(request.deliveryMethod)}
         </p>
       </div>
 
@@ -324,7 +328,7 @@ function MedicalRequestDetailsModal({
                       How to get it
                     </dt>
                     <dd className="mt-1 text-sm font-semibold text-ink">
-                      {medicalRequestDeliveryLabel(request.deliveryMethod)}
+                      {patientDeliveryLabel(request.deliveryMethod)}
                     </dd>
                   </div>
                   <div className="sm:col-span-2">
@@ -913,14 +917,15 @@ export function MedicalRequestsPage() {
                 <div className="mt-3 grid gap-3 md:grid-cols-2">
                   {medicalRequestDeliveryOptions.map((option) => {
                     const selected = form.deliveryMethod === option.value;
+                    const label = patientDeliveryLabel(option.value);
                     return (
                       <label key={option.value} className={`flex min-w-0 cursor-pointer items-start gap-3 rounded-xl border p-4 transition focus-within:ring-2 focus-within:ring-brand-600 focus-within:ring-offset-2 ${selected ? "border-brand-700 bg-brand-50/70" : "border-hairline bg-white hover:border-brand-300"}`}>
                         <LineIcon name={option.icon} className="mt-0.5 h-5 w-5 shrink-0 text-brand-700" />
                         <span className="min-w-0 flex-1">
-                          <span className="block text-sm font-semibold leading-6 text-ink">{option.label}</span>
+                          <span className="block text-sm font-semibold leading-6 text-ink">{label}</span>
                           <span className="mt-1 block text-xs leading-5 text-ink-soft">{option.description}</span>
                         </span>
-                        <input type="radio" name="deliveryMethod" value={option.value} checked={selected} onChange={updateField} aria-label={option.label} required className="mt-1 h-4 w-4 shrink-0 accent-brand-700" />
+                        <input type="radio" name="deliveryMethod" value={option.value} checked={selected} onChange={updateField} aria-label={label} required className="mt-1 h-4 w-4 shrink-0 accent-brand-700" />
                       </label>
                     );
                   })}
@@ -958,7 +963,7 @@ export function MedicalRequestsPage() {
                 </div>
                 <div>
                   <dt className="text-xs font-semibold uppercase tracking-wide text-ink-soft">How to get it</dt>
-                  <dd className="mt-2 text-ink">{medicalRequestDeliveryLabel(form.deliveryMethod)}</dd>
+                  <dd className="mt-2 text-ink">{patientDeliveryLabel(form.deliveryMethod)}</dd>
                 </div>
               </dl>
             </div>

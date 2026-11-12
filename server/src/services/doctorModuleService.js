@@ -32,7 +32,6 @@ import { toDatabaseDate } from "./doctorService.js";
 import { cancelActiveQueueEntry, patientQueueStatusNotice } from "./queueService.js";
 import { checkInAppointmentToQueue } from "./appointmentCheckInService.js";
 import { callBookedAppointment } from "./appointmentCallService.js";
-import { expirePastAppointments } from "./appointmentExpiryService.js";
 import { ensureConsultationCharge } from "./consultationBillingService.js";
 import { autoCloseEndedQueueSessions } from "./queueSessionClosureService.js";
 import { resolveClinicEndTime } from "./clinicEndTimeService.js";
@@ -138,7 +137,7 @@ function serializeException(exception) {
   };
 }
 
-function serializeDoctorAppointment(appointment) {
+export function serializeDoctorAppointment(appointment) {
   return {
     id: appointment.id,
     createdAt: appointment.createdAt?.toISOString() ?? null,
@@ -160,6 +159,7 @@ function serializeDoctorAppointment(appointment) {
     rejectionReason: appointment.rejectionReason,
     reviewedAt: appointment.reviewedAt?.toISOString() ?? null,
     confirmedAt: appointment.confirmedAt?.toISOString() ?? null,
+    checkedInAt: appointment.checkedInAt?.toISOString() ?? null,
     patient: {
       id: appointment.patient.id,
       name: fullName(appointment.patient),
@@ -1095,7 +1095,6 @@ async function listDoctorQueueHistory(doctorId, query, currentDateText) {
 
 export async function listDoctorAppointments(userId, query) {
   const doctor = await getDoctorForUser(userId);
-  await expirePastAppointments({ doctorId: doctor.id });
   await autoCloseEndedQueueSessions({ doctorId: doctor.id });
   const currentDateText = getBusinessDateText();
   if (["QUEUE_HISTORY", "QUEUE_HISTORY_DAY"].includes(query.view)) {
@@ -1202,14 +1201,16 @@ export async function recordDoctorAppointmentDiagnosis(
   appointmentId,
   input,
 ) {
+  const finishSavedDiagnosis = input.finishConsultation && input.diagnosis === undefined;
+  const diagnosis = typeof input.diagnosis === "string" ? input.diagnosis.trim() : "";
   if (input.finishConsultation) {
     const actor = await prisma.user.findUnique({ where: { id: userId }, select: { role: { select: { code: true } } } });
     if (actor?.role.code !== "DOCTOR") {
       throw new AppError("Only the doctor can finish this consultation.", 403);
     }
-    if (typeof input.diagnosis !== "string" || input.diagnosis.trim().length < 3 || input.diagnosis.trim().length > 1000) {
-      throw new AppError("Enter a diagnosis before finishing the consultation.", 400);
-    }
+  }
+  if (!finishSavedDiagnosis && (diagnosis.length < 3 || diagnosis.length > 1000)) {
+    throw new AppError("Enter a diagnosis of 3 to 1,000 characters.", 400);
   }
   const doctor = await getDoctorForUser(userId);
   const appointment = await prisma.appointment.findFirst({
@@ -1236,6 +1237,15 @@ export async function recordDoctorAppointmentDiagnosis(
 
   const updated = await runSerializableTransaction(prisma, async (transaction) => {
     const completedAt = input.finishConsultation ? operationNow() : null;
+    if (finishSavedDiagnosis) {
+      const current = await transaction.appointment.findUniqueOrThrow({
+        where: { id: appointment.id },
+        select: { diagnosis: true },
+      });
+      if ((current.diagnosis?.trim().length ?? 0) < 3) {
+        throw new AppError("Save a diagnosis before finishing the consultation.", 409);
+      }
+    }
     if (input.finishConsultation) {
       // Queue-first locking matches clinic closure and other consultation actions.
       const finishedQueue = await transaction.queue.updateMany({
@@ -1254,7 +1264,7 @@ export async function recordDoctorAppointmentDiagnosis(
         queue: { is: { status: input.finishConsultation ? "COMPLETED" : "SERVING" } },
       },
       data: {
-        diagnosis: input.diagnosis.trim(),
+        ...(!finishSavedDiagnosis ? { diagnosis } : {}),
         ...(input.finishConsultation ? { status: "COMPLETED", completedAt } : {}),
       },
     });
@@ -1286,18 +1296,20 @@ export async function recordDoctorAppointmentDiagnosis(
       },
     });
 
-    await transaction.auditTrail.create({
-      data: {
-        actorUserId: userId,
-        action: "APPOINTMENT_DIAGNOSIS_RECORDED",
-        entityType: "APPOINTMENT",
-        entityId: appointment.id,
-        newValues: {
-          appointmentId: appointment.id,
-          doctorId: doctor.id,
+    if (!finishSavedDiagnosis) {
+      await transaction.auditTrail.create({
+        data: {
+          actorUserId: userId,
+          action: "APPOINTMENT_DIAGNOSIS_RECORDED",
+          entityType: "APPOINTMENT",
+          entityId: appointment.id,
+          newValues: {
+            appointmentId: appointment.id,
+            doctorId: doctor.id,
+          },
         },
-      },
-    });
+      });
+    }
 
     return savedAppointment;
   });

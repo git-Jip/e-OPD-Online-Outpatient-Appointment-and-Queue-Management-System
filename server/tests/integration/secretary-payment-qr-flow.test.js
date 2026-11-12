@@ -45,6 +45,7 @@ let secretaryUserId;
 let otherSecretaryUserId;
 const appointmentIds = [];
 const paymentIds = [];
+const medicalRequestIds = [];
 
 function gatewayResponse(data, status = 200) {
   return new Response(JSON.stringify({ data }), {
@@ -2307,6 +2308,58 @@ try {
     where: { id: olderId },
   })).reconciliationStatus, "REVIEWED");
 
+  for (const mode of ["webhook", "sync"]) {
+    const medicalRequest = await prisma.medicalRequest.create({
+      data: {
+        patientId, doctorId, isDoctorCreated: true, requestType: "MEDICAL_CERTIFICATE",
+        purpose: `Automatic online delivery via ${mode}`, deliveryMethod: "ONLINE", status: "READY_FOR_RELEASE",
+        documentFileName: `medical-copy-${mode}.pdf`, documentMimeType: "application/pdf",
+        documentStoragePath: `local:fixtures/medical-copy-${stamp}-${mode}.pdf`, documentUploadedAt: new Date(),
+        paymentRecord: { create: {
+          subtotal: 75, totalDiscount: 0, amountDue: 75, amountPaid: 0,
+          method: "CASH", status: "UNPAID", isPosted: true, recordedById: secretaryUserId,
+          lineItems: { create: { label: "Medical certificate", amount: 75, sortOrder: 0 } },
+        } },
+      },
+      include: { paymentRecord: true },
+    });
+    medicalRequestIds.push(medicalRequest.id);
+    const medicalPaymentId = medicalRequest.paymentRecord.id;
+    paymentIds.push(medicalPaymentId);
+    await request(`/doctor/payments/${medicalPaymentId}/qr`, { method: "POST", headers: secretaryHeaders });
+    const pending = await prisma.paymentRecord.findUniqueOrThrow({ where: { id: medicalPaymentId } });
+    const intent = paymentIntents.get(pending.paymongoPaymentIntentId);
+    const paidPayment = {
+      id: `pay_medical_${stamp}_${mode}`, type: "payment",
+      attributes: {
+        amount: 7500, currency: "PHP", paid_at: Math.floor(Date.now() / 1000),
+        payment_intent_id: intent.id, source: { type: "qrph" }, status: "paid",
+      },
+    };
+    intent.attributes.status = "succeeded";
+    intent.attributes.payments = [paidPayment];
+    const event = { data: {
+      id: `evt_medical_${stamp}_${mode}`, type: "event",
+      attributes: { type: "payment.paid", data: paidPayment },
+    } };
+    if (mode === "webhook") await sendPayMongoWebhook(event);
+    else await request(`/doctor/payments/${medicalPaymentId}/qr`, { headers: secretaryHeaders });
+    const released = await prisma.medicalRequest.findUniqueOrThrow({ where: { id: medicalRequest.id } });
+    assert.equal(released.status, "RELEASED", `${mode} must automatically send a prepared paid copy.`);
+    assert.equal(released.completedById, null);
+    assert.ok(released.releasedAt);
+    assert.equal((await prisma.paymentRecord.findUniqueOrThrow({ where: { id: medicalPaymentId } })).status, "VERIFIED");
+    if (mode === "webhook") await sendPayMongoWebhook(event);
+    else await request(`/doctor/payments/${medicalPaymentId}/qr`, { headers: secretaryHeaders });
+    const notices = await prisma.notification.findMany({ where: { medicalRequestId: medicalRequest.id } });
+    assert.equal(notices.filter(notice => notice.userId === secretaryUserId && notice.deduplicationKey ===
+      `staff:payment-verified:${medicalPaymentId}:${secretaryUserId}`).length, 1);
+    assert.equal(notices.filter(notice => notice.userId === patientUserId && notice.title !== "Online payment verified").length, 1);
+    assert.equal(await prisma.auditTrail.count({ where: {
+      entityId: medicalRequest.id, action: "MEDICAL_REQUEST_FULFILLED",
+    } }), 1);
+  }
+
   console.log(
     "Secretary QR generation, reuse, expiry regeneration, gateway confirmation, patient safeguards, and bill-edit cancellation are correct.",
   );
@@ -2340,6 +2393,10 @@ try {
     await prisma.appointment.deleteMany({
       where: { id: { in: appointmentIds } },
     });
+  }
+  if (medicalRequestIds.length > 0) {
+    await prisma.auditTrail.deleteMany({ where: { entityId: { in: medicalRequestIds } } });
+    await prisma.medicalRequest.deleteMany({ where: { id: { in: medicalRequestIds } } });
   }
 
   for (const userId of [secretaryUserId, otherSecretaryUserId].filter(Boolean)) {

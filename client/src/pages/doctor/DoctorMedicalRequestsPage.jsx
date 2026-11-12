@@ -441,8 +441,8 @@ export function DoctorMedicalRequestsPage() {
             if (!refreshed) setRefreshWarning("The request list could not refresh. Check the latest request details.");
           });
         }}
-        onPrepared={() => {
-          showCertificateStatus("READY_FOR_RELEASE");
+        onPrepared={(status) => {
+          showCertificateStatus(status === "ISSUED" ? "ISSUED" : "READY_FOR_RELEASE");
           setCertificateRevision((current) => current + 1);
           loadRequests({ silent: true, showError: false }).then((refreshed) => {
             if (!refreshed) setRefreshWarning("The request list could not refresh. Check the latest request details.");

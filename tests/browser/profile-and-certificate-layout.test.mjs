@@ -157,6 +157,7 @@ try {
     await page.screenshot({ path: path.join(screenshots, `${route}-profile-mobile.png`) });
   }
 
+  await page.clock.setFixedTime(new Date("2026-11-11T16:30:00Z"));
   await page.setViewportSize({ width: 1280, height: 960 });
   await page.goto(`${origin}/doctor/medical-requests`);
   const workspace = page.getByRole("region", { name: "Certificate workspace", exact: true });
@@ -223,8 +224,13 @@ try {
   }
   await workspace.getByRole("region", { name: "Certificate details", exact: true }).screenshot({ path: path.join(screenshots, "certificate-rest-duration-mobile.png") });
   await restMode.selectOption("DATE_RANGE");
-  await workspace.getByLabel("Rest from", { exact: true }).fill("2026-11-12");
-  await workspace.getByLabel("Rest to", { exact: true }).fill("2026-11-18");
+  const restStart = workspace.getByLabel("Rest Start", { exact: true });
+  const restEnd = workspace.getByLabel("Rest End", { exact: true });
+  await expect(restStart).toHaveValue("2026-11-12");
+  await expect(restStart).toHaveAttribute("readonly", "");
+  await expect(restEnd).toHaveAttribute("min", "2026-11-12");
+  await expect(restEnd).toBeEditable();
+  await restEnd.fill("2026-11-18");
   await expect(workspace.getByRole("spinbutton", { name: "Rest duration", exact: true })).toHaveCount(0);
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });

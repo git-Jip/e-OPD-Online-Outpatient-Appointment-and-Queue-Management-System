@@ -122,7 +122,7 @@ try {
   await expect(nativeSelect(doctorFilter).locator("option")).toHaveCount(6);
   await expect(page.getByRole("searchbox")).toHaveCount(0);
   await expect(page.getByRole("group", { name: "Payment record views" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /Verified records|Awaiting secretary review/u })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Paid records|Awaiting secretary review/u })).toHaveCount(0);
   await expect(page.locator("article")).toHaveCount(6);
   await selectDropdown(doctorFilter, doctors[0].id);
   await expect(page.locator("article")).toHaveCount(3);
@@ -134,7 +134,15 @@ try {
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByText("Alpha appointment", { exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Payment receipt", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Close payment receipt", exact: true }).click();
+  await expect(page.getByRole("dialog").getByText("Paid transaction", { exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog").getByText("Paid", { exact: true })).toBeVisible();
+  const closeReceipt = page.getByRole("button", { name: "Close payment receipt", exact: true });
+  await expect(page.getByRole("button", { name: "Close receipt", exact: true })).toHaveCount(0);
+  const closeReceiptBounds = await closeReceipt.boundingBox();
+  assert.ok(closeReceiptBounds.width >= 44 && closeReceiptBounds.height >= 44, "Receipt close has a large hit target.");
+  const closeIconBounds = await closeReceipt.locator("svg").boundingBox();
+  assert.ok(closeIconBounds.width >= 24 && closeIconBounds.height >= 24, "Receipt close icon is visible at 24px.");
+  await closeReceipt.click();
   await expect(nativeSelect(doctorFilter)).toHaveValue(doctors[0].id);
   await selectDropdown(typeFilter, "MEDICAL_REQUEST");
   await expect(page.locator("article")).toHaveCount(1);

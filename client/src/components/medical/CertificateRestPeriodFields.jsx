@@ -1,7 +1,7 @@
-export function CertificateRestPeriodFields({ value, onChange, disabled }) {
+export function CertificateRestPeriodFields({ value, startDate, onChange, disabled }) {
   function changeType(type) {
     onChange(type === "DURATION" ? { type, count: 1, unit: "DAY" }
-      : type === "DATE_RANGE" ? { type, from: "", to: "" } : null);
+      : type === "DATE_RANGE" ? { type, from: startDate, to: "" } : null);
   }
 
   const inputClass = "aesthetic-input mt-1.5 min-w-0 w-full rounded-lg text-sm font-normal disabled:bg-canvas-soft disabled:opacity-80";
@@ -25,11 +25,11 @@ export function CertificateRestPeriodFields({ value, onChange, disabled }) {
       </label>
     </div> : null}
     {value?.type === "DATE_RANGE" ? <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-      <label className="block min-w-0 text-sm font-medium text-ink">Rest from
-        <input type="date" value={value.from} onChange={(event) => onChange({ ...value, from: event.target.value })} className={inputClass} />
+      <label className="block min-w-0 text-sm font-medium text-ink">Rest Start
+        <input type="date" value={startDate ?? ""} readOnly className={`${inputClass} read-only:bg-canvas-soft/60`} />
       </label>
-      <label className="block min-w-0 text-sm font-medium text-ink">Rest to
-        <input type="date" value={value.to} onChange={(event) => onChange({ ...value, to: event.target.value })} className={inputClass} />
+      <label className="block min-w-0 text-sm font-medium text-ink">Rest End
+        <input type="date" min={startDate} value={value.to} onChange={(event) => onChange({ ...value, from: startDate, to: event.target.value })} className={inputClass} />
       </label>
     </div> : null}
   </fieldset>;

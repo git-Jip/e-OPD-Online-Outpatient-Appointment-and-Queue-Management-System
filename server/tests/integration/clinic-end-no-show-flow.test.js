@@ -126,7 +126,8 @@ try {
   const servingQueue = await createQueue(session, serving, 3, "SERVING");
   const unresolved = [waiting, called];
   for (const status of ["PENDING", "CONFIRMED", "CHECKED_IN"]) {
-    unresolved.push(await createAppointment(primary.doctor.id, status));
+    unresolved.push(await createAppointment(primary.doctor.id, status,
+      status === "CONFIRMED" ? { startTime: "16:50", endTime: "17:00" } : {}));
   }
   const unqueuedConsultation = await createAppointment(primary.doctor.id, "IN_CONSULTATION");
   const terminal = [];
@@ -134,10 +135,34 @@ try {
     terminal.push(await createAppointment(primary.doctor.id, status));
   }
   const future = await createAppointment(primary.doctor.id, "CONFIRMED", { appointmentDate: asDate("2098-04-15") });
-  const overrideAppointment = await createAppointment(override.doctor.id, "CONFIRMED");
+  const overrideAppointment = await createAppointment(override.doctor.id, "CONFIRMED", { startTime: "17:50", endTime: "18:00" });
   const overrideSession = await createSession(override, clinicDate, { lastIssuedNumber: 1 });
   const manuallySkipped = await createAppointment(override.doctor.id, "IN_QUEUE", { bookingPath: "SCHEDULE" });
   const manualQueue = await createQueue(overrideSession, manuallySkipped, 1, "WAITING");
+
+  const absent = await createAppointment(primary.doctor.id, "CONFIRMED", { startTime: "10:00", endTime: "10:30" });
+  const arrived = await createAppointment(primary.doctor.id, "CONFIRMED", {
+    startTime: "10:01", endTime: "10:31", checkedInAt: clock("09:55"),
+  });
+  unresolved.push(arrived);
+  for (const time of ["10:14", "10:15"]) {
+    assert.equal(await expirePastAppointments({ doctorId: primary.doctor.id, now: clock(time) }), 0);
+  }
+  const graceSweeps = await Promise.all([
+    expirePastAppointments({ doctorId: primary.doctor.id, now: clock("10:16") }),
+    expirePastAppointments({ doctorId: primary.doctor.id, now: clock("10:16") }),
+  ]);
+  assert.equal(graceSweeps[0] + graceSweeps[1], 1);
+  assert.equal((await appointmentState(absent)).status, "NO_SHOW");
+  assert.equal((await appointmentState(arrived)).status, "CONFIRMED");
+  assert.equal((await appointmentState(waiting)).queue.status, "WAITING");
+  assert.equal((await appointmentState(called)).queue.status, "CALLED");
+  assert.equal((await appointmentState(serving)).queue.status, "SERVING");
+  assert.equal(await prisma.paymentRecord.count({ where: { appointmentId: absent.id } }), 0);
+  const arrivalNotices = await prisma.notification.findMany({ where: { appointmentId: absent.id } });
+  assert.equal(arrivalNotices.length, 1);
+  assert.match(arrivalNotices[0].message, /15-minute arrival grace period/);
+  assert.equal(await expirePastAppointments({ appointmentId: absent.id, now: clock("10:17") }), 0);
 
   for (const time of ["11:59", "12:00", "16:59"]) {
     assert.equal(await expirePastAppointments({ doctorId: primary.doctor.id, now: clock(time) }), 0,
@@ -190,7 +215,7 @@ try {
 
   const fallbackSession = await createSession(fallback, clinicDate, { lastIssuedNumber: 1 });
   const fallbackQueued = await createAppointment(fallback.doctor.id, "IN_QUEUE", { startTime: "09:00", endTime: "10:30" });
-  const fallbackBooked = await createAppointment(fallback.doctor.id, "CONFIRMED", { startTime: "10:30", endTime: "11:00" });
+  const fallbackBooked = await createAppointment(fallback.doctor.id, "CONFIRMED", { startTime: "10:50", endTime: "11:00" });
   await createQueue(fallbackSession, fallbackQueued, 1, "WAITING");
   assert.equal(await expirePastAppointments({ doctorId: fallback.doctor.id, now: clock("10:59") }), 0);
   assert.equal(await autoCloseEndedQueueSessions({ queueSessionId: fallbackSession.id, now: clock("11:00") }), 1,

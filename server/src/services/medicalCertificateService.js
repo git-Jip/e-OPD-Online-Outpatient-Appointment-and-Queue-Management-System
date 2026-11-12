@@ -13,14 +13,14 @@ import { lockUserForUpdate, runSerializableTransaction } from "../common/utils/t
 import { buildPatientSearchWhere } from "../common/utils/patientSearch.js";
 import { deleteMedicalRequestDocument, getMedicalRequestDocument, medicalRequestDocumentDirectory, storeMedicalRequestDocument } from "./documentStorageService.js";
 import { renderMedicalCertificatePdf } from "./medicalCertificatePdfService.js";
-import { hasMedicalRequestOnlineAccount, releaseDoctorMedicalRequest } from "./medicalRequestService.js";
+import { hasMedicalRequestOnlineAccount, processMedicalRequestPayment, releaseDoctorMedicalRequest } from "./medicalRequestService.js";
 import { certificateRestPeriodError } from "../../../shared/certificateRestPeriod.js";
 import { CUSTOM_CERTIFICATE_TEMPLATE, MAX_CERTIFICATE_BODY_LENGTH, PREDEFINED_CERTIFICATE_TEMPLATE, certificateBodyError, certificateBodyText, createEmptyCertificateBody } from "../../../shared/certificateBody.js";
 
 const point = z.tuple([z.number().finite().min(0).max(600), z.number().finite().min(0).max(160)]);
-const templateSchema = z.enum([PREDEFINED_CERTIFICATE_TEMPLATE, CUSTOM_CERTIFICATE_TEMPLATE]).optional();
+const templateSchema = z.enum([PREDEFINED_CERTIFICATE_TEMPLATE, CUSTOM_CERTIFICATE_TEMPLATE]);
 const draftSchema = z.object({
-  template: templateSchema,
+  template: templateSchema.optional(),
   body: z.unknown().optional(),
   statement: z.string().trim().max(MAX_CERTIFICATE_BODY_LENGTH).default(""), recommendations: z.string().trim().max(1000).default(""),
   issueDate: z.string().date().optional().or(z.literal("")), validUntil: z.string().date().optional().or(z.literal("")),
@@ -84,8 +84,13 @@ function snapshotOf(context, draft, signature) {
     ...(draft.template ? { doctorSpecialization: context.specialization, doctorSubSpecialization: context.subSpecialization || null } : {}),
     ...(signature ? { signatureImage: signature } : {}) };
 }
+function applyCurrentRestStart(draft, today) {
+  if (draft?.restPeriod?.type !== "DATE_RANGE") return draft;
+  return { ...draft, restPeriod: { ...draft.restPeriod, from: today } };
+}
 function parseDraft(input, { action = "save", storedDraft } = {}) {
-  const draft = draftSchema.parse(input);
+  let draft = draftSchema.parse(input);
+  const today = getBusinessDateText();
   if (draft.template === undefined && storedDraft?.template === PREDEFINED_CERTIFICATE_TEMPLATE) {
     draft.template = PREDEFINED_CERTIFICATE_TEMPLATE;
   }
@@ -95,7 +100,7 @@ function parseDraft(input, { action = "save", storedDraft } = {}) {
     throw new AppError("Reopen this certificate in the updated editor to preserve its formatting.", 409);
   }
   if (custom && storedDraft && !storedCustom) {
-    throw new AppError("This certificate uses an earlier layout. Start a new certificate to use the blank layout.", 409);
+    throw new AppError("Use the Certificate layout selector to switch an unprepared draft to Blank.", 409);
   }
   if (!Object.hasOwn(input, "restPeriod") && Object.hasOwn(storedDraft ?? {}, "restPeriod")) draft.restPeriod = storedDraft.restPeriod;
   if (custom) {
@@ -108,10 +113,10 @@ function parseDraft(input, { action = "save", storedDraft } = {}) {
   } else {
     if (draft.body !== undefined) throw new AppError("This layout does not support a formatted certificate body.", 400);
     if (draft.statement.length > 2000) throw new AppError("Scope and remarks must be 2,000 characters or fewer.", 400);
+    draft = applyCurrentRestStart(draft, today);
     const restError = certificateRestPeriodError(draft.restPeriod);
     if (restError) throw new AppError(restError, 400);
   }
-  const today = getBusinessDateText();
   if (draft.template) draft.issueDate = today;
   draft.issueDate ||= today; draft.validUntil ||= "";
   if (draft.issueDate > today) throw new AppError("The issue date cannot be in the future.", 400);
@@ -129,7 +134,7 @@ function emptyCertificateDraft(template = PREDEFINED_CERTIFICATE_TEMPLATE) {
     : { template });
 }
 function writable(c) { if (!contextOf(c).canEdit) throw new AppError("This certificate is read-only.", 409); }
-function canDeleteDraft(c) {
+function isUnpreparedDraft(c) {
   return c.status === "DRAFT" && !c.issuedAt && !c.documentStoragePath && c.versions.length === 0 &&
     (!c.request || (["PENDING", "IN_REVIEW"].includes(c.request.status) && !c.request.documentStoragePath &&
       !c.request.documentUploadedAt && !c.request.releasedAt && c.request._count.certificateVersions === 0));
@@ -143,7 +148,7 @@ async function owned(userId, id, db = prisma) {
 function row(c) {
   const version = c.versions.find(v => v.documentStoragePath === c.documentStoragePath);
   const p = c.request?.paymentRecord;
-  return { id: c.id, status: c.status, revision: c.revision, canDeleteDraft: canDeleteDraft(c), purpose: c.purpose, deliveryMethod: c.deliveryMethod, requestId: c.requestId,
+  return { id: c.id, status: c.status, revision: c.revision, canDeleteDraft: isUnpreparedDraft(c), purpose: c.purpose, deliveryMethod: c.deliveryMethod, requestId: c.requestId,
     patient: { id: c.patientId, name: c.patient ? nameOf(c.patient) : c.recipientName }, appointment: c.appointment ? { id: c.appointment.id, appointmentDate: dateOf(c.appointment.appointmentDate), startTime: c.appointment.startTime, bookingPath: c.appointment.bookingPath } : null,
     updatedAt: c.updatedAt.toISOString(), createdAt: c.createdAt.toISOString(), issuedAt: c.issuedAt?.toISOString() ?? null,
     archivedAt: c.archivedAt?.toISOString() ?? null,
@@ -200,7 +205,7 @@ export async function listMedicalCertificates(userId, query = {}) {
   }, { isolationLevel: "RepeatableRead" });
 }
 export async function startMedicalCertificate(userId, rawInput, metadata = {}) {
-  const input = detailsSchema.extend({ idempotencyKey: z.string().uuid(), template: templateSchema }).parse(rawInput);
+  const input = detailsSchema.extend({ idempotencyKey: z.string().uuid(), template: templateSchema.optional() }).parse(rawInput);
   checkRecipient(input);
   const fingerprint = hash(JSON.stringify(input));
   return runSerializableTransaction(prisma, async db => {
@@ -220,7 +225,7 @@ export async function startMedicalCertificate(userId, rawInput, metadata = {}) {
   });
 }
 export async function createMedicalCertificateFromRequest(userId, requestId, requestedTemplate) {
-  const template = templateSchema.parse(requestedTemplate);
+  const template = templateSchema.optional().parse(requestedTemplate);
   return runSerializableTransaction(prisma, async db => {
     await lockUserForUpdate(db, userId); const doctor = await doctorFor(userId, db);
     const request = await db.medicalRequest.findFirst({ where: { id: requestId, requestType: "MEDICAL_CERTIFICATE", OR: [{ doctorId: doctor.id }, { doctorId: null, appointment: { doctorId: doctor.id } }] } });
@@ -234,10 +239,11 @@ export async function createMedicalCertificateFromRequest(userId, requestId, req
 }
 export async function getMedicalCertificateEditor(userId, id) {
   const c = await owned(userId, id); const current = c.versions.find(v => v.documentStoragePath === c.documentStoragePath);
-  const context = contextOf(c);
+  const context = { ...contextOf(c), canChangeLayout: isUnpreparedDraft(c) };
   const immutable = c.status === "ISSUED" && current;
+  const draft = context.canEdit && c.status === "DRAFT" ? applyCurrentRestStart(c.draft, getBusinessDateText()) : c.draft;
   return { context: immutable ? { ...context, ...current.snapshot, specialization: current.snapshot.doctorSpecialization ?? "", subSpecialization: current.snapshot.doctorSubSpecialization ?? null, diagnosis: "", canEdit: false } : context,
-    draft: immutable ? current.snapshot : c.draft, signature: immutable ? current.snapshot.signatureImage ?? null : signatureOf(c.doctor),
+    draft: immutable ? current.snapshot : draft, signature: immutable ? current.snapshot.signatureImage ?? null : signatureOf(c.doctor),
     revision: c.revision, status: c.status, versions: c.versions.map(v => ({ id: v.id, certificateNumber: v.certificateNumber, createdAt: v.createdAt.toISOString() })) };
 }
 export async function saveMedicalCertificateDraft(userId, id, input) {
@@ -253,12 +259,50 @@ export async function saveMedicalCertificateDraft(userId, id, input) {
   });
   return getMedicalCertificateEditor(userId, id);
 }
+export async function changeMedicalCertificateLayout(userId, id, input, metadata = {}) {
+  const template = templateSchema.parse(input.template);
+  const revision = revisionOf(input);
+  await runSerializableTransaction(prisma, async db => {
+    const c = await owned(userId, id, db);
+    if (!isUnpreparedDraft(c)) throw new AppError("Only an unprepared certificate draft can change layout.", 409);
+    if (c.revision !== revision) throw new AppError("This certificate changed. Reopen it to load the latest draft.", 409);
+    if (c.draft?.template === template) return;
+
+    const draft = {
+      ...emptyCertificateDraft(template),
+      validUntil: c.draft?.validUntil ?? "",
+      signature: c.draft?.signature ?? [],
+    };
+    if (draft.validUntil && draft.validUntil < draft.issueDate) {
+      throw new AppError("The saved validity date has passed. Keep this draft's current layout or start a new certificate.", 409);
+    }
+    const saved = await db.medicalCertificate.updateMany({
+      where: { id, revision, status: "DRAFT" },
+      data: { draft, revision: { increment: 1 } },
+    });
+    if (saved.count !== 1) throw new AppError("This certificate changed. Reopen it to load the latest draft.", 409);
+    if (c.request) {
+      const linked = await db.medicalRequest.updateMany({
+        where: { id: c.request.id, certificateRevision: c.request.certificateRevision, status: c.request.status },
+        data: { certificateDraft: draft, certificateRevision: { increment: 1 } },
+      });
+      if (linked.count !== 1) throw new AppError("The patient's request changed. Reopen the draft before changing the layout.", 409);
+    }
+    await writeAuditTrail({
+      database: db, actorUserId: userId, action: "MEDICAL_CERTIFICATE_LAYOUT_CHANGED", entityType: "MEDICAL_CERTIFICATE",
+      entityId: id, changedFields: ["draft", "template", "revision"],
+      oldValues: { template: c.draft?.template ?? null, revision }, newValues: { template, revision: revision + 1 },
+      ipAddress: metadata.ipAddress, userAgent: metadata.userAgent?.slice(0, 500),
+    });
+  });
+  return getMedicalCertificateEditor(userId, id);
+}
 export async function deleteMedicalCertificateDraft(userId, id, input, metadata = {}) {
   const revision = revisionOf(input);
   return runSerializableTransaction(prisma, async db => {
     await lockUserForUpdate(db, userId);
     const c = await owned(userId, id, db);
-    if (!canDeleteDraft(c)) throw new AppError("Only an unfinished draft without a prepared certificate can be deleted.", 409);
+    if (!isUnpreparedDraft(c)) throw new AppError("Only an unfinished draft without a prepared certificate can be deleted.", 409);
     const removed = await db.medicalCertificate.deleteMany({ where: {
       id, doctorId: c.doctorId, revision, status: "DRAFT", issuedAt: null, documentStoragePath: null, versions: { none: {} },
     } });
@@ -326,10 +370,11 @@ export async function finishMedicalCertificate(userId, id, input) {
   const filePath = path.join(medicalRequestDocumentDirectory, `${crypto.randomUUID()}.pdf`);
   await fs.writeFile(filePath, buffer, { flag: "wx" });
   let stored;
+  let status = "READY_FOR_RELEASE";
   try {
     stored = await storeMedicalRequestDocument(c.requestId ?? c.id, { path: filePath, originalname: `${certificateNumber}.pdf`, mimetype: "application/pdf" });
     afterOperationRollback(() => deleteMedicalRequestDocument(stored.storagePath));
-    await runSerializableTransaction(prisma, async db => {
+    const sentAutomatically = await runSerializableTransaction(prisma, async db => {
       const current = await owned(userId, id, db); writable(current);
       if (JSON.stringify(snapshotOf(contextOf(current), draft, signatureOf(current.doctor))) !== JSON.stringify(snapshot)) throw new AppError("The patient, doctor, or signature changed. Review the certificate again.", 409);
       let requestId = current.requestId;
@@ -346,9 +391,11 @@ export async function finishMedicalCertificate(userId, id, input) {
       const secretaries = await db.doctorSecretary.findMany({ where: { assignedDoctorId: c.doctorId, isActive: true, user: { status: "ACTIVE", deletedAt: null, role: { code: "DOCTOR_SECRETARY", isActive: true } } }, select: { userId: true } });
       await db.notification.createMany({ data: secretaries.map(s => ({ userId: s.userId, medicalRequestId: requestId, appointmentId: c.appointmentId, type: "GENERAL", channel: "IN_APP", status: "SENT", title: "Medical certificate prepared", message: "A signed certificate is ready. Open Medical requests to handle payment and delivery.", sentAt: operationNow(), deduplicationKey: `certificate:prepared:${id}:${revision}:${s.userId}` })), skipDuplicates: true });
       await db.auditTrail.create({ data: { actorUserId: userId, action: "MEDICAL_CERTIFICATE_GENERATED", entityType: "MEDICAL_CERTIFICATE", entityId: id, newValues: { certificateNumber } } });
+      return processMedicalRequestPayment(db, requestId);
     });
+    if (sentAutomatically) status = "ISSUED";
   } catch (error) { await deleteMedicalRequestDocument(stored?.storagePath ?? filePath); throw error; }
-  return { certificateId: id, status: "READY_FOR_RELEASE", certificate: { id, certificateNumber, verificationUrl } };
+  return { certificateId: id, status, certificate: { id, certificateNumber, verificationUrl } };
 }
 export async function releaseMedicalCertificate(userId, id) {
   const c = await owned(userId, id);

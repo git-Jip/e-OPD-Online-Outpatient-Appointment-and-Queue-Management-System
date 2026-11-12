@@ -341,6 +341,16 @@ export async function saveDoctorAppointmentDiagnosis(appointmentId, diagnosis, {
   return response.data.appointment;
 }
 
+export async function markDoctorAppointmentNoShow(appointmentId) {
+  const response = await api.patch(`/doctor/appointments/${appointmentId}/no-show`);
+  return response.data.appointment;
+}
+
+export async function finishDoctorAppointmentConsultation(appointmentId) {
+  const response = await api.patch(`/doctor/appointments/${appointmentId}/diagnosis`, { finishConsultation: true });
+  return response.data.appointment;
+}
+
 export async function cancelDoctorAppointmentsByDate(details) {
   const response = await api.post("/doctor/appointment-cancellations", details);
   return response.data;
