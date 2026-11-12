@@ -139,6 +139,7 @@ try {
   });
   const open = () => page.goto(`${origin}/patient/dashboard`);
   const mailbox = page.getByRole("button", { name: "Mailbox", exact: true });
+  const deleteFromMailbox = page.getByRole("button", { name: "Delete", exact: true });
   const notificationBell = page.getByRole("button", { name: "Notifications", exact: true });
   const deleteRead = page.getByRole("button", { name: "Clear", exact: true });
   const markAllRead = page.getByRole("button", { name: "Mark all as read", exact: true });
@@ -209,7 +210,7 @@ try {
   await expect(page.getByText("mobile-onsite.pdf", { exact: true })).toHaveCount(0);
   await page.getByRole("checkbox", { name: "Select mobile-online.pdf", exact: true }).check();
   assert.deepEqual(readIds, ["online-unread"], "selection never marks a document as read");
-  await page.getByRole("button", { name: "Delete selected (1)", exact: true }).click();
+  await deleteFromMailbox.click();
   const confirm = page.getByRole("alertdialog", { name: "Delete selected documents?", exact: true });
   await expect(confirm).toBeInViewport();
   await expect(confirm).toContainText("Hospital copies and payment history will be kept.");
@@ -219,7 +220,7 @@ try {
   await expect(page.getByRole("checkbox", { name: "Select mobile-online.pdf", exact: true })).toBeChecked();
 
   failMailboxDeletion = true;
-  await page.getByRole("button", { name: "Delete selected (1)", exact: true }).click();
+  await deleteFromMailbox.click();
   await confirm.getByRole("button", { name: "Delete document", exact: true }).click();
   await expect(confirm.getByRole("alert")).toHaveText("Please retry removing documents.");
   assert.equal(removedDocuments.size, 0);
@@ -238,10 +239,10 @@ try {
   await open();
   await mailbox.click();
   await page.getByRole("checkbox", { name: "Select first 100", exact: true }).check();
-  await expect(page.getByRole("button", { name: "Delete selected (100)", exact: true })).toBeInViewport();
+  await expect(deleteFromMailbox).toBeInViewport();
   await expect(page.getByText("Only released online documents appear here.", { exact: true })).toBeInViewport();
   await expect(page.getByRole("checkbox", { name: "Select bulk-104.pdf", exact: true })).toBeDisabled();
-  await page.getByRole("button", { name: "Delete selected (100)", exact: true }).click();
+  await deleteFromMailbox.click();
   await expect(confirm).toBeInViewport();
   const screenshotDirectory = path.join(root, "node_modules/.cache/eopd-mailbox");
   await fs.mkdir(screenshotDirectory, { recursive: true });

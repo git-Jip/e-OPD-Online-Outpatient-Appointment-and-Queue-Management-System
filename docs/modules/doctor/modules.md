@@ -91,7 +91,7 @@ The Appointment Worklist submodule opens on the current business date automatica
 
 ### 1.3.2 Status and Date Filters
 
-The Status and Date Filters submodule supports returning to today's active appointments, choosing another appointment date, opening history, and filtering by appointment status, including pending, rejected, confirmed, checked in, in queue, in consultation, completed, cancelled, expired, and no show. Completed, cancelled, rejected, expired, and no-show records appear through explicit filters or history rather than the default active worklist.
+The Status and Date Filters submodule supports returning to today's active appointments, choosing another appointment date, opening history, and filtering by appointment status, including pending, rejected, confirmed, checked in, in queue, in consultation, completed, cancelled, expired, and no show. The Other date calendar supports browsing months and enables only upcoming days with booked appointments. Show All clears the date filter and displays all upcoming bookings. Completed, cancelled, rejected, expired, and no-show records appear through explicit filters or history rather than the default active worklist.
 
 ### 1.3.3 Diagnosis Entry
 

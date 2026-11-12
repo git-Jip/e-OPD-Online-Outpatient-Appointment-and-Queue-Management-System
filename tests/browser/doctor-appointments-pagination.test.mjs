@@ -57,14 +57,17 @@ try {
   const errors = [];
   const reads = [];
   page.on("pageerror", error => errors.push(error.message));
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const today = "2026-11-13";
   const dateOffset = offset => {
     const date = new Date(`${today}T00:00:00Z`);
     date.setUTCDate(date.getUTCDate() + offset);
     return date.toISOString().slice(0, 10);
   };
   const tomorrow = dateOffset(1);
-  const laterDate = dateOffset(2);
+  const laterDate = dateOffset(20);
+  const scheduleOnlyDate = dateOffset(2);
+  const cancelledDate = dateOffset(3);
+  const emptyDate = dateOffset(4);
   const pastDate = dateOffset(-1);
   await page.clock.install({ time: new Date(`${today}T09:00:00+08:00`) });
   const visit = (id, name, appointmentDate, index, status = "CONFIRMED", bookingPath = "APPOINTMENT") => ({
@@ -98,8 +101,8 @@ try {
       endTime: "10:00",
     },
     visit("past-active", "Past active booking", pastDate, 51),
-    visit("future-schedule", "Clinic-only patient", tomorrow, 52, "CONFIRMED", "SCHEDULE"),
-    visit("future-cancelled", "Cancelled future booking", tomorrow, 53, "CANCELLED"),
+    visit("future-schedule", "Clinic-only patient", scheduleOnlyDate, 52, "CONFIRMED", "SCHEDULE"),
+    visit("future-cancelled", "Cancelled future booking", cancelledDate, 53, "CANCELLED"),
   ];
   const closed = new Set(["COMPLETED", "CANCELLED", "REJECTED", "NO_SHOW", "EXPIRED"]);
   await page.route("**/api/doctor/appointments**", async route => {
@@ -120,6 +123,12 @@ try {
   const open = route => page.goto(base + route);
   const next = page.getByRole("button", { name: "Next page of appointments", exact: true });
   const previous = page.getByRole("button", { name: "Previous page of appointments", exact: true });
+  const dateFilter = page.getByRole("button", { name: "Appointment date", exact: true });
+  const showAll = page.getByRole("button", { name: "Show All", exact: true });
+  const calendar = page.getByRole("dialog", { name: "Choose appointment date", exact: true });
+  const day = (date) => calendar.locator(`button[data-date="${date}"]`);
+  const nextMonth = calendar.getByRole("button", { name: "Next month", exact: true });
+  const previousMonth = calendar.getByRole("button", { name: "Previous month", exact: true });
   const name = index => `Upcoming patient ${String(index).padStart(2, "0")}`;
 
   await open("/doctor/appointments");
@@ -130,8 +139,7 @@ try {
   await expect.poll(() => reads.at(-1)?.status).toBe("CONFIRMED");
   await page.getByRole("navigation", { name: "Appointment views" })
     .getByRole("button", { name: "Other date", exact: true }).click();
-  const dateFilter = page.getByLabel("Appointment date", { exact: true });
-  await expect(dateFilter).toHaveValue("");
+  await expect(dateFilter).toHaveText("Select appointment date");
   await expect(statusFilter).toHaveCount(0);
   await expect(page.getByText("Showing all dates", { exact: true })).toBeVisible();
   await expect.poll(() => reads.at(-1)?.scope).toBe("ACTIVE");
@@ -160,13 +168,39 @@ try {
   await expect(page.locator("article").first()).toContainText(name(12));
 
   await next.click();
-  await dateFilter.fill(laterDate);
+  await dateFilter.click();
+  await expect(calendar.getByText("November 2026", { exact: true })).toBeVisible();
+  for (const date of [pastDate, today, scheduleOnlyDate, cancelledDate, emptyDate]) {
+    await expect(day(date)).toBeDisabled();
+  }
+  await expect(day(tomorrow)).toBeEnabled();
+  await expect(previousMonth).toBeEnabled();
+  await previousMonth.click();
+  await expect(calendar.getByText("October 2026", { exact: true })).toBeVisible();
+  await expect(day("2026-10-31")).toBeDisabled();
+  await nextMonth.click();
+  await nextMonth.click();
+  await expect(calendar.getByText("December 2026", { exact: true })).toBeVisible();
+  await expect(nextMonth).toBeEnabled();
+  await nextMonth.click();
+  await expect(calendar.getByText("January 2027", { exact: true })).toBeVisible();
+  await expect(day("2027-01-01")).toBeDisabled();
+  await previousMonth.click();
+  await day(laterDate).click();
+  await expect(calendar).toHaveCount(0);
+  await expect(dateFilter).toBeFocused();
+  await expect(dateFilter).toHaveText("December 3, 2026");
   await expect(page.locator("article")).toHaveCount(6);
   await expect(page.locator("article").first()).toContainText(name(11));
   await expect(page.getByText(name(12), { exact: true })).toHaveCount(0);
-  await expect.poll(() => reads.at(-1)?.date).toBe(laterDate);
-  await page.getByRole("button", { name: "Clear date", exact: true }).click();
-  await expect(dateFilter).toHaveValue("");
+  assert.equal(reads.at(-1).date, undefined);
+  await dateFilter.click();
+  await expect(day(laterDate)).toHaveAttribute("aria-pressed", "true");
+  await previousMonth.click();
+  await day(tomorrow).click();
+  await expect(page.locator("article")).toHaveCount(7);
+  await showAll.click();
+  await expect(dateFilter).toHaveText("Select appointment date");
   await expect(page.getByText("Page 1 of 2", { exact: true })).toBeVisible();
   await expect(page.locator("article").first()).toContainText(name(12));
   await expect.poll(() => reads.at(-1)?.date).toBe(undefined);
@@ -200,7 +234,7 @@ try {
   await expect(page.getByRole("button", { name: "Today's appointments", exact: true })).toHaveAttribute("aria-pressed", "true");
   const cardHeadings = page.locator("article").getByRole("heading");
   await expect(cardHeadings).toHaveText(["Earlier patient today", "Today's booked patient"]);
-  await expect(page.getByLabel("Appointment date", { exact: true })).toHaveCount(0);
+  await expect(dateFilter).toHaveCount(0);
   await page.getByRole("button", { name: "Other date", exact: true }).click();
   await expect(cardHeadings).toHaveText([2, 4, 0, 6, 8, 10, 12, 3, 5, 1].map(name));
   await expect(page.getByText("Today's booked patient", { exact: true })).toHaveCount(0);
@@ -213,8 +247,34 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "Other date appointments must fit a 390px screen.");
   await expect(next).toBeVisible();
+  await dateFilter.click();
+  await expect(day(tomorrow)).toBeEnabled();
+  await expect(day(scheduleOnlyDate)).toBeDisabled();
+  await expect(calendar.getByText("Only dates with booked appointments can be selected.")).toBeInViewport();
+  const calendarBox = await calendar.boundingBox();
+  assert.ok(calendarBox && calendarBox.x >= 0 && calendarBox.x + calendarBox.width <= 390, "The calendar fits a 390px screen.");
+  await nextMonth.click();
+  await expect(day(laterDate)).toBeEnabled();
+  visibleFuture = future.filter((appointment) => appointment.appointmentDate === tomorrow);
+  await page.evaluate(() => window.dispatchEvent(new window.Event("clinic:refresh")));
+  await expect(day(laterDate)).toBeDisabled();
+  await expect(calendar.getByText("No booked appointments this month.")).toBeVisible();
+  await nextMonth.click();
+  const newBookingDate = "2027-01-07";
+  await expect(day(newBookingDate)).toBeDisabled();
+  visibleFuture = [...visibleFuture, visit("new-booking", "January booking", newBookingDate, 54)];
+  await page.evaluate(() => window.dispatchEvent(new window.Event("clinic:refresh")));
+  await expect(day(newBookingDate)).toBeEnabled();
+  await day(newBookingDate).click();
+  await expect(cardHeadings).toHaveText(["January booking"]);
+  await showAll.click();
+  await expect(cardHeadings).toHaveCount(8);
+  await dateFilter.click();
+  await calendar.press("Escape");
+  await expect(calendar).toHaveCount(0);
+  await expect(dateFilter).toBeFocused();
   assert.deepEqual(errors, []);
-  console.log("PASS: Secretary appointment cards follow scheduled date and time across pages. Doctor filters, pagination, history, real-time refresh, and mobile layout pass.");
+  console.log("PASS: Doctor and secretary calendars browse empty months, enable booked dates after live updates, and reset with Show All. Sorting, pagination, history, and mobile layout pass.");
 } finally {
   await browser.close();
   await server.close();

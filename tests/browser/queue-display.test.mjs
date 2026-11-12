@@ -75,7 +75,7 @@ try {
   context.on("page", (page) => page.on("pageerror", (error) => errors.push(error.message)));
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   let display = {
-    queueDate: today, roomNumber: "104", status: "OPEN",
+    queueDate: today, specialization: "Pediatrics", roomNumber: "104", status: "OPEN",
     current: { queueNumber: 10, status: "CALLED" },
     consultationInProgress: false, nextQueueNumbers: [8, 2, 5],
   };
@@ -104,6 +104,7 @@ try {
   await link.click();
   const monitor = await popup;
   await monitor.waitForURL(`${origin}/secretary/queue-display`);
+  const queueHeading = monitor.getByRole("heading", { level: 1 });
   const current = monitor.getByRole("region", { name: "Current queue number", exact: true });
   const next = monitor.getByRole("list", { name: "Next queue numbers", exact: true });
   const currentNumber = current.locator(".queue-display-number");
@@ -112,7 +113,8 @@ try {
   await expect(currentNumber).toHaveText("10");
   assert.deepEqual(await next.getByRole("listitem").allTextContents(), ["8", "2", "5"], "Display preserves the server's priority rotation.");
   await expect(monitor.getByText("104", { exact: true })).toBeVisible();
-  await expect(monitor.getByRole("heading", { name: "Clinic queue", exact: true })).toBeVisible();
+  await expect(queueHeading).toHaveText("Pediatrics QUEUE");
+  await expect(monitor).toHaveTitle("Pediatrics QUEUE · e-OPD");
   assert.equal(new URL(secretary.url()).pathname, "/secretary/queue");
   await secretary.getByLabel("Queue date", { exact: true }).fill("2026-10-20");
   await expect(secretary.getByText("Past queue · View only", { exact: true })).toBeVisible();
@@ -126,9 +128,12 @@ try {
   await monitor.screenshot({ path: path.join(temporaryDirectory, "queue-display-desktop.png"), fullPage: true });
   assert.equal(await monitor.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth && globalThis.document.documentElement.scrollHeight <= globalThis.innerHeight), true, "16:9 display fits without scrolling.");
 
-  display = { ...display, current: { queueNumber: 10, status: "SERVING" } };
+  const updatedSpecialization = "Otorhinolaryngology and Head and Neck Surgery";
+  display = { ...display, specialization: updatedSpecialization, current: { queueNumber: 10, status: "SERVING" } };
   await refresh();
   await expect(current.getByRole("heading", { name: "Now serving", exact: true })).toBeVisible();
+  await expect(queueHeading).toHaveText(`${updatedSpecialization} QUEUE`);
+  await expect(monitor).toHaveTitle(`${updatedSpecialization} QUEUE · e-OPD`);
   display = { ...display, current: null, consultationInProgress: true };
   await refresh();
   await expect(currentNumber).toHaveText("—");
@@ -147,6 +152,8 @@ try {
   failDisplay = true;
   await refresh();
   await expect(current.getByRole("heading", { name: "Connecting to the clinic", exact: true })).toBeVisible();
+  await expect(queueHeading).toHaveText("Clinic queue");
+  await expect(monitor).toHaveTitle("Clinic queue · e-OPD");
   await expect(currentNumber).toHaveText("—");
   assert.deepEqual(await next.getByRole("listitem").allTextContents(), ["—", "—", "—"]);
   failDisplay = false;
@@ -157,6 +164,7 @@ try {
   await monitor.screenshot({ path: path.join(temporaryDirectory, "queue-display-laptop.png"), fullPage: true });
   await monitor.setViewportSize({ width: 390, height: 844 });
   await expect(currentNumber).toHaveText("12");
+  await expect(queueHeading).toHaveText(`${updatedSpecialization} QUEUE`);
   assert.equal(await monitor.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), true, "Mobile layout has no horizontal overflow.");
   await monitor.screenshot({ path: path.join(temporaryDirectory, "queue-display-mobile.png"), fullPage: true });
 

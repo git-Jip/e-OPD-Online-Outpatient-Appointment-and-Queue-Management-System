@@ -11,7 +11,7 @@ export async function getSecretaryQueueDisplay(userId) {
     where: { userId },
     select: {
       isActive: true,
-      assignedDoctor: { select: { id: true, roomNumber: true } },
+      assignedDoctor: { select: { id: true, specialization: true, roomNumber: true } },
     },
   });
   if (!secretary?.isActive || !secretary.assignedDoctor) {
@@ -37,6 +37,7 @@ export async function getSecretaryQueueDisplay(userId) {
   });
   const display = {
     queueDate,
+    specialization: doctor.specialization,
     roomNumber: doctor.roomNumber ?? null,
     status: session?.status ?? "IDLE",
     current: null,

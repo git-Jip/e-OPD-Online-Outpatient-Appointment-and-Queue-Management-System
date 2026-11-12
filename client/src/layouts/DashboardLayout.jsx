@@ -890,7 +890,7 @@ function PatientMailboxDropdown() {
                   onClick={() => { setDeleteError(""); setDeleteTargetIds([...selectedDocumentIds]); }}
                   className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-danger-700 transition hover:bg-danger-50 disabled:cursor-not-allowed disabled:opacity-40">
                   <LineIcon name="trash" className="h-4 w-4" />
-                  Delete selected ({selectedDocumentIds.length})
+                  Delete
                 </button>
               </div>
             ) : null}
