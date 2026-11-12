@@ -52,7 +52,12 @@ const server = await createServer({
           getSession:async()=>({data:{session}}),
           onAuthStateChange(callback){listeners.add(callback);return {data:{subscription:{unsubscribe(){listeners.delete(callback)}}}}},
           signOut:async(options)=>{session=null;sessionStorage.setItem('fixtureSignOutScope',options.scope);notify('SIGNED_OUT');return {error:null}},
-          exchangeCodeForSession:async()=>{notify('SIGNED_IN');return {data:{session},error:null}},
+          exchangeCodeForSession:async(code)=>{
+            const attempts=Number(sessionStorage.getItem('fixtureCodeExchanges')??0)+1;
+            sessionStorage.setItem('fixtureCodeExchanges',String(attempts));
+            if(code==='missing-verifier'||attempts>1)return {error:{code:'pkce_code_verifier_not_found',message:'PKCE code verifier not found in storage.'}};
+            notify('SIGNED_IN');return {data:{session},error:null};
+          },
           setSession:async()=>{throw new Error('This flow must not sign in with a password again')},
           signInWithOAuth:async()=>{throw new Error('This fixture must not contact Google')}
         }};
@@ -169,6 +174,34 @@ try {
     assert.deepEqual(overlapping.errors, []);
   } finally { overlapping.release(); await overlapping.close(); }
 
+  const callback = await fixture({ status: 503, message: "Sign-in is temporarily unavailable.",
+    route: "/auth/complete?code=fixture-oauth&mode=sign-in" });
+  try {
+    const { page } = callback;
+    await expect(page.getByRole("alert")).toHaveText("Sign-in is temporarily unavailable.");
+    await expect(page).toHaveURL(/\/auth\/complete\?mode=sign-in$/u);
+    await page.reload();
+    await expect(page.getByRole("alert")).toContainText("This sign-in link is incomplete or expired.");
+    assert.equal(callback.syncCount(), 1, "Reloading the callback must not use a restored session.");
+    assert.equal(await page.evaluate(() => window.sessionStorage.getItem("fixtureCodeExchanges")), "1");
+    callback.succeed();
+    await page.getByRole("link", { name: "Return to sign in" }).click();
+    await expect(page.getByRole("heading", { name: "Patient dashboard" })).toBeVisible();
+    assert.equal(callback.syncCount(), 2);
+    assert.equal(await page.evaluate(() => window.sessionStorage.getItem("fixtureCodeExchanges")), "1");
+    assert.deepEqual(callback.errors, []);
+  } finally { await callback.close(); }
+
+  const staleCallback = await fixture({ status: 200, route: "/auth/complete?code=missing-verifier&mode=sign-in" });
+  try {
+    const { page } = staleCallback;
+    await expect(page.getByRole("alert")).toContainText("Return to sign in and try again in this browser.");
+    await expect(page).toHaveURL(/\/auth\/complete\?mode=sign-in$/u);
+    await expect(page.getByRole("link", { name: "Return to sign in" })).toBeVisible();
+    assert.equal(staleCallback.syncCount(), 0, "A missing verifier must not authenticate a restored identity.");
+    assert.deepEqual(staleCallback.errors, []);
+  } finally { await staleCallback.close(); }
+
   const registration = await fixture({ status: 403, details: { code: "PATIENT_REGISTRATION_REQUIRED" }, message: "Create a patient account first or contact the hospital administrator." });
   try {
     await expect(registration.page.getByRole("link", { name: "Finish patient registration" })).toBeVisible();
@@ -233,5 +266,5 @@ try {
     assert.ok(mfa.calls.every(call => call.token === "Bearer identity-a"));
     assert.deepEqual(mfa.errors, []);
   } finally { await mfa.close(); }
-  console.log("PASS: auth sync cooldown, focus/manual retry suppression, expiry recovery, identity change, retry coalescing, registration guidance, patient MFA removal and setup routing, personnel security card and same-token MFA verification.");
+  console.log("PASS: auth sync cooldown, retry and identity changes, single-use callback recovery, registration guidance, patient routing, and personnel MFA verification.");
 } finally { await browser?.close(); await server.close(); }

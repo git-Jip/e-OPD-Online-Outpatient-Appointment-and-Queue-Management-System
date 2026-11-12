@@ -2,7 +2,11 @@ import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
-import { cwd } from "node:process";
+import process, { cwd } from "node:process";
+import { fileURLToPath, URL } from "node:url";
+
+const clientDirectory = fileURLToPath(new URL(".", import.meta.url));
+const sharedDirectory = fileURLToPath(new URL("../shared/", import.meta.url));
 
 export default defineConfig(({ mode }) => {
   const { EOPD_TUNNEL_HOST } = loadEnv(mode, cwd(), "EOPD_");
@@ -68,6 +72,12 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [
+      {
+        name: "watch-shared-modules",
+        configureServer(server) {
+          server.watcher.add(sharedDirectory);
+        },
+      },
       react(),
       tailwindcss(),
       VitePWA({
@@ -133,6 +143,7 @@ export default defineConfig(({ mode }) => {
       strictPort: true,
       allowedHosts,
       proxy,
+      fs: { allow: [clientDirectory, sharedDirectory] },
     },
     preview: {
       port: 4173,

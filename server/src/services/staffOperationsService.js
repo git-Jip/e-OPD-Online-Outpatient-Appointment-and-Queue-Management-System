@@ -137,9 +137,9 @@ function serializePayment(payment) {
             payment.medicalRequest.preferredDate?.toISOString().slice(0, 10) ??
             "",
           patient: {
-            id: payment.medicalRequest.patient.id,
-            name: fullName(payment.medicalRequest.patient),
-            contactNumber: payment.medicalRequest.patient.contactNumber,
+            id: payment.medicalRequest.patient?.id ?? null,
+            name: payment.medicalRequest.patient ? fullName(payment.medicalRequest.patient) : payment.medicalRequest.recipientName,
+            contactNumber: payment.medicalRequest.patient?.contactNumber ?? null,
           },
           doctor: requestDoctor
             ? {
@@ -509,6 +509,9 @@ export async function listSecretaryPaymentHistory(userId, query) {
         OR: [
           { appointment: { patient: patientName } },
           { medicalRequest: { patient: patientName } },
+          { medicalRequest: { AND: tokens.map((token) => ({
+            recipientName: { contains: token, mode: "insensitive" },
+          })) } },
         ],
       }] : []),
     ],
@@ -1047,7 +1050,7 @@ export async function recordSecretaryMedicalRequestPayment(
   let paymentId;
   try {
     paymentId = await prisma.$transaction(async (transaction) => {
-      if (status === "UNPAID") {
+      if (status === "UNPAID" && request.patientId) {
         await restorePatient({ actorUserId: userId }, request.patientId, {
           automatic: true,
           database: transaction,
@@ -1413,7 +1416,7 @@ async function buildReport(type, filters) {
         const doctor = payment.appointment?.doctor ?? payment.medicalRequest?.doctor ?? payment.medicalRequest?.appointment?.doctor;
         return {
           date: getBusinessDateText(payment.createdAt),
-          patient: patient ? fullName(patient) : "Unknown patient",
+          patient: patient ? fullName(patient) : payment.medicalRequest?.recipientName ?? "Unknown patient",
           doctor: doctor ? fullName(doctor) : "",
           due: Number(payment.amountDue).toFixed(2),
           paid: Number(payment.amountPaid).toFixed(2),

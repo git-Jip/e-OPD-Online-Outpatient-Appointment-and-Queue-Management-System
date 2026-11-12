@@ -3,6 +3,9 @@ import { fileURLToPath } from "node:url";
 import PDFDocument from "pdfkit";
 import QRCode from "qrcode";
 import sharp from "sharp";
+import { formatCertificateRestClause } from "../../../shared/certificateRestPeriod.js";
+import { CUSTOM_CERTIFICATE_TEMPLATE, certificateBodyError } from "../../../shared/certificateBody.js";
+import { renderCertificateBody } from "./certificateBodyPdf.js";
 
 const LOGO_PATH = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -99,7 +102,12 @@ export async function renderMedicalCertificatePdf({
   if (!preview && (!certificateNumber || !verificationUrl)) {
     throw new TypeError("An issued certificate requires its number and verification URL.");
   }
+  const customBodyTemplate = snapshot.template === CUSTOM_CERTIFICATE_TEMPLATE;
+  const bodyError = customBodyTemplate ? certificateBodyError(snapshot.body) : "";
+  if (bodyError) throw new TypeError(bodyError);
+  const introduction = customBodyTemplate ? "" : `This medical certificate is issued for ${plainText(snapshot.patientName)}${formatCertificateRestClause(snapshot.restPeriod)}.`;
   const scopeTemplate = snapshot.template === "PATIENT_SCOPE_V1";
+  const brandedTemplate = scopeTemplate || customBodyTemplate;
   const strokes = signatureStrokes(snapshot.signature);
   let signatureImage;
   if (!preview && snapshot.signatureImage?.dataUrl) {
@@ -148,7 +156,23 @@ export async function renderMedicalCertificatePdf({
     doc.font("Helvetica").fontSize(11).fillColor(INK);
   }
 
+  function drawHospitalWatermark() {
+    const { width: pageWidth, height: pageHeight } = doc.page;
+    doc.save();
+    doc.rect(0, 0, pageWidth, pageHeight).clip();
+    doc.font("Helvetica-Bold").fontSize(46).fillColor(INK).fillOpacity(0.05);
+    doc.rotate(-35, { origin: [pageWidth / 2, pageHeight / 2] });
+    for (let y = -pageHeight; y < pageHeight * 2; y += 150) {
+      for (let x = -pageWidth; x < pageWidth * 2; x += 240) {
+        // Translate each tile so text outside the page cannot add another page.
+        doc.save().translate(x, y).text("BBHMC", 0, 0, { lineBreak: false }).restore();
+      }
+    }
+    doc.restore();
+  }
+
   function drawHeader() {
+    drawHospitalWatermark();
     doc.save();
     if (preview) {
       doc.save().fillOpacity(0.07).fillColor(BRAND);
@@ -159,7 +183,7 @@ export async function renderMedicalCertificatePdf({
       });
       doc.restore();
     }
-    if (scopeTemplate) {
+    if (brandedTemplate) {
       ["#178A91", "#13777C", "#116267", "#0C4549"].forEach((color, index) => {
         doc.rect(index * doc.page.width / 4, 0, doc.page.width / 4, 12).fill(color);
       });
@@ -215,9 +239,14 @@ export async function renderMedicalCertificatePdf({
     if (doc.y + height > bottom && doc.y > CONTENT_TOP) doc.addPage();
   }
 
-  function section(label, text, { gap = 15 } = {}) {
+  function section(label, text, { gap = 15, bulleted = false } = {}) {
     const value = plainText(text);
     if (!value) return;
+    const items = bulleted ? value.split("\n")
+      .map((line) => line.trim().replace(/^(?:•\s*|[-*–—](?:\s+|$))/u, "").trim())
+      .filter(Boolean) : null;
+    if (items?.length === 0) return;
+
     bodyFont();
     const labelHeight = doc.heightOfString(label, { width });
     const lineHeight = doc.currentLineHeight(true) + 3;
@@ -231,7 +260,17 @@ export async function renderMedicalCertificatePdf({
       .strokeColor(RULE).lineWidth(0.7).stroke();
     doc.y += 5;
     bodyFont();
-    doc.text(value, MARGIN, doc.y, { width, lineGap: 3, paragraphGap: 5 });
+    if (items) {
+      const indent = 14;
+      for (const item of items) {
+        ensureSpace(lineHeight);
+        const top = doc.y;
+        doc.text("•", MARGIN, top, { lineBreak: false });
+        doc.text(item, MARGIN + indent, top, { width: width - indent, lineGap: 3 });
+      }
+    } else {
+      doc.text(value, MARGIN, doc.y, { width, lineGap: 3, paragraphGap: 5 });
+    }
     doc.y += gap;
   }
 
@@ -264,38 +303,41 @@ export async function renderMedicalCertificatePdf({
   doc.text(number, MARGIN, CONTENT_TOP + 14, { width: width / 2 });
   doc.text(`Date issued: ${issuedOn}`, MARGIN + width / 2, CONTENT_TOP + 14, { width: width / 2, align: "right" });
   doc.y += 24;
-  doc.text("To Whom It May Concern:", MARGIN, doc.y, { width });
-  doc.y += 12;
-  if (scopeTemplate) {
-    const specialization = plainText(snapshot.doctorSpecialization).trim();
-    const subSpecialization = plainText(snapshot.doctorSubSpecialization).trim();
-    const focus = subSpecialization && subSpecialization.toLowerCase() !== specialization.toLowerCase()
-      ? `, with a focus on ${subSpecialization}` : "";
-    const specialtySentence = specialization
-      ? `The issuing physician specializes in ${specialization}${focus}.`
-      : "The issuing physician's specialization is not recorded.";
-    doc.text(`This medical certificate is issued for ${plainText(snapshot.patientName)}. ${specialtySentence} The physician's scope and remarks are provided below.`,
-      MARGIN, doc.y, { width, lineGap: 4, paragraphGap: 5 });
-    doc.y += 20;
-    section("Scope and remarks", snapshot.statement, { gap: 22 });
+  if (customBodyTemplate) {
+    renderCertificateBody(doc, snapshot.body, { left: MARGIN, width, ensureSpace, bodyFont });
   } else {
-    doc.text(`This medical certificate is issued for ${plainText(snapshot.patientName)}.`,
-      MARGIN, doc.y, { width, lineGap: 4, paragraphGap: 5 });
-    doc.y += 16;
-    if (snapshot.consultationDate) {
-      metadataRow([["Date of birth", birthDate], ["Consultation date", consultationDate]]);
+    doc.text("To Whom It May Concern:", MARGIN, doc.y, { width });
+    doc.y += 12;
+    if (scopeTemplate) {
+      const specialization = plainText(snapshot.doctorSpecialization).trim();
+      const subSpecialization = plainText(snapshot.doctorSubSpecialization).trim();
+      const focus = subSpecialization && subSpecialization.toLowerCase() !== specialization.toLowerCase()
+        ? `, with a focus on ${subSpecialization}` : "";
+      const specialtySentence = specialization
+        ? `The issuing physician specializes in ${specialization}${focus}.`
+        : "The issuing physician's specialization is not recorded.";
+      doc.text(`${introduction} ${specialtySentence} The physician's scope and remarks are provided below.`,
+        MARGIN, doc.y, { width, lineGap: 4, paragraphGap: 5 });
+      doc.y += 20;
+      section("Scope and remarks", snapshot.statement, { gap: 22, bulleted: true });
     } else {
-      section("Date of birth", birthDate, { gap: 14 });
+      doc.text(introduction, MARGIN, doc.y, { width, lineGap: 4, paragraphGap: 5 });
+      doc.y += 16;
+      if (snapshot.consultationDate) {
+        metadataRow([["Date of birth", birthDate], ["Consultation date", consultationDate]]);
+      } else {
+        section("Date of birth", birthDate, { gap: 14 });
+      }
+      section("Medical statement", snapshot.statement, { gap: 20 });
     }
-    section("Medical statement", snapshot.statement, { gap: 20 });
+    section("Remarks and recommendations", snapshot.recommendations, { gap: 20 });
+    if (!scopeTemplate) section("Purpose", snapshot.purpose);
+    if (validUntil) section("Valid until", validUntil, { gap: 18 });
   }
-  section("Remarks and recommendations", snapshot.recommendations, { gap: 20 });
-  if (!scopeTemplate) section("Purpose", snapshot.purpose);
-  if (validUntil) section("Valid until", validUntil, { gap: 18 });
 
   const signatureWidth = 255;
   const signatureX = doc.page.width - MARGIN - signatureWidth;
-  const signatureImageHeight = scopeTemplate ? 86 : 68;
+  const signatureImageHeight = brandedTemplate ? 86 : 68;
   const signatureLineOffset = signatureImageHeight + 8;
   doc.font("Helvetica-Bold").fontSize(11);
   const name = plainText(snapshot.doctorName);
@@ -318,7 +360,7 @@ export async function renderMedicalCertificatePdf({
   const signatureTop = Math.max(doc.y + 15, bottom - closingHeight - 3);
   const signatureScale = signatureWidth / 600;
   doc.save().strokeColor(INK).fillColor(INK).lineWidth(1.15).lineCap("round").lineJoin("round");
-  for (const stroke of signatureImage || (scopeTemplate && preview) ? [] : strokes) {
+  for (const stroke of signatureImage || (brandedTemplate && preview) ? [] : strokes) {
     if (!stroke.length) continue;
     if (stroke.length === 1) {
       doc.circle(signatureX + stroke[0][0] * signatureScale,
@@ -365,7 +407,7 @@ export async function renderMedicalCertificatePdf({
     // when width is set, even with lineBreak:false; temporarily open that area
     // so writing a footer cannot create an anonymous extra page.
     doc.page.margins.bottom = 0;
-    if (scopeTemplate) {
+    if (brandedTemplate) {
       ["#178A91", "#13777C", "#116267", "#0C4549"].forEach((color, segment) => {
         doc.rect(segment * doc.page.width / 4, doc.page.height - 12,
           doc.page.width / 4, 12).fill(color);

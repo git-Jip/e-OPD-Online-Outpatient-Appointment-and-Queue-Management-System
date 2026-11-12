@@ -3,8 +3,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
+import { FormDialog } from "../../components/common/FormDialog.jsx";
+import { CertificateLayoutOptions } from "../../components/medical/CertificateLayoutOptions.jsx";
 import { CertificateWorkspace } from "../../components/medical/CertificateWorkspace.jsx";
 import { CertificateRecords } from "../../components/medical/CertificateRecords.jsx";
+import { PREDEFINED_CERTIFICATE_TEMPLATE } from "../../../../shared/certificateBody.js";
 import {
   getSensitiveActionError,
   useReverifiedAction,
@@ -58,6 +61,11 @@ function formatPaymentAmount(payment) {
   return `PHP ${Number(payment?.amountDue ?? 0).toFixed(2)}`;
 }
 
+function needsCertificateLayout(request) {
+  return (request.status === "PENDING" || request.status === "IN_REVIEW")
+    && !request.hasSavedCertificate && !request.document;
+}
+
 export function DoctorMedicalRequestsPage() {
   const removeDocumentWithVerification = useReverifiedAction(
     removeDoctorMedicalRequestDocument,
@@ -69,7 +77,9 @@ export function DoctorMedicalRequestsPage() {
   const [certificateBusy, setCertificateBusy] = useState(false);
   const [activeTab, setActiveTab] = useState("CERTIFICATES");
   const [certificateStatus, setCertificateStatus] = useState("DRAFT");
+  const [certificatePage, setCertificatePage] = useState(1);
   const [certificateRevision, setCertificateRevision] = useState(0);
+  const [certificateLayoutChoice, setCertificateLayoutChoice] = useState(null);
   const certificateWorkspaceRef = useRef(null);
   const [busyId, setBusyId] = useState("");
   const [uploadProgress, setUploadProgress] = useState(null);
@@ -325,6 +335,35 @@ export function DoctorMedicalRequestsPage() {
     }
   }
 
+  function openCertificateRequest(request, template) {
+    setActiveTab("CERTIFICATES");
+    certificateWorkspaceRef.current?.openRequest(request, template);
+  }
+
+  function showCertificateStatus(status) {
+    setCertificateStatus(status);
+    setCertificatePage(1);
+  }
+
+  function prepareCertificate(request) {
+    if (needsCertificateLayout(request)) {
+      setCertificateLayoutChoice({ requestId: request.id, template: PREDEFINED_CERTIFICATE_TEMPLATE });
+    } else {
+      openCertificateRequest(request);
+    }
+  }
+
+  function continueCertificatePreparation() {
+    if (certificateBusy || !certificateLayoutChoice) return;
+    const request = requests.find(({ id }) => id === certificateLayoutChoice.requestId);
+    setCertificateLayoutChoice(null);
+    if (!request || (!workStatuses.has(request.status) && !request.document)) {
+      setError("This request is no longer available for certificate preparation.");
+      return;
+    }
+    openCertificateRequest(request, needsCertificateLayout(request) ? certificateLayoutChoice.template : undefined);
+  }
+
 
   return (
     <section className="space-y-5">
@@ -396,14 +435,14 @@ export function DoctorMedicalRequestsPage() {
         ref={certificateWorkspaceRef}
         onBusyChange={setCertificateBusy}
         onChanged={(status) => {
-          if (status) setCertificateStatus(status);
+          if (status) showCertificateStatus(status);
           setCertificateRevision((current) => current + 1);
           loadRequests({ silent: true, showError: false }).then((refreshed) => {
             if (!refreshed) setRefreshWarning("The request list could not refresh. Check the latest request details.");
           });
         }}
         onPrepared={() => {
-          setCertificateStatus("READY_FOR_RELEASE");
+          showCertificateStatus("READY_FOR_RELEASE");
           setCertificateRevision((current) => current + 1);
           loadRequests({ silent: true, showError: false }).then((refreshed) => {
             if (!refreshed) setRefreshWarning("The request list could not refresh. Check the latest request details.");
@@ -413,7 +452,9 @@ export function DoctorMedicalRequestsPage() {
       <CertificateRecords
         revision={certificateRevision}
         status={certificateStatus}
-        onStatusChange={setCertificateStatus}
+        page={certificatePage}
+        onPageChange={setCertificatePage}
+        onStatusChange={showCertificateStatus}
         workspaceBusy={certificateBusy}
         onResume={(record) => certificateWorkspaceRef.current?.openCertificate(record)}
         onDeleted={(certificateId) => {
@@ -489,7 +530,7 @@ export function DoctorMedicalRequestsPage() {
                       <button
                         type="button"
                         disabled={certificateBusy || busyId === request.id}
-                        onClick={() => { setActiveTab("CERTIFICATES"); certificateWorkspaceRef.current?.openRequest(request); }}
+                        onClick={() => prepareCertificate(request)}
                         className={canEditDocument ? "primary-action disabled:opacity-50" : "quiet-action px-3 py-2"}
                       >
                         {canEditDocument ? "Prepare certificate" : "View certificate"}
@@ -670,6 +711,25 @@ export function DoctorMedicalRequestsPage() {
         )}
       </div>
       </section>
+      {certificateLayoutChoice ? (
+        <FormDialog
+          open
+          title="Choose certificate layout"
+          onClose={() => setCertificateLayoutChoice(null)}
+          footer={(
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" className="quiet-action" onClick={() => setCertificateLayoutChoice(null)}>Cancel</button>
+              <button type="button" className="primary-action disabled:opacity-50" disabled={certificateBusy} onClick={continueCertificatePreparation}>Continue</button>
+            </div>
+          )}
+        >
+          <CertificateLayoutOptions
+            value={certificateLayoutChoice.template}
+            onChange={(template) => setCertificateLayoutChoice((choice) => choice && { ...choice, template })}
+            disabled={certificateBusy}
+          />
+        </FormDialog>
+      ) : null}
     </section>
   );
 }

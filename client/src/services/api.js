@@ -1,4 +1,5 @@
 import axios from "axios";
+import { supabase } from "../config/supabase.js";
 import { beginPwaWrite, finishPwaWrite, isPwaConnectionAvailable } from "./pwaActivity.js";
 import {
   cachePwaResponse, handlePwaOfflineRequest, initializePwaOffline,
@@ -11,6 +12,13 @@ let accessTokenProvider = null;
 
 export function setApiAccessTokenProvider(provider) {
   accessTokenProvider = typeof provider === "function" ? provider : null;
+}
+
+async function getApiAccessToken() {
+  if (accessTokenProvider) return accessTokenProvider();
+  if (!supabase) return null;
+  const { data } = await supabase.auth.getSession();
+  return data.session?.access_token ?? null;
 }
 
 export const api = axios.create({
@@ -33,7 +41,7 @@ api.interceptors.request.use(async (config) => {
       }
     }
     beginPwaWrite(config);
-    const token = await accessTokenProvider?.();
+    const token = await getApiAccessToken();
 
     if (token && !config.headers.Authorization) {
       config.headers.Authorization = `Bearer ${token}`;
@@ -79,7 +87,7 @@ api.interceptors.response.use(
 
     const isExpiredSession = isExpiredSessionError(error);
 
-    if (isExpiredSession && isAuthenticatedRequest && !isPublicAuthRequest) {
+    if (isExpiredSession && !isPublicAuthRequest) {
       window.dispatchEvent(new Event(sessionExpiredEvent));
     }
 

@@ -114,7 +114,8 @@ try {
 
   async function prepare(patient = online, deliveryMethod = "HOSPITAL_PICKUP", finalize = true) {
     const created = await api("/doctor/certificates", { headers: doctorHeaders, method: "POST", body: {
-      patientId: patient.patient.id, appointmentId: null, purpose: "Employment requirement",
+      ...(typeof patient === "string" ? { recipientName: patient } : { patientId: patient.patient.id }),
+      appointmentId: null, purpose: "Employment requirement",
       deliveryMethod, idempotencyKey: randomUUID(),
     } });
     assert.equal(created.status, 201, JSON.stringify(created.body));
@@ -283,6 +284,59 @@ try {
     assert.equal(result.body.request.status, "RELEASED");
     assert.equal(result.body.request.patient.hasOnlineAccount, false);
     assert.equal(await prisma.notification.count({ where: { userId: counter.id, medicalRequestId: counterCertificate.requestId } }), before);
+  });
+
+  await check("an unregistered recipient can preview, sign, pay and collect a verifiable certificate", async () => {
+    const recipientName = "María Test Recipient";
+    const payload = { recipientName, purpose: "Employment requirement", deliveryMethod: "HOSPITAL_PICKUP" };
+    const before = await prisma.patient.count();
+    const preview = await api("/doctor/certificates/preview", {
+      headers: doctorHeaders, method: "POST", body: { ...payload, draft },
+    });
+    assert.equal(preview.status, 200, JSON.stringify(preview.body));
+    assert.equal(preview.body.subarray(0, 5).toString(), "%PDF-");
+    for (const invalid of [
+      { ...payload, deliveryMethod: "ONLINE" },
+      { ...payload, appointmentId: randomUUID() },
+      { ...payload, patientId: online.patient.id },
+      { ...payload, recipientName: " " },
+    ]) {
+      const result = await api("/doctor/certificates", {
+        headers: doctorHeaders, method: "POST", body: { ...invalid, idempotencyKey: randomUUID() },
+      });
+      assert.equal(result.status, 400, JSON.stringify(result.body));
+    }
+    const record = await prepare(recipientName);
+    assert.equal(await prisma.patient.count(), before);
+    const version = await prisma.medicalCertificateVersion.findFirstOrThrow({ where: { certificateId: record.id } });
+    assert.equal(version.snapshot.patientName, recipientName);
+    const list = await api("/doctor/certificates?search=Recipient", { headers: doctorHeaders });
+    assert.equal(list.body.certificates.find((item) => item.id === record.id)?.patient.name, recipientName);
+    const editor = await api(`/doctor/certificates/${record.id}`, { headers: doctorHeaders });
+    assert.equal(editor.body.context.patientId, null);
+    assert.equal(editor.body.context.patientName, recipientName);
+    const request = await prisma.medicalRequest.findUniqueOrThrow({ where: { id: record.requestId } });
+    assert.equal(request.patientId, null);
+    assert.equal(request.recipientName, recipientName);
+    const listed = await api("/doctor/medical-requests", { headers: secretaryHeaders });
+    assert.deepEqual(listed.body.requests.find((item) => item.id === request.id)?.patient, {
+      id: null, name: recipientName, contactNumber: null, email: "", hasOnlineAccount: false,
+    });
+    const posted = await api(`/doctor/medical-requests/${record.requestId}/payment`, {
+      headers: secretaryHeaders, method: "POST", body: {
+        servicePriceRuleId: price.id, subtotal: 200, totalDiscount: 0, amountPaid: 0, method: "CASH",
+      },
+    });
+    assert.equal(posted.status, 201, JSON.stringify(posted.body));
+    assert.equal(posted.body.payment.medicalRequest.patient.name, recipientName);
+    assert.equal((await print(record)).status, 409);
+    assert.equal((await fulfill(record, "SEND_ONLINE")).status, 409);
+    await receiveCash(record);
+    assert.equal((await print(record)).status, 200);
+    assert.equal((await fulfill(record, "COMPLETE_PICKUP")).status, 200);
+    assert.equal((await api(`/certificates/verify/${record.token}`)).status, 200);
+    assert.equal((await api(`/patient/medical-requests/${record.requestId}/document`, { headers: patientHeaders })).status, 404);
+    assert.equal(await prisma.notification.count({ where: { medicalRequestId: record.requestId, userId: { not: secretary.id } } }), 0);
   });
 
   await check("an online account must still exist at delivery and cannot be bypassed by a saved choice", async () => {

@@ -1283,6 +1283,8 @@ export function PaymentWorkspacePage({
     canVerifyPayments &&
     selectedReviewPayment?.status === "PENDING_VERIFICATION";
   const selectedPaymentIsPosted = Boolean(selectedReviewPayment?.isPosted);
+  const selectedPaymentCanGenerateQr = generatePaymentQr &&
+    (!selectedReviewPayment?.medicalRequest || Boolean(selectedReviewPayment.medicalRequest.patient?.id));
   const selectedPaymentCanReceive = selectedPaymentCanEditCharge &&
     (selectedPaymentIsPosted ||
       (!selectedReviewPayment.needsBilling && Number(selectedReviewPayment.amountDue) > 0));
@@ -2360,7 +2362,7 @@ export function PaymentWorkspacePage({
                   {selectedPaymentCanEditCharge ? (
                     <div
                       className={`mt-4 grid gap-2 ${
-                        selectedPaymentIsPosted && generatePaymentQr
+                        selectedPaymentIsPosted && selectedPaymentCanGenerateQr
                           ? "sm:grid-cols-3"
                           : selectedPaymentIsPosted
                             ? "sm:grid-cols-2"
@@ -2376,20 +2378,18 @@ export function PaymentWorkspacePage({
                           ? "Edit charges"
                           : "Prepare charges"}
                       </button>
-                      {selectedPaymentIsPosted ? (
-                        generatePaymentQr ? (
-                          <button
-                            type="button"
-                            onClick={() => openPaymentQr(selectedReviewPayment)}
-                            className="rounded-lg border border-brand-deep-200 bg-white px-3 py-2 text-sm font-semibold text-brand-deep-700 hover:bg-brand-deep-50"
-                          >
-                            {selectedPaymentHasActiveQr
-                              ? "View payment QR"
-                              : selectedReviewPayment.paymentQr
-                                ? "Generate new QR"
-                                : "Generate payment QR"}
-                          </button>
-                        ) : null
+                      {selectedPaymentIsPosted && selectedPaymentCanGenerateQr ? (
+                        <button
+                          type="button"
+                          onClick={() => openPaymentQr(selectedReviewPayment)}
+                          className="rounded-lg border border-brand-deep-200 bg-white px-3 py-2 text-sm font-semibold text-brand-deep-700 hover:bg-brand-deep-50"
+                        >
+                          {selectedPaymentHasActiveQr
+                            ? "View payment QR"
+                            : selectedReviewPayment.paymentQr
+                              ? "Generate new QR"
+                              : "Generate payment QR"}
+                        </button>
                       ) : null}
                       {selectedPaymentCanReceive ? (
                         <button

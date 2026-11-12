@@ -43,11 +43,20 @@ const entry = `
     }else if(config.url==='/doctor/certificates/patients'){
       data={patients:[{id:'fixture-patient',name:'Maya Patient',dateOfBirth:'2000-01-24',hasOnlineAccount:true,visits:[]}],
         pagination:{page:1,totalPages:1},doctor:{name:'Camila Mae Reyes',licenseNumber:'MD-2026',specialization:'INTERNAL MEDICINE'},signature:null};
+    }else if(config.url==='/doctor/certificates/preview'){
+      window.fixturePreview=JSON.parse(config.data);
+      data=new Blob(['%PDF-1.4'],{type:'application/pdf'});
+    }else if(config.url==='/doctor/certificates/legacy-fixture'){
+      data={context:{patientId:'fixture-patient',patientName:'Maya Patient',hasOnlineAccount:true,doctorName:'Camila Mae Reyes',
+        licenseNumber:'MD-2026',specialization:'INTERNAL MEDICINE',purpose:'Medical certificate',deliveryMethod:'ONLINE',canEdit:true},
+        draft:{template:'PATIENT_SCOPE_V1',statement:'',recommendations:'',signature:[]},signature:null,status:'DRAFT',revision:0,versions:[]};
     }else throw new Error('Unexpected fixture request: '+config.url);
     return {data,status:200,statusText:'OK',headers:{},config};
   };
   const Page=location.pathname==='/doctor/medical-requests'?CertificateWorkspace:role==='DOCTOR_SECRETARY'?SecretaryProfilePage:role==='OPD_STAFF'?StaffProfilePage:DoctorProfilePage;
-  createRoot(document.getElementById('root')).render(<main className="mx-auto max-w-7xl px-4 py-6 sm:px-6"><Page/></main>);
+  const certificateRef=React.createRef();
+  window.fixtureOpenLegacyCertificate=()=>certificateRef.current.openCertificate('legacy-fixture');
+  createRoot(document.getElementById('root')).render(<main className="mx-auto max-w-7xl px-4 py-6 sm:px-6"><Page ref={Page===CertificateWorkspace?certificateRef:undefined}/></main>);
 `;
 const built = await build({
   configFile: false, root: path.join(root, "client"), logLevel: "error",
@@ -72,13 +81,13 @@ const built = await build({
 const outputs = (Array.isArray(built) ? built : [built]).flatMap(result => result.output);
 const script = outputs.filter(output => output.type === "chunk").map(output => output.code).join("\n");
 const css = outputs.filter(output => output.type === "asset" && output.fileName.endsWith(".css"))
-  .map(output => output.source).join("\n").replace(/@import[^;]+;/gu, "");
+  .map(output => output.source).join("\n").replace(/@import\s+(?:url\()?["']https:\/\/fonts\.googleapis\.com\/[^"']+["']\)?\s*;/gu, "");
 const origin = "http://localhost";
 const screenshots = path.join(root, "node_modules/.cache/eopd-profile-layout");
 await fs.mkdir(screenshots, { recursive: true });
 const browser = await chromium.launch({ headless: true, channel: "chrome" });
 const context = await browser.newContext({ viewport: { width: 1280, height: 960 }, timezoneId: "Asia/Singapore" });
-await context.route("**/*", route => {
+await context.route(/^https?:\/\//u, route => {
   const url = new URL(route.request().url());
   assert.equal(url.origin, origin, "No live app or API is contacted.");
   return route.fulfill(url.pathname === "/fixture.js" ? { contentType: "application/javascript", body: script }
@@ -160,6 +169,33 @@ try {
   await expect(page.getByRole("textbox", { name: "Doctor", exact: true })).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "Doctor's specialization", exact: true })).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "Date issued", exact: true })).toHaveAttribute("readonly", "");
+  const layout = workspace.getByRole("group", { name: "Certificate layout", exact: true });
+  assert.ok((await layout.boundingBox()).y < (await patient.boundingBox()).y, "Layout precedes patient details.");
+  await expect(layout.getByRole("radio", { name: "Predefined", exact: true })).toBeChecked();
+  const scopeRemarks = workspace.getByRole("textbox", { name: "Scope / remarks" });
+  const scopeBullets = workspace.getByText("•", { exact: true });
+  await expect(scopeRemarks).toHaveValue("");
+  await expect(scopeBullets).toBeVisible();
+  const emptyField = await scopeRemarks.boundingBox();
+  const emptyBullet = await scopeBullets.boundingBox();
+  const firstLineInsets = await scopeRemarks.evaluate((node) => {
+    const style = getComputedStyle(node);
+    return { left: Number.parseFloat(style.paddingLeft), top: Number.parseFloat(style.paddingTop) };
+  });
+  assert.ok(emptyBullet.x > emptyField.x && emptyBullet.x + emptyBullet.width <= emptyField.x + firstLineInsets.left,
+    `The first bullet sits inside the textarea's left gutter. ${JSON.stringify({ emptyField, emptyBullet, firstLineInsets })}`);
+  assert.ok(Math.abs(emptyBullet.y - emptyField.y - firstLineInsets.top) <= 1,
+    "The first bullet sits beside the first line.");
+  await layout.getByRole("radio", { name: "Blank", exact: true }).check();
+  await expect(workspace.getByRole("textbox", { name: "Certificate body", exact: true })).toHaveText("");
+  await expect(scopeBullets).toHaveCount(0);
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+  }
+  await workspace.getByRole("region", { name: "Certificate details", exact: true }).screenshot({ path: path.join(screenshots, "certificate-body-mobile.png") });
+  await page.setViewportSize({ width: 1280, height: 960 });
+  await page.evaluate(() => window.fixtureOpenLegacyCertificate());
   await page.getByRole("textbox", { name: "Scope / remarks" }).fill("qwe");
   const height = await workspace.evaluate(node => node.offsetHeight);
   const preview = page.getByRole("button", { name: "Preview PDF", exact: true });
@@ -177,8 +213,66 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(toast).toBeInViewport();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+  const restMode = workspace.getByRole("combobox", { name: "Recommended rest", exact: true });
+  await restMode.selectOption("DURATION");
+  await workspace.getByRole("spinbutton", { name: "Rest duration", exact: true }).fill("12");
+  await workspace.getByRole("combobox", { name: "Rest unit", exact: true }).selectOption("MONTH");
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+  }
+  await workspace.getByRole("region", { name: "Certificate details", exact: true }).screenshot({ path: path.join(screenshots, "certificate-rest-duration-mobile.png") });
+  await restMode.selectOption("DATE_RANGE");
+  await workspace.getByLabel("Rest from", { exact: true }).fill("2026-11-12");
+  await workspace.getByLabel("Rest to", { exact: true }).fill("2026-11-18");
+  await expect(workspace.getByRole("spinbutton", { name: "Rest duration", exact: true })).toHaveCount(0);
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+  }
+  await workspace.getByRole("region", { name: "Certificate details", exact: true }).screenshot({ path: path.join(screenshots, "certificate-rest-dates-mobile.png") });
+  const firstRemark = "Bring a copy of the current medication list and any recent test results to the next appointment.";
+  await scopeRemarks.fill(firstRemark);
+  await expect(scopeBullets).toBeVisible();
+  await scopeRemarks.press("Control+End");
+  await scopeRemarks.press("Enter");
+  await expect(scopeBullets).toHaveCount(2);
+  await expect(scopeBullets.nth(1)).toBeVisible();
+  await scopeRemarks.pressSequentially("Follow-up as discussed.");
+  await expect(scopeRemarks).toHaveValue(`${firstRemark}\nFollow-up as discussed.`);
+  const firstBullet = await scopeBullets.first().boundingBox();
+  const secondBullet = await scopeBullets.nth(1).boundingBox();
+  const lineHeight = await scopeRemarks.evaluate(node => Number.parseFloat(getComputedStyle(node).lineHeight));
+  assert.ok(secondBullet.y - firstBullet.y > lineHeight, "The second bullet follows the wrapped first remark.");
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
+  const manyRemarks = Array.from({ length: 18 }, (_, index) => `Observation ${index + 1}.`).join("\n");
+  await scopeRemarks.fill(manyRemarks);
+  await scopeRemarks.press("Control+End");
+  await scopeRemarks.press("Enter");
+  await scopeRemarks.pressSequentially("Final observation.");
+  await expect(scopeRemarks).toHaveValue(`${manyRemarks}\nFinal observation.`);
+  await expect(scopeBullets).toHaveCount(19);
+  assert.ok(await scopeRemarks.evaluate(node => node.scrollTop > 0), "The editor scrolls to the new line.");
+  const editorBounds = await scopeRemarks.boundingBox();
+  const finalBullet = await scopeBullets.last().boundingBox();
+  const bulletCenter = finalBullet.y + finalBullet.height / 2;
+  assert.ok(bulletCenter >= editorBounds.y && bulletCenter < editorBounds.y + editorBounds.height,
+    "The latest bullet scrolls into view within the editor.");
+  await page.goto(`${origin}/doctor/medical-requests`);
+  await workspace.getByRole("checkbox", { name: "Patient has no hospital record" }).check();
+  const recipient = workspace.getByRole("textbox", { name: "Patient name", exact: true });
+  await recipient.fill("  Lina Test Recipient  ");
+  await expect(workspace.getByText("Pick it up at the hospital", { exact: true })).toBeVisible();
+  await expect(workspace.getByRole("radio", { name: "Send it online" })).toHaveCount(0);
+  await scopeRemarks.fill("Sample outpatient assessment.");
+  await preview.click();
+  await expect(page.getByRole("dialog", { name: "Certificate PDF preview" })).toBeVisible();
+  const guestPreview = await page.evaluate(() => window.fixturePreview);
+  assert.equal(guestPreview.recipientName, "Lina Test Recipient");
+  assert.equal(guestPreview.deliveryMethod, "HOSPITAL_PICKUP");
+  assert.equal(Object.hasOwn(guestPreview, "patientId"), false);
   assert.deepEqual(errors, []);
-  console.log("PASS doctor/secretary/staff details layouts, edit/cancel/save/failure/validation, protected identifiers, live refresh, mobile fit, and certificate toast/retry/automatic-field cleanup.");
+  console.log("PASS profile layouts, certificate validation, mobile rest controls and bullets, and certificate preview for a recipient without a hospital record.");
 } finally {
   await browser.close();
 }

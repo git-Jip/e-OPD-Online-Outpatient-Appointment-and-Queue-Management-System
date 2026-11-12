@@ -13,15 +13,22 @@ const entryId = path.join(root, "client/personnel-session-fixture.jsx").replaceA
 const entry = `
   import React from 'react'; import {createRoot} from 'react-dom/client';
   import {AuthProvider,useAuth} from '/src/contexts/AuthContext.jsx';
-  import {api} from '/src/services/api.js';
+  import {api,setApiAccessTokenProvider} from '/src/services/api.js';
   window.fixtureLog = event => {
     const log = JSON.parse(sessionStorage.getItem('fixture-log') || '[]');
     log.push(event); sessionStorage.setItem('fixture-log', JSON.stringify(log));
   };
   const scenario = JSON.parse(sessionStorage.getItem('fixture-scenario'));
   window.fixtureScenario = scenario;
+  sessionStorage.setItem('fixture-document-loads',String(Number(sessionStorage.getItem('fixture-document-loads')||'0')+1));
   api.defaults.adapter = async config => {
-    window.fixtureLog({type:'api',path:config.url});
+    const authorization=config.headers.get?.('Authorization')??config.headers.Authorization??null;
+    window.fixtureLog({type:'api',path:config.url,authorization});
+    if ((config.url==='/doctor/certificates/patients' && authorization!=='Bearer isolated-personnel-token') ||
+        window.fixtureRejectPublicAuth===config.url) {
+      throw Object.assign(new Error('Fixture token missing'),{config,response:{
+        status:401,data:{message:'Authentication is required.'}}});
+    }
     if ((scenario.syncUnavailable && config.url === '/auth/supabase/sync') ||
         (scenario.accountUnavailable && config.url === '/protected')) {
       throw Object.assign(new Error('Fixture account inactive'),{config,response:{
@@ -48,6 +55,10 @@ const entry = `
     return {config,status:200,data:{revoked:true}};
   };
   window.fixtureRequest = () => api.get('/protected').catch(() => null);
+  window.fixtureResetTokenProvider = () => setApiAccessTokenProvider(null);
+  window.fixtureCertificateRequest = () => api.get('/doctor/certificates/patients')
+    .then(response=>({status:response.status})).catch(error=>({status:error.response?.status}));
+  window.fixturePublicAuthRequest = path => api.post(path).catch(() => null);
   function Probe(){
     const auth=useAuth(); window.fixtureAuth=auth;
     const title=auth.loading?'Loading':!auth.supabaseSignedIn
@@ -70,6 +81,7 @@ const built = await build({
         let session=JSON.parse(localStorage.getItem('fixture-provider-session')||'null');
         const listeners=new Set();
         window.fixtureEmitSignIn=()=>listeners.forEach(callback=>callback('SIGNED_IN',session));
+        window.fixtureDropSession=()=>{session=null;localStorage.removeItem('fixture-provider-session')};
         export const isSupabaseConfigured=true;
         export const supabase={auth:{
           getSession:async()=>({data:{session}}),
@@ -120,8 +132,9 @@ async function fixture(scenario) {
   return {context,page,errors};
 }
 
-async function verifySignedOut(test, monitor = false) {
+async function verifySignedOut(test, monitor = false, expectedMfaRevocations = 1) {
   await expect(test.page).toHaveURL(origin + (monitor ? "/secretary/queue-display" : "/login"));
+  await expect.poll(() => test.page.evaluate(() => Number(sessionStorage.getItem("fixture-document-loads"))).catch(() => 0)).toBe(2);
   await expect(test.page.getByRole("heading", {name: monitor ? "Display unavailable" : "Signed out", exact: true})).toBeVisible();
   const state = await test.page.evaluate(() => ({
     identity: localStorage.getItem("fixture-provider-session"),
@@ -130,13 +143,58 @@ async function verifySignedOut(test, monitor = false) {
   assert.equal(state.identity, null);
   assert.deepEqual(state.log.filter(event => event.type === "signout"), [{type: "signout",scope: "local"}]);
   for (const path of ["/auth/mfa/revoke", "/auth/session/revoke"]) {
-    assert.equal(state.log.filter(event => event.path === path).length, 1);
+    assert.equal(state.log.filter(event => event.path === path).length,
+      path === "/auth/mfa/revoke" ? expectedMfaRevocations : 1, path);
   }
   assert.deepEqual(test.errors, []);
   passed++;
 }
 
 try {
+  const resetProvider = await fixture({role:"DOCTOR",verified:true,expired:false});
+  try {
+    await expect(resetProvider.page.getByRole("heading", {name:"Personnel workspace",exact:true})).toBeVisible();
+    const response = await resetProvider.page.evaluate(async () => {
+      window.fixtureResetTokenProvider();
+      return window.fixtureCertificateRequest();
+    });
+    assert.equal(response.status,200,"Resetting the request provider must still use the active Supabase session.");
+    const log = await resetProvider.page.evaluate(() => JSON.parse(sessionStorage.getItem("fixture-log")));
+    assert.equal(log.findLast(event=>event.path==="/doctor/certificates/patients").authorization,"Bearer isolated-personnel-token");
+    await expect(resetProvider.page.getByRole("heading", {name:"Personnel workspace",exact:true})).toBeVisible();
+    assert.deepEqual(resetProvider.errors,[]);
+    passed++;
+  } finally { await resetProvider.context.close(); }
+
+  const missingToken = await fixture({role:"DOCTOR",verified:true,expired:false});
+  try {
+    await expect(missingToken.page.getByRole("heading", {name:"Personnel workspace",exact:true})).toBeVisible();
+    await missingToken.page.evaluate(async () => {
+      window.fixtureDropSession();
+      await window.fixtureCertificateRequest();
+    });
+    await verifySignedOut(missingToken);
+    const log = await missingToken.page.evaluate(() => JSON.parse(sessionStorage.getItem("fixture-log")));
+    assert.equal(log.findLast(event=>event.path==="/doctor/certificates/patients").authorization,null,
+      "A missing-token 401 must end the restored personnel session.");
+  } finally { await missingToken.context.close(); }
+
+  for (const publicPath of ["/auth/login","/auth/signup","/auth/supabase/sync"]) {
+    const publicAuth = await fixture({role:"DOCTOR",verified:true,expired:false});
+    try {
+      await expect(publicAuth.page.getByRole("heading", {name:"Personnel workspace",exact:true})).toBeVisible();
+      await publicAuth.page.evaluate(async path => {
+        window.fixtureDropSession();
+        window.fixtureRejectPublicAuth=path;
+        await window.fixturePublicAuthRequest(path);
+      },publicPath);
+      await expect(publicAuth.page.getByRole("heading", {name:"Personnel workspace",exact:true})).toBeVisible();
+      assert.equal(await publicAuth.page.evaluate(() => JSON.parse(sessionStorage.getItem("fixture-log")).some(event=>event.type==="signout")),false);
+      assert.deepEqual(publicAuth.errors,[]);
+      passed++;
+    } finally { await publicAuth.context.close(); }
+  }
+
   for (const role of ["ADMIN", "DOCTOR", "DOCTOR_SECRETARY", "OPD_STAFF"]) {
     const fresh = await fixture({role,verified:false,expired:false});
     try {
@@ -175,7 +233,7 @@ try {
         await expect(inactive.page.getByRole("heading", {name:"Personnel workspace",exact:true})).toBeVisible();
         await inactive.page.evaluate(() => window.fixtureRequest());
       }
-      await verifySignedOut(inactive);
+      await verifySignedOut(inactive,false,restored?0:1);
     } finally { await inactive.context.close(); }
   }
 
@@ -202,7 +260,7 @@ try {
     await verifySignedOut(racing);
   } finally { await racing.context.close(); }
 
-  console.log(`PASS ${passed} personnel-session scenarios: all roles, restored expiry, live expiry, fresh MFA, no idle timer, patient behavior, monitor privacy, failed revocation, and concurrent auth events.`);
+  console.log(`PASS ${passed} personnel-session scenarios: token-provider fallback, missing-token expiry, public auth errors, all roles, restored expiry, live expiry, fresh MFA, no idle timer, patient behavior, monitor privacy, failed revocation, and concurrent auth events.`);
 } finally {
   await browser.close();
 }

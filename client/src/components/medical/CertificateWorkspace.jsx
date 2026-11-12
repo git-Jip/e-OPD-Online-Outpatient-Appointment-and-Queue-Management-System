@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { FormDialog } from "../common/FormDialog.jsx";
+import { CertificateLayoutOptions } from "./CertificateLayoutOptions.jsx";
 import { CertificatePatientField } from "./CertificatePatientField.jsx";
+import { CertificateRestPeriodFields } from "./CertificateRestPeriodFields.jsx";
+import { CertificateScopeField } from "./CertificateScopeField.jsx";
 import { SignaturePad } from "./SignaturePad.jsx";
 import { getApiError } from "../../services/api.js";
 import {
@@ -10,6 +13,9 @@ import {
 } from "../../services/certificateService.js";
 import { medicalRequestDeliveryOptions } from "../../utils/medicalRequestDelivery.js";
 import { certificateDraftError, createCertificateDraft, displayCertificateDate } from "./medicalCertificateUtils.js";
+import { CUSTOM_CERTIFICATE_TEMPLATE, PREDEFINED_CERTIFICATE_TEMPLATE, certificateBodyText } from "../../../../shared/certificateBody.js";
+
+const CertificateBodyEditor = lazy(() => import("./CertificateBodyEditor.jsx"));
 
 async function actionError(error) {
   if (error.response?.data instanceof Blob) {
@@ -34,16 +40,18 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
   const [profileSignature, setProfileSignature] = useState(null);
   const [drawingSignature, setDrawingSignature] = useState(false);
   const [signatureDirty, setSignatureDirty] = useState(false);
-  const [signaturePadVersion, setSignaturePadVersion] = useState(0);
+  const [selectionVersion, setSelectionVersion] = useState(0);
   const [patientsLoading, setPatientsLoading] = useState(true);
   const [patientsError, setPatientsError] = useState("");
   const [patient, setPatient] = useState(null);
+  const [recipientName, setRecipientName] = useState(null);
   const [appointmentId, setAppointmentId] = useState("");
   const [certificateId, setCertificateId] = useState("");
   const [data, setData] = useState(null);
   const [purpose, setPurpose] = useState("Medical certificate");
   const [deliveryMethod, setDeliveryMethod] = useState("ONLINE");
   const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
+  const [creationStarted, setCreationStarted] = useState(false);
   const [draft, setDraft] = useState(() => createCertificateDraft(null));
   const [dirty, setDirty] = useState(false);
   const [pendingSelection, setPendingSelection] = useState(null);
@@ -94,7 +102,10 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
   const acceptEditor = useCallback((result) => {
     setData(result); setDraft(createCertificateDraft(result.draft ?? {}, { preserveIssueDate: result.status !== "DRAFT" }));
     setPurpose(result.context.purpose ?? ""); setDeliveryMethod(result.context.deliveryMethod ?? "ONLINE");
-    setPatient(result.context.patient ?? { id: result.context.patientId, name: result.context.patientName, dateOfBirth: result.context.dateOfBirth, hasOnlineAccount: result.context.hasOnlineAccount });
+    setRecipientName(result.context.patientId ? null : result.context.patientName);
+    setPatient(result.context.patientId
+      ? result.context.patient ?? { id: result.context.patientId, name: result.context.patientName, dateOfBirth: result.context.dateOfBirth, hasOnlineAccount: result.context.hasOnlineAccount }
+      : null);
     setAppointmentId(result.context.appointmentId ?? "");
     setDirty(false); setConfirmed(false);
   }, []);
@@ -102,7 +113,9 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
   const loadExisting = useCallback(async (target) => {
     busyRef.current = true; setBusy("load"); setError("");
     try {
-      const id = target.request ? (await createCertificateFromRequest(target.request.id)).certificateId : target.id;
+      const id = target.request
+        ? (await createCertificateFromRequest(target.request.id, target.requestTemplate)).certificateId
+        : target.id;
       const result = await getMedicalCertificate(id);
       if (!mountedRef.current) return;
       setCertificateId(id); acceptEditor(result);
@@ -112,15 +125,26 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
   }, [acceptEditor, onChanged]);
 
   const applySelection = useCallback((target) => {
-    const keepUnassigned = Boolean(target.patient && !patient && !certificateId);
-    setDrawingSignature(false); setSignatureDirty(false); setSignaturePadVersion((version) => version + 1);
+    if (target.layout && (certificateId || creationStarted || busyRef.current)) return;
     setPendingSelection(null); setRecoveredDraft(null); clearPreview(); setMessage(""); setError(""); setConfirmed(false);
+    if (target.layout) {
+      setDraft(createCertificateDraft({ template: target.layout }));
+      setDirty(Boolean(recipientName?.trim()));
+      return;
+    }
+    const keepUnassigned = Boolean(target.patient && !patient && !certificateId);
+    setDrawingSignature(false); setSignatureDirty(false); setSelectionVersion((version) => version + 1);
     if (target.id || target.request) { loadExisting(target); return; }
-    setCertificateId(""); setData(null); setPatient(target.patient ?? null); setAppointmentId(""); setIdempotencyKey(crypto.randomUUID());
-    if (!keepUnassigned) { setDraft(createCertificateDraft(null)); setPurpose("Medical certificate"); setDeliveryMethod("ONLINE"); setDirty(false); }
+    setCertificateId(""); setData(null); setPatient(target.patient ?? null); setRecipientName(null); setAppointmentId(""); setIdempotencyKey(crypto.randomUUID());
+    setCreationStarted(false);
+    if (!keepUnassigned) {
+      const template = target.patient && !certificateId ? draft.template : PREDEFINED_CERTIFICATE_TEMPLATE;
+      setDraft(createCertificateDraft({ template }));
+      setPurpose("Medical certificate"); setDeliveryMethod("ONLINE"); setDirty(false);
+    }
     if (target.patient?.hasOnlineAccount === false) setDeliveryMethod("HOSPITAL_PICKUP");
     if (target.reset) { setSearch(""); setPage(1); }
-  }, [certificateId, clearPreview, loadExisting, patient]);
+  }, [certificateId, clearPreview, creationStarted, draft.template, loadExisting, patient, recipientName]);
 
   const selectSource = useCallback((target) => {
     if (busyRef.current || (target.id && target.id === certificateId && (!target.status || target.status === data?.status)) || (target.patient?.id && target.patient.id === patient?.id)) return;
@@ -131,31 +155,58 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
 
   useImperativeHandle(ref, () => ({
     openCertificate(certificate) { selectSource({ id: typeof certificate === "string" ? certificate : certificate.id, status: typeof certificate === "string" ? undefined : certificate.status }); },
-    openRequest(request) { selectSource({ request }); },
+    openRequest(request, template) { selectSource({ request, requestTemplate: template }); },
     discardDeletedCertificate(id) { if (certificateId === id) applySelection({ reset: true }); },
   }), [applySelection, certificateId, selectSource]);
 
   const selectedVisit = patient?.visits?.find((visit) => visit.id === appointmentId);
+  const manualRecipient = recipientName !== null;
   const context = data?.context ?? {
-    patientName: patient?.name ?? "", dateOfBirth: patient?.dateOfBirth ?? "",
+    patientName: recipientName ?? patient?.name ?? "", dateOfBirth: patient?.dateOfBirth ?? "",
     consultationDate: selectedVisit?.appointmentDate ?? "", doctorName: doctor?.name ?? "",
     licenseNumber: doctor?.licenseNumber ?? "", diagnosis: selectedVisit?.diagnosis ?? "",
     specialization: doctor?.specialization ?? "", subSpecialization: doctor?.subSpecialization ?? "",
   };
   const canEdit = certificateId ? Boolean(data?.context?.canEdit ?? data?.status !== "ISSUED") : true;
-  const sourceReady = Boolean(certificateId ? data : patient);
+  const sourceReady = Boolean(certificateId ? data : manualRecipient ? recipientName.trim() : patient);
+  const layoutChangePending = Boolean(pendingSelection?.layout);
+  const certificateActionDisabled = Boolean(busy) || !sourceReady || layoutChangePending;
   const signature = data ? data.signature ?? data.context.profileSignature ?? null : profileSignature;
   const signatureImage = data?.status === "ISSUED" ? data?.draft?.signatureImage ?? signature : signature;
   const disabled = Boolean(busy) || !canEdit;
-  const pickupRequired = patient?.hasOnlineAccount === false;
+  const pickupRequired = manualRecipient || patient?.hasOnlineAccount === false;
   const actualDelivery = data?.context?.deliveryMethod ?? (pickupRequired ? "HOSPITAL_PICKUP" : deliveryMethod);
   const hasLicense = Boolean(context.licenseNumber?.trim());
-  const missingSpecialty = draft.template === "PATIENT_SCOPE_V1" && !context.specialization?.trim();
-  const preservedDetails = Boolean(certificateId && (draft.template !== "PATIENT_SCOPE_V1" || context.consultationDate || draft.recommendations || draft.validUntil || (purpose && purpose !== "Medical certificate")));
+  const custom = draft.template === CUSTOM_CERTIFICATE_TEMPLATE;
+  const missingSpecialty = draft.template === PREDEFINED_CERTIFICATE_TEMPLATE && !context.specialization?.trim();
+  const preservedDetails = Boolean(certificateId && (!draft.template || context.consultationDate || draft.recommendations || draft.validUntil || (purpose && purpose !== "Medical certificate")));
 
   function edited() { setDirty(true); setConfirmed(false); setPreviewIsCurrent(false); setMessage(""); }
   function updateDraft(field, value) { setDraft((current) => ({ ...current, [field]: value })); edited(); }
-  function details() { return { patientId: patient.id, appointmentId: appointmentId || null, purpose: purpose.trim(), deliveryMethod: actualDelivery }; }
+  function updateBody(body) {
+    setDraft((current) => ({ ...current, body, statement: certificateBodyText(body) }));
+    edited();
+  }
+  function chooseLayout(layout) {
+    if (busyRef.current || certificateId || creationStarted || layout === draft.template) return;
+    const target = { layout };
+    if (draft.statement || draft.restPeriod) setPendingSelection(target);
+    else applySelection(target);
+  }
+  function details() {
+    return {
+      ...(manualRecipient ? { recipientName: recipientName.trim() } : { patientId: patient.id }),
+      appointmentId: appointmentId || null, purpose: purpose.trim(), deliveryMethod: actualDelivery, template: draft.template,
+    };
+  }
+
+  function changeRecipientMode(useManualName) {
+    setRecipientName(useManualName ? "" : null);
+    setPatient(null);
+    setAppointmentId("");
+    setIdempotencyKey(crypto.randomUUID());
+    edited();
+  }
   function showPreview(blob) { clearPreview(); const url = URL.createObjectURL(blob); objectUrlRef.current = url; setPreviewUrl(url); setPreviewIsCurrent(true); setPreviewOpen(true); }
 
   async function refreshSignature() {
@@ -206,6 +257,8 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
 
   async function ensureCertificate() {
     if (certificateId) return { id: certificateId, editor: data };
+    // Retries use the same creation key and layout if the result cannot be loaded.
+    setCreationStarted(true);
     const created = await startMedicalCertificate({ ...details(), idempotencyKey });
     const editor = await getMedicalCertificate(created.certificateId);
     if (!mountedRef.current) return null;
@@ -219,11 +272,13 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
   }
 
   async function perform(action) {
-    if (busyRef.current || !sourceReady || (action !== "preview" && !canEdit)) return;
+    if (busyRef.current || !sourceReady || layoutChangePending || (action !== "preview" && !canEdit)) return;
     // Remount the toast on each attempt so a repeated validation error is
     // visible again after the previous toast has dismissed itself.
     setNoticeRevision((current) => current + 1); setMessage("");
-    const validation = certificateDraftError(draft, { requireStatement: action !== "save" });
+    const validation = canEdit ? certificateDraftError(draft, {
+      requireStatement: action === "finish" || (action === "preview" && !custom),
+    }) : "";
     if (validation) { setError(validation); return; }
     if (action === "finish" && (drawingSignature || signatureDirty)) { setError("Save or cancel your signature drawing before finishing this certificate."); return; }
     if (action === "finish" && (!hasLicense || missingSpecialty || !signature?.dataUrl || !confirmed)) {
@@ -263,11 +318,11 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
 
   return <section ref={rootRef} aria-label="Certificate workspace" className="scroll-mt-6 overflow-hidden rounded-2xl border border-hairline bg-white">
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline px-5 py-4 sm:px-6">
-      <div><h2 className="text-lg font-semibold tracking-tight text-ink">Medical certificate</h2><p className="mt-1 text-sm text-ink-soft">Select the patient and enter the scope or remarks.</p></div>
+      <div><h2 className="text-lg font-semibold tracking-tight text-ink">Medical certificate</h2><p className="mt-1 text-sm text-ink-soft">{custom ? "Enter the patient’s name and write the certificate." : "Enter the patient’s name and the scope or remarks."}</p></div>
       <div className="flex flex-wrap items-center gap-3"><span className="rounded-full bg-canvas-soft px-3 py-1.5 text-xs font-medium text-ink-soft">{documentStatus}</span><button type="button" disabled={Boolean(busy)} onClick={() => selectSource({ reset: true })} className="quiet-action disabled:opacity-50">New certificate</button></div>
     </div>
     <div className="space-y-3 px-5 empty:hidden sm:px-6">
-      {pendingSelection ? <div role="alert" className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950"><p>{signatureDirty ? "You have an unsaved signature. Save it or discard your changes before switching certificates." : "You have unsaved changes. Save your draft or discard them to switch certificates."}</p><div className="mt-3 flex flex-wrap gap-2"><button type="button" onClick={() => setPendingSelection(null)} className="quiet-action">Keep editing</button><button type="button" onClick={() => applySelection(pendingSelection)} className="quiet-action">Discard changes</button></div></div> : null}
+      {pendingSelection && !pendingSelection.layout ? <div role="alert" className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950"><p>{signatureDirty ? "You have an unsaved signature. Save it or discard your changes before switching certificates." : "You have unsaved changes. Save your draft or discard them to switch certificates."}</p><div className="mt-3 flex flex-wrap gap-2"><button type="button" onClick={() => setPendingSelection(null)} className="quiet-action">Keep editing</button><button type="button" onClick={() => applySelection(pendingSelection)} className="quiet-action">Discard changes</button></div></div> : null}
       {error ? <p key={`error-${noticeRevision}`} role="alert" className="status-error">{error}</p> : null}
       {message ? <p key={`success-${noticeRevision}`} role="status" className="status-success">{message}</p> : null}
       {recoveredDraft ? <div className="mt-4 flex flex-wrap gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3"><button type="button" className="quiet-action" disabled={Boolean(busy)} onClick={() => { setDraft(recoveredDraft); setRecoveredDraft(null); edited(); }}>Restore my unsaved draft</button><button type="button" className="quiet-action" onClick={() => setRecoveredDraft(null)}>Keep saved draft</button></div> : null}
@@ -275,15 +330,43 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
       {canEdit && context.doctorName && missingSpecialty ? <p role="alert" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Add your specialization to your doctor profile before finishing a certificate. You can still save a draft.</p> : null}
     </div>
     <div className="space-y-6 p-5 sm:p-6">
+      {!certificateId ? (
+        <CertificateLayoutOptions value={draft.template} onChange={chooseLayout} disabled={disabled || creationStarted || Boolean(pendingSelection)} />
+      ) : null}
+      {pendingSelection?.layout ? (
+        <div role="alert" className="rounded-xl border border-pending-200 bg-pending-50 p-4 text-sm text-pending-900">
+          <p>Changing the layout will discard the content you’ve entered.</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" onClick={() => setPendingSelection(null)} className="quiet-action">Keep editing</button>
+            <button type="button" disabled={Boolean(busy)} onClick={() => applySelection(pendingSelection)} className="quiet-action disabled:opacity-50">Discard changes</button>
+          </div>
+        </div>
+      ) : null}
       <section aria-label="Patient details" className="space-y-5">
+        {!certificateId ? (
+          <label className="flex items-start gap-2 text-sm text-ink">
+            <input type="checkbox" checked={manualRecipient} disabled={disabled || creationStarted} onChange={(event) => changeRecipientMode(event.target.checked)} className="mt-1 accent-brand-700" />
+            Patient has no hospital record
+          </label>
+        ) : null}
         <div className="grid gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-          <CertificatePatientField patient={patient} patients={patients} loading={patientsLoading} error={patientsError}
-            pagination={pagination} page={page} onPageChange={(nextPage) => { setPatientsLoading(true); setPage(nextPage); }}
-            onSearch={(value) => { if (value !== search || page !== 1) setPatientsLoading(true); setSearch(value); setPage(1); }}
-            onSelect={(item) => selectSource({ patient: item })} disabled={Boolean(busy)} readOnly={Boolean(certificateId) || !canEdit} />
+          {manualRecipient ? (
+            <label className="block min-w-0 text-sm font-medium text-ink">
+              Patient name
+              <input type="text" value={recipientName} maxLength={100} placeholder="Enter the patient’s full name"
+                disabled={Boolean(busy)} readOnly={Boolean(certificateId) || creationStarted}
+                onChange={(event) => { setRecipientName(event.target.value); edited(); }}
+                className="aesthetic-input mt-1.5 w-full min-w-0 rounded-lg text-sm read-only:bg-canvas-soft/60" />
+            </label>
+          ) : (
+            <CertificatePatientField patient={patient} patients={patients} loading={patientsLoading} error={patientsError}
+              pagination={pagination} page={page} onPageChange={(nextPage) => { setPatientsLoading(true); setPage(nextPage); }}
+              onSearch={(value) => { if (value !== search || page !== 1) setPatientsLoading(true); setSearch(value); setPage(1); }}
+              onSelect={(item) => selectSource({ patient: item })} disabled={Boolean(busy)} readOnly={Boolean(certificateId) || creationStarted || !canEdit} />
+          )}
           <label className="block text-sm font-medium text-ink">Date issued<input aria-label="Date issued" readOnly value={displayCertificateDate(draft.issueDate)} className={automaticField} /></label>
         </div>
-        {!certificateId ? <fieldset disabled={Boolean(busy) || !patient} className="space-y-2">
+        {!certificateId && !manualRecipient ? <fieldset disabled={Boolean(busy) || creationStarted || !patient} className="space-y-2">
           <legend className="text-sm font-medium text-ink">How will the patient receive it?</legend>
           <div className="grid gap-3 sm:grid-cols-2">{medicalRequestDeliveryOptions.map((option) => <label key={option.value} className={`flex items-start gap-3 rounded-xl border p-3 text-sm ${actualDelivery === option.value ? "border-brand-500 bg-brand-50" : "border-hairline bg-white"} ${pickupRequired && option.value === "ONLINE" ? "opacity-50" : ""}`}>
             <input type="radio" name="certificateDelivery" value={option.value} aria-label={option.label} checked={actualDelivery === option.value} disabled={pickupRequired && option.value === "ONLINE"} onChange={() => { setDeliveryMethod(option.value); setIdempotencyKey(crypto.randomUUID()); edited(); }} className="mt-1 accent-brand-700" />
@@ -292,15 +375,29 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
           {pickupRequired ? <p className="text-xs leading-5 text-ink-soft">This patient has no connected account, so the printed document must be handed over at the hospital.</p> : null}
         </fieldset> : <p className="text-sm text-ink-soft">Delivery: <span className="font-medium text-ink">{medicalRequestDeliveryOptions.find((option) => option.value === actualDelivery)?.label ?? actualDelivery}</span></p>}
       </section>
-      <section aria-label="Certificate details" className="border-t border-hairline pt-5">
-        <label className="block text-sm font-medium text-ink">Scope / remarks<textarea value={draft.statement} onChange={(event) => updateDraft("statement", event.target.value)} disabled={disabled} maxLength={2000} minLength={10} rows={6} className="aesthetic-input mt-1.5 w-full rounded-lg text-sm font-normal leading-6 disabled:bg-canvas-soft disabled:opacity-80" placeholder="Enter the medical findings, scope, or advice you confirm for this patient. Use a new line for each point." /><span className="mt-1.5 block text-right text-xs font-normal text-ink-soft">{draft.statement.length}/2,000 characters</span></label>
+      <section aria-label="Certificate details" className="space-y-5 border-t border-hairline pt-5">
+        {custom ? (
+          <Suspense fallback={<p role="status" className="text-sm text-ink-soft">Loading certificate editor…</p>}>
+            <CertificateBodyEditor key={`${selectionVersion}:${certificateId}`} value={draft.body} onChange={updateBody} disabled={disabled} readOnly={!canEdit} />
+          </Suspense>
+        ) : (
+          <>
+            <CertificateRestPeriodFields value={draft.restPeriod} disabled={disabled} onChange={(value) => updateDraft("restPeriod", value)} />
+            <CertificateScopeField
+              value={draft.statement}
+              onChange={(value) => updateDraft("statement", value)}
+              disabled={disabled}
+              bulleted={draft.template === PREDEFINED_CERTIFICATE_TEMPLATE}
+            />
+          </>
+        )}
       </section>
       <section aria-label="Doctor signature" className="rounded-xl border border-hairline bg-canvas-soft/40 p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div><h3 className="text-sm font-semibold text-ink">Doctor signature</h3><p className="mt-1 text-xs leading-5 text-ink-soft">Draw and save your signature once. It will be used automatically on certificates you finish.</p></div>
           {canEdit && signatureImage?.dataUrl && !drawingSignature ? <button type="button" disabled={Boolean(busy)} onClick={() => { setDrawingSignature(true); setConfirmed(false); }} className="quiet-action px-3 py-2 text-sm disabled:opacity-50">Change signature</button> : null}
         </div>
-        {canEdit && (drawingSignature || !signatureImage?.dataUrl) ? <div className="mt-4"><SignaturePad key={signaturePadVersion} disabled={Boolean(busy)} saving={busy === "signature-save"} onSave={saveSignature} onDirtyChange={setSignatureDirty} onCancel={signatureImage?.dataUrl ? () => { setDrawingSignature(false); setSignatureDirty(false); } : undefined} /></div> : <div className="mt-4 w-full max-w-sm rounded-lg border border-hairline bg-white p-3">{signatureImage?.dataUrl ? <img src={signatureImage.dataUrl} alt="Doctor certificate signature" className="h-28 w-full object-contain" /> : <p className="text-sm text-ink-soft">No saved signature.</p>}</div>}
+        {canEdit && (drawingSignature || !signatureImage?.dataUrl) ? <div className="mt-4"><SignaturePad key={selectionVersion} disabled={Boolean(busy)} saving={busy === "signature-save"} onSave={saveSignature} onDirtyChange={setSignatureDirty} onCancel={signatureImage?.dataUrl ? () => { setDrawingSignature(false); setSignatureDirty(false); } : undefined} /></div> : <div className="mt-4 w-full max-w-sm rounded-lg border border-hairline bg-white p-3">{signatureImage?.dataUrl ? <img src={signatureImage.dataUrl} alt="Doctor certificate signature" className="h-28 w-full object-contain" /> : <p className="text-sm text-ink-soft">No saved signature.</p>}</div>}
         <div className="mt-4 flex flex-wrap items-end justify-between gap-3 text-sm"><div><p className="break-words font-medium text-ink">{context.doctorName || "Loading doctor details..."}</p><p className="mt-1 text-xs text-ink-soft">PRC License No. {context.licenseNumber || "Not recorded"}</p></div>{canEdit ? <button type="button" disabled={Boolean(busy) || drawingSignature || signatureDirty} onClick={refreshSignature} className="text-xs font-semibold text-brand-700 underline underline-offset-2 disabled:opacity-50">Refresh signature</button> : null}</div>
       </section>
       <p className="text-xs leading-5 text-ink-soft">{actualDelivery === "HOSPITAL_PICKUP" ? "The secretary handles payment, printing, and hospital handover." : "The secretary verifies payment and sends the document to the patient's account."}</p>
@@ -312,7 +409,7 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
     </div>
     <div className="space-y-4 border-t border-hairline px-5 py-5 sm:px-6">
       {canEdit ? <label className="flex items-start gap-2 text-sm text-ink"><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} disabled={Boolean(busy)} className="mt-1 accent-brand-700" /><span>I have reviewed this certificate and my signature.</span></label> : null}
-      <div className="flex flex-wrap items-center justify-between gap-4"><p className="max-w-md text-xs leading-5 text-ink-soft">{busy === "load" ? "Loading certificate details..." : !sourceReady ? "Select a registered patient to save, preview, or finish." : !canEdit ? "Issued certificates are preserved as issued." : dirty ? "Your changes are not saved yet." : "Drafts are private and do not create a bill."}</p><div className="flex flex-wrap gap-2">{canEdit ? <button type="button" className="quiet-action disabled:opacity-50" disabled={Boolean(busy) || !sourceReady} onClick={() => perform("save")}>{busy === "save" ? "Saving..." : "Save draft"}</button> : null}<button ref={previewButtonRef} type="button" className="quiet-action disabled:opacity-50" disabled={Boolean(busy) || !sourceReady} onClick={() => perform("preview")}>{busy === "preview" ? "Creating preview..." : "Preview PDF"}</button>{canEdit ? <button type="button" className="primary-action disabled:opacity-50" disabled={Boolean(busy) || !sourceReady || !hasLicense || missingSpecialty || !signature?.dataUrl || drawingSignature || signatureDirty || !confirmed} onClick={() => perform("finish")}>{busy === "finish" ? "Finishing..." : "Sign and finish"}</button> : null}</div></div>
+      <div className="flex flex-wrap items-center justify-between gap-4"><p className="max-w-md text-xs leading-5 text-ink-soft">{busy === "load" ? "Loading certificate details..." : !sourceReady ? (manualRecipient ? "Enter the patient’s full name to continue." : "Select a patient or indicate that they have no hospital record.") : !canEdit ? "Issued certificates are preserved as issued." : dirty ? "Your changes are not saved yet." : "Drafts are private and do not create a bill."}</p><div className="flex flex-wrap gap-2">{canEdit ? <button type="button" className="quiet-action disabled:opacity-50" disabled={certificateActionDisabled} onClick={() => perform("save")}>{busy === "save" ? "Saving..." : "Save draft"}</button> : null}<button ref={previewButtonRef} type="button" className="quiet-action disabled:opacity-50" disabled={certificateActionDisabled} onClick={() => perform("preview")}>{busy === "preview" ? "Creating preview..." : "Preview PDF"}</button>{canEdit ? <button type="button" className="primary-action disabled:opacity-50" disabled={certificateActionDisabled || !hasLicense || missingSpecialty || !signature?.dataUrl || drawingSignature || signatureDirty || !confirmed} onClick={() => perform("finish")}>{busy === "finish" ? "Finishing..." : "Sign and finish"}</button> : null}</div></div>
     </div>
     {previewOpen && previewUrl ? <FormDialog open onClose={closePdfPreview} title="Certificate PDF preview" description={canEdit ? "Review the PDF layout. A draft preview cannot be used as an issued certificate." : "The original issued medical certificate."} maxWidthClassName="max-w-4xl" scrollBody footer={<div className="flex flex-wrap justify-end gap-2"><a href={previewUrl} target="_blank" rel="noreferrer" className="quiet-action">Open PDF</a><button type="button" className="primary-action" onClick={closePdfPreview}>Close preview</button></div>}>
       {!previewIsCurrent ? <p className="mb-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">The certificate has changed. Close this preview and select Preview PDF to update it.</p> : null}

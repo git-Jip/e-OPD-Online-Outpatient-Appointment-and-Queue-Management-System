@@ -17,6 +17,7 @@ const entry = `
   import {AuthProvider,useAuth} from '/src/contexts/AuthContext.jsx';
   import {QueueDisplayPage} from '/src/pages/doctor-secretary/QueueDisplayPage.jsx';
   import {api} from '/src/services/api.js'; api.defaults.baseURL=location.origin+'/api';
+  sessionStorage.setItem('fixture-document-loads',String(Number(sessionStorage.getItem('fixture-document-loads')||'0')+1));
   function Workspace(){const {user,loading}=useAuth();return !loading&&user?<main><h1>Secretary workspace</h1><button onClick={()=>api.get('/doctor/queue-display').catch(()=>{})}>Load clinic</button></main>:null}
   createRoot(document.getElementById('root')).render(<React.StrictMode><BrowserRouter><AuthProvider><Routes>
     <Route path="/secretary/queue-display" element={<QueueDisplayPage/>}/>
@@ -35,14 +36,14 @@ const server = await createServer({
       // Only the identity-service boundary is replaced; no live account is used.
       if (id.replaceAll("\\", "/").split("?")[0].endsWith("/config/supabase.js")) return `
         const listeners=new Set();
-        let session=window.fixtureSignedOut?null:{access_token:'display-auth-token',refresh_token:'fixture-refresh',user:{id:'identity-user',email:'secretary@example.test'}};
+        let session=window.fixtureSignedOut||sessionStorage.getItem('fixture-signed-out')==='true'?null:{access_token:'display-auth-token',refresh_token:'fixture-refresh',user:{id:'identity-user',email:'secretary@example.test'}};
         const notify=event=>listeners.forEach(callback=>callback(event,session));
-        window.fixtureIdentity={signOut(){session=null;notify('SIGNED_OUT')}};
+        window.fixtureIdentity={signOut(){session=null;sessionStorage.setItem('fixture-signed-out','true');notify('SIGNED_OUT')}};
         export const isSupabaseConfigured=true;
         export const supabase={auth:{
           getSession:async()=>({data:{session}}),
           onAuthStateChange(callback){listeners.add(callback);return {data:{subscription:{unsubscribe(){listeners.delete(callback)}}}}},
-          signOut:async()=>{session=null;notify('SIGNED_OUT');return {error:null}}
+          signOut:async()=>{session=null;sessionStorage.setItem('fixture-signed-out','true');notify('SIGNED_OUT');return {error:null}}
         }};
       `;
     },
@@ -79,6 +80,9 @@ try {
       if (url.pathname.startsWith("/socket.io/")) return route.fulfill({ status: 503, body: "Realtime unavailable in isolated fixture" });
       if (!url.pathname.startsWith("/api/")) return route.continue();
       calls.push({ path: url.pathname, token: request.headers().authorization });
+      if (["/api/auth/mfa/revoke","/api/auth/session/revoke"].includes(url.pathname)) {
+        return route.fulfill({ json: { revoked: true } });
+      }
       if (url.pathname === "/api/auth/supabase/sync") {
         if (syncDenied) return route.fulfill({ status: 403, json: { message: "Access unavailable" } });
         return route.fulfill({ json: { user: { id: "local-user", role, profileComplete: true,
@@ -116,9 +120,13 @@ try {
     const initialSyncCount = reset.calls.filter(call => call.path === "/api/auth/supabase/sync").length;
     reset.requireMfa();
     await reset.page.clock.runFor(5001);
+    await expect.poll(() => reset.page.evaluate(() => Number(window.sessionStorage.getItem("fixture-document-loads"))).catch(() => 0)).toBe(2);
     await assertSafeMonitor(reset);
-    assert.ok(reset.calls.filter(call => call.path === "/api/auth/supabase/sync").length > initialSyncCount,
-      "The real API interceptor must trigger the provider's MFA resynchronization.");
+    assert.equal(reset.calls.filter(call => call.path === "/api/auth/supabase/sync").length,initialSyncCount,
+      "An expired personnel session must sign out instead of restoring the same identity.");
+    for (const path of ["/api/auth/mfa/revoke","/api/auth/session/revoke"]) {
+      assert.equal(reset.calls.filter(call=>call.path===path).length,1,path);
+    }
     assert.ok(reset.calls.every(call => call.token === "Bearer display-auth-token"));
   } finally { await reset.close(); }
 
@@ -144,11 +152,11 @@ try {
     await expect(workspace.page.getByRole("heading", { name: "Secretary workspace", exact: true })).toBeVisible();
     workspace.requireMfa();
     await workspace.page.getByRole("button", { name: "Load clinic", exact: true }).click();
-    await expect(workspace.page).toHaveURL(`${origin}/account/mfa-enrollment`);
+    await expect(workspace.page).toHaveURL(`${origin}/login`);
     await expect(workspace.page.getByRole("heading", { name: "Private account screen must not open on the monitor" })).toBeVisible();
     assert.deepEqual(workspace.errors, []);
   } finally { await workspace.close(); }
-  console.log("PASS: real AuthProvider and API interceptor keep MFA resets, sign-out, wrong roles, blocked setup and unauthorized restoration on an empty monitor; the secretary workspace retains its MFA redirect.");
+  console.log("PASS: real AuthProvider and API interceptor keep expired personnel sessions, sign-out, wrong roles, blocked setup and unauthorized restoration on an empty monitor; the secretary workspace returns to sign-in.");
 } finally {
   await browser?.close();
   await server.close();
