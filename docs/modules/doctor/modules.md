@@ -78,20 +78,20 @@ The Appointments Module allows the doctor to review today's by-appointment recor
 flowchart TB
     M["Appointments<br/>1.3"]
     M --> A["Appointment Worklist<br/>1.3.1"]
-    M --> B["Status and Date Filters<br/>1.3.2"]
+    M --> B["Appointment Views<br/>1.3.2"]
     M --> C["Diagnosis Entry<br/>1.3.3"]
     M --> D["Appointment Cancellation<br/>1.3.4"]
 ```
 
-This figure illustrates the Appointments Module, which consists of Appointment Worklist, Status and Date Filters, Diagnosis Entry, and Appointment Cancellation submodules.
+This figure illustrates the Appointments Module, which consists of Appointment Worklist, Appointment Views, Diagnosis Entry, and Appointment Cancellation submodules.
 
 ### 1.3.1 Appointment Worklist
 
-The Appointment Worklist submodule opens on the current business date automatically and displays active operational by-appointment visits with patient contact information, appointment date and time, source, checkup concern submitted by the patient, status, diagnosis when recorded, and queue details when a queue entry exists. By default, the worklist includes pending, confirmed, checked-in, queued, and in-consultation appointments. The Today, Other date, status-filtered and History views exclude by-schedule visits. Completed consultations leave the default worklist and are reviewed in Patient Records, while the related draft bill is handled in Payments.
+The Appointment Worklist submodule opens on the current business date automatically and displays active operational by-appointment visits with patient contact information, appointment date and time, source, checkup concern submitted by the patient, status, diagnosis when recorded, and queue details when a queue entry exists. The worklist includes pending, confirmed, checked-in, queued, and in-consultation appointments. Completed consultations are also available in Patient Records, while the related draft bill is handled in Payments.
 
-### 1.3.2 Status and Date Filters
+### 1.3.2 Appointment Views
 
-The Status and Date Filters submodule supports returning to today's active appointments, choosing another appointment date, opening history, and filtering by appointment status, including pending, rejected, confirmed, checked in, in queue, in consultation, completed, cancelled, expired, and no show. The Other date calendar supports browsing months and enables only upcoming days with booked appointments. Show All clears the date filter and displays all upcoming bookings. Completed, cancelled, rejected, expired, and no-show records appear through explicit filters or history rather than the default active worklist.
+Today's appointments shows active bookings for the clinic date. The Other date calendar enables upcoming days with booked appointments, and Show All displays all upcoming bookings. History lists completed, cancelled, rejected, expired, and no-show appointments, including records closed today and future appointments that were cancelled.
 
 ### 1.3.3 Diagnosis Entry
 

@@ -83,7 +83,7 @@ try {
     return { release, begun };
   };
   const assertPreservedPatient = async () => {
-    await expect(page.getByLabel("First name", { exact: true })).toHaveValue("Dana");
+    await expect(page.getByRole("textbox", { name: "First name", exact: true })).toHaveValue("Dana");
     await expect(page.getByLabel("Middle name (optional)", { exact: true })).toHaveValue("Rivera");
     await expect(page.getByLabel("Patient email (optional)", { exact: true })).toHaveValue("dana@example.test");
   };
@@ -297,6 +297,10 @@ try {
   await expect(search).toHaveValue("");
   await choose("Doctor", secondDoctorId);
   await page.getByRole("button", { name: "New patient", exact: true }).click();
+  for (const name of ["firstName", "lastName", "dateOfBirth", "addressLine"]) {
+    const label = page.locator(`label:has(input[name="${name}"])`);
+    await expect(label.locator("span.text-danger-600[aria-hidden='true']")).toHaveText("*");
+  }
   const writesBeforeInvalidPatient = writes.length;
   await submit.click();
   for (const name of ["firstName", "lastName", "contactNumber", "dateOfBirth", "addressLine"]) {
@@ -334,14 +338,14 @@ try {
   await assertPreservedPatient();
   await choose("Specialization", "Family medicine");
   await expect(doctor).toHaveAttribute("data-value", "");
-  await expect(page.getByLabel("First name", { exact: true })).toBeDisabled();
+  await expect(page.getByRole("textbox", { name: "First name", exact: true })).toBeDisabled();
   await expect(submit).toBeDisabled();
   await assertPreservedPatient();
   await choose("Doctor", secondDoctorId);
-  await expect(page.getByLabel("First name", { exact: true })).toBeEnabled();
+  await expect(page.getByRole("textbox", { name: "First name", exact: true })).toBeEnabled();
   await assertPreservedPatient();
 
-  const firstName = page.getByLabel("First name", { exact: true });
+  const firstName = page.getByRole("textbox", { name: "First name", exact: true });
   await expect(submit).toBeEnabled();
   await firstName.focus();
   const writesBeforeRefresh = writes.length;
@@ -369,14 +373,14 @@ try {
   const pendingDoctors = delayDoctors();
   await choose("Visit type", "APPOINTMENT");
   await pendingDoctors.begun;
-  await expect(page.getByLabel("First name", { exact: true })).toBeDisabled();
+  await expect(firstName).toBeDisabled();
   await assertPreservedPatient();
   pendingDoctors.release();
   await expect(page.getByText("No appointment hours are set on this date. Choose another date.", { exact: true })).toBeVisible();
   await choose("Doctor", "");
   await expect(page.getByText("No appointment times are available on this date. Select a doctor and choose another date.", { exact: true })).toBeVisible();
   await expect(doctor).toHaveAttribute("data-value", "");
-  await expect(page.getByLabel("First name", { exact: true })).toBeDisabled();
+  await expect(firstName).toBeDisabled();
   await expect(page.getByRole("button", { name: "Visit date", exact: true })).toBeDisabled();
   await assertPreservedPatient();
   await choose("Specialization", "");
@@ -392,6 +396,14 @@ try {
   allDoctorsUnavailable = false;
   const appointmentDate = nextDate(registrationDate, 1);
   await chooseAppointmentDate(appointmentDate);
+  const visitTypeBounds = await page.getByRole("combobox", { name: "Visit type", exact: true }).boundingBox();
+  const visitDateBounds = await page.getByRole("button", { name: "Visit date", exact: true }).boundingBox();
+  const appointmentTimeBounds = await page.getByRole("combobox", { name: "Available appointment time", exact: true }).boundingBox();
+  assert.ok(visitTypeBounds && visitDateBounds && appointmentTimeBounds &&
+    visitDateBounds.y >= visitTypeBounds.y + visitTypeBounds.height &&
+    Math.abs(visitDateBounds.y - appointmentTimeBounds.y) <= 1 &&
+    visitDateBounds.x + visitDateBounds.width <= appointmentTimeBounds.x,
+  "The appointment date and time share the row below visit type, with the date first.");
   await page.getByRole("button", { name: "Visit date", exact: true }).click();
   const appointmentCalendar = page.getByRole("dialog", { name: "Choose appointment date", exact: true });
   await expect(appointmentCalendar.locator(`[data-date="${appointmentDate}"]`)).toBeEnabled();
@@ -420,13 +432,13 @@ try {
   await appointmentCalendar.press("Escape");
   await page.setViewportSize({ width: 1440, height: 1000 });
   await choose("Doctor", secondDoctorId);
-  await expect(page.getByLabel("First name", { exact: true })).toBeDisabled();
+  await expect(firstName).toBeDisabled();
   await assertPreservedPatient();
   assert.equal(doctorQueries.at(-1).date, appointmentDate, "Changing the clinic date must refresh doctor eligibility.");
   await expect(bookAppointment).toBeDisabled();
   await expect(page.getByRole("combobox", { name: "Available appointment time", exact: false })).toBeEnabled();
   await choose(/^Available appointment time/u, "14:00");
-  await expect(page.getByLabel("First name", { exact: true })).toBeEnabled();
+  await expect(firstName).toBeEnabled();
   await assertPreservedPatient();
   await assertNaturalPanels();
   await page.screenshot({ path: path.join(temporaryDirectory, "walkin-desktop.png"), fullPage: true });
@@ -436,7 +448,7 @@ try {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await bookAppointment.click();
   await expect(page.getByRole("heading", { name: "This patient may already be registered", exact: true })).toBeVisible();
-  await expect(page.getByLabel("First name", { exact: true })).toHaveValue("Dana");
+  await expect(firstName).toHaveValue("Dana");
   await expect(page.getByLabel("Middle name (optional)", { exact: true })).toHaveValue("Rivera");
   await expect(page.getByLabel("Patient email (optional)", { exact: true })).toHaveValue("dana@example.test");
   await page.getByRole("button", { name: /This is a different person/u }).click();
@@ -471,7 +483,7 @@ try {
   await expect(page.getByRole("status").filter({ hasText: "Patient registered successfully. Queue number: 18." })).toBeVisible();
   await expect(page.getByText("Queue number issued", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Patient information", exact: true })).toBeVisible();
-  await expect(page.getByLabel("First name", { exact: true })).toHaveValue("");
+  await expect(firstName).toHaveValue("");
   await expect(page.getByLabel("Middle name (optional)", { exact: true })).toHaveValue("");
   await expect(page.getByLabel("Patient email (optional)", { exact: true })).toHaveValue("");
   await expect(page.getByRole("button", { name: "Issue five-minute code", exact: true })).toHaveCount(0);

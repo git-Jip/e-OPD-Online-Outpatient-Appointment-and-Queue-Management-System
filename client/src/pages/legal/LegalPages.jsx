@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { LegalLinks } from "../../components/common/LegalLinks.jsx";
@@ -43,7 +43,7 @@ export function LegalShell({
   );
 }
 
-function TermsContent() {
+function TermsContent({ privacySectionId }) {
   return (
     <>
       <section>
@@ -112,7 +112,14 @@ function TermsContent() {
       <section>
         <h2>9. Privacy</h2>
         <p>
-          The <Link to="/privacy">Privacy Notice</Link> explains what information e-OPD processes, why it is processed, who may receive it, how it is protected, and how you may exercise your data privacy rights.
+          The {privacySectionId ? (
+            <a href={`#${privacySectionId}`} onClick={(event) => {
+              event.preventDefault();
+              const privacyHeading = document.getElementById(privacySectionId);
+              privacyHeading?.focus({ preventScroll: true });
+              privacyHeading?.scrollIntoView({ block: "start" });
+            }}>Privacy Notice</a>
+          ) : <Link to="/privacy">Privacy Notice</Link>} explains what information e-OPD processes, why it is processed, who may receive it, how it is protected, and how you may exercise your data privacy rights.
         </p>
       </section>
 
@@ -284,6 +291,161 @@ export function PrivacyPage() {
   );
 }
 
+function PatientConsentDialog({ onAccept, onClose, returnFocusRef, disabled }) {
+  const dialogRef = useRef(null);
+  const scrollRef = useRef(null);
+  const contentRef = useRef(null);
+  const titleId = useId();
+  const privacySectionId = useId();
+  const [reachedEnd, setReachedEnd] = useState(false);
+
+  const checkEnd = useCallback(() => {
+    const region = scrollRef.current;
+    if (region?.clientHeight > 0 && region.scrollHeight - region.scrollTop - region.clientHeight <= 1) {
+      setReachedEnd(true);
+    }
+  }, []);
+
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    const region = scrollRef.current;
+    const previousFocus = document.activeElement;
+    const fallbackFocus = returnFocusRef.current;
+    const previousOverflow = document.body.style.overflow;
+
+    dialog.showModal();
+    document.body.style.overflow = "hidden";
+    region.scrollTop = 0;
+    region.focus({ preventScroll: true });
+    checkEnd();
+
+    const resize = new ResizeObserver(checkEnd);
+    resize.observe(region);
+    resize.observe(contentRef.current);
+
+    return () => {
+      resize.disconnect();
+      dialog.close();
+      document.body.style.overflow = previousOverflow;
+      const returnFocus = previousFocus?.isConnected && previousFocus !== document.body
+        ? previousFocus
+        : fallbackFocus;
+      returnFocus?.focus({ preventScroll: true });
+    };
+  }, [checkEnd, returnFocusRef]);
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={titleId}
+      aria-modal="true"
+      onCancel={(event) => { event.preventDefault(); onClose(); }}
+      className="fixed inset-0 m-auto max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-3xl flex-col overflow-hidden rounded-2xl border border-hairline bg-white text-ink backdrop:bg-hero/55 open:flex sm:max-h-[calc(100dvh-3rem)]"
+    >
+      <header className="flex shrink-0 items-start justify-between gap-3 border-b border-hairline px-4 py-3 sm:px-6 sm:py-4">
+        <div>
+          <h2 id={titleId} className="text-lg font-semibold tracking-tight text-ink sm:text-xl">
+            Terms and Conditions and Privacy Notice
+          </h2>
+          <p className="mt-1 text-xs text-ink-soft">Effective date: {EFFECTIVE_DATE} · Version 1.0</p>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close"
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-hairline text-xl text-ink-soft hover:bg-canvas-soft"
+        >
+          ×
+        </button>
+      </header>
+      <div
+        ref={scrollRef}
+        role="region"
+        aria-label="Legal documents"
+        tabIndex={0}
+        onScroll={checkEnd}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-800 sm:px-6 sm:py-5"
+      >
+        <div ref={contentRef}>
+          <h2 className="text-lg font-semibold text-ink">Terms and Conditions</h2>
+          <p className="mt-2 text-sm leading-6 text-ink-soft">{legalDocuments.terms.summary}</p>
+          <div className="legal-document mt-4">
+            <TermsContent privacySectionId={privacySectionId} />
+          </div>
+          <h2 id={privacySectionId} tabIndex={-1} className="mt-8 border-t border-hairline pt-5 text-lg font-semibold text-ink">
+            Privacy Notice
+          </h2>
+          <p className="mt-2 text-sm leading-6 text-ink-soft">{legalDocuments.privacy.summary}</p>
+          <div className="legal-document mt-4">
+            <PrivacyContent />
+          </div>
+        </div>
+      </div>
+      <footer className="shrink-0 border-t border-hairline px-4 py-3 sm:px-6 sm:py-4">
+        {!reachedEnd ? <p className="mb-2 text-sm text-ink-soft">Scroll to the end to continue.</p> : null}
+        <button type="button" disabled={!reachedEnd || disabled} onClick={onAccept} className="primary-action w-full text-sm">
+          I have read and accept the Terms and Conditions and Privacy Notice
+        </button>
+      </footer>
+    </dialog>
+  );
+}
+
+export function PatientLegalConsent({ accepted, onChange, autoOpen = false, disabled = false }) {
+  const [open, setOpen] = useState(false);
+  const checkboxRef = useRef(null);
+  const autoOpened = useRef(false);
+
+  useEffect(() => {
+    if (autoOpen && !autoOpened.current && !disabled) {
+      autoOpened.current = true;
+      if (!accepted) setOpen(true);
+    }
+  }, [accepted, autoOpen, disabled]);
+
+  return (
+    <>
+      <label className="flex items-start gap-2 text-sm">
+        <input
+          ref={checkboxRef}
+          type="checkbox"
+          checked={accepted}
+          required
+          disabled={disabled}
+          onChange={() => {
+            if (accepted) onChange(false);
+            else setOpen(true);
+          }}
+        />
+        <span>
+          I accept the <Link
+            to="/terms"
+            data-patient-legal-consent=""
+            aria-haspopup="dialog"
+            className="font-semibold text-accent-700"
+            onClick={(event) => {
+              if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+              event.preventDefault();
+              setOpen(true);
+            }}
+          >Terms and Conditions</Link> and <Link to="/privacy" className="font-semibold text-accent-700">Privacy Notice</Link>.
+        </span>
+      </label>
+      {open ? (
+        <PatientConsentDialog
+          disabled={disabled}
+          returnFocusRef={checkboxRef}
+          onClose={() => setOpen(false)}
+          onAccept={() => {
+            onChange(true);
+            setOpen(false);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
 const legalDocumentKeysByPath = {
   "/terms": "terms",
   "/privacy": "privacy",
@@ -303,7 +465,7 @@ function getLegalDocumentKey(event) {
   const anchor = event
     .composedPath()
     .find((node) => node instanceof HTMLAnchorElement && node.href);
-  if (!anchor) {
+  if (!anchor || anchor.hasAttribute("data-patient-legal-consent")) {
     return null;
   }
 

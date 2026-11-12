@@ -5,7 +5,7 @@ import {
   createReportSchema,
   reportQuerySchema,
   operationIdSchema,
-  paymentQuerySchema,
+  staffPaymentQuerySchema,
   recordPaymentSchema,
   verifyPaymentSchema,
 } from "../common/validators/operationsSchemas.js";
@@ -23,7 +23,7 @@ import {
 } from "../services/staffOperationsService.js";
 
 export async function getPayments(req, res) {
-  const query = paymentQuerySchema.parse(req.query);
+  const query = staffPaymentQuerySchema.parse(req.query);
   const payments = await listPayments(req.auth.userId, query);
   res.json(query.page ? payments : { payments });
 }

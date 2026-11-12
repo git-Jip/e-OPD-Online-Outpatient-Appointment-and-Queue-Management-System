@@ -1,4 +1,3 @@
-import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DiagnosisInput } from "../../components/common/DiagnosisInput.jsx";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog.jsx";
@@ -25,17 +24,6 @@ import {
 } from "../../utils/appointmentCheckInWindow.js";
 import { Pager } from "../../components/common/Pager.jsx";
 
-const statuses = [
-  "REJECTED",
-  "CONFIRMED",
-  "CHECKED_IN",
-  "IN_QUEUE",
-  "IN_CONSULTATION",
-  "COMPLETED",
-  "CANCELLED",
-  "NO_SHOW",
-  "EXPIRED",
-];
 const historyStatuses = [
   "COMPLETED",
   "CANCELLED",
@@ -43,7 +31,6 @@ const historyStatuses = [
   "NO_SHOW",
   "EXPIRED",
 ];
-const doctorHistoryStatuses = ["COMPLETED", "CANCELLED", "NO_SHOW"];
 const closedStatuses = new Set(historyStatuses);
 const activeTodayStatuses = new Set([
   "PENDING",
@@ -179,7 +166,6 @@ export function DoctorAppointmentsPage({
   // Open on today; other dates keep future bookings accessible.
   const [view, setView] = useState(defaultDoctorView);
   const [date, setDate] = useState("");
-  const [status, setStatus] = useState("");
   const [cancelId, setCancelId] = useState("");
   const [reason, setReason] = useState("");
   const [diagnosisId, setDiagnosisId] = useState("");
@@ -198,8 +184,9 @@ export function DoctorAppointmentsPage({
   const [currentTime, setCurrentTime] = useState(() => new Date());
   const today = getHospitalDateText(currentTime);
   const isOtherDateView = view === "FILTERS";
-  const historyDate = showSecretaryViews && view === "HISTORY" ? date : "";
-  const viewKey = `${showSecretaryViews}:${view}:${status}:${historyDate}:${today}`;
+  const isHistoryView = view === "HISTORY";
+  const historyDate = showSecretaryViews && isHistoryView ? date : "";
+  const viewKey = `${showSecretaryViews}:${view}:${historyDate}:${today}`;
 
   const viewAppointments = appointmentResult?.key === viewKey ? appointmentResult.appointments : [];
   const bookedDates = isOtherDateView
@@ -216,34 +203,21 @@ export function DoctorAppointmentsPage({
     const isCurrent = () => appointmentLoadRef.current === load && load.revision === revision;
     setError("");
     try {
-      const isSecretaryHistory = showSecretaryViews && view === "HISTORY";
-      const isSecretaryTodayWorklist =
-        showSecretaryViews && view === "TODAY" && !status;
-      const useActiveScope =
-        !status && (view === "TODAY" || view === "FILTERS") &&
-        !isSecretaryTodayWorklist;
+      const isSecretaryTodayWorklist = showSecretaryViews && view === "TODAY";
       const result = await getDoctorAppointments({
-        ...(!isSecretaryHistory &&
-        ["HISTORY", "TODAY"].includes(view)
-          ? { view }
-          : {}),
+        ...(view === "TODAY" ? { view } : {}),
         ...(historyDate ? { date: historyDate } : {}),
-        ...(isSecretaryHistory
-          ? { scope: "CLOSED" }
-          : useActiveScope
-            ? { scope: "ACTIVE" }
-            : {}),
-        ...(!isSecretaryHistory && status ? { status } : {}),
+        ...(!isSecretaryTodayWorklist ? { scope: isHistoryView ? "CLOSED" : "ACTIVE" } : {}),
       });
       if (!isCurrent()) return;
       const scoped = result.appointments.filter(
         (appointment) =>
           appointment.bookingPath === "APPOINTMENT" &&
+          (!isHistoryView || closedStatuses.has(appointment.status)) &&
           (!isOtherDateView || appointment.appointmentDate > today),
       );
-      const listed = isSecretaryHistory
+      const listed = showSecretaryViews && isHistoryView
         ? scoped
-            .filter((appointment) => closedStatuses.has(appointment.status))
             .sort(
               (left, right) =>
                 String(right.createdAt ?? "").localeCompare(String(left.createdAt ?? "")) ||
@@ -260,13 +234,13 @@ export function DoctorAppointmentsPage({
     } catch (requestError) {
       if (isCurrent()) setError(getApiError(requestError));
     }
-  }, [historyDate, isOtherDateView, showSecretaryViews, status, today, view, viewKey]);
+  }, [historyDate, isHistoryView, isOtherDateView, showSecretaryViews, today, view, viewKey]);
 
   useEffect(() => {
     setHistoryPage(1);
     setOtherHistoryPage(1);
     setOtherDatesPage(1);
-  }, [date, status, view]);
+  }, [date, view]);
 
   useEffect(() => {
     appointmentLoadRef.current = { key: viewKey, revision: 0 };
@@ -418,9 +392,7 @@ export function DoctorAppointmentsPage({
     }`;
 
   // Today stays whole for clinic work; other dates and history are paged.
-  const isHistoryView = view === "HISTORY";
   const showDateFilter = isOtherDateView || (showSecretaryViews && isHistoryView);
-  const showStatusFilter = !showSecretaryViews && !isOtherDateView;
   const secretaryCompleted = showSecretaryViews && isHistoryView
     ? appointments.filter((appointment) => appointment.status === "COMPLETED")
     : [];
@@ -516,7 +488,6 @@ export function DoctorAppointmentsPage({
                 onClick={() => {
                   setView(nextView);
                   setDate("");
-                  if (showSecretaryViews || nextView === "FILTERS") setStatus("");
                 }}
                 className={tabButtonClass(view === nextView)}
               >
@@ -559,25 +530,6 @@ export function DoctorAppointmentsPage({
             ) : (
               <span className="pb-2 text-sm text-ink-soft">Showing all dates</span>
             )}
-          </div>
-        ) : null}
-        {showStatusFilter ? (
-          <div className="flex rounded-b-2xl border-t border-hairline bg-canvas-soft/40 px-4 py-3 sm:justify-end">
-            <label className="w-full max-w-56 text-xs font-semibold uppercase tracking-wide text-ink-soft">
-              Status
-              <SearchableSelect
-                value={status}
-                onChange={(event) => setStatus(event.target.value)}
-                className="aesthetic-input mt-1.5 py-2 normal-case"
-              >
-                <option value="">{isHistoryView ? "All status" : "Active statuses"}</option>
-                {(isHistoryView ? doctorHistoryStatuses : statuses).map((item) => (
-                  <option key={item} value={item}>
-                    {({ CONFIRMED: "Booked", CHECKED_IN: "Registered at clinic", IN_QUEUE: "Registered or called", IN_CONSULTATION: "In consultation" })[item] || item.replaceAll("_", " ")}
-                  </option>
-                ))}
-              </SearchableSelect>
-            </label>
           </div>
         ) : null}
       </div>
@@ -766,9 +718,9 @@ export function DoctorAppointmentsPage({
         ) : null}
         {listedAppointments.length === 0 ? (
           <div className="patient-empty-state">
-            {showSecretaryViews && view === "TODAY"
-                ? "No booked appointments for today."
-                : "No appointments match these filters."}
+            {view === "TODAY" ? "No booked appointments for today."
+              : isHistoryView ? "No appointment history yet."
+                : "No booked appointments found."}
           </div>
         ) : (
           listedAppointments.map((appointment) => {

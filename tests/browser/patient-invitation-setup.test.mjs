@@ -9,6 +9,7 @@ import { chromium, expect } from "@playwright/test";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const { createServer } = await import(pathToFileURL(path.join(root, "client/node_modules/vite/dist/node/index.js")));
 const { default: react } = await import(pathToFileURL(path.join(root, "client/node_modules/@vitejs/plugin-react/dist/index.js")));
+const { default: tailwindcss } = await import(pathToFileURL(path.join(root, "client/node_modules/@tailwindcss/vite/dist/index.mjs")));
 const entry = `
   import React from 'react';
   import {createRoot} from 'react-dom/client';
@@ -19,6 +20,7 @@ const entry = `
   import {LoginPage} from '/src/pages/auth/LoginPage.jsx';
   import {getPatientSetupPath} from '/src/utils/auth.js';
   import {api} from '/src/services/api.js';
+  import '/src/styles.css';
   api.defaults.baseURL=location.origin+'/api';
   window.fixtureSetupPath=(user)=>getPatientSetupPath(user);
   createRoot(document.getElementById('root')).render(
@@ -93,7 +95,7 @@ const server = await createServer({
           '<!doctype html><html><body><div id="root"></div><script type="module" src="/patient-invitation-fixture.jsx"></script></body></html>'));
       });
     },
-  }, react()],
+  }, react(), tailwindcss()],
   resolve: { dedupe: ["react", "react-dom"] },
   server: { host: "127.0.0.1", port: 0, hmr: false,
     fs: { allow: [root, await fs.realpath(path.join(root, "client/node_modules"))] } },
@@ -139,6 +141,7 @@ try {
     await context.route("**/*", async (routeRequest) => {
       const request = routeRequest.request();
       const url = new URL(request.url());
+      if (url.hostname === "fonts.googleapis.com") return routeRequest.abort();
       assert.equal(url.hostname, "127.0.0.1", "Fixture must never reach live services.");
       if (!url.pathname.startsWith("/api/")) return routeRequest.continue();
       const body = request.postData() ? request.postDataJSON() : null;
@@ -194,27 +197,49 @@ try {
     return { page, calls, errors, close: () => context.close() };
   }
 
-  async function enterPassword(page, { confirmation = "fixture-password" } = {}) {
-    await page.getByLabel("Password", { exact: true }).fill("fixture-password");
-    await page.getByLabel("Confirm password", { exact: true }).fill(confirmation);
-    await page.getByRole("checkbox").check();
+  const consentDialog = (page) => page.getByRole("dialog", { name: "Terms and Conditions and Privacy Notice" });
+  const acceptButton = (dialog) => dialog.getByRole("button", {
+    name: "I have read and accept the Terms and Conditions and Privacy Notice",
+  });
+  async function acceptTerms(page) {
+    const dialog = consentDialog(page);
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("region", { name: "Legal documents" }).press("End");
+    await acceptButton(dialog).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole("checkbox")).toBeChecked();
   }
-  const submit = (page) => page.getByRole("button", { name: "Save password and continue" }).click();
+  async function enterPassword(page) {
+    await acceptTerms(page);
+    await page.getByLabel("Password", { exact: true }).fill("fixture-password");
+    await page.getByLabel("Confirm password", { exact: true }).fill("fixture-password");
+  }
+  const submitButton = (page) => page.getByRole("button", { name: "Save password and continue" });
+  const submit = (page) => submitButton(page).click();
 
   for (const route of ["/auth/complete?mode=invitation&code=fixture-code",
     "/auth/complete?mode=invitation#access_token=fragment-access&refresh_token=fragment-refresh&type=invite"]) {
     const invited = await fixture({ route, seedStaleDraft: true });
     try {
-      await expect(invited.page.getByRole("heading", { name: "Create your password" })).toBeVisible();
+      if (route.includes("#")) await invited.page.setViewportSize({ width: 360, height: 640 });
       await expect(invited.page).toHaveURL(`${baseUrl}/patient/setup-password`);
+      const dialog = consentDialog(invited.page);
+      await expect(dialog).toBeVisible();
+      await expect(acceptButton(dialog)).toBeDisabled();
       assert.equal(invited.calls.length, 0, "Invitation must not create/sync an account before consent.");
+      await invited.page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      await expect(invited.page.getByRole("heading", { name: "Create your password" })).toBeVisible();
       await expect(invited.page.getByRole("checkbox")).not.toBeChecked();
       assert.equal(await invited.page.getByLabel(/First name|Last name|Date of birth/).count(), 0);
       await invited.page.getByLabel("Password", { exact: true }).fill("fixture-password");
-      await invited.page.getByLabel("Confirm password", { exact: true }).fill("fixture-password");
-      await submit(invited.page);
+      await invited.page.getByLabel("Confirm password", { exact: true }).fill("different-password");
+      await expect(submitButton(invited.page)).toBeDisabled();
       assert.equal(invited.calls.length, 0, "A password alone is not consent to create the account.");
-      await enterPassword(invited.page, { confirmation: "different-password" });
+      await invited.page.getByRole("checkbox").click();
+      await acceptTerms(invited.page);
+      await expect(invited.page.getByLabel("Password", { exact: true })).toHaveValue("fixture-password");
+      await expect(invited.page.getByLabel("Confirm password", { exact: true })).toHaveValue("different-password");
       await submit(invited.page);
       await expect(invited.page.getByRole("alert")).toContainText("Passwords do not match");
       assert.equal(invited.calls.length, 0);
@@ -322,6 +347,7 @@ try {
       await expect(direct.page.getByRole("alert")).toContainText("invitation");
       await expect(direct.page.locator('input[type="password"]')).toHaveCount(0);
       await expect(direct.page.getByRole("button", { name: "Save password and continue" })).toHaveCount(0);
+      await expect(consentDialog(direct.page)).toHaveCount(0);
       assert.equal(direct.calls.length, 0);
     } finally { await direct.close(); }
   }
@@ -346,6 +372,7 @@ try {
     try {
       await expect(resumed.page).toHaveURL(`${baseUrl}/patient/setup-password`);
       await expect(resumed.page.locator('input[type="password"]')).toHaveCount(0);
+      await expect(consentDialog(resumed.page)).toHaveCount(0);
       assert.deepEqual(resumed.calls.map((call) => ({ path: call.path, body: call.body })), [{
         path: "/api/auth/supabase/sync", body: { mode: "sign-in", termsAccepted: false },
       }], "A later sign-in only restores connection routing; no new account/password mutation.");

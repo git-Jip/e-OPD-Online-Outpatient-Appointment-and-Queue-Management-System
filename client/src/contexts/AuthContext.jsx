@@ -98,16 +98,20 @@ export function AuthProvider({ children }) {
     const promise = (async () => {
       // A restored email-verification tab still identifies the exact draft's
       // intended account, even if the first sync response was lost.
-      const verification = mode === "sign-up" ? getPatientSignupVerification() : null;
+      const verification = mode === "sign-up" && !isPatientPasswordSetup() ? getPatientSignupVerification() : null;
+      const sessionEmail = data.session.user?.email?.trim().toLowerCase();
       if (verification) setPatientSignupDraftEmail(verification.email);
       bindPatientSignupOAuth(data.session.user, mode === "sign-up" && signupCallbackCompleted);
       const signupDraft = mode === "sign-up" ? getPatientSignupDraft() : null;
       const signupEmail = signupDraft?.intendedEmail;
       const canPersistSignup = signupEmail && !signupDraft.boundUserId && !signupDraft.recoveryUserId &&
         (!signupDraft.intendedAuthUserId || signupDraft.intendedAuthUserId === data.session.user?.id) &&
-        signupEmail === data.session.user?.email?.trim().toLowerCase();
+        signupEmail === sessionEmail;
+      const termsAccepted = verification
+        ? verification.email === sessionEmail && verification.termsAccepted === true
+        : sessionStorage.getItem(termsAcceptedKey) === "true";
       let result = await syncSupabaseSession(accessToken, {
-        mode, termsAccepted: sessionStorage.getItem(termsAcceptedKey) === "true",
+        mode, termsAccepted,
         ...(canPersistSignup ? {
           signupEmail,
           signupProfile: { ...signupDraft.details, isExistingHospitalPatient: signupDraft.choice === "old" },

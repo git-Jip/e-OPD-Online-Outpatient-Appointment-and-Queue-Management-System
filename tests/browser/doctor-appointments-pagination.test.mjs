@@ -103,6 +103,7 @@ try {
     visit("past-active", "Past active booking", pastDate, 51),
     visit("future-schedule", "Clinic-only patient", scheduleOnlyDate, 52, "CONFIRMED", "SCHEDULE"),
     visit("future-cancelled", "Cancelled future booking", cancelledDate, 53, "CANCELLED"),
+    visit("today-completed", "Completed appointment today", today, 55, "COMPLETED"),
   ];
   const closed = new Set(["COMPLETED", "CANCELLED", "REJECTED", "NO_SHOW", "EXPIRED"]);
   await page.route("**/api/doctor/appointments**", async route => {
@@ -134,9 +135,9 @@ try {
   await open("/doctor/appointments");
   await expect(page.getByText("Today's booked patient", { exact: true })).toBeVisible();
   const statusFilter = page.getByRole("combobox", { name: "Status", exact: true });
-  await statusFilter.click();
-  await page.getByRole("option", { name: "Booked", exact: true }).click();
-  await expect.poll(() => reads.at(-1)?.status).toBe("CONFIRMED");
+  await expect(statusFilter).toHaveCount(0);
+  await expect(page.getByText("Completed appointment today", { exact: true })).toHaveCount(0);
+  assert.deepEqual(reads.at(-1), { view: "TODAY", scope: "ACTIVE" });
   await page.getByRole("navigation", { name: "Appointment views" })
     .getByRole("button", { name: "Other date", exact: true }).click();
   await expect(dateFilter).toHaveText("Select appointment date");
@@ -220,7 +221,12 @@ try {
 
   visibleFuture = [...future];
   await page.getByRole("button", { name: "History", exact: true }).click();
+  await expect(statusFilter).toHaveCount(0);
   await expect(page.getByText("History patient 10", { exact: true })).toBeVisible();
+  await expect(page.getByText("Completed appointment today", { exact: true })).toBeVisible();
+  await expect(page.getByText("Cancelled future booking", { exact: true })).toBeVisible();
+  await expect(page.getByText("Past active booking", { exact: true })).toHaveCount(0);
+  assert.deepEqual(reads.at(-1), { scope: "CLOSED" });
   await expect(page.getByText("History patient 00", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Page 1 of 2", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Next page of history records", exact: true }).click();
@@ -235,6 +241,7 @@ try {
   const cardHeadings = page.locator("article").getByRole("heading");
   await expect(cardHeadings).toHaveText(["Earlier patient today", "Today's booked patient"]);
   await expect(dateFilter).toHaveCount(0);
+  await expect(statusFilter).toHaveCount(0);
   await page.getByRole("button", { name: "Other date", exact: true }).click();
   await expect(cardHeadings).toHaveText([2, 4, 0, 6, 8, 10, 12, 3, 5, 1].map(name));
   await expect(page.getByText("Today's booked patient", { exact: true })).toHaveCount(0);
@@ -273,6 +280,10 @@ try {
   await calendar.press("Escape");
   await expect(calendar).toHaveCount(0);
   await expect(dateFilter).toBeFocused();
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await expect(page.getByText("Completed appointment today", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("History date", { exact: true })).toBeVisible();
+  await expect(statusFilter).toHaveCount(0);
   assert.deepEqual(errors, []);
   console.log("PASS: Doctor and secretary calendars browse empty months, enable booked dates after live updates, and reset with Show All. Sorting, pagination, history, and mobile layout pass.");
 } finally {

@@ -9,6 +9,7 @@ import { chromium, expect } from "@playwright/test";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const { createServer } = await import(pathToFileURL(path.join(root, "client/node_modules/vite/dist/node/index.js")));
 const { default: react } = await import(pathToFileURL(path.join(root, "client/node_modules/@vitejs/plugin-react/dist/index.js")));
+const { default: tailwindcss } = await import(pathToFileURL(path.join(root, "client/node_modules/@tailwindcss/vite/dist/index.mjs")));
 const entry = `
   import React, {useEffect} from 'react';
   import {createRoot} from 'react-dom/client';
@@ -17,6 +18,7 @@ const entry = `
   import {SignUpPage} from '/src/pages/auth/SignUpPage.jsx';
   import {AuthCompletePage} from '/src/pages/auth/SupabaseSecurityPages.jsx';
   import {ProtectedRoute} from '/src/routes/ProtectedRoute.jsx';
+  import '/src/styles.css';
   function Trace(){
     const location=useLocation();
     const {user,loading}=useAuth();
@@ -88,7 +90,7 @@ const server = await createServer({
         res.end(await instance.transformIndexHtml(req.url, '<!doctype html><html><body><div id="root"></div><script type="module" src="/patient-dashboard-fixture.jsx"></script></body></html>'));
       });
     },
-  }, react()],
+  }, react(), tailwindcss()],
   resolve: { dedupe: ["react", "react-dom"] },
   server: { host: "127.0.0.1", port: 0, hmr: false, fs: { allow: [root, await fs.realpath(path.join(root, "client/node_modules"))] } },
   optimizeDeps: { entries: [], include: ["react", "react-dom/client", "react-router-dom", "axios"] },
@@ -109,7 +111,7 @@ try {
   async function fixture({ choice = "new", complete = false, existing = false, pendingClaim = false,
     persistAtSync = false, identityEmail = "patient@example.test", syncFailure = false,
     noDraft = false, oauth = false, callbackFragment = false, missingCallback = false, delayCallback = false,
-    rejectCallback = false, blocked = false, failure = null, gate = false } = {}) {
+    rejectCallback = false, blocked = false, failure = null, gate = false, resumeVerification = false } = {}) {
     const context = await browser.newContext();
     const errors = [];
     const calls = [];
@@ -120,7 +122,7 @@ try {
     const writeGate = gate ? new Promise((resolve) => { releaseWrite = resolve; }) : Promise.resolve();
     const user = () => ({ id: "fixture-patient", email: identityEmail, role: "PATIENT", profileComplete, pendingRecordClaim: pendingClaim });
     await context.addInitScript(({ fixtureDetails, patientChoice, seedSession, oauthCallback,
-      holdCallback, failCallback, accessBlocked, accountEmail }) => {
+      holdCallback, failCallback, accessBlocked, accountEmail, restoreVerification }) => {
       globalThis.fixtureRoutes = [];
       globalThis.fixtureUsers = [];
       globalThis.fixtureAuth = [];
@@ -138,10 +140,22 @@ try {
         globalThis.sessionStorage.setItem("eopd_supabase_auth_mode", "sign-up");
         globalThis.sessionStorage.setItem("eopd_signup_terms_accepted", "true");
       }
+      if (restoreVerification && !globalThis.sessionStorage.getItem("eopd_patient_signup_verification")) {
+        const draft = JSON.parse(globalThis.sessionStorage.getItem("eopd_patient_signup_draft"));
+        globalThis.sessionStorage.setItem("eopd_patient_signup_verification", JSON.stringify({
+          email: accountEmail, requestedAt: Date.now(), draftCreatedAt: draft.createdAt,
+        }));
+        globalThis.sessionStorage.setItem("eopd_supabase_auth_mode", "sign-up");
+        globalThis.sessionStorage.setItem("eopd_signup_terms_accepted", "true");
+        globalThis.fixtureSession = {
+          access_token: "fixture-access-token",
+          user: {id: "fixture-auth-patient", email: accountEmail, email_confirmed_at: new Date().toISOString()},
+        };
+      }
       globalThis.open = () => { throw new Error("Signup must stay in its original tab."); };
     }, { fixtureDetails: details, patientChoice: choice, seedSession: noDraft, oauthCallback: oauth,
       holdCallback: delayCallback, failCallback: rejectCallback,
-      accessBlocked: blocked, accountEmail: identityEmail });
+      accessBlocked: blocked, accountEmail: identityEmail, restoreVerification: resumeVerification });
     await context.route("**/*", async (route) => {
       const request = route.request();
       const requestUrl = new URL(request.url());
@@ -151,6 +165,9 @@ try {
       calls.push(call);
       const respond = (status, body) => route.fulfill({status, contentType: "application/json", body: JSON.stringify(body)});
       if (call.path === "/api/auth/supabase/sync") {
+        if (!created && call.body.termsAccepted !== true) {
+          return respond(403, {message: "Accept the Terms and Conditions and Privacy Notice before creating an account."});
+        }
         const createdDuringSync = !created;
         created = true;
         if (persistAtSync && call.body.signupProfile && !blocked) profileComplete = true;
@@ -174,6 +191,7 @@ try {
       if (call.path === "/api/auth/me") return respond(200, {user: user()});
       throw new Error(`Unexpected fixture API request: ${call.method} ${call.path}`);
     });
+    await context.route("https://fonts.googleapis.com/**", (route) => route.abort());
     const page = await context.newPage();
     page.on("pageerror", (error) => errors.push(error.message));
     const callbackPath = missingCallback ? "/auth/complete?mode=sign-up" : callbackFragment
@@ -188,11 +206,22 @@ try {
     };
   }
 
+  async function acceptSignupTerms(test) {
+    const reader = test.page.getByRole("dialog", {name: "Terms and Conditions and Privacy Notice", exact: true});
+    await expect(reader).toBeVisible();
+    await reader.getByRole("region", {name: "Legal documents", exact: true})
+      .evaluate((area) => { area.scrollTop = area.scrollHeight; });
+    await reader.getByRole("button", {
+      name: "I have read and accept the Terms and Conditions and Privacy Notice", exact: true,
+    }).click();
+    await expect(reader).toHaveCount(0);
+  }
+
   async function verifySignup(test) {
+    await acceptSignupTerms(test);
     await test.page.getByLabel("Email address", {exact: true}).fill("patient@example.test");
     await test.page.getByLabel("Password", {exact: true}).fill("fixture-signup-password");
     await test.page.getByLabel("Confirm password", {exact: true}).fill("fixture-signup-password");
-    await test.page.getByRole("checkbox").check();
     await test.page.getByRole("button", {name: "Send verification code", exact: true}).click();
     await test.page.getByLabel("Verification code", {exact: true}).fill("00123456");
     await test.page.getByRole("button", {name: "Create Account", exact: true}).click();
@@ -203,6 +232,7 @@ try {
     try {
       await verifySignup(test);
       await expect.poll(() => test.writes().length).toBe(1);
+      assert.equal(test.calls.find((call) => call.path === "/api/auth/supabase/sync").body.termsAccepted, true);
       assert.equal(await test.page.getByRole("heading", {name: "Patient dashboard", exact: true}).count(), 0);
       assert.deepEqual(await test.page.evaluate(() => globalThis.fixtureUsers), [], "Do not publish an incomplete signup user while saving.");
       assert.equal((await test.page.evaluate(() => globalThis.fixtureRoutes)).includes("/patient/profile"), false);
@@ -254,6 +284,18 @@ try {
     assert.deepEqual(existing.errors, []);
   } finally { await existing.close(); }
 
+  const resumed = await fixture({resumeVerification: true, persistAtSync: true});
+  try {
+    await expect.poll(() => resumed.calls.find((call) => call.path === "/api/auth/supabase/sync")?.body.termsAccepted).toBe(false);
+    await acceptSignupTerms(resumed);
+    await resumed.page.getByRole("button", {name: "Continue account setup", exact: true}).click();
+    await expect(resumed.page.getByRole("heading", {name: "Patient dashboard", exact: true})).toBeVisible();
+    const syncs = resumed.calls.filter((call) => call.path === "/api/auth/supabase/sync");
+    assert.equal(syncs.at(-1).body.termsAccepted, true);
+    assert.equal(await resumed.page.evaluate(() => globalThis.fixtureAuth.length), 0, "A verified email needs no second code.");
+    assert.deepEqual(resumed.errors, []);
+  } finally { await resumed.close(); }
+
   const lostSync = await fixture({existing: true, persistAtSync: true, syncFailure: true});
   try {
     await verifySignup(lostSync);
@@ -270,7 +312,9 @@ try {
     await verifySignup(mismatched);
     await expect(mismatched.page.getByRole("heading", {name: "Patient profile setup fallback", exact: true})).toBeVisible();
     assert.equal(mismatched.writes().length, 0);
-    assert.equal(mismatched.calls.find((call) => call.path === "/api/auth/supabase/sync").body.signupProfile, undefined);
+    const sync = mismatched.calls.find((call) => call.path === "/api/auth/supabase/sync");
+    assert.equal(sync.body.signupProfile, undefined);
+    assert.equal(sync.body.termsAccepted, false);
     assert.deepEqual(mismatched.errors, []);
   } finally { await mismatched.close(); }
 

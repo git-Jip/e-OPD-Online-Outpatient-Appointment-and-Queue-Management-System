@@ -30,6 +30,7 @@ export function WalkInClinicSelection({
     : doctor.walkInAvailability?.available !== false;
   const noMatchingDoctors = doctors.length > 0 && doctors.every((doctor) => !canSelectDoctor(doctor));
   const allUnavailable = doctors.length > 0 && doctors.every((doctor) => doctor.walkInAvailability?.available === false);
+  const doctorFieldClass = `min-w-0 text-sm font-medium text-ink${isAppointment ? " xl:col-span-2" : ""}`;
 
   return (
     <section className="min-w-0 rounded-2xl border border-hairline bg-white p-5 sm:p-6" aria-label="Choose clinic" aria-busy={checkingAvailability}>
@@ -52,7 +53,7 @@ export function WalkInClinicSelection({
           </SearchableSelect>
         </label>
         {doctorSelectable ? (
-          <label className="min-w-0 text-sm font-medium text-ink">
+          <label className={doctorFieldClass}>
             Doctor
             <SearchableSelect
               aria-label="Doctor"
@@ -72,7 +73,7 @@ export function WalkInClinicSelection({
             </SearchableSelect>
           </label>
         ) : (
-          <div className="min-w-0 text-sm font-medium text-ink">
+          <div className={doctorFieldClass}>
             Doctor
             <p className="mt-2 rounded-xl border border-hairline bg-canvas-soft px-3 py-2 text-ink-soft">{fixedDoctorName}</p>
           </div>
@@ -84,7 +85,7 @@ export function WalkInClinicSelection({
             <option value="APPOINTMENT">By appointment</option>
           </SearchableSelect>
         </label>
-        <div className="min-w-0 text-sm font-medium text-ink">
+        <div className={`min-w-0 text-sm font-medium text-ink${isAppointment ? " xl:col-span-2" : ""}`}>
           {isAppointment ? <>
             <span>Visit date</span>
             <AppointmentDatePicker doctorId={visit.doctorId} value={visit.appointmentDate} minDate={today} onChange={updateVisit} disabled={!selectedDoctor?.acceptsAppointments || checkingAvailability || Boolean(availabilityError)} />

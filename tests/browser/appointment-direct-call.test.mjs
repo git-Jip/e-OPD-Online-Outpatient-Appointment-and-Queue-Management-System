@@ -317,11 +317,7 @@ try {
   const missedVisit = page.getByText("Patient delayed", { exact: true }).locator("..");
   await expect(missedVisit.getByText("NO SHOW", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /diagnosis/i })).toHaveCount(0);
-  const historyFilter = page.getByRole("combobox", { name: "Status", exact: true });
-  await expect(historyFilter).toHaveValue("All status");
-  await historyFilter.click();
-  const historyOptions = page.getByRole("listbox").getByRole("option");
-  await expect(historyOptions).toHaveText(["All status", "COMPLETED", "CANCELLED", "NO SHOW"]);
+  await expect(page.getByRole("combobox", { name: "Status", exact: true })).toHaveCount(0);
   // A previously called visit resumes with Serve now, without calling twice.
   legacy.queue.status = "CALLED";
   await open("/secretary/appointments");

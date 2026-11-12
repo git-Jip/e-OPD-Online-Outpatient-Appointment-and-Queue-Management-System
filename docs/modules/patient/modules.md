@@ -2,6 +2,8 @@
 
 The Patient role provides profile completion, doctor browsing, appointment booking and management, medical request management, payment submission and history, queue monitoring, and notifications for the authenticated patient's own records. Patient routes require Patient Portal permission and profile completion before doctor, appointment, queue, payment, and medical request workflows are available.
 
+During signup, Patient information links to the Privacy Notice before the details fields. The account form opens a Terms and Conditions and Privacy Notice reader automatically, as does password setup for an OPD invitation. After reaching the end, the patient can accept both documents to check the consent box and continue account setup.
+
 ## 1.1 Patient Dashboard Module
 
 The Patient Dashboard Module gives the patient a current overview of queue position, the nearest active appointment, appointment tasks, payments, medical requests, and next steps for OPD visits.

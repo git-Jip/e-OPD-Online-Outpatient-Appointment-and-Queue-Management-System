@@ -100,6 +100,8 @@ The Patient Selection Mode submodule lets staff choose whether the walk-in visit
 
 The New Patient Entry submodule provides the personnel workflow for creating an official hospital record when a first-time walk-in patient is not already registered. It collects required patient identity, contact, address, and birth date information. An optional patient-agreed email requests an account invitation after successful registration; staff do not enter a password. Before a new record is created the system checks for patients already on file with the same mobile number, or the same name and date of birth, and refuses the registration while showing the matching records so staff can select an existing patient instead. Staff may confirm that the person in front of them is a different patient and register anyway, which is recorded in the audit trail.
 
+Patients who open an OPD account invitation review the Terms and Conditions and Privacy Notice during their private password setup. Accepting both documents enables the patient to continue setup.
+
 ### 1.3.3 Walk-in Visit Details
 
 The Walk-in Visit Details submodule captures the doctor, same-day appointment date, start and end time, visit reason, and optional priority category for the walk-in visit.
@@ -163,11 +165,11 @@ This figure illustrates the Payments Module, which consists of Payment Worklist 
 
 ### 1.5.1 Payment Worklist
 
-The Payment Worklist submodule lists payments pending secretary review by payment type and a doctor dropdown, using compact rows that show patient context, amount due, and verification state. Selecting All doctors clears the doctor filter. The selected doctor also applies to verified records, stays selected when switching views, and updates both record counts. The staff view is read-only and has no row action column.
+The Payment Worklist submodule lists paid records and payments pending secretary review together in a read-only list. Staff can combine payment type, method, doctor, and date filters. Date options include All dates, This day, This week, This month, and Custom range. The date filter uses the paid time or, when that is unavailable, the verification time on the hospital calendar. Custom ranges include both selected dates.
 
 ### 1.5.2 Payment History
 
-The Payment History submodule lists verified payments as read-only records for monitoring and reporting reference through the History control. Each row shows its paid date and time, or its verification date and time when payment time is unavailable, with an accurate label; a row with neither date says Date not recorded. Selecting a transaction opens the same near-full-screen, read-only receipt modal used by the secretary, including transaction metadata and the itemized charge breakdown.
+Verified payments in the list show the paid time or, when that is unavailable, the verification time. Rows with neither show Date not recorded. Selecting a verified payment opens a read-only receipt with transaction details and the itemized charge breakdown.
 
 ## 1.6 Reports Module
 

@@ -95,6 +95,17 @@ export const paymentQuerySchema = z.object({
     .default("ALL"),
 });
 
+export const staffPaymentQuerySchema = paymentQuerySchema.extend({
+  dateFrom: z.iso.date().optional(),
+  dateTo: z.iso.date().optional(),
+}).refine(({ dateFrom, dateTo }) => Boolean(dateFrom) === Boolean(dateTo), {
+  path: ["dateTo"],
+  message: "Enter both dates for the payment range.",
+}).refine(({ dateFrom, dateTo }) => !dateFrom || !dateTo || dateTo >= dateFrom, {
+  path: ["dateTo"],
+  message: "End date cannot be earlier than start date.",
+});
+
 export const secretaryPaymentHistoryQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(50).default(10),

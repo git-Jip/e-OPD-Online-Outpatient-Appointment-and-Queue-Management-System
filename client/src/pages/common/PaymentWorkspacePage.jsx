@@ -10,8 +10,10 @@ import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import { applyUnbilledConsultationRates, isPaymentForReview } from "../../utils/payments.js";
 import { getLocalDateText } from "../../utils/date.js";
 import { medicalRequestDeliveryLabel } from "../../utils/medicalRequestDelivery.js";
+import { getReportDateRange } from "../../utils/reportPeriod.js";
 
 const today = getLocalDateText();
+const hospitalTimeZone = "Asia/Manila";
 
 const emptyForm = {
   appointmentId: "",
@@ -126,7 +128,7 @@ function formatSyncTime(date) {
     : "Not synced";
 }
 
-function formatDateTime(value) {
+function formatDateTime(value, timeZone) {
   if (!value) return "Not recorded";
 
   const date = new Date(value);
@@ -135,6 +137,7 @@ function formatDateTime(value) {
   return date.toLocaleString("en-PH", {
     dateStyle: "medium",
     timeStyle: "short",
+    timeZone,
   });
 }
 
@@ -288,7 +291,7 @@ function FieldLabel({ children }) {
   return <span className="text-sm text-ink">{children}</span>;
 }
 
-function historyPaymentDateText(payment) {
+function historyPaymentDateText(payment, timeZone) {
   for (const [label, value] of [
     ["Paid", payment.paidAt],
     ["Paid", payment.verifiedAt],
@@ -296,7 +299,7 @@ function historyPaymentDateText(payment) {
     if (!value) continue;
     const date = new Date(value);
     if (!Number.isNaN(date.getTime())) {
-      return `${label}: ${formatDateTime(date)}`;
+      return `${label}: ${formatDateTime(date, timeZone)}`;
     }
   }
   return "Date not recorded";
@@ -305,6 +308,7 @@ function historyPaymentDateText(payment) {
 function PaymentRow({
   payment,
   isHistory,
+  paymentTimeZone,
   canSelect,
   isSelected,
   onSelect,
@@ -358,9 +362,9 @@ function PaymentRow({
           <p className="mt-1 truncate text-sm text-ink-soft">
             {paymentContext(payment)}
           </p>
-          {isHistory ? (
+          {isHistory || paymentTimeZone ? (
             <p className="mt-1 text-xs text-ink-soft">
-              {historyPaymentDateText(payment)}
+              {historyPaymentDateText(payment, paymentTimeZone)}
             </p>
           ) : null}
         </div>
@@ -578,7 +582,7 @@ function PaymentQrModal({
   );
 }
 
-function PaymentReceiptModal({ payment, onClose }) {
+function PaymentReceiptModal({ payment, paymentTimeZone, onClose }) {
   if (!payment) return null;
 
   const billItems = paymentBillItems(payment);
@@ -650,7 +654,7 @@ function PaymentReceiptModal({ payment, onClose }) {
                       {fullDiscount ? "Bill settled by full discount" : "Payment completed"}
                     </p>
                     <p className="mt-1 text-xs font-medium text-success-700">
-                      {fullDiscount ? "Settled" : "Paid"} {formatDateTime(payment.paidAt ?? payment.verifiedAt)}
+                      {fullDiscount ? "Settled" : "Paid"} {formatDateTime(payment.paidAt ?? payment.verifiedAt, paymentTimeZone)}
                     </p>
                   </div>
                   <p className="text-2xl font-semibold tabular-nums text-success-800">
@@ -819,6 +823,7 @@ export function PaymentWorkspacePage({
   canVerifyPayments = true,
   combinePaymentViews = false,
   showPaymentMethodFilter = false,
+  showPaymentDateFilter = false,
   recordMode = "PAYMENT",
   billableStatuses = defaultBillableStatuses,
   headerEyebrow = "OPD billing",
@@ -853,6 +858,12 @@ export function PaymentWorkspacePage({
   const [rejectionReason, setRejectionReason] = useState("");
   const [activePaymentType, setActivePaymentType] = useState("ALL");
   const [paymentChannel, setPaymentChannel] = useState("ALL");
+  const [paymentPeriod, setPaymentPeriod] = useState("ALL");
+  const [paymentDateFilter, setPaymentDateFilter] = useState({ period: "ALL" });
+  const [customPaymentDates, setCustomPaymentDates] = useState({ dateFrom: "", dateTo: "" });
+  const validCustomPaymentDates = customPaymentDates.dateFrom && customPaymentDates.dateTo
+    && customPaymentDates.dateFrom <= customPaymentDates.dateTo;
+  const paymentTimeZone = showPaymentDateFilter ? hospitalTimeZone : undefined;
   const [paymentView, setPaymentView] = useState(
     isReadOnlyPaymentView ? (combinePaymentViews ? "ALL" : "HISTORY") : "WORKLIST",
   );
@@ -894,6 +905,7 @@ export function PaymentWorkspacePage({
     try {
       const isPagedHistory = Boolean(getHistoryPage && paymentView === "HISTORY");
       const isPagedList = isPagedHistory || Boolean(getPaymentPage);
+      const { dateFrom, dateTo } = getReportDateRange(paymentDateFilter.period, paymentDateFilter);
       const historyFilters = {
         page: isPagedList ? historyPage : 1,
         pageSize: isPagedList ? historyPageSize : 1,
@@ -916,7 +928,12 @@ export function PaymentWorkspacePage({
               }),
           canRecordPayments ? getPriceRules() : emptyListLoader(),
           getPaymentPage
-            ? getPaymentPage({ ...historyFilters, view: paymentView, ...(doctorId ? { doctorId } : {}) })
+            ? getPaymentPage({
+                ...historyFilters,
+                view: paymentView,
+                ...(doctorId ? { doctorId } : {}),
+                ...(dateFrom && dateTo ? { dateFrom, dateTo } : {}),
+              })
             : getHistoryPage
             ? isPagedHistory
               ? getHistoryPage(historyFilters)
@@ -990,6 +1007,7 @@ export function PaymentWorkspacePage({
     billableStatuses,
     activePaymentType,
     paymentChannel,
+    paymentDateFilter,
     showPaymentMethodFilter,
     canRecordPayments,
     date,
@@ -1531,6 +1549,20 @@ export function PaymentWorkspacePage({
     setForm(emptyForm);
   }
 
+  function selectPaymentPeriod(period) {
+    setPaymentPeriod(period);
+    if (period === "CUSTOM") return;
+    setPaymentDateFilter({ period });
+    selectHistoryPage(1);
+  }
+
+  function applyCustomPaymentDates(event) {
+    event.preventDefault();
+    if (!validCustomPaymentDates) return;
+    setPaymentDateFilter({ period: "CUSTOM", ...customPaymentDates });
+    selectHistoryPage(1);
+  }
+
   function getSelectedChargeForm() {
     if (
       (selectedReviewPayment?.appointment?.id ||
@@ -1915,6 +1947,20 @@ export function PaymentWorkspacePage({
                       <option value="ONLINE">Online</option>
                     </SearchableSelect>
                   ) : null}
+                  {showPaymentDateFilter ? (
+                    <SearchableSelect
+                      aria-label="Payment date"
+                      value={paymentPeriod}
+                      onChange={(event) => selectPaymentPeriod(event.target.value)}
+                      className="aesthetic-input h-10 w-44 rounded-lg py-2 text-sm"
+                    >
+                      <option value="ALL">All dates</option>
+                      <option value="THIS_DAY">This day</option>
+                      <option value="THIS_WEEK">This week</option>
+                      <option value="THIS_MONTH">This month</option>
+                      <option value="CUSTOM">Custom range</option>
+                    </SearchableSelect>
+                  ) : null}
                   {getDoctors ? (
                     <SearchableSelect
                       aria-label="Filter payments by doctor"
@@ -2016,6 +2062,31 @@ export function PaymentWorkspacePage({
               </div>
             </div>
 
+            {showPaymentDateFilter && paymentPeriod === "CUSTOM" ? (
+              <form onSubmit={applyCustomPaymentDates} className="flex flex-wrap items-end gap-2 lg:justify-end">
+                <label className="block w-44 text-sm text-ink">
+                  Date from
+                  <input
+                    type="date" required max={customPaymentDates.dateTo || undefined}
+                    value={customPaymentDates.dateFrom}
+                    onChange={(event) => setCustomPaymentDates((current) => ({ ...current, dateFrom: event.target.value }))}
+                    className="aesthetic-input mt-1 h-10 rounded-lg py-2 text-sm"
+                  />
+                </label>
+                <label className="block w-44 text-sm text-ink">
+                  Date to
+                  <input
+                    type="date" required min={customPaymentDates.dateFrom || undefined}
+                    value={customPaymentDates.dateTo}
+                    onChange={(event) => setCustomPaymentDates((current) => ({ ...current, dateTo: event.target.value }))}
+                    className="aesthetic-input mt-1 h-10 rounded-lg py-2 text-sm"
+                  />
+                </label>
+                <button type="submit" disabled={!validCustomPaymentDates} className="quiet-action h-10 px-4 py-2 text-sm disabled:opacity-60">
+                  Apply date range
+                </button>
+              </form>
+            ) : null}
           </div>
 
           <div className="hidden grid-cols-[minmax(0,1.5fr)_0.8fr_auto] gap-4 border-b border-hairline bg-canvas-soft px-5 py-3 text-xs uppercase tracking-wide text-ink-soft lg:grid">
@@ -2041,7 +2112,7 @@ export function PaymentWorkspacePage({
               </p>
               <p className="mt-1 text-sm text-ink-soft">
                 {isReadOnlyPaymentView &&
-                (searchTerm || doctorId || activePaymentType !== "ALL" || paymentChannel !== "ALL")
+                (searchTerm || doctorId || activePaymentType !== "ALL" || paymentChannel !== "ALL" || paymentDateFilter.period !== "ALL")
                   ? "No records match these filters."
                   : paymentView === "ALL"
                   ? "Paid records and payments awaiting secretary review will appear here."
@@ -2059,6 +2130,7 @@ export function PaymentWorkspacePage({
               <PaymentRow
                 key={payment.id}
                 payment={payment}
+                paymentTimeZone={paymentTimeZone}
                 isHistory={paymentView === "HISTORY" || (paymentView === "ALL" && historyPaymentStatuses.includes(payment.status))}
                 canSelect={
                   paymentView === "HISTORY" || paymentView === "ALL"
@@ -2794,6 +2866,7 @@ export function PaymentWorkspacePage({
       {selectedReceiptPayment
         ? createPortal(
             <PaymentReceiptModal
+              paymentTimeZone={paymentTimeZone}
               payment={selectedReceiptPayment}
               onClose={closeReceiptModal}
             />,
