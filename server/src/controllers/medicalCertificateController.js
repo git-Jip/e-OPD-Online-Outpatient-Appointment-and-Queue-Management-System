@@ -6,7 +6,9 @@ const pdf = (res, bytes, fileName = "medical-certificate-preview.pdf") => res.ty
 export async function getCertificateVisits(req, res) { res.json(await listMedicalCertificatePatients(req.auth.userId, req.query)); }
 export async function getCertificates(req, res) { res.json(await listMedicalCertificates(req.auth.userId, req.query)); }
 export async function createCertificate(req, res) { res.status(201).json(await startMedicalCertificate(req.auth.userId, req.body, { ipAddress: req.ip, userAgent: req.get("user-agent") })); }
-export async function fromRequest(req, res) { res.status(201).json(await createMedicalCertificateFromRequest(req.auth.userId, idOf(req))); }
+export async function fromRequest(req, res) {
+  res.status(201).json(await createMedicalCertificateFromRequest(req.auth.userId, idOf(req), req.body?.template));
+}
 export async function getCertificateEditor(req, res) {
   const id = idOf(req);
   const result = await getMedicalCertificateEditor(req.auth.userId, id);

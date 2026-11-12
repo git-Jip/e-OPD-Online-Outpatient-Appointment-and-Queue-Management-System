@@ -1221,7 +1221,8 @@ model PatientAccountPairing {
 
 model MedicalRequest {
   id                         String               @id @default(uuid()) @db.Uuid
-  patientId                  String               @db.Uuid
+  patientId                  String?              @db.Uuid
+  recipientName              String?              @db.VarChar(100)
   appointmentId              String?              @db.Uuid
   doctorId                   String?              @db.Uuid
   isDoctorCreated            Boolean              @default(false)
@@ -1254,7 +1255,7 @@ model MedicalRequest {
   cancelledAt                DateTime?
   createdAt                  DateTime             @default(now())
   updatedAt                  DateTime             @updatedAt
-  patient                    Patient              @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  patient                    Patient?             @relation(fields: [patientId], references: [id], onDelete: Restrict)
   appointment                Appointment?         @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
   reviewedBySecretary        DoctorSecretary?     @relation("MedicalRequestReviewedBySecretary", fields: [reviewedBySecretaryId], references: [id], onDelete: SetNull)
   releasedByDoctor           Doctor?              @relation("MedicalRequestReleasedByDoctor", fields: [releasedByDoctorId], references: [id], onDelete: SetNull)
@@ -1278,7 +1279,8 @@ model MedicalRequest {
 model MedicalCertificate {
   id                  String @id @default(uuid()) @db.Uuid
   doctorId            String @db.Uuid
-  patientId           String @db.Uuid
+  patientId           String? @db.Uuid
+  recipientName       String? @db.VarChar(100)
   appointmentId       String? @db.Uuid
   requestId           String? @unique @db.Uuid
   status              MedicalCertificateStatus @default(DRAFT)
@@ -1292,7 +1294,7 @@ model MedicalCertificate {
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
   doctor              Doctor @relation(fields: [doctorId], references: [id], onDelete: Restrict)
-  patient             Patient @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  patient             Patient? @relation(fields: [patientId], references: [id], onDelete: Restrict)
   appointment         Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
   request             MedicalRequest? @relation(fields: [requestId], references: [id], onDelete: Restrict)
   versions            MedicalCertificateVersion[]

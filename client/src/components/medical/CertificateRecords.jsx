@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { FormDialog } from "../common/FormDialog.jsx";
 import { ConfirmDialog } from "../common/ConfirmDialog.jsx";
+import { Pager } from "../common/Pager.jsx";
 import { LineIcon } from "../navigation/LineIcon.jsx";
 import { getApiError } from "../../services/api.js";
 import {
@@ -149,9 +150,10 @@ function CertificateActionsMenu({ patientName, items, disabled }) {
   </>;
 }
 
-export function CertificateRecords({ revision, status, onStatusChange, workspaceBusy, onResume, onDeleted }) {
+export function CertificateRecords({ revision, status, page, onPageChange, onStatusChange, workspaceBusy, onResume, onDeleted }) {
   const [search, setSearch] = useState("");
   const [records, setRecords] = useState([]);
+  const [pagination, setPagination] = useState(null);
   const [counts, setCounts] = useState({ DRAFT: 0, READY_FOR_RELEASE: 0, ISSUED: 0 });
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState("");
@@ -170,13 +172,25 @@ export function CertificateRecords({ revision, status, onStatusChange, workspace
     const controller = new AbortController();
     setLoading(true);
     const timer = window.setTimeout(() => {
-      getMedicalCertificates({ status, search: search.trim(), signal: controller.signal })
-        .then((result) => { if (!controller.signal.aborted) { setRecords(result.certificates); setCounts(result.counts); setError(""); } })
-        .catch((loadError) => { if (!controller.signal.aborted) { setRecords([]); setError(getApiError(loadError)); } })
+      getMedicalCertificates({ status, search: search.trim(), page, signal: controller.signal })
+        .then((result) => {
+          if (controller.signal.aborted) return;
+          setRecords(result.certificates);
+          setCounts(result.counts);
+          setPagination(result.pagination ?? null);
+          if (result.pagination && result.pagination.page !== page) onPageChange(result.pagination.page);
+          setError("");
+        })
+        .catch((loadError) => {
+          if (controller.signal.aborted) return;
+          setRecords([]);
+          setPagination(null);
+          setError(getApiError(loadError));
+        })
         .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     }, search ? 250 : 0);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [revision, refresh, search, status]);
+  }, [revision, refresh, search, status, page, onPageChange]);
 
   const closePreview = useCallback(() => {
     if (previewRef.current) { URL.revokeObjectURL(previewRef.current); urlsRef.current.delete(previewRef.current); }
@@ -235,7 +249,14 @@ export function CertificateRecords({ revision, status, onStatusChange, workspace
   }
 
   return <section aria-label="Certificate records" className="overflow-hidden rounded-2xl border border-hairline bg-white">
-    <div className="flex flex-wrap items-end justify-between gap-4 border-b border-hairline p-5 sm:p-6"><div><h2 className="text-xl font-semibold tracking-tight text-ink">Certificate records</h2><p className="mt-1 text-sm text-ink-soft">Resume a draft or view a signed copy. The secretary handles payment and delivery.</p></div><label className="text-sm font-medium text-ink">Search certificates<input type="search" value={search} maxLength={100} disabled={Boolean(busyId)} onChange={(event) => setSearch(event.target.value)} className="aesthetic-input mt-1.5 rounded-lg" placeholder="Patient or purpose" /></label></div>
+    <div className="flex flex-wrap items-end justify-between gap-4 border-b border-hairline p-5 sm:p-6">
+      <div><h2 className="text-xl font-semibold tracking-tight text-ink">Certificate records</h2><p className="mt-1 text-sm text-ink-soft">Resume a draft or view a signed copy. The secretary handles payment and delivery.</p></div>
+      <label className="text-sm font-medium text-ink">Search certificates
+        <input type="search" value={search} maxLength={100} disabled={Boolean(busyId)}
+          onChange={(event) => { setSearch(event.target.value); onPageChange(1); }}
+          className="aesthetic-input mt-1.5 rounded-lg" placeholder="Patient or purpose" />
+      </label>
+    </div>
     <div className="flex flex-wrap gap-2 border-b border-hairline px-5 py-3 sm:px-6" role="tablist" aria-label="Certificate status">{filters.map((filter) => <button key={filter.value} type="button" role="tab" aria-selected={status === filter.value} data-view-tab disabled={Boolean(busyId)} onClick={() => onStatusChange(filter.value)} className={`rounded-lg px-3 py-2 text-sm font-semibold ${status === filter.value ? "bg-brand-50 text-brand-900" : "text-ink-soft hover:bg-canvas-soft"}`}>{filter.label}{counts[filter.value] !== undefined ? <span className="ml-1 text-xs"> {counts[filter.value]}</span> : null}</button>)}</div>
     {error ? <p role="alert" className="m-5 rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p> : null}{message ? <p role="status" className="m-5 rounded-lg bg-brand-50 p-3 text-sm text-brand-900">{message}</p> : null}
     <div className="overflow-x-auto">
@@ -260,6 +281,7 @@ export function CertificateRecords({ revision, status, onStatusChange, workspace
                 { label: "Download", select: () => action(record, "download") },
                 { label: "Print", select: () => action(record, "print") },
               ];
+              if (issued) menuItems.push({ label: "View details", select: () => onResume(record), disabled: workspaceBusy });
               if (changeKind) menuItems.push({
                 label: changes[changeKind].label,
                 select: () => openChange(record, changeKind),
@@ -283,10 +305,10 @@ export function CertificateRecords({ revision, status, onStatusChange, workspace
                 </td>
                 <td className="px-4 py-4">
                   <div className="flex items-center justify-end gap-2 whitespace-nowrap">
-                    <button type="button" disabled={workspaceBusy || Boolean(busyId)} onClick={() => onResume(record)}
+                    {!issued ? <button type="button" disabled={workspaceBusy || Boolean(busyId)} onClick={() => onResume(record)}
                       className="quiet-action min-h-10 rounded-lg px-3 py-1.5 text-brand-800 hover:border-brand-200 hover:bg-brand-50 disabled:opacity-50">
-                      {issued ? "View details" : "Resume"}
-                    </button>
+                      Resume
+                    </button> : null}
                     <CertificateActionsMenu patientName={record.patient.name} items={menuItems}
                       disabled={Boolean(busyId) || menuItems.every((item) => item.disabled)} />
                   </div>
@@ -296,6 +318,18 @@ export function CertificateRecords({ revision, status, onStatusChange, workspace
         </tbody>
       </table>
     </div>
+    {pagination?.totalPages > 1 ? (
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline px-5 py-4 sm:px-6">
+        <p aria-live="polite" className="text-sm text-ink-soft">
+          Showing {(pagination.page - 1) * pagination.pageSize + 1}–{Math.min(pagination.page * pagination.pageSize, pagination.total)} of {pagination.total} certificates
+        </p>
+        <Pager page={pagination.page} pageCount={pagination.totalPages} itemName="certificates"
+          hasPrevious={!loading && !busyId && pagination.page > 1}
+          hasNext={!loading && !busyId && pagination.page < pagination.totalPages}
+          onPrevious={() => onPageChange(pagination.page - 1)}
+          onNext={() => onPageChange(pagination.page + 1)} />
+      </div>
+    ) : null}
     {selectedChange ? <ConfirmDialog open title={selectedChange.title} confirmLabel={selectedChange.label}
       tone={changeTarget.kind === "delete" ? "danger" : undefined} cancelLabel={changeTarget.kind === "delete" ? "Keep draft" : undefined}
       description={selectedChange.description(changeTarget.record)} busy={Boolean(busyId)} error={changeError}

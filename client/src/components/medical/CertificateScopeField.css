@@ -1,0 +1,48 @@
+.certificate-scope-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  line-height: 1.5rem;
+}
+
+.certificate-scope-text {
+  grid-area: 1 / 1;
+  align-self: stretch;
+  box-sizing: border-box;
+  min-width: 0;
+  max-height: 18rem;
+  padding-block: 0.75rem;
+  padding-inline: 2rem 1rem;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  scrollbar-gutter: stable;
+}
+
+textarea.certificate-scope-text {
+  width: 100%;
+  min-height: 10.5rem;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  resize: none;
+  overflow-y: auto;
+}
+
+.certificate-scope-mirror {
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+.certificate-scope-line {
+  position: relative;
+}
+
+.certificate-scope-marker {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: -1rem;
+}
+
+.certificate-scope-line-text {
+  visibility: hidden;
+}

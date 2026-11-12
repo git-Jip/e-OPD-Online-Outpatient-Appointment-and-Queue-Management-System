@@ -117,7 +117,7 @@ export function projectCertificate(account, config, kind, action) {
       }
     }
     const context = rowContext(account, details), id = crypto.randomUUID();
-    const draft = createCertificateDraft(null); draft.issueDate = hospitalClock(new Date(now)).date;
+    const draft = createCertificateDraft({ template: "PATIENT_SCOPE_V1" }); draft.issueDate = hospitalClock(new Date(now)).date;
     entities.editors[id] = { context, draft, signature: clone(account.signature ?? null), revision: 0, status: "DRAFT", versions: [], offlinePending: true };
     const visit = entities.appointments[context.appointmentId] ?? patients(account).find(row => row.id === context.patientId)?.visits?.find(row => row.id === context.appointmentId);
     entities.certificates[id] = { id, status: "DRAFT", revision: 0, canDeleteDraft: true, purpose: context.purpose, deliveryMethod: context.deliveryMethod, requestId,

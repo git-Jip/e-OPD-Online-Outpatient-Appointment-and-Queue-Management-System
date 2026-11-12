@@ -244,7 +244,9 @@ function serializeMedicalRequest(request, priceRulesByRequestType = new Map()) {
           email: request.patient.user?.email ?? "",
           hasOnlineAccount: hasMedicalRequestOnlineAccount(request.patient),
         }
-      : null,
+      : request.recipientName
+        ? { id: null, name: request.recipientName, contactNumber: null, email: "", hasOnlineAccount: false }
+        : null,
     appointment: request.appointment
       ? {
           id: request.appointment.id,
@@ -549,7 +551,7 @@ export async function listDoctorMedicalRequests(userId, query = {}) {
       ...doctorRequestScope(doctor.id),
       isDoctorCreated: false,
     },
-    include: medicalRequestInclude,
+    include: { ...medicalRequestInclude, certificate: { select: { id: true } } },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
 
@@ -563,7 +565,10 @@ export async function listDoctorMedicalRequests(userId, query = {}) {
   );
 
   return {
-    requests: requests.map((request) => serializeMedicalRequest(request)),
+    requests: requests.map((request) => ({
+      ...serializeMedicalRequest(request),
+      hasSavedCertificate: Boolean(request.certificate || request.certificateDraft),
+    })),
     summary,
   };
 }
@@ -1010,6 +1015,7 @@ async function preparedFulfillmentDocument(database, request, doctorId) {
   }
   const certificate = await database.medicalCertificate.findUnique({ where: { requestId: request.id } });
   if (certificate && (certificate.doctorId !== doctorId || certificate.patientId !== request.patientId ||
+    certificate.recipientName !== request.recipientName ||
     certificate.documentStoragePath !== request.documentStoragePath ||
     certificate.status !== (request.status === "RELEASED" ? "ISSUED" : "READY_FOR_RELEASE"))) {
     throw new AppError("The prepared certificate changed. Ask the doctor to prepare it again.", 409);
@@ -1033,7 +1039,7 @@ async function completePreparedMedicalRequest(userId, requestId, actorRole, inpu
     if ((action === "SEND_ONLINE") !== (request.deliveryMethod === "ONLINE")) {
       throw new AppError("Choose the delivery action that matches this request.", 409);
     }
-    const account = request.patient.verifiedAccountAccess?.user ?? request.patient.user;
+    const account = request.patient?.verifiedAccountAccess?.user ?? request.patient?.user;
     if (action === "SEND_ONLINE" && (!hasMedicalRequestOnlineAccount(request.patient) || account.status !== "ACTIVE" ||
       account.deletedAt || account.role?.code !== "PATIENT" || !account.role.isActive)) {
       throw new AppError("This patient has no active online account. The doctor must choose hospital pickup before preparing the certificate.", 409);

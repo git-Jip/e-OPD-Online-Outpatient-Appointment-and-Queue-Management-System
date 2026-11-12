@@ -1243,6 +1243,9 @@ export async function generatePayMongoPaymentQr(actorUserId, paymentId) {
   if (!payment) {
     throw new AppError("Payment record not found.", 404);
   }
+  if (payment.medicalRequest?.recipientName) {
+    throw new AppError("Record payment at the hospital for a recipient without a hospital record.", 409);
+  }
   if (!payment.isPosted) {
     throw new AppError("Post the final bill before generating a payment QR.", 409);
   }

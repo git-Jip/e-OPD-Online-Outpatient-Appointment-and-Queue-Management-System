@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { acceptFragmentSession } from "../../client/src/utils/supabaseCallback.js";
+import { acceptCodeSession, acceptFragmentSession } from "../../client/src/utils/supabaseCallback.js";
 
-function callbackWindow(hash) {
+function callbackWindow(hash, search = "?mode=invitation") {
   const calls = [];
   return {
-    location: { pathname: "/auth/complete", search: "?mode=invitation", hash },
+    location: { pathname: "/auth/complete", search, hash },
     history: { state: null, replaceState: (...args) => calls.push(args) },
     calls,
   };
@@ -34,4 +34,38 @@ test("normal PKCE code callbacks do not consume a fragment session", async () =>
   const browserWindow = callbackWindow("");
   assert.equal(await acceptFragmentSession({}, browserWindow), false);
   assert.equal(browserWindow.calls.length, 0);
+});
+
+test("the callback removes the single-use code while passing the exact flow ID to Supabase", async () => {
+  const browserWindow = callbackWindow("", "?code=fixture-code&mode=sign-in&sb_flow_id=fixture-flow");
+  const auth = {
+    async exchangeCodeForSession(code, options) {
+      assert.equal(code, "fixture-code");
+      assert.deepEqual(options, { flowId: "fixture-flow" });
+      assert.equal(browserWindow.calls[0][2], "/auth/complete?mode=sign-in");
+      return { error: null };
+    },
+  };
+  await acceptCodeSession(auth, browserWindow, "fixture-code", "fixture-flow");
+});
+
+test("missing verifier fails with restart guidance and coalesces overlapping exchanges", async () => {
+  const browserWindow = callbackWindow("", "?mode=sign-in&code=stale-code");
+  let exchanges = 0;
+  const auth = {
+    async exchangeCodeForSession() {
+      exchanges++;
+      return { error: { code: "pkce_code_verifier_not_found", message: "Technical SDK error" } };
+    },
+  };
+  const results = await Promise.allSettled([
+    acceptCodeSession(auth, browserWindow, "stale-code"),
+    acceptCodeSession(auth, browserWindow, "stale-code"),
+  ]);
+  assert.equal(exchanges, 1);
+  for (const result of results) {
+    assert.equal(result.status, "rejected");
+    assert.match(result.reason.message, /Return to sign in and try again in this browser/u);
+  }
+  assert.ok(browserWindow.calls.every(([, , url]) => url === "/auth/complete?mode=sign-in"));
 });

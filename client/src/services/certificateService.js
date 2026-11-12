@@ -2,8 +2,16 @@ import { api } from "./api.js";
 import { isPwaConnectionAvailable } from "./pwaActivity.js";
 import { getPwaCachedResponse, isPwaOfflineMode, savePwaOfflineSignature } from "./pwaOffline/index.js";
 import { offlineError } from "./pwaOffline/policy.js";
+import { CUSTOM_CERTIFICATE_TEMPLATE } from "../../../shared/certificateBody.js";
+
+function certificateOptions(template, options = {}) {
+  return template === CUSTOM_CERTIFICATE_TEMPLATE ? { ...options, pwaBypass: true } : options;
+}
 
 async function localPdf(editor, draft, { preview = true } = {}) {
+  if ((draft ?? editor.draft)?.template === CUSTOM_CERTIFICATE_TEMPLATE) {
+    throw offlineError("Reconnect to view the formatted certificate.");
+  }
   const { loadOfflineCertificateLogo, renderOfflineCertificatePdf } = await import("../components/medical/offlineCertificatePdf.js");
   return renderOfflineCertificatePdf({
     context: editor.context,
@@ -15,7 +23,8 @@ async function localPdf(editor, draft, { preview = true } = {}) {
   });
 }
 
-async function pdfRequest(online, offline) {
+async function pdfRequest(online, offline, template) {
+  if (template === CUSTOM_CERTIFICATE_TEMPLATE) return online();
   if (isPwaOfflineMode()) return offline();
   try { return await online(); }
   catch (error) {
@@ -34,7 +43,7 @@ export async function getCertificatePatients({ search = "", page = 1, signal } =
 }
 
 export async function startMedicalCertificate(details) {
-  const response = await api.post("/doctor/certificates", details);
+  const response = await api.post("/doctor/certificates", details, certificateOptions(details.template));
   return response.data;
 }
 
@@ -42,25 +51,27 @@ function certificatePath(certificateId) {
   return `/doctor/certificates/${encodeURIComponent(certificateId)}`;
 }
 
-export async function getMedicalCertificates({ status = "DRAFT", search = "", signal } = {}) {
+export async function getMedicalCertificates({ status = "DRAFT", search = "", page = 1, pageSize = 10, signal } = {}) {
   const archived = status === "ARCHIVED";
   if (archived && !isPwaConnectionAvailable()) {
     throw offlineError("Reconnect to view archived certificates.");
   }
   const response = await api.get("/doctor/certificates", {
-    params: { status, search }, signal, pwaBypass: archived,
+    params: { status, search, page, pageSize }, signal, pwaBypass: archived,
   });
   return response.data;
 }
 
-export async function createCertificateFromRequest(requestId) {
-  const response = await api.post(`/doctor/certificates/from-request/${encodeURIComponent(requestId)}`);
+export async function createCertificateFromRequest(requestId, template) {
+  const response = await api.post(`/doctor/certificates/from-request/${encodeURIComponent(requestId)}`,
+    { template }, certificateOptions(template));
   return response.data;
 }
 
 export async function previewUnsavedCertificate(details) {
+  const template = details.draft?.template;
   return pdfRequest(async () => {
-    const response = await api.post("/doctor/certificates/preview", details, { responseType: "blob" });
+    const response = await api.post("/doctor/certificates/preview", details, certificateOptions(template, { responseType: "blob" }));
     return response.data;
   }, async () => {
     const result = await getPwaCachedResponse({ url: "/doctor/certificates/patients", params: { patientId: details.patientId } });
@@ -73,7 +84,7 @@ export async function previewUnsavedCertificate(details) {
       licenseNumber: result.doctor.licenseNumber, specialization: result.doctor.specialization,
       subSpecialization: result.doctor.subSpecialization,
     }, signature: result.signature }, details.draft);
-  });
+  }, template);
 }
 
 export async function releaseMedicalCertificate(certificateId) {
@@ -126,7 +137,7 @@ export async function getMedicalCertificate(requestId) {
 }
 
 export async function saveMedicalCertificateDraft(requestId, draft, revision) {
-  const response = await api.put(certificatePath(requestId), { draft, revision });
+  const response = await api.put(certificatePath(requestId), { draft, revision }, certificateOptions(draft.template));
   return response.data;
 }
 
@@ -152,14 +163,14 @@ export async function previewMedicalCertificate(requestId, draft) {
     const response = await api.post(
       `${certificatePath(requestId)}/preview`,
       { draft },
-      { responseType: "blob" },
+      certificateOptions(draft.template, { responseType: "blob" }),
     );
     return response.data;
   }, async () => {
     const editor = await getPwaCachedResponse({ url: certificatePath(requestId) });
     if (editor.status === "ISSUED") throw new Error("The original issued certificate is available when you reconnect.");
     return localPdf(editor, draft);
-  });
+  }, draft.template);
 }
 
 export async function finalizeMedicalCertificate(requestId, draft, revision) {
@@ -167,6 +178,6 @@ export async function finalizeMedicalCertificate(requestId, draft, revision) {
     draft,
     revision,
     confirmed: true,
-  });
+  }, certificateOptions(draft.template));
   return response.data;
 }

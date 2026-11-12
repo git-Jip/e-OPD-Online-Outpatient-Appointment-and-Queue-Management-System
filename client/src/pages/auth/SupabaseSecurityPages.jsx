@@ -4,22 +4,12 @@ import { supabase } from "../../config/supabase.js";
 import { rememberAuthMode, useAuth } from "../../contexts/AuthContext.jsx";
 import { getUserHomePath } from "../../utils/auth.js";
 import { api } from "../../services/api.js";
-import { acceptFragmentSession } from "../../utils/supabaseCallback.js";
+import { acceptCodeSession, acceptFragmentSession } from "../../utils/supabaseCallback.js";
 import { beginPatientInvitationSetup, clearPatientInvitationSetup,
   clearPatientInvitationSignupState } from "../../utils/patientInvitationSetup.js";
 import { getSensitiveActionError, useReverifiedAction } from "../../hooks/useReverifiedAction.js";
 
-const exchangeRequests = new Map();
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-function exchangeCode(code, flowId) {
-  if (!exchangeRequests.has(code)) {
-    exchangeRequests.set(code, supabase.auth.exchangeCodeForSession(
-      code, flowId ? { flowId } : undefined,
-    ));
-  }
-  return exchangeRequests.get(code);
-}
 
 export function AuthCompletePage() {
   const navigate = useNavigate();
@@ -59,8 +49,7 @@ export function AuthCompletePage() {
           throw new Error("This sign-in link is incomplete or expired. Please start again.");
         }
         if (code && !fragmentAccepted) {
-          const { error: exchangeError } = await exchangeCode(code, params.get("sb_flow_id"));
-          if (exchangeError) throw exchangeError;
+          await acceptCodeSession(supabase.auth, window, code, params.get("sb_flow_id"));
         }
         if (requestedMode === "invitation") {
           const { data, error: sessionError } = await supabase.auth.getSession();
@@ -144,7 +133,7 @@ export function AuthCompletePage() {
         </button>
       </form>
       <Link className="font-semibold text-accent-700" to="/signup">Return to account setup</Link>
-    </> : error ? <Link className="font-semibold text-accent-700" to="/login">Return to sign in</Link> : null}
+    </> : error ? <Link className="font-semibold text-accent-700" to="/login" reloadDocument>Return to sign in</Link> : null}
   </div>;
 }
 
@@ -167,8 +156,7 @@ export function ResetPasswordPage() {
         const fragmentAccepted = await acceptFragmentSession(supabase.auth, window);
         if (!fragmentAccepted) {
           if (!code) throw new Error("This reset link is invalid or expired.");
-          const { error: exchangeError } = await exchangeCode(code, params.get("sb_flow_id"));
-          if (exchangeError) throw exchangeError;
+          await acceptCodeSession(supabase.auth, window, code, params.get("sb_flow_id"));
         }
         setReady(true);
       } catch (requestError) { setError(requestError.message); }

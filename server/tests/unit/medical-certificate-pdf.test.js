@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { inflateSync } from "node:zlib";
 import sharp from "sharp";
 import { renderMedicalCertificatePdf } from "../../src/services/medicalCertificatePdfService.js";
+import { CUSTOM_CERTIFICATE_TEMPLATE, createEmptyCertificateBody } from "../../../shared/certificateBody.js";
 
 function readPages(bytes) {
   assert.ok(Buffer.isBuffer(bytes));
@@ -18,14 +19,62 @@ function readPages(bytes) {
       continue;
     }
     if (!content.includes("BT") || !content.includes("/I1 Do")) continue;
-    const text = [...content.matchAll(/\[([^\]]+)\]\s*TJ/gu)]
-      .map((run) => [...run[1].matchAll(/<([0-9A-Fa-f]+)>/gu)]
-        .map((part) => Buffer.from(part[1], "hex").toString("latin1")).join(""))
-      .join("\n");
-    pages.push({ text, content });
+    const runs = [...content.matchAll(/\[([^\]]+)\]\s*TJ/gu)]
+      .map((run) => ({ offset: run.index, text: [...run[1].matchAll(/<([0-9A-Fa-f]+)>/gu)]
+        .map((part) => Buffer.from(part[1], "hex").toString("latin1")).join("") }));
+    pages.push({ text: runs.map((run) => run.text).join("\n"), content, runs });
   }
   assert.equal(pages.length, [...source.matchAll(/\/Type\s*\/Page\b/gu)].length);
-  return { pages, source };
+  const document = { pages, source };
+  assertWatermarks(document);
+  return document;
+}
+
+function assertWatermarks(document) {
+  const opacityObjects = new Map([...document.source.matchAll(/(\d+) 0 obj\r?\n([\s\S]*?)endobj/gu)]
+    .filter(([, , object]) => /\/Type\s*\/ExtGState\b/u.test(object) && /\/ca\s/u.test(object))
+    .map(([, id, object]) => [id, Number(object.match(/\/ca\s+([\d.]+)/u)[1])]));
+  const opacityStates = new Map([...document.source.matchAll(/\/(\w+)\s+(\d+) 0 R/gu)]
+    .filter(([, , id]) => opacityObjects.has(id))
+    .map(([, name, id]) => [name, opacityObjects.get(id)]));
+
+  function graphicsAt(content, offset) {
+    let state = { opacity: 1, matrix: [1, 0, 0, 1] };
+    const stack = [];
+    for (const line of content.slice(0, offset).split("\n")) {
+      if (line === "q") stack.push({ ...state });
+      else if (line === "Q") state = stack.pop();
+      else if (/^\/\w+ gs$/u.test(line)) {
+        const opacity = opacityStates.get(line.slice(1, -3));
+        if (opacity !== undefined) state = { ...state, opacity };
+      } else if (/^(?:-?[\d.]+ ){5}-?[\d.]+ cm$/u.test(line)) {
+        const [a, b, c, d] = state.matrix;
+        const [e, f, g, h] = line.split(" ").map(Number);
+        state = { ...state, matrix: [a * e + c * f, b * e + d * f, a * g + c * h, b * g + d * h] };
+      }
+    }
+    return state;
+  }
+
+  for (const [index, page] of document.pages.entries()) {
+    const context = `PDF page ${index + 1}`;
+    const marks = page.runs.filter((run) => run.text === "BBHMC");
+    assert.ok(marks.length >= 4, `${context}: the hospital watermark repeats across the page`);
+    const heading = page.runs.find((run) => run.text === "MEDICAL CERTIFICATE");
+    assert.ok(heading && marks.at(-1).offset < heading.offset, `${context}: watermarks are behind certificate content`);
+    for (const mark of [marks[0], marks.at(-1)]) {
+      const { opacity, matrix } = graphicsAt(page.content, mark.offset);
+      assert.ok(opacity > 0 && opacity <= 0.06, `${context}: watermark graphics stay faint`);
+      assert.ok(matrix.every((value) => Math.abs(value) > 0.2 && Math.abs(value) < 0.95),
+        `${context}: watermark text is diagonal rather than horizontal or vertical`);
+    }
+    for (const content of [heading, page.runs.find((run) => run.text.startsWith("This medical certificate"))].filter(Boolean)) {
+      const state = graphicsAt(page.content, content.offset);
+      assert.equal(state.opacity, 1, `${context}: watermark transparency must not fade certificate content`);
+      assert.deepEqual(state.matrix.map((value) => Math.abs(value)), [1, 0, 0, 1],
+        `${context}: watermark rotation must not rotate certificate content`);
+    }
+  }
 }
 
 const snapshot = {
@@ -94,6 +143,17 @@ const longText = long.pages.map((page) => page.text).join("\n");
 for (const line of [...longStatement.split("\n"), ...longRecommendations.split("\n")]) {
   assert.ok(longText.includes(line), `Missing narrative line: ${line}`);
 }
+const longDraft = readPages(await renderMedicalCertificatePdf({
+  ...issued, preview: true,
+  snapshot: { ...snapshot, statement: longStatement, recommendations: longRecommendations },
+}));
+assert.equal(longDraft.pages.length, long.pages.length, "draft markings and watermarks must not change narrative pagination");
+assert.ok(longDraft.pages.every((page) => page.text.includes("DRAFT")));
+assert.ok(!longDraft.source.includes("opaque-test-token"));
+const longDraftText = longDraft.pages.map((page) => page.text).join("\n");
+for (const line of [...longStatement.split("\n"), ...longRecommendations.split("\n")]) {
+  assert.ok(longDraftText.includes(line), `Missing draft narrative line: ${line}`);
+}
 
 const unbroken = readPages(await renderMedicalCertificatePdf({
   ...issued, snapshot: { ...snapshot, statement: "Z".repeat(5000), recommendations: "" },
@@ -120,18 +180,37 @@ const withoutConsultation = readPages(await renderMedicalCertificatePdf({
 assert.ok(!withoutConsultation.pages[0].text.includes("CONSULTATION DATE"),
   "a certificate without a related consultation should not assert a consultation date");
 
+function assertScopeBullets(document, entries) {
+  // PDFKit's built-in Helvetica font encodes the bullet as WinAnsi byte 0x95.
+  const firstLines = document.pages.flatMap(({ runs }) => runs.flatMap((run, index) =>
+    run.text === "\x95" ? [runs[index + 1]?.text.trim()] : []));
+  assert.equal(firstLines.length, entries.length, "each scope entry gets one bullet");
+  for (const [index, entry] of entries.entries()) {
+    const firstLine = firstLines[index];
+    assert.ok(firstLine && (entry === firstLine || entry.startsWith(`${firstLine} `)),
+      `Expected a bullet before ${entry}`);
+  }
+}
+
+const scopeEntries = [
+  "Fit to resume usual activities.",
+  "Follow the advice discussed with the doctor.",
+  "Bring the current medication list.",
+  "Return for a follow-up appointment.",
+];
 const scopeSnapshot = {
   ...imageSnapshot,
   template: "PATIENT_SCOPE_V1",
   doctorSpecialization: "Internal Medicine",
   doctorSubSpecialization: "Gastroenterology",
-  statement: "- Fit to resume usual activities.\n- Follow the advice discussed with the doctor.",
+  statement: `${scopeEntries[0]}\n \n- ${scopeEntries[1]}\n• ${scopeEntries[2]}\n* ${scopeEntries[3]}\n`,
   recommendations: "",
   consultationDate: null,
   validUntil: null,
 };
 const scopeCertificate = readPages(await renderMedicalCertificatePdf({ ...issued, snapshot: scopeSnapshot }));
 assert.equal(scopeCertificate.pages.length, 1, "a short scope certificate fits a single A4 page");
+assertScopeBullets(scopeCertificate, scopeEntries);
 for (const expected of ["MEDICAL CERTIFICATE", "OUTPATIENT DEPARTMENT", "SCOPE AND REMARKS", "To Whom It May Concern:",
   "This medical certificate is issued for Ana Test Patient.",
   "PRC License No. 0012345", "Fit to resume usual activities."]) {
@@ -156,21 +235,63 @@ assert.match(scopeCertificate.pages[0].content, /\/I2 Do/u, "the scope layout re
 assert.match(scopeCertificate.pages[0].content, /76 0 0 -76 92\.5 [\d.]+ cm\s*\/I3 Do/u,
   "the scope layout places the QR in the lower-left verification box");
 const scopePreview = readPages(await renderMedicalCertificatePdf({ ...issued, snapshot: scopeSnapshot, preview: true }));
+assertScopeBullets(scopePreview, scopeEntries);
 assert.ok(!scopePreview.source.includes("opaque-test-token"));
 assert.ok(!scopePreview.pages[0].content.includes("/I2 Do"), "scope previews have no applied signature or real QR");
 assert.match(scopePreview.pages[0].text, /available when\s+issued/u);
 assert.match(scopePreview.pages[0].text, /DRAFT/u);
-const longScopes = Array.from({ length: 120 }, (_, index) => `SCOPE_${index}_END`).join("\n");
+const longScopeEntries = Array.from({ length: 120 }, (_, index) => `SCOPE_${index}_END`);
+const wrappedWords = Array.from({ length: 75 }, (_, index) => `W${String(index).padStart(3, "0")}`);
+longScopeEntries.splice(26, 0, wrappedWords.join(" "));
+const longScopes = longScopeEntries.join("\n");
 const pagedScope = readPages(await renderMedicalCertificatePdf({
   ...issued, snapshot: { ...scopeSnapshot, statement: longScopes },
 }));
 assert.ok(pagedScope.pages.length > 2);
+assertScopeBullets(pagedScope, longScopeEntries);
 for (const [index, page] of pagedScope.pages.entries()) {
   assert.ok(page.text.includes("MEDICAL CERTIFICATE"), "scope continuation pages retain their header");
   assert.ok(page.text.includes(`Page ${index + 1} of ${pagedScope.pages.length}`));
 }
-const scopeText = pagedScope.pages.map((page) => page.text).join("\n");
-for (const line of longScopes.split("\n")) assert.ok(scopeText.includes(line), `Missing scope: ${line}`);
+const wrappedPages = pagedScope.pages.map((page) => page.text.match(/\bW\d{3}\b/gu) ?? [])
+  .filter((words) => words.length);
+assert.ok(wrappedPages.length > 1, "the long scope entry crosses a page break");
+assert.deepEqual(wrappedPages.flat(), wrappedWords, "wrapped scope text is complete");
+const pagedScopePreview = readPages(await renderMedicalCertificatePdf({
+  ...issued, snapshot: { ...scopeSnapshot, statement: longScopes }, preview: true,
+}));
+assert.equal(pagedScopePreview.pages.length, pagedScope.pages.length, "draft markings and watermarks must not change scope pagination");
+assertScopeBullets(pagedScopePreview, longScopeEntries);
+assert.ok(pagedScopePreview.pages.every((page) => page.text.includes("DRAFT")));
+assert.ok(!pagedScopePreview.source.includes("opaque-test-token"));
+const scopePreviewText = pagedScopePreview.pages.map((page) => page.text).join("\n");
+assert.deepEqual(scopePreviewText.match(/\bW\d{3}\b/gu), wrappedWords, "wrapped draft scope text is complete");
+
+for (const source of [snapshot, scopeSnapshot]) {
+  for (const preview of [false, true]) {
+    for (const [restPeriod, clause] of [
+      [{ type: "DURATION", count: 1, unit: "WEEK" }, "who is advised to rest for 1 week"],
+      [{ type: "DURATION", count: 2, unit: "MONTH" }, "who is advised to rest for 2 months"],
+      [{ type: "DATE_RANGE", from: "2026-11-12", to: "2026-11-18" },
+        "who is advised to rest from November 12, 2026 to November 18, 2026, inclusive"],
+    ]) {
+      const certificate = readPages(await renderMedicalCertificatePdf({ ...issued, preview, snapshot: { ...source, restPeriod } }));
+      const text = certificate.pages.map((page) => page.text).join(" ").replace(/\s+/gu, " ");
+      assert.ok(text.includes(`This medical certificate is issued for Ana Test Patient, ${clause}.`),
+        `${source.template ?? "legacy"}, ${preview ? "preview" : "issued"}: rest belongs in the opening sentence`);
+      assert.equal((text.match(/who is advised to rest/gu) ?? []).length, 1, "rest must not appear in a duplicate section");
+      assert.ok(text.includes("PRC License No. 0012345"));
+      assert.equal(certificate.source.includes("opaque-test-token"), !preview, "rest must preserve preview/issued verification isolation");
+      if (source.template) assert.ok(text.includes("The issuing physician specializes in Internal Medicine, with a focus on Gastroenterology."));
+    }
+    const cleared = readPages(await renderMedicalCertificatePdf({ ...issued, preview, snapshot: { ...source, restPeriod: null } }));
+    const text = cleared.pages.map((page) => page.text).join(" ").replace(/\s+/gu, " ");
+    assert.ok(text.includes("This medical certificate is issued for Ana Test Patient."));
+    assert.ok(!text.includes("who is advised to rest"), "clearing a rest period restores the original opening");
+  }
+}
+assert.ok(!normal.pages[0].text.includes("who is advised to rest"), "older snapshots without rest remain unchanged");
+assert.ok(!scopeParagraph.includes("who is advised to rest"), "older scope snapshots without rest remain unchanged");
 
 function embeddedImageSizes(source) {
   return [...source.matchAll(/\d+ 0 obj\r?\n([\s\S]*?)endobj/gu)]
@@ -208,4 +329,60 @@ await assert.rejects(renderMedicalCertificatePdf({ snapshot }), /requires its nu
 await assert.rejects(renderMedicalCertificatePdf({
   ...issued, snapshot: { ...snapshot, signature: [[[601, 0]]] },
 }), /out of bounds/u);
-console.log("Medical certificate PDF: legacy and scope layouts, identity, QR, draft isolation, signatures and lossless pagination passed.");
+
+const customSnapshot = { ...imageSnapshot, template: CUSTOM_CERTIFICATE_TEMPLATE, body: createEmptyCertificateBody() };
+const stationery = readPages(await renderMedicalCertificatePdf({ ...issued, snapshot: customSnapshot, preview: true }));
+assert.equal(stationery.pages.length, 1);
+for (const text of ["OUTPATIENT DEPARTMENT", "MEDICAL CERTIFICATE", "CERTIFICATE REFERENCE", "Date issued:", "DRAFT", "Page 1 of 1", "Verify this certificate", snapshot.doctorName]) {
+  assert.ok(stationery.pages[0].text.includes(text), text);
+}
+for (const text of ["To Whom It May Concern", snapshot.patientName, "MEDICAL STATEMENT", "SCOPE AND REMARKS", "RECOMMENDATIONS", "DATE OF BIRTH", "PURPOSE", "VALID UNTIL"]) {
+  assert.ok(!stationery.pages[0].text.includes(text), `Unrequested body content: ${text}`);
+}
+assert.ok(!stationery.source.includes("opaque-test-token"));
+assert.ok(!stationery.pages[0].content.includes("/I2 Do"), "blank preview cannot include an applied signature");
+
+const paragraph = (text, textAlign = "left", bold = false) => ({
+  type: "paragraph", attrs: { textAlign },
+  content: [{ type: "text", text, ...(bold ? { marks: [{ type: "bold" }] } : {}) }],
+});
+const listItem = (text) => ({ type: "listItem", content: [paragraph(text)] });
+const customBody = { type: "doc", content: [
+  paragraph("Custom heading", "center", true),
+  paragraph("Written by Doctor Pen\u0303a.", "left"),
+  paragraph("Custom right line", "right"),
+  { type: "bulletList", content: [listItem("Bullet line")] },
+  { type: "orderedList", attrs: { start: 3, type: null }, content: [listItem("Numbered line"), listItem("Following line")] },
+] };
+const formatted = readPages(await renderMedicalCertificatePdf({ ...issued, snapshot: { ...customSnapshot, body: customBody } }));
+assert.equal(formatted.pages.length, 1);
+const page = formatted.pages[0];
+function textStyle(label) {
+  const run = page.runs.find((item) => item.text === label);
+  assert.ok(run, label);
+  const commands = page.content.slice(0, run.offset);
+  const [, x] = [...commands.matchAll(/1 0 0 1 ([\d.]+) [\d.]+ Tm/gu)].at(-1);
+  const [, font] = [...commands.matchAll(/\/(F\d+) 11 Tf/gu)].at(-1);
+  return { x: Number(x), font };
+}
+const heading = textStyle("Custom heading");
+const leftText = textStyle("Written by Doctor Peña.");
+assert.ok(heading.x > leftText.x && textStyle("Custom right line").x > heading.x);
+assert.notEqual(heading.font, leftText.font, "bold uses a distinct font from the regular body");
+assert.match(page.text, /\x95\nBullet line/u);
+assert.match(page.text, /3\.\nNumbered line\n4\.\nFollowing line/u);
+assert.match(page.content, /\/I2 Do/u);
+assert.match(page.content, /\/I3 Do/u);
+await assert.rejects(renderMedicalCertificatePdf({ ...issued, snapshot: {
+  ...customSnapshot, body: { type: "doc", content: [paragraph("Unsupported character: →")] },
+} }), /characters that the PDF cannot print/u);
+
+const longItems = Array.from({ length: 80 }, (_, index) => `CUSTOM_LINE_${index}_END`);
+const longBody = { type: "doc", content: [{ type: "orderedList", content: longItems.map(listItem) }] };
+const customPages = readPages(await renderMedicalCertificatePdf({ ...issued, snapshot: { ...customSnapshot, body: longBody } })).pages;
+assert.ok(customPages.length > 1);
+const customText = customPages.map(page => page.text).join("\n");
+longItems.forEach((line, index) => assert.ok(customText.includes(`${index + 1}.\n${line}`), line));
+assert.equal(customPages.filter(page => page.text.includes("Verify this certificate")).length, 1);
+assert.ok(customPages.at(-1).text.includes("Verify this certificate"));
+console.log("Medical certificate PDFs passed for blank stationery, formatted bodies, legacy layouts, draft markings, watermarks, signatures, QR codes and pagination.");

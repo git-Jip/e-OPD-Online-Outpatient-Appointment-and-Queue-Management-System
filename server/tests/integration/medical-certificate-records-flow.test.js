@@ -3,6 +3,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { mock } from "node:test";
+import { inflateSync } from "node:zlib";
 import jwt from "jsonwebtoken";
 import sharp from "sharp";
 import { app } from "../../src/app.js";
@@ -13,6 +14,7 @@ import { getSessionVersion } from "../../src/services/authService.js";
 import { listMedicalCertificates } from "../../src/services/medicalCertificateService.js";
 import { ensureSystemRoles } from "../../src/services/roleService.js";
 import { deleteMedicalRequestDocument, medicalRequestDocumentDirectory } from "../../src/services/documentStorageService.js";
+import { CUSTOM_CERTIFICATE_TEMPLATE, createEmptyCertificateBody, certificateBodyText } from "../../../shared/certificateBody.js";
 
 // Clinical fixtures may only be created in the throwaway integration database.
 assert.equal(env.NODE_ENV, "test");
@@ -58,6 +60,20 @@ async function api(path, { headers, method = "GET", body } = {}) {
       ? await response.json() : { message: await response.text() } };
 }
 
+function pdfText(bytes) {
+  const paragraphs = [];
+  for (const stream of bytes.toString("latin1").matchAll(/stream\n([\s\S]*?)\nendstream/gu)) {
+    let content;
+    try { content = inflateSync(Buffer.from(stream[1], "latin1")).toString("latin1"); }
+    catch { continue; }
+    for (const run of content.matchAll(/\[([^\]]+)\]\s*TJ/gu)) {
+      paragraphs.push([...run[1].matchAll(/<([0-9A-Fa-f]+)>/gu)]
+        .map((part) => Buffer.from(part[1], "hex").toString("latin1")).join(""));
+    }
+  }
+  return paragraphs.join(" ").replace(/\s+/gu, " ");
+}
+
 async function visit(patient, doctor, startTime, extra = {}) {
   return prisma.appointment.create({ data: {
     patientId: patient.patient.id, doctorId: doctor.doctor.id, appointmentDate: new Date("2026-10-29"),
@@ -69,6 +85,19 @@ async function visit(patient, doctor, startTime, extra = {}) {
 const draft = {
   statement: "The patient was examined at the outpatient department and may resume usual activities.",
   recommendations: "Follow the advice confirmed by the examining physician.", issueDate: "2026-10-30", validUntil: "",
+};
+const durationRest = { type: "DURATION", count: 1, unit: "WEEK" };
+const rangeRest = { type: "DATE_RANGE", from: "2026-11-12", to: "2026-11-18" };
+const customBody = {
+  type: "doc", content: [
+    { type: "paragraph", attrs: { textAlign: "center" }, content: [
+      { type: "text", text: "Personal certificate heading", marks: [{ type: "bold" }] },
+    ] },
+    { type: "paragraph", content: [{ type: "text", text: "This text was written and confirmed by the doctor." }] },
+    { type: "bulletList", content: [{ type: "listItem", content: [
+      { type: "paragraph", content: [{ type: "text", text: "First medical recommendation." }] },
+    ] }] },
+  ],
 };
 
 async function sideEffectCounts() {
@@ -133,6 +162,79 @@ try {
   let ownRevision;
   let counterCertificateId;
   let finished;
+  let customCertificateId;
+  let customRevision;
+
+  await check("new custom certificates begin blank and can preview stationery without creating a bill", async () => {
+    const before = await sideEffectCounts();
+    const details = input(noVisits.patient.id, { template: CUSTOM_CERTIFICATE_TEMPLATE });
+    const empty = { template: CUSTOM_CERTIFICATE_TEMPLATE, body: createEmptyCertificateBody() };
+    const unsaved = await api("/doctor/certificates/preview", {
+      headers: doctorHeaders, method: "POST", body: { ...details, draft: empty },
+    });
+    assert.equal(unsaved.status, 200);
+    const created = await create(details);
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    customCertificateId = created.body.certificateId;
+    const editor = await api(`/doctor/certificates/${customCertificateId}`, { headers: doctorHeaders });
+    assert.equal(editor.body.draft.template, CUSTOM_CERTIFICATE_TEMPLATE);
+    assert.equal(certificateBodyText(editor.body.draft.body), "");
+    customRevision = editor.body.revision;
+    const preview = await api(`/doctor/certificates/${customCertificateId}/preview`, {
+      headers: doctorHeaders, method: "POST", body: { draft: editor.body.draft },
+    });
+    assert.equal(preview.status, 200, JSON.stringify(preview.body));
+    const text = pdfText(preview.body);
+    for (const unwanted of ["To Whom It May Concern", "This medical certificate is issued for", "SCOPE AND REMARKS", "REMARKS AND RECOMMENDATIONS"]) {
+      assert.ok(!text.includes(unwanted), `Blank custom preview must not insert ${unwanted}`);
+    }
+    assert.ok(text.includes("MEDICAL CERTIFICATE"));
+    assert.ok(text.includes("BBHMC"));
+    assert.ok(text.includes("DRAFT"));
+    const blankFinish = await api(`/doctor/certificates/${customCertificateId}/finalize`, {
+      headers: doctorHeaders, method: "POST", body: { draft: empty, revision: customRevision, confirmed: true },
+    });
+    assert.equal(blankFinish.status, 400);
+    assert.match(blankFinish.body.message, /certificate body/u);
+    assert.deepEqual(await sideEffectCounts(), before);
+  });
+
+  await check("custom body formatting is preserved and invalid or outdated payloads cannot replace it", async () => {
+    const saved = await api(`/doctor/certificates/${customCertificateId}`, {
+      headers: doctorHeaders, method: "PUT", body: {
+        draft: { template: CUSTOM_CERTIFICATE_TEMPLATE, body: customBody, statement: "Client text must not override the document." }, revision: customRevision,
+      },
+    });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    assert.deepEqual(saved.body.draft.body, customBody);
+    assert.equal(saved.body.draft.statement, certificateBodyText(customBody));
+    customRevision = saved.body.revision;
+    const reopened = await api(`/doctor/certificates/${customCertificateId}`, { headers: doctorHeaders });
+    assert.deepEqual(reopened.body.draft.body, customBody);
+    const before = await prisma.medicalCertificate.findUniqueOrThrow({ where: { id: customCertificateId } });
+    for (const body of [
+      { type: "doc", content: [{ type: "image", attrs: { src: "https://example.invalid/patient.png" } }] },
+      { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Unsafe link", marks: [{ type: "link", attrs: { href: "javascript:alert(1)" } }] }] }] },
+      { type: "doc", content: [{ type: "paragraph", attrs: { textAlign: "arbitrary-css" } }] },
+      { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "x".repeat(10001) }] }] },
+    ]) {
+      const result = await api(`/doctor/certificates/${customCertificateId}`, { headers: doctorHeaders, method: "PUT",
+        body: { draft: { template: CUSTOM_CERTIFICATE_TEMPLATE, body }, revision: customRevision } });
+      assert.equal(result.status, 400, JSON.stringify(result.body));
+    }
+    for (const endpoint of ["", "/preview", "/finalize"]) {
+      const result = await api(`/doctor/certificates/${customCertificateId}${endpoint}`, {
+        headers: doctorHeaders, method: endpoint ? "POST" : "PUT",
+        body: { draft: { statement: "Old clients must not erase formatting." }, revision: customRevision, confirmed: true },
+      });
+      assert.equal(result.status, 409, JSON.stringify(result.body));
+    }
+    const foreign = await api(`/doctor/certificates/${customCertificateId}`, {
+      headers: foreignHeaders, method: "PUT", body: { draft: { template: CUSTOM_CERTIFICATE_TEMPLATE, body: customBody }, revision: customRevision },
+    });
+    assert.equal(foreign.status, 404);
+    assert.deepEqual(await prisma.medicalCertificate.findUniqueOrThrow({ where: { id: customCertificateId } }), before);
+  });
 
   await check("registered-patient search requires a doctor and includes patients without visits", async () => {
     assert.equal((await api("/doctor/certificates/patients")).status, 401);
@@ -172,6 +274,7 @@ try {
     assert.equal(editor.status, 200, JSON.stringify(editor.body));
     assert.equal(editor.body.status, "DRAFT");
     assert.equal(editor.body.draft.template, "PATIENT_SCOPE_V1");
+    assert.equal(Object.hasOwn(editor.body.draft, "restPeriod"), false, "new certificates must not inherit a rest recommendation");
     assert.equal(editor.body.context.specialization, "Internal Medicine");
     assert.equal(editor.body.context.patientName, "Records NoVisits");
     assert.equal(editor.body.context.canEdit, true);
@@ -181,6 +284,7 @@ try {
       body: { draft: { ...draft, statement: "", recommendations: "" }, revision: ownRevision } });
     assert.equal(saved.status, 200, JSON.stringify(saved.body));
     assert.equal(saved.body.status, "DRAFT");
+    assert.equal(saved.body.draft.template, "PATIENT_SCOPE_V1", "Omitting the layout must preserve a saved Predefined draft.");
     ownRevision = saved.body.revision;
     assert.deepEqual(await sideEffectCounts(), before);
     const replay = await create(body);
@@ -189,6 +293,30 @@ try {
     assert.equal(replay.body.reused, true);
     assert.equal((await create({ ...body, purpose: "Changed creation intent" })).status, 409);
     assert.deepEqual(await sideEffectCounts(), before);
+  });
+
+  await check("rest inputs reject invalid or combined selections without changing the draft", async () => {
+    const before = await prisma.medicalCertificate.findUniqueOrThrow({ where: { id: ownCertificateId } });
+    for (const restPeriod of [
+      { ...durationRest, count: 0 }, { ...durationRest, count: -1 }, { ...durationRest, count: 1.5 },
+      { ...durationRest, count: "1" }, { ...durationRest, unit: "YEAR" },
+      { ...durationRest, unit: ["WEEK"] },
+      { ...rangeRest, from: "2026-02-29" }, { ...rangeRest, to: "2026-11-11" },
+      { type: "DATE_RANGE", from: rangeRest.from },
+      { ...durationRest, from: rangeRest.from, to: rangeRest.to },
+      { ...rangeRest, count: 1, unit: "WEEK" },
+    ]) {
+      const rejected = await api(`/doctor/certificates/${ownCertificateId}`, {
+        headers: doctorHeaders, method: "PUT", body: { draft: { ...draft, restPeriod }, revision: ownRevision },
+      });
+      assert.equal(rejected.status, 400, JSON.stringify({ restPeriod, response: rejected.body }));
+    }
+    for (const [endpoint, body] of [
+      ["/doctor/certificates/preview", { ...input(noVisits.patient.id), draft: { ...draft, restPeriod: { ...durationRest, count: 0 } } }],
+      [`/doctor/certificates/${ownCertificateId}/preview`, { draft: { ...draft, restPeriod: { ...rangeRest, to: "2026-11-11" } } }],
+      [`/doctor/certificates/${ownCertificateId}/finalize`, { draft: { ...draft, restPeriod: { ...durationRest, count: 0 } }, revision: ownRevision, confirmed: true }],
+    ]) assert.equal((await api(endpoint, { headers: doctorHeaders, method: "POST", body })).status, 400);
+    assert.deepEqual(await prisma.medicalCertificate.findUniqueOrThrow({ where: { id: ownCertificateId } }), before);
   });
 
   await check("optional visit links accept any own status and reject mismatched or foreign links", async () => {
@@ -223,6 +351,48 @@ try {
     assert.deepEqual(await sideEffectCounts(), before);
     assert.deepEqual(await records(doctorHeaders), beforeRecords);
     assert.equal((await api(`/doctor/certificates/${ownCertificateId}`, { headers: doctorHeaders })).body.revision, ownRevision);
+  });
+
+  await check("rest selections survive reopening and omission while explicit removal clears them", async () => {
+    const before = await sideEffectCounts();
+    for (const [restPeriod, expected] of [
+      [durationRest, "who is advised to rest for 1 week"],
+      [rangeRest, "who is advised to rest from November 12, 2026 to November 18, 2026, inclusive"],
+      [null, null],
+      [durationRest, "who is advised to rest for 1 week"],
+    ]) {
+      const saved = await api(`/doctor/certificates/${ownCertificateId}`, { headers: doctorHeaders, method: "PUT",
+        body: { draft: { ...draft, restPeriod }, revision: ownRevision } });
+      assert.equal(saved.status, 200, JSON.stringify(saved.body));
+      ownRevision = saved.body.revision;
+      const reopened = await api(`/doctor/certificates/${ownCertificateId}`, { headers: doctorHeaders });
+      assert.deepEqual(reopened.body.draft.restPeriod, restPeriod);
+      const preview = await api(`/doctor/certificates/${ownCertificateId}/preview`, {
+        headers: doctorHeaders, method: "POST", body: { draft },
+      });
+      assert.equal(preview.status, 200, Buffer.isBuffer(preview.body) ? "PDF" : JSON.stringify(preview.body));
+      const text = pdfText(preview.body);
+      if (expected) assert.ok(text.includes(expected), text);
+      else assert.ok(!text.includes("who is advised to rest"), "an explicit clear removes the recommendation");
+    }
+    const omitted = await api(`/doctor/certificates/${ownCertificateId}`, { headers: doctorHeaders, method: "PUT",
+      body: { draft, revision: ownRevision } });
+    assert.equal(omitted.status, 200, JSON.stringify(omitted.body));
+    assert.deepEqual(omitted.body.draft.restPeriod, durationRest, "older clients must not silently clear saved rest");
+    ownRevision = omitted.body.revision;
+    const clearPreview = await api(`/doctor/certificates/${ownCertificateId}/preview`, {
+      headers: doctorHeaders, method: "POST", body: { draft: { ...draft, restPeriod: null } },
+    });
+    assert.equal(clearPreview.status, 200);
+    assert.ok(!pdfText(clearPreview.body).includes("who is advised to rest"), "unsaved removal must be reflected in the preview");
+    assert.deepEqual((await prisma.medicalCertificate.findUniqueOrThrow({ where: { id: ownCertificateId } })).draft.restPeriod,
+      durationRest, "previewing an unsaved removal must not change the saved recommendation");
+    const unsavedPreview = await api("/doctor/certificates/preview", {
+      headers: doctorHeaders, method: "POST", body: { ...input(noVisits.patient.id), draft: { ...draft, restPeriod: rangeRest } },
+    });
+    assert.equal(unsavedPreview.status, 200);
+    assert.ok(pdfText(unsavedPreview.body).includes("who is advised to rest from November 12, 2026 to November 18, 2026, inclusive"));
+    assert.deepEqual(await sideEffectCounts(), before);
   });
 
   await check("certificate editors enforce owner authorization and optimistic draft revisions", async () => {
@@ -386,6 +556,7 @@ try {
     assert.equal(immutable.snapshot.doctorSpecialization, "Internal Medicine");
     assert.equal(immutable.snapshot.doctorSubSpecialization, "GASTRO");
     assert.equal(immutable.snapshot.issueDate, "2026-10-30");
+    assert.deepEqual(immutable.snapshot.restPeriod, durationRest, "finishing without the optional field must preserve the saved selection");
     assert.equal(immutable.snapshot.signatureImage.dataUrl, signature.dataUrl);
     assert.equal(Object.hasOwn(immutable.snapshot, "diagnosis"), false);
     const list = await records(doctorHeaders, "?status=READY_FOR_RELEASE");
@@ -396,6 +567,7 @@ try {
     assert.equal(bridge.doctorId, doctor.doctor.id);
     assert.equal(bridge.appointmentId, null);
     assert.equal(bridge.status, "READY_FOR_RELEASE");
+    assert.deepEqual(bridge.certificateDraft.restPeriod, durationRest);
     assert.equal(bridge.paymentRecord.status, "UNPAID");
     assert.equal(bridge.paymentRecord.isPosted, false);
     assert.equal(bridge.paymentRecord.doctorServicePriceRuleId, price.id);
@@ -434,6 +606,7 @@ try {
     const pdf = await api(`/doctor/certificates/${ownCertificateId}/document`, { headers: doctorHeaders });
     assert.equal(pdf.status, 200);
     assert.equal(pdf.body.subarray(0, 5).toString(), "%PDF-");
+    assert.ok(pdfText(pdf.body).includes("This medical certificate is issued for Records NoVisits, who is advised to rest for 1 week."));
   });
 
   await check("payment verification is required for issue and makes the current QR verifiable", async () => {
@@ -491,6 +664,7 @@ try {
     assert.equal(Object.hasOwn(publicRecord.body, "patientName"), false);
     assert.equal(Object.hasOwn(publicRecord.body, "diagnosis"), false);
     assert.equal(Object.hasOwn(publicRecord.body, "signature"), false);
+    assert.equal(Object.hasOwn(publicRecord.body, "restPeriod"), false, "public verification must not disclose the rest recommendation");
     assert.equal((await api(`/doctor/certificates/${ownCertificateId}`, { headers: doctorHeaders, method: "PUT", body: { draft, revision: ownRevision } })).status, 409);
     assert.equal((await records(doctorHeaders, "?status=ISSUED&search=NoVisits")).certificates[0].id, ownCertificateId);
     assert.equal((await records(foreignHeaders)).certificates.length, 0);
@@ -581,7 +755,7 @@ try {
   await check("patient requests attach once and retain their existing bill and delivery", async () => {
     const request = await prisma.medicalRequest.create({ data: {
       patientId: online.patient.id, appointmentId: completed.id, requestType: "MEDICAL_CERTIFICATE", purpose: "Patient's original purpose",
-      deliveryMethod: "HOSPITAL_PICKUP", status: "PENDING", paymentRecord: { create: {
+      deliveryMethod: "HOSPITAL_PICKUP", status: "PENDING", certificateDraft: { ...draft, restPeriod: rangeRest }, paymentRecord: { create: {
         doctorServicePriceRuleId: price.id, subtotal: 150, amountDue: 150, method: "CASH", status: "UNPAID", isPosted: false,
       } },
     }, include: { paymentRecord: true } });
@@ -594,10 +768,14 @@ try {
     const editor = await api(`/doctor/certificates/${first.body.certificateId}`, { headers: doctorHeaders });
     assert.equal(editor.body.context.purpose, request.purpose);
     assert.equal(editor.body.context.deliveryMethod, "HOSPITAL_PICKUP");
+    assert.deepEqual(editor.body.draft.restPeriod, rangeRest, "request conversion must retain a saved date range");
     assert.deepEqual(await sideEffectCounts(), before);
     const finalized = await api(`/doctor/certificates/${first.body.certificateId}/finalize`, { headers: doctorHeaders, method: "POST",
       body: { draft, revision: editor.body.revision, confirmed: true } });
     assert.equal(finalized.status, 201, JSON.stringify(finalized.body));
+    const prepared = await prisma.medicalCertificateVersion.findFirstOrThrow({ where: { certificateId: first.body.certificateId } });
+    assert.deepEqual(prepared.snapshot.restPeriod, rangeRest);
+    assert.deepEqual((await prisma.medicalRequest.findUniqueOrThrow({ where: { id: request.id } })).certificateDraft.restPeriod, rangeRest);
     assert.equal(await prisma.medicalRequest.count(), before.requests);
     assert.equal(await prisma.paymentRecord.count(), before.payments);
     assert.equal((await prisma.paymentRecord.findUniqueOrThrow({ where: { medicalRequestId: request.id } })).id, request.paymentRecord.id);
@@ -708,6 +886,83 @@ try {
     assert.equal((await prisma.medicalCertificate.findUniqueOrThrow({ where: { id: attached.body.certificateId } })).status, "ISSUED");
     assert.equal((await prisma.medicalRequest.findUniqueOrThrow({ where: { id: request.id } })).status, "RELEASED");
     assert.deepEqual((await api(`/doctor/certificates/${attached.body.certificateId}/document`, { headers: doctorHeaders })).body, pdf);
+  });
+
+  await check("finishing a custom certificate stores the formatted body and the prepared PDF", async () => {
+    const result = await api(`/doctor/certificates/${customCertificateId}/finalize`, {
+      headers: doctorHeaders, method: "POST",
+      body: { draft: { template: CUSTOM_CERTIFICATE_TEMPLATE, body: customBody }, revision: customRevision, confirmed: true },
+    });
+    assert.equal(result.status, 201, JSON.stringify(result.body));
+    const version = await prisma.medicalCertificateVersion.findFirstOrThrow({
+      where: { certificateId: customCertificateId }, include: { request: true },
+    });
+    assert.deepEqual(version.snapshot.body, customBody);
+    assert.equal(version.snapshot.statement, certificateBodyText(customBody));
+    assert.deepEqual(version.request.certificateDraft.body, customBody);
+    const document = await api(`/doctor/certificates/${customCertificateId}/document`, { headers: doctorHeaders });
+    assert.equal(document.status, 200);
+    assert.match(pdfText(document.body), /Personal certificate heading/u);
+    assert.doesNotMatch(pdfText(document.body), /To Whom It May Concern|SCOPE AND REMARKS/u);
+  });
+
+  await check("a new patient request can use the blank layout", async () => {
+    const request = await prisma.medicalRequest.create({ data: {
+      patientId: online.patient.id, doctorId: doctor.doctor.id, requestType: "MEDICAL_CERTIFICATE",
+      purpose: "Custom certificate requested by patient", status: "IN_REVIEW",
+    } });
+    async function listedRequest() {
+      const response = await api("/doctor/medical-requests", { headers: doctorHeaders });
+      assert.equal(response.status, 200, JSON.stringify(response.body));
+      return response.body.requests.find(({ id }) => id === request.id);
+    }
+    assert.equal((await listedRequest()).hasSavedCertificate, false);
+    const result = await api(`/doctor/certificates/from-request/${request.id}`, {
+      headers: doctorHeaders, method: "POST", body: { template: CUSTOM_CERTIFICATE_TEMPLATE },
+    });
+    assert.equal(result.status, 201, JSON.stringify(result.body));
+    certificateIds.add(result.body.certificateId);
+    const editor = await api(`/doctor/certificates/${result.body.certificateId}`, { headers: doctorHeaders });
+    assert.equal(editor.body.draft.template, CUSTOM_CERTIFICATE_TEMPLATE);
+    assert.deepEqual(editor.body.draft.body, createEmptyCertificateBody());
+    const attached = await listedRequest();
+    assert.equal(attached.hasSavedCertificate, true);
+    assert.equal(Object.hasOwn(attached, "certificateDraft"), false);
+  });
+
+  await check("certificate record pagination reaches beyond the first 100 records and keeps search and doctor scope", async () => {
+    const purpose = "Pagination verification";
+    const fixture = {
+      doctorId: doctor.doctor.id,
+      patientId: online.patient.id,
+      purpose,
+      status: "ISSUED",
+      createdAt: new Date("2026-10-01"),
+    };
+    const ids = Array.from({ length: 103 }, () => randomUUID()).sort().reverse();
+    await prisma.medicalCertificate.createMany({ data: [
+      ...ids.map((id) => ({ ...fixture, id })),
+      { ...fixture, doctorId: foreignDoctor.doctor.id },
+      { ...fixture, archivedAt: new Date() },
+    ] });
+
+    const filters = "?status=ISSUED&search=Pagination";
+    const first = await records(doctorHeaders, filters);
+    const second = await records(doctorHeaders, `${filters}&page=2`);
+    const last = await records(doctorHeaders, `${filters}&page=99`);
+    assert.deepEqual(first.pagination, { page: 1, pageSize: 10, total: 103, totalPages: 11 });
+    assert.deepEqual(first.certificates.map(({ id }) => id), ids.slice(0, 10));
+    assert.deepEqual(second.certificates.map(({ id }) => id), ids.slice(10, 20));
+    assert.deepEqual(last.pagination, { ...first.pagination, page: 11 });
+    assert.deepEqual(last.certificates.map(({ id }) => id), ids.slice(100));
+    assert.deepEqual(first.counts, (await records(doctorHeaders)).counts);
+    assert.equal((await records(foreignHeaders, filters)).pagination.total, 1);
+    assert.deepEqual((await records(doctorHeaders, "?status=ARCHIVED&search=Pagination&pageSize=1")).pagination,
+      { page: 1, pageSize: 1, total: 1, totalPages: 1 });
+    const empty = await records(doctorHeaders, "?status=ISSUED&search=NoMatch&page=8");
+    assert.deepEqual(empty.certificates, []);
+    assert.deepEqual(empty.pagination, { page: 1, pageSize: 10, total: 0, totalPages: 0 });
+    assert.deepEqual(empty.counts, first.counts);
   });
 
   console.log(`${checks} medical certificate record checks passed.`);
