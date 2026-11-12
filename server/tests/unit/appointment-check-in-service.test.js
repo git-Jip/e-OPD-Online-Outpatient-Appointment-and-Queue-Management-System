@@ -56,11 +56,14 @@ assert.throws(
   /Only today's appointments can be checked in/,
 );
 
-for (const time of ["00:01", "08:00", "23:59"]) {
+for (const time of ["00:01", "08:00", "10:15"]) {
   assert.doesNotThrow(() => assertAppointmentCanCheckIn(
     appointment, new Date(`2026-09-25T${time}:00+08:00`), { allowFlexibleCall: true },
   ));
 }
+assert.throws(() => assertAppointmentCanCheckIn(
+  appointment, new Date("2026-09-25T10:16:00+08:00"), { allowFlexibleCall: true },
+), /15-minute appointment check-in grace period has ended/);
 assert.throws(() => assertAppointmentCanCheckIn(
   appointment, new Date("2026-09-24T10:00:00+08:00"), { allowFlexibleCall: true },
 ), /Only today's appointments/);
@@ -91,16 +94,23 @@ await assert.rejects(
   /Only confirmed appointments can be checked in/,
 );
 
+const patient = {
+  id: "00000000-0000-0000-0000-000000000004",
+  userId: "00000000-0000-0000-0000-000000000003",
+};
+
 await assert.rejects(
   checkInAppointmentToQueue(
     {
       patient: {
-        findUnique: async () => ({
-          userId: "00000000-0000-0000-0000-000000000003",
-        }),
+        findUnique: async () => patient,
+        findMany: async () => [patient],
+      },
+      patientRecordAccess: {
+        findMany: async () => [],
       },
       archive: {
-        findFirst: async () => null,
+        findMany: async () => [],
       },
       $queryRaw: async () => [],
       appointment: {
@@ -111,7 +121,7 @@ await assert.rejects(
     {
       ...appointment,
       id: "00000000-0000-0000-0000-000000000002",
-      patientId: "00000000-0000-0000-0000-000000000004",
+      patientId: patient.id,
     },
     new Date("2026-09-25T01:45:00.000Z"),
   ),

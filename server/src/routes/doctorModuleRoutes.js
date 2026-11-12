@@ -1,6 +1,6 @@
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
-import { archiveCertificate, certificateDocument, createCertificate, deleteCertificateDraft, finishCertificate, fromRequest, getCertificateEditor, getCertificateVisits, getCertificates, legacyCertificateEditor, legacyFinishCertificate, legacyPreviewCertificate, legacySaveCertificate, previewCertificate, previewUnsavedCertificate, releaseCertificate, restoreCertificate, saveCertificateDraft } from "../controllers/medicalCertificateController.js";
+import { archiveCertificate, certificateDocument, changeCertificateLayout, createCertificate, deleteCertificateDraft, finishCertificate, fromRequest, getCertificateEditor, getCertificateVisits, getCertificates, legacyCertificateEditor, legacyFinishCertificate, legacyPreviewCertificate, legacySaveCertificate, previewCertificate, previewUnsavedCertificate, releaseCertificate, restoreCertificate, saveCertificateDraft } from "../controllers/medicalCertificateController.js";
 import { getSignature, removeSignature, saveSignature } from "../controllers/doctorSignatureController.js";
 import { uploadDoctorSignature } from "../middleware/doctorSignatureUpload.js";
 import {
@@ -21,6 +21,7 @@ import {
   deleteSchedule,
   generatePaymentQr,
   getAppointments,
+  markAppointmentNoShow,
   getQueueDisplay,
   getMedicalRequests,
   fulfillMedicalRequest,
@@ -95,6 +96,11 @@ doctorModuleRouter.patch(
   authorizeRoles("DOCTOR"),
   saveAppointmentDiagnosis,
 );
+doctorModuleRouter.patch(
+  "/appointments/:id/no-show",
+  authorizeRoles("DOCTOR"),
+  markAppointmentNoShow,
+);
 doctorModuleRouter.get("/patients", getPatients);
 /* Narrowed to the secretary inside a router both roles share, the same way
    the diagnosis route above is narrowed to the doctor. The permission is the
@@ -126,6 +132,7 @@ doctorModuleRouter.post("/certificates/preview", authorizeRoles("DOCTOR"), certi
 doctorModuleRouter.post("/certificates/from-request/:id", authorizeRoles("DOCTOR"), certificateLimit, fromRequest);
 doctorModuleRouter.get("/certificates/:id", authorizeRoles("DOCTOR"), getCertificateEditor);
 doctorModuleRouter.put("/certificates/:id", authorizeRoles("DOCTOR"), certificateLimit, saveCertificateDraft);
+doctorModuleRouter.patch("/certificates/:id/layout", authorizeRoles("DOCTOR"), certificateLimit, changeCertificateLayout);
 doctorModuleRouter.delete("/certificates/:id", authorizeRoles("DOCTOR"), certificateLimit, deleteCertificateDraft);
 doctorModuleRouter.post("/certificates/:id/archive", authorizeRoles("DOCTOR"), certificateLimit, archiveCertificate);
 doctorModuleRouter.post("/certificates/:id/restore", authorizeRoles("DOCTOR"), certificateLimit, restoreCertificate);

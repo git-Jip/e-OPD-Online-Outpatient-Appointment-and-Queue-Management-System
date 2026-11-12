@@ -9,6 +9,7 @@ import { prisma } from "../../src/config/prisma.js";
 import { getSessionVersion } from "../../src/services/authService.js";
 import { ensureSystemRoles } from "../../src/services/roleService.js";
 import { deleteMedicalRequestDocument } from "../../src/services/documentStorageService.js";
+import { reconcilePaidMedicalRequests } from "../../src/services/medicalRequestService.js";
 
 // No clinical fixture or payment action may run against the application's database.
 assert.equal(env.NODE_ENV, "test");
@@ -197,10 +198,19 @@ try {
     const request = await prisma.medicalRequest.findUniqueOrThrow({ where: { id: pickup.requestId } });
     assert.equal(request.status, "READY_FOR_RELEASE");
     assert.equal(request.completedAt, null);
+    const paidNotices = await prisma.notification.findMany({ where: {
+      medicalRequestId: pickup.requestId, title: "Patient payment verified",
+    } });
+    assert.equal(paidNotices.length, 0);
   });
 
   await check("paid pickup certificates print before handover without completing or becoming public", async () => {
     await receiveCash(pickup);
+    const paidNotices = await prisma.notification.findMany({ where: {
+      medicalRequestId: pickup.requestId, title: "Patient payment verified",
+    } });
+    assert.equal(paidNotices.length, 1);
+    assert.equal(paidNotices[0].userId, secretary.id);
     const result = await print(pickup);
     assert.equal(result.status, 200, JSON.stringify(result.body));
     assert.equal(result.body.subarray(0, 5).toString(), "%PDF-");
@@ -250,23 +260,48 @@ try {
     assert.equal((await fulfill(pickup, "SEND_ONLINE")).status, 409);
   });
 
-  await check("online delivery requires its own settled bill and sends one downloadable copy", async () => {
+  await check("verified payment automatically sends one online copy and notifies the assigned secretary", async () => {
     assert.equal((await fulfill(digital, "SEND_ONLINE")).status, 409);
+    const before = await prisma.notification.count({ where: {
+      userId: online.id, medicalRequestId: digital.requestId, title: "Your document is ready online",
+    } });
     await receiveCash(digital);
     assert.equal((await fulfill(digital, "COMPLETE_PICKUP")).status, 409);
-    const before = await prisma.notification.count({ where: { userId: online.id, medicalRequestId: digital.requestId } });
-    const sent = await fulfill(digital, "SEND_ONLINE");
-    assert.equal(sent.status, 200, JSON.stringify(sent.body));
-    assert.equal(sent.body.request.status, "RELEASED");
-    assert.ok(sent.body.request.completedAt);
     const request = await prisma.medicalRequest.findUniqueOrThrow({ where: { id: digital.requestId } });
-    assert.equal(request.completedById, secretary.id);
-    const after = await prisma.notification.count({ where: { userId: online.id, medicalRequestId: digital.requestId } });
+    const certificate = await prisma.medicalCertificate.findUniqueOrThrow({ where: { id: digital.id } });
+    assert.equal(request.status, "RELEASED");
+    assert.ok(request.completedAt);
+    assert.ok(request.releasedAt);
+    assert.equal(request.completedById, null);
+    assert.equal(request.releasedByDoctorId, null);
+    assert.equal(certificate.status, "ISSUED");
+    assert.equal(certificate.issuedAt.toISOString(), request.releasedAt.toISOString());
+    const paidNotices = await prisma.notification.findMany({ where: {
+      medicalRequestId: digital.requestId, title: "Patient payment verified",
+    } });
+    assert.equal(paidNotices.length, 1);
+    assert.equal(paidNotices[0].userId, secretary.id);
+    assert.equal(paidNotices[0].deduplicationKey, `staff:payment-verified:${digital.paymentId}:${secretary.id}`);
+    const after = await prisma.notification.count({ where: {
+      userId: online.id, medicalRequestId: digital.requestId, title: "Your document is ready online",
+    } });
     assert.equal(after, before + 1);
     const retry = await fulfill(digital, "SEND_ONLINE");
     assert.equal(retry.status, 200, JSON.stringify(retry.body));
-    assert.equal(retry.body.request.completedAt, sent.body.request.completedAt);
-    assert.equal(await prisma.notification.count({ where: { userId: online.id, medicalRequestId: digital.requestId } }), after);
+    assert.equal(retry.body.request.completedAt, request.completedAt.toISOString());
+    await reconcilePaidMedicalRequests();
+    assert.equal(await prisma.notification.count({ where: {
+      userId: online.id, medicalRequestId: digital.requestId, title: "Your document is ready online",
+    } }), after);
+    assert.equal(await prisma.notification.count({ where: {
+      medicalRequestId: digital.requestId, title: "Patient payment verified",
+    } }), 1);
+    const automaticAudits = await prisma.auditTrail.findMany({ where: {
+      entityId: digital.requestId, action: "MEDICAL_REQUEST_FULFILLED",
+    } });
+    assert.equal(automaticAudits.length, 1);
+    assert.equal(automaticAudits[0].actorUserId, null);
+    assert.equal(automaticAudits[0].newValues.automatic, true);
     const downloaded = await api(`/patient/medical-requests/${digital.requestId}/document`, { headers: patientHeaders });
     assert.equal(downloaded.status, 200, JSON.stringify(downloaded.body));
     assert.equal(downloaded.body.subarray(0, 5).toString(), "%PDF-");
@@ -284,6 +319,74 @@ try {
     assert.equal(result.body.request.status, "RELEASED");
     assert.equal(result.body.request.patient.hasOnlineAccount, false);
     assert.equal(await prisma.notification.count({ where: { userId: counter.id, medicalRequestId: counterCertificate.requestId } }), before);
+  });
+
+  await check("a fully discounted online certificate sends without recording received cash", async () => {
+    const discounted = await prepare(online, "ONLINE");
+    const result = await api(`/doctor/medical-requests/${discounted.requestId}/payment`, {
+      headers: secretaryHeaders, method: "POST", body: {
+        servicePriceRuleId: price.id, subtotal: 200, totalDiscount: 200, amountPaid: 0, method: "CASH",
+      },
+    });
+    assert.equal(result.status, 201, JSON.stringify(result.body));
+    const settled = await prisma.paymentRecord.findUniqueOrThrow({ where: { id: discounted.paymentId } });
+    assert.equal(settled.status, "VERIFIED");
+    assert.equal(settled.method, "FULL_DISCOUNT");
+    assert.equal(Number(settled.amountPaid), 0);
+    assert.equal(settled.paidAt, null);
+    const request = await prisma.medicalRequest.findUniqueOrThrow({ where: { id: discounted.requestId } });
+    assert.equal(request.status, "RELEASED");
+    assert.equal(request.completedById, null);
+    const settledNotices = await prisma.notification.findMany({ where: {
+      medicalRequestId: discounted.requestId, title: "Medical request bill settled",
+    } });
+    assert.equal(settledNotices.length, 1);
+    assert.equal(settledNotices[0].userId, secretary.id);
+    assert.equal(await prisma.notification.count({ where: {
+      medicalRequestId: discounted.requestId, userId: online.id, title: "Your document is ready online",
+    } }), 1);
+    await reconcilePaidMedicalRequests();
+    assert.equal(await prisma.notification.count({ where: {
+      medicalRequestId: discounted.requestId, title: "Medical request bill settled",
+    } }), 1);
+  });
+
+  await check("a request paid before preparation sends as soon as its certificate is signed", async () => {
+    const request = await prisma.medicalRequest.create({ data: {
+      patientId: online.patient.id, doctorId: doctor.doctor.id, requestType: "MEDICAL_CERTIFICATE",
+      deliveryMethod: "ONLINE", status: "IN_REVIEW", purpose: "Already paid document",
+      paymentRecord: { create: {
+        doctorServicePriceRuleId: price.id, subtotal: 200, amountDue: 200, amountPaid: 200,
+        method: "CASH", status: "VERIFIED", isPosted: true, verifiedAt: new Date(), verifiedById: secretary.id,
+        lineItems: { create: { label: price.name, amount: 200, sortOrder: 0 } },
+      } },
+    }, include: { paymentRecord: true } });
+    const created = await api(`/doctor/certificates/from-request/${request.id}`, {
+      headers: doctorHeaders, method: "POST", body: { template: "PATIENT_SCOPE_V1" },
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    certificateIds.add(created.body.certificateId);
+    const signed = await api(`/doctor/certificates/${created.body.certificateId}/finalize`, {
+      headers: doctorHeaders, method: "POST", body: { draft, revision: 0, confirmed: true },
+    });
+    assert.equal(signed.status, 201, JSON.stringify(signed.body));
+    const released = await prisma.medicalRequest.findUniqueOrThrow({ where: { id: request.id } });
+    assert.equal(released.status, "RELEASED");
+    assert.equal(released.completedById, null);
+    assert.equal((await prisma.medicalCertificate.findUniqueOrThrow({
+      where: { id: created.body.certificateId },
+    })).status, "ISSUED");
+    assert.equal(await prisma.paymentRecord.count({ where: { medicalRequestId: request.id } }), 1);
+    const payment = await prisma.paymentRecord.findUniqueOrThrow({ where: { id: request.paymentRecord.id } });
+    assert.equal(payment.status, "VERIFIED");
+    assert.equal(Number(payment.amountPaid), 200);
+    const noticeQuery = { medicalRequestId: request.id, title: "Patient payment verified", userId: secretary.id };
+    assert.equal(await prisma.notification.count({ where: noticeQuery }), 1);
+    assert.equal(await prisma.notification.count({ where: {
+      medicalRequestId: request.id, userId: online.id, title: "Your document is ready online",
+    } }), 1);
+    await reconcilePaidMedicalRequests();
+    assert.equal(await prisma.notification.count({ where: noticeQuery }), 1);
   });
 
   await check("an unregistered recipient can preview, sign, pay and collect a verifiable certificate", async () => {
@@ -341,11 +444,21 @@ try {
 
   await check("an online account must still exist at delivery and cannot be bypassed by a saved choice", async () => {
     const missingAccount = await prepare(otherPatient, "ONLINE");
-    await receiveCash(missingAccount);
     await prisma.user.update({ where: { id: otherPatient.id }, data: { firebaseUid: null, accountOrigin: "STAFF_REGISTERED" } });
+    await receiveCash(missingAccount);
     const result = await fulfill(missingAccount, "SEND_ONLINE");
     assert.equal(result.status, 409, JSON.stringify(result.body));
-    assert.equal((await prisma.medicalRequest.findUniqueOrThrow({ where: { id: missingAccount.requestId } })).status, "READY_FOR_RELEASE");
+    const pending = await prisma.medicalRequest.findUniqueOrThrow({
+      where: { id: missingAccount.requestId }, include: { paymentRecord: true },
+    });
+    assert.equal(pending.status, "READY_FOR_RELEASE");
+    assert.equal(pending.paymentRecord.status, "VERIFIED");
+    assert.equal((await prisma.medicalCertificate.findUniqueOrThrow({ where: { id: missingAccount.id } })).status, "READY_FOR_RELEASE");
+    await prisma.user.update({ where: { id: otherPatient.id }, data: { firebaseUid: `supabase:${randomUUID()}` } });
+    await reconcilePaidMedicalRequests();
+    const recovered = await prisma.medicalRequest.findUniqueOrThrow({ where: { id: missingAccount.requestId } });
+    assert.equal(recovered.status, "RELEASED");
+    assert.equal(recovered.completedById, null);
   });
 
   await check("unsigned, stale, or mismatched documents cannot print or complete as signed certificates", async () => {
@@ -363,6 +476,37 @@ try {
     }
     assert.equal((await prisma.medicalRequest.findUniqueOrThrow({ where: { id: original.requestId } })).completedAt, null);
     assert.equal((await prisma.medicalCertificate.findUniqueOrThrow({ where: { id: original.id } })).status, "READY_FOR_RELEASE");
+  });
+
+  await check("a mismatched online document preserves verified payment and recovers once its original file is restored", async () => {
+    const record = await prepare(online, "ONLINE");
+    const before = await prisma.medicalRequest.findUniqueOrThrow({ where: { id: record.requestId } });
+    await prisma.medicalRequest.update({
+      where: { id: record.requestId }, data: { documentStoragePath: `${before.documentStoragePath}.changed` },
+    });
+    await receiveCash(record);
+    const pending = await prisma.medicalRequest.findUniqueOrThrow({
+      where: { id: record.requestId }, include: { paymentRecord: true },
+    });
+    assert.equal(pending.status, "READY_FOR_RELEASE");
+    assert.equal(pending.paymentRecord.status, "VERIFIED");
+    assert.equal(await prisma.notification.count({ where: {
+      medicalRequestId: record.requestId, userId: online.id, title: "Your document is ready online",
+    } }), 0);
+    assert.equal(await prisma.notification.count({ where: {
+      medicalRequestId: record.requestId, userId: secretary.id, title: "Patient payment verified",
+    } }), 1);
+    await prisma.medicalRequest.update({
+      where: { id: record.requestId }, data: { documentStoragePath: before.documentStoragePath },
+    });
+    await Promise.all([reconcilePaidMedicalRequests(), reconcilePaidMedicalRequests()]);
+    assert.equal((await prisma.medicalRequest.findUniqueOrThrow({ where: { id: record.requestId } })).status, "RELEASED");
+    assert.equal(await prisma.notification.count({ where: {
+      medicalRequestId: record.requestId, userId: online.id, title: "Your document is ready online",
+    } }), 1);
+    assert.equal(await prisma.notification.count({ where: {
+      medicalRequestId: record.requestId, userId: secretary.id, title: "Patient payment verified",
+    } }), 1);
   });
 
   console.log(`${checks} secretary certificate fulfillment groups passed.`);

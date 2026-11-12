@@ -5,6 +5,8 @@ export const terminalAppointmentStatuses = [
   "EXPIRED",
 ];
 
+export const APPOINTMENT_CHECK_IN_GRACE_MINUTES = 15;
+
 export function appointmentTimeToMinutes(value) {
   const [hours, minutes] = value.split(":").map(Number);
   return hours * 60 + minutes;

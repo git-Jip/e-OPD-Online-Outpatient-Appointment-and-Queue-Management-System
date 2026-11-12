@@ -90,7 +90,7 @@ The Approval and Rejection Review submodule allows the secretary to approve pend
 
 ### 1.3.3 Today and History Views
 
-The Today and History Views submodule provides views for pending requests, today's active appointments, and appointment history. Today is fixed to the current clinic date and does not display a date picker. Appointment history opens on all completed consultations for the assigned doctor, including consultations completed today, and provides an optional date selector. Other closed outcomes remain available through the history status selector.
+The Today and History Views submodule opens on Today's appointments for the current clinic date. Other date shows upcoming bookings and provides an optional date filter. Booked appointment cards in both views appear in ascending order by visit date and start time. Appointment history opens on all completed consultations for the assigned doctor, including consultations completed today, and provides an optional date selector. Other closed outcomes are available under Other outcomes.
 
 ### 1.3.4 Appointment Cancellation
 
@@ -224,7 +224,7 @@ The Request Review Cards submodule displays each medical request with request ty
 
 ### 1.7.3 Preparation Handoff
 
-The Preparation Handoff submodule sends approved requests to the assigned doctor for document upload, replacement, removal, and release. A verified payment is required before the doctor can release a prepared document; a fully paid secretary-recorded payment becomes verified when the secretary records it.
+The Preparation Handoff submodule sends approved requests to the assigned doctor for document upload, replacement, and removal. A prepared online copy is sent automatically after its own bill is verified, and the assigned secretary receives a payment notification. Fully paid secretary-recorded cash and full-discount settlements also trigger automatic online delivery. Hospital pickup requires the secretary to confirm the physical handover. A Retry sending action supports a paid online request awaiting successful delivery.
 
 ### 1.7.4 Request Status Actions
 

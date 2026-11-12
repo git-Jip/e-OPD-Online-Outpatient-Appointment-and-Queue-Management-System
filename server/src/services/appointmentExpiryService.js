@@ -1,9 +1,15 @@
-import { operationNow } from "../config/operationContext.js";
+import { afterOperationCommit, operationNow } from "../config/operationContext.js";
 import { patientAccountUserId } from "./patientRecordAccessService.js";
 import { getBusinessDateText, getBusinessTimeText } from "../common/utils/date.js";
 import { runSerializableTransaction } from "../common/utils/transaction.js";
 import { prisma } from "../config/prisma.js";
+import { publishDataChanged } from "../realtime.js";
 import { resolveClinicEndTime } from "./clinicEndTimeService.js";
+import {
+  APPOINTMENT_CHECK_IN_GRACE_MINUTES,
+  appointmentMinutesToTime,
+  appointmentTimeToMinutes,
+} from "./appointmentIntervals.js";
 
 const unfinishedAppointmentStatuses = [
   "PENDING",
@@ -17,14 +23,24 @@ function toDatabaseDate(dateString) {
   return new Date(`${dateString}T00:00:00.000Z`);
 }
 
+function missedAppointmentArrival(appointment, priorDate, arrivalCutoff) {
+  if (appointment.bookingPath !== "APPOINTMENT" || appointment.status !== "CONFIRMED" ||
+      appointment.checkedInAt || appointment.queue) return false;
+  return priorDate || appointment.startTime < arrivalCutoff;
+}
+
 /**
- * Resolves unfinished visits as no-shows at the final clinic end, including
- * overdue visits after downtime. Keeps the existing export for read callers.
+ * Resolves unarrived booked visits after their arrival grace period and other
+ * unfinished visits at final clinic end, including overdue visits after downtime.
  */
 export async function expirePastAppointments(scope = {}) {
   const now = scope.now ?? operationNow();
   const currentDateText = scope.currentDateText ?? getBusinessDateText(now);
   const currentTimeText = scope.currentTimeText ?? getBusinessTimeText(now);
+  // Arrival remains valid throughout the last minute of the check-in window.
+  const arrivalCutoff = appointmentMinutesToTime(
+    Math.max(0, appointmentTimeToMinutes(currentTimeText) - APPOINTMENT_CHECK_IN_GRACE_MINUTES),
+  );
   const queueSession = scope.queueSessionId
     ? await prisma.queueSession.findUnique({
         where: { id: scope.queueSessionId },
@@ -59,12 +75,14 @@ export async function expirePastAppointments(scope = {}) {
       prisma,
       async (transaction) => {
         const appointmentDateText = candidate.appointmentDate.toISOString().slice(0, 10);
-        if (appointmentDateText === currentDateText) {
+        const priorDate = appointmentDateText < currentDateText;
+        let clinicEnded = priorDate;
+        if (!clinicEnded) {
           const clinicEndTime = await resolveClinicEndTime(
             { doctorId: candidate.doctorId, clinicDate: candidate.appointmentDate },
             transaction,
           );
-          if (!clinicEndTime || currentTimeText < clinicEndTime) return 0;
+          clinicEnded = Boolean(clinicEndTime && currentTimeText >= clinicEndTime);
         }
 
         const appointments = await transaction.appointment.findMany({
@@ -72,6 +90,10 @@ export async function expirePastAppointments(scope = {}) {
             ...candidateWhere,
             doctorId: candidate.doctorId,
             appointmentDate: candidate.appointmentDate,
+            ...(!clinicEnded ? {
+              bookingPath: "APPOINTMENT", status: "CONFIRMED", checkedInAt: null, queue: { is: null },
+              startTime: { lt: arrivalCutoff },
+            } : {}),
           },
           select: { id: true },
           orderBy: { id: "asc" },
@@ -92,6 +114,9 @@ export async function expirePastAppointments(scope = {}) {
             where: { id },
             select: {
               status: true,
+              bookingPath: true,
+              startTime: true,
+              checkedInAt: true,
               patient: { select: { userId: true } },
               queue: {
                 select: {
@@ -108,15 +133,21 @@ export async function expirePastAppointments(scope = {}) {
             !unfinishedAppointmentStatuses.includes(appointment.status) ||
             appointment.queue?.status === "SERVING"
           ) continue;
+          const missedArrival = missedAppointmentArrival(appointment, priorDate, arrivalCutoff);
+          if (!clinicEnded && !missedArrival) continue;
 
           const updated = await transaction.appointment.updateMany({
             where: {
               id,
-              status: { in: unfinishedAppointmentStatuses },
-              OR: [
-                { queue: { is: null } },
-                { queue: { is: { status: { not: "SERVING" } } } },
-              ],
+              ...(missedArrival ? {
+                bookingPath: "APPOINTMENT", status: "CONFIRMED", checkedInAt: null, queue: { is: null },
+              } : {
+                status: { in: unfinishedAppointmentStatuses },
+                OR: [
+                  { queue: { is: null } },
+                  { queue: { is: { status: { not: "SERVING" } } } },
+                ],
+              }),
             },
             data: { status: "NO_SHOW" },
           });
@@ -150,8 +181,18 @@ export async function expirePastAppointments(scope = {}) {
               channel: "IN_APP",
               status: "SENT",
               title: "Visit marked as no show",
-              message: `Your visit for ${appointmentDateText} was marked as no show because clinic hours have ended.`,
+              message: missedArrival
+                ? `Your appointment for ${appointmentDateText} at ${appointment.startTime} was marked as no show because the ${APPOINTMENT_CHECK_IN_GRACE_MINUTES}-minute arrival grace period has ended.`
+                : `Your visit for ${appointmentDateText} was marked as no show because clinic hours have ended.`,
               sentAt: now,
+            },
+          });
+          await transaction.auditTrail.create({
+            data: {
+              action: "APPOINTMENT_NO_SHOW", entityType: "APPOINTMENT", entityId: id,
+              oldValues: { status: appointment.status },
+              newValues: { status: "NO_SHOW", automatic: true,
+                reason: missedArrival ? "ARRIVAL_GRACE_EXPIRED" : "CLINIC_HOURS_ENDED" },
             },
           });
         }
@@ -160,5 +201,6 @@ export async function expirePastAppointments(scope = {}) {
       { transactionOptions: { timeout: 30_000 } },
     );
   }
+  if (noShowCount > 0 && !afterOperationCommit(publishDataChanged)) publishDataChanged();
   return noShowCount;
 }

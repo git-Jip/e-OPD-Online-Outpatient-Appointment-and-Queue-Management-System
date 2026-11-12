@@ -1,6 +1,7 @@
 import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DiagnosisInput } from "../../components/common/DiagnosisInput.jsx";
+import { ConfirmDialog } from "../../components/common/ConfirmDialog.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
@@ -10,13 +11,16 @@ import { getApiError } from "../../services/api.js";
 import {
   callSecretaryAppointmentPatient,
   cancelDoctorAppointment,
+  finishDoctorAppointmentConsultation,
   getDoctorAppointments,
+  markDoctorAppointmentNoShow,
   saveDoctorAppointmentDiagnosis,
   updateSecretaryQueueStatus,
 } from "../../services/doctorModuleService.js";
 import {
   getAppointmentCallWindow,
   getHospitalDateText,
+  isAppointmentStartReached,
 } from "../../utils/appointmentCheckInWindow.js";
 import { Pager } from "../../components/common/Pager.jsx";
 
@@ -38,6 +42,7 @@ const historyStatuses = [
   "NO_SHOW",
   "EXPIRED",
 ];
+const doctorHistoryStatuses = ["COMPLETED", "CANCELLED", "NO_SHOW"];
 const closedStatuses = new Set(historyStatuses);
 const activeTodayStatuses = new Set([
   "PENDING",
@@ -164,8 +169,6 @@ export function DoctorAppointmentsPage({
   headerEyebrow = "Doctor workspace",
   headerTitle = "Appointment monitoring",
   headerDescription = "Review booked times, called patients, and consultations.",
-  headerVariant = "hero",
-  defaultDate = today,
   showSecretaryViews = false,
 } = {}) {
   const [appointments, setAppointments] = useState([]);
@@ -175,21 +178,24 @@ export function DoctorAppointmentsPage({
   const [summary, setSummary] = useState({ total: 0 });
   // Open on today; other dates keep future bookings accessible.
   const [view, setView] = useState(defaultDoctorView);
-  const [date, setDate] = useState(showSecretaryViews ? "" : defaultDate);
+  const [date, setDate] = useState("");
   const [status, setStatus] = useState("");
   const [cancelId, setCancelId] = useState("");
   const [reason, setReason] = useState("");
   const [diagnosisId, setDiagnosisId] = useState("");
   const [diagnosis, setDiagnosis] = useState("");
   const [savingDiagnosisId, setSavingDiagnosisId] = useState("");
+  const diagnosisActionRef = useRef(false);
+  const [noShowTarget, setNoShowTarget] = useState(null);
+  const [noShowBusy, setNoShowBusy] = useState(false);
+  const [noShowError, setNoShowError] = useState("");
+  const noShowActionRef = useRef(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [assigningAppointmentId, setAssigningAppointmentId] = useState("");
   const [queueActionKey, setQueueActionKey] = useState("");
   const queueActionRef = useRef(false);
   const [currentTime, setCurrentTime] = useState(() => new Date());
-  const visibleStatuses = view === "HISTORY" ? historyStatuses : statuses;
-  const statusDefaultLabel = view === "HISTORY" ? "All history statuses" : "Active statuses";
 
   const loadAppointments = useCallback(async () => {
     setError("");
@@ -257,13 +263,9 @@ export function DoctorAppointmentsPage({
   useRealtimeRefresh(loadAppointments);
 
   useEffect(() => {
-    if (!showSecretaryViews) {
-      return undefined;
-    }
-
     const timer = window.setInterval(() => setCurrentTime(new Date()), 30000);
     return () => window.clearInterval(timer);
-  }, [showSecretaryViews]);
+  }, []);
 
   useEffect(() => {
     if (!diagnosisId) {
@@ -338,7 +340,8 @@ export function DoctorAppointmentsPage({
     }
   }
 
-  async function handleDiagnosis(appointmentId) {
+  async function handleDiagnosis(appointmentId, finishConsultation = false) {
+    if (diagnosisActionRef.current) return;
     setError("");
     setMessage("");
 
@@ -353,22 +356,45 @@ export function DoctorAppointmentsPage({
       );
       return;
     }
-
+    if (finishConsultation && diagnosisId === appointmentId) return;
     try {
+      diagnosisActionRef.current = true;
       setSavingDiagnosisId(appointmentId);
-      await saveDoctorAppointmentDiagnosis(appointmentId, diagnosis, { finishConsultation: true });
-      setMessage("Diagnosis saved and consultation completed.");
+      if (finishConsultation) {
+        await finishDoctorAppointmentConsultation(appointmentId);
+      } else {
+        await saveDoctorAppointmentDiagnosis(appointmentId, diagnosis);
+      }
+      setMessage(finishConsultation ? "Consultation completed." : "Diagnosis saved.");
       setDiagnosisId("");
       setDiagnosis("");
       await loadAppointments();
     } catch (requestError) {
       setError(getApiError(requestError));
     } finally {
+      diagnosisActionRef.current = false;
       setSavingDiagnosisId("");
     }
   }
 
-  const isCompactHeader = headerVariant === "compact";
+  async function confirmNoShow() {
+    if (noShowActionRef.current || !noShowTarget) return;
+    noShowActionRef.current = true;
+    setNoShowBusy(true);
+    setNoShowError("");
+    setMessage("");
+    try {
+      await markDoctorAppointmentNoShow(noShowTarget.id);
+      setNoShowTarget(null);
+      setMessage("Patient marked as no-show.");
+      await loadAppointments();
+    } catch (requestError) {
+      setNoShowError(getApiError(requestError));
+    } finally {
+      noShowActionRef.current = false;
+      setNoShowBusy(false);
+    }
+  }
 
   const tabButtonClass = (isActive) =>
     `rounded-lg px-4 py-2.5 text-sm font-semibold transition ${
@@ -379,6 +405,8 @@ export function DoctorAppointmentsPage({
 
   // Today stays whole for clinic work; other dates and history are paged.
   const isHistoryView = view === "HISTORY";
+  const showDateFilter = view === "FILTERS" || (showSecretaryViews && isHistoryView);
+  const showStatusFilter = !showSecretaryViews && view !== "FILTERS";
   const secretaryCompleted = showSecretaryViews && isHistoryView
     ? appointments.filter((appointment) => appointment.status === "COMPLETED")
     : [];
@@ -421,14 +449,19 @@ export function DoctorAppointmentsPage({
       )
     : appointments;
 
-  // The operational board retains service order; appointment records show new bookings first.
   const liveAppointments = isHistoryView
     ? appointments
-    : [...cardAppointments].sort(
-        (left, right) =>
+    : [...cardAppointments].sort((left, right) => {
+        const scheduledOrder = showSecretaryViews
+          ? left.appointmentDate.localeCompare(right.appointmentDate) ||
+            left.startTime.localeCompare(right.startTime)
+          : 0;
+        return (
+          scheduledOrder ||
           String(right.createdAt ?? "").localeCompare(String(left.createdAt ?? "")) ||
-          String(right.id).localeCompare(String(left.id)),
-      );
+          String(right.id).localeCompare(String(left.id))
+        );
+      });
   const otherDatesPageCount = Math.max(
     1,
     Math.ceil(liveAppointments.length / otherDatesPerPage),
@@ -445,66 +478,83 @@ export function DoctorAppointmentsPage({
           currentOtherDatesPage * otherDatesPerPage,
         )
       : liveAppointments;
+  const bookedCount = `${summary.total} booked ${summary.total === 1 ? "appointment" : "appointments"}`;
+  const historyCount = showSecretaryViews
+    ? `${secretaryCompleted.length} completed · ${secretaryOtherOutcomes.length} other outcomes`
+    : `${summary.total} ${summary.total === 1 ? "history record" : "history records"}`;
 
   return (
     <section>
-      {isCompactHeader ? (
-        <>
-          <PageHeader icon="calendar" eyebrow={headerEyebrow} title={headerTitle} description={headerDescription} />
-          <div className="mt-5 overflow-hidden rounded-2xl border border-hairline bg-white">
-            <div className="flex flex-wrap items-center justify-between gap-3 p-3 sm:px-4">
-              <nav aria-label="Appointment views" className="flex flex-wrap gap-1 rounded-xl bg-canvas-soft p-1">
-                {[
-                  ["TODAY", "Today's appointments"],
-                  ["FILTERS", "Other date"],
-                  ["HISTORY", "History"],
-                ].map(([nextView, label]) => (
-                  <button
-                    key={nextView}
-                    type="button"
-                    aria-pressed={view === nextView}
-                    data-view-tab
-                    onClick={() => { setView(nextView); setDate(""); setStatus(""); }}
-                    className={tabButtonClass(view === nextView)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </nav>
-              <p className="px-1 text-sm font-medium text-ink-soft">
-                {view === "HISTORY"
-                  ? `${secretaryCompleted.length} completed · ${secretaryOtherOutcomes.length} other outcomes`
-                  : view === "TODAY"
-                    ? `${summary.total} booked ${summary.total === 1 ? "appointment" : "appointments"} today`
-                    : `${summary.total} booked ${summary.total === 1 ? "appointment" : "appointments"}`}
-              </p>
-            </div>
-            {isHistoryView || view === "FILTERS" ? (
-              <div className="flex flex-wrap items-end gap-3 border-t border-hairline bg-canvas-soft/40 px-4 py-3 sm:justify-end">
-                <label className="w-full max-w-56 text-xs font-semibold uppercase tracking-wide text-ink-soft">
-                  {isHistoryView ? "History date" : "Appointment date"}
-                  <input
-                    type="date"
-                    max={isHistoryView ? today : undefined}
-                    value={date}
-                    onChange={(event) => setDate(event.target.value)}
-                    className="aesthetic-input mt-1.5 py-2"
-                  />
-                </label>
-                {date ? (
-                  <button type="button" onClick={() => setDate("")} className="quiet-action mb-0.5 px-4 py-2 text-sm">
-                    Clear date
-                  </button>
-                ) : (
-                  <span className="pb-2 text-sm text-ink-soft">Showing all dates</span>
-                )}
-              </div>
-            ) : null}
+      <PageHeader icon="calendar" eyebrow={headerEyebrow} title={headerTitle} description={headerDescription} />
+      <div className="mt-5 overflow-hidden rounded-2xl border border-hairline bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-3 p-3 sm:px-4">
+          <nav aria-label="Appointment views" className="flex flex-wrap gap-1 rounded-xl bg-canvas-soft p-1">
+            {[
+              ["TODAY", "Today's appointments"],
+              ["FILTERS", "Other date"],
+              ["HISTORY", "History"],
+            ].map(([nextView, label]) => (
+              <button
+                key={nextView}
+                type="button"
+                aria-pressed={view === nextView}
+                data-view-tab
+                onClick={() => {
+                  setView(nextView);
+                  setDate("");
+                  if (showSecretaryViews || nextView === "FILTERS") setStatus("");
+                }}
+                className={tabButtonClass(view === nextView)}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+          <p className="px-1 text-sm font-medium text-ink-soft">
+            {isHistoryView ? historyCount : `${bookedCount}${view === "TODAY" ? " today" : ""}`}
+          </p>
+        </div>
+        {showDateFilter ? (
+          <div className="flex flex-wrap items-end gap-3 border-t border-hairline bg-canvas-soft/40 px-4 py-3 sm:justify-end">
+            <label className="w-full max-w-56 text-xs font-semibold uppercase tracking-wide text-ink-soft">
+              {isHistoryView ? "History date" : "Appointment date"}
+              <input
+                type="date"
+                max={isHistoryView ? today : undefined}
+                value={date}
+                onChange={(event) => setDate(event.target.value)}
+                className="aesthetic-input mt-1.5 py-2"
+              />
+            </label>
+            {date ? (
+              <button type="button" onClick={() => setDate("")} className="quiet-action mb-0.5 px-4 py-2 text-sm">
+                Clear date
+              </button>
+            ) : (
+              <span className="pb-2 text-sm text-ink-soft">Showing all dates</span>
+            )}
           </div>
-        </>
-      ) : (
-        <PageHeader icon="calendar" eyebrow={headerEyebrow} title={headerTitle} description={headerDescription} />
-      )}
+        ) : null}
+        {showStatusFilter ? (
+          <div className="flex border-t border-hairline bg-canvas-soft/40 px-4 py-3 sm:justify-end">
+            <label className="w-full max-w-56 text-xs font-semibold uppercase tracking-wide text-ink-soft">
+              Status
+              <SearchableSelect
+                value={status}
+                onChange={(event) => setStatus(event.target.value)}
+                className="aesthetic-input mt-1.5 py-2 normal-case"
+              >
+                <option value="">{isHistoryView ? "All status" : "Active statuses"}</option>
+                {(isHistoryView ? doctorHistoryStatuses : statuses).map((item) => (
+                  <option key={item} value={item}>
+                    {({ CONFIRMED: "Booked", CHECKED_IN: "Registered at clinic", IN_QUEUE: "Registered or called", IN_CONSULTATION: "In consultation" })[item] || item.replaceAll("_", " ")}
+                  </option>
+                ))}
+              </SearchableSelect>
+            </label>
+          </div>
+        ) : null}
+      </div>
 
       {message ? (
         <div className="status-success">
@@ -516,160 +566,6 @@ export function DoctorAppointmentsPage({
           {error}
         </div>
       ) : null}
-
-      {isCompactHeader ? null : showSecretaryViews ? (
-        <div className="mt-6 flex flex-wrap gap-2 rounded-xl border border-brand-100 bg-white p-2">
-          <button
-            type="button"
-            data-view-tab
-            aria-pressed={view === "TODAY"}
-            onClick={() => {
-              setView("TODAY");
-              setStatus("");
-            }}
-            className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
-              view === "TODAY"
-                ? "bg-accent-cta text-white"
-                : "text-ink-soft hover:bg-brand-50 hover:text-brand-800"
-            }`}
-          >
-            Today
-          </button>
-          <button
-            type="button"
-            data-view-tab
-            aria-pressed={view === "HISTORY"}
-            onClick={() => {
-              setView("HISTORY");
-              setStatus("COMPLETED");
-            }}
-            className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
-              view === "HISTORY"
-                ? "bg-accent-cta text-white"
-                : "text-ink-soft hover:bg-brand-50 hover:text-brand-800"
-            }`}
-          >
-            Appointment history
-          </button>
-        </div>
-      ) : (
-        <div className="mt-6 flex flex-wrap gap-2 rounded-xl border border-brand-100 bg-white p-2">
-          <button
-            type="button"
-            data-view-tab
-            aria-pressed={view === "TODAY"}
-            onClick={() => {
-              setView("TODAY");
-              setDate(today);
-            }}
-            className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
-              view === "TODAY"
-                ? "bg-accent-cta text-white"
-                : "text-ink-soft hover:bg-brand-50 hover:text-brand-800"
-            }`}
-          >
-            Today
-          </button>
-          <button
-            type="button"
-            data-view-tab
-            aria-pressed={view === "FILTERS"}
-            onClick={() => {
-              setView("FILTERS");
-              setDate("");
-              setStatus("");
-            }}
-            className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
-              view === "FILTERS"
-                ? "bg-accent-cta text-white"
-                : "text-ink-soft hover:bg-brand-50 hover:text-brand-800"
-            }`}
-          >
-            Other date
-          </button>
-          <button
-            type="button"
-            data-view-tab
-            aria-pressed={view === "HISTORY"}
-            onClick={() => setView("HISTORY")}
-            className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
-              view === "HISTORY"
-                ? "bg-accent-cta text-white"
-                : "text-ink-soft hover:bg-brand-50 hover:text-brand-800"
-            }`}
-          >
-            History
-          </button>
-        </div>
-      )}
-
-      {isCompactHeader ? null : (
-      <div
-        className={`mt-6 grid gap-4 ${
-          (showSecretaryViews && view === "HISTORY") ||
-          (!showSecretaryViews && view === "FILTERS")
-            ? "sm:grid-cols-3"
-            : "sm:grid-cols-2"
-        }`}
-      >
-        <div className="rounded-xl border border-brand-100 bg-white p-5">
-          <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">
-            {view === "HISTORY"
-              ? status === "COMPLETED"
-                ? "Completed consultations"
-                : "History records"
-              : view === "TODAY"
-                ? "Today's appointments"
-                : "Matching appointments"}
-          </p>
-          <p className="mt-1 text-3xl font-semibold text-brand-900">
-            {summary.total}
-          </p>
-        </div>
-        {(showSecretaryViews && view === "HISTORY") ||
-        (!showSecretaryViews && view === "FILTERS") ? (
-          <div className="rounded-xl border border-hairline bg-white p-4 text-sm font-semibold text-ink">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label htmlFor="doctor-appointment-date">
-                {showSecretaryViews ? "History date (optional)" : "Appointment date (optional)"}
-              </label>
-              {date ? (
-                <button type="button" onClick={() => setDate("")} className="text-xs font-medium text-brand-800 underline underline-offset-2">
-                  Clear date
-                </button>
-              ) : null}
-            </div>
-            <input
-              id="doctor-appointment-date"
-              type="date"
-              max={showSecretaryViews ? today : undefined}
-              value={date}
-              onChange={(event) => setDate(event.target.value)}
-              className="aesthetic-input mt-2 py-2.5"
-            />
-          </div>
-        ) : null}
-        <label className="rounded-xl border border-hairline bg-white p-4 text-sm font-semibold text-ink">
-          Status
-          <SearchableSelect
-            value={status}
-            onChange={(event) => setStatus(event.target.value)}
-            className="aesthetic-input mt-2 py-2.5 disabled:bg-canvas-muted disabled:text-ink-soft"
-          >
-            {showSecretaryViews && view === "HISTORY" ? null : (
-              <option value="" disabled={showSecretaryViews} hidden={showSecretaryViews}>
-                {statusDefaultLabel}
-              </option>
-            )}
-            {visibleStatuses.map((item) => (
-              <option key={item} value={item}>
-                {({ CONFIRMED: "Booked", CHECKED_IN: "Registered at clinic", IN_QUEUE: "Registered or called", IN_CONSULTATION: "In consultation" })[item] || item.replaceAll("_", " ")}
-              </option>
-            ))}
-          </SearchableSelect>
-        </label>
-      </div>
-      )}
 
       {showAppointmentBoard ? (
         <section className="mt-6 overflow-hidden rounded-xl border border-hairline bg-white">
@@ -891,9 +787,18 @@ export function DoctorAppointmentsPage({
               callWindow.canCall;
             const canRecordDiagnosis =
               !showSecretaryViews && isNowServing(appointment);
-            /* The booked patient's line is run from here now. Only a
-               secretary gets these: a doctor records the diagnosis, the
-               counter moves the queue. */
+            const canMarkNoShow = !showSecretaryViews &&
+              isAppointmentStartReached(appointment, currentTime) &&
+              ["CONFIRMED", "CHECKED_IN", "IN_QUEUE"].includes(appointment.status) &&
+              (!appointment.queue || ["WAITING", "CALLED"].includes(appointment.queue.status));
+            const noShowButton = canMarkNoShow ? (
+              <button type="button" disabled={noShowBusy}
+                onClick={() => { setNoShowTarget(appointment); setNoShowError(""); }}
+                className="quiet-action rounded-xl px-4 py-2 text-sm text-danger-700 disabled:opacity-60">
+                No show
+              </button>
+            ) : null;
+            // The secretary calls booked patients and starts consultations.
             const queueStatus = appointment.queue?.status;
             const runsQueueFromCard =
               showSecretaryViews && appointment.queue?.lane === "APPOINTMENT";
@@ -915,79 +820,50 @@ export function DoctorAppointmentsPage({
             return (
               <article
                 key={appointment.id}
-                className={showSecretaryViews
-                  ? "rounded-2xl border border-hairline bg-white p-5"
-                  : "rounded-xl border border-brand-100 bg-white p-5 transition hover:border-brand-300"}
+                className="rounded-2xl border border-hairline bg-white p-5"
               >
-              {showSecretaryViews ? (
-                <>
-                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-hairline pb-4">
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">
-                        Booked appointment
-                      </p>
-                      <h2 className="mt-1 text-lg font-semibold text-ink">{appointment.patient.name}</h2>
-                      <p className="mt-1 text-sm text-ink-soft">
-                        {[appointment.patient.contactNumber, appointment.patient.email].filter(Boolean).join(" · ")}
-                      </p>
-                    </div>
-                    <AppointmentVisitStatus appointment={appointment} audience="personnel" />
-                  </div>
-                  <div className="mt-4 grid gap-4 text-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.5fr)]">
-                    <div>
-                      <p className="text-xs font-medium text-ink-soft">Visit date</p>
-                      <p className="mt-1 font-semibold text-ink">{appointment.appointmentDate}</p>
-                    </div>
-                    <div>
-                      <p className="text-xs font-medium text-ink-soft">Booked time</p>
-                      <p className="mt-1 font-semibold text-ink">{appointment.startTime}–{appointment.endTime}</p>
-                    </div>
-                    <div>
-                      <p className="text-xs font-medium text-ink-soft">Checkup concern</p>
-                      <p className="mt-1 text-ink">{appointment.reasonForVisit || "Not provided"}</p>
-                    </div>
-                  </div>
-                </>
-              ) : (
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div>
-                    <p className="text-lg font-semibold text-ink-soft">
-                      {appointment.patient.name}
-                    </p>
-                    <p className="text-sm text-ink-soft">
-                      {appointment.patient.contactNumber} |{" "}
-                      {appointment.patient.email}
-                    </p>
-                    <p className="mt-3 font-medium text-ink">
-                      {appointment.appointmentDate} |{" "}
-                      {appointment.bookingPath === "SCHEDULE"
-                        ? "Clinic queue"
-                        : `${appointment.startTime} - ${appointment.endTime}`}
-                    </p>
-                    <p className="mt-1 text-sm text-ink-soft">
-                      {appointment.source.replaceAll("_", " ")}
-                    </p>
-                    {appointment.reasonForVisit ? (
-                      <p className="mt-2 text-sm text-ink-soft">
-                        Checkup concern: {appointment.reasonForVisit}
-                      </p>
-                    ) : null}
-                    {appointment.diagnosis ? (
-                      <p className="mt-2 rounded-lg border border-success-100 bg-success-50 px-3 py-2 text-sm font-semibold text-success-800">
-                        Diagnosis: {appointment.diagnosis}
-                      </p>
-                    ) : null}
-                    {appointment.cancellationReason ? (
-                      <p className="mt-2 text-sm text-danger-600">
-                        Cancellation: {appointment.cancellationReason}
-                      </p>
-                    ) : null}
-                  </div>
-                  <AppointmentVisitStatus appointment={appointment} audience="personnel" />
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-hairline pb-4">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">
+                    Booked appointment
+                  </p>
+                  <h2 className="mt-1 text-lg font-semibold text-ink">{appointment.patient.name}</h2>
+                  <p className="mt-1 break-words text-sm text-ink-soft">
+                    {[
+                      appointment.patient.contactNumber,
+                      appointment.patient.email,
+                      !showSecretaryViews && appointment.source?.replaceAll("_", " "),
+                    ].filter(Boolean).join(" · ")}
+                  </p>
                 </div>
-              )}
+                <AppointmentVisitStatus appointment={appointment} audience="personnel" />
+              </div>
+              <div className="mt-4 grid gap-4 text-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.5fr)]">
+                <div>
+                  <p className="text-xs font-medium text-ink-soft">Visit date</p>
+                  <p className="mt-1 font-semibold text-ink">{appointment.appointmentDate}</p>
+                </div>
+                <div>
+                  <p className="text-xs font-medium text-ink-soft">Booked time</p>
+                  <p className="mt-1 font-semibold text-ink">{appointment.startTime}–{appointment.endTime}</p>
+                </div>
+                <div>
+                  <p className="text-xs font-medium text-ink-soft">Checkup concern</p>
+                  <p className="mt-1 text-ink">{appointment.reasonForVisit || "Not provided"}</p>
+                </div>
+              </div>
 
               {showSecretaryViews ? <PriorityRequestSummary priority={appointment.priority} canView /> : null}
+              {!showSecretaryViews && appointment.diagnosis ? (
+                <p className="mt-3 rounded-lg border border-success-100 bg-success-50 px-3 py-2 text-sm font-semibold text-success-800">
+                  Diagnosis: {appointment.diagnosis}
+                </p>
+              ) : null}
+              {!showSecretaryViews && appointment.cancellationReason ? (
+                <p className="mt-3 text-sm text-danger-600">
+                  Cancellation: {appointment.cancellationReason}
+                </p>
+              ) : null}
               {appointment.rejectionReason ? (
                 <p className="mt-3 text-sm font-semibold text-danger-700">
                   Rejection: {appointment.rejectionReason}
@@ -998,10 +874,10 @@ export function DoctorAppointmentsPage({
                 diagnosisId === appointment.id ? (
                   <div className="mt-4 rounded-xl border border-success-100 bg-success-50/80 p-4">
                     <p className="text-sm font-semibold text-success-900">
-                      Record diagnosis
+                      {appointment.diagnosis ? "Edit diagnosis" : "Record diagnosis"}
                     </p>
                     <p className="mt-1 text-sm leading-6 text-success-700">
-                      Saving the diagnosis finishes this consultation and moves the visit to history.
+                      Save the diagnosis, then choose Finish when the consultation is complete.
                     </p>
                     <DiagnosisInput value={diagnosis} onChange={(event) => setDiagnosis(event.target.value)} disabled={savingDiagnosisId === appointment.id} />
                     <div className="mt-3 flex flex-wrap gap-2">
@@ -1011,7 +887,7 @@ export function DoctorAppointmentsPage({
                         disabled={diagnosis.trim().length < 3 || savingDiagnosisId === appointment.id}
                         className="primary-action rounded-xl px-4 py-2 text-sm disabled:opacity-60"
                       >
-                        {savingDiagnosisId === appointment.id ? "Saving..." : "Save diagnosis and finish"}
+                        {savingDiagnosisId === appointment.id ? "Saving..." : "Save diagnosis"}
                       </button>
                       <button
                         type="button"
@@ -1030,13 +906,22 @@ export function DoctorAppointmentsPage({
                   <div className="mt-4 flex flex-wrap gap-2">
                     <button
                       type="button"
+                      disabled={savingDiagnosisId === appointment.id}
                       onClick={() => {
                         setDiagnosisId(appointment.id);
                         setDiagnosis(appointment.diagnosis ?? "");
                       }}
-                      className="primary-action rounded-xl px-4 py-2 text-sm"
+                      className={appointment.diagnosis ? "quiet-action rounded-xl px-4 py-2 text-sm" : "primary-action rounded-xl px-4 py-2 text-sm"}
                     >
                       {appointment.diagnosis ? "Edit diagnosis" : "Record diagnosis"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDiagnosis(appointment.id, true)}
+                      disabled={savingDiagnosisId === appointment.id || (appointment.diagnosis?.trim().length ?? 0) < 3}
+                      className="primary-action rounded-xl px-4 py-2 text-sm disabled:opacity-60"
+                    >
+                      {savingDiagnosisId === appointment.id ? "Finishing..." : "Finish"}
                     </button>
                   </div>
                 )
@@ -1053,9 +938,12 @@ export function DoctorAppointmentsPage({
                   </button>
                 </div>
               ) : isWaitingForTurn ? (
-                <p className="mt-4 text-sm font-semibold text-ink-soft">
-                  Diagnosis entry becomes available after the secretary starts the consultation.
-                </p>
+                <div className="mt-4 space-y-3">
+                  <p className="text-sm font-semibold text-ink-soft">
+                    Diagnosis entry becomes available after the secretary starts the consultation.
+                  </p>
+                  {noShowButton}
+                </div>
               ) : cancellable.includes(appointment.status) ? (
                 cancelId === appointment.id ? (
                   <div className="mt-4 rounded-xl border border-danger-100 bg-danger-50/80 p-4">
@@ -1161,6 +1049,7 @@ export function DoctorAppointmentsPage({
                     >
                       Cancel appointment
                     </button>
+                    {noShowButton}
                   </div>
                 )
               ) : null}
@@ -1195,6 +1084,12 @@ export function DoctorAppointmentsPage({
         ) : null}
       </div>
       )}
+      {noShowTarget ? (
+        <ConfirmDialog open title="Mark patient as no-show?" confirmLabel="Mark no show" cancelLabel="Keep appointment"
+          description={`Mark ${noShowTarget.patient.name} as absent for this appointment?`}
+          tone="danger" busy={noShowBusy} error={noShowError} onConfirm={confirmNoShow}
+          onCancel={() => { if (!noShowBusy) setNoShowTarget(null); }} />
+      ) : null}
     </section>
   );
 }

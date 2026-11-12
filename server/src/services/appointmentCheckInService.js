@@ -6,17 +6,13 @@ import {
 } from "../common/utils/date.js";
 import { assignQueueEntry } from "./queueService.js";
 import { restorePatient } from "./patientArchiveService.js";
+import { APPOINTMENT_CHECK_IN_GRACE_MINUTES, appointmentTimeToMinutes } from "./appointmentIntervals.js";
 
 export const APPOINTMENT_CHECK_IN_EARLY_MINUTES = 30;
-export const APPOINTMENT_CHECK_IN_GRACE_MINUTES = 15;
+export { APPOINTMENT_CHECK_IN_GRACE_MINUTES };
 
 function dateText(value) {
   return value instanceof Date ? value.toISOString().slice(0, 10) : value;
-}
-
-function timeToMinutes(value) {
-  const [hours, minutes] = value.split(":").map(Number);
-  return hours * 60 + minutes;
 }
 
 function minutesToTime(value) {
@@ -39,17 +35,17 @@ export function assertAppointmentCanCheckIn(appointment, now = operationNow(), {
   if (
     appointment.bookingPath !== "APPOINTMENT" ||
     appointment.status === "CHECKED_IN" ||
-    allowFlexibleCall
+    appointment.checkedInAt
   ) {
     return;
   }
 
-  const currentMinutes = timeToMinutes(getBusinessTimeText(now));
-  const startMinutes = timeToMinutes(appointment.startTime);
+  const currentMinutes = appointmentTimeToMinutes(getBusinessTimeText(now));
+  const startMinutes = appointmentTimeToMinutes(appointment.startTime);
   const opensAt = startMinutes - APPOINTMENT_CHECK_IN_EARLY_MINUTES;
   const closesAt = startMinutes + APPOINTMENT_CHECK_IN_GRACE_MINUTES;
 
-  if (currentMinutes < opensAt) {
+  if (!allowFlexibleCall && currentMinutes < opensAt) {
     throw new AppError(
       `Check-in opens at ${minutesToTime(opensAt)}, 30 minutes before the appointment.`,
       409,

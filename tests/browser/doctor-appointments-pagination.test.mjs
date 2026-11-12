@@ -74,16 +74,29 @@ try {
     patient: { name, contactNumber: "09178264111", email: null },
     reasonForVisit: "Routine checkup", diagnosis: status === "COMPLETED" ? "Resolved consultation" : "", queue: null,
   });
-  const future = Array.from({ length: 13 }, (_, index) => visit(
-    `future-${index}`, `Upcoming patient ${String(index).padStart(2, "0")}`,
-    index % 2 === 0 ? tomorrow : laterDate, index,
-  ));
+  const bookingHours = [14, 10, 12, 8, 13, 9, 15, 11, 16, 12, 17, 13, 18];
+  const future = bookingHours.map((hour, index) => {
+    const time = String(hour).padStart(2, "0");
+    return {
+      ...visit(
+        `future-${index}`, `Upcoming patient ${String(index).padStart(2, "0")}`,
+        index % 2 === 0 ? tomorrow : laterDate, index,
+      ),
+      startTime: `${time}:00`,
+      endTime: `${time}:30`,
+    };
+  });
   let visibleFuture = [...future];
   const history = Array.from({ length: 11 }, (_, index) => visit(
     `history-${index}`, `History patient ${String(index).padStart(2, "0")}`, pastDate, index, "COMPLETED",
   ));
   const otherRecords = [
     visit("today", "Today's booked patient", today, 50),
+    {
+      ...visit("today-earlier", "Earlier patient today", today, 49),
+      startTime: "09:30",
+      endTime: "10:00",
+    },
     visit("past-active", "Past active booking", pastDate, 51),
     visit("future-schedule", "Clinic-only patient", tomorrow, 52, "CONFIRMED", "SCHEDULE"),
     visit("future-cancelled", "Cancelled future booking", tomorrow, 53, "CANCELLED"),
@@ -111,12 +124,26 @@ try {
 
   await open("/doctor/appointments");
   await expect(page.getByText("Today's booked patient", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Other date", exact: true }).click();
-  await expect(page.getByLabel("Appointment date (optional)", { exact: true })).toHaveValue("");
+  const statusFilter = page.getByRole("combobox", { name: "Status", exact: true });
+  await statusFilter.click();
+  await page.getByRole("option", { name: "Booked", exact: true }).click();
+  await expect.poll(() => reads.at(-1)?.status).toBe("CONFIRMED");
+  await page.getByRole("navigation", { name: "Appointment views" })
+    .getByRole("button", { name: "Other date", exact: true }).click();
+  const dateFilter = page.getByLabel("Appointment date", { exact: true });
+  await expect(dateFilter).toHaveValue("");
+  await expect(statusFilter).toHaveCount(0);
+  await expect(page.getByText("Showing all dates", { exact: true })).toBeVisible();
+  await expect.poll(() => reads.at(-1)?.scope).toBe("ACTIVE");
   await expect.poll(() => reads.at(-1)?.date).toBe(undefined);
-  assert.equal(reads.at(-1).scope, "ACTIVE");
+  assert.equal(reads.at(-1).status, undefined);
+  await expect(page.getByText("13 booked appointments", { exact: true })).toBeVisible();
   await expect(page.locator("article")).toHaveCount(10);
-  await expect(page.locator("article").first()).toContainText(name(12));
+  const firstCard = page.locator("article").first();
+  await expect(firstCard.getByRole("heading", { name: name(12), exact: true })).toBeVisible();
+  for (const label of ["Booked appointment", "Visit date", "Booked time", "Checkup concern"]) {
+    await expect(firstCard.getByText(label, { exact: true })).toBeVisible();
+  }
   await expect(page.locator("article").last()).toContainText(name(3));
   for (const excluded of ["Today's booked patient", "Past active booking", "Clinic-only patient", "Cancelled future booking"]) {
     await expect(page.getByText(excluded, { exact: true })).toHaveCount(0);
@@ -133,13 +160,13 @@ try {
   await expect(page.locator("article").first()).toContainText(name(12));
 
   await next.click();
-  await page.getByLabel("Appointment date (optional)", { exact: true }).fill(laterDate);
+  await dateFilter.fill(laterDate);
   await expect(page.locator("article")).toHaveCount(6);
   await expect(page.locator("article").first()).toContainText(name(11));
   await expect(page.getByText(name(12), { exact: true })).toHaveCount(0);
   await expect.poll(() => reads.at(-1)?.date).toBe(laterDate);
   await page.getByRole("button", { name: "Clear date", exact: true }).click();
-  await expect(page.getByLabel("Appointment date (optional)", { exact: true })).toHaveValue("");
+  await expect(dateFilter).toHaveValue("");
   await expect(page.getByText("Page 1 of 2", { exact: true })).toBeVisible();
   await expect(page.locator("article").first()).toContainText(name(12));
   await expect.poll(() => reads.at(-1)?.date).toBe(undefined);
@@ -151,6 +178,11 @@ try {
   await expect(page.locator("article").first()).toContainText(name(5));
   await expect(next).toHaveCount(0);
   await expect(previous).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(dateFilter).toBeVisible();
+  await expect(firstCard.getByText("Booked time", { exact: true })).toBeVisible();
+  assert.ok(await page.evaluate(() => window.document.documentElement.scrollWidth <= window.innerWidth));
+  await page.setViewportSize({ width: 1440, height: 1000 });
 
   visibleFuture = [...future];
   await page.getByRole("button", { name: "History", exact: true }).click();
@@ -166,24 +198,23 @@ try {
 
   await open("/secretary/appointments");
   await expect(page.getByRole("button", { name: "Today's appointments", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByText("Today's booked patient", { exact: true })).toBeVisible();
+  const cardHeadings = page.locator("article").getByRole("heading");
+  await expect(cardHeadings).toHaveText(["Earlier patient today", "Today's booked patient"]);
   await expect(page.getByLabel("Appointment date", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Other date", exact: true }).click();
-  await expect(page.locator("article")).toHaveCount(10);
-  await expect(page.locator("article").first()).toContainText(name(12));
+  await expect(cardHeadings).toHaveText([2, 4, 0, 6, 8, 10, 12, 3, 5, 1].map(name));
   await expect(page.getByText("Today's booked patient", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Clinic-only patient", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Page 1 of 2", { exact: true })).toBeVisible();
   await next.click();
-  await expect(page.locator("article")).toHaveCount(3);
-  await expect(page.locator("article").last()).toContainText(name(0));
+  await expect(cardHeadings).toHaveText([7, 9, 11].map(name));
   await previous.click();
   await expect(page.getByText("Page 1 of 2", { exact: true })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "Other date appointments must fit a 390px screen.");
   await expect(next).toBeVisible();
   assert.deepEqual(errors, []);
-  console.log("PASS: Other date opens on future booked visits, optional dates filter and clear, paging preserves creation order and history, real-time shrink clamps pages, and the secretary view fits mobile.");
+  console.log("PASS: Secretary appointment cards follow scheduled date and time across pages. Doctor filters, pagination, history, real-time refresh, and mobile layout pass.");
 } finally {
   await browser.close();
   await server.close();

@@ -163,7 +163,7 @@ The Booking Configuration submodule allows the doctor to set whether patients ca
 
 ## 1.6 Certificates & Requests Module
 
-The Certificates & Requests Module allows the doctor to manage their certificates, prepare approved patient medical document requests, monitor secretary-posted payment readiness, and release prepared documents after secretary payment verification.
+The Certificates & Requests Module allows the doctor to manage their certificates, prepare approved patient medical document requests, and monitor secretary-posted payment readiness. Prepared online documents are sent automatically after their own bill is verified. The assigned secretary receives a payment notification and completes hospital pickup after physical handover.
 
 ### Figure 6: Hierarchical Diagram of Certificates & Requests Module
 
@@ -193,7 +193,7 @@ The Request Details submodule opens only when the doctor selects View details an
 
 ### 1.6.4 Document Actions
 
-The Document Actions submodule allows the doctor to upload or replace a prepared PDF, JPG, or PNG document for in-review or ready requests, remove an editable prepared document, and release a prepared document only after the related payment is verified by the secretary. Medical certificate upload requires an issue date, defaulted to the current hospital date, and provides an optional doctor-controlled valid-until date. File selection is retained immediately, invalid type, size, or certificate date order is reported before upload, progress remains visible during transfer, background worklist refresh pauses until completion, and document uploads use a longer request timeout than ordinary page data.
+The Document Actions submodule allows the doctor to upload or replace a prepared PDF, JPG, or PNG document for in-review or ready requests and remove an editable prepared document. Online documents are released automatically when both preparation and verification of the request's own payment are complete, including payment received before preparation. Medical certificate upload requires an issue date, defaulted to the current hospital date, and provides an optional doctor-controlled valid-until date. File selection is retained immediately, invalid type, size, or certificate date order is reported before upload, progress remains visible during transfer, background worklist refresh pauses until completion, and document uploads use a longer request timeout than ordinary page data.
 
 ### 1.6.5 Certificate Records
 

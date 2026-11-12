@@ -57,6 +57,7 @@ import {
 } from "../services/patientArchiveService.js";
 import { auditSensitiveAccess, requestAuditContext, writeAuditTrail } from "../services/auditService.js";
 import { getSecretaryQueueDisplay } from "../services/queueDisplayService.js";
+import { markDoctorAppointmentNoShow } from "../services/doctorAppointmentNoShowService.js";
 import { createServicePriceRuleSchema, updateServicePriceRuleSchema } from "../common/validators/adminSchemas.js";
 import { createDoctorPriceRule, listDoctorPriceRules, removeDoctorPriceRule, removeDoctorPriceTemplate, updateDoctorPriceRule } from "../services/doctorPriceRuleService.js";
 import {
@@ -181,6 +182,12 @@ export async function getAppointments(req, res) {
   res.json(result);
 }
 
+export async function markAppointmentNoShow(req, res) {
+  const { id } = doctorModuleIdSchema.parse(req.params);
+  const appointment = await markDoctorAppointmentNoShow(req.auth.userId, id);
+  res.json({ message: "Appointment marked as no show.", appointment });
+}
+
 export async function getQueueDisplay(req, res) {
   res.set("Cache-Control", "no-store");
   res.json({ display: await getSecretaryQueueDisplay(req.auth.userId) });
@@ -218,7 +225,13 @@ export async function saveAppointmentDiagnosis(req, res) {
     id,
     input,
   );
-  res.json({ message: input.finishConsultation ? "Diagnosis saved and consultation completed." : "Diagnosis saved to the patient record.", appointment });
+  let message = "Diagnosis saved to the patient record.";
+  if (input.finishConsultation) {
+    message = input.diagnosis === undefined
+      ? "Consultation completed."
+      : "Diagnosis saved and consultation completed.";
+  }
+  res.json({ message, appointment });
 }
 
 export async function getMedicalRequests(req, res) {

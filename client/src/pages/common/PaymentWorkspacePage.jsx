@@ -42,7 +42,7 @@ const statusLabels = {
   REFUNDED: "Refunded",
   REJECTED: "Rejected",
   UNPAID: "Unpaid",
-  VERIFIED: "Verified",
+  VERIFIED: "Paid",
 };
 
 const paymentTypeFilters = [
@@ -291,7 +291,7 @@ function FieldLabel({ children }) {
 function historyPaymentDateText(payment) {
   for (const [label, value] of [
     ["Paid", payment.paidAt],
-    ["Verified", payment.verifiedAt],
+    ["Paid", payment.verifiedAt],
   ]) {
     if (!value) continue;
     const date = new Date(value);
@@ -617,7 +617,7 @@ function PaymentReceiptModal({ payment, onClose }) {
             </span>
             <div className="min-w-0">
               <p className="text-sm font-semibold text-success-700">
-                {fullDiscount ? "Fully discounted bill" : "Verified transaction"}
+                {fullDiscount ? "Fully discounted bill" : "Paid transaction"}
               </p>
               <h2
                 id="payment-receipt-title"
@@ -634,9 +634,9 @@ function PaymentReceiptModal({ payment, onClose }) {
             type="button"
             onClick={onClose}
             aria-label="Close payment receipt"
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-xl font-medium text-ink-soft transition hover:bg-canvas-muted hover:text-ink"
+            className="grid h-12 w-12 shrink-0 place-items-center rounded-lg text-ink-soft transition hover:bg-canvas-muted hover:text-ink"
           >
-            ×
+            <LineIcon name="x" className="h-6 w-6" />
           </button>
         </div>
 
@@ -790,11 +790,8 @@ function PaymentReceiptModal({ payment, onClose }) {
 
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-hairline bg-canvas-soft px-5 py-4 sm:px-6">
           <p className="text-xs font-semibold text-ink-soft">
-            This verified transaction is read-only.
+            This paid transaction is read-only.
           </p>
-          <button type="button" onClick={onClose} className="quiet-action">
-            Close receipt
-          </button>
         </div>
       </section>
     </div>
@@ -1868,10 +1865,10 @@ export function PaymentWorkspacePage({
                     ? paymentView === "ALL"
                       ? "All payment records"
                       : paymentView === "HISTORY"
-                      ? "Verified payments"
+                      ? "Paid transactions"
                       : "Awaiting secretary review"
                     : paymentView === "HISTORY"
-                      ? "Verified transactions"
+                      ? "Paid transactions"
                       : "Records and verification"}
                 </h2>
               </div>
@@ -1978,7 +1975,7 @@ export function PaymentWorkspacePage({
                     className="flex flex-wrap gap-2"
                   >
                     {[
-                      { value: "HISTORY", label: `Verified records (${viewCounts.history})` },
+                      { value: "HISTORY", label: `Paid records (${viewCounts.history})` },
                       { value: "WORKLIST", label: `Awaiting secretary review (${viewCounts.worklist})` },
                     ].map((view) => (
                       <button
@@ -2047,11 +2044,11 @@ export function PaymentWorkspacePage({
                 (searchTerm || doctorId || activePaymentType !== "ALL" || paymentChannel !== "ALL")
                   ? "No records match these filters."
                   : paymentView === "ALL"
-                  ? "Verified payments and payments awaiting secretary review will appear here."
+                  ? "Paid records and payments awaiting secretary review will appear here."
                   : isReadOnlyPaymentView && paymentView === "WORKLIST"
                   ? "Secretaries handle payment review; OPD staff can monitor items here."
                   : paymentView === "HISTORY"
-                  ? "Verified payments will appear here after review."
+                  ? "Paid records will appear here after review."
                   : showHeaderControls
                   ? "Change the date or refresh the worklist."
                   : "Records will appear here after completed consultations or submitted medical requests."}
@@ -2108,7 +2105,7 @@ export function PaymentWorkspacePage({
               </h2>
               <p className="mt-2 text-sm leading-6 text-ink-soft">
                 {paymentView === "HISTORY"
-                  ? "Select a verified transaction to view its read-only receipt and itemized charges."
+                  ? "Select a paid transaction to view its read-only receipt and itemized charges."
                   : isChargeOnly
                     ? "Select a visit, add any services or discounts, then save the final charges."
                     : "Select the visit, enter the charge, then save the payment record."}

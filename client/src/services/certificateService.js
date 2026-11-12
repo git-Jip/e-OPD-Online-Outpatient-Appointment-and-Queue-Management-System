@@ -141,6 +141,11 @@ export async function saveMedicalCertificateDraft(requestId, draft, revision) {
   return response.data;
 }
 
+export async function changeMedicalCertificateLayout(certificateId, template, revision) {
+  const response = await api.patch(`${certificatePath(certificateId)}/layout`, { template, revision }, { pwaBypass: true });
+  return response.data;
+}
+
 export async function deleteMedicalCertificateDraft(certificateId, revision) {
   const response = await api.delete(certificatePath(certificateId), { data: { revision } });
   return response.data;

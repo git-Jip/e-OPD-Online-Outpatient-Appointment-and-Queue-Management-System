@@ -63,8 +63,8 @@ const patientPaymentMethods = [
         />
       </svg>
     ),
-    label: "Cash onsite",
-    description: "Pay at the OPD desk; staff confirms payment after collection.",
+    label: "Cash",
+    description: "Pay directly to the doctor’s secretary, who confirms payment after collection.",
   },
 ];
 
@@ -420,9 +420,11 @@ function PaymentReceiptModal({ payment, onClose }) {
             type="button"
             onClick={onClose}
             aria-label="Close payment receipt"
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-xl font-medium text-ink-soft transition hover:bg-canvas-muted hover:text-ink"
+            className="grid h-12 w-12 shrink-0 place-items-center rounded-lg text-ink-soft transition hover:bg-canvas-muted hover:text-ink"
           >
-            ×
+            <svg aria-hidden="true" className="h-6 w-6" fill="none" viewBox="0 0 24 24">
+              <path d="m6 6 12 12M18 6 6 18" stroke="currentColor" strokeLinecap="round" strokeWidth="2" />
+            </svg>
           </button>
         </header>
 
@@ -583,11 +585,8 @@ function PaymentReceiptModal({ payment, onClose }) {
 
         <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-hairline bg-canvas-soft px-5 py-4 sm:px-6">
           <p className="text-xs font-semibold text-ink-soft">
-            This verified transaction is read-only.
+            This paid transaction is read-only.
           </p>
-          <button type="button" onClick={onClose} className="quiet-action">
-            Close receipt
-          </button>
         </footer>
       </section>
     </div>
@@ -1077,7 +1076,7 @@ export function PaymentPage() {
         externalReference: "",
       });
       setMessage(
-        "Pay onsite selected. Please pay cash at the OPD desk.",
+        "Cash selected. Please pay directly to the doctor’s secretary.",
       );
       setBreakdownPaymentId("");
       setForm(emptyPaymentForm);
@@ -1303,7 +1302,7 @@ export function PaymentPage() {
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-canvas-soft/70 px-4 py-3 sm:px-5">
               <div>
                 <p className="text-sm font-semibold text-ink-soft">
-                  Verified transactions
+                  Paid transactions
                 </p>
                 <p className="mt-0.5 text-xs font-medium text-ink-soft">
                   Select a transaction to view the complete receipt.
@@ -1450,7 +1449,7 @@ export function PaymentPage() {
                     <p className="mt-3 text-xs font-medium leading-5 text-ink-soft">
                       {form.method === "ONLINE_CHECKOUT"
                         ? "You will continue to a secure checkout to choose a supported online method."
-                        : "Choosing cash does not mark this bill paid. Staff confirms it after receiving your payment."}
+                        : "The doctor’s secretary confirms payment after receiving your cash."}
                     </p>
                   </div>
                 ) : null

@@ -1,5 +1,4 @@
 import { DoctorAppointmentsPage } from "../doctor/DoctorAppointmentsPage.jsx";
-import { getLocalDateText } from "../../utils/date.js";
 
 export function SecretaryAppointmentsPage() {
   return (
@@ -7,8 +6,6 @@ export function SecretaryAppointmentsPage() {
       headerEyebrow="Secretary"
       headerTitle="Appointments"
       headerDescription="Manage booked visits, cancel appointments when needed, and find past appointments."
-      headerVariant="compact"
-      defaultDate={getLocalDateText()}
       showSecretaryViews
     />
   );

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { auditSensitiveAccess, requestAuditContext, writeAuditTrail } from "../services/auditService.js";
-import { certificateForLegacyRequest, changeMedicalCertificateArchive, createMedicalCertificateFromRequest, deleteMedicalCertificateDraft, finishMedicalCertificate, getMedicalCertificateDocument, getMedicalCertificateEditor, listMedicalCertificatePatients, listMedicalCertificates, previewMedicalCertificate, previewUnsavedMedicalCertificate, releaseMedicalCertificate, saveMedicalCertificateDraft, startMedicalCertificate, verifyMedicalCertificate } from "../services/medicalCertificateService.js";
+import { certificateForLegacyRequest, changeMedicalCertificateArchive, changeMedicalCertificateLayout, createMedicalCertificateFromRequest, deleteMedicalCertificateDraft, finishMedicalCertificate, getMedicalCertificateDocument, getMedicalCertificateEditor, listMedicalCertificatePatients, listMedicalCertificates, previewMedicalCertificate, previewUnsavedMedicalCertificate, releaseMedicalCertificate, saveMedicalCertificateDraft, startMedicalCertificate, verifyMedicalCertificate } from "../services/medicalCertificateService.js";
 const idOf = req => z.string().uuid().parse(req.params.id);
 const pdf = (res, bytes, fileName = "medical-certificate-preview.pdf") => res.type("application/pdf").set("Content-Disposition", `inline; filename="${fileName}"`).send(bytes);
 export async function getCertificateVisits(req, res) { res.json(await listMedicalCertificatePatients(req.auth.userId, req.query)); }
@@ -16,6 +16,9 @@ export async function getCertificateEditor(req, res) {
   res.json(result);
 }
 export async function saveCertificateDraft(req, res) { res.json(await saveMedicalCertificateDraft(req.auth.userId, idOf(req), req.body)); }
+export async function changeCertificateLayout(req, res) {
+  res.json(await changeMedicalCertificateLayout(req.auth.userId, idOf(req), req.body, requestAuditContext(req)));
+}
 export async function deleteCertificateDraft(req, res) { res.json(await deleteMedicalCertificateDraft(req.auth.userId, idOf(req), req.body, { ipAddress: req.ip, userAgent: req.get("user-agent") })); }
 export async function archiveCertificate(req, res) { res.json(await changeMedicalCertificateArchive(req.auth.userId, idOf(req), true, { ipAddress: req.ip, userAgent: req.get("user-agent") })); }
 export async function restoreCertificate(req, res) { res.json(await changeMedicalCertificateArchive(req.auth.userId, idOf(req), false, { ipAddress: req.ip, userAgent: req.get("user-agent") })); }

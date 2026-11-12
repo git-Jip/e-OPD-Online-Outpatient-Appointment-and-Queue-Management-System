@@ -68,7 +68,7 @@ const priorityStatuses = {
    patient than to a clerk, which is why the patient map below is separate
    rather than an alias. */
 const paymentStatuses = {
-  VERIFIED: { tone: "success", icon: "check" },
+  VERIFIED: { tone: "success", icon: "check", label: "Paid" },
   PENDING_VERIFICATION: { tone: "pending", icon: "clock" },
   REFUNDED: { tone: "info", icon: "arrowBack" },
   REJECTED: { tone: "danger", icon: "cross" },

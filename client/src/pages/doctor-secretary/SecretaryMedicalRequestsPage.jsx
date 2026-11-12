@@ -170,7 +170,7 @@ export function SecretaryMedicalRequestsPage() {
       <div>
         <p className="text-xs font-semibold uppercase tracking-widest text-brand-700">Patient documents</p>
         <h1 className="mt-1 text-2xl font-semibold tracking-tight text-ink sm:text-3xl">Certificates &amp; Requests</h1>
-        <p className="mt-2 text-sm leading-6 text-ink-soft">Prepare payments, send online copies, and complete hospital handovers.</p>
+        <p className="mt-2 text-sm leading-6 text-ink-soft">Prepare payments and complete hospital handovers. Prepared online copies send automatically after payment verification.</p>
       </div>
     </header>
     {message ? <div role="status" className="status-success">{message}</div> : null}
@@ -217,7 +217,7 @@ export function SecretaryMedicalRequestsPage() {
             <div className="min-w-0">
               <p className="mb-2 text-xs font-medium text-ink-soft xl:hidden">Delivery</p>
               <div className="flex items-start gap-2 text-sm font-medium text-ink"><LineIcon name={pickup ? "folder" : "mailbox"} className="mt-0.5 h-4 w-4 shrink-0 text-ink-soft" /><span>{pickup ? "Hospital copy" : "Online copy"}</span></div>
-              <p className="mt-1 text-xs leading-5 text-ink-soft">{pickup ? "Pick it up at the hospital" : "Send to the patient's account"}</p>
+              <p className="mt-1 text-xs leading-5 text-ink-soft">{pickup ? "Pick it up at the hospital" : request.status === "RELEASED" ? "Delivered to the patient's account" : "Sends automatically after preparation and verified payment."}</p>
             </div>
             <div className="min-w-0">
               <p className="mb-2 text-xs font-medium text-ink-soft xl:hidden">Payment</p>
@@ -227,7 +227,7 @@ export function SecretaryMedicalRequestsPage() {
             <div className="col-span-2 flex min-w-0 flex-col items-start gap-2 border-t border-hairline pt-4 xl:col-span-1 xl:items-end xl:border-0 xl:pt-0">
               <div className="flex w-full flex-wrap gap-2 xl:justify-end">
                 {activeStatuses.has(request.status) && !paid ? <Link to="/secretary/payments" className={ready ? primaryClass : actionClass}>Open payments</Link> : null}
-                {ready && paid && !pickup ? <button type="button" disabled={Boolean(updatingId) || request.patient?.hasOnlineAccount === false} onClick={() => fulfill(request, "SEND_ONLINE")} className={primaryClass}>{updatingId === request.id ? "Sending..." : "Send to patient"}</button> : null}
+                {ready && paid && !pickup ? <button type="button" disabled={Boolean(updatingId) || request.patient?.hasOnlineAccount === false} onClick={() => fulfill(request, "SEND_ONLINE")} className={primaryClass}>{updatingId === request.id ? "Sending..." : "Retry sending"}</button> : null}
                 {printable && pickup ? <button type="button" disabled={Boolean(updatingId)} onClick={() => openDocument(request, true)} className={actionClass}>{certificate ? "Print certificate" : "Print document"}</button> : null}
                 {ready && paid && pickup ? <button type="button" disabled={Boolean(updatingId)} onClick={() => { setCompletionTarget(request); setCompletionError(""); }} className={primaryClass}>Mark as completed</button> : null}
                 {prepared && paid && !pickup ? <button type="button" disabled={Boolean(updatingId)} onClick={() => openDocument(request)} className={actionClass}>View copy</button> : null}

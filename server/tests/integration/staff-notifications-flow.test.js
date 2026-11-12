@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { prisma } from "../../src/config/prisma.js";
 import { ensureSystemRoles } from "../../src/services/roleService.js";
-import { checkStaffNotifications } from "../../src/services/staffNotificationService.js";
+import { checkStaffNotifications, notifyMedicalRequestPaymentVerified } from "../../src/services/staffNotificationService.js";
 
 const databaseUrl = new URL(process.env.DATABASE_URL);
 assert.ok(["localhost", "127.0.0.1"].includes(databaseUrl.hostname));
@@ -18,6 +18,8 @@ let medicalRequestId;
 let doctorCreatedRequestId;
 let doctorCreatedAuditId;
 let priorityRequestId;
+const standaloneRequests = [];
+const standalonePayments = [];
 
 async function makeUser(roleId, label, profile) {
   const user = await prisma.user.create({
@@ -170,12 +172,50 @@ try {
       where: { userId: id, deduplicationKey: { startsWith: "staff:" } },
     }), 0);
   }
+  for (const [label, paid, fullDiscount] of [
+    ["Standalone", true, false],
+    ["Guest discount", true, true],
+    ["Unpaid", false, false],
+  ]) {
+    const request = await prisma.medicalRequest.create({
+      data: {
+        ...(fullDiscount ? { recipientName: "Guest Recipient", deliveryMethod: "HOSPITAL_PICKUP" }
+          : { patientId: patient.patient.id, deliveryMethod: "ONLINE" }),
+        doctorId: doctor.doctor.id, isDoctorCreated: true, requestType: "MEDICAL_CERTIFICATE",
+        status: "IN_REVIEW", purpose: `${label} certificate`,
+        paymentRecord: { create: {
+          subtotal: 100, totalDiscount: fullDiscount ? 100 : 0,
+          amountDue: fullDiscount ? 0 : 100, amountPaid: paid && !fullDiscount ? 100 : 0,
+          method: fullDiscount ? "FULL_DISCOUNT" : "CASH", status: paid ? "VERIFIED" : "UNPAID",
+          verifiedAt: paid ? new Date() : null, isPosted: true,
+        } },
+      },
+      include: { patient: true, paymentRecord: true },
+    });
+    standaloneRequests.push(request.id);
+    standalonePayments.push(request.paymentRecord.id);
+    if (fullDiscount) continue;
+    assert.equal(await notifyMedicalRequestPaymentVerified(prisma, request), paid ? 1 : 0);
+    assert.equal(await notifyMedicalRequestPaymentVerified(prisma, request), 0, "An immediate paid notice must be idempotent.");
+  }
+  const recoveryNow = new Date(Date.now() + 1000);
+  await checkStaffNotifications(prisma, recoveryNow, startedAt);
+  await checkStaffNotifications(prisma, recoveryNow, startedAt);
+  const standaloneAlerts = await prisma.notification.findMany({
+    where: { medicalRequestId: { in: standaloneRequests } },
+  });
+  assert.equal(standaloneAlerts.length, 2, "Immediate payment and full-discount recovery each notify once.");
+  assert.ok(standaloneAlerts.every(alert => alert.userId === secretary.id));
+  assert.ok(standaloneAlerts.some(alert => alert.title === "Medical request bill settled" && /Guest Recipient/.test(alert.message)));
+  assert.ok(standaloneAlerts.some(alert => alert.title === "Patient payment verified" && /PHP 100.00/.test(alert.message)));
   console.log("Doctor, secretary and OPD alerts reach only the intended active roles once per event.");
 } finally {
   await prisma.notification.deleteMany({
     where: { deduplicationKey: { startsWith: "staff:" }, createdAt: { gte: startedAt } },
   });
   if (sourceNotificationId) await prisma.notification.delete({ where: { id: sourceNotificationId } });
+  await prisma.paymentRecord.deleteMany({ where: { id: { in: standalonePayments } } });
+  await prisma.medicalRequest.deleteMany({ where: { id: { in: standaloneRequests } } });
   if (claimAuditId) await prisma.auditTrail.delete({ where: { id: claimAuditId } });
   if (priorityRequestId) await prisma.priorityRequest.delete({ where: { id: priorityRequestId } });
   if (medicalRequestId) await prisma.medicalRequest.delete({ where: { id: medicalRequestId } });

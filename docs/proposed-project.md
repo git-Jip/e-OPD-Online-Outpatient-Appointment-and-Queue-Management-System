@@ -114,7 +114,7 @@ For the approved public presentation release, the single production site uses Pa
 
 ### Doctor Medical Request Management
 
-The proposed Doctor Module includes medical request management. The current implementation separates this workflow by role: doctor secretaries approve or reject incoming requests for the assigned doctor, and doctors prepare, upload, and update approved documents. The secretary then posts the bill and verifies payment before the doctor releases the document.
+The proposed Doctor Module includes medical request management. The current implementation separates this workflow by role: doctor secretaries approve or reject incoming requests for the assigned doctor, and doctors prepare, upload, and update approved documents. The secretary posts the final bill and records clinic-received payments. Prepared online documents are released automatically once their own payment is verified, and the assigned secretary receives a payment notification. The secretary completes hospital pickup after verified payment and physical handover.
 
 ### Doctor Patient Record Review
 
@@ -181,6 +181,7 @@ Document each module and its intended workflows.
 ### Medical Requests
 
 - The doctor prepares and uploads documents only after the assigned secretary approves the patient's request.
+- Online delivery happens automatically when the document is prepared, its own medical-request bill is verified, and the patient has an active connected account. Gateway verification, secretary-recorded cash, full-discount settlement, and exceptional-payment verification use the same delivery checks. Payment before preparation releases the document when preparation completes. Retried events and recovery scans preserve one delivery and one payment notification per assigned secretary. Pickup requests await the secretary's physical handover.
 - Patients may select up to 100 released online documents at a time and delete the selected entries from their mailbox after confirmation. Removal persists for that account and document version, updates total and unread counts, and is audited without deleting hospital documents, medical requests, or payment records. A newly released document version appears again.
 - Patients download their own released medical documents through the signed-in session without an additional password, email-code, or authenticator challenge. Patient role, portal permission, profile completion, request ownership, and document-release checks remain required.
 - A medical certificate records its issue date and may optionally include a doctor-controlled valid-until date. Leaving valid-until blank means the system does not impose an expiry date.
