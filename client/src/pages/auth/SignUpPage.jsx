@@ -12,7 +12,9 @@ import {
 import { clearPatientSignupChoice, setPatientSignupChoice } from "../../utils/patientSignupChoice.js";
 import {
   clearPatientSignupVerification, getPatientSignupVerification, savePatientSignupVerification,
+  updatePatientSignupVerificationConsent,
 } from "../../utils/patientSignupVerification.js";
+import { PatientLegalConsent } from "../legal/LegalPages.jsx";
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const verificationCodePattern = /^\d{6,10}$/;
@@ -53,12 +55,13 @@ export function SignUpPage() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [termsAccepted, setTermsAccepted] = useState(() => Boolean(pendingVerification)
-    && sessionStorage.getItem("eopd_signup_terms_accepted") === "true");
+  const [termsAccepted, setTermsAccepted] = useState(() => pendingVerification?.termsAccepted === true);
+  const [autoOpenConsent, setAutoOpenConsent] = useState(true);
   const [busy, setBusy] = useState(false);
   const requestInFlight = useRef(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const pendingEmail = pendingVerification?.email;
   const canCreateAccount = Boolean(supabase)
     && !busy
     && (supabaseSignedIn || emailPattern.test(email.trim()))
@@ -79,8 +82,22 @@ export function SignUpPage() {
     return () => window.clearInterval(timer);
   }, [pendingVerification]);
 
+  useEffect(() => {
+    if (!supabaseSignedIn || !pendingEmail) return undefined;
+    let active = true;
+    void supabase.auth.getSession().then(({ data }) => {
+      const identity = data.session?.user;
+      if (active && identity?.email_confirmed_at && identity.email?.trim().toLowerCase() === pendingEmail) {
+        setEmailVerified(true);
+      }
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [pendingEmail, supabaseSignedIn]);
+
   function resetVerification() {
+    rememberAuthMode("sign-up");
     clearPatientSignupVerification();
+    setTermsAccepted(false);
     setPendingVerification(null);
     setVerificationCode("");
     setEmailVerified(false);
@@ -92,8 +109,14 @@ export function SignUpPage() {
     setNotice("");
   }
 
+  function changeAccountConsent(accepted) {
+    setTermsAccepted(accepted);
+    if (!accepted) rememberAuthMode("sign-up");
+  }
+
   function choosePatientType(choice) {
     resetVerification();
+    setAutoOpenConsent(true);
     clearPatientSignupDraft();
     setPatientSignupChoice(choice);
     setPatientChoice(choice);
@@ -116,6 +139,7 @@ export function SignUpPage() {
   function editPatientInformation() {
     if (requestInFlight.current) return;
     resetVerification();
+    setAutoOpenConsent(false);
     const draft = getPatientSignupDraft();
     if (draft) {
       setPatientChoice(draft.choice);
@@ -147,8 +171,9 @@ export function SignUpPage() {
         clearPatientSignupVerification();
         navigate(getSignupCompletionPath(result.user), { replace: true });
       } else if (emailCodeVerificationEnabled) {
-        const pending = savePatientSignupVerification(email);
+        const pending = savePatientSignupVerification(email, termsAccepted);
         if (!pending) throw new Error("Your patient information expired. Enter it again before creating an account.");
+        rememberAuthMode("sign-up");
         setPendingVerification(pending);
         setCurrentTime(Date.now());
         setVerificationCode("");
@@ -172,7 +197,8 @@ export function SignUpPage() {
 
   function currentVerification() {
     const pending = getPatientSignupVerification();
-    if (pending && pending.email === pendingVerification?.email) return pending;
+    if (pending && pending.email === pendingEmail &&
+        pending.draftCreatedAt === pendingVerification.draftCreatedAt) return pending;
     resetVerification();
     setAccountStep(false);
     setPatientChoice("");
@@ -180,11 +206,25 @@ export function SignUpPage() {
     return null;
   }
 
+  function changeVerificationConsent(accepted) {
+    const pending = currentVerification();
+    if (!pending) return;
+    const updated = updatePatientSignupVerificationConsent(pending.email, accepted);
+    if (!updated) return;
+    rememberAuthMode("sign-up");
+    setPendingVerification(updated);
+    setTermsAccepted(accepted);
+  }
+
   async function verifyEmail(event) {
     event.preventDefault();
     if (!supabase || requestInFlight.current) return;
     const pending = currentVerification();
     if (!pending) return;
+    if (!pending.termsAccepted) {
+      setError("Accept the terms and privacy notice to continue.");
+      return;
+    }
     if (!emailVerified && !verificationCodePattern.test(verificationCode)) {
       setError("Enter the complete verification code from your email.");
       return;
@@ -194,7 +234,7 @@ export function SignUpPage() {
     try {
       if (!emailVerified) {
         setPatientSignupDraftEmail(pending.email);
-        rememberAuthMode("sign-up", true);
+        rememberAuthMode("sign-up");
         const { data, error: verifyError } = await supabase.auth.verifyOtp({
           email: pending.email, token: verificationCode, type: "email",
         });
@@ -225,7 +265,7 @@ export function SignUpPage() {
         type: "signup", email: pending.email, options: { emailRedirectTo: signupRedirectUrl() },
       });
       if (resendError) throw resendError;
-      const refreshed = savePatientSignupVerification(pending.email);
+      const refreshed = savePatientSignupVerification(pending.email, pending.termsAccepted);
       if (!refreshed) throw new Error("Your patient information expired. Enter it again before requesting a code.");
       setPendingVerification(refreshed);
       setCurrentTime(Date.now());
@@ -242,6 +282,7 @@ export function SignUpPage() {
   function changeEmail() {
     if (requestInFlight.current) return;
     resetVerification();
+    setAutoOpenConsent(true);
   }
 
   if (!authenticationConfigured) {
@@ -302,7 +343,8 @@ export function SignUpPage() {
             onChange={(event) => { setVerificationCode(event.target.value.replace(/\D/g, "").slice(0, 10)); setError(""); }}
             required disabled={busy} />
         </> : <p role="status" className="text-center text-sm text-ink-soft">Your email is verified. Continue to finish setup.</p>}
-        <button type="submit" disabled={busy || (!emailVerified && !verificationCodePattern.test(verificationCode))}
+        <PatientLegalConsent accepted={termsAccepted} onChange={changeVerificationConsent} autoOpen disabled={busy} />
+        <button type="submit" disabled={busy || !termsAccepted || (!emailVerified && !verificationCodePattern.test(verificationCode))}
           className="primary-action w-full disabled:cursor-not-allowed">
           {busy ? "Verifying..." : emailVerified ? "Continue account setup" : "Create Account"}
         </button>
@@ -340,12 +382,8 @@ export function SignUpPage() {
         visible={showConfirmPassword} onToggleVisibility={() => setShowConfirmPassword((current) => !current)}
         autoComplete="new-password" value={confirmPassword}
         onChange={(event) => setConfirmPassword(event.target.value)} required disabled={busy} />
-      <label className="flex items-start gap-2 text-sm">
-        <input type="checkbox" checked={termsAccepted}
-          onChange={(event) => setTermsAccepted(event.target.checked)} required />
-        <span>I accept the <Link to="/terms" className="font-semibold text-accent-700">Terms and Conditions</Link>
-          {" "}and <Link to="/privacy" className="font-semibold text-accent-700">Privacy Notice</Link>.</span>
-      </label>
+      <PatientLegalConsent accepted={termsAccepted} onChange={changeAccountConsent}
+        autoOpen={autoOpenConsent} disabled={busy} />
       <button type="submit" disabled={!canCreateAccount}
         className="primary-action w-full disabled:cursor-not-allowed">
         {busy ? "Creating account..." : supabaseSignedIn ? "Finish account setup"
@@ -357,7 +395,7 @@ export function SignUpPage() {
       <span className="h-px flex-1 bg-hairline" />
     </div>
     {!supabaseSignedIn ? <GoogleAuthButton mode="sign-up" termsAccepted={termsAccepted}
-      disabled={!termsAccepted} onError={setError} /> : null}
+      disabled={busy || !termsAccepted} onError={setError} /> : null}
     <p className="text-center text-sm text-ink-soft">Already have an account?{" "}
       <Link to="/login" className="font-semibold text-accent-700">Sign in</Link>
     </p>

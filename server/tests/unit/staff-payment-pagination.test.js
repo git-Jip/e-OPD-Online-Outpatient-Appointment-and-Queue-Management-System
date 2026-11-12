@@ -118,3 +118,41 @@ test("cash and online filters combine with doctor/type scope before counts and p
     assert.equal(lookup.skip, 10);
   }
 });
+
+test("staff date ranges require two valid dates in order", async () => {
+  for (const query of [
+    { dateFrom: "2026-10-20" },
+    { dateTo: "2026-10-20" },
+    { dateFrom: "2026-10-21", dateTo: "2026-10-20" },
+    { dateFrom: "2026-02-30", dateTo: "2026-03-01" },
+  ]) {
+    await assert.rejects(getPayments({ query, auth: { userId: "staff" } }, {
+      json: () => assert.fail("Invalid payment ranges must be rejected."),
+    }), { name: "ZodError" });
+  }
+});
+
+test("staff dates use hospital midnight and filter paid or verification time before counts and paging", async t => {
+  const { count, findMany } = fixture(t);
+  await getPayments({
+    auth: { userId: "staff" },
+    query: {
+      dateFrom: "2026-10-20", dateTo: "2026-10-20", page: "2",
+      channel: "CASH", doctorId, type: "MEDICAL_REQUEST", view: "ALL",
+    },
+  }, { json: () => {} });
+  const where = findMany.mock.calls[0].arguments[0].where;
+  const range = {
+    gte: new Date("2026-10-19T16:00:00.000Z"),
+    lt: new Date("2026-10-20T16:00:00.000Z"),
+  };
+  assert.deepEqual(where.AND, [
+    { method: "CASH" },
+    { OR: [{ paidAt: range }, { paidAt: null, verifiedAt: range }] },
+  ]);
+  assert.deepEqual(where.medicalRequestId, { not: null });
+  assert.deepEqual(where.OR[0], { appointment: { doctorId } });
+  for (const call of count.mock.calls) {
+    assert.deepEqual(call.arguments[0].where.AND, where.AND);
+  }
+});

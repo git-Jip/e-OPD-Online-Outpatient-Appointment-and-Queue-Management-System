@@ -356,6 +356,15 @@ function paymentChannelFilter(channel) {
 export async function listPayments(userId, query) {
   await getStaffForUser(userId);
   const channelFilter = paymentChannelFilter(query.channel);
+  const dateRange = paymentRecordDateFilter(query);
+  const conditions = [];
+  if (channelFilter) conditions.push(channelFilter);
+  if (dateRange) {
+    conditions.push({ OR: [
+      { paidAt: dateRange },
+      { paidAt: null, verifiedAt: dateRange },
+    ] });
+  }
   const sourceFilter = {
     APPOINTMENT: { appointment: { bookingPath: "APPOINTMENT" } },
     CONSULTATION: { appointmentId: { not: null } },
@@ -364,7 +373,7 @@ export async function listPayments(userId, query) {
   }[query.type];
   const scope = {
       ...sourceFilter,
-      ...(channelFilter ? { AND: [channelFilter] } : {}),
+      ...(conditions.length ? { AND: conditions } : {}),
       ...(query.doctorId ? {
         OR: [
           { appointment: { doctorId: query.doctorId } },

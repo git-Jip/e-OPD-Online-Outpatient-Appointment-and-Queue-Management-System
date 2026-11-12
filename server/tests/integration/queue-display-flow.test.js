@@ -44,11 +44,11 @@ try {
   }, include: { doctor: true, patient: true, doctorSecretary: true } });
   const doctorUser = await account("DOCTOR", "doctor", { doctor: { create: {
     firstName: "Private", lastName: "Doctor", licenseNumber: "DISPLAY-DOCTOR", contactNumber: "09170000001",
-    specialization: "Private Specialty", roomNumber: "104",
+    specialization: "Pediatrics", roomNumber: "104",
   } } });
   const otherDoctor = await account("DOCTOR", "other-doctor", { doctor: { create: {
     firstName: "Another", lastName: "Doctor", licenseNumber: "DISPLAY-OTHER", contactNumber: "09170000002",
-    specialization: "Private Other Specialty", roomNumber: "105",
+    specialization: "Internal Medicine", roomNumber: "105",
   } } });
   const secretary = await account("DOCTOR_SECRETARY", "secretary", { doctorSecretary: { create: {
     firstName: "Display", lastName: "Secretary", contactNumber: "09170000003", employeeNumber: "DISPLAY-SECRETARY",
@@ -65,7 +65,7 @@ try {
   await once(server, "listening");
   baseUrl = `http://127.0.0.1:${server.address().port}/api`;
   const get = (path) => request(secretary, "DOCTOR_SECRETARY", { path });
-  const expectedEmpty = { queueDate: date, roomNumber: "104", status: "IDLE", current: null,
+  const expectedEmpty = { queueDate: date, specialization: "Pediatrics", roomNumber: "104", status: "IDLE", current: null,
     consultationInProgress: false, nextQueueNumbers: [] };
 
   await check("no session is a clean empty display", async () => {
@@ -109,7 +109,7 @@ try {
     queues: { create: { patientId: patient.patient.id, queueNumber: 12345, status: "CALLED", createdById: secretary.id } },
   } });
 
-  await check("only numbers are projected in shared board order with a three-number limit", async () => {
+  await check("assigned clinic details and up to three queue numbers are projected in shared board order", async () => {
     const snapshot = async () => ({
       queues: await prisma.queue.findMany({ orderBy: { id: "asc" } }),
       sessions: await prisma.queueSession.findMany({ orderBy: { id: "asc" } }),
@@ -121,6 +121,7 @@ try {
       nextQueueNumbers: [7, 2, 8] } });
     assert.deepEqual(await snapshot(), before, "Refreshing must not call, serve, assign, or notify a patient");
     for (const secret of [patient.id, patient.patient.id, patient.email, "Confidential", "09170000004", "Private", session.id,
+      otherDoctor.doctor.specialization,
       "PERSON_WITH_DISABILITY", "diagnosis", "appointment", "patientId", "priority"]) {
       assert.ok(!JSON.stringify(result).includes(secret), `Display leaked ${secret}`);
     }

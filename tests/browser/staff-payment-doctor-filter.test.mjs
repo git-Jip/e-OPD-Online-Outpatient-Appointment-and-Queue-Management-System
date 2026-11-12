@@ -52,7 +52,7 @@ const server = await createServer({
 await server.listen();
 const browser = await chromium.launch({ headless: true, channel: "chrome" });
 try {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, timezoneId: "UTC" });
   const page = await context.newPage();
   const errors = [];
   const queries = [];
@@ -87,10 +87,15 @@ try {
   await context.route("**/api/staff/payments**", (route) => {
     const params = new URL(route.request().url()).searchParams;
     queries.push(Object.fromEntries(params));
+    const dateFrom = params.get("dateFrom");
+    const dateTo = params.get("dateTo");
     const payments = records.filter((record) => {
       const doctor = record.appointment?.doctor ?? record.medicalRequest?.doctor;
       const type = record.medicalRequest ? "MEDICAL_REQUEST" : record.appointment.bookingPath;
+      const timestamp = record.paidAt ?? record.verifiedAt;
+      const paymentDate = timestamp && new Date(Date.parse(timestamp) + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
       return (!params.get("doctorId") || doctor.id === params.get("doctorId"))
+        && (!dateFrom || (paymentDate && dateFrom <= paymentDate && paymentDate <= dateTo))
         && (!params.get("type") || params.get("type") === "ALL" || type === params.get("type"))
         && (!params.get("channel") || params.get("channel") === "ALL"
           || (params.get("channel") === "CASH" && record.method === "CASH")
@@ -117,6 +122,7 @@ try {
   const doctorFilter = page.getByRole("combobox", { name: "Filter payments by doctor" });
   const typeFilter = page.getByRole("combobox", { name: "Payment type", exact: true });
   const methodFilter = page.getByRole("combobox", { name: "Payment method", exact: true });
+  const dateFilter = page.getByRole("combobox", { name: "Payment date", exact: true });
   await expect(methodFilter).toBeVisible();
   await expect(doctorFilter).toBeVisible();
   await expect(nativeSelect(doctorFilter).locator("option")).toHaveCount(6);
@@ -237,11 +243,69 @@ try {
   await selectDropdown(methodFilter, "ALL");
   await expect(page.getByText("Page 1 of 5", { exact: true })).toBeVisible();
   await expect(page.getByText("Full discount", { exact: true })).toBeVisible();
+
+  await page.clock.setFixedTime(new Date("2026-10-19T16:05:00.000Z"));
+  const datedRequest = (name, status, paidAt, verifiedAt = null) => ({
+    ...payment(name, doctors[0], status, "MEDICAL_REQUEST"),
+    paidAt, verifiedAt, createdAt: "2026-09-15T00:00:00.000Z",
+  });
+  records.push(
+    datedRequest("Start of hospital day", "PENDING_VERIFICATION", "2026-10-19T16:00:00.000Z"),
+    datedRequest("Previous hospital day", "VERIFIED", "2026-10-19T15:59:59.999Z", "2026-10-20T00:00:00.000Z"),
+    datedRequest("Next hospital day", "VERIFIED", null, "2026-10-20T16:00:00.000Z"),
+    datedRequest("Earlier in month", "VERIFIED", "2026-10-02T03:00:00.000Z"),
+    datedRequest("Date missing", "VERIFIED", null),
+  );
+  await next.click();
+  await expect(page.getByText("Page 2 of 5", { exact: true })).toBeVisible();
+  await selectDropdown(dateFilter, "THIS_DAY");
+  await expect.poll(() => queries.at(-1)?.dateFrom).toBe("2026-10-20");
+  assert.equal(queries.at(-1).dateTo, "2026-10-20");
+  assert.equal(queries.at(-1).page, "1");
+  await selectDropdown(doctorFilter, doctors[0].id);
+  await selectDropdown(typeFilter, "MEDICAL_REQUEST");
+  await selectDropdown(methodFilter, "CASH");
+  await expect(page.locator("article")).toHaveCount(2);
+  const startOfDay = page.locator("article").filter({ hasText: "Start of hospital day" });
+  await expect(startOfDay).toContainText("Oct 20, 2026");
+  await expect(page.getByText("Previous hospital day", { exact: true })).toHaveCount(0);
+  await selectDropdown(dateFilter, "THIS_WEEK");
+  await expect(page.locator("article")).toHaveCount(4);
+  assert.equal(queries.at(-1).dateFrom, "2026-10-19");
+  assert.equal(queries.at(-1).dateTo, "2026-10-25");
+  await selectDropdown(dateFilter, "THIS_MONTH");
+  await expect(page.locator("article")).toHaveCount(5);
+  assert.equal(queries.at(-1).dateFrom, "2026-10-01");
+  assert.equal(queries.at(-1).dateTo, "2026-10-31");
+  await selectDropdown(dateFilter, "CUSTOM");
+  const dateFrom = page.getByLabel("Date from", { exact: true });
+  const dateTo = page.getByLabel("Date to", { exact: true });
+  const applyRange = page.getByRole("button", { name: "Apply date range", exact: true });
+  await dateFrom.fill("2026-10-22");
+  await expect(applyRange).toBeDisabled();
+  await dateTo.fill("2026-10-21");
+  await expect(applyRange).toBeDisabled();
+  await dateFrom.fill("2026-10-21");
+  await applyRange.click();
+  await expect(page.locator("article")).toHaveCount(1);
+  await expect(page.getByText("Next hospital day", { exact: true })).toBeVisible();
+  assert.deepEqual(
+    [queries.at(-1).dateFrom, queries.at(-1).dateTo, queries.at(-1).doctorId, queries.at(-1).type, queries.at(-1).channel],
+    ["2026-10-21", "2026-10-21", doctors[0].id, "MEDICAL_REQUEST", "CASH"],
+  );
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  await selectDropdown(dateFilter, "ALL");
+  await expect(page.getByText("Date missing", { exact: true })).toBeVisible();
+  assert.equal(queries.at(-1).dateFrom, undefined);
+  assert.equal(queries.at(-1).dateTo, undefined);
+  for (let index = 0; index < 5; index += 1) records.pop();
+
   records.push({ ...payment("Newest unpaid", doctors[0], "UNPAID"), createdAt: "2026-10-21T01:00:00.000Z" });
   await page.goto(`${baseUrl}/default/payments`);
   await expect(page.getByRole("searchbox", { name: "Filter payments by patient name" })).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Filter payments by doctor" })).toHaveCount(0);
   await expect(page.getByRole("combobox", { name: "Payment method", exact: true })).toHaveCount(0);
+  await expect(dateFilter).toHaveCount(0);
   await expect(page.getByText("Newest unpaid", { exact: true })).toBeVisible();
   const worklistText = await page.locator("main").innerText();
   assert.ok(worklistText.indexOf("Newest unpaid") < worklistText.indexOf("Bea pending") && worklistText.indexOf("Bea pending") < worklistText.indexOf("Alpha pending"), "Payment records use creation time and stable descending ids, not payment status or scheduled visit time.");
@@ -250,7 +314,7 @@ try {
   await expect(page.getByText("Namesake appointment", { exact: true })).toBeVisible();
   await expect(page.getByText("Alpha appointment", { exact: true })).toHaveCount(0);
   assert.deepEqual(errors, []);
-  console.log(`Staff combined records passed: no view tabs, verified receipts, pending read-only, doctor/type filters, pagination, reset, mobile layout and default patient search. Screenshots: ${output}`);
+  console.log(`Staff payment checks passed: read-only records and receipts, combined filters, hospital dates, custom ranges, pagination, mobile layout, and default patient search. Screenshots: ${output}`);
 } finally {
   await browser.close();
   await server.close();

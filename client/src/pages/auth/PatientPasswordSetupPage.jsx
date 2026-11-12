@@ -11,6 +11,7 @@ import {
   getPatientInvitationSetup, rememberInvitedPatientAccount,
   rememberPatientInvitationPasswordSaved,
 } from "../../utils/patientInvitationSetup.js";
+import { PatientLegalConsent } from "../legal/LegalPages.jsx";
 
 async function invitationSession() {
   const { data, error } = await supabase.auth.getSession();
@@ -194,13 +195,8 @@ export function PatientPasswordSetupPage() {
         value={confirmation} onChange={(event) => { setConfirmation(event.target.value); setError(""); }}
         visible={showConfirmation} onToggleVisibility={() => setShowConfirmation((value) => !value)} />
       <p className="text-xs leading-5 text-ink-soft">Use at least 8 characters. Keep this password private.</p>
-      <label className="flex items-start gap-2 text-sm leading-6 text-ink-soft">
-        <input type="checkbox" className="mt-1" checked={termsAccepted} disabled={busy}
-          onChange={(event) => setTermsAccepted(event.target.checked)} required />
-        <span>I accept the <Link to="/terms" className="font-semibold text-accent-700">Terms and Conditions</Link>
-          {" "}and <Link to="/privacy" className="font-semibold text-accent-700">Privacy Notice</Link>.</span>
-      </label>
-      <button type="submit" className="primary-action w-full" disabled={busy}>
+      <PatientLegalConsent accepted={termsAccepted} onChange={setTermsAccepted} autoOpen disabled={busy} />
+      <button type="submit" className="primary-action w-full" disabled={busy || !termsAccepted}>
         {busy ? "Saving password..." : "Save password and continue"}
       </button>
     </form> : passwordSaved && !busy ? <div className="space-y-3">

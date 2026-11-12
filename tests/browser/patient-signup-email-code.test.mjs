@@ -9,11 +9,14 @@ import { chromium, expect } from "@playwright/test";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const { createServer } = await import(pathToFileURL(path.join(root, "client/node_modules/vite/dist/node/index.js")));
 const { default: react } = await import(pathToFileURL(path.join(root, "client/node_modules/@vitejs/plugin-react/dist/index.js")));
+const { default: tailwindcss } = await import(pathToFileURL(path.join(root, "client/node_modules/@tailwindcss/vite/dist/index.mjs")));
 const entry = `
   import React from 'react';
   import {createRoot} from 'react-dom/client';
   import {MemoryRouter, Route, Routes} from 'react-router-dom';
   import {SignUpPage} from '/src/pages/auth/SignUpPage.jsx';
+  import {LegalDocumentModalHost} from '/src/pages/legal/LegalPages.jsx';
+  import '/src/styles.css';
   window.authActions=[];
   createRoot(document.getElementById('root')).render(
     <MemoryRouter initialEntries={['/signup']}>
@@ -22,6 +25,7 @@ const entry = `
         <Route path="/patient/profile" element={<h1>Patient information setup</h1>}/>
         <Route path="/patient/dashboard" element={<h1>Patient workspace</h1>}/>
       </Routes>
+      <LegalDocumentModalHost/>
     </MemoryRouter>
   );
 `;
@@ -58,7 +62,8 @@ const server = await createServer({
           },
           verifyOtp:async(input)=>{
             const mode = window.authActions.at(-1);
-            if(mode?.type!=='mode'||mode.mode!=='sign-up'||mode.termsAccepted!==true) {
+            const pending = JSON.parse(sessionStorage.getItem('eopd_patient_signup_verification'));
+            if(mode?.type!=='mode'||mode.mode!=='sign-up'||pending?.email!==input.email||pending.termsAccepted!==true) {
               throw new Error('Signup intent and consent must be restored before email verification.');
             }
             window.authActions.push({type:'verify',input});
@@ -89,11 +94,28 @@ const server = await createServer({
         res.end(await instance.transformIndexHtml(req.url, '<!doctype html><html><body><div id="root"></div><script type="module" src="/patient-signup-fixture.jsx"></script></body></html>'));
       });
     },
-  }, react()],
+  }, react(), tailwindcss()],
   resolve: { dedupe: ["react", "react-dom"] },
   server: { host: "127.0.0.1", port: 0, fs: { allow: [root, await fs.realpath(path.join(root, "client/node_modules"))] } },
   optimizeDeps: { entries: [], include: ["react", "react-dom/client", "react-router-dom", "axios"] },
 });
+
+const reader = (page) => page.getByRole("dialog", {name: "Terms and Conditions and Privacy Notice", exact: true});
+const documents = (page) => reader(page).getByRole("region", {name: "Legal documents", exact: true});
+const accept = (page) => reader(page).getByRole("button", {
+  name: "I have read and accept the Terms and Conditions and Privacy Notice", exact: true,
+});
+const consent = (page) => page.getByRole("checkbox", {
+  name: "I accept the Terms and Conditions and Privacy Notice.",
+});
+
+async function acceptTerms(page) {
+  await expect(reader(page)).toBeVisible();
+  await documents(page).evaluate((area) => { area.scrollTop = area.scrollHeight; });
+  await expect(accept(page)).toBeEnabled();
+  await accept(page).click();
+  await expect(reader(page)).toHaveCount(0);
+}
 
 let browser;
 try {
@@ -104,10 +126,12 @@ try {
   await context.addInitScript(() => {
     if (!globalThis.sessionStorage.getItem("fixture-draft-initialized")) {
       globalThis.sessionStorage.setItem("fixture-draft-initialized", "true");
-      globalThis.sessionStorage.setItem("eopd_patient_signup_draft", JSON.stringify({
-        choice: "new", details: {firstName: "Fixture", lastName: "Patient"},
-        createdAt: Date.now(), boundUserId: null,
-      }));
+      if (new URL(globalThis.location.href).searchParams.get("scenario") !== "fresh") {
+        globalThis.sessionStorage.setItem("eopd_patient_signup_draft", JSON.stringify({
+          choice: "new", details: {firstName: "Fixture", lastName: "Patient"},
+          createdAt: Date.now(), boundUserId: null,
+        }));
+      }
     }
     globalThis.open = () => { throw new Error("Email-code signup must stay in its existing tab."); };
   });
@@ -115,6 +139,7 @@ try {
     assert.equal(new URL(route.request().url()).hostname, "127.0.0.1", "The fixture must never contact a live auth or email service.");
     await route.continue();
   });
+  await context.route("https://fonts.googleapis.com/**", (route) => route.abort());
   const page = await context.newPage();
   page.on("pageerror", (error) => errors.push(error.message));
   await page.clock.install();
@@ -124,22 +149,41 @@ try {
     local: {...globalThis.localStorage}, session: {...globalThis.sessionStorage},
   }));
   const pending = () => page.evaluate(() => JSON.parse(globalThis.sessionStorage.getItem("eopd_patient_signup_verification")));
-  await page.goto(url);
+  await page.goto(`${url}?scenario=fresh`);
   // The same patient rules used at the counter must still gate signup.
-  await page.getByRole("button", {name: "Edit patient information", exact: true}).click();
+  await page.getByRole("button", {name: /^New patient/}).click();
+  await page.getByRole("link", {name: "Privacy Notice", exact: true}).click();
+  const privacyDialog = page.getByRole("dialog", {name: "Privacy Notice", exact: true});
+  await expect(privacyDialog).toBeVisible();
+  await privacyDialog.getByRole("button", {name: "Close Privacy Notice", exact: true}).click();
   await page.locator('input[name="firstName"]').fill("Fixture2");
+  await page.locator('input[name="lastName"]').fill("Patient");
+  const contactNumber = page.locator('input[name="contactNumber"]');
+  await contactNumber.fill("1");
+  await expect(contactNumber).not.toHaveAttribute("aria-invalid", "true");
+  await contactNumber.fill("1a");
+  await expect(page.getByText("Use digits only in the contact number.", {exact: true})).toBeVisible();
+  await contactNumber.fill("1");
+  await expect(contactNumber).not.toHaveAttribute("aria-invalid", "true");
   await page.getByRole("button", {name: "Continue", exact: true}).click();
   await expect(page.getByText("First name cannot contain numbers.", {exact: true})).toBeVisible();
   await expect(page.getByText("Enter an 11-digit contact number.", {exact: true})).toBeVisible();
   await expect(page.getByText("Enter a birth date before today.", {exact: true})).toBeVisible();
   await expect(page.getByText("Address must contain at least 5 characters.", {exact: true})).toBeVisible();
+  await expect(reader(page)).toHaveCount(0);
   assert.equal((await actions("signup")).length, 0);
   await page.locator('input[name="firstName"]').fill("Fixture");
-  await page.locator('input[name="contactNumber"]').fill("09123456789");
+  await contactNumber.fill("09123456789");
   await page.locator('input[name="dateOfBirth"]').fill("2000-02-29");
   await page.locator('input[name="addressLine"]').fill("Fixture Street");
   await page.getByRole("button", {name: "Continue", exact: true}).click();
+  await expect(reader(page)).toBeVisible();
+  await expect(reader(page).getByRole("heading", {name: "1. About e-OPD", exact: true})).toBeVisible();
+  await expect(reader(page).getByRole("heading", {name: "1. Who is responsible for your information", exact: true})).toBeAttached();
+  await expect(accept(page)).toBeDisabled();
+  await page.keyboard.press("Escape");
   await expect(page.getByRole("heading", {name: "Create your account", exact: true})).toBeVisible();
+  await expect(consent(page)).not.toBeChecked();
   const password = page.getByLabel("Password", {exact: true});
   const confirmation = page.getByLabel("Confirm password", {exact: true});
   await page.getByLabel("Email address", {exact: true}).fill("Patient@Example.test");
@@ -152,12 +196,39 @@ try {
   await expect(confirmation).toHaveAttribute("type", "text");
   await page.getByRole("button", {name: "Hide password", exact: true}).click();
   await expect(password).toHaveAttribute("type", "password");
-  await page.getByRole("checkbox").check();
-  await page.getByRole("button", {name: "Send verification code", exact: true}).click();
+  const sendCode = page.getByRole("button", {name: "Send verification code", exact: true});
+  const googleSignup = page.getByRole("button", {name: "Create account with Google", exact: true});
+  await expect(sendCode).toBeDisabled();
+  await expect(googleSignup).toBeDisabled();
+  const termsLink = page.getByRole("link", {name: "Terms and Conditions", exact: true});
+  await termsLink.click();
+  await expect(reader(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(termsLink).toBeFocused();
+  await expect(page.getByLabel("Email address", {exact: true})).toHaveValue("Patient@Example.test");
+  await expect(password).toHaveValue("fixture-password-for-signup");
+  await expect(confirmation).toHaveValue("fixture-password-for-signup");
+  await expect(consent(page)).not.toBeChecked();
+  await consent(page).press("Space");
+  await expect(accept(page)).toBeDisabled();
+  await documents(page).focus();
+  await page.keyboard.press("End");
+  await expect(accept(page)).toBeEnabled();
+  await accept(page).click();
+  await expect(consent(page)).toBeChecked();
+  await expect(sendCode).toBeEnabled();
+  await expect(googleSignup).toBeEnabled();
+  await consent(page).uncheck();
+  await expect(sendCode).toBeDisabled();
+  await expect(googleSignup).toBeDisabled();
+  await consent(page).click();
+  await acceptTerms(page);
+  await sendCode.click();
   await expect(page.getByRole("heading", {name: "Verify your email", exact: true})).toBeVisible();
   assert.equal((await actions("signup")).length, 1);
   assert.equal((await actions("complete")).length, 0, "No patient sync before email verification.");
   assert.equal((await pending()).email, "patient@example.test");
+  assert.equal((await pending()).termsAccepted, true);
   assert.equal(await password.count(), 0);
   assert.equal(JSON.stringify(await storage()).includes("fixture-password-for-signup"), false);
   assert.equal(context.pages().length, 1);
@@ -178,6 +249,7 @@ try {
   await code.fill("00123456");
   await page.reload();
   await expect(page.getByRole("heading", {name: "Verify your email", exact: true})).toBeVisible();
+  await expect(reader(page)).toHaveCount(0);
   await expect(code).toHaveValue("");
   assert.equal((await actions("signup")).length, 0, "Reload must not send another email.");
   assert.equal((await actions("complete")).length, 0);
@@ -199,6 +271,8 @@ try {
   await expect(page.getByRole("button", {name: /Resend in \d+s/})).toBeDisabled();
   assert.equal((await actions("resend")).length, 2);
   await page.getByRole("button", {name: "Change email", exact: true}).click();
+  await expect(reader(page)).toBeVisible();
+  await acceptTerms(page);
   await expect(page.getByRole("heading", {name: "Create your account", exact: true})).toBeVisible();
   assert.equal(await pending(), null);
   await expect(password).toHaveValue("");
@@ -206,10 +280,26 @@ try {
   await page.getByLabel("Email address", {exact: true}).fill("second@example.test");
   await password.fill("fixture-password-for-signup");
   await confirmation.fill("fixture-password-for-signup");
-  await page.getByRole("checkbox").check();
-  await page.getByRole("button", {name: "Send verification code", exact: true}).click();
+  await sendCode.click();
+  await page.evaluate(() => {
+    const key = "eopd_patient_signup_verification";
+    const verification = JSON.parse(globalThis.sessionStorage.getItem(key));
+    delete verification.termsAccepted;
+    globalThis.sessionStorage.setItem(key, JSON.stringify(verification));
+    globalThis.sessionStorage.setItem("eopd_signup_terms_accepted", "true");
+  });
+  await page.reload();
+  await expect(reader(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(consent(page)).not.toBeChecked();
   await code.fill("00123456");
   await expect(code).toHaveValue("00123456");
+  await expect(verify).toBeDisabled();
+  assert.equal((await actions("verify")).length, 0);
+  await consent(page).click();
+  await acceptTerms(page);
+  await expect(code).toHaveValue("00123456");
+  assert.equal((await pending()).termsAccepted, true);
   await page.evaluate(() => { globalThis.syncFailures = 1; });
   await verify.click();
   await expect(page.getByRole("alert")).toContainText("Account setup is temporarily unavailable.");
@@ -225,12 +315,17 @@ try {
   for (const token of ["123456", "1234567890"]) {
     const boundary = await context.newPage();
     boundary.on("pageerror", (error) => errors.push(error.message));
+    await boundary.setViewportSize({width: 390, height: 740});
     await boundary.goto(url);
+    await expect(reader(boundary)).toBeVisible();
+    const dialogBox = await reader(boundary).boundingBox();
+    assert.ok(dialogBox && dialogBox.x >= 0 && dialogBox.x + dialogBox.width <= 390,
+      "The consent dialog must fit a mobile viewport.");
+    await acceptTerms(boundary);
     const boundaryEmail = `length-${token.length}@example.test`;
     await boundary.getByLabel("Email address", {exact: true}).fill(boundaryEmail);
     await boundary.getByLabel("Password", {exact: true}).fill("fixture-boundary-password");
     await boundary.getByLabel("Confirm password", {exact: true}).fill("fixture-boundary-password");
-    await boundary.getByRole("checkbox").check();
     await boundary.getByRole("button", {name: "Send verification code", exact: true}).click();
     const boundaryCode = boundary.getByLabel("Verification code", {exact: true});
     await boundaryCode.fill(token);
@@ -247,9 +342,9 @@ try {
   const invite = await context.newPage();
   invite.on("pageerror", (error) => errors.push(error.message));
   await invite.goto(`${url}?scenario=invite`);
+  await acceptTerms(invite);
   await invite.getByLabel("Password", {exact: true}).fill("fixture-invitation-password");
   await invite.getByLabel("Confirm password", {exact: true}).fill("fixture-invitation-password");
-  await invite.getByRole("checkbox").check();
   await invite.getByRole("button", {name: "Finish account setup", exact: true}).click();
   await expect(invite.getByRole("heading", {name: "Patient information setup", exact: true})).toBeVisible();
   assert.deepEqual(await invite.evaluate(() => globalThis.authActions.filter((action) => ["signup", "verify", "updateUser", "complete"].includes(action.type))), [
@@ -262,7 +357,7 @@ try {
   const google = await context.newPage();
   google.on("pageerror", (error) => errors.push(error.message));
   await google.goto(url);
-  await google.getByRole("checkbox").check();
+  await acceptTerms(google);
   await google.getByRole("button", {name: "Create account with Google", exact: true}).click();
   const googleActions = await google.evaluate(() => globalThis.authActions);
   assert.equal(googleActions.filter((action) => action.type === "google").length, 1);
@@ -270,7 +365,7 @@ try {
   assert.equal(googleActions.filter((action) => ["signup", "verify", "complete"].includes(action.type)).length, 0);
   await google.close();
   assert.deepEqual(errors, []);
-  console.log("Patient email-code signup browser checks passed: 6/8/10-digit codes, original tab, verification gate, invalid code, reload, storage, resend cooldown/limit, changed email, password visibility, invitations, and Google.");
+  console.log("Patient email-code signup browser checks passed: consent review and dismissal, keyboard and mobile reading, acceptance on reload and retry, 6/8/10-digit codes, resend, changed email, invitations, and Google.");
 } finally {
   await browser?.close();
   await server.close();

@@ -15,6 +15,7 @@ export function StaffPaymentsPage() {
       canVerifyPayments={false}
       combinePaymentViews
       showPaymentMethodFilter
+      showPaymentDateFilter
       worklistPaymentStatuses={worklistPaymentStatuses}
       canRecordPayments={false}
       filterPaymentsByDate={false}

@@ -1,5 +1,6 @@
 import { SearchableSelect } from "../common/SearchableSelect.jsx";
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { FormField } from "../common/FormField.jsx";
 import { getLocalDateText } from "../../utils/date.js";
 import { isPastPatientDate, validatePatientDetails } from "../../../../shared/patientValidation.js";
@@ -24,8 +25,14 @@ function emptyDetails() {
   };
 }
 
+function contactNumberInputError(value) {
+  return /[^0-9]/.test(value.trim()) ? "Use digits only in the contact number." : undefined;
+}
+
 function validateDetails(details, isExistingPatient) {
   const errors = validatePatientDetails(details, today);
+  const contactError = contactNumberInputError(details.contactNumber);
+  if (contactError) errors.contactNumber = contactError;
   if (details.previousHospitalDoctor.trim().length > 350) {
     errors.previousHospitalDoctor = "Use 350 characters or fewer.";
   }
@@ -45,12 +52,16 @@ export function PreAccountPatientForm({ patientChoice, initialDetails, onChangeT
   function updateField(event) {
     const { name, value } = event.target;
     const nextDetails = { ...details, [name]: value };
+    setDetails(nextDetails);
+    if (name === "contactNumber") {
+      setErrors((current) => ({ ...current, contactNumber: contactNumberInputError(value) }));
+      return;
+    }
     const incompleteName = (name === "firstName" || name === "lastName")
       && value.trim().length < 2 && !/\p{N}/u.test(value);
     const fieldError = !attemptedContinue && incompleteName
       ? undefined
       : validateDetails(nextDetails, isExistingPatient)[name];
-    setDetails(nextDetails);
     setErrors((current) => ({ ...current, [name]: fieldError }));
   }
 
@@ -84,6 +95,9 @@ export function PreAccountPatientForm({ patientChoice, initialDetails, onChangeT
         </button>
       </div>
 
+      <p className="mt-3 text-sm text-ink-soft">
+        Read the <Link to="/privacy" className="font-semibold text-accent-700 underline underline-offset-2">Privacy Notice</Link> before entering your details.
+      </p>
       <form onSubmit={continueToAccount} noValidate className="mt-5 grid gap-4 sm:grid-cols-2">
         <FormField label="First name" name="firstName" autoComplete="off" required showRequiredIndicator maxLength={100} value={details.firstName} error={errors.firstName} onChange={updateField} />
         <FormField label="Middle name" name="middleName" autoComplete="off" maxLength={100} value={details.middleName} error={errors.middleName} onChange={updateField} />

@@ -91,6 +91,8 @@ function QueueScreen({ display, notice = "" }) {
   const screen = useRef(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [fullscreenError, setFullscreenError] = useState("");
+  const specialization = display?.specialization?.trim();
+  const heading = specialization ? `${specialization} QUEUE` : "Clinic queue";
   const open = display?.status === "OPEN";
   const current = open ? display.current : null;
   const numbers = open ? (display.nextQueueNumbers ?? []).slice(0, 3) : [];
@@ -105,13 +107,14 @@ function QueueScreen({ display, notice = "" }) {
 
   useEffect(() => {
     const previousTitle = document.title;
-    document.title = "Clinic queue · e-OPD";
+    document.title = `${heading} · e-OPD`;
+    return () => { document.title = previousTitle; };
+  }, [heading]);
+
+  useEffect(() => {
     const onFullscreen = () => setFullscreen(document.fullscreenElement === screen.current);
     document.addEventListener("fullscreenchange", onFullscreen);
-    return () => {
-      document.title = previousTitle;
-      document.removeEventListener("fullscreenchange", onFullscreen);
-    };
+    return () => document.removeEventListener("fullscreenchange", onFullscreen);
   }, []);
 
   async function toggleFullscreen() {
@@ -130,7 +133,7 @@ function QueueScreen({ display, notice = "" }) {
         <HospitalLogo plated={false} className="queue-display-logo" />
         <div className="queue-display-heading">
           <p>Outpatient department</p>
-          <h1>Clinic queue</h1>
+          <h1>{heading}</h1>
         </div>
         {display?.roomNumber ? <div className="queue-display-room"><span>Consultation room</span><strong>{display.roomNumber}</strong></div> : null}
       </header>

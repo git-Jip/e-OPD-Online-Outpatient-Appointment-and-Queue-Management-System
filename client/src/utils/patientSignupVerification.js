@@ -26,6 +26,7 @@ export function getPatientSignupVerification() {
       email: pending.email,
       requestedAt: pending.requestedAt,
       draftCreatedAt: pending.draftCreatedAt,
+      ...(pending.termsAccepted === true ? { termsAccepted: true } : {}),
     };
   } catch {
     clearPatientSignupVerification();
@@ -33,14 +34,27 @@ export function getPatientSignupVerification() {
   }
 }
 
-export function savePatientSignupVerification(email) {
+export function savePatientSignupVerification(email, termsAccepted = false) {
   const draft = getPatientSignupDraft();
   const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
   if (!draft || normalizedEmail.length > 254 || !emailPattern.test(normalizedEmail)) {
     clearPatientSignupVerification();
     return null;
   }
-  const pending = { email: normalizedEmail, requestedAt: Date.now(), draftCreatedAt: draft.createdAt };
+  const pending = {
+    email: normalizedEmail,
+    requestedAt: Date.now(),
+    draftCreatedAt: draft.createdAt,
+    ...(termsAccepted === true ? { termsAccepted: true } : {}),
+  };
   sessionStorage.setItem(storageKey, JSON.stringify(pending));
   return pending;
+}
+
+export function updatePatientSignupVerificationConsent(email, termsAccepted) {
+  const pending = getPatientSignupVerification();
+  if (pending?.email !== email) return null;
+  const updated = { ...pending, termsAccepted: termsAccepted === true };
+  sessionStorage.setItem(storageKey, JSON.stringify(updated));
+  return updated;
 }
