@@ -61,7 +61,9 @@ The Schedule Status Control submodule allows the secretary to edit a schedule or
 
 ### 1.2.4 Clinic Day Cancellation
 
-The Clinic Day Cancellation submodule allows the secretary to cancel the scheduled patients for the assigned doctor's selected weekly schedule and clinic date. The affected appointments are cancelled, an in-app notice is created, and a PhilSMS cancellation alert is queued for each patient with a valid Philippine mobile number.
+The Clinic Day Cancellation submodule allows the secretary to select a weekly schedule and cancel its clinic date for the assigned doctor. It records a full-day closure that disables both By schedule and By appointment bookings for that date, including when no patients are booked. Remaining visits in both lanes are cancelled and their patients are notified through in-app notices and PhilSMS when a valid Philippine mobile number is available. Consultations already in progress can finish. Other dates retain their recurring hours.
+
+The clinic date picker uses the Walk-ins calendar. It enables upcoming dates matching the selected schedule's weekday and effective coverage, with full-day cancellations disabled.
 
 ## 1.3 Appointments Module
 

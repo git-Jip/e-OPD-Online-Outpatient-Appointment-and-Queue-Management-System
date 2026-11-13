@@ -3,7 +3,7 @@ import { hash } from "bcryptjs";
 import { app } from "../../src/app.js";
 import { getBusinessDateText } from "../../src/common/utils/date.js";
 import { prisma } from "../../src/config/prisma.js";
-import { getDoctorAppointmentWindows, getDoctorScheduleWindows } from "../../src/services/doctorService.js";
+import { getDoctorAvailability, getDoctorMonthlyAvailability, getDoctorAppointmentWindows, getDoctorScheduleWindows } from "../../src/services/doctorService.js";
 import { ensureSystemRoles } from "../../src/services/roleService.js";
 
 const stamp = Date.now().toString().slice(-8);
@@ -89,6 +89,7 @@ try {
   baseUrl = `http://127.0.0.1:${server.address().port}/api`;
   const doctorLogin = await request("/auth/login", null, { email: doctor.email, password }, "POST", 200);
   const secretaryLogin = await request("/auth/login", null, { email: secretary.email, password }, "POST", 200);
+  const patientLogin = await request("/auth/login", null, { email: patient.email, password }, "POST", 200);
   const token = doctorLogin.accessToken;
 
   const week = days.flatMap((day) => [session(day), session(day, "13:00", "15:00", "SCHEDULE")]);
@@ -211,13 +212,47 @@ try {
   assert.equal(keptUnmatchedVisit.endTime, "10:00");
   assert.equal(keptUnmatchedVisit.status, "CONFIRMED");
   assert.deepEqual(await prisma.queue.findUniqueOrThrow({ where: { id: keptQueue.id } }), keptQueue);
+  const otherLaneVisit = await prisma.appointment.create({ data: {
+    patientId: patient.patient.id, doctorId, appointmentDate: oldVisit.appointmentDate,
+    startTime: "13:00", endTime: "13:30", bookingPath: "SCHEDULE", source: "ONLINE", status: "CONFIRMED", bookedById: patient.id,
+  } });
   await request("/doctor/appointment-cancellations", token, { scheduleId: laterSession.id, appointmentDate: laterVisit.appointmentDate.toISOString().slice(0, 10) }, "POST", 200);
   assert.equal((await prisma.appointment.findUniqueOrThrow({ where: { id: laterVisit.id } })).status, "CANCELLED");
   assert.equal(await prisma.notification.count({ where: { appointmentId: laterVisit.id, type: "DOCTOR_CANCELLATION", channel: "IN_APP" } }), 1);
-  await request("/doctor/appointment-cancellations", token, { scheduleId: fittedSession.id, appointmentDate: oldVisit.appointmentDate.toISOString().slice(0, 10) }, "POST", 200);
+  const cancelledDate = oldVisit.appointmentDate.toISOString().slice(0, 10);
+  const closure = await request("/doctor/appointment-cancellations", secretaryLogin.accessToken, {
+    scheduleId: fittedSession.id, appointmentDate: cancelledDate,
+  }, "POST", 200);
   assert.equal((await prisma.appointment.findUniqueOrThrow({ where: { id: oldVisit.id } })).status, "CANCELLED");
   assert.equal((await prisma.queue.findUniqueOrThrow({ where: { id: keptQueue.id } })).status, "CANCELLED");
   assert.equal(await prisma.notification.count({ where: { appointmentId: oldVisit.id, type: "DOCTOR_CANCELLATION", channel: "IN_APP" } }), 1);
+  assert.equal((await prisma.appointment.findUniqueOrThrow({ where: { id: unmatchedVisit.id } })).status, "CANCELLED", "Date cancellation must include visits without a schedule link.");
+  assert.equal((await prisma.appointment.findUniqueOrThrow({ where: { id: otherLaneVisit.id } })).status, "CANCELLED", "Date cancellation closes both booking lanes.");
+  assert.equal(closure.clinicDateCancelled, true);
+  assert.match(closure.message, /closed to new bookings/u);
+  const availability = await getDoctorAvailability(doctorId, cancelledDate);
+  assert.equal(availability.hasClinicSchedule, false);
+  assert.deepEqual(availability.methods, []);
+  assert.deepEqual(availability.appointmentSlots, []);
+  assert.deepEqual(availability.slots, []);
+  const monthlyDay = (await getDoctorMonthlyAvailability(doctorId, cancelledDate.slice(0, 7))).days.find(day => day.date === cancelledDate);
+  assert.deepEqual(monthlyDay.methods, []);
+  assert.deepEqual(monthlyDay.appointmentSlots, []);
+  assert.deepEqual(await getDoctorAppointmentWindows(doctorId, cancelledDate), []);
+  assert.deepEqual(await getDoctorScheduleWindows(doctorId, cancelledDate), []);
+  for (const bookingPath of ["APPOINTMENT", "SCHEDULE"]) {
+    await request("/patient/appointments", patientLogin.accessToken, {
+      doctorId, appointmentDate: cancelledDate, startTime: "08:00", bookingPath, reasonForVisit: "Cancelled clinic date",
+    }, "POST", 409);
+  }
+  const emptyDate = mondayOnOrAfter(dateAfter(42));
+  assert.equal(await prisma.appointment.count({ where: { doctorId, appointmentDate: new Date(`${emptyDate}T00:00:00.000Z`) } }), 0);
+  const emptyClosure = await request("/doctor/appointment-cancellations", token, {
+    scheduleId: laterSession.id, appointmentDate: emptyDate,
+  }, "POST", 200);
+  assert.equal(emptyClosure.cancelledAppointments, 0);
+  assert.deepEqual((await getDoctorAvailability(doctorId, emptyDate)).methods, []);
+  await request("/doctor/appointment-cancellations", token, { scheduleId: laterSession.id, appointmentDate: emptyDate }, "POST", 409);
 
   // Tokens bind the current stored hours and the exact proposed settings.
   const wednesdayDraft = [session("WEDNESDAY", "09:00", "11:00")];

@@ -691,6 +691,10 @@ export async function listDoctorUnavailability(userId) {
 
 export async function addDoctorUnavailability(userId, input) {
   const doctor = await getDoctorForUser(userId);
+  return saveDoctorUnavailability(userId, doctor, input);
+}
+
+async function saveDoctorUnavailability(userId, doctor, input) {
   if (input.exceptionDate < getBusinessDateText()) {
     throw new AppError("Unavailable periods cannot be added in the past.", 400);
   }
@@ -875,6 +879,14 @@ export async function cancelDoctorAppointmentsByDate(userId, input) {
         "Select a date within the weekly schedule coverage.",
         400,
       );
+    }
+
+    if (!input.bookingPath) {
+      const result = await saveDoctorUnavailability(userId, doctor, {
+        exceptionDate: input.appointmentDate,
+        reason,
+      });
+      return { ...result, clinicDateCancelled: true };
     }
   }
 

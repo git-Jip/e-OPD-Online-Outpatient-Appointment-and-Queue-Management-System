@@ -77,6 +77,7 @@ const reviews = [];
 const screenshotDirectory = process.env.EOPD_TEST_SCREENSHOT_DIR || await fs.mkdtemp(path.join(os.tmpdir(), "eopd-patient-concerns-"));
 if (screenshotDirectory) await fs.mkdir(screenshotDirectory, { recursive: true });
 let available = true;
+const cancelledClinicDates = new Set();
 let failBooking = false;
 let failConcernLoad = false;
 let staleConcern = false;
@@ -101,8 +102,13 @@ await context.route("**/api/**", async (route) => {
     result = { concerns };
   }
   else if (req.method() === "GET" && url.pathname === "/api/patient/appointments") result = { appointments: [], bookingRestriction };
-  else if (url.pathname.includes("/monthly-availability")) result = { days: [{ date: "2026-10-19", methods: ["APPOINTMENT"], appointmentSlots: [{ startTime: "09:00", available, reason: available ? null : "TAKEN" }] }] };
-  else if (url.pathname.includes("/availability")) result = { hasClinicSchedule: true, slots: [{ startTime: "09:00", endTime: "09:30" }], bookingStatus: "OPEN" };
+  else if (url.pathname.includes("/monthly-availability")) result = { days: [{ date: "2026-10-19",
+    methods: cancelledClinicDates.has("2026-10-19") ? [] : ["APPOINTMENT"],
+    appointmentSlots: cancelledClinicDates.has("2026-10-19") ? [] : [{ startTime: "09:00", available, reason: available ? null : "TAKEN" }],
+  }] };
+  else if (url.pathname.includes("/availability")) result = cancelledClinicDates.has(url.searchParams.get("date"))
+    ? { hasClinicSchedule: false, methods: [], slots: [], bookingStatus: "NO_SLOTS" }
+    : { hasClinicSchedule: true, slots: [{ startTime: "09:00", endTime: "09:30" }], bookingStatus: "OPEN" };
   else if (req.method() === "POST" && url.pathname === "/api/patient/appointments") {
     const contentType = req.headers()["content-type"];
     const body = contentType.startsWith("multipart/") ? Object.fromEntries(await new globalThis.Response(req.postDataBuffer(), { headers: { "Content-Type": contentType } }).formData()) : req.postDataJSON();
@@ -259,6 +265,33 @@ try {
     await page.evaluate(() => globalThis.qa.refresh());
     await expect(submit()).toBeEnabled();
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  });
+  await check("cancelled clinic dates disable appointment days and same-day queue registration", async () => {
+    const before = posts.length;
+    await appointment();
+    await fillOther("Entered details remain after a clinic cancellation.");
+    cancelledClinicDates.add("2026-10-19");
+    await page.evaluate(() => globalThis.qa.refresh());
+    await expect(submit()).toBeDisabled();
+    await expect(reason()).toHaveValue("Entered details remain after a clinic cancellation.");
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(page.getByRole("button", { name: /Oct.*19.*2026/ })).toBeDisabled();
+    await page.getByRole("button", { name: "Back to doctor", exact: true }).click();
+    const join = page.getByRole("button", { name: "Join today's clinic list", exact: true });
+    await expect(join).toBeEnabled();
+    await join.click();
+    await page.getByRole("button", { name: "Continue to visit details", exact: true }).click();
+    cancelledClinicDates.add("2026-10-18");
+    await page.evaluate(() => globalThis.qa.refresh());
+    await expect(submit()).toBeDisabled();
+    await expect(dialog.getByRole("alert")).toContainText("The clinic list is no longer available.");
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await page.getByRole("button", { name: "Back to doctor", exact: true }).click();
+    await expect(join).toBeDisabled();
+    assert.equal(posts.length, before);
+    cancelledClinicDates.clear();
+    await page.evaluate(() => globalThis.qa.refresh());
+    await expect(join).toBeEnabled();
   });
   await check("same-day clinic visits accept a priority request without an ID", async () => {
     await open(`/patient/doctors/${doctorId}`);

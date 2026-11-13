@@ -977,7 +977,10 @@ export function BookAppointmentPage({ directoryMode = false }) {
           {error ? <div role="alert" className="status-error mb-4">{error}</div> : null}
           {sameDayVisit ? <p role="alert" className="status-warning mb-4">{dailyVisitLimitMessage}</p> : null}
           {!bookingRestriction && bookingPath === "APPOINTMENT" && !selectedAppointmentTimeIsOpen ? (
-            <p role="alert" className="status-warning mb-4">That appointment time is no longer available. Go back to choose another time.</p>
+            <p role="alert" className="mb-4 rounded-lg border border-pending-200 bg-pending-50 px-3 py-2 text-sm text-pending-800">That appointment time is no longer available. Go back to choose another time.</p>
+          ) : null}
+          {!bookingRestriction && bookingPath === "SCHEDULE" && !checking && slots.length === 0 ? (
+            <p role="alert" className="mb-4 rounded-lg border border-pending-200 bg-pending-50 px-3 py-2 text-sm text-pending-800">The clinic list is no longer available. Go back to the doctor to check clinic days.</p>
           ) : null}
           <PatientConcernFields
             options={concernOptions}

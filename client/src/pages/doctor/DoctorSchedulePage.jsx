@@ -1,14 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog.jsx";
 import { FormDialog } from "../../components/common/FormDialog.jsx";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { LineIcon } from "../../components/navigation/LineIcon.jsx";
 import { ScheduleEditorDialog } from "../../components/schedules/ScheduleEditorDialog.jsx";
+import { AppointmentDatePicker } from "../../components/appointments/AppointmentDatePicker.jsx";
 import { getApiError } from "../../services/api.js";
 import {
   cancelDoctorAppointmentsByDate, createDoctorSchedulesBatch, deleteDoctorSchedule,
-  getDoctorSchedules, updateDoctorSchedule,
+  getDoctorSchedules, getDoctorUnavailability, updateDoctorSchedule,
 } from "../../services/doctorModuleService.js";
 import { getHospitalDateText } from "../../utils/appointmentCheckInWindow.js";
 import { formatLongDate } from "../../utils/date.js";
@@ -44,11 +45,16 @@ export function DoctorSchedulePage({
   const [schedulePendingDelete, setSchedulePendingDelete] = useState(null);
   const [cancellationSchedule, setCancellationSchedule] = useState(null);
   const [cancellationDate, setCancellationDate] = useState("");
+  const [cancellationExceptions, setCancellationExceptions] = useState(null);
+  const [cancellationDatesRevision, setCancellationDatesRevision] = useState(0);
+  const [loadingCancellationDates, setLoadingCancellationDates] = useState(false);
+  const [cancellationDatesError, setCancellationDatesError] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const cancellingRef = useRef(false);
 
   async function loadData() {
     try {
@@ -63,7 +69,36 @@ export function DoctorSchedulePage({
   }
 
   useEffect(() => { loadData(); }, []);
-  useRealtimeRefresh(loadData);
+  useRealtimeRefresh(() => {
+    void loadData();
+    if (cancellationSchedule) setCancellationDatesRevision(current => current + 1);
+  });
+
+  useEffect(() => {
+    if (!cancellationSchedule) return undefined;
+    let active = true;
+    setLoadingCancellationDates(true);
+    setCancellationDatesError("");
+    getDoctorUnavailability()
+      .then(exceptions => { if (active) setCancellationExceptions(exceptions); })
+      .catch(requestError => { if (active) setCancellationDatesError(getApiError(requestError)); })
+      .finally(() => { if (active) setLoadingCancellationDates(false); });
+    return () => { active = false; };
+  }, [cancellationSchedule, cancellationDatesRevision]);
+
+  const cancelledDates = new Set((cancellationExceptions ?? [])
+    .filter(exception => !exception.startTime && !exception.endTime)
+    .map(exception => exception.exceptionDate));
+
+  function isCancellationDateSelectable(date) {
+    if (!cancellationSchedule || !cancellationExceptions || date < getHospitalDateText() ||
+        date < cancellationSchedule.effectiveFrom || cancelledDates.has(date) ||
+        (cancellationSchedule.effectiveUntil && date > cancellationSchedule.effectiveUntil)) return false;
+    const weekday = (clinicDays.indexOf(cancellationSchedule.dayOfWeek) + 1) % 7;
+    return new Date(`${date}T12:00:00.000Z`).getUTCDay() === weekday;
+  }
+
+  const selectedCancellationDate = isCancellationDateSelectable(cancellationDate) ? cancellationDate : "";
 
   function openEditor(schedule = null) {
     setManagedSchedule(null);
@@ -104,12 +139,20 @@ export function DoctorSchedulePage({
   function openCancellation(schedule) {
     setManagedSchedule(null);
     setActionError("");
+    setCancellationExceptions(null);
+    setCancellationDatesError("");
     setCancellationSchedule(schedule);
     setCancellationDate(nextClinicDate(schedule));
   }
 
   async function cancelClinicDate(event) {
     event.preventDefault();
+    if (cancellingRef.current || !cancellationSchedule) return;
+    if (loadingCancellationDates || cancellationDatesError || !isCancellationDateSelectable(cancellationDate)) {
+      setActionError("Select an available clinic date.");
+      return;
+    }
+    cancellingRef.current = true;
     setActionError("");
     setCancelling(true);
     try {
@@ -120,6 +163,7 @@ export function DoctorSchedulePage({
     } catch (requestError) {
       setActionError(getApiError(requestError));
     } finally {
+      cancellingRef.current = false;
       setCancelling(false);
     }
   }
@@ -196,16 +240,32 @@ export function DoctorSchedulePage({
       <FormDialog open={Boolean(managedSchedule)} onClose={() => setManagedSchedule(null)} title="Manage schedule" description={managedSchedule ? `${formatClinicDay(managedSchedule.dayOfWeek)} · ${formatClinicTime(managedSchedule.startTime)}–${formatClinicTime(managedSchedule.endTime)} · ${clinicMethodLabel(managedSchedule.bookingMethod)}` : ""}>
         {managedSchedule ? <div className="space-y-3">
           <button type="button" onClick={() => openEditor(managedSchedule)} className="w-full rounded-xl border border-hairline p-4 text-left hover:bg-canvas-soft"><span className="block text-sm font-semibold text-ink">Edit schedule</span><span className="mt-1 block text-xs text-ink-soft">Change the weekday, hours, consultation type, or effective dates.</span></button>
-          <button type="button" onClick={() => openCancellation(managedSchedule)} className="w-full rounded-xl border border-hairline p-4 text-left hover:bg-canvas-soft"><span className="block text-sm font-semibold text-ink">Cancel a clinic date</span><span className="mt-1 block text-xs text-ink-soft">Cancel and notify affected patients for one date.</span></button>
+          <button type="button" onClick={() => openCancellation(managedSchedule)} className="w-full rounded-xl border border-hairline p-4 text-left hover:bg-canvas-soft"><span className="block text-sm font-semibold text-ink">Cancel a clinic date</span><span className="mt-1 block text-xs text-ink-soft">Close both booking types and notify affected patients for one date.</span></button>
           <button type="button" onClick={() => { setSchedulePendingDelete(managedSchedule); setManagedSchedule(null); setActionError(""); }} className="w-full rounded-xl border border-danger-200 p-4 text-left hover:bg-danger-50"><span className="block text-sm font-semibold text-danger-700">Remove schedule</span><span className="mt-1 block text-xs text-ink-soft">Stop new bookings for these recurring hours.</span></button>
         </div> : null}
       </FormDialog>
 
-      <FormDialog open={Boolean(cancellationSchedule)} onClose={() => { if (!cancelling) setCancellationSchedule(null); }} title="Cancel a clinic date" description={cancellationSchedule ? `Cancel ${formatClinicDay(cancellationSchedule.dayOfWeek)} ${formatClinicTime(cancellationSchedule.startTime)}–${formatClinicTime(cancellationSchedule.endTime)} for one date. Affected patients will be notified.` : ""}>
+      <FormDialog open={Boolean(cancellationSchedule)} onClose={() => { if (!cancellingRef.current) setCancellationSchedule(null); }} title="Cancel a clinic date" description="Close the selected clinic date for both By schedule and By appointment. Remaining patients will be notified. Consultations already in progress can finish.">
         <form onSubmit={cancelClinicDate} className="space-y-4">
-          <label className="block text-sm font-medium text-ink">Clinic date<input required type="date" disabled={cancelling} min={cancellationSchedule ? [today, cancellationSchedule.effectiveFrom].sort().at(-1) : today} max={cancellationSchedule?.effectiveUntil || undefined} value={cancellationDate} onChange={(event) => setCancellationDate(event.target.value)} className="aesthetic-input mt-2 py-2.5" /></label>
+          <div className="text-sm font-medium text-ink">
+            <span>Clinic date</span>
+            <AppointmentDatePicker
+              dateLabel="Clinic date"
+              value={selectedCancellationDate}
+              minDate={cancellationSchedule ? [today, cancellationSchedule.effectiveFrom].sort().at(-1) : today}
+              isDateSelectable={isCancellationDateSelectable}
+              dateHint={cancellationSchedule ? `Only available ${formatClinicDay(cancellationSchedule.dayOfWeek)} clinic dates can be selected.` : ""}
+              onChange={event => { setCancellationDate(event.target.value); setActionError(""); }}
+              disabled={cancelling || loadingCancellationDates || Boolean(cancellationDatesError)}
+            />
+          </div>
+          {loadingCancellationDates ? <p role="status" className="text-sm text-ink-soft">Checking clinic dates...</p> : null}
+          {cancellationDatesError ? <div className="space-y-2">
+            <p role="alert" className="text-sm text-danger-700">{cancellationDatesError}</p>
+            <button type="button" onClick={() => setCancellationDatesRevision(current => current + 1)} className="quiet-action px-3 py-2 text-sm">Retry</button>
+          </div> : null}
           {actionError ? <p role="alert" className="text-sm text-danger-700">{actionError}</p> : null}
-          <div className="flex justify-end gap-2"><button type="button" disabled={cancelling} onClick={() => setCancellationSchedule(null)} className="quiet-action px-4 py-2.5 text-sm">Keep clinic date</button><button disabled={cancelling} className="rounded-xl bg-danger-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">{cancelling ? "Cancelling..." : "Cancel clinic date"}</button></div>
+          <div className="flex justify-end gap-2"><button type="button" disabled={cancelling} onClick={() => setCancellationSchedule(null)} className="quiet-action px-4 py-2.5 text-sm">Keep clinic date</button><button disabled={cancelling || loadingCancellationDates || Boolean(cancellationDatesError) || !selectedCancellationDate} className="rounded-xl bg-danger-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">{cancelling ? "Cancelling..." : "Cancel clinic date"}</button></div>
         </form>
       </FormDialog>
 

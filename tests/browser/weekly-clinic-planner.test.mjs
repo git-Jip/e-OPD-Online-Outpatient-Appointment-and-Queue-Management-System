@@ -61,12 +61,23 @@ try {
   let records = [];
   let failNextBatch = false;
   let failNextRead = true;
+  let failNextUnavailabilityRead = true;
+  const unavailability = [];
   let replacementToken = "a".repeat(64);
   let staleNextReplacement = false;
   page.on("pageerror", error => browserErrors.push(error.message));
   await page.route("**/api/doctor/profile", route => route.fulfill({ json: { profile: { role: "DOCTOR", firstName: "Jane", lastName: "Cruz" } } }));
+  await page.route("**/api/doctor/unavailability", route => {
+    if (failNextUnavailabilityRead) {
+      failNextUnavailabilityRead = false;
+      return route.fulfill({ status: 503, json: { message: "Clinic dates are temporarily unavailable." } });
+    }
+    return route.fulfill({ json: { unavailability } });
+  });
   await page.route("**/api/doctor/appointment-cancellations", route => {
-    writes.push({ path: new URL(route.request().url()).pathname, method: "POST", data: route.request().postDataJSON() });
+    const data = route.request().postDataJSON();
+    writes.push({ path: new URL(route.request().url()).pathname, method: "POST", data });
+    unavailability.push({ exceptionDate: data.appointmentDate, startTime: null, endTime: null });
     return route.fulfill({ json: { message: "Clinic date cancelled.", cancelledAppointments: 1 } });
   });
   await page.route("**/api/doctor/schedules**", async route => {
@@ -337,16 +348,83 @@ try {
   assert.equal(writes.at(-1).data.bookingMethod, "SCHEDULE");
   assert.equal(records[0].id, "legacy-schedule");
 
+  const addDays = (dateText, amount) => {
+    const date = new Date(`${dateText}T12:00:00.000Z`);
+    date.setUTCDate(date.getUTCDate() + amount);
+    return date.toISOString().slice(0, 10);
+  };
+  const clinicDate = addDays(today, (1 - new Date(`${today}T12:00:00.000Z`).getUTCDay() + 7) % 7);
+  const closedDate = addDays(clinicDate, 7);
+  const finalDate = addDays(clinicDate, 28);
+  records[0].effectiveUntil = finalDate;
+  unavailability.push({ exceptionDate: closedDate, startTime: null, endTime: null });
+  await page.evaluate(() => window.dispatchEvent(new window.Event("clinic:refresh")));
   await mondaySchedule.click();
   await scheduleActions.getByRole("button", { name: /^Cancel a clinic date/ }).click();
   dialog = page.getByRole("dialog", { name: "Cancel a clinic date", exact: true });
-  const clinicDate = await dialog.getByLabel("Clinic date", { exact: true }).inputValue();
-  assert.ok(clinicDate >= today);
-  assert.equal(new Date(`${clinicDate}T12:00:00.000Z`).getUTCDay(), 1);
-  await dialog.getByRole("button", { name: "Cancel clinic date", exact: true }).click();
+  await expect(dialog).toContainText("both By schedule and By appointment");
+  await expect(dialog).toContainText("Remaining patients will be notified.");
+  await expect(dialog).toContainText("Consultations already in progress can finish.");
+  const clinicDateTrigger = dialog.getByRole("button", { name: "Clinic date", exact: true });
+  const cancelClinicDate = dialog.getByRole("button", { name: "Cancel clinic date", exact: true });
+  await expect(dialog.getByRole("alert")).toContainText("Clinic dates are temporarily unavailable.");
+  await expect(clinicDateTrigger).toBeDisabled();
+  await expect(cancelClinicDate).toBeDisabled();
+  await dialog.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(clinicDateTrigger).toBeEnabled();
+  await clinicDateTrigger.click();
+  const cancellationCalendar = dialog.getByRole("dialog", { name: "Choose clinic date", exact: true });
+  await expect(cancellationCalendar).toBeVisible();
+  const assertClinicDates = async () => {
+    const buttons = await cancellationCalendar.locator("button[data-date]").evaluateAll(elements => elements.map(element => ({ date: element.dataset.date, disabled: element.disabled })));
+    assert.ok(buttons.length >= 28);
+    for (const button of buttons) {
+      const matches = button.date >= today && button.date <= finalDate &&
+        new Date(`${button.date}T12:00:00.000Z`).getUTCDay() === 1 && button.date !== closedDate;
+      assert.equal(button.disabled, !matches, `Clinic date ${button.date} must follow the selected weekday, coverage and cancellations.`);
+    }
+  };
+  await assertClinicDates();
+  await cancellationCalendar.getByRole("button", { name: "Next month", exact: true }).click();
+  await assertClinicDates();
+  await cancellationCalendar.getByRole("button", { name: "Next month", exact: true }).click();
+  await assertClinicDates();
+  await expect(cancellationCalendar.locator("button[data-date]:enabled")).toHaveCount(0);
+  await cancellationCalendar.press("Escape");
+  await expect(cancellationCalendar).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  await expect(clinicDateTrigger).toBeFocused();
+
+  await page.setViewportSize({ width: 320, height: 844 });
+  await clinicDateTrigger.click();
+  await expect(cancellationCalendar).toBeVisible();
+  const calendarBox = await cancellationCalendar.boundingBox();
+  assert.ok(calendarBox.x >= 0 && calendarBox.x + calendarBox.width <= 320, "The clinic calendar must fit the mobile viewport.");
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  await page.screenshot({ path: path.join(output, "clinic-cancellation-calendar-320.png"), fullPage: true });
+  await cancellationCalendar.locator(`button[data-date="${clinicDate}"]`).click();
+  await expect(cancellationCalendar).toHaveCount(0);
+  await expect(cancelClinicDate).toBeEnabled();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const writesBeforeCancellation = writes.length;
+  await cancelClinicDate.evaluate(button => {
+    button.form.requestSubmit();
+    button.form.requestSubmit();
+  });
   await expect(dialog).toHaveCount(0);
+  assert.equal(writes.length, writesBeforeCancellation + 1, "Repeated cancellation submits must issue one request.");
   assert.ok(writes.at(-1).path.endsWith("/appointment-cancellations"));
   assert.deepEqual(writes.at(-1).data, { scheduleId: "legacy-schedule", appointmentDate: clinicDate });
+
+  await mondaySchedule.click();
+  await scheduleActions.getByRole("button", { name: /^Cancel a clinic date/ }).click();
+  await expect(dialog).toBeVisible();
+  await expect(clinicDateTrigger).toBeEnabled();
+  await expect(cancelClinicDate).toBeDisabled();
+  await clinicDateTrigger.click();
+  await expect(cancellationCalendar.locator(`button[data-date="${clinicDate}"]`)).toBeDisabled();
+  await cancellationCalendar.press("Escape");
+  await dialog.getByRole("button", { name: "Keep clinic date", exact: true }).click();
 
   await mondaySchedule.click();
   await scheduleActions.getByRole("button", { name: /^Remove schedule/ }).click();

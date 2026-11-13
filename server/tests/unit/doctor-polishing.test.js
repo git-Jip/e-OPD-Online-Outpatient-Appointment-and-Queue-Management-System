@@ -47,6 +47,8 @@ test("queue cancellation scopes the doctor, date and schedule lane and creates e
     },
     queue: { update: async () => ({}) },
     queueSession: { updateMany: async () => ({ count: 0 }) },
+    patientRecordAccess: { findFirst: async () => null },
+    auditTrail: { create: async () => ({}) },
     notification: {
       create: async () => ({}),
       createMany: async input => { sms.push(...input.data); assert.equal(input.skipDuplicates, true); return { count: 1 }; },
@@ -79,6 +81,7 @@ test("automatic third-in-line scans only today's open sessions and deduplicates 
   const transaction = {
     queueSession: { findUnique: async () => ({ status, doctor: { firstName: "Jeff", lastName: "Lagan" } }) },
     queue: { findMany: async () => entries },
+    patientRecordAccess: { findFirst: async () => null },
     notification: { createMany: async ({ data, skipDuplicates }) => {
       assert.equal(skipDuplicates, true);
       let count = 0;
@@ -121,6 +124,7 @@ test("appointment near-turn SMS keeps third-place eligibility and deduplication 
   const transaction = {
     queueSession: { findUnique: async () => ({ status: "OPEN", doctor: { firstName: "Test", lastName: "Doctor", roomNumber } }) },
     queue: { findMany: async () => entries },
+    patientRecordAccess: { findFirst: async () => null },
     notification: { createMany: async ({ data }) => {
       stored = data[0];
       if (keys.has(stored.deduplicationKey)) return { count: 0 };
@@ -173,6 +177,7 @@ test("patient queue DTO identifies reserved appointments while preserving number
     },
   }));
   mockMethod(t, prisma.patient, "findUnique", async () => ({ id: "patient" }));
+  mockMethod(t, prisma.patientRecordAccess, "findMany", async () => []);
   mockMethod(t, prisma.appointment, "findMany", async () => []);
   mockMethod(t, prisma.queue, "findMany", async ({ where }) => {
     if (where.patientId) return records;

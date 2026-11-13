@@ -170,9 +170,11 @@ export async function cancelAppointmentsByDate(req, res) {
   const result = await cancelDoctorAppointmentsByDate(req.auth.userId, input);
   res.json({
     message:
-      result.cancelledAppointments > 0
-        ? `${result.cancelledAppointments} appointment(s) were cancelled and the patients were notified.`
-        : "No active appointments matched that date.",
+      result.clinicDateCancelled
+        ? `Clinic cancelled for ${input.appointmentDate} and closed to new bookings.`
+        : result.cancelledAppointments > 0
+          ? `${result.cancelledAppointments} appointment(s) were cancelled and the patients were notified.`
+          : "No active appointments matched that date.",
     ...result,
   });
 }
