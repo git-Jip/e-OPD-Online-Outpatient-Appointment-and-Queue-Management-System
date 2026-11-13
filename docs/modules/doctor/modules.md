@@ -2,6 +2,8 @@
 
 The Doctor role provides clinic availability setup, appointment monitoring, patient record review for completed consultations, approved medical request document preparation, profile management, and notification review for the authenticated doctor's own OPD work area. Doctor access is protected by Doctor Module permission and is limited to the doctor's own schedules, appointments, patient records, and related medical requests.
 
+Doctor names use `Full Name, MD` throughout operational views, including middle names and personal suffixes. The account menu applies this format only to Doctor accounts; references to doctors use it regardless of the viewer's role. Profile editing retains the separate raw name fields. New certificates and supported offline working copies use the same format, while issued PDFs and verification snapshots remain unchanged.
+
 ## 1.1 Doctor Dashboard Module
 
 The Doctor Dashboard Module summarizes the doctor's operational workspace and links the doctor to schedule management, appointment monitoring, and patient records.
@@ -201,7 +203,9 @@ The Document Actions submodule allows the doctor to upload or replace a prepared
 
 The certificate editor obtains the doctor's name and specialization automatically and omits their read-only form fields. The selected patient name and automatic issue date stay in their inputs without repeated selected-patient or automatic-fill helper lines. Certificate submission errors and action confirmations appear as upper-right toasts instead of banners inside the form; repeated invalid submissions show the error again. Unsaved-change decisions and signature-specific guidance remain with their controls. Certificate generation retains the same patient and doctor metadata and validation.
 
-The Certificate Records submodule groups the doctor's certificates into Drafts, With secretary, Sent / completed, and Archived. Each row displays Resume or View details and groups its other available actions in the More actions menu. The doctor can delete an eligible unfinished draft. Archive moves a sent or completed certificate to Archived, and Restore returns it to Sent / completed. Archived certificates retain their signed PDF, patient access, payment history, and verification. The doctor needs an active connection to view or change the archive.
+The Predefined layout follows the supplied hospital form with the hospital letterhead, patient name, age at issuance calculated from the full birth date, recorded address, linked examination date, Findings and diagnosis, and the request-purpose clause excluding medico-legal purposes. Unknown demographic or examination details remain identified as not recorded. The doctor signature, name and license number, verification QR, faint hospital watermark, and PDF preview are retained. Existing recommendations, rest periods, and validity dates remain in saved certificates. Supported offline copies use the same content with pending-sync identification and receive a verification QR after synchronization and issuance. Patient address is retained in new certificate snapshots without changing issued documents. The Blank layout is unchanged.
+
+The Certificate Records submodule groups the doctor's certificates into Drafts, With secretary, and Sent / completed. The More actions menu offers Delete for sent or completed certificates and Delete draft for eligible unfinished drafts. Deleting a sent or completed entry requires a connection and confirmation. It removes the entry from the doctor's list and preserves the signed PDF, patient access, payment history, and verification. Previously archived entries stay out of the list.
 
 ## 1.7 Notifications Module
 

@@ -1,4 +1,5 @@
 import { hash } from "bcryptjs";
+import { formatDoctorName } from "../../../shared/doctorName.js";
 import { identityClient as clerkClient } from "../security/supabaseIdentity.js";
 import { AppError } from "../common/utils/AppError.js";
 import {
@@ -90,7 +91,7 @@ function serializeManagedUser(user) {
     email: user.email,
     role: user.role.code,
     status: user.status,
-    name: fullName(profile) ?? user.email,
+    name: (user.role.code === "DOCTOR" ? formatDoctorName(profile) : fullName(profile)) || user.email,
     firstName: profile?.firstName ?? "",
     middleName: profile?.middleName ?? "",
     lastName: profile?.lastName ?? "",
@@ -115,7 +116,7 @@ function serializeManagedUser(user) {
     assignedDoctor: user.doctorSecretary?.assignedDoctor
       ? {
           id: user.doctorSecretary.assignedDoctor.id,
-          name: fullName(user.doctorSecretary.assignedDoctor),
+          name: formatDoctorName(user.doctorSecretary.assignedDoctor),
           specialization: user.doctorSecretary.assignedDoctor.specialization,
           subSpecialization: user.doctorSecretary.assignedDoctor.subSpecialization ?? null,
         }

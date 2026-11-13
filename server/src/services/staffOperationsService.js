@@ -1,4 +1,5 @@
 import { afterOperationRollback, operationNow } from "../config/operationContext.js";
+import { formatDoctorName } from "../../../shared/doctorName.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { calculateRuleDiscountCents } from "../../../shared/discount.js";
@@ -126,7 +127,7 @@ function serializePayment(payment) {
           },
           doctor: {
             id: payment.appointment.doctor.id,
-            name: fullName(payment.appointment.doctor),
+            name: formatDoctorName(payment.appointment.doctor),
           },
         }
       : null,
@@ -149,7 +150,7 @@ function serializePayment(payment) {
           doctor: requestDoctor
             ? {
                 id: requestDoctor.id,
-                name: fullName(requestDoctor),
+                name: formatDoctorName(requestDoctor),
               }
             : null,
         }
@@ -503,7 +504,7 @@ export async function listPayments(userId, query) {
         skip: (page - 1) * pageSize,
         take: pageSize,
       });
-      return { payments, pageInfo: { page, pageSize, pageCount, total }, counts: { history, worklist }, doctors: doctors.map(doctor => ({ id: doctor.id, name: fullName(doctor) })) };
+      return { payments, pageInfo: { page, pageSize, pageCount, total }, counts: { history, worklist }, doctors: doctors.map(doctor => ({ id: doctor.id, name: formatDoctorName(doctor) })) };
     }, { isolationLevel: "RepeatableRead" });
     return { ...result, payments: result.payments.map(serializePayment) };
   }
@@ -590,7 +591,7 @@ export async function listSecretaryUnbilledAppointments(userId, query) {
     ...appointment,
     appointmentDate: dateText(appointment.appointmentDate),
     patient: { id: appointment.patient.id, name: fullName(appointment.patient), contactNumber: appointment.patient.contactNumber },
-    doctor: { id: appointment.doctor.id, name: fullName(appointment.doctor) },
+    doctor: { id: appointment.doctor.id, name: formatDoctorName(appointment.doctor) },
   }));
 }
 
@@ -1474,7 +1475,7 @@ async function buildReport(type, filters) {
       date: dateText(appointment.appointmentDate),
       time: `${appointment.startTime}-${appointment.endTime}`,
       patient: fullName(appointment.patient),
-      doctor: fullName(appointment.doctor),
+      doctor: formatDoctorName(appointment.doctor),
       source: appointment.source,
     });
 
@@ -1509,7 +1510,7 @@ async function buildReport(type, filters) {
       ],
       rows: queues.map((queue) => ({
         date: dateText(queue.queueSession.queueDate),
-        doctor: fullName(queue.queueSession.doctor),
+        doctor: formatDoctorName(queue.queueSession.doctor),
         number: queue.queueNumber,
         patient: fullName(queue.patient),
         status: queue.status,
@@ -1540,7 +1541,7 @@ async function buildReport(type, filters) {
         return {
           date: getBusinessDateText(payment.createdAt),
           patient: patient ? fullName(patient) : payment.medicalRequest?.recipientName ?? "Unknown patient",
-          doctor: doctor ? fullName(doctor) : "",
+          doctor: formatDoctorName(doctor),
           due: Number(payment.amountDue).toFixed(2),
           paid: Number(payment.amountPaid).toFixed(2),
           method: payment.method,
@@ -1564,7 +1565,7 @@ async function buildReport(type, filters) {
       { key: "active", label: "Active" },
     ],
     rows: schedules.map((schedule) => ({
-      doctor: fullName(schedule.doctor),
+      doctor: formatDoctorName(schedule.doctor),
       day: schedule.dayOfWeek,
       start: schedule.startTime,
       end: schedule.endTime,

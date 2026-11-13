@@ -117,6 +117,8 @@ try {
   });
   managedUserId = created.user.id;
   assert.equal(created.user.role, "DOCTOR");
+  assert.equal(created.user.name, "Managed Doctor, MD");
+  assert.equal(created.user.suffix, "");
   assert.equal(created.user.status, "ACTIVE");
   assert.equal(Boolean(created.user.doctorProfileId), true);
 
@@ -140,12 +142,15 @@ try {
   secretaryUserId = secretary.user.id;
   assert.equal(secretary.user.role, "DOCTOR_SECRETARY");
   assert.equal(secretary.user.assignedDoctor.id, created.user.doctorProfileId);
+  assert.equal(secretary.user.assignedDoctor.name, "Managed Doctor, MD");
+  assert.equal(secretary.user.name, "Doctor Secretary");
 
   const secretaryLogin = await request("/auth/login", {
     method: "POST",
     body: JSON.stringify({ email: secretaryEmail, password }),
   });
   assert.equal(secretaryLogin.user.role, "DOCTOR_SECRETARY");
+  assert.equal(secretaryLogin.user.displayName, "Doctor Secretary");
   assert.equal(secretaryLogin.redirectPath, "/secretary/dashboard");
 
   const assignedPatient = await prisma.patient.findUniqueOrThrow({
@@ -277,6 +282,8 @@ try {
   assert.equal(directory.doctors.find(
     (doctor) => doctor.id === created.user.doctorProfileId,
   ).specialization, "ENT");
+  assert.equal(directory.doctors.find(doctor => doctor.id === created.user.doctorProfileId).name, "Managed Doctor, MD");
+  assert.equal(refreshedAppointments.appointments.find(appointment => appointment.id === scopedAppointmentId).doctor.name, "Managed Doctor, MD");
   const unchangedAssignment = await request(`/admin/users/${managedUserId}/role`, {
     method: "PATCH",
     headers: adminHeaders,

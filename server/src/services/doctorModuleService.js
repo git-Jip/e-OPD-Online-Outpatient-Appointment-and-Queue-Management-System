@@ -1,4 +1,5 @@
 import { operationContext, operationNow } from "../config/operationContext.js";
+import { formatDoctorName } from "../../../shared/doctorName.js";
 import { notifyPriorityRequestSubmitted } from "./staffNotificationService.js";
 import { patientAccountUserId } from "./patientRecordAccessService.js";
 import { createHash } from "node:crypto";
@@ -293,7 +294,7 @@ function serializeSecretaryProfile(secretary) {
     isActive: secretary.isActive,
     assignedDoctor: {
       id: secretary.assignedDoctor.id,
-      name: fullName(secretary.assignedDoctor),
+      name: formatDoctorName(secretary.assignedDoctor),
       specialization: secretary.assignedDoctor.specialization,
       subSpecialization: secretary.assignedDoctor.subSpecialization ?? null,
       roomNumber: secretary.assignedDoctor.roomNumber,
@@ -1960,7 +1961,7 @@ function serializeSecretaryPriority(request) {
           queueDate: dateText(request.queue.queueSession.queueDate),
           doctor: {
             id: request.queue.queueSession.doctor.id,
-            name: fullName(request.queue.queueSession.doctor),
+            name: formatDoctorName(request.queue.queueSession.doctor),
           },
         }
       : null,

@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { formatDoctorName } from "../../../shared/doctorName.js";
 import { AppError } from "../common/utils/AppError.js";
 import {
   isSerializationConflict,
@@ -1018,7 +1019,7 @@ function serializePatientPayment(payment) {
           status: payment.appointment.status,
           doctor: {
             id: payment.appointment.doctor.id,
-            name: fullName(payment.appointment.doctor),
+            name: formatDoctorName(payment.appointment.doctor),
             specialization: payment.appointment.doctor.specialization,
             roomNumber: payment.appointment.doctor.roomNumber,
           },
@@ -1038,7 +1039,7 @@ function serializePatientPayment(payment) {
           doctor: requestDoctor
             ? {
                 id: requestDoctor.id,
-                name: fullName(requestDoctor),
+                name: formatDoctorName(requestDoctor),
                 specialization: requestDoctor.specialization,
                 roomNumber: requestDoctor.roomNumber,
               }

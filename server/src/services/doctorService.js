@@ -1,4 +1,5 @@
 import { prisma } from "../config/prisma.js";
+import { formatDoctorName } from "../../../shared/doctorName.js";
 import { AppError } from "../common/utils/AppError.js";
 import {
   getBusinessDateText,
@@ -158,9 +159,7 @@ export async function listAvailableDoctors() {
 
     return {
       id: doctor.id,
-      name: [doctor.firstName, doctor.middleName, doctor.lastName, doctor.suffix]
-        .filter(Boolean)
-        .join(" "),
+      name: formatDoctorName(doctor),
       specialization: doctor.specialization,
       subSpecialization: doctor.subSpecialization ?? null,
       roomNumber: doctor.roomNumber,
@@ -202,9 +201,7 @@ async function findBookableDoctor(doctorId, database = prisma) {
 function toDoctorSummary(doctor) {
   return {
     id: doctor.id,
-    name: [doctor.firstName, doctor.middleName, doctor.lastName, doctor.suffix]
-      .filter(Boolean)
-      .join(" "),
+    name: formatDoctorName(doctor),
     specialization: doctor.specialization,
     subSpecialization: doctor.subSpecialization ?? null,
   };

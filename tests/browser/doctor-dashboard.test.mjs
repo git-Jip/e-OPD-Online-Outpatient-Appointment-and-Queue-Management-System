@@ -147,7 +147,7 @@ try {
     await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("clinic:refresh")));
     await responses;
   };
-  await expect(page.getByRole("heading", { level: 1, name: /Dr\. Aron/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /Aron Example, MD$/ })).toBeVisible();
   await expect(metrics).toBeVisible();
   await expect(metric("Visits today")).toHaveText("10");
   await expect(metric("Waiting patients")).toHaveText("4");

@@ -1,4 +1,6 @@
 import { operationNow, afterOperationRollback } from "../config/operationContext.js";
+import { formatDoctorName } from "../../../shared/doctorName.js";
+import { certificatePatientAddress } from "../../../shared/certificatePatient.js";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -70,15 +72,15 @@ async function patientFor(doctorId, input, db = prisma) {
   return { patient, appointment };
 }
 function contextOf(c) {
-  return { patientId: c.patientId ?? null, appointmentId: c.appointmentId, patientName: c.patient ? nameOf(c.patient) : c.recipientName, dateOfBirth: dateOf(c.patient?.dateOfBirth),
+  return { patientId: c.patientId ?? null, appointmentId: c.appointmentId, patientName: c.patient ? nameOf(c.patient) : c.recipientName, dateOfBirth: dateOf(c.patient?.dateOfBirth), patientAddress: certificatePatientAddress(c.patient),
     hasOnlineAccount: hasMedicalRequestOnlineAccount(c.patient), consultationDate: dateOf(c.appointment?.appointmentDate),
-    doctorName: nameOf(c.doctor), licenseNumber: c.doctor.licenseNumber,
+    doctorName: formatDoctorName(c.doctor), licenseNumber: c.doctor.licenseNumber,
     specialization: c.doctor.specialization, subSpecialization: c.doctor.subSpecialization,
     purpose: c.purpose, deliveryMethod: c.deliveryMethod,
     diagnosis: c.appointment?.diagnosis ?? "", canEdit: c.status !== "ISSUED" && !["REJECTED", "CANCELLED", "RELEASED"].includes(c.request?.status) };
 }
 function snapshotOf(context, draft, signature) {
-  return { patientName: context.patientName, dateOfBirth: context.dateOfBirth, consultationDate: context.consultationDate || null,
+  return { patientName: context.patientName, dateOfBirth: context.dateOfBirth, patientAddress: context.patientAddress, consultationDate: context.consultationDate || null,
     doctorName: context.doctorName, licenseNumber: context.licenseNumber, purpose: context.purpose,
     ...draft,
     ...(draft.template ? { doctorSpecialization: context.specialization, doctorSubSpecialization: context.subSpecialization || null } : {}),
@@ -112,7 +114,7 @@ function parseDraft(input, { action = "save", storedDraft } = {}) {
     draft.statement = certificateBodyText(draft.body);
   } else {
     if (draft.body !== undefined) throw new AppError("This layout does not support a formatted certificate body.", 400);
-    if (draft.statement.length > 2000) throw new AppError("Scope and remarks must be 2,000 characters or fewer.", 400);
+    if (draft.statement.length > 2000) throw new AppError("Findings and diagnosis must be 2,000 characters or fewer.", 400);
     draft = applyCurrentRestStart(draft, today);
     const restError = certificateRestPeriodError(draft.restPeriod);
     if (restError) throw new AppError(restError, 400);
@@ -122,7 +124,7 @@ function parseDraft(input, { action = "save", storedDraft } = {}) {
   if (draft.issueDate > today) throw new AppError("The issue date cannot be in the future.", 400);
   if (draft.validUntil && draft.validUntil < draft.issueDate) throw new AppError("The valid-until date cannot be before the issue date.", 400);
   if ((action === "finish" || (action === "preview" && !custom)) && draft.statement.trim().length < 10) {
-    const field = custom ? "a certificate body" : draft.template === "PATIENT_SCOPE_V1" ? "scope or remarks" : "a certificate statement";
+    const field = custom ? "a certificate body" : draft.template === "PATIENT_SCOPE_V1" ? "findings and diagnosis" : "a certificate statement";
     throw new AppError(`Enter ${field} of at least 10 characters.`, 400);
   }
   return draft;
@@ -163,8 +165,8 @@ export async function listMedicalCertificatePatients(userId, query = {}) {
     prisma.patient.findMany({ where, include: { ...patientInclude, appointments: { where: { doctorId: doctor.id }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 50 } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: (q.page - 1) * q.pageSize, take: q.pageSize }),
     prisma.patient.count({ where }),
   ]);
-  return { patients: patients.map(p => ({ id: p.id, name: nameOf(p), dateOfBirth: dateOf(p.dateOfBirth), hasOnlineAccount: hasMedicalRequestOnlineAccount(p), visits: p.appointments.map(a => ({ id: a.id, appointmentDate: dateOf(a.appointmentDate), startTime: a.startTime, bookingPath: a.bookingPath, source: a.source, status: a.status })) })),
-    doctor: { name: nameOf(doctor), licenseNumber: doctor.licenseNumber, specialization: doctor.specialization, subSpecialization: doctor.subSpecialization }, signature: signatureOf(doctor), pagination: { page: q.page, pageSize: q.pageSize, total, totalPages: Math.ceil(total / q.pageSize) } };
+  return { patients: patients.map(p => ({ id: p.id, name: nameOf(p), dateOfBirth: dateOf(p.dateOfBirth), patientAddress: certificatePatientAddress(p), hasOnlineAccount: hasMedicalRequestOnlineAccount(p), visits: p.appointments.map(a => ({ id: a.id, appointmentDate: dateOf(a.appointmentDate), startTime: a.startTime, bookingPath: a.bookingPath, source: a.source, status: a.status })) })),
+    doctor: { name: formatDoctorName(doctor), licenseNumber: doctor.licenseNumber, specialization: doctor.specialization, subSpecialization: doctor.subSpecialization }, signature: signatureOf(doctor), pagination: { page: q.page, pageSize: q.pageSize, total, totalPages: Math.ceil(total / q.pageSize) } };
 }
 export async function listMedicalCertificates(userId, query = {}) {
   const q = z.object({
@@ -242,7 +244,7 @@ export async function getMedicalCertificateEditor(userId, id) {
   const context = { ...contextOf(c), canChangeLayout: isUnpreparedDraft(c) };
   const immutable = c.status === "ISSUED" && current;
   const draft = context.canEdit && c.status === "DRAFT" ? applyCurrentRestStart(c.draft, getBusinessDateText()) : c.draft;
-  return { context: immutable ? { ...context, ...current.snapshot, specialization: current.snapshot.doctorSpecialization ?? "", subSpecialization: current.snapshot.doctorSubSpecialization ?? null, diagnosis: "", canEdit: false } : context,
+  return { context: immutable ? { ...context, ...current.snapshot, patientAddress: current.snapshot.patientAddress ?? "", specialization: current.snapshot.doctorSpecialization ?? "", subSpecialization: current.snapshot.doctorSubSpecialization ?? null, diagnosis: "", canEdit: false } : context,
     draft: immutable ? current.snapshot : draft, signature: immutable ? current.snapshot.signatureImage ?? null : signatureOf(c.doctor),
     revision: c.revision, status: c.status, versions: c.versions.map(v => ({ id: v.id, certificateNumber: v.certificateNumber, createdAt: v.createdAt.toISOString() })) };
 }

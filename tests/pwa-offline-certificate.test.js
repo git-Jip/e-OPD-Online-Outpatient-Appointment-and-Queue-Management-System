@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { deflateSync } from "node:zlib";
-import { PDFDocument, PDFName, decodePDFRawStream } from "../client/node_modules/pdf-lib/cjs/index.js";
+import { PDFDocument, PDFName, StandardFonts, decodePDFRawStream } from "../client/node_modules/pdf-lib/cjs/index.js";
 import { offlineCertificateParagraphs, renderOfflineCertificatePdf } from "../client/src/components/medical/offlineCertificatePdf.js";
 
 function crc32(bytes) {
@@ -39,39 +39,75 @@ function signatureImage() {
 async function inspectPdf(blob) {
   assert.equal(blob.type, "application/pdf");
   const pdf = await PDFDocument.load(await blob.arrayBuffer());
-  const content = pdf.getPages().map((page) => {
+  const pageContents = pdf.getPages().map((page) => {
     const streams = page.node.Contents();
     return Array.from({ length: streams.size() }, (_, index) =>
       Buffer.from(decodePDFRawStream(pdf.context.lookup(streams.get(index))).decode()).toString("latin1")).join("\n");
-  }).join("\n");
+  });
+  await assertCenteredHospitalHeader(pdf, pageContents);
+  const content = pageContents.join("\n");
   const text = Array.from(content.matchAll(/<([A-F\d]+)>\s*Tj/giu), (match) => Buffer.from(match[1], "hex").toString("latin1")).join("\n");
   return { pdf, content, text };
 }
 
+async function assertCenteredHospitalHeader(pdf, pageContents) {
+  const regular = await pdf.embedFont(StandardFonts.Helvetica);
+  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const lines = [
+    ["BALAYAN BAYVIEW HOSPITAL AND MEDICAL CENTER", bold, 11.5],
+    ["Brgy. Langgangan, Balayan, Batangas, Philippines", regular, 10],
+    ["Email: balayanbayviewhospital@yahoo.com", regular, 10],
+    ["Tel. No.: (043) 407-3508", regular, 10],
+  ];
+  for (const [index, content] of pageContents.entries()) {
+    const runs = [...content.matchAll(/<([A-F\d]+)>\s*Tj/giu)].map(match => ({
+      offset: match.index, text: Buffer.from(match[1], "hex").toString("latin1"),
+    }));
+    const pageCenter = pdf.getPage(index).getWidth() / 2;
+    for (const [text, font, size] of lines) {
+      const run = runs.find(item => item.text === text);
+      assert.ok(run, `offline page ${index + 1}: hospital header line must be present: ${text}`);
+      const position = [...content.slice(0, run.offset).matchAll(/1 0 0 1 ([\d.]+) ([\d.]+) Tm/gu)].at(-1);
+      assert.ok(position, `offline page ${index + 1}: header line has a PDF text position`);
+      // PDF-lib emits one Tj string without pair-kerning adjustments; measure
+      // the glyph advances individually to check the actual printed bounds.
+      const printedWidth = Array.from(text).reduce((sum, character) => sum + font.widthOfTextAtSize(character, size), 0);
+      const center = Number(position[1]) + printedWidth / 2;
+      assert.ok(Math.abs(center - pageCenter) < 0.5,
+        `offline page ${index + 1}: ${text} must be centered on the full page; actual ${center.toFixed(2)}pt, expected ${pageCenter.toFixed(2)}pt`);
+    }
+  }
+}
+
 const context = {
   patientId: "patient-id", patientName: "Test Patient", doctorName: "Test Doctor",
+  dateOfBirth: "1995-06-15", patientAddress: "Brgy. Test, Balayan, Batangas", consultationDate: "2025-12-31", purpose: "Employment",
   licenseNumber: "0123456", specialization: "Internal Medicine", subSpecialization: "Gastroenterology",
 };
 const draft = { template: "PATIENT_SCOPE_V1", statement: "The patient was examined and advised to rest.", recommendations: "Return if symptoms persist.", issueDate: "2026-01-01", validUntil: "", signature: [] };
 const signature = { dataUrl: signatureImage() };
 const paragraphs = offlineCertificateParagraphs(context, draft);
-assert.match(paragraphs[0], /Test Patient.*Internal Medicine.*Gastroenterology/u);
+assert.match(paragraphs[0], /Test Patient, 30 years old.*Brgy\. Test, Balayan, Batangas.*December 31, 2025/u);
 assert.equal(paragraphs[1], draft.statement);
 
 const preview = await inspectPdf(await renderOfflineCertificatePdf({ context, draft, signature, preview: true }));
 assert.equal(preview.pdf.getPageCount(), 1);
 assert.match(preview.text, /OFFLINE DRAFT - NOT FOR USE/u);
 assert.match(preview.text, /MEDICAL CERTIFICATE/u);
-assert.match(preview.text, /DATE PREPARED\nJanuary 1, 2026/u);
+assert.match(preview.text, /DATE ISSUED\nJanuary 1, 2026/u);
 assert.match(preview.text, /To Whom It May Concern:/u);
 assert.match(preview.text, /Test Patient/u);
+assert.match(preview.text, /Test Doctor, MD/u);
 assert.equal(preview.pdf.getPage(0).node.Resources().lookup(PDFName.of("XObject")).keys().length, 0, "Draft previews must not carry the saved signature");
 
 const finished = await inspectPdf(await renderOfflineCertificatePdf({ context, draft, signature, certificateNumber: "LOCAL-12345678-ABCD", preview: false }));
 assert.equal(finished.pdf.getPageCount(), 1);
 assert.match(finished.text, /LOCAL-12345678-ABCD/u);
+assert.match(finished.text, /Test Doctor, MD/u);
 assert.match(finished.text, /OFFLINE COPY - PENDING SYNC/u);
-assert.match(finished.text, /SCOPE AND REMARKS\nThe patient was examined/u);
+assert.match(finished.text, /FINDINGS AND DIAGNOSIS\nThe patient was examined/u);
+assert.match(finished.text.replace(/\s+/gu, " "), /upon the request of Test Patient for Employment, except for medico-legal purposes/u);
+assert.match(finished.text, /BBHMC/u, "The hospital watermark is retained on the working copy");
 assert.match(finished.text, /REMARKS AND RECOMMENDATIONS\nReturn if symptoms persist/u);
 assert.match(finished.text.replace(/\s+/gu, " "), /Online verification and release are unavailable/u);
 assert.doesNotMatch(finished.text, /https?:\/\/|verified: true/iu);

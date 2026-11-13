@@ -131,7 +131,7 @@ try {
     assert.equal(result.status, 200);
     assert.deepEqual(result.body.visits.map((item) => item.id), [latestAppointment.id, latestSchedule.id]);
     assert.equal(result.body.visits[0].doctor.id, doctorB.doctor.id);
-    assert.equal(result.body.visits[0].doctor.name, "Visit DoctorB");
+    assert.equal(result.body.visits[0].doctor.name, "Visit DoctorB, MD");
     assert.equal(result.body.visits[0].appointmentDate, "2026-10-30");
     assert.ok(result.body.visits.every((item) => item.status === "COMPLETED"));
   });
@@ -241,12 +241,12 @@ try {
     assert.equal(created.body.request.preferredDate, "");
     assert.equal((await prisma.medicalRequest.findUniqueOrThrow({ where: { id: created.body.request.id } })).preferredDate, null);
   });
-  await check("release messages match online and pickup choices without marking pickup as collected", async () => {
+  await check("delivery messages distinguish online release from completed hospital handover", async () => {
     for (const item of deliveryRequests) {
       await prisma.medicalRequest.update({ where: { id: item.id }, data: {
         status: "READY_FOR_RELEASE", documentFileName: "certificate.pdf", documentStoragePath: `fixture/${item.id}.pdf`,
       } });
-      await assert.rejects(releaseDoctorMedicalRequest(item.doctor.id, item.id), /payment must be verified/);
+      await assert.rejects(releaseDoctorMedicalRequest(item.doctor.id, item.id), /Payment for this medical request must be verified/);
       await prisma.paymentRecord.update({ where: { id: item.bill.id }, data: {
         status: "VERIFIED", amountPaid: item.bill.amountDue, isPosted: true, verifiedAt: new Date(),
       } });
@@ -255,9 +255,8 @@ try {
       assert.equal(released.deliveryMethod, item.deliveryMethod);
       const notice = await prisma.notification.findFirstOrThrow({ where: { medicalRequestId: item.id, userId: patient.id }, orderBy: { createdAt: "desc" } });
       if (item.deliveryMethod === "HOSPITAL_PICKUP") {
-        assert.match(notice.title, /ready to pick up/);
-        assert.match(notice.message, /pick up at the hospital/);
-        assert.doesNotMatch(notice.message, /has been collected/i);
+        assert.match(notice.title, /completed/);
+        assert.match(notice.message, /was handed to you at the hospital/);
       } else {
         assert.match(notice.title, /ready online/);
         assert.match(notice.message, /download your copy/);

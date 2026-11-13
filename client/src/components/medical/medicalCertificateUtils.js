@@ -41,8 +41,8 @@ export function certificateDraftError(draft, { requireStatement = true, requireS
       return "Enter a certificate body of at least 10 characters.";
     }
   } else {
-    if (requireStatement && draft.statement.trim().length < 10) return "Enter scope or remarks of at least 10 characters.";
-    if (draft.statement.length > 2000) return "Scope and remarks must be 2,000 characters or fewer.";
+    if (requireStatement && draft.statement.trim().length < 10) return "Enter findings and diagnosis of at least 10 characters.";
+    if (draft.statement.length > 2000) return "Findings and diagnosis must be 2,000 characters or fewer.";
     if (draft.recommendations.length > 1000) return "Recommendations must be 1,000 characters or fewer.";
     const restError = certificateRestPeriodError(draft.restPeriod);
     if (restError) return restError;

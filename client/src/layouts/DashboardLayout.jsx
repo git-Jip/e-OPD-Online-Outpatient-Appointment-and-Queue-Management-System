@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { formatDoctorName } from "../../../shared/doctorName.js";
 import { maxPatientMailboxSelection } from "../../../shared/patientMailbox.js";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { HospitalLogo } from "../components/common/HospitalLogo.jsx";
@@ -88,6 +89,7 @@ function getPatientDraftDisplayName(user) {
 }
 
 function getMenuDisplayName(user) {
+  if (user?.role === "DOCTOR") return formatDoctorName(user.displayName);
   if (user?.role !== "PATIENT") return user?.displayName;
   const profileName = [user.firstName, user.lastName]
     .map((part) => part?.trim())

@@ -1,15 +1,17 @@
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { PDFDocument, StandardFonts, degrees, rgb } from "pdf-lib";
+import { formatDoctorName } from "../../../../shared/doctorName.js";
+import { predefinedCertificateIntroduction, predefinedCertificateRequest } from "../../../../shared/certificatePatient.js";
+import { formatCertificateRestClause } from "../../../../shared/certificateRestPeriod.js";
 import { certificateDraftError } from "./medicalCertificateUtils.js";
 
 const PAGE = [595.28, 841.89];
 const MARGIN = 48;
 const WIDTH = PAGE[0] - MARGIN * 2;
-const CONTENT_TOP = 620;
+const CONTENT_TOP = 642;
 const CONTENT_BOTTOM = 95;
 const INK = rgb(0.09, 0.15, 0.13);
 const MUTED = rgb(0.34, 0.39, 0.37);
 const RULE = rgb(0.84, 0.88, 0.85);
-const BRAND = rgb(0.07, 0.37, 0.39);
 const IMAGE_PATTERN = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/u;
 
 function plainText(value) {
@@ -27,14 +29,8 @@ function dateText(value) {
 }
 
 export function offlineCertificateParagraphs(context, draft) {
-  const specialization = plainText(context.specialization ?? context.doctorSpecialization).trim();
-  const subSpecialization = plainText(context.subSpecialization ?? context.doctorSubSpecialization).trim();
-  const focus = subSpecialization && subSpecialization.toLowerCase() !== specialization.toLowerCase()
-    ? `, with a focus on ${subSpecialization}` : "";
-  const specialty = specialization ? `The issuing physician specializes in ${specialization}${focus}.`
-    : "The issuing physician's specialization is not recorded.";
   return [
-    `This medical certificate is issued for ${plainText(context.patientName)}. ${specialty} The physician's scope and remarks are provided below.`,
+    plainText(predefinedCertificateIntroduction({ ...context, issueDate: draft.issueDate })),
     plainText(draft.statement),
     plainText(draft.recommendations),
   ];
@@ -122,17 +118,31 @@ export async function renderOfflineCertificatePdf({ context, draft, signature = 
   }
   function newPage() {
     page = pdf.addPage(PAGE);
-    [rgb(0.09, 0.54, 0.57), rgb(0.07, 0.47, 0.49), rgb(0.07, 0.38, 0.4), rgb(0.05, 0.27, 0.29)].forEach((color, index) => {
-      page.drawRectangle({ x: index * PAGE[0] / 4, y: PAGE[1] - 12, width: PAGE[0] / 4, height: 12, color });
-    });
-    if (logo) page.drawImage(logo, { x: MARGIN, y: 740, ...logo.scaleToFit(170, 58) });
-    else page.drawText("BALAYAN BAYVIEW HOSPITAL", { x: MARGIN, y: 780, size: 13, font: bold, color: BRAND });
-    page.drawText("OUTPATIENT DEPARTMENT", { x: MARGIN, y: 728, size: 8, font: regular, color: MUTED });
-    page.drawLine({ start: { x: MARGIN, y: 712 }, end: { x: PAGE[0] - MARGIN, y: 712 }, color: INK, thickness: 0.8 });
+    for (let top = 100; top < PAGE[1]; top += 150) {
+      for (let left = -80; left < PAGE[0]; left += 240) {
+        page.drawText("BBHMC", { x: left, y: top, size: 46, font: bold, color: INK, opacity: 0.05, rotate: degrees(35) });
+      }
+    }
+    if (logo) {
+      const dimensions = logo.scaleToFit(90, 54);
+      page.drawImage(logo, { x: MARGIN, y: PAGE[1] - 45 - dimensions.height, ...dimensions });
+    }
+    const headingX = MARGIN;
+    const headingWidth = WIDTH;
+    const centered = (text, top, size, font = regular) => {
+      // drawText emits one unkerned text run; measure its actual glyph advances.
+      const textWidth = Array.from(text).reduce((sum, character) => sum + font.widthOfTextAtSize(character, size), 0);
+      page.drawText(text, { x: headingX + (headingWidth - textWidth) / 2, y: top, size, font, color: INK });
+    };
+    centered("BALAYAN BAYVIEW HOSPITAL AND MEDICAL CENTER", 785, 11.5, bold);
+    centered("Brgy. Langgangan, Balayan, Batangas, Philippines", 767, 10);
+    centered("Email: balayanbayviewhospital@yahoo.com", 751, 10);
+    centered("Tel. No.: (043) 407-3508", 735, 10);
     const heading = "MEDICAL CERTIFICATE";
     page.drawText(heading, {
-      x: (PAGE[0] - title.widthOfTextAtSize(heading, 26)) / 2, y: 676, size: 26, font: title, color: INK,
+      x: (PAGE[0] - title.widthOfTextAtSize(heading, 24)) / 2, y: 691, size: 24, font: title, color: INK,
     });
+    page.drawLine({ start: { x: MARGIN, y: 676 }, end: { x: PAGE[0] - MARGIN, y: 676 }, color: INK, thickness: 1 });
     const status = preview ? "OFFLINE DRAFT - NOT FOR USE" : "OFFLINE COPY - PENDING SYNC";
     page.drawText(status, { x: (PAGE[0] - bold.widthOfTextAtSize(status, 9)) / 2, y: 655, size: 9, font: bold, color: MUTED });
     y = CONTENT_TOP;
@@ -182,7 +192,7 @@ export async function renderOfflineCertificatePdf({ context, draft, signature = 
 
   newPage();
   const rightEdge = PAGE[0] - MARGIN;
-  const dateLabel = "DATE PREPARED";
+  const dateLabel = "DATE ISSUED";
   await draw(dateLabel, rightEdge - measure(dateLabel, 9, true), y, 9, true, MUTED);
   await draw(issueDate, rightEdge - measure(issueDate, 11), y - 17);
   await paragraph("DEVICE REFERENCE", { size: 9, weight: true, color: MUTED, gap: 3 });
@@ -190,13 +200,18 @@ export async function renderOfflineCertificatePdf({ context, draft, signature = 
   const paragraphs = offlineCertificateParagraphs(context, draft);
   await paragraph("To Whom It May Concern:", { gap: 9 });
   await paragraph(paragraphs[0]);
-  await section("Scope and remarks", paragraphs[1], { ruled: true });
+  await section("Findings and diagnosis", paragraphs[1], { ruled: true });
+  if (draft.restPeriod) {
+    const rest = formatCertificateRestClause(draft.restPeriod).replace(/^, who is /u, "The patient is ");
+    await paragraph(`${rest}.`);
+  }
   await section("Remarks and recommendations", paragraphs[2], { ruled: true });
+  await paragraph(plainText(predefinedCertificateRequest(context)));
   if (draft.validUntil) await section("Valid until", dateText(draft.validUntil));
   const signatureWidth = 255;
   const signatureX = rightEdge - signatureWidth;
   const license = `PRC License No. ${plainText(context.licenseNumber)}`;
-  const identityHeight = wrap(context.doctorName, 11, true, signatureWidth).length * 16 + 2 +
+  const identityHeight = wrap(formatDoctorName(context.doctorName), 11, true, signatureWidth).length * 16 + 2 +
     wrap(license, 9, false, signatureWidth).length * 14 + 4;
   const signatureBlockHeight = Math.min(114 + identityHeight, CONTENT_TOP - CONTENT_BOTTOM - 5);
   ensureSpace(signatureBlockHeight + 5);
@@ -210,7 +225,7 @@ export async function renderOfflineCertificatePdf({ context, draft, signature = 
   y -= 95;
   page.drawLine({ start: { x: signatureX, y }, end: { x: rightEdge, y }, thickness: 0.7, color: RULE });
   y -= 19;
-  await paragraph(context.doctorName, { x: signatureX, width: signatureWidth, weight: true, gap: 2 });
+  await paragraph(formatDoctorName(context.doctorName), { x: signatureX, width: signatureWidth, weight: true, gap: 2 });
   await paragraph(license, { x: signatureX, width: signatureWidth, size: 9, color: MUTED, gap: 4 });
 
   const noticeWidth = signatureX - MARGIN - 28;

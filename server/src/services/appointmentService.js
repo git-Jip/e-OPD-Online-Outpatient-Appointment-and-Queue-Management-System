@@ -1,4 +1,5 @@
 import { prisma } from "../config/prisma.js";
+import { formatDoctorName } from "../../../shared/doctorName.js";
 import { resolveBookingConcern } from "./doctorConcernService.js";
 import { writeAuditTrail } from "./auditService.js";
 import { AppError } from "../common/utils/AppError.js";
@@ -105,14 +106,7 @@ function serializeAppointment(appointment) {
       : null,
     doctor: {
       id: appointment.doctor.id,
-      name: [
-        appointment.doctor.firstName,
-        appointment.doctor.middleName,
-        appointment.doctor.lastName,
-        appointment.doctor.suffix,
-      ]
-        .filter(Boolean)
-        .join(" "),
+      name: formatDoctorName(appointment.doctor),
       specialization: appointment.doctor.specialization,
       roomNumber: appointment.doctor.roomNumber,
     },

@@ -1,4 +1,5 @@
 import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
+import { formatDoctorName } from "../../../../shared/doctorName.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
@@ -87,7 +88,7 @@ function displayDate(value) {
 }
 
 function visitDoctorName(name) {
-  return /^Dr\.?\s/i.test(name) ? name : `Dr. ${name}`;
+  return formatDoctorName(name);
 }
 
 function requestPrice(request) {

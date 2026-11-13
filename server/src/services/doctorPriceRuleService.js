@@ -1,4 +1,5 @@
 import { AppError } from "../common/utils/AppError.js";
+import { formatDoctorName } from "../../../shared/doctorName.js";
 import { prisma } from "../config/prisma.js";
 import { writeAuditTrail } from "./auditService.js";
 
@@ -109,7 +110,7 @@ export async function listDoctorPriceRules(userId) {
   ]);
   return {
     doctorId,
-    doctorName: [doctor?.firstName, doctor?.middleName, doctor?.lastName, doctor?.suffix].filter(Boolean).join(" "),
+    doctorName: formatDoctorName(doctor),
     priceRules: rules.filter((rule) => !rule.removedAt).map(serialize),
     removedRules: rules.filter((rule) => rule.removedAt).map(serialize),
   };

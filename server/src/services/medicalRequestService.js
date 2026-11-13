@@ -1,4 +1,5 @@
 import path from "node:path";
+import { formatDoctorName } from "../../../shared/doctorName.js";
 import { z } from "zod";
 import { AppError } from "../common/utils/AppError.js";
 import { getBusinessDateText } from "../common/utils/date.js";
@@ -222,7 +223,7 @@ function serializeMedicalRequest(request, priceRulesByRequestType = new Map()) {
     document,
     doctor: requestDoctor ? {
       id: requestDoctor.id,
-      name: `Dr. ${[requestDoctor.firstName, requestDoctor.middleName, requestDoctor.lastName, requestDoctor.suffix].filter(Boolean).join(" ")}`,
+      name: formatDoctorName(requestDoctor),
       specialization: requestDoctor.specialization,
     } : null,
     cancellationReason: request.cancellationReason ?? "",
@@ -258,7 +259,7 @@ function serializeMedicalRequest(request, priceRulesByRequestType = new Map()) {
           bookingPath: request.appointment.bookingPath,
           status: request.appointment.status,
           doctor: {
-            name: `Dr. ${request.appointment.doctor.firstName} ${request.appointment.doctor.lastName}`,
+            name: formatDoctorName(request.appointment.doctor),
             specialization: request.appointment.doctor.specialization,
           },
         }
@@ -430,7 +431,7 @@ export async function listPatientMedicalRequestVisits(userId) {
     completedAt: visit.completedAt?.toISOString() ?? null,
     doctor: {
       id: visit.doctor.id,
-      name: [visit.doctor.firstName, visit.doctor.middleName, visit.doctor.lastName, visit.doctor.suffix].filter(Boolean).join(" "),
+      name: formatDoctorName(visit.doctor),
       specialization: visit.doctor.specialization,
       roomNumber: visit.doctor.roomNumber,
     },

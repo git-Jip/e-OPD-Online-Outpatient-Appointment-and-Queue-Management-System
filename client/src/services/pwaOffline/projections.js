@@ -1,4 +1,5 @@
 import { validatePatientDetails } from "../../../../shared/patientValidation.js";
+import { formatDoctorName } from "../../../../shared/doctorName.js";
 import { orderQueueBoard, placeApprovedPriority } from "../../../../shared/queueOrder.js";
 import { isPaymentEligibleForBilling } from "../../utils/payments.js";
 import { offlineError, requestPath, requestParams, roleOf } from "./policy.js";
@@ -70,7 +71,7 @@ export function ingestResponse(account, config, data) {
   }
   for (const appointment of Object.values(e.appointments)) {
     if (!appointment.doctor && path.startsWith("/doctor/")) appointment.doctor = (account.doctors ?? []).find(d => d.id === account.grant?.doctorId);
-    if (appointment.doctor) appointment.doctor = { ...appointment.doctor, name: name(appointment.doctor) };
+    if (appointment.doctor) appointment.doctor = { ...appointment.doctor, name: formatDoctorName(appointment.doctor) };
     if (appointment.queue) {
       const session = e.sessions[appointment.queue.session?.id ?? appointment.queue.queueSessionId] ?? Object.values(e.sessions).find(s => (s.doctorId ?? s.doctor?.id) === appointment.doctor?.id && date(s.queueDate) === date(appointment.appointmentDate));
       if (session) appointment.queue.session = sessionState({ ...appointment.queue.session, ...session });
@@ -176,7 +177,7 @@ function patientDirectoryRows(account, path, params) {
 export function localRead(account, config) {
   const path = requestPath(config), p = requestParams(config), e = ensureEntities(account);
   const doctors = account.doctors ?? [];
-  if (path === "/auth/me") return { user: account.user };
+  if (path === "/auth/me") return { user: roleOf(account.user) === "DOCTOR" ? { ...account.user, displayName: formatDoctorName(account.user.displayName) } : account.user };
   if (path === "/doctor/managed-concerns") return {
     concerns: Object.values(e.concerns).filter(row => row.isActive !== false)
       .sort((left, right) => left.label.localeCompare(right.label) || left.id.localeCompare(right.id)),
@@ -187,7 +188,7 @@ export function localRead(account, config) {
     const windows = a.scheduleWindows.filter(w => w.endTime > hospitalClock().time);
     const session = Object.values(e.sessions).find(s => (s.doctorId ?? s.doctor?.id) === d.id && date(s.queueDate) === p.date);
     const available = p.bookingPath === "APPOINTMENT" ? d.isAcceptingAppointments && a.appointmentTimes.length > 0 : p.date === hospitalClock().date && windows.length > 0 && !["CLOSED", "PAUSED"].includes(session?.status);
-    return { ...d, name: name(d), acceptsAppointments: d.isAcceptingAppointments && (d.schedules ?? []).some(s => s.isActive !== false && ["APPOINTMENT", "BOTH"].includes(s.bookingMethod)), ...(p.date ? { walkInAvailability: { available: Boolean(available), reason: available ? null : "No saved clinic availability for this date. Check the clinic schedule or reconnect.", windows: p.bookingPath === "APPOINTMENT" ? a.appointmentWindows : windows, appointmentTimes: a.appointmentTimes } } : {}) };
+    return { ...d, name: formatDoctorName(d), acceptsAppointments: d.isAcceptingAppointments && (d.schedules ?? []).some(s => s.isActive !== false && ["APPOINTMENT", "BOTH"].includes(s.bookingMethod)), ...(p.date ? { walkInAvailability: { available: Boolean(available), reason: available ? null : "No saved clinic availability for this date. Check the clinic schedule or reconnect.", windows: p.bookingPath === "APPOINTMENT" ? a.appointmentWindows : windows, appointmentTimes: a.appointmentTimes } } : {}) };
   }) };
   const doctorId = path.match(/^\/doctors\/([^/]+)\//)?.[1];
   if (doctorId) {
@@ -282,7 +283,7 @@ export function localRead(account, config) {
     const unbilledAppointments = path === "/doctor/payments" && roleOf(account.user) === "DOCTOR_SECRETARY" && p.view !== "HISTORY" && p.type !== "MEDICAL_REQUEST" && (!p.status || p.status === "UNPAID") && p.channel !== "ONLINE"
       ? Object.values(e.appointments).filter(a => a.status === "COMPLETED" && a.doctor?.id === account.grant?.doctorId && (!p.date || a.appointmentDate === p.date) && (!["APPOINTMENT", "SCHEDULE"].includes(p.type) || a.bookingPath === p.type) && !Object.values(e.payments).some(payment => payment.appointment?.id === a.id))
       : [];
-    return paginate(latest(rows), p, "payments", { unbilledAppointments, doctors: doctors.map(d => ({ id: d.id, name: name(d) })) });
+    return paginate(latest(rows), p, "payments", { unbilledAppointments, doctors: doctors.map(d => ({ id: d.id, name: formatDoctorName(d) })) });
   }
   if (path.endsWith("/priority-requests")) return { requests: latest(Object.values(e.priorities).filter(r => (!p.date || (r.appointment?.appointmentDate ?? r.queue?.queueDate) === p.date) && (!p.status || r.status === p.status))) };
   if (path.endsWith("/medical-requests")) return { requests: latest(Object.values(e.requests)) };
@@ -414,7 +415,7 @@ export function projectCommand(account, config, kind, action) {
     if (bookingPath === "SCHEDULE") {
       if (!session) {
         const sessionId = crypto.randomUUID(); action.localIds.queueSessionId = sessionId;
-        session = { id: sessionId, doctorId, doctor: { id: doctorId, name: name(doctor), specialization: doctor.specialization }, status: "OPEN", queueDate: b.appointmentDate, scheduleQueueOrder: [], regularCallsSincePriority: 0 };
+        session = { id: sessionId, doctorId, doctor: { id: doctorId, name: formatDoctorName(doctor), specialization: doctor.specialization }, status: "OPEN", queueDate: b.appointmentDate, scheduleQueueOrder: [], regularCallsSincePriority: 0 };
         e.sessions[sessionId] = session;
       }
       const queueId = crypto.randomUUID(); action.localIds.queueId = queueId;
@@ -426,7 +427,7 @@ export function projectCommand(account, config, kind, action) {
       session.scheduleQueueOrder = [...orderQueueBoard(entries.map(a => ({ ...a.queue, appointment: a })), session)
         .filter(q => q.status === "WAITING" && q.lane === "SCHEDULE").map(q => q.id), queueId];
     }
-    const row = { id: appointmentId, createdAt: now, patient: { id: patient.id, name: patient.name, contactNumber: patient.contactNumber, email: patient.email }, doctor: { id: doctor.id, name: name(doctor), specialization: doctor.specialization, roomNumber: doctor.roomNumber }, appointmentDate: b.appointmentDate,
+    const row = { id: appointmentId, createdAt: now, patient: { id: patient.id, name: patient.name, contactNumber: patient.contactNumber, email: patient.email }, doctor: { id: doctor.id, name: formatDoctorName(doctor), specialization: doctor.specialization, roomNumber: doctor.roomNumber }, appointmentDate: b.appointmentDate,
       startTime: bookingPath === "SCHEDULE" ? clock.time : b.startTime, endTime: bookingPath === "SCHEDULE" ? a.scheduleWindows.map(w => w.endTime).sort().at(-1) : b.endTime, bookingPath, source: "WALK_IN", status: queue ? "IN_QUEUE" : "CONFIRMED", reasonForVisit: b.reasonForVisit ?? "", queue, offlinePending: true };
     e.appointments[row.id] = row;
     mark("appointment", row.id); mark("patient", patient.id);

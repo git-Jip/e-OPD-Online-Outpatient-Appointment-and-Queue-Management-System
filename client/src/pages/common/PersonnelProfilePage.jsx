@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FormField } from "../../components/common/FormField.jsx";
+import { formatDoctorName } from "../../../../shared/doctorName.js";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { DoctorSpecializationSelect } from "../../components/common/DoctorSpecializationSelect.jsx";
 import { useAuth } from "../../contexts/AuthContext.jsx";
@@ -20,7 +21,7 @@ function ProfileDetail({ label, value, wide = false }) {
 function ProfileDetails({ profile }) {
   return (
     <dl className="mt-5 grid gap-5 text-sm sm:grid-cols-2">
-      <ProfileDetail label="Full name" value={[profile.firstName, profile.middleName, profile.lastName, profile.suffix].filter(Boolean).join(" ")} />
+      <ProfileDetail label="Full name" value={profile.role === "DOCTOR" ? formatDoctorName(profile) : [profile.firstName, profile.middleName, profile.lastName, profile.suffix].filter(Boolean).join(" ")} />
       <ProfileDetail label="Email address" value={profile.email} />
       <ProfileDetail label="Contact number" value={profile.contactNumber} />
       {profile.role === "DOCTOR" ? <>
@@ -37,7 +38,7 @@ function ProfileDetails({ profile }) {
         <ProfileDetail label="Position" value={profile.position} />
       </>}
       {profile.assignedDoctor ? <>
-        <ProfileDetail label="Assigned doctor" value={profile.assignedDoctor.name} />
+        <ProfileDetail label="Assigned doctor" value={formatDoctorName(profile.assignedDoctor)} />
         <ProfileDetail label="Doctor's specialization" value={[profile.assignedDoctor.specialization, profile.assignedDoctor.subSpecialization].filter(Boolean).join(" · ")} />
         {profile.assignedDoctor.roomNumber ? <ProfileDetail label="Clinic room" value={profile.assignedDoctor.roomNumber} /> : null}
       </> : null}
@@ -231,7 +232,7 @@ export function PersonnelProfilePage({
               <dl className="mt-4 grid gap-5 text-sm sm:grid-cols-2">
                 {profile.role === "DOCTOR" ? <ProfileDetail label="License number" value={profile.licenseNumber} />
                   : <ProfileDetail label="Employee number" value={profile.employeeNumber} />}
-                {profile.assignedDoctor ? <ProfileDetail label="Assigned doctor" value={profile.assignedDoctor.name} /> : null}
+                {profile.assignedDoctor ? <ProfileDetail label="Assigned doctor" value={formatDoctorName(profile.assignedDoctor)} /> : null}
               </dl>
             </div>
             <FormField

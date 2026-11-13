@@ -1,4 +1,5 @@
 import { compare, hash } from "bcryptjs";
+import { formatDoctorName } from "../../../shared/doctorName.js";
 import crypto from "node:crypto";
 import jwt from "jsonwebtoken";
 import { prisma } from "../config/prisma.js";
@@ -100,6 +101,8 @@ function getDisplayName(user) {
   if (!profile) {
     return user.email;
   }
+
+  if (user.role.code === "DOCTOR") return formatDoctorName(profile);
 
   return [profile.firstName, profile.lastName, profile.suffix]
     .filter(Boolean)

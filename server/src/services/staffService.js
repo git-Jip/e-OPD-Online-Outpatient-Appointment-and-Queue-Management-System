@@ -1,4 +1,5 @@
 import { patientAccountUserId } from "./patientRecordAccessService.js";
+import { formatDoctorName } from "../../../shared/doctorName.js";
 import { notifyPriorityRequestSubmitted } from "./staffNotificationService.js";
 import { prisma } from "../config/prisma.js";
 import { auditRecordChange } from "./auditService.js";
@@ -73,7 +74,7 @@ function serializeAppointment(appointment) {
     },
     doctor: {
       id: appointment.doctor.id,
-      name: fullName(appointment.doctor),
+      name: formatDoctorName(appointment.doctor),
       specialization: appointment.doctor.specialization,
       roomNumber: appointment.doctor.roomNumber,
     },
@@ -144,7 +145,7 @@ function serializePriority(request) {
           queueDate: dateText(request.queue.queueSession.queueDate),
           doctor: {
             id: request.queue.queueSession.doctor.id,
-            name: fullName(request.queue.queueSession.doctor),
+            name: formatDoctorName(request.queue.queueSession.doctor),
           },
         }
       : null,
@@ -273,7 +274,7 @@ export async function listStaffDoctors(query = {}) {
   });
   const summaries = doctors.map((doctor) => ({
     id: doctor.id,
-    name: fullName(doctor),
+    name: formatDoctorName(doctor),
     specialization: doctor.specialization,
     roomNumber: doctor.roomNumber,
     isAcceptingAppointments: doctor.isAcceptingAppointments,
@@ -453,7 +454,7 @@ export async function searchPatients(search, view = "ACTIVE", paging = {}) {
         status: appointment.status,
         doctor: {
           id: appointment.doctor.id,
-          name: fullName(appointment.doctor),
+          name: formatDoctorName(appointment.doctor),
           specialization: appointment.doctor.specialization,
         },
         queue: appointment.queue
@@ -474,7 +475,7 @@ export async function searchPatients(search, view = "ACTIVE", paging = {}) {
           status: patient.appointments[0].status,
           doctor: {
             id: patient.appointments[0].doctor.id,
-            name: fullName(patient.appointments[0].doctor),
+            name: formatDoctorName(patient.appointments[0].doctor),
             specialization: patient.appointments[0].doctor.specialization,
           },
           queue: patient.appointments[0].queue
@@ -612,7 +613,7 @@ export async function listQueueSessions(query) {
     currentlyServingNumber: session.currentlyServingNumber,
     doctor: {
       id: session.doctor.id,
-      name: fullName(session.doctor),
+      name: formatDoctorName(session.doctor),
       specialization: session.doctor.specialization,
       roomNumber: session.doctor.roomNumber,
     },
@@ -666,7 +667,7 @@ export async function listStaffVisitMonitorQueues(query) {
       status: session.status,
       doctor: {
         id: session.doctor.id,
-        name: fullName(session.doctor),
+        name: formatDoctorName(session.doctor),
         specialization: session.doctor.specialization,
         roomNumber: session.doctor.roomNumber,
       },

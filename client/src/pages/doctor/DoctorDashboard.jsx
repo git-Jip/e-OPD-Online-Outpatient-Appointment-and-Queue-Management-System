@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { formatDoctorName } from "../../../../shared/doctorName.js";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import { LineIcon } from "../../components/navigation/LineIcon.jsx";
 import { useAuth } from "../../contexts/AuthContext.jsx";
@@ -214,7 +215,7 @@ export function DoctorDashboard() {
     String(right.createdAt ?? "").localeCompare(String(left.createdAt ?? "")) || String(right.id).localeCompare(String(left.id))) ?? null;
   const hour = Number(hospitalHourFormatter.format(overview.now));
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
-  const firstName = user?.firstName || user?.displayName?.replace(/^Dr\.?\s+/i, "").split(/\s+/)[0];
+  const doctorName = formatDoctorName(user?.displayName);
 
   return (
     <div className="min-w-0 space-y-5 sm:space-y-6">
@@ -225,7 +226,7 @@ export function DoctorDashboard() {
         </div>
         <div className="mt-3 flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
           <div className="min-w-0">
-            <h1 className="text-2xl font-semibold tracking-tight break-words text-ink sm:text-3xl">{firstName ? `${greeting}, Dr. ${firstName}.` : "Doctor dashboard"}</h1>
+            <h1 className="text-2xl font-semibold tracking-tight break-words text-ink sm:text-3xl">{doctorName ? `${greeting}, ${doctorName}` : "Doctor dashboard"}</h1>
             <p className="mt-2 text-sm leading-6 text-ink-soft">Today’s patients, consultations, and medical documents at a glance.</p>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">

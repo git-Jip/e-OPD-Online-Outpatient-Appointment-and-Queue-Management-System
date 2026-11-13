@@ -151,8 +151,8 @@ try {
   await expect(scheduleRadio).toHaveCount(1);
   await expect(appointmentRadio).not.toBeChecked();
   await expect(scheduleRadio).not.toBeChecked();
-  await expect(page.getByText("Dr. Marco Reyes", { exact: true })).toHaveCount(1);
-  await expect(page.getByText(/Dr\.\s*Dr\./)).toHaveCount(0);
+  await expect(page.getByText("Marco Reyes, MD", { exact: true })).toHaveCount(1);
+  await expect(page.getByText(/Dr\.\s*Dr\.|, MD, MD/)).toHaveCount(0);
   await expect(submit).toBeDisabled();
   await expect(page.getByText(/preferred release/i)).toHaveCount(0);
   await expect(page.locator('input[name="preferredDate"]')).toHaveCount(0);

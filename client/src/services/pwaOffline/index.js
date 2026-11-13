@@ -214,14 +214,24 @@ export async function authorizePwaOffline(user) {
 export async function cachePwaResponse(config, data) {
   if (!activeId || !data) return;
   const session = getQueueSessionUpdate(config, activeAccount?.user, data);
+  const certificate = data.certificate;
+  const issuedRemoval = roleOf(activeAccount?.user) === "DOCTOR" && config.method?.toLowerCase() === "post" &&
+    certificate?.status === "ISSUED" && certificate.archivedAt &&
+    requestPath(config) === `/doctor/certificates/${certificate.id}/archive`;
   const concernWrite = roleOf(activeAccount?.user) === "DOCTOR_SECRETARY" &&
     ["post", "put", "delete"].includes((config.method ?? "get").toLowerCase()) &&
     /^\/doctor\/managed-concerns(?:\/[^/]+)?$/.test(requestPath(config));
-  if (!session && !concernWrite && !canCacheRequest(config, activeAccount?.user)) return;
+  if (!session && !concernWrite && !issuedRemoval && !canCacheRequest(config, activeAccount?.user)) return;
   const id = activeId, epoch = generation;
   await vault.mutate(id, account => {
     if (epoch !== generation || activeId !== id) return;
-    if (!account?.grant || account.outbox.some(a => a.state !== "APPLIED")) return;
+    if (!account?.grant) return;
+    if (issuedRemoval) {
+      const row = ensureEntities(account).certificates[certificate.id];
+      if (row) row.archivedAt = certificate.archivedAt;
+      return { value: account };
+    }
+    if (account.outbox.some(a => a.state !== "APPLIED")) return;
     if (session) ingestSessions(account, [session]);
     else if (concernWrite) {
       const concerns = ensureEntities(account).concerns;

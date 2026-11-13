@@ -6,8 +6,8 @@ import { Pager } from "../common/Pager.jsx";
 import { LineIcon } from "../navigation/LineIcon.jsx";
 import { getApiError } from "../../services/api.js";
 import {
-  archiveMedicalCertificate, deleteMedicalCertificateDraft, getMedicalCertificateDocument,
-  getMedicalCertificates, restoreMedicalCertificate,
+  deleteIssuedMedicalCertificate, deleteMedicalCertificateDraft, getMedicalCertificateDocument,
+  getMedicalCertificates,
 } from "../../services/certificateService.js";
 import { medicalRequestDeliveryLabel } from "../../utils/medicalRequestDelivery.js";
 import { displayCertificateDate } from "./medicalCertificateUtils.js";
@@ -16,24 +16,18 @@ const filters = [
   { value: "DRAFT", label: "Drafts" },
   { value: "READY_FOR_RELEASE", label: "With secretary" },
   { value: "ISSUED", label: "Sent / completed" },
-  { value: "ARCHIVED", label: "Archived" },
 ];
 
 const changes = {
-  delete: {
-    title: "Delete draft?", label: "Delete draft", success: "Draft deleted.", from: "DRAFT",
+  draft: {
+    title: "Delete draft?", label: "Delete draft", cancelLabel: "Keep draft", success: "Draft deleted.",
     submit: (record) => deleteMedicalCertificateDraft(record.id, record.revision),
     description: (record) => `Delete the certificate draft for ${record.patient.name}? This cannot be undone.${record.requestId ? " Only this draft will be deleted. The patient's request will remain available." : ""}`,
   },
-  archive: {
-    title: "Archive certificate?", label: "Archive", success: "Certificate archived.", from: "ISSUED", to: "ARCHIVED",
-    submit: (record) => archiveMedicalCertificate(record.id),
-    description: (record) => `Move the certificate for ${record.patient.name} to Archived? You can open the signed copy there or restore it to Sent / completed.`,
-  },
-  restore: {
-    title: "Restore certificate?", label: "Restore", success: "Certificate restored.", from: "ARCHIVED", to: "ISSUED",
-    submit: (record) => restoreMedicalCertificate(record.id),
-    description: (record) => `Move the certificate for ${record.patient.name} back to Sent / completed?`,
+  issued: {
+    title: "Delete certificate?", label: "Delete", cancelLabel: "Keep certificate", success: "Certificate deleted from your list.",
+    submit: (record) => deleteIssuedMedicalCertificate(record.id),
+    description: (record) => `Remove the certificate for ${record.patient.name} from Sent / completed? The signed PDF, patient access, payment history, and QR verification are preserved.`,
   },
 };
 
@@ -209,20 +203,19 @@ export function CertificateRecords({ revision, status, page, onPageChange, onSta
 
   async function confirmChange() {
     if (busyRef.current || workspaceBusy || !changeTarget) return;
-    const { record, kind } = changeTarget;
-    const { submit, success, from, to } = selectedChange;
+    const { record } = changeTarget;
+    const { submit, success } = selectedChange;
     busyRef.current = true; setBusyId(record.id); setChangeError(""); setMessage("");
     try {
-      const result = await submit(record);
+      await submit(record);
       setChangeTarget(null);
       setRecords((current) => current.filter((row) => row.id !== record.id));
       setCounts((current) => ({
         ...current,
-        [from]: Math.max(0, (current[from] ?? 0) - 1),
-        ...(to ? { [to]: (current[to] ?? 0) + 1 } : {}),
+        [record.status]: Math.max(0, (current[record.status] ?? 0) - 1),
       }));
       setMessage(success); setRefresh((current) => current + 1);
-      if (kind === "delete") onDeleted?.(result.certificateId);
+      onDeleted?.(record.id);
     } catch (requestError) { setChangeError(getApiError(requestError)); }
     finally { busyRef.current = false; setBusyId(""); }
   }
@@ -274,8 +267,7 @@ export function CertificateRecords({ revision, status, page, onPageChange, onSta
             : records.length ? records.map((record) => {
               const issued = record.status === "ISSUED";
               const draft = record.status === "DRAFT";
-              const changeKind = issued ? (record.archivedAt ? "restore" : "archive")
-                : draft && record.canDeleteDraft === true ? "delete" : null;
+              const changeKind = issued ? "issued" : draft && record.canDeleteDraft === true ? "draft" : null;
               const menuItems = draft ? [] : [
                 { label: "View PDF", select: () => action(record, "view") },
                 { label: "Download", select: () => action(record, "download") },
@@ -286,7 +278,7 @@ export function CertificateRecords({ revision, status, page, onPageChange, onSta
                 label: changes[changeKind].label,
                 select: () => openChange(record, changeKind),
                 separated: !draft,
-                danger: changeKind === "delete",
+                danger: true,
                 disabled: workspaceBusy,
               });
               return <tr key={record.id} className="border-t border-hairline align-top">
@@ -331,7 +323,7 @@ export function CertificateRecords({ revision, status, page, onPageChange, onSta
       </div>
     ) : null}
     {selectedChange ? <ConfirmDialog open title={selectedChange.title} confirmLabel={selectedChange.label}
-      tone={changeTarget.kind === "delete" ? "danger" : undefined} cancelLabel={changeTarget.kind === "delete" ? "Keep draft" : undefined}
+      tone="danger" cancelLabel={selectedChange.cancelLabel}
       description={selectedChange.description(changeTarget.record)} busy={Boolean(busyId)} error={changeError}
       onConfirm={confirmChange} onCancel={closeChange} /> : null}
     {preview ? <FormDialog open onClose={closePreview} title={preview.number} description={preview.print ? "Use the PDF toolbar or the print button below to print this certificate." : "Prepared medical certificate"} maxWidthClassName="max-w-4xl" scrollBody footer={<div className="flex justify-end gap-2"><button type="button" className="quiet-action" onClick={closePreview}>Close</button><button type="button" className="primary-action" onClick={() => document.getElementById("certificate-record-preview")?.contentWindow?.print()}>Print certificate</button></div>}><iframe id="certificate-record-preview" title="Certificate record PDF" src={preview.url} onLoad={(event) => { if (preview.print) event.currentTarget.contentWindow?.print(); }} className="h-[65dvh] w-full rounded-lg border border-hairline" /></FormDialog> : null}

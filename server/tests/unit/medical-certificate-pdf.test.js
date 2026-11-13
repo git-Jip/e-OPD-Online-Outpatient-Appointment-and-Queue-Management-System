@@ -1,9 +1,19 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { inflateSync } from "node:zlib";
+import PDFDocument from "pdfkit";
 import sharp from "sharp";
 import { renderMedicalCertificatePdf } from "../../src/services/medicalCertificatePdfService.js";
 import { CUSTOM_CERTIFICATE_TEMPLATE, createEmptyCertificateBody } from "../../../shared/certificateBody.js";
+
+const headerMetrics = new PDFDocument({ autoFirstPage: false });
+const hospitalLines = [
+  ["BALAYAN BAYVIEW HOSPITAL AND MEDICAL CENTER", "Helvetica-Bold", 11.5],
+  ["Brgy. Langgangan, Balayan, Batangas, Philippines", "Helvetica", 10],
+  ["Email: balayanbayviewhospital@yahoo.com", "Helvetica", 10],
+  ["Tel. No.: (043) 407-3508", "Helvetica", 10],
+].map(([text, font, size]) => ({ text, width: headerMetrics.font(font).fontSize(size).widthOfString(text) }));
+headerMetrics.destroy();
 
 function readPages(bytes) {
   assert.ok(Buffer.isBuffer(bytes));
@@ -27,7 +37,23 @@ function readPages(bytes) {
   assert.equal(pages.length, [...source.matchAll(/\/Type\s*\/Page\b/gu)].length);
   const document = { pages, source };
   assertWatermarks(document);
+  if (pages[0]?.text.includes(hospitalLines[0].text)) assertCenteredHospitalHeader(document);
   return document;
+}
+
+function assertCenteredHospitalHeader(document) {
+  const pageWidth = Number(document.source.match(/\/MediaBox \[0 0 ([\d.]+) [\d.]+\]/u)?.[1]);
+  for (const [index, page] of document.pages.entries()) {
+    for (const { text, width } of hospitalLines) {
+      const run = page.runs.find(item => item.text === text);
+      assert.ok(run, `page ${index + 1}: the hospital header line must be present: ${text}`);
+      const position = [...page.content.slice(0, run.offset).matchAll(/1 0 0 1 ([\d.]+) ([\d.]+) Tm/gu)].at(-1);
+      assert.ok(position, `page ${index + 1}: the header has a PDF text position`);
+      const center = Number(position[1]) + width / 2;
+      assert.ok(Math.abs(center - pageWidth / 2) < 0.5,
+        `page ${index + 1}: ${text} must be centered on the full page; actual ${center.toFixed(2)}pt, expected ${(pageWidth / 2).toFixed(2)}pt`);
+    }
+  }
 }
 
 function assertWatermarks(document) {
@@ -68,7 +94,7 @@ function assertWatermarks(document) {
       assert.ok(matrix.every((value) => Math.abs(value) > 0.2 && Math.abs(value) < 0.95),
         `${context}: watermark text is diagonal rather than horizontal or vertical`);
     }
-    for (const content of [heading, page.runs.find((run) => run.text.startsWith("This medical certificate"))].filter(Boolean)) {
+    for (const content of [heading, page.runs.find((run) => /^This (?:medical certificate|is to certify)/u.test(run.text))].filter(Boolean)) {
       const state = graphicsAt(page.content, content.offset);
       assert.equal(state.opacity, 1, `${context}: watermark transparency must not fade certificate content`);
       assert.deepEqual(state.matrix.map((value) => Math.abs(value)), [1, 0, 0, 1],
@@ -201,34 +227,38 @@ const scopeEntries = [
 const scopeSnapshot = {
   ...imageSnapshot,
   template: "PATIENT_SCOPE_V1",
+  patientAddress: "Brgy. Test, Balayan, Batangas, 4213",
   doctorSpecialization: "Internal Medicine",
   doctorSubSpecialization: "Gastroenterology",
   statement: `${scopeEntries[0]}\n \n- ${scopeEntries[1]}\n• ${scopeEntries[2]}\n* ${scopeEntries[3]}\n`,
   recommendations: "",
-  consultationDate: null,
+  consultationDate: "2026-10-30",
   validUntil: null,
 };
 const scopeCertificate = readPages(await renderMedicalCertificatePdf({ ...issued, snapshot: scopeSnapshot }));
 assert.equal(scopeCertificate.pages.length, 1, "a short scope certificate fits a single A4 page");
 assertScopeBullets(scopeCertificate, scopeEntries);
-for (const expected of ["MEDICAL CERTIFICATE", "OUTPATIENT DEPARTMENT", "SCOPE AND REMARKS", "To Whom It May Concern:",
-  "This medical certificate is issued for Ana Test Patient.",
+for (const expected of ["MEDICAL CERTIFICATE", "FINDINGS AND DIAGNOSIS", "To Whom It May Concern:",
+  "BALAYAN BAYVIEW HOSPITAL AND MEDICAL CENTER", "Brgy. Langgangan, Balayan, Batangas, Philippines",
+  "Email: balayanbayviewhospital@yahoo.com", "Tel. No.: (043) 407-3508",
   "PRC License No. 0012345", "Fit to resume usual activities."]) {
   assert.ok(scopeCertificate.pages[0].text.includes(expected), expected);
 }
 const scopeParagraph = scopeCertificate.pages[0].text.replace(/\s+/gu, " ");
-assert.ok(scopeParagraph.includes("The issuing physician specializes in Internal Medicine, with a focus on Gastroenterology."));
-assert.ok(scopeParagraph.includes("The physician's scope and remarks are provided below."));
-assert.ok(!scopeParagraph.includes("DOCTOR'S SPECIALIZATION"), "specialization belongs in the introduction, not a separate heading");
-const withoutSubSpecialization = readPages(await renderMedicalCertificatePdf({
-  ...issued, snapshot: { ...scopeSnapshot, doctorSubSpecialization: null },
+assert.ok(scopeParagraph.includes("This is to certify that Ana Test Patient, 31 years old, presently residing at Brgy. Test, Balayan, Batangas, 4213"));
+assert.ok(scopeParagraph.includes("has been examined at Balayan Bayview Hospital & Medical Center on October 30, 2026."));
+assert.ok(scopeParagraph.includes("upon the request of Ana Test Patient for Employment, except for medico-legal purposes."));
+assert.ok(!scopeParagraph.includes("SCOPE AND REMARKS"));
+const beforeBirthday = readPages(await renderMedicalCertificatePdf({
+  ...issued, snapshot: { ...scopeSnapshot, dateOfBirth: "1995-11-01" },
 }));
-assert.ok(withoutSubSpecialization.pages[0].text.replace(/\s+/gu, " ")
-  .includes("The issuing physician specializes in Internal Medicine. The physician's scope and remarks are provided below."));
-const repeatedSpecialization = readPages(await renderMedicalCertificatePdf({
-  ...issued, snapshot: { ...scopeSnapshot, doctorSubSpecialization: "internal medicine" },
+assert.ok(beforeBirthday.pages[0].text.replace(/\s+/gu, " ").includes("30 years old"), "age uses the issue date and birthday");
+const unknownPatientDetails = readPages(await renderMedicalCertificatePdf({
+  ...issued, snapshot: { ...scopeSnapshot, dateOfBirth: null, patientAddress: null, consultationDate: null },
 }));
-assert.ok(!repeatedSpecialization.pages[0].text.includes("with a focus on"), "identical specialty and subspecialty must not repeat");
+const unknownText = unknownPatientDetails.pages[0].text.replace(/\s+/gu, " ");
+for (const expected of ["age not recorded", "address not recorded", "Examination date: Not recorded"]) assert.ok(unknownText.includes(expected));
+assert.ok(!unknownText.includes("0 years old"), "unknown dates must not invent a patient's age");
 assert.ok(!scopeCertificate.pages[0].text.includes("MEDICAL STATEMENT"));
 assert.ok(!scopeCertificate.pages[0].text.includes("CONSULTATION DATE"));
 assert.match(scopeCertificate.pages[0].content, /\/I2 Do/u, "the scope layout retains the doctor's uploaded signature");
@@ -241,7 +271,7 @@ assert.ok(!scopePreview.pages[0].content.includes("/I2 Do"), "scope previews hav
 assert.match(scopePreview.pages[0].text, /available when\s+issued/u);
 assert.match(scopePreview.pages[0].text, /DRAFT/u);
 const longScopeEntries = Array.from({ length: 120 }, (_, index) => `SCOPE_${index}_END`);
-const wrappedWords = Array.from({ length: 75 }, (_, index) => `W${String(index).padStart(3, "0")}`);
+const wrappedWords = Array.from({ length: 1000 }, (_, index) => `W${String(index).padStart(3, "0")}`);
 longScopeEntries.splice(26, 0, wrappedWords.join(" "));
 const longScopes = longScopeEntries.join("\n");
 const pagedScope = readPages(await renderMedicalCertificatePdf({
@@ -267,6 +297,32 @@ assert.ok(!pagedScopePreview.source.includes("opaque-test-token"));
 const scopePreviewText = pagedScopePreview.pages.map((page) => page.text).join("\n");
 assert.deepEqual(scopePreviewText.match(/\bW\d{3}\b/gu), wrappedWords, "wrapped draft scope text is complete");
 
+const referenceFindings = Array.from({ length: 24 }, (_, index) =>
+  `FINDING_${index}_END: Clinical findings confirmed during the consultation.`);
+const recommendationCopy = "Preserved recommendation. ".repeat(35);
+const referenceOverflow = readPages(await renderMedicalCertificatePdf({
+  ...issued, snapshot: { ...scopeSnapshot, statement: referenceFindings.join("\n"), recommendations: recommendationCopy,
+    issueDate: "2026-11-14", dateOfBirth: "1995-11-15" },
+}));
+assert.ok(referenceOverflow.pages.length >= 2, "findings and saved recommendations continue onto another page");
+for (const [index, page] of referenceOverflow.pages.entries()) {
+  for (const heading of ["BALAYAN BAYVIEW HOSPITAL AND MEDICAL CENTER", "MEDICAL CERTIFICATE", "Tel. No.: (043) 407-3508"]) {
+    assert.ok(page.text.includes(heading), `continuation page ${index + 1} retains ${heading}`);
+  }
+  const bodyRuns = page.runs.filter(run => /^(?:FINDING_|FINDINGS AND DIAGNOSIS|REMARKS AND RECOMMENDATIONS|Preserved recommendation\.)/u.test(run.text));
+  for (const run of bodyRuns) {
+    const position = [...page.content.slice(0, run.offset).matchAll(/1 0 0 1 ([\d.]+) ([\d.]+) Tm/gu)].at(-1);
+    assert.ok(position && 841.89 - Number(position[2]) >= 194,
+      `page ${index + 1}: findings and recommendations must remain below the letterhead rule`);
+  }
+  assert.equal(page.text.includes("Verify this certificate"), index === referenceOverflow.pages.length - 1,
+    "only the final page carries the QR and signature closure");
+}
+const referenceText = referenceOverflow.pages.map(page => page.text).join(" ").replace(/\s+/gu, " ");
+for (const index of referenceFindings.keys()) assert.ok(referenceText.includes(`FINDING_${index}_END`));
+assert.equal((referenceText.match(/Preserved recommendation\./gu) ?? []).length, 35,
+  "continuing recommendations must preserve every line without replacing the page header");
+
 for (const source of [snapshot, scopeSnapshot]) {
   for (const preview of [false, true]) {
     for (const [restPeriod, clause] of [
@@ -277,17 +333,18 @@ for (const source of [snapshot, scopeSnapshot]) {
     ]) {
       const certificate = readPages(await renderMedicalCertificatePdf({ ...issued, preview, snapshot: { ...source, restPeriod } }));
       const text = certificate.pages.map((page) => page.text).join(" ").replace(/\s+/gu, " ");
-      assert.ok(text.includes(`This medical certificate is issued for Ana Test Patient, ${clause}.`),
-        `${source.template ?? "legacy"}, ${preview ? "preview" : "issued"}: rest belongs in the opening sentence`);
-      assert.equal((text.match(/who is advised to rest/gu) ?? []).length, 1, "rest must not appear in a duplicate section");
+      const expected = source.template ? `${clause.replace(/^who is /u, "The patient is ")}.`
+        : `This medical certificate is issued for Ana Test Patient, ${clause}.`;
+      assert.ok(text.includes(expected), `${source.template ?? "legacy"}, ${preview ? "preview" : "issued"}: saved rest instructions remain in the certificate`);
+      assert.equal((text.match(/is advised to rest/gu) ?? []).length, 1, "rest must not appear in a duplicate section");
       assert.ok(text.includes("PRC License No. 0012345"));
       assert.equal(certificate.source.includes("opaque-test-token"), !preview, "rest must preserve preview/issued verification isolation");
-      if (source.template) assert.ok(text.includes("The issuing physician specializes in Internal Medicine, with a focus on Gastroenterology."));
+      if (source.template) assert.ok(text.includes("31 years old, presently residing at"));
     }
     const cleared = readPages(await renderMedicalCertificatePdf({ ...issued, preview, snapshot: { ...source, restPeriod: null } }));
     const text = cleared.pages.map((page) => page.text).join(" ").replace(/\s+/gu, " ");
-    assert.ok(text.includes("This medical certificate is issued for Ana Test Patient."));
-    assert.ok(!text.includes("who is advised to rest"), "clearing a rest period restores the original opening");
+    assert.ok(text.includes(source.template ? "This is to certify that Ana Test Patient," : "This medical certificate is issued for Ana Test Patient."));
+    assert.ok(!text.includes("is advised to rest"), "clearing a rest period removes its advice");
   }
 }
 assert.ok(!normal.pages[0].text.includes("who is advised to rest"), "older snapshots without rest remain unchanged");

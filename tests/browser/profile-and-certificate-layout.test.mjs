@@ -103,9 +103,9 @@ try {
     await page.goto(`${origin}/${route}/profile`);
     await expect(page.getByRole("heading", { name: `${title} profile`, exact: true })).toBeVisible();
     const details = page.getByRole("region", { name: "Your details", exact: true });
-    await expect(details).toContainText("Camila Mae Reyes");
+    await expect(details.getByText(route === "doctor" ? "Camila Mae Reyes, MD" : "Camila Mae Reyes", { exact: true })).toBeVisible();
     await expect(details).toContainText(identifier);
-    if (route === "secretary") await expect(details).toContainText("Dr. Elena Santos");
+    if (route === "secretary") await expect(details).toContainText("Elena Santos, MD");
     assert.equal(await page.locator("input").count(), 0, "Profiles open in read-only view.");
     assert.equal(await details.locator("dl").evaluate(node => getComputedStyle(node).gridTemplateColumns.split(" ").length), 2);
     await page.screenshot({ path: path.join(screenshots, `${route}-profile.png`) });
@@ -173,7 +173,8 @@ try {
   const layout = workspace.getByRole("group", { name: "Certificate layout", exact: true });
   assert.ok((await layout.boundingBox()).y < (await patient.boundingBox()).y, "Layout precedes patient details.");
   await expect(layout.getByRole("radio", { name: "Predefined", exact: true })).toBeChecked();
-  const scopeRemarks = workspace.getByRole("textbox", { name: "Scope / remarks" });
+  const scopeRemarks = workspace.getByRole("textbox", { name: "Findings and diagnosis" });
+  await expect(workspace.getByRole("textbox", { name: "Scope / remarks" })).toHaveCount(0);
   const scopeBullets = workspace.getByText("•", { exact: true });
   await expect(scopeRemarks).toHaveValue("");
   await expect(scopeBullets).toBeVisible();
@@ -197,12 +198,12 @@ try {
   await workspace.getByRole("region", { name: "Certificate details", exact: true }).screenshot({ path: path.join(screenshots, "certificate-body-mobile.png") });
   await page.setViewportSize({ width: 1280, height: 960 });
   await page.evaluate(() => window.fixtureOpenLegacyCertificate());
-  await page.getByRole("textbox", { name: "Scope / remarks" }).fill("qwe");
+  await page.getByRole("textbox", { name: "Findings and diagnosis" }).fill("qwe");
   const height = await workspace.evaluate(node => node.offsetHeight);
   const preview = page.getByRole("button", { name: "Preview PDF", exact: true });
   await preview.click();
   const toast = page.locator(".status-error");
-  await expect(toast).toHaveText("Enter scope or remarks of at least 10 characters.");
+  await expect(toast).toHaveText("Enter findings and diagnosis of at least 10 characters.");
   await expect(toast).toHaveCSS("position", "fixed");
   await expect(toast).toHaveCSS("top", "96px");
   await expect(toast).toBeInViewport();

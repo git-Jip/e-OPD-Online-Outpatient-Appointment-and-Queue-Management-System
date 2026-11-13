@@ -5,6 +5,7 @@ import QRCode from "qrcode";
 import sharp from "sharp";
 import { formatCertificateRestClause } from "../../../shared/certificateRestPeriod.js";
 import { CUSTOM_CERTIFICATE_TEMPLATE, certificateBodyError } from "../../../shared/certificateBody.js";
+import { predefinedCertificateIntroduction, predefinedCertificateRequest } from "../../../shared/certificatePatient.js";
 import { renderCertificateBody } from "./certificateBodyPdf.js";
 
 const LOGO_PATH = path.join(
@@ -108,6 +109,7 @@ export async function renderMedicalCertificatePdf({
   const introduction = customBodyTemplate ? "" : `This medical certificate is issued for ${plainText(snapshot.patientName)}${formatCertificateRestClause(snapshot.restPeriod)}.`;
   const scopeTemplate = snapshot.template === "PATIENT_SCOPE_V1";
   const brandedTemplate = scopeTemplate || customBodyTemplate;
+  const contentTop = scopeTemplate ? 194 : CONTENT_TOP;
   const strokes = signatureStrokes(snapshot.signature);
   let signatureImage;
   if (!preview && snapshot.signatureImage?.dataUrl) {
@@ -135,7 +137,7 @@ export async function renderMedicalCertificatePdf({
     size: "A4",
     layout: "portrait",
     bufferPages: true,
-    margins: { left: MARGIN, right: MARGIN, top: CONTENT_TOP, bottom: BOTTOM_MARGIN },
+    margins: { left: MARGIN, right: MARGIN, top: contentTop, bottom: BOTTOM_MARGIN },
     info: {
       Title: preview ? "Medical Certificate - Draft" : `Medical Certificate ${number}`,
       Author: plainText(snapshot.doctorName),
@@ -183,7 +185,18 @@ export async function renderMedicalCertificatePdf({
       });
       doc.restore();
     }
-    if (brandedTemplate) {
+    if (scopeTemplate) {
+      const logoWidth = 90;
+      doc.image(logo, MARGIN, 45, { width: logoWidth });
+      const headingX = MARGIN;
+      const headingWidth = width;
+      doc.font("Helvetica-Bold").fontSize(11.5).fillColor(INK)
+        .text("BALAYAN BAYVIEW HOSPITAL AND MEDICAL CENTER", headingX, 47, { width: headingWidth, align: "center" });
+      doc.font("Helvetica").fontSize(10)
+        .text("Brgy. Langgangan, Balayan, Batangas, Philippines", headingX, 65, { width: headingWidth, align: "center" })
+        .text("Email: balayanbayviewhospital@yahoo.com", headingX, 81, { width: headingWidth, align: "center" })
+        .text("Tel. No.: (043) 407-3508", headingX, 97, { width: headingWidth, align: "center" });
+    } else if (brandedTemplate) {
       ["#178A91", "#13777C", "#116267", "#0C4549"].forEach((color, index) => {
         doc.rect(index * doc.page.width / 4, 0, doc.page.width / 4, 12).fill(color);
       });
@@ -195,18 +208,20 @@ export async function renderMedicalCertificatePdf({
       const logoWidth = Math.min(248, (64 * logo.width) / logo.height);
       doc.image(logo, (doc.page.width - logoWidth) / 2, 31, { width: logoWidth });
     }
-    doc.moveTo(MARGIN, 118).lineTo(doc.page.width - MARGIN, 118)
+    if (!scopeTemplate) doc.moveTo(MARGIN, 118).lineTo(doc.page.width - MARGIN, 118)
       .strokeColor(INK).lineWidth(1).stroke();
     doc.font("Times-Bold").fontSize(24).fillColor(INK)
       .text("MEDICAL CERTIFICATE", MARGIN, 130, { width, align: "center", characterSpacing: 1.2 });
+    if (scopeTemplate) doc.moveTo(MARGIN, 165).lineTo(doc.page.width - MARGIN, 165)
+      .strokeColor(INK).lineWidth(1).stroke();
     if (preview) {
       doc.font("Helvetica-Bold").fontSize(9).fillColor(MUTED)
-        .text("DRAFT — Not for use", MARGIN, 157, { width, align: "center" });
+        .text("DRAFT — Not for use", MARGIN, scopeTemplate ? 174 : 157, { width, align: "center" });
     }
     doc.restore();
     bodyFont();
     doc.x = MARGIN;
-    doc.y = CONTENT_TOP;
+    doc.y = contentTop;
   }
 
   const verificationWidth = 165;
@@ -236,7 +251,7 @@ export async function renderMedicalCertificatePdf({
   drawHeader();
 
   function ensureSpace(height) {
-    if (doc.y + height > bottom && doc.y > CONTENT_TOP) doc.addPage();
+    if (doc.y + height > bottom && doc.y > contentTop) doc.addPage();
   }
 
   function section(label, text, { gap = 15, bulleted = false } = {}) {
@@ -280,7 +295,7 @@ export async function renderMedicalCertificatePdf({
     const values = entries.map(([label, value]) => [label, plainText(value)]);
     const rowHeight = 20 + Math.max(...values.map(([, value]) =>
       doc.heightOfString(value, { width: columnWidth, lineGap: 2 })));
-    if (rowHeight > bottom - CONTENT_TOP) {
+    if (rowHeight > bottom - contentTop) {
       for (const [label, value] of values) section(label, value);
       return;
     }
@@ -297,29 +312,33 @@ export async function renderMedicalCertificatePdf({
     doc.x = MARGIN;
   }
 
-  doc.font("Helvetica-Bold").fontSize(9).fillColor(MUTED)
-    .text("CERTIFICATE REFERENCE", MARGIN, CONTENT_TOP, { width: width / 2 });
-  bodyFont();
-  doc.text(number, MARGIN, CONTENT_TOP + 14, { width: width / 2 });
-  doc.text(`Date issued: ${issuedOn}`, MARGIN + width / 2, CONTENT_TOP + 14, { width: width / 2, align: "right" });
-  doc.y += 24;
+  if (scopeTemplate) {
+    bodyFont();
+    doc.text(`Date issued: ${issuedOn}`, MARGIN + width / 2, contentTop, { width: width / 2, align: "right" });
+    doc.y = contentTop + 52;
+  } else {
+    doc.font("Helvetica-Bold").fontSize(9).fillColor(MUTED)
+      .text("CERTIFICATE REFERENCE", MARGIN, contentTop, { width: width / 2 });
+    bodyFont();
+    doc.text(number, MARGIN, contentTop + 14, { width: width / 2 });
+    doc.text(`Date issued: ${issuedOn}`, MARGIN + width / 2, contentTop + 14, { width: width / 2, align: "right" });
+    doc.y += 24;
+  }
   if (customBodyTemplate) {
     renderCertificateBody(doc, snapshot.body, { left: MARGIN, width, ensureSpace, bodyFont });
   } else {
     doc.text("To Whom It May Concern:", MARGIN, doc.y, { width });
     doc.y += 12;
     if (scopeTemplate) {
-      const specialization = plainText(snapshot.doctorSpecialization).trim();
-      const subSpecialization = plainText(snapshot.doctorSubSpecialization).trim();
-      const focus = subSpecialization && subSpecialization.toLowerCase() !== specialization.toLowerCase()
-        ? `, with a focus on ${subSpecialization}` : "";
-      const specialtySentence = specialization
-        ? `The issuing physician specializes in ${specialization}${focus}.`
-        : "The issuing physician's specialization is not recorded.";
-      doc.text(`${introduction} ${specialtySentence} The physician's scope and remarks are provided below.`,
+      doc.text(plainText(predefinedCertificateIntroduction(snapshot)),
         MARGIN, doc.y, { width, lineGap: 4, paragraphGap: 5 });
-      doc.y += 20;
-      section("Scope and remarks", snapshot.statement, { gap: 22, bulleted: true });
+      doc.y += 22;
+      section("Findings and diagnosis", snapshot.statement, { gap: 22, bulleted: true });
+      if (snapshot.restPeriod) {
+        const rest = formatCertificateRestClause(snapshot.restPeriod).replace(/^, who is /u, "The patient is ");
+        doc.text(`${rest}.`, MARGIN, doc.y, { width, lineGap: 4 });
+        doc.y += 16;
+      }
     } else {
       doc.text(introduction, MARGIN, doc.y, { width, lineGap: 4, paragraphGap: 5 });
       doc.y += 16;
@@ -331,6 +350,13 @@ export async function renderMedicalCertificatePdf({
       section("Medical statement", snapshot.statement, { gap: 20 });
     }
     section("Remarks and recommendations", snapshot.recommendations, { gap: 20 });
+    if (scopeTemplate) {
+      bodyFont();
+      const request = plainText(predefinedCertificateRequest(snapshot));
+      ensureSpace(Math.min(doc.heightOfString(request, { width, lineGap: 4 }) + 22, bottom - contentTop));
+      doc.text(request, MARGIN, doc.y, { width, lineGap: 4 });
+      doc.y += 22;
+    }
     if (!scopeTemplate) section("Purpose", snapshot.purpose);
     if (validUntil) section("Valid until", validUntil, { gap: 18 });
   }
@@ -346,7 +372,7 @@ export async function renderMedicalCertificatePdf({
   const license = `PRC License No. ${plainText(snapshot.licenseNumber)}`;
   const licenseHeight = doc.heightOfString(license, { width: signatureWidth, lineGap: 2 });
   const signatureHeight = signatureLineOffset + 9 + nameHeight + licenseHeight + 20;
-  const identityFitsWithSignature = signatureHeight + 22 <= bottom - CONTENT_TOP;
+  const identityFitsWithSignature = signatureHeight + 22 <= bottom - contentTop;
   if (!identityFitsWithSignature) {
     // Unusually long supplied identities still print in full, using ordinary
     // page flow before the final signature rather than overflowing a fixed box.
@@ -407,7 +433,7 @@ export async function renderMedicalCertificatePdf({
     // when width is set, even with lineBreak:false; temporarily open that area
     // so writing a footer cannot create an anonymous extra page.
     doc.page.margins.bottom = 0;
-    if (brandedTemplate) {
+    if (brandedTemplate && !scopeTemplate) {
       ["#178A91", "#13777C", "#116267", "#0C4549"].forEach((color, segment) => {
         doc.rect(segment * doc.page.width / 4, doc.page.height - 12,
           doc.page.width / 4, 12).fill(color);

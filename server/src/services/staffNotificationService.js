@@ -1,4 +1,5 @@
 import { prisma } from "../config/prisma.js";
+import { formatDoctorName } from "../../../shared/doctorName.js";
 import { publishDataChanged } from "../realtime.js";
 import { getBusinessDateText } from "../common/utils/date.js";
 import { operationNow } from "../config/operationContext.js";
@@ -267,12 +268,12 @@ export async function checkStaffNotifications(
     id: true, createdAt: true,
     appointment: { select: {
       id: true, doctorId: true, appointmentDate: true,
-      doctor: { select: { firstName: true, lastName: true } },
+      doctor: { select: { firstName: true, middleName: true, lastName: true, suffix: true } },
     } },
   }, async (source) => {
     if (!source.appointment) return;
     const { appointment } = source;
-    const message = `Dr. ${displayName(appointment.doctor)} cancelled an appointment scheduled for ${appointment.appointmentDate.toISOString().slice(0, 10)}. Review the appointment list.`;
+    const message = `${formatDoctorName(appointment.doctor)} cancelled an appointment scheduled for ${appointment.appointmentDate.toISOString().slice(0, 10)}. Review the appointment list.`;
     created += await notifyRecipients(database, secretaryIdsFor(appointment.doctorId), {
       key: `doctor-cancelled:${source.id}`, title: "Doctor cancelled an appointment",
       message, appointmentId: appointment.id,

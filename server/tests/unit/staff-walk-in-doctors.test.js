@@ -101,7 +101,7 @@ test("doctor query accepts legacy calls and requires a valid date/method pair", 
 
 test("legacy doctor response and controller envelope retain their exact shape", async (t) => {
   const calls = fixture(t, { doctors: [doctor("active"), doctor("inactive", { user: { status: "INACTIVE" } })] });
-  const expected = [{ id: "active", name: "active Doctor", specialization: "General Medicine", roomNumber: "OPD-1", isAcceptingAppointments: true }];
+  const expected = [{ id: "active", name: "active Doctor, MD", specialization: "General Medicine", roomNumber: "OPD-1", isAcceptingAppointments: true }];
   assert.deepEqual(await listStaffDoctors(), expected);
   let body;
   await getDoctors({ query: {} }, { json: (value) => { body = value; } });

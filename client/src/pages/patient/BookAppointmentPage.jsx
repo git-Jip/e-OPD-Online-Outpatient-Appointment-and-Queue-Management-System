@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { formatDoctorName } from "../../../../shared/doctorName.js";
 import { AppointmentScheduler } from "../../components/appointments/AppointmentScheduler.jsx";
 import { AppointmentPriorityFields } from "../../components/appointments/AppointmentPriorityFields.jsx";
 import { PatientConcernFields } from "../../components/appointments/PatientConcernFields.jsx";
@@ -55,7 +56,7 @@ function getInitials(name) {
 }
 
 function getDoctorTitle(name) {
-  return name.startsWith("Dr.") ? name : `Dr. ${name}`;
+  return formatDoctorName(name);
 }
 
 /* What a doctor offers is the union of their weekly windows' methods, so a
@@ -414,7 +415,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
   );
   const filteredDoctors = useMemo(
     () => {
-      const terms = doctorSearch.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+      const terms = doctorSearch.trim().toLocaleLowerCase().split(/\s+/).filter(term => term && !/^dr\.?$/u.test(term));
       return doctors.filter((doctor) => {
         if (selectedField !== "ALL" && getDoctorField(doctor) !== selectedField) return false;
         const searchable = `${getDoctorTitle(doctor.name)} ${getDoctorSpecialtyLabel(doctor)}`.toLocaleLowerCase();

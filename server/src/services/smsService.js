@@ -1,4 +1,5 @@
 import { patientAccountUserId } from "./patientRecordAccessService.js";
+import { formatDoctorName } from "../../../shared/doctorName.js";
 import { afterOperationCommit } from "../config/operationContext.js";
 import { prisma } from "../config/prisma.js";
 import { philSmsEnv } from "../config/env.js";
@@ -9,17 +10,6 @@ const activeQueueStatuses = ["WAITING", "CALLED", "SERVING"];
 const dispatchIntervalMs = 5_000;
 const dispatchBatchSize = 25;
 let activeDispatch = null;
-
-function fullName(person) {
-  return [
-    person.firstName,
-    person.middleName,
-    person.lastName,
-    person.suffix,
-  ]
-    .filter(Boolean)
-    .join(" ");
-}
 
 function cleanMessageText(value, maximumLength) {
   const cleaned = String(value ?? "")
@@ -160,14 +150,14 @@ export async function enqueueThirdInLineSms(transaction, queueSessionId) {
   if (!candidate) return 0;
   const { queue, session } = candidate;
 
-  const doctor = fullName(session.doctor);
+  const doctor = formatDoctorName(session.doctor);
   const room = session.doctor.roomNumber
     ? ` near room ${session.doctor.roomNumber}`
     : " near the clinic";
   const message = cleanMessageText(
     queue.appointment?.bookingPath === "APPOINTMENT"
-      ? `e-OPD: Your appointment with Dr. ${doctor} is approaching. Please be ready${room}.`
-      : `e-OPD: Queue #${queue.queueNumber}, you are now 3rd in line for Dr. ${doctor}. Please be ready${room}.`,
+      ? `e-OPD: Your appointment with ${doctor} is approaching. Please be ready${room}.`
+      : `e-OPD: Queue #${queue.queueNumber}, you are now 3rd in line for ${doctor}. Please be ready${room}.`,
     320,
   );
 

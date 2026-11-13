@@ -8,6 +8,20 @@ const doctor = { id: "doctor", name: "Fictional doctor" };
 const visit = { id: "visit", patient, doctor, appointmentDate: "2026-11-03", startTime: "08:00", status: "CONFIRMED", bookingPath: "APPOINTMENT" };
 const account = () => ({ user: { role: "OPD_STAFF" }, grant: {}, doctors: [doctor], responses: [], mappings: {}, outbox: [] });
 
+test("offline doctor names use MD while patient and other personnel names stay unchanged", () => {
+  const saved = account();
+  saved.doctors = [{ id: "doctor", firstName: "Ana", middleName: "Mae", lastName: "Reyes", suffix: "Jr." }];
+  assert.equal(localRead(saved, { url: "/staff/doctors" }).doctors[0].name, "Ana Mae Reyes Jr., MD");
+  ingestResponse(saved, { url: "/staff/appointments" }, { appointments: [visit] });
+  const result = localRead(saved, { url: "/staff/appointments" }).appointments[0];
+  assert.equal(result.doctor.name, "Fictional doctor, MD");
+  assert.equal(result.patient.name, "Fictional patient");
+  saved.user = { role: "DOCTOR", displayName: "Dr. Ana Mae Reyes Jr., MD" };
+  assert.equal(localRead(saved, { url: "/auth/me" }).user.displayName, "Ana Mae Reyes Jr., MD");
+  saved.user = { role: "DOCTOR_SECRETARY", displayName: "Test Secretary" };
+  assert.equal(localRead(saved, { url: "/auth/me" }).user.displayName, "Test Secretary");
+});
+
 test("offline patient searches match identity fields rather than unrelated record details", () => {
   const saved = account();
   const matching = { id: "matching", firstName: "Jefferson", middleName: "Saballo", lastName: "Lagan", contactNumber: "09924929359", user: { email: "jefferson@example.test" } };

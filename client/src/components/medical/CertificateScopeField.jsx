@@ -24,14 +24,14 @@ export function CertificateScopeField({ value, onChange, disabled, bulleted }) {
         ? "certificate-scope-text text-ink placeholder:text-ink-soft"
         : "aesthetic-input mt-1.5 w-full rounded-lg leading-6 disabled:bg-canvas-soft disabled:opacity-80"}
       placeholder={bulleted
-        ? "Enter the medical findings, scope, or advice. Press Enter for the next bullet."
-        : "Enter the medical findings, scope, or advice you confirm for this patient. Use a new line for each point."}
+        ? "Enter the findings and diagnosis you confirm. Press Enter for the next bullet."
+        : "Enter the findings and diagnosis you confirm for this patient. Use a new line for each point."}
     />
   );
 
   return (
     <div className="text-sm text-ink">
-      <label htmlFor={fieldId} className="font-medium">Scope / remarks</label>
+      <label htmlFor={fieldId} className="font-medium">Findings and diagnosis</label>
       {bulleted ? (
         <div className={`certificate-scope-editor mt-1.5 rounded-lg border border-hairline focus-within:border-accent-500 focus-within:ring-4 focus-within:ring-accent-100 ${disabled ? "bg-canvas-soft opacity-80" : "bg-white"}`}>
           {input}

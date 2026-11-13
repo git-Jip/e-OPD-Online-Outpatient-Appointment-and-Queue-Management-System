@@ -148,13 +148,13 @@ try {
   // Search is case insensitive and trims outer whitespace for both names and specialties.
   await search.fill("  aMeLiA  ");
   await expect(cards).toHaveCount(1);
-  await expect(cards).toContainText("Dr. Amelia Reyes");
+  await expect(cards).toContainText("Amelia Reyes, MD");
   await search.fill("Dr.   Reyes   PEDIATRICIAN");
   await expect(cards).toHaveCount(1);
-  await expect(cards).toContainText("Dr. Amelia Reyes");
+  await expect(cards).toContainText("Amelia Reyes, MD");
   await search.fill("  pediatrician  ");
   await expect(cards).toHaveCount(2);
-  await expect(page.getByText("Dr. Gabriel Santos", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Gabriel Santos, MD", { exact: true })).toHaveCount(0);
   await search.fill("neuro");
   await expect(cards).toHaveCount(1);
   await expect(cards).toContainText("INTERNAL MEDICINE · NEURO");
@@ -167,7 +167,7 @@ try {
   await expect(page.getByText(/No doctors.*(match|found|listed)/)).toBeVisible();
   await search.fill("SaNtOs");
   await expect(cards).toHaveCount(1);
-  await expect(cards).toContainText("Dr. Gabriel Santos");
+  await expect(cards).toContainText("Gabriel Santos, MD");
   await search.fill("");
   await expect(cards).toHaveCount(1);
   await selectDropdown(field, "ALL");
@@ -197,7 +197,7 @@ try {
   // Filtering must preserve the directory's existing profile navigation.
   await search.fill("amelia");
   await cards.getByRole("button").click();
-  const doctorName = page.getByRole("heading", { name: "Dr. Amelia Reyes", exact: true });
+  const doctorName = page.getByRole("heading", { name: "Amelia Reyes, MD", exact: true });
   await expect(doctorName).toBeVisible();
   const doctorHeader = page.locator("header").filter({ has: doctorName });
   const biography = doctorHeader.getByText(savedBio, { exact: true });
@@ -249,7 +249,7 @@ try {
     await search.fill(name);
     await cards.getByRole("button").click();
     await expect(page.getByRole("heading", { name: "About the doctor", exact: true })).toHaveCount(0);
-    const profileHeader = page.locator("header").filter({ has: page.getByRole("heading", { name: /^Dr\./ }) });
+    const profileHeader = page.locator("header").filter({ has: page.getByRole("heading", { name: /, MD$/ }) });
     await expect(profileHeader).toBeVisible();
     await expect(profileHeader.locator("p")).toHaveCount(0);
     await expect(profileHeader.getByText("Consultation type", { exact: true })).toBeVisible();

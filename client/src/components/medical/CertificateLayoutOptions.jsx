@@ -5,7 +5,7 @@ const layouts = [
   {
     template: PREDEFINED_CERTIFICATE_TEMPLATE,
     label: "Predefined",
-    description: "Standard opening, Scope / remarks, and an optional rest period.",
+    description: "Hospital certificate with patient details, findings and diagnosis, and an optional rest period.",
   },
   {
     template: CUSTOM_CERTIFICATE_TEMPLATE,

@@ -1,4 +1,5 @@
 import { prisma } from "../config/prisma.js";
+import { formatDoctorName } from "../../../shared/doctorName.js";
 import { AppError } from "../common/utils/AppError.js";
 import { getBusinessDateText } from "../common/utils/date.js";
 import { getPatientForUser } from "./patientService.js";
@@ -8,12 +9,6 @@ import { orderQueueBoard, queueLaneOf, saveApprovedPriorityPlacement } from "./q
 import { notifyPriorityRequestSubmitted } from "./staffNotificationService.js";
 
 const activeQueueStatuses = ["WAITING", "CALLED", "SERVING"];
-
-function doctorName(doctor) {
-  return [doctor.firstName, doctor.middleName, doctor.lastName, doctor.suffix]
-    .filter(Boolean)
-    .join(" ");
-}
 
 function toDatabaseDate(dateString) {
   return new Date(`${dateString}T00:00:00.000Z`);
@@ -276,7 +271,7 @@ export async function getPatientQueues(userId) {
         },
         doctor: {
           id: queue.queueSession.doctor.id,
-          name: doctorName(queue.queueSession.doctor),
+          name: formatDoctorName(queue.queueSession.doctor),
           specialization: queue.queueSession.doctor.specialization,
           roomNumber: queue.queueSession.doctor.roomNumber,
         },

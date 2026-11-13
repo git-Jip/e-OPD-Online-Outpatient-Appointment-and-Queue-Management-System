@@ -1,4 +1,5 @@
 import { AppError } from "../common/utils/AppError.js";
+import { formatDoctorName } from "../../../shared/doctorName.js";
 import { lockUserForUpdate } from "../common/utils/transaction.js";
 import { writeAuditTrail } from "./auditService.js";
 import { canonicalPatientId, patientRecordIds } from "./patientDirectoryRecordsService.js";
@@ -183,8 +184,7 @@ export async function getPatientAttendanceReview(database, patientId, now = new 
       triggeredRestriction: Boolean(restriction && strike.restrictionId === restriction.id),
       appointmentDate: strike.appointment.appointmentDate.toISOString().slice(0, 10),
       startTime: strike.appointment.startTime, bookingPath: strike.appointment.bookingPath,
-      doctorName: [strike.appointment.doctor.firstName, strike.appointment.doctor.middleName,
-        strike.appointment.doctor.lastName, strike.appointment.doctor.suffix].filter(Boolean).join(" "),
+      doctorName: formatDoctorName(strike.appointment.doctor),
     })),
   };
 }

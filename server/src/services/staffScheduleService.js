@@ -1,4 +1,5 @@
 import { prisma } from "../config/prisma.js";
+import { formatDoctorName } from "../../../shared/doctorName.js";
 import { buildDayWindows, toDatabaseDate } from "./doctorService.js";
 
 function dateText(date) {
@@ -52,7 +53,7 @@ export async function listStaffSchedules({ date: selectedDate }, database = pris
     date: selectedDate,
     doctors: doctors.map((doctor) => ({
       id: doctor.id,
-      name: [doctor.firstName, doctor.middleName, doctor.lastName, doctor.suffix].filter(Boolean).join(" "),
+      name: formatDoctorName(doctor),
       specialization: doctor.specialization,
       roomNumber: doctor.roomNumber,
       isAcceptingAppointments: doctor.isAcceptingAppointments,

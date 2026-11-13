@@ -75,7 +75,9 @@ try {
       doctor: {
         create: {
           firstName: "Module",
+          middleName: "Test",
           lastName: "Doctor",
+          suffix: "Jr.",
           contactNumber: `091${stamp}`,
           licenseNumber: `DOC-${stamp}`,
           specialization: "General Medicine",
@@ -118,10 +120,14 @@ try {
     body: JSON.stringify({ email: doctorEmail, password }),
   });
   const authHeaders = { Authorization: `Bearer ${login.accessToken}` };
+  assert.equal(login.user.displayName, "Module Test Doctor Jr., MD");
 
   const profile = await request("/doctor/profile", { headers: authHeaders });
   assert.equal(profile.profile.role, "DOCTOR");
   assert.equal(profile.profile.email, doctorEmail);
+  assert.equal(profile.profile.firstName, "Module");
+  assert.equal(profile.profile.middleName, "Test");
+  assert.equal(profile.profile.suffix, "Jr.", "MD must not be saved in the personal suffix field");
   assert.equal(Object.hasOwn(profile.profile, "department"), false);
 
   const updatedProfile = await request("/doctor/profile", {
@@ -240,6 +246,8 @@ try {
       diagnosis: "Resolved visit",
     },
   });
+  // Separate creation times under the frozen clock so history ordering is deterministic.
+  mock.timers.tick(1);
   const cancelledTodayAppointment = await prisma.appointment.create({
     data: {
       patientId: patientUser.patient.id,
@@ -448,7 +456,7 @@ try {
       scheduleId: created.schedule.id,
     }),
   });
-  assert.equal(dateCancellation.cancelledAppointments, 1);
+  assert.equal(dateCancellation.cancelledAppointments, 2);
 
   const savedSecondAppointment = await prisma.appointment.findUniqueOrThrow({
     where: { id: secondAppointment.id },
@@ -473,12 +481,12 @@ try {
   const savedSameDateAppointment = await prisma.appointment.findUniqueOrThrow({
     where: { id: sameDateAppointment.id },
   });
-  assert.equal(savedSameDateAppointment.status, "CONFIRMED");
+  assert.equal(savedSameDateAppointment.status, "CANCELLED");
 
   const exceptionCount = await prisma.scheduleException.count({
     where: { doctorId, exceptionDate: secondDate },
   });
-  assert.equal(exceptionCount, 0);
+  assert.equal(exceptionCount, 1, "Cancelling the clinic date must also block new bookings");
 
   const deleted = await request(
     `/doctor/schedules/${created.schedule.id}`,

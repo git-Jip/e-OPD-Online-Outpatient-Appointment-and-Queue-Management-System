@@ -1,4 +1,5 @@
 import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
+import { formatDoctorName } from "../../../../shared/doctorName.js";
 import { AdditionalServiceRows } from "../../components/common/AdditionalServiceRows.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -174,7 +175,7 @@ function appointmentPatientName(appointment) {
 }
 
 function doctorName(appointment) {
-  return appointment?.doctor?.name ?? "Unknown doctor";
+  return formatDoctorName(appointment?.doctor) || "Unknown doctor";
 }
 
 function paymentPatientName(payment) {
@@ -188,7 +189,7 @@ function paymentPatientName(payment) {
 function paymentContext(payment) {
   if (payment.medicalRequest) {
     const requestType = payment.medicalRequest.serviceName ?? formatStatus(payment.medicalRequest.requestType);
-    const doctor = payment.medicalRequest.doctor?.name ?? "Assigned doctor";
+    const doctor = formatDoctorName(payment.medicalRequest.doctor) || "Assigned doctor";
     return `${requestType} | ${doctor}`;
   }
 

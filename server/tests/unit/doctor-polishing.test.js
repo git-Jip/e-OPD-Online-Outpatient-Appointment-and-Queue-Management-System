@@ -135,7 +135,7 @@ test("appointment near-turn SMS keeps third-place eligibility and deduplication 
   assert.equal(await enqueueThirdInLineSms(transaction, "session"), 1);
   assert.equal(stored.channel, "SMS");
   assert.equal(stored.deduplicationKey, "sms:queue-near:booked-3");
-  assert.match(stored.message, /appointment with Dr\. Test Doctor is approaching/);
+  assert.match(stored.message, /appointment with Test Doctor, MD is approaching/);
   assert.match(stored.message, /near room OPD-7/);
   assert.doesNotMatch(stored.message, /Queue|#93|3rd/i);
   assert.equal(await enqueueThirdInLineSms(transaction, "session"), 0);

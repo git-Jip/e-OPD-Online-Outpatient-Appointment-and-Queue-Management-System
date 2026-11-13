@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { FormDialog } from "../common/FormDialog.jsx";
+import { formatDoctorName } from "../../../../shared/doctorName.js";
 import { CertificateLayoutOptions } from "./CertificateLayoutOptions.jsx";
 import { CertificatePatientField } from "./CertificatePatientField.jsx";
 import { CertificateRestPeriodFields } from "./CertificateRestPeriodFields.jsx";
@@ -104,7 +105,7 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
     setPurpose(result.context.purpose ?? ""); setDeliveryMethod(result.context.deliveryMethod ?? "ONLINE");
     setRecipientName(result.context.patientId ? null : result.context.patientName);
     setPatient(result.context.patientId
-      ? result.context.patient ?? { id: result.context.patientId, name: result.context.patientName, dateOfBirth: result.context.dateOfBirth, hasOnlineAccount: result.context.hasOnlineAccount }
+      ? result.context.patient ?? { id: result.context.patientId, name: result.context.patientName, dateOfBirth: result.context.dateOfBirth, patientAddress: result.context.patientAddress, hasOnlineAccount: result.context.hasOnlineAccount }
       : null);
     setAppointmentId(result.context.appointmentId ?? "");
     setDirty(false); setConfirmed(false);
@@ -162,8 +163,8 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
   const selectedVisit = patient?.visits?.find((visit) => visit.id === appointmentId);
   const manualRecipient = recipientName !== null;
   const context = data?.context ?? {
-    patientName: recipientName ?? patient?.name ?? "", dateOfBirth: patient?.dateOfBirth ?? "",
-    consultationDate: selectedVisit?.appointmentDate ?? "", doctorName: doctor?.name ?? "",
+    patientName: recipientName ?? patient?.name ?? "", dateOfBirth: patient?.dateOfBirth ?? "", patientAddress: patient?.patientAddress ?? "",
+    consultationDate: selectedVisit?.appointmentDate ?? "", doctorName: formatDoctorName(doctor),
     licenseNumber: doctor?.licenseNumber ?? "", diagnosis: selectedVisit?.diagnosis ?? "",
     specialization: doctor?.specialization ?? "", subSpecialization: doctor?.subSpecialization ?? "",
   };
@@ -352,7 +353,7 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
 
   return <section ref={rootRef} aria-label="Certificate workspace" className="scroll-mt-6 overflow-hidden rounded-2xl border border-hairline bg-white">
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline px-5 py-4 sm:px-6">
-      <div><h2 className="text-lg font-semibold tracking-tight text-ink">Medical certificate</h2><p className="mt-1 text-sm text-ink-soft">{custom ? "Enter the patient’s name and write the certificate." : "Enter the patient’s name and the scope or remarks."}</p></div>
+      <div><h2 className="text-lg font-semibold tracking-tight text-ink">Medical certificate</h2><p className="mt-1 text-sm text-ink-soft">{custom ? "Enter the patient’s name and write the certificate." : "Enter the patient’s name, findings and diagnosis."}</p></div>
       <div className="flex flex-wrap items-center gap-3"><span className="rounded-full bg-canvas-soft px-3 py-1.5 text-xs font-medium text-ink-soft">{documentStatus}</span><button type="button" disabled={Boolean(busy)} onClick={() => selectSource({ reset: true })} className="quiet-action disabled:opacity-50">New certificate</button></div>
     </div>
     <div className="space-y-3 px-5 empty:hidden sm:px-6">
@@ -440,12 +441,12 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
           {canEdit && signatureImage?.dataUrl && !drawingSignature ? <button type="button" disabled={Boolean(busy)} onClick={() => { setDrawingSignature(true); setConfirmed(false); }} className="quiet-action px-3 py-2 text-sm disabled:opacity-50">Change signature</button> : null}
         </div>
         {canEdit && (drawingSignature || !signatureImage?.dataUrl) ? <div className="mt-4"><SignaturePad key={selectionVersion} disabled={Boolean(busy)} saving={busy === "signature-save"} onSave={saveSignature} onDirtyChange={setSignatureDirty} onCancel={signatureImage?.dataUrl ? () => { setDrawingSignature(false); setSignatureDirty(false); } : undefined} /></div> : <div className="mt-4 w-full max-w-sm rounded-lg border border-hairline bg-white p-3">{signatureImage?.dataUrl ? <img src={signatureImage.dataUrl} alt="Doctor certificate signature" className="h-28 w-full object-contain" /> : <p className="text-sm text-ink-soft">No saved signature.</p>}</div>}
-        <div className="mt-4 flex flex-wrap items-end justify-between gap-3 text-sm"><div><p className="break-words font-medium text-ink">{context.doctorName || "Loading doctor details..."}</p><p className="mt-1 text-xs text-ink-soft">PRC License No. {context.licenseNumber || "Not recorded"}</p></div>{canEdit ? <button type="button" disabled={Boolean(busy) || drawingSignature || signatureDirty} onClick={refreshSignature} className="text-xs font-semibold text-brand-700 underline underline-offset-2 disabled:opacity-50">Refresh signature</button> : null}</div>
+        <div className="mt-4 flex flex-wrap items-end justify-between gap-3 text-sm"><div><p className="break-words font-medium text-ink">{formatDoctorName(context.doctorName) || "Loading doctor details..."}</p><p className="mt-1 text-xs text-ink-soft">PRC License No. {context.licenseNumber || "Not recorded"}</p></div>{canEdit ? <button type="button" disabled={Boolean(busy) || drawingSignature || signatureDirty} onClick={refreshSignature} className="text-xs font-semibold text-brand-700 underline underline-offset-2 disabled:opacity-50">Refresh signature</button> : null}</div>
       </section>
       <p className="text-xs leading-5 text-ink-soft">{actualDelivery === "HOSPITAL_PICKUP" ? "The secretary handles payment, printing, and hospital handover." : "The secretary verifies payment and sends the document to the patient's account."}</p>
       {!canEdit ? <p className="text-sm text-ink-soft">Issued certificates are read-only and keep their original details and signature.</p> : null}
       {certificateNumber ? <p className="break-all text-xs text-ink-soft">Certificate reference: {certificateNumber}</p> : null}
-        {preservedDetails ? <details className="rounded-xl border border-hairline bg-white p-4 text-sm"><summary className="cursor-pointer font-medium text-ink">Existing certificate details</summary><dl className="mt-4 space-y-3 text-ink-soft"><div><dt className="text-xs">Purpose</dt><dd className="mt-1 whitespace-pre-wrap break-words text-ink">{purpose || "Medical certificate"}</dd></div>{context.consultationDate ? <div><dt className="text-xs">Linked consultation</dt><dd className="mt-1 text-ink">{displayCertificateDate(context.consultationDate)}</dd></div> : null}{draft.recommendations ? <div><dt className="text-xs">Saved recommendations</dt><dd className="mt-1 whitespace-pre-wrap break-words text-ink">{draft.recommendations}</dd></div> : null}{draft.validUntil ? <div><dt className="text-xs">Valid until</dt><dd className="mt-1 text-ink">{displayCertificateDate(draft.validUntil)}</dd></div> : null}<div><dt className="text-xs">Delivery</dt><dd className="mt-1 text-ink">{medicalRequestDeliveryOptions.find((option) => option.value === actualDelivery)?.label || actualDelivery}</dd></div></dl><p className="mt-4 text-xs leading-5 text-ink-soft">These saved details are preserved when you update the scope or remarks.</p></details> : null}
+        {preservedDetails ? <details className="rounded-xl border border-hairline bg-white p-4 text-sm"><summary className="cursor-pointer font-medium text-ink">Existing certificate details</summary><dl className="mt-4 space-y-3 text-ink-soft"><div><dt className="text-xs">Purpose</dt><dd className="mt-1 whitespace-pre-wrap break-words text-ink">{purpose || "Medical certificate"}</dd></div>{context.consultationDate ? <div><dt className="text-xs">Linked consultation</dt><dd className="mt-1 text-ink">{displayCertificateDate(context.consultationDate)}</dd></div> : null}{draft.recommendations ? <div><dt className="text-xs">Saved recommendations</dt><dd className="mt-1 whitespace-pre-wrap break-words text-ink">{draft.recommendations}</dd></div> : null}{draft.validUntil ? <div><dt className="text-xs">Valid until</dt><dd className="mt-1 text-ink">{displayCertificateDate(draft.validUntil)}</dd></div> : null}<div><dt className="text-xs">Delivery</dt><dd className="mt-1 text-ink">{medicalRequestDeliveryOptions.find((option) => option.value === actualDelivery)?.label || actualDelivery}</dd></div></dl><p className="mt-4 text-xs leading-5 text-ink-soft">These saved details are preserved when you update the findings and diagnosis.</p></details> : null}
         {context.diagnosis ? <details className="rounded-xl border border-hairline bg-white p-4 text-sm"><summary className="cursor-pointer font-medium text-ink">Consultation diagnosis — for your reference</summary><p className="mt-3 whitespace-pre-wrap break-words text-ink-soft">{context.diagnosis}</p><p className="mt-2 text-xs leading-5 text-ink-soft">The diagnosis is not added to the certificate automatically. Include only the medical statements you confirm.</p></details> : null}
         {data?.versions?.length ? <details className="rounded-xl border border-hairline bg-white p-4 text-sm"><summary className="cursor-pointer font-medium text-ink">Certificate history</summary><ul className="mt-3 space-y-2 text-ink-soft">{data.versions.map((version) => <li key={version.id}><span className="font-medium text-ink">{version.certificateNumber}</span><span className="ml-2">Prepared {displayCertificateDate(version.createdAt)}</span></li>)}</ul></details> : null}
     </div>

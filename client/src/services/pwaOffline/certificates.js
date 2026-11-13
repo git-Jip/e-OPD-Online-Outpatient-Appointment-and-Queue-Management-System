@@ -1,4 +1,6 @@
 import { certificateDraftError, createCertificateDraft } from "../../components/medical/medicalCertificateUtils.js";
+import { formatDoctorName } from "../../../../shared/doctorName.js";
+import { certificatePatientAddress } from "../../../../shared/certificatePatient.js";
 import { ensureEntities, hospitalClock } from "./projections.js";
 import { offlineError, requestParams, requestPath, roleOf } from "./policy.js";
 
@@ -9,8 +11,8 @@ const readyStates = new Set(["DRAFT", "READY_FOR_RELEASE", "ISSUED"]);
 
 function doctorDetails(account) {
   const doctor = account.certificatePatients?.doctor ?? (account.doctors ?? []).find(row => row.id === account.grant?.doctorId);
-  requireValue(doctor && nameOf(doctor), "Your doctor details are not saved on this device. Reconnect before preparing certificates.");
-  return { name: nameOf(doctor), licenseNumber: doctor.licenseNumber ?? "", specialization: doctor.specialization ?? "", subSpecialization: doctor.subSpecialization ?? null };
+  requireValue(doctor && formatDoctorName(doctor), "Your doctor details are not saved on this device. Reconnect before preparing certificates.");
+  return { name: formatDoctorName(doctor), licenseNumber: doctor.licenseNumber ?? "", specialization: doctor.specialization ?? "", subSpecialization: doctor.subSpecialization ?? null };
 }
 
 function patients(account) {
@@ -18,7 +20,8 @@ function patients(account) {
   const result = new Map((account.certificatePatients?.patients ?? []).map(patient => [patient.id, clone(patient)]));
   for (const patient of Object.values(entities.patients)) {
     const saved = result.get(patient.id);
-    if (!saved) result.set(patient.id, { id: patient.id, name: nameOf(patient), dateOfBirth: String(patient.dateOfBirth ?? "").slice(0, 10), hasOnlineAccount: patient.hasOnlineAccount === true, visits: [] });
+    if (!saved) result.set(patient.id, { id: patient.id, name: nameOf(patient), dateOfBirth: String(patient.dateOfBirth ?? "").slice(0, 10), patientAddress: certificatePatientAddress(patient), hasOnlineAccount: patient.hasOnlineAccount === true, visits: [] });
+    else if (!saved.patientAddress) saved.patientAddress = certificatePatientAddress(patient);
   }
   for (const visit of Object.values(entities.appointments)) {
     const patient = result.get(visit.patient?.id);
@@ -38,7 +41,7 @@ function rowContext(account, details) {
   requireValue(["ONLINE", "HOSPITAL_PICKUP"].includes(details.deliveryMethod), "Choose how the patient will receive the certificate.");
   requireValue(patient.hasOnlineAccount || details.deliveryMethod === "HOSPITAL_PICKUP", "This patient has no saved online account. Choose hospital pickup.");
   const doctor = doctorDetails(account);
-  return { patientId: patient.id, appointmentId: details.appointmentId || null, patientName: patient.name, dateOfBirth: patient.dateOfBirth ?? "", hasOnlineAccount: patient.hasOnlineAccount === true,
+  return { patientId: patient.id, appointmentId: details.appointmentId || null, patientName: patient.name, dateOfBirth: patient.dateOfBirth ?? "", patientAddress: certificatePatientAddress(patient), hasOnlineAccount: patient.hasOnlineAccount === true,
     consultationDate: visit?.appointmentDate ?? "", doctorName: doctor.name, licenseNumber: doctor.licenseNumber, specialization: doctor.specialization, subSpecialization: doctor.subSpecialization,
     purpose: details.purpose.trim(), deliveryMethod: details.deliveryMethod, diagnosis: "", canEdit: true };
 }
@@ -74,7 +77,7 @@ export function readCertificate(account, config) {
     return { patients: rows.slice((page - 1) * pageSize, page * pageSize), doctor: doctorDetails(account), signature: account.signature ?? null, pagination: { page, pageSize, total: rows.length, totalPages: Math.ceil(rows.length / pageSize) }, offlineSnapshot: true };
   }
   if (path === "/doctor/certificates") {
-    const search = (params.search ?? "").toLowerCase(), rows = Object.values(entities.certificates);
+    const search = (params.search ?? "").toLowerCase(), rows = Object.values(entities.certificates).filter(row => !row.archivedAt);
     return { certificates: rows.filter(row => (!params.status || row.status === params.status) && (!search || row.patient.name.toLowerCase().includes(search))).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)),
       counts: Object.fromEntries([...readyStates].map(status => [status, rows.filter(row => row.status === status).length])), offlineSnapshot: true };
   }
