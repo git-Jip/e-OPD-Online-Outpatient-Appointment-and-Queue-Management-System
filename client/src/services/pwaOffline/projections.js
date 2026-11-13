@@ -246,6 +246,11 @@ export function localRead(account, config) {
     const response = paginate(latest(rows), p, "appointments", { summary: { total: rows.length, counts, worklist } });
     if (path === "/doctor/appointments" && p.date) {
       const doctorId = account.grant?.doctorId;
+      const savedQueue = (account.responses ?? []).find(record => record.url === path &&
+        record.params?.date === p.date && typeof record.data?.clinicDateCancelled === "boolean");
+      response.clinicDateCancelled = savedQueue?.data.clinicDateCancelled ?? Boolean(doctors.find(doctor => doctor.id === doctorId)
+        ?.scheduleExceptions?.some(exception => date(exception.exceptionDate) === p.date &&
+          exception.type === "UNAVAILABLE" && !exception.startTime && !exception.endTime));
       let session = doctorId && Object.values(e.sessions).find(s => (s.doctorId ?? s.doctor?.id) === doctorId && date(s.queueDate) === p.date);
       if (doctorId && !session) {
         // Older saved snapshots may only have the session identity on the visit.
@@ -448,19 +453,26 @@ export function projectCommand(account, config, kind, action) {
     requireValue(q, "This queue entry is not saved on this device.");
     requireValue(row.appointmentDate === hospitalClock().date, "Past or future clinic queues cannot be changed.");
     const session = e.sessions[q.session?.id];
+    if (b.confirmAbsence === true) {
+      requireValue(b.status === "SKIPPED" && q.status === "CALLED" && q.calledAt &&
+        new Date(q.calledAt) <= new Date(now) && !q.serviceStartedAt && row.source === "ONLINE" &&
+        row.bookingPath === "SCHEDULE" && row.status === "IN_QUEUE" &&
+        date(session?.queueDate) === hospitalClock(new Date(now)).date,
+      "Only a called online clinic visit can be confirmed as a no-show on its visit date.");
+    }
     const finishing = b.status === "COMPLETED";
     if (finishing) {
       requireValue(roleOf(account.user) === "DOCTOR_SECRETARY" && account.grant.doctorId && row.doctor?.id === account.grant.doctorId, "Only the assigned secretary can finish this visit.");
       requireValue(date(session?.queueDate) === hospitalClock().date, "Only today's clinic queue can be finished.");
       requireValue(row.status === "IN_CONSULTATION" && q.status === "SERVING", "Start this consultation before finishing the visit.");
     }
-    requireValue(session?.status === "OPEN" || finishing && session?.status === "PAUSED", "The clinic queue must be open.");
+    requireValue(session?.status === "OPEN" || (finishing || b.status === "SKIPPED") && session?.status === "PAUSED", "The clinic queue must be open.");
     const transitions = { WAITING: ["CALLED", "SKIPPED", "CANCELLED"], CALLED: ["SERVING", "SKIPPED", "CANCELLED"], SERVING: ["COMPLETED", "CANCELLED"], SKIPPED: ["CALLED", "CANCELLED"] };
     requireValue(transitions[q.status]?.includes(b.status), "This queue action is not available for the patient's current status.");
     requireValue(!["CALLED", "SERVING"].includes(b.status) || !Object.values(e.appointments).some(a => a.id !== row.id && a.doctor?.id === row.doctor?.id && (a.status === "IN_CONSULTATION" || ["CALLED", "SERVING"].includes(a.queue?.status))), "Finish the current consultation before calling another patient.");
     q.status = b.status;
     if (b.status === "CALLED") { session.regularCallsSincePriority = q.priority?.status === "APPROVED" ? 0 : (session.regularCallsSincePriority ?? 0) + 1; session.currentlyServingNumber = q.queueNumber; row.status = "IN_QUEUE"; q.calledAt = now; }
-    if (b.status === "SERVING") { row.status = "IN_CONSULTATION"; session.currentlyServingNumber = q.queueNumber; }
+    if (b.status === "SERVING") { row.status = "IN_CONSULTATION"; q.serviceStartedAt = now; session.currentlyServingNumber = q.queueNumber; }
     if (finishing) { row.status = "COMPLETED"; row.completedAt = now; q.completedAt = now; }
     if (b.status === "SKIPPED") row.status = "NO_SHOW";
     if (b.status === "CANCELLED") row.status = "CANCELLED";

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { PatientDirectoryPage } from "../common/PatientDirectoryPage.jsx";
 import { StaffAccountConnection } from "../../components/patient/StaffAccountConnection.jsx";
 import { StaffPatientInvitation } from "../../components/patient/StaffPatientInvitation.jsx";
+import { StaffPatientAttendance } from "../../components/patient/StaffPatientAttendance.jsx";
 import { StaffRecordLinks } from "./StaffRecordLinks.jsx";
 import {
   archiveStaffPatient,
@@ -30,6 +31,9 @@ export function StaffPatientsPage() {
           archivePatient={archiveStaffPatient}
           restorePatient={restoreStaffPatient}
           showVisitHistory
+          renderAttendance={(patient) => patient.hasOnlineAccount
+            ? <StaffPatientAttendance key={patient.id} patientId={patient.id} />
+            : null}
           renderAccountConnection={(patient, patientView, onConnected) => patientView === "ACTIVE" && !patient.archive && patient.isInvitationEligible
             ? patient.hasEmailInvitation
               ? <StaffPatientInvitation key={patient.id} patientId={patient.id} canResend={patient.canResendInvitation} canRestoreEmail={patient.canRestoreInvitationEmail} />

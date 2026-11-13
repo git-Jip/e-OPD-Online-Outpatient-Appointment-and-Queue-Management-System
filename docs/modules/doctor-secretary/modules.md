@@ -144,9 +144,13 @@ The Open queue display action opens a separate waiting-room screen for the assig
 
 The Queue Call and Notification Actions submodule allows the secretary to mark waiting or skipped queue entries as called and to send in-app queue notifications when the patient should proceed for service. The server automatically requests one PhilSMS alert for the waiting patient currently in Line 3 of today's open combined queue. It checks the shared queue-board order after clinic changes and every five seconds, including verified-priority interleaving. The board identifies the alert as automatic; no manual third-in-line action is required. Repeated checks and later position changes do not send another alert for the same queue entry.
 
+The row menu offers **No show** for a waiting or called patient. For a called patient who joined online, the secretary can confirm the absence to record a booking-policy strike. **Recall patient** corrects the strike when the patient returns. A temporary skip or a staff-created visit carries no strike.
+
 ### 1.4.6 Automatic Session Closure
 
 The Automatic Session Closure submodule lets the system close an open or paused queue after the assigned doctor's clinic end time once no patient remains waiting, called, or in service. The secretary can pause or resume queue calling but does not manually close the session. When no applicable clinic schedule exists, the latest queued appointment end time provides the closing-time fallback.
+
+**Cancel clinic day** appears beside **Pause** or **Resume**. After confirmation, it closes new bookings and walk-ins for the selected date, cancels remaining visits in both lanes, and notifies affected patients. Consultations already in progress can finish. The action requires a connection and applies only to the assigned doctor.
 
 ## 1.5 Priority Module
 

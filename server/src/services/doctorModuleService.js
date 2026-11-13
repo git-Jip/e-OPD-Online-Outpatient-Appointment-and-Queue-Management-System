@@ -1,4 +1,4 @@
-import { operationNow } from "../config/operationContext.js";
+import { operationContext, operationNow } from "../config/operationContext.js";
 import { notifyPriorityRequestSubmitted } from "./staffNotificationService.js";
 import { patientAccountUserId } from "./patientRecordAccessService.js";
 import { createHash } from "node:crypto";
@@ -43,6 +43,7 @@ import {
   loadPatientDirectoryRecords,
 } from "./patientDirectoryRecordsService.js";
 import { syncCompletedPatientHistory } from "./patientHospitalHistoryService.js";
+import { excusePatientNoShow, recordPatientNoShow } from "./patientAttendanceService.js";
 import {
   enqueueDoctorCancellationSms,
   enqueueThirdInLineSms,
@@ -175,6 +176,7 @@ export function serializeDoctorAppointment(appointment) {
           id: appointment.queue.id,
           queueNumber: appointment.queue.queueNumber,
           status: appointment.queue.status,
+          calledAt: appointment.queue.calledAt?.toISOString() ?? null,
           priority: appointment.queue.priorityRequest
             ? {
                 id: appointment.queue.priorityRequest.id,
@@ -697,23 +699,15 @@ export async function addDoctorUnavailability(userId, input) {
   const startTime = input.startTime || null;
   const endTime = input.endTime || null;
 
-  const duplicate = await prisma.scheduleException.findFirst({
-    where: {
-      doctorId: doctor.id,
-      exceptionDate,
-      type: "UNAVAILABLE",
-      startTime,
-      endTime,
-    },
-  });
-
-  if (duplicate) {
-    throw new AppError("This unavailable period already exists.", 409);
-  }
-
   let result;
   try {
     result = await runSerializableTransaction(prisma, async (transaction) => {
+      const duplicate = await transaction.scheduleException.findFirst({
+        where: { doctorId: doctor.id, exceptionDate, type: "UNAVAILABLE", startTime, endTime },
+        select: { id: true },
+      });
+      if (duplicate) throw new AppError("This unavailable period already exists.", 409);
+
       const exception = await transaction.scheduleException.create({
       data: {
         doctorId: doctor.id,
@@ -1094,6 +1088,13 @@ async function listDoctorQueueHistory(doctorId, query, currentDateText) {
   }, { isolationLevel: "RepeatableRead" });
 }
 
+async function isClinicDateCancelled(database, doctorId, exceptionDate) {
+  return Boolean(await database.scheduleException.findFirst({
+    where: { doctorId, exceptionDate, type: "UNAVAILABLE", startTime: null, endTime: null },
+    select: { id: true },
+  }));
+}
+
 export async function listDoctorAppointments(userId, query) {
   const doctor = await getDoctorForUser(userId);
   await autoCloseEndedQueueSessions({ doctorId: doctor.id });
@@ -1163,16 +1164,17 @@ export async function listDoctorAppointments(userId, query) {
   );
 
   const includeQueueSession = Boolean(query.date && !query.view);
-  const queueSession = includeQueueSession
-    ? await prisma.queueSession.findUnique({
+  const [queueSession, clinicDateCancelled] = includeQueueSession
+    ? await Promise.all([prisma.queueSession.findUnique({
         where: { doctorId_queueDate: { doctorId: doctor.id, queueDate: appointmentDate } },
         select: { id: true, status: true, currentlyServingNumber: true, doctorId: true, queueDate: true },
-      })
-    : null;
+      }), isClinicDateCancelled(prisma, doctor.id, appointmentDate)])
+    : [null, false];
 
   return {
     ...(includeQueueSession && {
       queueSession: queueSession ? { ...queueSession, queueDate: dateText(queueSession.queueDate) } : null,
+      clinicDateCancelled,
     }),
     appointments: appointments.map((appointment) => {
       const serialized = serializeDoctorAppointment(appointment);
@@ -1547,15 +1549,16 @@ export async function updateSecretaryQueueEntryStatus(
   userId,
   queueId,
   status,
+  { confirmAbsence = false } = {},
 ) {
   const isFinishing = status === "COMPLETED";
-  if (isFinishing) {
+  if (isFinishing || confirmAbsence) {
     const actor = await prisma.user.findUnique({
       where: { id: userId },
       select: { role: { select: { code: true } } },
     });
     if (actor?.role.code !== "DOCTOR_SECRETARY") {
-      throw new AppError("Only the Secretary can finish a visit from the queue.", 403);
+      throw new AppError(isFinishing ? "Only the Secretary can finish a visit from the queue." : "Only the Secretary can confirm a no-show from the queue.", 403);
     }
   }
   const doctor = await getDoctorForUser(userId);
@@ -1573,6 +1576,15 @@ export async function updateSecretaryQueueEntryStatus(
 
   if (!queue) {
     throw new AppError("Queue entry not found.", 404);
+  }
+
+  const isOnlineSchedule = queue.appointment?.bookingPath === "SCHEDULE" && queue.appointment.source === "ONLINE";
+  const now = operationNow();
+  if (confirmAbsence && (status !== "SKIPPED" || !isOnlineSchedule || queue.status !== "CALLED" ||
+      queue.appointment.status !== "IN_QUEUE" || !queue.calledAt || queue.calledAt > now || queue.serviceStartedAt ||
+      dateText(queue.queueSession.queueDate) !== getBusinessDateText(now) ||
+      dateText(queue.appointment.appointmentDate) !== getBusinessDateText(now))) {
+    throw new AppError("Only a called online clinic visit can be confirmed as a no-show on its visit date.", 409);
   }
 
   if (isFinishing && queue.appointment?.status !== "IN_CONSULTATION") {
@@ -1641,7 +1653,7 @@ export async function updateSecretaryQueueEntryStatus(
     appointmentData.completedAt = completedAt;
   }
   if (status === "SKIPPED") {
-    queueData.skippedAt = operationNow();
+    queueData.skippedAt = now;
     appointmentData.status = "NO_SHOW";
   }
   if (status === "CANCELLED") {
@@ -1664,10 +1676,12 @@ export async function updateSecretaryQueueEntryStatus(
             throw new AppError("A consultation can only be finished on its visit date.", 409);
           }
         }
-        if (["CALLED", "SERVING"].includes(status)) {
-          const now = operationNow();
+        if (confirmAbsence || ["CALLED", "SERVING"].includes(status)) {
           const today = getBusinessDateText(now);
           const clinicDate = dateText(queue.queueSession.queueDate);
+          if (await isClinicDateCancelled(transaction, doctor.id, queue.queueSession.queueDate)) {
+            throw new AppError("The clinic day was cancelled.", 409);
+          }
           if (isBookedAppointment && clinicDate !== today) {
             throw new AppError("Patients can only be served on their appointment date.", 409);
           }
@@ -1690,6 +1704,7 @@ export async function updateSecretaryQueueEntryStatus(
             id: queueId,
             status: queue.status,
             appointmentId: queue.appointmentId,
+            ...(confirmAbsence ? { calledAt: queue.calledAt, serviceStartedAt: null } : {}),
             queueSession: {
               is: {
                 status: status === "CALLED" || (isBookedAppointment && status === "SERVING") ? "OPEN" : { not: "CLOSED" },
@@ -1741,6 +1756,16 @@ export async function updateSecretaryQueueEntryStatus(
           if (!appointmentUpdate.count) {
             throw new AppError("The visit changed. Refresh the queue and try again.", 409);
           }
+        }
+
+        if (confirmAbsence) {
+          await recordPatientNoShow(transaction, {
+            appointmentId: queue.appointmentId, reason: "QUEUE_ABSENCE_CONFIRMED", occurredAt: now, actorUserId: userId,
+          });
+        } else if (isOnlineSchedule && queue.status === "SKIPPED" && ["CALLED", "CANCELLED"].includes(status)) {
+          await excusePatientNoShow(transaction, {
+            appointmentId: queue.appointmentId, reason: status === "CALLED" ? "QUEUE_RECALLED" : "QUEUE_CANCELLED", actorUserId: userId,
+          });
         }
 
         if (["CALLED", "SERVING"].includes(status)) {
@@ -1798,7 +1823,7 @@ export async function updateSecretaryQueueEntryStatus(
       { isolationLevel: "Serializable" },
     );
   } catch (error) {
-    if (isSerializationConflict(error)) {
+    if (isSerializationConflict(error) && !operationContext.getStore()?.transaction) {
       throw new AppError(
         "The queue changed while it was being updated. Refresh the queue.",
         409,

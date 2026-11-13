@@ -80,6 +80,8 @@ let available = true;
 let failBooking = false;
 let failConcernLoad = false;
 let staleConcern = false;
+let bookingRestriction = null;
+let restrictOnSubmit = false;
 let concerns = [...startingConcerns];
 let documentType = "application/pdf";
 let documentDenied = false;
@@ -98,13 +100,18 @@ await context.route("**/api/**", async (route) => {
     if (failConcernLoad) return route.fulfill({ status: 503, json: { message: "Concern list unavailable." } });
     result = { concerns };
   }
-  else if (req.method() === "GET" && url.pathname === "/api/patient/appointments") result = { appointments: [] };
+  else if (req.method() === "GET" && url.pathname === "/api/patient/appointments") result = { appointments: [], bookingRestriction };
   else if (url.pathname.includes("/monthly-availability")) result = { days: [{ date: "2026-10-19", methods: ["APPOINTMENT"], appointmentSlots: [{ startTime: "09:00", available, reason: available ? null : "TAKEN" }] }] };
   else if (url.pathname.includes("/availability")) result = { hasClinicSchedule: true, slots: [{ startTime: "09:00", endTime: "09:30" }], bookingStatus: "OPEN" };
   else if (req.method() === "POST" && url.pathname === "/api/patient/appointments") {
     const contentType = req.headers()["content-type"];
     const body = contentType.startsWith("multipart/") ? Object.fromEntries(await new globalThis.Response(req.postDataBuffer(), { headers: { "Content-Type": contentType } }).formData()) : req.postDataJSON();
     posts.push(body);
+    if (restrictOnSubmit) {
+      restrictOnSubmit = false;
+      bookingRestriction = { id: "restriction", startsAt: "2026-10-18T04:00:00Z", endsAt: "2026-10-25T04:00:00Z" };
+      return route.fulfill({ status: 409, json: { details: { code: "PATIENT_BOOKING_RESTRICTED", bookingRestriction } } });
+    }
     if (staleConcern) {
       staleConcern = false;
       return route.fulfill({ status: 409, json: { message: "The concern choices changed. Review them before booking.", details: { code: "CONCERN_OPTIONS_CHANGED" } } });
@@ -365,6 +372,33 @@ try {
     await expect(concern("Other concern")).not.toBeChecked();
     await concern("Other concern").check();
     await expect(reason()).toHaveValue("");
+  });
+  await check("a new restriction blocks both booking methods and clears after refresh", async () => {
+    await appointment();
+    await concern("Pain").check();
+    restrictOnSubmit = true;
+    await submit().click();
+    await expect(dialog.getByRole("alert")).toContainText("October 25, 2026");
+    await expect(dialog.getByRole("alert")).toContainText("Manila time");
+    await expect(submit()).toBeDisabled();
+    await expect(concern("Pain")).toBeChecked();
+    await open(`/patient/doctors/${doctorId}`);
+    await page.getByRole("button", { name: "Join today's clinic list", exact: true }).click();
+    await expect(page.getByRole("alert")).toContainText("Online booking paused after three missed visits");
+    await expect(page.getByRole("button", { name: "Continue to visit details" })).toHaveCount(0);
+    bookingRestriction = null;
+    await page.evaluate(() => globalThis.qa.refresh());
+    await expect(page.getByRole("button", { name: "Continue to visit details" })).toBeEnabled();
+  });
+  await check("booking reopens automatically at the displayed restriction expiry", async () => {
+    const endsAt = await page.evaluate(() => new Date(Date.now() + 5000).toISOString());
+    bookingRestriction = { id: "timed-restriction", startsAt: "2026-10-11T04:00:00Z", endsAt };
+    await open(`/patient/doctors/${doctorId}`);
+    await page.getByRole("button", { name: "Join today's clinic list", exact: true }).click();
+    await expect(page.getByRole("alert")).toContainText("Online booking paused");
+    bookingRestriction = null;
+    await page.clock.runFor(5001);
+    await expect(page.getByRole("button", { name: "Continue to visit details" })).toBeEnabled();
   });
   await check("secretary can view a PDF and reject without a verification note", async () => {
     await open("/secretary/priorities");

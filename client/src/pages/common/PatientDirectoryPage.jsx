@@ -25,6 +25,7 @@ export function PatientDirectoryPage({
   archivePatient,
   restorePatient,
   renderAccountConnection,
+  renderAttendance,
 }) {
   const canArchive = Boolean(archivePatient && restorePatient);
   // An unavailable role action must never announce a success.
@@ -663,6 +664,7 @@ export function PatientDirectoryPage({
         accountConnection={selectedPatient && renderAccountConnection
           ? renderAccountConnection(selectedPatient, view, refreshAfterAccountConnection)
           : null}
+        attendance={selectedPatient && renderAttendance ? renderAttendance(selectedPatient) : null}
         onClose={() => setSelectedPatient(null)}
       />
     </section>

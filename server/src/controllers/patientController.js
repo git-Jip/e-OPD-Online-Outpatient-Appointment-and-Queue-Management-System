@@ -103,8 +103,7 @@ export async function removeRecordClaim(req, res) {
 }
 
 export async function getAppointments(req, res) {
-  const appointments = await listPatientAppointments(req.auth.userId);
-  res.json({ appointments });
+  res.json(await listPatientAppointments(req.auth.userId));
 }
 
 export async function bookAppointment(req, res) {

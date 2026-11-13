@@ -3,6 +3,7 @@ import {
   createPriorityRequestSchema,
   escalateRecordClaimSchema,
   archivePatientSchema,
+  attendanceReviewReasonSchema,
   patientSearchSchema,
   pendingClaimParamsSchema,
   recordClaimQuerySchema,
@@ -23,6 +24,8 @@ import {
   walkInRegistrationSchema,
 } from "../common/validators/staffSchemas.js";
 import { AppError } from "../common/utils/AppError.js";
+import { runSerializableTransaction } from "../common/utils/transaction.js";
+import { prisma } from "../config/prisma.js";
 import {
   createPriorityRequest,
   listPriorityRequests,
@@ -54,6 +57,12 @@ import {
 } from "../services/patientRecordClaimService.js";
 import { listRecordLinks, reviewDuplicateFlag } from "../services/recordLinkInboxService.js";
 import { listStaffSchedules } from "../services/staffScheduleService.js";
+import { canonicalPatientId } from "../services/patientDirectoryRecordsService.js";
+import {
+  excusePatientNoShow,
+  getPatientAttendanceReview,
+  liftPatientBookingRestriction,
+} from "../services/patientAttendanceService.js";
 
 export async function getRecordLinks(req, res) {
   res.json(await listRecordLinks(recordLinkQuerySchema.parse(req.query)));
@@ -113,6 +122,49 @@ export async function restorePatientRecord(req, res) {
   const { id } = staffIdSchema.parse(req.params);
   await restorePatient(requestAuditContext(req), id);
   res.json({ message: "Patient restored." });
+}
+
+async function requireAttendancePatient(database, id) {
+  const patientId = await canonicalPatientId(id, database);
+  if (!patientId) throw new AppError("Patient record not found.", 404);
+  return patientId;
+}
+
+export async function reviewPatientAttendance(req, res) {
+  const { id } = staffIdSchema.parse(req.params);
+  const patientId = await requireAttendancePatient(prisma, id);
+  const review = await getPatientAttendanceReview(prisma, patientId);
+  await auditSensitiveAccess(req, "PATIENT", [patientId], "PATIENT_ATTENDANCE_VIEWED");
+  res.json(review);
+}
+
+export async function correctPatientAttendance(req, res) {
+  const { id } = staffIdSchema.parse(req.params);
+  const { id: appointmentId } = staffIdSchema.parse({ id: req.params.appointmentId });
+  const { reason } = attendanceReviewReasonSchema.parse(req.body);
+  const review = await runSerializableTransaction(prisma, async (transaction) => {
+    const patientId = await requireAttendancePatient(transaction, id);
+    const corrected = await excusePatientNoShow(transaction, {
+      patientId, appointmentId, reason, actorUserId: req.auth.userId,
+    });
+    if (!corrected) throw new AppError("This no-show record is no longer available to correct. Refresh the patient record.", 409);
+    return getPatientAttendanceReview(transaction, patientId);
+  });
+  res.json(review);
+}
+
+export async function liftPatientAttendanceRestriction(req, res) {
+  const { id } = staffIdSchema.parse(req.params);
+  const { id: restrictionId } = staffIdSchema.parse({ id: req.params.restrictionId });
+  const { reason } = attendanceReviewReasonSchema.parse(req.body);
+  const review = await runSerializableTransaction(prisma, async (transaction) => {
+    const patientId = await requireAttendancePatient(transaction, id);
+    await liftPatientBookingRestriction(transaction, {
+      patientId, restrictionId, reason, actorUserId: req.auth.userId,
+    });
+    return getPatientAttendanceReview(transaction, patientId);
+  });
+  res.json(review);
 }
 
 export async function createWalkIn(req, res) {

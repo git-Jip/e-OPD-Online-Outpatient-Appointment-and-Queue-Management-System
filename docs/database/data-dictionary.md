@@ -959,5 +959,43 @@ An invitation or matching email alone cannot consume the code or transfer a reco
 
 DoctorConcernOption stores reusable booking concerns maintained by the assigned secretary. Active labels are unique within each doctor regardless of letter case. Removal deactivates the option. The appointment stores a readable snapshot in its existing reasonForVisit field, preserving the concern after catalog edits.
 
+## Patient attendance
+
+### Table 36 — Patient Attendance Policy
+
+| Field Name | Data type | Null | Description |
+| --- | --- | --- | --- |
+| id | integer | No | Singleton identifier fixed to 1 |
+| activatedAt | timestamp | No | Policy rollout time, set when the migration runs |
+
+Absences before activation carry no booking-policy strike.
+
+### Table 37 — Patient No-show Strike
+
+| Field Name | Data type | Null | Description |
+| --- | --- | --- | --- |
+| appointmentId | uuid | No | Unique visit that established the absence |
+| patientId | uuid | No | Patient record attached to the visit |
+| restrictionId | uuid | Yes | Restriction to which the qualifying absence contributes |
+| reason | enum PatientNoShowReason | No | Missed arrival grace period or explicitly confirmed queue absence |
+| occurredAt | timestamp | No | Absence time, including the captured time for synchronized offline work |
+| excusedAt | timestamp | Yes | Time the absence was corrected or the patient was recalled |
+| excuseReason | varchar(500) | Yes | Retained correction reason |
+
+Each visit counts once. Corrections preserve the recorded absence and its audit history.
+
+### Table 38 — Patient Booking Restriction
+
+| Field Name | Data type | Null | Description |
+| --- | --- | --- | --- |
+| id | uuid | No | Unique restriction identifier |
+| patientId | uuid | No | Patient whose new online bookings are paused |
+| startsAt | timestamp | No | Start of the seven-day restriction |
+| endsAt | timestamp | No | Automatic reopening time |
+| liftedAt | timestamp | Yes | Earlier release after correction or staff review |
+| liftReason | varchar(500) | Yes | Reason for releasing the restriction early |
+
+Restrictions preserve their contributing visits. New restrictions require qualifying absences after the previous restriction ended or was lifted.
+
 Sources: [Prisma schema](../../server/prisma/schema.prisma) and the module
 descriptions under [docs/modules](../modules).

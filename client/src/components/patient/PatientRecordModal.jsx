@@ -152,7 +152,7 @@ function VisitHistory({ visits, mode }) {
   );
 }
 
-export function PatientRecordModal({ patient, mode, onClose, showVisitHistory, accountConnection }) {
+export function PatientRecordModal({ patient, mode, onClose, showVisitHistory, accountConnection, attendance }) {
   if (!patient) {
     return null;
   }
@@ -228,6 +228,8 @@ export function PatientRecordModal({ patient, mode, onClose, showVisitHistory, a
               value={patient.previousHospitalDoctor}
             />
           </RecordSection>
+
+          {attendance ? <div className="md:col-span-2">{attendance}</div> : null}
 
           <section className="md:col-span-2">
             <h3 className="border-b border-hairline pb-2 text-sm font-medium text-ink-soft">

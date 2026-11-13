@@ -20,6 +20,7 @@ import { expirePastAppointments } from "./appointmentExpiryService.js";
 import { getPatientForUser } from "./patientService.js";
 import { accessiblePatientIds } from "./patientRecordAccessService.js";
 import { assertPatientDailyVisitAvailable } from "./patientDailyVisitService.js";
+import { assertPatientBookingAllowed, getPatientBookingRestriction } from "./patientAttendanceService.js";
 import { assignQueueEntry, cancelActiveQueueEntry } from "./queueService.js";
 import { triggerSmsDispatch } from "./smsService.js";
 import { notifyPriorityRequestSubmitted } from "./staffNotificationService.js";
@@ -119,7 +120,7 @@ function serializeAppointment(appointment) {
 }
 
 export async function listPatientAppointments(userId) {
-  await getPatientForUser(userId);
+  const patient = await getPatientForUser(userId);
   const patientIds = await accessiblePatientIds(userId);
   for (const patientId of patientIds) await expirePastAppointments({ patientId });
   const appointments = await prisma.appointment.findMany({
@@ -131,13 +132,18 @@ export async function listPatientAppointments(userId) {
     ],
   });
 
-  return appointments.map(serializeAppointment);
+  return {
+    appointments: appointments.map(serializeAppointment),
+    bookingRestriction: await getPatientBookingRestriction(prisma, patient.id),
+  };
 }
 
 export async function bookPatientAppointment(userId, input, file) {
   if (file && !input.priorityCategory) throw new AppError("Choose a priority category before uploading an ID.", 400);
   validatePriorityDocument(file);
   const patient = await getPatientForUser(userId);
+  await expirePastAppointments({ patientId: patient.id });
+  await assertPatientBookingAllowed(prisma, patient.id);
   const appointmentDate = toDatabaseDate(input.appointmentDate);
 
   if (input.appointmentDate < getBusinessDateText()) {
@@ -230,6 +236,8 @@ export async function bookPatientAppointment(userId, input, file) {
               database: transaction,
               missingIsError: false,
             });
+
+            await assertPatientBookingAllowed(transaction, patient.id);
 
             await assertPatientDailyVisitAvailable(transaction, {
               patientId: patient.id,

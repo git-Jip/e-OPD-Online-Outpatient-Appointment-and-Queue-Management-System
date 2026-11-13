@@ -2,6 +2,7 @@ import { Router } from "express";
 import {
   approveRecordClaimRequest,
   archivePatientRecord,
+  correctPatientAttendance,
   createWalkIn,
   escalateRecordClaimRequest,
   findPatients,
@@ -9,10 +10,12 @@ import {
   getRecordClaims,
   getRecordLinks,
   getPendingRecordClaimsForPatient,
+  liftPatientAttendanceRestriction,
   rejectRecordClaimRequest,
   reviewDuplicateFlagRequest,
   refusePendingRecordClaimRequest,
   restorePatientRecord,
+  reviewPatientAttendance,
   getAppointments,
   getVisitMonitorQueues,
   getDoctors,
@@ -62,6 +65,9 @@ staffRouter.put("/profile", requireProfileReverification, updateProfile);
 staffRouter.get("/doctors", getDoctors);
 staffRouter.get("/schedules", getSchedules);
 staffRouter.get("/patients", findPatients);
+staffRouter.get("/patients/:id/attendance", reviewPatientAttendance);
+staffRouter.post("/patients/:id/attendance/visits/:appointmentId/correct", correctPatientAttendance);
+staffRouter.post("/patients/:id/attendance/restrictions/:restrictionId/lift", liftPatientAttendanceRestriction);
 staffRouter.post(
   "/patients/:id/invitation/resend",
   authorizePermission("PATIENT_RECORD_CLAIM_REVIEW"),

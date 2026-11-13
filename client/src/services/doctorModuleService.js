@@ -265,11 +265,13 @@ export async function getSecretaryPaymentQrStatus(paymentId) {
   return response.data;
 }
 
-export async function updateSecretaryQueueStatus(queueId, status) {
+export async function updateSecretaryQueueStatus(queueId, status, { confirmAbsence = false } = {}) {
   const response = await api.patch(`/doctor/queues/${queueId}/status`, {
     status,
+    ...(confirmAbsence && { confirmAbsence: true }),
   });
-  return response.data.queue;
+  const { queue, offlinePending } = response.data;
+  return offlinePending ? { ...queue, offlinePending } : queue;
 }
 
 export async function updateSecretaryQueueSessionStatus(sessionId, status) {

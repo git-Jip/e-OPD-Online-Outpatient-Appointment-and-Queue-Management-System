@@ -3,6 +3,7 @@ import { hash } from "bcryptjs";
 import { app } from "../../src/app.js";
 import { getBusinessDateText } from "../../src/common/utils/date.js";
 import { prisma } from "../../src/config/prisma.js";
+import { getDoctorAppointmentWindows, getDoctorScheduleWindows } from "../../src/services/doctorService.js";
 import { ensureSystemRoles } from "../../src/services/roleService.js";
 
 const stamp = Date.now().toString().slice(-8);
@@ -273,12 +274,61 @@ try {
   assert.deepEqual(await prisma.appointment.findMany({ where: { doctorId }, orderBy: { id: "asc" } }), visitsBefore);
   await request("/doctor/schedules/batch", token, { schedules: [session("THURSDAY"), { ...session("THURSDAY", "13:00", "14:00"), effectiveFrom: dateAfter(1) }] }, "POST", 400);
 
-  console.log("Weekly planner confirmation, stale previews, scoped replacement, date-range preservation, exact keys, rollback, and patient bookings passed.");
+  const clinicDate = mondayOnOrAfter(dateAfter(28));
+  const clinicDay = new Date(`${clinicDate}T00:00:00.000Z`);
+  await request("/doctor/schedules", token, { ...session("MONDAY", "15:00", "17:00", "SCHEDULE"), effectiveFrom: clinicDate });
+  assert.ok((await getDoctorAppointmentWindows(doctorId, clinicDate)).length > 0);
+  assert.ok((await getDoctorScheduleWindows(doctorId, clinicDate)).length > 0);
+  const clinicSession = await prisma.queueSession.create({ data: { doctorId, queueDate: clinicDay, openedById: doctor.id, lastIssuedNumber: 3 } });
+  const createVisit = (bookingPath, status, startTime, endTime) => prisma.appointment.create({ data: {
+    doctorId, appointmentDate: clinicDay, patientId: patient.patient.id, bookedById: patient.id,
+    source: "ONLINE", bookingPath, status, startTime, endTime,
+  } });
+  const booked = await createVisit("APPOINTMENT", "CONFIRMED", "08:00", "08:30");
+  const queued = await createVisit("SCHEDULE", "IN_QUEUE", "15:00", "15:30");
+  const serving = await createVisit("SCHEDULE", "IN_CONSULTATION", "15:30", "16:00");
+  const absent = await createVisit("SCHEDULE", "NO_SHOW", "16:00", "16:30");
+  const createQueue = (visit, status, queueNumber) => prisma.queue.create({ data: {
+    queueSessionId: clinicSession.id, appointmentId: visit.id, patientId: patient.patient.id,
+    status, queueNumber, createdById: secretary.id,
+  } });
+  const waitingQueue = await createQueue(queued, "WAITING", 1);
+  const servingQueue = await createQueue(serving, "SERVING", 2);
+  const skippedQueue = await createQueue(absent, "SKIPPED", 3);
+  const secretaryToken = secretaryLogin.accessToken;
+  const clinicBoard = `/doctor/appointments?date=${clinicDate}`;
+  assert.equal((await request(clinicBoard, secretaryToken, null, "GET", 200)).clinicDateCancelled, false);
+  const cancellation = { exceptionDate: clinicDate, reason: "The clinic day was cancelled." };
+  const outcomes = await Promise.all([secretaryToken, token].map(async (accessToken) => {
+    const response = await fetch(`${baseUrl}/doctor/unavailability`, { method: "POST", headers: {
+      "Content-Type": "application/json", Authorization: `Bearer ${accessToken}`,
+    }, body: JSON.stringify(cancellation) });
+    return { status: response.status, body: await response.json() };
+  }));
+  assert.deepEqual(outcomes.map(outcome => outcome.status).sort(), [201, 409]);
+  assert.equal(outcomes.find(outcome => outcome.status === 201).body.cancelledAppointments, 2);
+  assert.equal(await prisma.scheduleException.count({ where: { doctorId, exceptionDate: clinicDay, type: "UNAVAILABLE" } }), 1);
+  const cancelledBoard = await request(clinicBoard, secretaryToken, null, "GET", 200);
+  assert.equal(cancelledBoard.clinicDateCancelled, true);
+  const byId = new Map(cancelledBoard.appointments.map(visit => [visit.id, visit]));
+  assert.deepEqual([booked, queued, serving, absent].map(visit => byId.get(visit.id).status), ["CANCELLED", "CANCELLED", "IN_CONSULTATION", "NO_SHOW"]);
+  assert.equal((await prisma.queue.findUniqueOrThrow({ where: { id: waitingQueue.id } })).status, "CANCELLED");
+  assert.equal((await prisma.queue.findUniqueOrThrow({ where: { id: servingQueue.id } })).status, "SERVING");
+  assert.equal(await prisma.notification.count({ where: {
+    appointmentId: { in: [booked.id, queued.id] }, type: "DOCTOR_CANCELLATION", channel: "IN_APP",
+  } }), 2);
+  const recall = await request(`/doctor/queues/${skippedQueue.id}/status`, secretaryToken, { status: "CALLED" }, "PATCH", 409);
+  assert.equal(recall.message, "The clinic day was cancelled.");
+  assert.deepEqual(await getDoctorAppointmentWindows(doctorId, clinicDate), []);
+  assert.deepEqual(await getDoctorScheduleWindows(doctorId, clinicDate), []);
+
+  console.log("Weekly planner and full clinic-day cancellation passed, including both booking paths, active consultation preservation, notifications and duplicate requests.");
 } finally {
   if (server) await new Promise((resolve) => server.close(resolve));
   if (doctorId) {
     await prisma.queueSession.deleteMany({ where: { doctorId } });
     await prisma.appointment.deleteMany({ where: { doctorId } });
+    await prisma.scheduleException.deleteMany({ where: { doctorId } });
     await prisma.doctorSchedule.deleteMany({ where: { doctorId } });
   }
   if (userIds.length) await prisma.user.deleteMany({ where: { id: { in: [...userIds].reverse() } } });

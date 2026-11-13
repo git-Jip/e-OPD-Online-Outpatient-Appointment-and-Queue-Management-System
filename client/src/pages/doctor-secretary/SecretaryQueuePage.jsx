@@ -1,12 +1,14 @@
 import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { ConfirmDialog } from "../../components/common/ConfirmDialog.jsx";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import { LineIcon } from "../../components/navigation/LineIcon.jsx";
 import { QueueHistory } from "../../components/queue/QueueHistory.jsx";
 import { getApiError } from "../../services/api.js";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import {
+  addDoctorUnavailability,
   assignSecretaryAppointmentQueue,
   autoAssignSecretaryQueues,
   createSecretaryPriorityRequest,
@@ -20,17 +22,12 @@ import {
   getAppointmentCheckInWindow,
   getHospitalDateText,
 } from "../../utils/appointmentCheckInWindow.js";
+import { formatLongDate } from "../../utils/date.js";
 
 const queueReadyStatuses = ["CONFIRMED", "CHECKED_IN"];
 const legacyAutoAssignStatuses = ["CHECKED_IN"];
 const closedQueueStatuses = ["COMPLETED", "CANCELLED", "NO_SHOW", "EXPIRED"];
 const emptyAppointments = [];
-const secondaryQueueActions = {
-  WAITING: ["SKIPPED", "CANCELLED"],
-  CALLED: ["SKIPPED", "CANCELLED"],
-  SERVING: ["CANCELLED"],
-  SKIPPED: ["CANCELLED"],
-};
 
 function formatStatus(status) {
   return status.replaceAll("_", " ");
@@ -40,6 +37,8 @@ function queueDataForDate(date, result) {
   return {
     date,
     appointments: result.appointments,
+    clinicDateCancelled: Boolean(result.clinicDateCancelled),
+    offlineSnapshot: Boolean(result.offlineSnapshot),
     session: result.queueSession === undefined
       ? result.appointments.find((appointment) => appointment.queue?.session)?.queue.session
       : result.queueSession,
@@ -57,7 +56,12 @@ export function SecretaryQueuePage() {
   const [notifyingQueueId, setNotifyingQueueId] = useState("");
   const [assigningAppointmentId, setAssigningAppointmentId] = useState("");
   const [updatingQueueAction, setUpdatingQueueAction] = useState("");
+  const [absenceCandidate, setAbsenceCandidate] = useState(null);
+  const [absenceError, setAbsenceError] = useState("");
   const [updatingSession, setUpdatingSession] = useState(false);
+  const [clinicCancellationDate, setClinicCancellationDate] = useState("");
+  const [cancellingClinic, setCancellingClinic] = useState(false);
+  const [clinicCancellationError, setClinicCancellationError] = useState("");
   const [autoAssigning, setAutoAssigning] = useState(false);
   const [prioritySelections, setPrioritySelections] = useState({});
   const [verificationNotes, setVerificationNotes] = useState({});
@@ -67,10 +71,14 @@ export function SecretaryQueuePage() {
   const isPastDate = date < today;
   const appointments = queueData?.date === date ? queueData.appointments : emptyAppointments;
   const queueSession = queueData?.date === date ? queueData.session : null;
+  const clinicDateCancelled = queueData?.date === date && queueData.clinicDateCancelled;
+  const canCancelClinic = !loading && !isPastDate && !clinicDateCancelled && queueData?.date === date &&
+    !queueData.offlineSnapshot && queueSession?.status !== "CLOSED";
   const autoAssigningRef = useRef(false);
   const callingQueueRef = useRef(false);
   const notifyingQueueRef = useRef(false);
   const updatingQueueRef = useRef(false);
+  const cancellingClinicRef = useRef(false);
   const viewRef = useRef(view);
   const dateRef = useRef(date);
   const requestRef = useRef(0);
@@ -91,6 +99,7 @@ export function SecretaryQueuePage() {
 
       if (
         date === today &&
+        !result.clinicDateCancelled &&
         readyForAutoAssignment.length > 0 &&
         !autoAssigningRef.current
       ) {
@@ -151,7 +160,7 @@ export function SecretaryQueuePage() {
     }
   }
 
-  async function changeQueueStatus(queueId, status) {
+  async function changeQueueStatus(queueId, status, { confirmAbsence = false } = {}) {
     if (updatingQueueRef.current || date < getHospitalDateText()) return;
     if (status === "COMPLETED") {
       const appointment = appointments.find((entry) => entry.queue?.id === queueId);
@@ -160,17 +169,41 @@ export function SecretaryQueuePage() {
     updatingQueueRef.current = true;
     setError("");
     setMessage("");
+    if (confirmAbsence) setAbsenceError("");
     setUpdatingQueueAction(`${queueId}:${status}`);
     try {
-      const queue = await updateSecretaryQueueStatus(queueId, status);
-      setMessage(`Queue number ${queue.queueNumber} marked ${formatStatus(status).toLowerCase()}.`);
+      const queue = await updateSecretaryQueueStatus(queueId, status, { confirmAbsence });
+      const statusLabel = status === "SKIPPED" ? "as no show" : formatStatus(status).toLowerCase();
+      setMessage(queue.offlinePending && confirmAbsence
+        ? `No-show confirmation for queue #${queue.queueNumber} saved on this device. It will sync when you reconnect.`
+        : `Queue number ${queue.queueNumber} marked ${statusLabel}.`);
+      if (confirmAbsence) setAbsenceCandidate(null);
       await loadQueue();
     } catch (requestError) {
-      setError(getApiError(requestError));
+      if (confirmAbsence) setAbsenceError(getApiError(requestError));
+      else setError(getApiError(requestError));
     } finally {
       updatingQueueRef.current = false;
       setUpdatingQueueAction("");
     }
+  }
+
+  function markNoShow(appointment) {
+    const { queue, patient } = appointment;
+    if (queue.status === "CALLED" && queue.calledAt && appointment.source === "ONLINE" && appointment.bookingPath === "SCHEDULE") {
+      setAbsenceError("");
+      setAbsenceCandidate({ queueId: queue.id, patientName: patient.name, date });
+      return;
+    }
+    void changeQueueStatus(queue.id, "SKIPPED");
+  }
+
+  function confirmNoShow() {
+    if (!absenceCandidate || absenceCandidate.date !== getHospitalDateText() || clinicDateCancelled) {
+      setAbsenceError("Confirm absences only on the visit date during clinic hours.");
+      return;
+    }
+    return changeQueueStatus(absenceCandidate.queueId, "SKIPPED", { confirmAbsence: true });
   }
 
   async function changeSession(sessionId, status) {
@@ -191,6 +224,37 @@ export function SecretaryQueuePage() {
       setError(getApiError(requestError));
     } finally {
       setUpdatingSession(false);
+    }
+  }
+
+  async function cancelClinicDate() {
+    if (cancellingClinicRef.current) return;
+    if (clinicCancellationDate < getHospitalDateText()) {
+      setClinicCancellationError("Select today or a future clinic date.");
+      return;
+    }
+    cancellingClinicRef.current = true;
+    setCancellingClinic(true);
+    setClinicCancellationError("");
+    try {
+      const { cancelledAppointments } = await addDoctorUnavailability({
+        exceptionDate: clinicCancellationDate,
+        reason: "The clinic day was cancelled.",
+      });
+      requestRef.current += 1;
+      setQueueData((current) => current?.date === clinicCancellationDate
+        ? { ...current, clinicDateCancelled: true }
+        : current);
+      setClinicCancellationDate("");
+      const count = cancelledAppointments;
+      setMessage(`Clinic cancelled for ${formatLongDate(clinicCancellationDate)}. ${count} ${count === 1 ? "visit" : "visits"} cancelled.`);
+      await loadQueue();
+    } catch (requestError) {
+      setClinicCancellationError(getApiError(requestError));
+      await loadQueue();
+    } finally {
+      cancellingClinicRef.current = false;
+      setCancellingClinic(false);
     }
   }
 
@@ -290,7 +354,9 @@ export function SecretaryQueuePage() {
    * position so the schedule line still follows the shared serving order. */
   const queuedAppointments = useMemo(
     () => appointments
-      .filter((appointment) => appointment.queue?.lane === "SCHEDULE" && !closedQueueStatuses.includes(appointment.queue.status))
+      .filter((appointment) => appointment.queue?.lane === "SCHEDULE" &&
+        !closedQueueStatuses.includes(appointment.queue.status) &&
+        (!clinicDateCancelled || appointment.queue.status === "SERVING"))
       .sort((left, right) => {
         // Finished entries carry no position and settle at the end.
         const leftPosition = left.queue.boardPosition ?? Number.MAX_SAFE_INTEGER;
@@ -300,16 +366,16 @@ export function SecretaryQueuePage() {
           left.queue.queueNumber - right.queue.queueNumber
         );
       }),
-    [appointments],
+    [appointments, clinicDateCancelled],
   );
   const queueReadyAppointments = useMemo(
     () => appointments
       .filter((appointment) =>
-        !appointment.queue &&
+        !clinicDateCancelled && !appointment.queue &&
         appointment.bookingPath === "SCHEDULE" &&
         queueReadyStatuses.includes(appointment.status))
       .sort((left, right) => left.startTime.localeCompare(right.startTime)),
-    [appointments],
+    [appointments, clinicDateCancelled],
   );
   const pendingPriorityCount = queuedAppointments.filter(
     (appointment) =>
@@ -325,7 +391,9 @@ export function SecretaryQueuePage() {
   const nextUpQueueId = nextAppointment?.queue.id;
   const hasQueueBoardRecords = queuedAppointments.length > 0 || queueReadyAppointments.length > 0;
   const activePatient = appointments.find((appointment) => ["CALLED", "SERVING"].includes(appointment.queue?.status));
-  const callUnavailableReason = loading
+  const callUnavailableReason = clinicDateCancelled
+    ? "The clinic day was cancelled."
+    : loading
     ? "Loading queue."
     : date !== today
       ? "Patients can only be called on their visit date."
@@ -352,9 +420,9 @@ export function SecretaryQueuePage() {
       priorityClaim?.status === "PENDING" &&
       ["WAITING", "CALLED"].includes(queueStatus) &&
       date === today;
-    const secondaryActions = secondaryQueueActions[queueStatus] ?? [];
+    const canMarkNoShow = ["WAITING", "CALLED"].includes(queueStatus);
     const canRecall = queueStatus === "SKIPPED";
-    const hasMoreActions = canNotify || canAddPriority || canReviewPriority || secondaryActions.length > 0;
+    const hasMoreActions = canNotify || canAddPriority || canReviewPriority || canMarkNoShow;
 
     return (
       <article key={appointment.id} className={`grid grid-cols-[3rem_minmax(0,1fr)] gap-x-4 gap-y-3 px-5 py-5 transition sm:px-6 xl:grid-cols-[3rem_minmax(0,1fr)_auto] xl:items-center ${queueStatus === "SERVING" ? "bg-brand-50/60" : "hover:bg-canvas-soft/70"}`}>
@@ -395,17 +463,16 @@ export function SecretaryQueuePage() {
                     {notifyingQueueId === queueId ? "Notifying..." : "Notify patient"}
                   </button>
                 ) : null}
-                {secondaryActions.map((action) => (
+                {canMarkNoShow ? (
                   <button
-                    key={action}
                     type="button"
-                    onClick={() => changeQueueStatus(queueId, action)}
-                    disabled={updatingQueueAction === `${queueId}:${action}`}
+                    onClick={() => markNoShow(appointment)}
+                    disabled={updatingQueueAction === `${queueId}:SKIPPED`}
                     className="mb-2 block w-full rounded-lg border border-danger-100 px-3 py-2 text-left text-sm font-semibold text-danger-700 last:mb-0 disabled:opacity-50"
                   >
-                    {updatingQueueAction === `${queueId}:${action}` ? "Updating..." : action === "SKIPPED" ? "Skip patient" : "Cancel visit"}
+                    {updatingQueueAction === `${queueId}:SKIPPED` ? "Updating..." : "No show"}
                   </button>
-                ))}
+                ) : null}
                 {canReviewPriority ? (
                   <div className="mt-2 border-t border-hairline pt-3">
                     <p className="mb-2 text-xs font-semibold uppercase text-ink-soft">Verify {formatStatus(priorityClaim.category).toLowerCase()}</p>
@@ -476,7 +543,7 @@ export function SecretaryQueuePage() {
             <LineIcon name="display" className="h-4 w-4" />
             Open queue display
           </Link>
-        {!isPastDate ? <Link to="/secretary/walk-ins" className="primary-action inline-flex shrink-0 items-center gap-2 self-start px-4 py-2.5 text-sm sm:self-center">
+        {!isPastDate && !(date === today && clinicDateCancelled) ? <Link to="/secretary/walk-ins" className="primary-action inline-flex shrink-0 items-center gap-2 self-start px-4 py-2.5 text-sm sm:self-center">
           <LineIcon name="userPlus" className="h-4 w-4" />
           Register walk-in
         </Link> : null}
@@ -521,23 +588,28 @@ export function SecretaryQueuePage() {
                 <LineIcon name="shield" className="h-4 w-4" />Review priority claims
               </Link>
             ) : null}
-          {queueSession ? (
+          {clinicDateCancelled ? (
+            <span className="rounded-full border border-danger-200 bg-danger-50 px-3 py-1 text-xs font-semibold text-danger-700">Clinic cancelled</span>
+          ) : queueSession || canCancelClinic ? (
             <div className="flex flex-col gap-1.5 sm:items-end">
-              <div className="flex items-center gap-2">
-                <span className={`rounded-full border px-3 py-1 text-xs font-semibold uppercase ${queueSession.status === "OPEN" ? "border-success-200 bg-success-50 text-success-800" : "border-hairline bg-canvas-soft text-ink-soft"}`}>
+              <div className="flex flex-wrap items-center gap-2">
+                {queueSession && queueSession.status !== "OPEN" ? <span className="rounded-full border border-hairline bg-canvas-soft px-3 py-1 text-xs font-semibold uppercase text-ink-soft">
                   {queueSession.status}
-                </span>
-                {!isPastDate && queueSession.status === "OPEN" ? (
+                </span> : null}
+                {!isPastDate && queueSession?.status === "OPEN" ? (
                   <button type="button" disabled={updatingSession} onClick={() => changeSession(queueSession.id, "PAUSED")} className="quiet-action px-3 py-2 text-xs disabled:opacity-50">Pause</button>
                 ) : null}
-                {!isPastDate && queueSession.status === "PAUSED" ? (
+                {!isPastDate && queueSession?.status === "PAUSED" ? (
                   <button type="button" disabled={updatingSession} onClick={() => changeSession(queueSession.id, "OPEN")} className="quiet-action px-3 py-2 text-xs disabled:opacity-50">Resume</button>
                 ) : null}
+                {canCancelClinic ? (
+                  <button type="button" disabled={updatingSession || Boolean(callingQueueId || updatingQueueAction)} onClick={() => { setClinicCancellationError(""); setClinicCancellationDate(date); }} className="quiet-action px-3 py-2 text-xs text-danger-700 disabled:opacity-50">Cancel clinic day</button>
+                ) : null}
               </div>
-              {queueSession.status === "CLOSED" ? <p className="text-xs text-ink-soft">Closed after clinic hours.</p> : null}
+              {queueSession?.status === "CLOSED" ? <p className="text-xs text-ink-soft">Closed after clinic hours.</p> : null}
             </div>
           ) : null}
-            {!loading && date === today && nextAppointment?.queue.lane === "SCHEDULE" ? (
+            {!clinicDateCancelled && !loading && date === today && nextAppointment?.queue.lane === "SCHEDULE" ? (
               <div className="flex flex-wrap items-center gap-3">
                 <span className="text-xs text-ink-soft">{activePatient
                   ? activePatient.queue.status === "SERVING" ? "Consultation in progress" : "Patient already called"
@@ -547,7 +619,7 @@ export function SecretaryQueuePage() {
                   Call next patient
                 </button>
               </div>
-            ) : !loading && date === today && nextAppointment?.queue.lane === "APPOINTMENT" ? (
+            ) : !clinicDateCancelled && !loading && date === today && nextAppointment?.queue.lane === "APPOINTMENT" ? (
               <Link to="/secretary/appointments" className="text-sm font-medium text-brand-800 underline-offset-4 hover:underline">Next patient is in Appointments</Link>
             ) : null}
           </div>
@@ -558,8 +630,8 @@ export function SecretaryQueuePage() {
         ) : !hasQueueBoardRecords ? (
           <div className="flex flex-col items-center px-6 py-16 text-center">
             <span className="grid h-14 w-14 place-items-center rounded-2xl bg-canvas-soft text-ink-soft"><LineIcon name="queue" className="h-7 w-7" /></span>
-            <h2 className="mt-5 text-base font-semibold text-ink">No patients in this queue</h2>
-            <p className="mt-2 max-w-sm text-sm leading-6 text-ink-soft">Same-day patients and walk-ins will appear here after registration.</p>
+            <h2 className="mt-5 text-base font-semibold text-ink">{clinicDateCancelled ? "Clinic closed for this date" : "No patients in this queue"}</h2>
+            <p className="mt-2 max-w-sm text-sm leading-6 text-ink-soft">{clinicDateCancelled ? "Bookings and walk-ins are closed for this date." : "Same-day patients and walk-ins will appear here after registration."}</p>
           </div>
         ) : (
           <div className="divide-y divide-hairline">
@@ -624,6 +696,30 @@ export function SecretaryQueuePage() {
         )}
       </div>
       </div>}
+      <ConfirmDialog
+        open={Boolean(absenceCandidate)}
+        onCancel={() => { if (!updatingQueueRef.current) setAbsenceCandidate(null); }}
+        onConfirm={confirmNoShow}
+        title="Confirm no-show?"
+        description={`Confirm that ${absenceCandidate?.patientName ?? "the patient"} was called and did not arrive for service. Confirmed absences can affect the patient’s online booking access.`}
+        confirmLabel="Confirm no-show"
+        cancelLabel="Keep in queue"
+        tone="danger"
+        busy={Boolean(updatingQueueAction)}
+        error={absenceError}
+      />
+      <ConfirmDialog
+        open={Boolean(clinicCancellationDate)}
+        onCancel={() => { if (!cancellingClinicRef.current) setClinicCancellationDate(""); }}
+        onConfirm={cancelClinicDate}
+        title="Cancel clinic day?"
+        description={`Cancel this doctor’s clinic on ${formatLongDate(clinicCancellationDate)}? Patients with remaining appointments or queue visits will be notified. New bookings and walk-ins will be closed for that date. Any consultation already in progress can finish.`}
+        confirmLabel="Cancel clinic day"
+        cancelLabel="Keep clinic open"
+        tone="danger"
+        busy={cancellingClinic}
+        error={clinicCancellationError}
+      />
     </section>
   );
 }

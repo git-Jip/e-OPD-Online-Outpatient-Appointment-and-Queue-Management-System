@@ -11,17 +11,30 @@ import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
 import {
   bookAppointment,
-  getAppointments,
   getDoctorAvailability,
   getDoctorMonthlyAvailability,
   getDoctorConcernChoices,
   getDoctors,
+  getPatientBookingOverview,
 } from "../../services/patientService.js";
 import { getHospitalDateText } from "../../utils/date.js";
 import { concernText } from "../../../../shared/patientConcerns.js";
 
 const today = getHospitalDateText();
 const dailyVisitLimitMessage = "You already have a visit on this date. You can book another day.";
+const bookingReopeningFormatter = new Intl.DateTimeFormat("en-PH", {
+  timeZone: "Asia/Manila", dateStyle: "long", timeStyle: "short",
+});
+
+function BookingRestrictionNotice({ restriction, className = "" }) {
+  return (
+    <div role="alert" className={`status-warning ${className}`}>
+      <p className="font-semibold">Online booking paused after three missed visits</p>
+      <p>Online booking reopens on {bookingReopeningFormatter.format(new Date(restriction.endsAt))} Manila time.</p>
+      <p>For help arranging care or reviewing a missed visit, contact the OPD counter.</p>
+    </div>
+  );
+}
 
 function getDoctorField(doctor) {
   return doctor.specialization || "General OPD";
@@ -165,6 +178,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
   const [loadingDoctors, setLoadingDoctors] = useState(true);
   const [todayClinicAvailability, setTodayClinicAvailability] = useState(null);
   const [patientVisits, setPatientVisits] = useState([]);
+  const [bookingRestriction, setBookingRestriction] = useState(null);
   const [checkingPatientVisits, setCheckingPatientVisits] = useState(true);
   const [patientVisitsError, setPatientVisitsError] = useState("");
   const [realtimeRevision, setRealtimeRevision] = useState(0);
@@ -220,12 +234,24 @@ export function BookAppointmentPage({ directoryMode = false }) {
     let isActive = true;
     setCheckingPatientVisits(true);
     setPatientVisitsError("");
-    getAppointments()
-      .then((visits) => { if (isActive) setPatientVisits(visits); })
+    getPatientBookingOverview()
+      .then((result) => {
+        if (!isActive) return;
+        setPatientVisits(result.appointments);
+        setBookingRestriction(result.bookingRestriction ?? null);
+      })
       .catch((requestError) => { if (isActive) setPatientVisitsError(getApiError(requestError)); })
       .finally(() => { if (isActive) setCheckingPatientVisits(false); });
     return () => { isActive = false; };
   }, [isScheduling, realtimeRevision]);
+
+  useEffect(() => {
+    if (!isScheduling || !bookingRestriction?.endsAt) return undefined;
+    const delay = Math.max(1000, new Date(bookingRestriction.endsAt).getTime() - Date.now());
+    const timer = window.setTimeout(() => setRealtimeRevision((current) => current + 1), delay);
+    const retry = window.setInterval(() => setRealtimeRevision((current) => current + 1), 60_000);
+    return () => { window.clearTimeout(timer); window.clearInterval(retry); };
+  }, [bookingRestriction, isScheduling]);
 
   useEffect(() => {
     setDoctorId(routeDoctorId);
@@ -453,7 +479,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
 
   async function handleSubmit(event) {
     event.preventDefault();
-    if (booking) return;
+    if (booking || bookingRestriction) return;
     if (sameDayVisit || visitCheckUnavailable) {
       setError(sameDayVisit ? dailyVisitLimitMessage : patientVisitsError || "Please wait while we check your visits.");
       return;
@@ -510,7 +536,10 @@ export function BookAppointmentPage({ directoryMode = false }) {
         },
       });
     } catch (requestError) {
-      if (requestError.response?.data?.details?.code === "CONCERN_OPTIONS_CHANGED") {
+      const details = requestError.response?.data?.details;
+      if (details?.code === "PATIENT_BOOKING_RESTRICTED" && details.bookingRestriction) {
+        setBookingRestriction(details.bookingRestriction);
+      } else if (details?.code === "CONCERN_OPTIONS_CHANGED") {
         setConcernError(getApiError(requestError));
         setConcernRefreshNeeded(true);
         await loadConcernChoices();
@@ -809,7 +838,9 @@ export function BookAppointmentPage({ directoryMode = false }) {
                 ) : null}
               </div>
 
-              {checkingPatientVisits ? (
+              {bookingRestriction ? (
+                !detailsOpen && <BookingRestrictionNotice restriction={bookingRestriction} className="mt-4" />
+              ) : checkingPatientVisits ? (
                 <p role="status" className="mt-4 text-sm text-ink-soft">Checking your visits...</p>
               ) : patientVisitsError ? (
                 <div role="alert" className="status-error mt-4">
@@ -823,7 +854,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
                 </div>
               ) : null}
 
-              {bookingPath === "SCHEDULE" ? (
+              {!bookingRestriction && (bookingPath === "SCHEDULE" ? (
                 <div className="mt-5 grid gap-3 rounded-lg border border-brand-200 bg-brand-50/70 p-4 sm:grid-cols-[1fr_auto] sm:items-center">
                   <div>
                     <p className="text-sm font-semibold text-accent-700">
@@ -901,7 +932,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
                     }
                   }}
                 />
-              )}
+              ))}
             </section>
           </>
         )}
@@ -923,6 +954,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
               disabled={
                 !doctorId ||
                 !appointmentDate ||
+                Boolean(bookingRestriction) ||
                 Boolean(sameDayVisit) ||
                 visitCheckUnavailable ||
                 (bookingPath === "APPOINTMENT" && !selectedAppointmentTimeIsOpen) ||
@@ -941,9 +973,10 @@ export function BookAppointmentPage({ directoryMode = false }) {
         }
       >
         <form id="appointment-details-form" onSubmit={handleSubmit}>
+          {bookingRestriction ? <BookingRestrictionNotice restriction={bookingRestriction} className="mb-4" /> : null}
           {error ? <div role="alert" className="status-error mb-4">{error}</div> : null}
           {sameDayVisit ? <p role="alert" className="status-warning mb-4">{dailyVisitLimitMessage}</p> : null}
-          {bookingPath === "APPOINTMENT" && !selectedAppointmentTimeIsOpen ? (
+          {!bookingRestriction && bookingPath === "APPOINTMENT" && !selectedAppointmentTimeIsOpen ? (
             <p role="alert" className="status-warning mb-4">That appointment time is no longer available. Go back to choose another time.</p>
           ) : null}
           <PatientConcernFields

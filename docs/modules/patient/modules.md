@@ -70,6 +70,8 @@ The Clinic and Booking Availability submodule shows the selected doctor's clinic
 
 The booking details dialog presents Patient concern as a set of checkboxes for the selected doctor's active choices. Both By appointment and By schedule use these choices. Every choice starts unchecked, multiple choices may be selected, and Other concern reveals a required description field. The patient must select a choice or describe another concern. The combined saved text is limited to 500 characters. An empty or unavailable catalog still allows Other concern. If a selected choice changes before submission, the form requests a review of the updated wording while retaining the patient's other entered details.
 
+The patient receives an in-app warning after the second qualifying no-show in 90 days. A third pauses new online bookings for seven days. The booking page and notification show when booking reopens in Manila time. Existing visits, payments, and staff-assisted booking remain available.
+
 The Appointment Booking submodule becomes available after the patient reviews a doctor. It records the selected doctor, date, time, and checkup concern. A by-appointment patient selects and confirms a preferred date and time in the scheduler before the checkup-concern field and final submission become available. When the patient selects today's by-schedule clinic, the booking is confirmed automatically and receives the next queue number without secretary approval. By-appointment bookings remain pending until the secretary approves or rejects them, and approval reserves the time without issuing a queue number before clinic check-in.
 
 ## 1.3 Appointment Management Module

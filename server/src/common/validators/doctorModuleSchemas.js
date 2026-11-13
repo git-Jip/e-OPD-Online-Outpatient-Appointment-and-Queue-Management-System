@@ -247,6 +247,10 @@ export const doctorAppointmentDiagnosisSchema = z.object({
 
 export const secretaryQueueStatusSchema = z.object({
   status: z.enum(["CALLED", "SERVING", "COMPLETED", "SKIPPED", "CANCELLED"]),
+  confirmAbsence: z.boolean().optional(),
+}).refine(input => !input.confirmAbsence || input.status === "SKIPPED", {
+  path: ["confirmAbsence"],
+  message: "Absence can only be confirmed when marking a no-show.",
 });
 
 export const secretaryQueueNotificationSchema = z.object({

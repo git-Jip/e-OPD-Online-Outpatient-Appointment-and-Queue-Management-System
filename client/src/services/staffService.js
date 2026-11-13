@@ -35,6 +35,21 @@ export async function getStaffPatients(filters = {}) {
   return filters.pageSize ? response.data : response.data.patients;
 }
 
+export async function getStaffPatientAttendance(patientId, { signal } = {}) {
+  const response = await api.get(`/staff/patients/${patientId}/attendance`, { signal });
+  return response.data;
+}
+
+export async function correctStaffPatientNoShow(patientId, appointmentId, reason) {
+  const response = await api.post(`/staff/patients/${patientId}/attendance/visits/${appointmentId}/correct`, { reason });
+  return response.data;
+}
+
+export async function liftStaffPatientBookingRestriction(patientId, restrictionId, reason) {
+  const response = await api.post(`/staff/patients/${patientId}/attendance/restrictions/${restrictionId}/lift`, { reason });
+  return response.data;
+}
+
 export async function resendPatientInvitation(patientId, details = {}) {
   const response = await api.post(`/staff/patients/${patientId}/invitation/resend`, details);
   return response.data;

@@ -30,8 +30,13 @@ export async function getDoctorMonthlyAvailability(doctorId, month) {
 }
 
 export async function getAppointments() {
+  const result = await getPatientBookingOverview();
+  return result.appointments;
+}
+
+export async function getPatientBookingOverview() {
   const response = await api.get("/patient/appointments");
-  return response.data.appointments;
+  return response.data;
 }
 
 export async function bookAppointment(details, priorityId) {

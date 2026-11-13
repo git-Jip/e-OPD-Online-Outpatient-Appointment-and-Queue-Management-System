@@ -5,6 +5,7 @@ import { runSerializableTransaction } from "../common/utils/transaction.js";
 import { prisma } from "../config/prisma.js";
 import { publishDataChanged } from "../realtime.js";
 import { resolveClinicEndTime } from "./clinicEndTimeService.js";
+import { recordPatientNoShow } from "./patientAttendanceService.js";
 import {
   APPOINTMENT_CHECK_IN_GRACE_MINUTES,
   appointmentMinutesToTime,
@@ -153,6 +154,17 @@ export async function expirePastAppointments(scope = {}) {
           });
           if (updated.count === 0) continue;
           updatedCount += 1;
+
+          if (missedArrival) {
+            const arrivalDeadline = new Date(`${appointmentDateText}T${appointment.startTime}:00+08:00`);
+            arrivalDeadline.setMinutes(arrivalDeadline.getMinutes() + APPOINTMENT_CHECK_IN_GRACE_MINUTES + 1);
+            await recordPatientNoShow(transaction, {
+              appointmentId: id,
+              reason: "ARRIVAL_GRACE_EXPIRED",
+              occurredAt: arrivalDeadline,
+              now,
+            });
+          }
 
           if (appointment.queue && unservedQueueStatuses.includes(appointment.queue.status)) {
             await transaction.queue.updateMany({

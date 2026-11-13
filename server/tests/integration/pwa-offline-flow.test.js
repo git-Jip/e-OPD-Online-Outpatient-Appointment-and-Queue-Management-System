@@ -271,6 +271,51 @@ try {
     assert.equal(bill.status, "VERIFIED"); assert.equal(Number(bill.amountPaid), 200);
     assert.equal(await prisma.paymentRecord.count({ where: { appointmentId } }), 1);
   });
+  await check("offline confirmed no-shows are idempotent, legacy skips are not strikes, and recall excuses the strike", async () => {
+    await prisma.patientAttendancePolicy.update({ where: { id: 1 }, data: { activatedAt: new Date("2026-11-01T00:00:00Z") } });
+    const session = await prisma.queueSession.findUniqueOrThrow({ where: { id: (await prisma.queue.findUniqueOrThrow({ where: { id: queueId } })).queueSessionId } });
+    const visit = await prisma.appointment.create({ data: {
+      patientId: patient.patient.id, doctorId: doctors[0].doctor.id, appointmentDate: session.queueDate,
+      startTime: "12:00", endTime: "23:59", status: "IN_QUEUE", bookingPath: "SCHEDULE", source: "ONLINE", bookedById: patient.id,
+      queue: { create: { patientId: patient.patient.id, queueSessionId: session.id,
+        queueNumber: session.lastIssuedNumber + 1, status: "WAITING", createdById: patient.id } },
+    }, include: { queue: true } });
+    const prepared = await prepare(secretary);
+    const path = `/doctor/queues/${visit.queue.id}/status`;
+    const queueVersionKey = `queue:${visit.queue.id}`;
+    const getStrike = () => prisma.patientNoShowStrike.findUnique({ where: { appointmentId: visit.id } });
+    const forged = action(path, "PATCH", { status: "SKIPPED", confirmAbsence: true }, prepared.snapshot.versions[queueVersionKey]);
+    assert.equal((await replay(secretary, prepared, forged)).status, "conflict");
+    assert.equal(await getStrike(), null);
+
+    const ordinarySkip = action(path, "PATCH", { status: "SKIPPED" }, prepared.snapshot.versions[queueVersionKey]);
+    const skipped = await replay(secretary, prepared, ordinarySkip);
+    assert.equal(skipped.status, "applied", JSON.stringify(skipped));
+    assert.equal(await getStrike(), null);
+
+    const call = action(path, "PATCH", { status: "CALLED" }, skipped.versions[queueVersionKey], { dependsOn: [ordinarySkip.id] });
+    const recalled = await replay(secretary, prepared, call);
+    assert.equal(recalled.status, "applied", JSON.stringify(recalled));
+    mock.timers.tick(60000);
+    const confirmation = action(path, "PATCH", { status: "SKIPPED", confirmAbsence: true }, recalled.versions[queueVersionKey], { dependsOn: [call.id] });
+    mock.timers.tick(60000);
+    const confirmed = await replay(secretary, prepared, confirmation);
+    assert.equal(confirmed.status, "applied", JSON.stringify(confirmed));
+    assert.deepEqual(await replay(secretary, prepared, confirmation), confirmed);
+    const strike = await getStrike();
+    assert.equal(strike.reason, "QUEUE_ABSENCE_CONFIRMED");
+    assert.equal(strike.occurredAt.toISOString(), confirmation.createdAt);
+    assert.equal(strike.excusedAt, null);
+
+    const recall = action(path, "PATCH", { status: "CALLED" }, confirmed.versions[queueVersionKey], { dependsOn: [confirmation.id] });
+    const corrected = await replay(secretary, prepared, recall);
+    assert.equal(corrected.status, "applied", JSON.stringify(corrected));
+    assert.equal((await getStrike()).excuseReason, "QUEUE_RECALLED");
+    assert.equal((await prisma.appointment.findUniqueOrThrow({ where: { id: visit.id } })).status, "IN_QUEUE");
+
+    const cancel = action(path, "PATCH", { status: "CANCELLED" }, corrected.versions[queueVersionKey], { dependsOn: [recall.id] });
+    assert.equal((await replay(secretary, prepared, cancel)).status, "applied");
+  });
   await check("certificate draft, signature and finish replay preserve one signed version and bill", async () => {
     assert.equal(env.STORAGE_DRIVER, "local", "Certificate test documents must stay local.");
     await prisma.doctorServicePriceRule.create({ data: { doctorId: doctors[0].doctor.id, code: "REQUEST_MEDICAL_CERTIFICATE", category: "MEDICAL_REQUEST", name: "Medical certificate", amount: 200, createdById: doctors[0].id, updatedById: doctors[0].id } });

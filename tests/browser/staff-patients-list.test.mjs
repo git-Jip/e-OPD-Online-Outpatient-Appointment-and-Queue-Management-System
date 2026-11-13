@@ -78,6 +78,15 @@ try {
     latestAppointment: { ...visit("future-visit", doctors[1].name, null), appointmentDate: "2026-11-05", status: "CONFIRMED" },
     visitHistory: [{ ...visit("visit-a", "Dr. Mira Example", "Recorded finding A"), appointmentDate: "2026-10-29" }, visit("visit-b", "Dr. Paolo Sample", "Recorded finding B")] };
   const upcoming = { ...fixture(3), visitHistory: [], latestAppointment: { ...visit("upcoming", doctors[1].name, null), status: "CONFIRMED" } };
+  const restriction = { id: "restriction-1", startsAt: "2026-11-13T08:00:00Z", endsAt: "2026-11-20T08:00:00Z" };
+  const attendanceStrikes = [
+    { appointmentId: "missed-first", appointmentDate: "2026-11-03", startTime: "09:00", bookingPath: "APPOINTMENT", doctorName: doctors[0].name, reason: "ARRIVAL_GRACE_EXPIRED", triggeredRestriction: true },
+    { appointmentId: "missed-second", appointmentDate: "2026-11-10", startTime: "10:00", bookingPath: "SCHEDULE", doctorName: doctors[1].name, reason: "QUEUE_ABSENCE_CONFIRMED", triggeredRestriction: true },
+    { appointmentId: "missed-third", appointmentDate: "2026-11-13", startTime: "15:00", bookingPath: "APPOINTMENT", doctorName: doctors[0].name, reason: "ARRIVAL_GRACE_EXPIRED", triggeredRestriction: true },
+  ];
+  const attendanceWrites = [];
+  let attendanceReadFails = true;
+  let attendance = { restriction, strikes: attendanceStrikes };
   const invitedCounter = { ...fixture(4, "Dalia Invited Example"), email: "dalia@example.test",
     hasOnlineAccount: false, hasEmailInvitation: true, canResendInvitation: true, isInvitationEligible: true,
     appointmentCount: 0, latestAppointment: null, visitHistory: [] };
@@ -105,6 +114,20 @@ try {
       return reply({ patients: patients.slice(offset, offset + 10), pageInfo: { nextCursor: patients.length > offset + 10 ? `offset-${offset + 10}` : null } });
     }
     if (method === "GET" && url.pathname === "/api/staff/doctors") return reply({ doctors });
+    if (method === "GET" && /^\/api\/staff\/patients\/patient-\d+\/attendance$/u.test(url.pathname)) {
+      if (url.pathname !== `/api/staff/patients/${online.id}/attendance`) return reply({ restriction: null, strikes: [] });
+      if (attendanceReadFails) {
+        attendanceReadFails = false;
+        return route.fulfill({ status: 503, json: { message: "Attendance review is temporarily unavailable." } });
+      }
+      return reply(attendance);
+    }
+    if (method === "POST" && url.pathname.startsWith(`/api/staff/patients/${online.id}/attendance/`)) {
+      attendanceWrites.push({ path: url.pathname, body: request.postDataJSON() });
+      if (attendanceWrites.length === 1) return route.fulfill({ status: 503, json: { message: "Attendance update failed. Please try again." } });
+      attendance = { restriction: null, strikes: [] };
+      return reply(attendance);
+    }
     if (method === "GET" && url.pathname.endsWith("/pending-record-claims")) {
       claimReads.push(url.pathname); return reply({ claims: [] });
     }
@@ -269,6 +292,41 @@ try {
   await expect(page.getByText("Dr. Paolo Sample | Pediatrics", { exact: true }).last()).toBeVisible();
   await expect(page.getByText("Recorded finding B", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Connect an online account", exact: true })).toHaveCount(0);
+  const attendanceRegion = page.getByRole("region", { name: "Booking attendance" });
+  await expect(attendanceRegion.getByRole("alert")).toHaveText("Attendance review is temporarily unavailable.");
+  await attendanceRegion.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(attendanceRegion).toContainText("November 20, 2026");
+  await expect(attendanceRegion).toContainText(/4:00 PM Manila time/iu);
+  await expect(attendanceRegion.getByText(/Counted toward restriction/u)).toHaveCount(3);
+  await expect(attendanceRegion).toContainText("By schedule");
+  await page.setViewportSize({ width: 320, height: 844 });
+  await attendanceRegion.scrollIntoViewIfNeeded();
+  assert.equal(await page.evaluate(() => window.document.documentElement.scrollWidth <= window.innerWidth), true, "Attendance review must fit the 320px patient record.");
+  await page.screenshot({ path: path.join(temporaryDirectory, "staff-attendance-mobile.png"), fullPage: false });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await attendanceRegion.getByRole("button", { name: "Correct no-show for November 3, 2026 at 9:00 AM" }).click();
+  const correction = page.getByRole("dialog", { name: "Correct no-show", exact: true });
+  const correct = correction.getByRole("button", { name: "Correct no-show", exact: true });
+  await expect(correct).toBeDisabled();
+  await correction.getByRole("textbox", { name: "Reason", exact: true }).fill("The patient checked in at the counter.");
+  await correct.click();
+  await expect(correction.getByRole("alert")).toHaveText("Attendance update failed. Please try again.");
+  await expect(correction.getByRole("textbox", { name: "Reason", exact: true })).toHaveValue("The patient checked in at the counter.");
+  await correct.click();
+  await expect(correction).toHaveCount(0);
+  await expect(attendanceRegion.getByRole("status")).toHaveText("Online booking restriction lifted.");
+  const correctionRequest = { path: `/api/staff/patients/${online.id}/attendance/visits/missed-first/correct`, body: { reason: "The patient checked in at the counter." } };
+  assert.deepEqual(attendanceWrites, [correctionRequest, correctionRequest]);
+  await page.getByRole("button", { name: "Close patient record" }).click();
+  attendance = { restriction, strikes: attendanceStrikes };
+  await record(online.name).click();
+  await attendanceRegion.getByRole("button", { name: "Lift restriction", exact: true }).click();
+  const lift = page.getByRole("dialog", { name: "Lift restriction", exact: true });
+  await lift.getByRole("textbox", { name: "Reason", exact: true }).fill("Staff approved an early return to online booking.");
+  await lift.getByRole("button", { name: "Lift restriction", exact: true }).click();
+  await expect(lift).toHaveCount(0);
+  await expect(attendanceRegion.getByRole("status")).toHaveText("Online booking restriction lifted.");
+  assert.deepEqual(attendanceWrites.at(-1), { path: `/api/staff/patients/${online.id}/attendance/restrictions/${restriction.id}/lift`, body: { reason: "Staff approved an early return to online booking." } });
   await page.getByRole("button", { name: "Close patient record" }).click();
   assert.deepEqual(claimReads, [`/api/staff/patients/${counter.id}/pending-record-claims`]);
 

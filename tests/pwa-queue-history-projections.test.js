@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ingestResponse, localRead } from "../client/src/services/pwaOffline/projections.js";
+import { ingestResponse, localRead, projectCommand } from "../client/src/services/pwaOffline/projections.js";
 
 const today = "2026-11-04";
 const patient = { id: "patient", name: "Benito Santos Reyes", contactNumber: "09123456789", email: "benito@example.test" };
@@ -18,6 +18,41 @@ function useHospitalToday(context) {
   // Manila is already November 4 while the UTC date is still November 3.
   context.mock.timers.enable({ apis: ["Date"], now: new Date("2026-11-03T16:15:00Z") });
 }
+
+test("offline no-show confirmation requires a called online visit and leaves booking restrictions for server synchronization", context => {
+  useHospitalToday(context);
+  const saved = cache([appointment({ status: "IN_QUEUE", source: "ONLINE", queue: {
+    id: "queue", status: "WAITING", queueNumber: 1, session: { id: "session", status: "OPEN", queueDate: today },
+  } })]);
+  const config = { method: "patch", url: "/doctor/queues/queue/status", data: { status: "SKIPPED", confirmAbsence: true } };
+  const action = { id: "action", createdAt: new Date().toISOString() };
+  assert.throws(() => projectCommand(saved, config, "queue", action), /Only a called online clinic visit/);
+  const queue = saved.entities.appointments.visit.queue;
+  queue.status = "CALLED";
+  queue.calledAt = action.createdAt;
+  saved.entities.appointments.visit.source = "WALK_IN";
+  assert.throws(() => projectCommand(saved, config, "queue", action), /Only a called online clinic visit/);
+  saved.entities.appointments.visit.source = "ONLINE";
+  saved.entities.sessions.session.status = "PAUSED";
+  const result = projectCommand(saved, config, "queue", action);
+  assert.equal(result.data.queue.status, "SKIPPED");
+  assert.equal(saved.entities.appointments.visit.status, "NO_SHOW");
+  assert.equal(result.data.bookingRestriction, undefined);
+  assert.deepEqual(result.changed, ["queue:queue", "queueSession:session", "appointment:visit"]);
+});
+
+test("offline queue shows the assigned doctor's cancelled clinic date from the saved board or schedule", () => {
+  const saved = cache([]);
+  const board = { url: "/doctor/appointments", params: { date: today } };
+  saved.doctors = [{ ...doctor, scheduleExceptions: [
+    { exceptionDate: today, type: "UNAVAILABLE", startTime: null, endTime: null },
+    { exceptionDate: "2026-11-05", type: "UNAVAILABLE", startTime: "08:00", endTime: "09:00" },
+  ] }];
+  assert.equal(localRead(saved, board).clinicDateCancelled, true);
+  assert.equal(localRead(saved, { ...board, params: { date: "2026-11-05" } }).clinicDateCancelled, false);
+  saved.responses = [{ ...board, data: { clinicDateCancelled: false } }];
+  assert.equal(localRead(saved, board).clinicDateCancelled, false);
+});
 
 test("offline queue history includes only closed schedule visits through the hospital day for the assigned doctor", context => {
   useHospitalToday(context);

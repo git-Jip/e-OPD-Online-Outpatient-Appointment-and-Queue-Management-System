@@ -67,6 +67,8 @@ The Patient Record Details submodule opens after selecting a patient name and di
 
 After the first completed consultation, the patient is automatically classified as an existing hospital patient. The last hospital visit and previous doctor are populated from the most recent completed consultation across the patient's own and explicitly verified connected records. Existing completed visits follow the same rule.
 
+The booking restriction review shows the qualifying visits and the current restriction expiry in Manila time. Authorized OPD staff can correct an absence or lift an active restriction, with a reason saved in the audit trail.
+
 ### 1.2.4 Counter Account Connection
 
 For an eligible active counter record, authorized OPD staff may check the patient's physical ID, issue a five-minute code, and compare the exact signed-in receiving account before confirming the connection. Existing pending requests for that selected record show the submitted identity and counter details; staff may select the requesting account or refuse the request with a reason. Connection preserves the record's visits and queue and requires the separate account-connection permission. Archived records show their details without a connection control.
