@@ -51,6 +51,11 @@ export const monthlyAvailabilityQuerySchema = z.object({
   month: z.string().regex(/^\d{4}-\d{2}$/, "Month must use YYYY-MM format."),
 });
 
+const concernSelectionsSchema = z.preprocess((value) => {
+  if (typeof value !== "string") return value;
+  try { return JSON.parse(value); } catch { return value; }
+}, z.array(z.object({ id: z.uuid(), updatedAt: z.iso.datetime() })).max(100).optional());
+
 export const bookAppointmentSchema = z.object({
   doctorId: z.string().uuid(),
   appointmentDate: z.string().date(),
@@ -63,12 +68,25 @@ export const bookAppointmentSchema = z.object({
     (value) => value === "" ? undefined : value,
     z.enum(["SENIOR_CITIZEN", "PERSON_WITH_DISABILITY", "PREGNANT"]).optional(),
   ),
-  reasonForVisit: z
-    .string()
-    .trim()
-    .min(5, "Checkup concern must contain at least 5 characters.")
-    .max(500),
+  reasonForVisit: z.string().trim().max(500).optional(),
+  concernSelections: concernSelectionsSchema,
+  otherConcern: z.string().trim().min(1, "Describe your other concern.").max(500).optional(),
 }).superRefine((input, context) => {
+  const usesSelections = input.concernSelections !== undefined || input.otherConcern !== undefined;
+  if (usesSelections && input.reasonForVisit !== undefined) {
+    context.addIssue({ code: "custom", path: ["reasonForVisit"],
+      message: "Submit patient concern choices or a text concern, not both." });
+  } else if (!usesSelections && (input.reasonForVisit?.length ?? 0) < 5) {
+    context.addIssue({ code: "custom", path: ["reasonForVisit"],
+      message: "Checkup concern must contain at least 5 characters." });
+  }
+  if (usesSelections && !input.concernSelections?.length && !input.otherConcern) {
+    context.addIssue({ code: "custom", path: ["concernSelections"],
+      message: "Select a patient concern or describe another concern." });
+  }
+  if (input.concernSelections && new Set(input.concernSelections.map((selection) => selection.id)).size !== input.concernSelections.length) {
+    context.addIssue({ code: "custom", path: ["concernSelections"], message: "Select each concern only once." });
+  }
   if (input.bookingPath === "APPOINTMENT" && !input.startTime) {
     context.addIssue({
       code: "custom",

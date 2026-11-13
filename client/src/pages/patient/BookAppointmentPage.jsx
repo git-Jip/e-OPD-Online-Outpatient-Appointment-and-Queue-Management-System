@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { AppointmentScheduler } from "../../components/appointments/AppointmentScheduler.jsx";
 import { AppointmentPriorityFields } from "../../components/appointments/AppointmentPriorityFields.jsx";
+import { PatientConcernFields } from "../../components/appointments/PatientConcernFields.jsx";
 import { DoctorFieldFilter } from "../../components/appointments/DoctorFieldFilter.jsx";
 import { DoctorConsultationSchedule } from "../../components/appointments/DoctorConsultationSchedule.jsx";
 import { FormDialog } from "../../components/common/FormDialog.jsx";
@@ -13,9 +14,11 @@ import {
   getAppointments,
   getDoctorAvailability,
   getDoctorMonthlyAvailability,
+  getDoctorConcernChoices,
   getDoctors,
 } from "../../services/patientService.js";
 import { getHospitalDateText } from "../../utils/date.js";
+import { concernText } from "../../../../shared/patientConcerns.js";
 
 const today = getHospitalDateText();
 const dailyVisitLimitMessage = "You already have a visit on this date. You can book another day.";
@@ -144,7 +147,14 @@ export function BookAppointmentPage({ directoryMode = false }) {
   const [appointmentDays, setAppointmentDays] = useState([]);
   const [scheduleConfirmed, setScheduleConfirmed] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [reasonForVisit, setReasonForVisit] = useState("");
+  const [concernOptions, setConcernOptions] = useState([]);
+  const [concernStatus, setConcernStatus] = useState("idle");
+  const [concernSelections, setConcernSelections] = useState([]);
+  const [otherConcernSelected, setOtherConcernSelected] = useState(false);
+  const [otherConcern, setOtherConcern] = useState("");
+  const [concernError, setConcernError] = useState("");
+  const [concernRefreshNeeded, setConcernRefreshNeeded] = useState(false);
+  const concernRequestRef = useRef(0);
   const [priorityCategory, setPriorityCategory] = useState("");
   const [priorityFile, setPriorityFile] = useState(null);
   const [priorityFileError, setPriorityFileError] = useState("");
@@ -159,7 +169,44 @@ export function BookAppointmentPage({ directoryMode = false }) {
   const [patientVisitsError, setPatientVisitsError] = useState("");
   const [realtimeRevision, setRealtimeRevision] = useState(0);
 
-  useRealtimeRefresh(() => setRealtimeRevision((current) => current + 1));
+  const loadConcernChoices = useCallback(async () => {
+    const request = ++concernRequestRef.current;
+    if (!doctorId) {
+      setConcernOptions([]);
+      setConcernStatus("idle");
+      return;
+    }
+    setConcernStatus("loading");
+    try {
+      const choices = await getDoctorConcernChoices(doctorId);
+      if (request !== concernRequestRef.current) return;
+      setConcernOptions(choices);
+      setConcernStatus("ready");
+      setConcernRefreshNeeded(false);
+    } catch {
+      if (request === concernRequestRef.current) setConcernStatus("error");
+    }
+  }, [doctorId]);
+
+  useEffect(() => {
+    setConcernSelections([]);
+    setOtherConcernSelected(false);
+    setOtherConcern("");
+    setConcernError("");
+    setConcernRefreshNeeded(false);
+    setConcernOptions([]);
+    void loadConcernChoices();
+    return () => { concernRequestRef.current += 1; };
+  }, [loadConcernChoices]);
+
+  useEffect(() => {
+    if (detailsOpen) void loadConcernChoices();
+  }, [detailsOpen, loadConcernChoices]);
+
+  useRealtimeRefresh(() => {
+    setRealtimeRevision((current) => current + 1);
+    if (detailsOpen) void loadConcernChoices();
+  });
 
   useEffect(() => {
     getDoctors()
@@ -420,8 +467,28 @@ export function BookAppointmentPage({ directoryMode = false }) {
       setError(priorityFileError);
       return;
     }
+    const outdatedConcerns = concernSelections.some((selected) =>
+      !concernOptions.some((option) => option.id === selected.id && option.updatedAt === selected.updatedAt),
+    );
+    if (outdatedConcerns || (concernRefreshNeeded && concernSelections.length > 0)) {
+      setConcernError("Review the changed concern choices before booking.");
+      return;
+    }
+    if (concernSelections.length === 0 && !otherConcernSelected) {
+      setConcernError("Select a patient concern or choose Other concern.");
+      return;
+    }
+    if (otherConcernSelected && !otherConcern.trim()) {
+      setConcernError("Describe your other concern.");
+      return;
+    }
+    if (concernText(concernSelections, otherConcernSelected ? otherConcern : "").length > 500) {
+      setConcernError("Keep your selected concerns and other details within 500 characters.");
+      return;
+    }
     setBooking(true);
     setError("");
+    setConcernError("");
 
     try {
       const appointment = await bookAppointment({
@@ -429,7 +496,8 @@ export function BookAppointmentPage({ directoryMode = false }) {
         appointmentDate,
         ...(bookingPath === "APPOINTMENT" ? { startTime } : {}),
         bookingPath,
-        reasonForVisit,
+        concernSelections: concernSelections.map(({ id, updatedAt }) => ({ id, updatedAt })),
+        ...(otherConcernSelected ? { otherConcern: otherConcern.trim() } : {}),
         ...(priorityCategory ? { priorityCategory } : {}),
       }, priorityFile);
       navigate("/patient/appointments", {
@@ -442,7 +510,13 @@ export function BookAppointmentPage({ directoryMode = false }) {
         },
       });
     } catch (requestError) {
-      setError(getApiError(requestError));
+      if (requestError.response?.data?.details?.code === "CONCERN_OPTIONS_CHANGED") {
+        setConcernError(getApiError(requestError));
+        setConcernRefreshNeeded(true);
+        await loadConcernChoices();
+      } else {
+        setError(getApiError(requestError));
+      }
     } finally {
       setBooking(false);
     }
@@ -836,20 +910,13 @@ export function BookAppointmentPage({ directoryMode = false }) {
       <FormDialog
         open={detailsOpen && isScheduling}
         onClose={() => { if (!booking) setDetailsOpen(false); }}
+        closeDisabled={booking}
         title="Appointment details"
         description={`${selectedDoctor ? getDoctorTitle(selectedDoctor.name) : "Doctor"} · ${appointmentDate}${bookingPath === "APPOINTMENT" && startTime ? ` at ${formatOpeningTime(startTime)}` : " · Today's clinic list"}`}
         scrollBody
         maxWidthClassName="max-w-2xl"
         footer={
-          <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-            <button
-              type="button"
-              disabled={booking}
-              onClick={() => setDetailsOpen(false)}
-              className="rounded-lg border border-hairline px-4 py-2.5 text-sm font-semibold text-ink hover:bg-canvas-soft disabled:opacity-50"
-            >
-              Back
-            </button>
+          <div className="flex justify-end">
             <button
               type="submit"
               form="appointment-details-form"
@@ -862,7 +929,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
                 (bookingPath === "SCHEDULE" && (checking || slots.length === 0)) ||
                 booking
               }
-              className="primary-action"
+              className="primary-action w-full sm:w-auto"
             >
               {booking
                 ? "Submitting..."
@@ -879,20 +946,25 @@ export function BookAppointmentPage({ directoryMode = false }) {
           {bookingPath === "APPOINTMENT" && !selectedAppointmentTimeIsOpen ? (
             <p role="alert" className="status-warning mb-4">That appointment time is no longer available. Go back to choose another time.</p>
           ) : null}
-          <label className="block">
-            <span className="mb-1.5 block text-sm font-medium text-ink">What is the checkup for?</span>
-            <textarea
-              rows="4"
-              required
-              disabled={booking}
-              minLength="5"
-              maxLength="500"
-              value={reasonForVisit}
-              onChange={(event) => setReasonForVisit(event.target.value)}
-              className="aesthetic-input"
-              placeholder="Example: fever, follow-up checkup, medicine refill, medical certificate, or general consultation."
-            />
-          </label>
+          <PatientConcernFields
+            options={concernOptions}
+            status={concernStatus}
+            selections={concernSelections}
+            otherSelected={otherConcernSelected}
+            otherConcern={otherConcern}
+            disabled={booking}
+            error={concernError}
+            onRetry={loadConcernChoices}
+            onSelectionChange={(option, checked) => {
+              setConcernSelections((current) => [
+                ...current.filter((selected) => selected.id !== option.id),
+                ...(checked ? [option] : []),
+              ]);
+              setConcernError("");
+            }}
+            onOtherToggle={(checked) => { setOtherConcernSelected(checked); setConcernError(""); }}
+            onOtherChange={(value) => { setOtherConcern(value); setConcernError(""); }}
+          />
 
           <AppointmentPriorityFields
             category={priorityCategory}

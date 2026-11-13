@@ -68,6 +68,8 @@ The Clinic and Booking Availability submodule shows the selected doctor's clinic
 
 ### 1.2.4 Appointment Booking
 
+The booking details dialog presents Patient concern as a set of checkboxes for the selected doctor's active choices. Both By appointment and By schedule use these choices. Every choice starts unchecked, multiple choices may be selected, and Other concern reveals a required description field. The patient must select a choice or describe another concern. The combined saved text is limited to 500 characters. An empty or unavailable catalog still allows Other concern. If a selected choice changes before submission, the form requests a review of the updated wording while retaining the patient's other entered details.
+
 The Appointment Booking submodule becomes available after the patient reviews a doctor. It records the selected doctor, date, time, and checkup concern. A by-appointment patient selects and confirms a preferred date and time in the scheduler before the checkup-concern field and final submission become available. When the patient selects today's by-schedule clinic, the booking is confirmed automatically and receives the next queue number without secretary approval. By-appointment bookings remain pending until the secretary approves or rejects them, and approval reserves the time without issuing a queue number before clinic check-in.
 
 ## 1.3 Appointment Management Module
@@ -159,7 +161,7 @@ The Current Payment Worklist submodule displays posted unpaid, pending-verificat
 
 ### 1.5.2 Amount Due Details
 
-The Amount Due Details submodule presents bill breakdown, subtotal, discount, and amount due for each recorded charge so the patient can review the final amount before paying.
+The Amount Due Details submodule presents bill breakdown, subtotal, discount, and amount due for each recorded charge so the patient can review the final amount before paying. Its dialog has a large upper-right close control and shows Pay Cash when the cash option is selected. Current bills always provide an action to open their details. A pending clinic QR bill offers View payment, which explains how to scan the secretary's QR and shows its expiry. A bill awaiting verification explains that the patient can contact the secretary to check its progress.
 
 ### 1.5.3 Payment Submission
 

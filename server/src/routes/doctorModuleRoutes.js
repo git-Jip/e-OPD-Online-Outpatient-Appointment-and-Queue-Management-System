@@ -1,4 +1,7 @@
 import { Router } from "express";
+import {
+  getManagedConcerns, createManagedConcern, updateManagedConcern, removeManagedConcern,
+} from "../controllers/doctorConcernController.js";
 import rateLimit from "express-rate-limit";
 import { archiveCertificate, certificateDocument, changeCertificateLayout, createCertificate, deleteCertificateDraft, finishCertificate, fromRequest, getCertificateEditor, getCertificateVisits, getCertificates, legacyCertificateEditor, legacyFinishCertificate, legacyPreviewCertificate, legacySaveCertificate, previewCertificate, previewUnsavedCertificate, releaseCertificate, restoreCertificate, saveCertificateDraft } from "../controllers/medicalCertificateController.js";
 import { getSignature, removeSignature, saveSignature } from "../controllers/doctorSignatureController.js";
@@ -94,6 +97,10 @@ doctorModuleRouter.get("/unavailability", getUnavailability);
 doctorModuleRouter.post("/unavailability", addUnavailability);
 doctorModuleRouter.delete("/unavailability/:id", removeUnavailability);
 doctorModuleRouter.get("/appointments", getAppointments);
+doctorModuleRouter.get("/managed-concerns", authorizeRoles("DOCTOR_SECRETARY"), getManagedConcerns);
+doctorModuleRouter.post("/managed-concerns", authorizeRoles("DOCTOR_SECRETARY"), createManagedConcern);
+doctorModuleRouter.put("/managed-concerns/:id", authorizeRoles("DOCTOR_SECRETARY"), updateManagedConcern);
+doctorModuleRouter.delete("/managed-concerns/:id", authorizeRoles("DOCTOR_SECRETARY"), removeManagedConcern);
 doctorModuleRouter.get("/queue-display", authorizeRoles("DOCTOR_SECRETARY"), getQueueDisplay);
 doctorModuleRouter.patch(
   "/appointments/:id/diagnosis",

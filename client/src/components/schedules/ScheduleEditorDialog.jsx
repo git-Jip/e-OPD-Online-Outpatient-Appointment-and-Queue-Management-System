@@ -21,7 +21,7 @@ function timeInMinutes(time) {
 
 export function ScheduleEditorDialog({ schedule, initialDay, schedules, onClose, onSave }) {
   const today = getHospitalDateText();
-  const [selectedDays, setSelectedDays] = useState(schedule ? [schedule.dayOfWeek] : initialDay ? [initialDay] : clinicDays.slice(0, 5));
+  const [selectedDays, setSelectedDays] = useState(schedule ? [schedule.dayOfWeek] : initialDay ? [initialDay] : []);
   const [sessions, setSessions] = useState([{ startTime: schedule?.startTime || "08:00", endTime: schedule?.endTime || "12:00" }]);
   const [method, setMethod] = useState(schedule ? (methods.some((item) => item.value === schedule.bookingMethod) ? schedule.bookingMethod : "") : "SCHEDULE");
   const [registrationOpens, setRegistrationOpens] = useState(schedule?.patientBookingOpensAt || "06:00");

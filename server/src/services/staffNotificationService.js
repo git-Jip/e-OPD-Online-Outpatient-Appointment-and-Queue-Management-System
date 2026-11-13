@@ -1,5 +1,7 @@
 import { prisma } from "../config/prisma.js";
 import { publishDataChanged } from "../realtime.js";
+import { getBusinessDateText } from "../common/utils/date.js";
+import { operationNow } from "../config/operationContext.js";
 
 const batchSize = 200;
 
@@ -22,13 +24,14 @@ async function forEachRecent(model, where, select, handle, timeField = "createdA
   } while (cursor);
 }
 
-async function notifyRecipients(database, recipients, { key, title, message, appointmentId, medicalRequestId }, { publish = true } = {}) {
+async function notifyRecipients(database, recipients, { key, title, message, appointmentId, queueEntryId, medicalRequestId }, { publish = true } = {}) {
   if (!recipients.length) return 0;
   const sentAt = new Date();
   const result = await database.notification.createMany({
     data: recipients.map((userId) => ({
       userId,
       appointmentId: appointmentId ?? null,
+      queueEntryId: queueEntryId ?? null,
       medicalRequestId: medicalRequestId ?? null,
       type: "GENERAL", channel: "IN_APP", status: "SENT",
       title, message, sentAt,
@@ -38,6 +41,74 @@ async function notifyRecipients(database, recipients, { key, title, message, app
   });
   if (result.count && publish) publishDataChanged();
   return result.count;
+}
+
+async function notifyPendingPriorityRequests(database, now, { requestId, userId, publish = false } = {}) {
+  const secretaries = await database.doctorSecretary.findMany({
+    where: {
+      userId,
+      isActive: true,
+      user: { status: "ACTIVE", deletedAt: null, role: { code: "DOCTOR_SECRETARY", isActive: true } },
+    },
+    select: { userId: true, assignedDoctorId: true },
+  });
+  const doctorIds = [...new Set(secretaries.map((secretary) => secretary.assignedDoctorId).filter(Boolean))];
+  if (!doctorIds.length) return 0;
+
+  const today = new Date(`${getBusinessDateText(now)}T00:00:00.000Z`);
+  let created = 0;
+  await forEachRecent(database.priorityRequest, {
+    id: requestId,
+    status: "PENDING",
+    OR: [
+      {
+        queueEntryId: null,
+        appointment: {
+          doctorId: { in: doctorIds }, appointmentDate: { gte: today },
+          bookingPath: "APPOINTMENT", status: { in: ["CONFIRMED", "CHECKED_IN"] },
+        },
+      },
+      {
+        queue: {
+          status: { in: ["WAITING", "CALLED"] },
+          queueSession: { doctorId: { in: doctorIds }, queueDate: today },
+        },
+        OR: [{ appointmentId: null }, {
+          appointment: { status: { in: ["CONFIRMED", "CHECKED_IN", "IN_QUEUE"] } },
+        }],
+      },
+    ],
+  }, {
+    id: true, category: true,
+    patient: { select: { firstName: true, lastName: true } },
+    appointment: { select: { id: true, doctorId: true, appointmentDate: true } },
+    queue: { select: { id: true, queueSession: { select: { doctorId: true, queueDate: true } } } },
+  }, async (request) => {
+    const doctorId = request.appointment?.doctorId ?? request.queue.queueSession.doctorId;
+    const visitDate = request.appointment?.appointmentDate ?? request.queue.queueSession.queueDate;
+    const category = {
+      SENIOR_CITIZEN: "senior citizen",
+      PERSON_WITH_DISABILITY: "person with disability",
+      PREGNANT: "pregnancy",
+    }[request.category];
+    created += await notifyRecipients(database,
+      secretaries.filter((secretary) => secretary.assignedDoctorId === doctorId).map((secretary) => secretary.userId), {
+        key: `priority-request:${request.id}`,
+        title: "New priority request",
+        message: `${displayName(request.patient)} requested ${category} priority for ${visitDate.toISOString().slice(0, 10)}. Open Priority to review the claim on the visit date.`,
+        appointmentId: request.appointment?.id,
+        queueEntryId: request.queue?.id,
+      }, { publish });
+  }, "requestedAt");
+  return created;
+}
+
+export function notifyPriorityRequestSubmitted(database, requestId) {
+  return notifyPendingPriorityRequests(database, operationNow(), { requestId });
+}
+
+export function recoverSecretaryPriorityNotifications(database, userId) {
+  return notifyPendingPriorityRequests(database, operationNow(), { userId });
 }
 
 export async function notifyMedicalRequestSubmitted(database, request, { publish = false } = {}) {
@@ -230,21 +301,7 @@ export async function checkStaffNotifications(
     created += await notifyMedicalRequestSubmitted(database, request, { publish: true });
   });
 
-  await forEachRecent(database.priorityRequest, {
-    requestedAt: { gte: since, lte: now },
-  }, {
-    id: true,
-    appointment: { select: { id: true, doctorId: true } },
-    queue: { select: { queueSession: { select: { doctorId: true } } } },
-  }, async (request) => {
-    const doctorId = request.appointment?.doctorId ?? request.queue?.queueSession?.doctorId;
-    if (!doctorId) return;
-    created += await notifyRecipients(database, secretaryIdsFor(doctorId), {
-      key: `priority-request:${request.id}`, title: "New priority request",
-      message: "A priority request needs review. Open the priority queue to check its supporting information.",
-      appointmentId: request.appointment?.id,
-    });
-  }, "requestedAt");
+  created += await notifyPendingPriorityRequests(database, now, { publish: true });
 
   await forEachRecent(database.auditTrail, {
     action: "PATIENT_RECORD_CLAIM_SUBMITTED",

@@ -2,6 +2,7 @@ import { validatePatientDetails } from "../../../../shared/patientValidation.js"
 import { orderQueueBoard, placeApprovedPriority } from "../../../../shared/queueOrder.js";
 import { isPaymentEligibleForBilling } from "../../utils/payments.js";
 import { offlineError, requestPath, requestParams, roleOf } from "./policy.js";
+import { normalizeConcernLabel } from "../../../../shared/patientConcerns.js";
 
 const closed = new Set(["COMPLETED", "CANCELLED", "NO_SHOW", "REJECTED", "EXPIRED"]);
 const days = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
@@ -12,8 +13,12 @@ export function hospitalClock(now = new Date()) {
   return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
 }
 const requireValue = (condition, message) => { if (!condition) throw offlineError(message); };
-const dictionary = () => ({ appointments: {}, patients: {}, payments: {}, requests: {}, priorities: {}, certificates: {}, editors: {}, sessions: {} });
-export function ensureEntities(account) { return account.entities ??= dictionary(); }
+const dictionary = () => ({ appointments: {}, patients: {}, payments: {}, requests: {}, priorities: {}, certificates: {}, editors: {}, sessions: {}, concerns: {} });
+export function ensureEntities(account) {
+  const entities = account.entities ??= dictionary();
+  entities.concerns ??= {};
+  return entities;
+}
 function upsert(target, values) { for (const row of values ?? []) if (row?.id) target[row.id] = { ...target[row.id], ...row }; }
 // Store session state separately from its rendered board. Keeping a board in
 // every queue entry recursively grows the snapshot each time it is refreshed.
@@ -29,6 +34,9 @@ export function ingestSessions(account, sessions) {
 export function ingestResponse(account, config, data) {
   const e = ensureEntities(account);
   const path = requestPath(config);
+  if (path === "/doctor/managed-concerns") {
+    e.concerns = Object.fromEntries((data.concerns ?? []).map(row => [row.id, { ...row, isActive: true }]));
+  }
   if (path.endsWith("/appointments")) {
     upsert(e.appointments, data.appointments);
     // The response carries fresh session state. Merge it before refreshing the
@@ -169,6 +177,11 @@ export function localRead(account, config) {
   const path = requestPath(config), p = requestParams(config), e = ensureEntities(account);
   const doctors = account.doctors ?? [];
   if (path === "/auth/me") return { user: account.user };
+  if (path === "/doctor/managed-concerns") return {
+    concerns: Object.values(e.concerns).filter(row => row.isActive !== false)
+      .sort((left, right) => left.label.localeCompare(right.label) || left.id.localeCompare(right.id)),
+    offlineSnapshot: true,
+  };
   if (path === "/staff/doctors" || path === "/doctors") return { doctors: doctors.map(d => {
     const a = clinicAvailability(account, d, p.date ?? hospitalClock().date);
     const windows = a.scheduleWindows.filter(w => w.endTime > hospitalClock().time);
@@ -304,6 +317,7 @@ export function reconcilePwaReceipt(account, action, result, mapping = {}) {
   if (action.url.includes("/priority-requests")) merge(e.priorities, "priorityRequest", data.request);
   else merge(e.requests, "medicalRequest", data.request);
   merge(e.certificates, "certificate", data.certificate);
+  if (data.concern) merge(e.concerns, "concern", { ...data.concern, isActive: true, offlinePending: false });
   merge(e.sessions, "queueSession", sessionState(data.session));
   const appointmentId = data.appointmentId ?? data.appointment?.id ?? resolve(action.localIds?.appointmentId);
   const queues = [data.queue, data.appointment?.queue].filter(Boolean);
@@ -331,6 +345,29 @@ export function projectCommand(account, config, kind, action) {
   const mark = (entityKind, entityId) => changed.push(`${entityKind}:${entityId}`);
   const appointmentByQueue = queueId => Object.values(e.appointments).find(a => a.queue?.id === queueId);
   const appointment = e.appointments[id];
+  if (["concernCreate", "concernUpdate", "concernRemove"].includes(kind)) {
+    requireValue(roleOf(account.user) === "DOCTOR_SECRETARY" && account.grant?.doctorId, "Only the assigned secretary can manage patient concerns.");
+    const existing = e.concerns[id];
+    if (kind !== "concernCreate") requireValue(existing && existing.isActive !== false, "This concern is no longer available on this device.");
+    if (kind === "concernRemove") {
+      existing.isActive = false;
+      mark("concern", existing.id);
+      return output({ message: "Concern removed on this device." });
+    }
+    requireValue(typeof b.label === "string", "Enter a concern name.");
+    const label = normalizeConcernLabel(b.label);
+    requireValue(label.length > 0 && label.length <= 100, "Enter a concern name of up to 100 characters.");
+    requireValue(label.toLowerCase() !== "other concern", "Other concern is already available to every patient.");
+    requireValue(!Object.values(e.concerns).some(row => row.id !== existing?.id && row.isActive !== false && row.label.toLowerCase() === label.toLowerCase()),
+      "A patient concern with this name already exists.");
+    const concernId = existing?.id ?? crypto.randomUUID();
+    const updatedAt = new Date(Math.max(new Date(now).getTime(), new Date(existing?.updatedAt ?? 0).getTime() + 1)).toISOString();
+    const concern = { id: concernId, label, updatedAt, isActive: true, offlinePending: true };
+    e.concerns[concernId] = concern;
+    if (kind === "concernCreate") { action.localId = concernId; action.localIds.concernId = concernId; }
+    mark("concern", concernId);
+    return output({ concern, message: "Concern saved on this device." });
+  }
   if (kind === "report") return output({ report: { id: action.id, offlinePending: true } });
   if (kind === "walkIn") {
     requireValue(!b.invitePatient && !b.inviteEmail, "Email invitations need a connection. Leave the optional email blank to register this visit offline.");

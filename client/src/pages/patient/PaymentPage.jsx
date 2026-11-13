@@ -593,14 +593,8 @@ function PaymentReceiptModal({ payment, onClose }) {
   );
 }
 
-/* Read-only breakdown for a bill that is not settled yet.
- *
- * PaymentReceiptModal beside it serves verified transactions: it leads with a
- * paid date, amount paid and balance, none of which a posted bill has. This one
- * answers the only question an unpaid row raises -- what am I being charged for
- * -- and deliberately carries no pay action, so the two-card method selector
- * stays the single place a payment can start.
- */
+/* Current bills show their charges together with the available payment action
+ * or the instructions for the payment already in progress. */
 function BillBreakdownModal({
   payment,
   status,
@@ -673,9 +667,11 @@ function BillBreakdownModal({
             type="button"
             onClick={onClose}
             aria-label="Close bill breakdown"
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-xl font-medium text-ink-soft transition hover:bg-canvas-muted hover:text-ink"
+            className="grid h-12 w-12 shrink-0 place-items-center rounded-lg text-ink-soft transition hover:bg-canvas-muted hover:text-ink"
           >
-            &times;
+            <svg aria-hidden="true" className="h-6 w-6" fill="none" viewBox="0 0 24 24">
+              <path d="m6 6 12 12M18 6 6 18" stroke="currentColor" strokeLinecap="round" strokeWidth="2" />
+            </svg>
           </button>
         </header>
 
@@ -763,19 +759,12 @@ function BillBreakdownModal({
           {payBody}
         </div>
 
-        <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-hairline bg-canvas-soft px-5 py-4 sm:px-6">
-          <p className="text-xs font-semibold text-ink-soft">
-            {payAction
-              ? "Nothing is charged until you confirm."
-              : "This bill cannot be paid right now."}
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <button type="button" onClick={onClose} className="quiet-action">
-              Close
-            </button>
+        {payAction ? (
+          <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-hairline bg-canvas-soft px-5 py-4 sm:px-6">
+            <p className="text-xs font-semibold text-ink-soft">Nothing is charged until you confirm.</p>
             {payAction}
-          </div>
-        </footer>
+          </footer>
+        ) : null}
       </section>
     </div>
   );
@@ -1117,10 +1106,11 @@ export function PaymentPage() {
 
   /* The open panel is where a payment is now chosen, so the working flags that
      used to belong to the expanded row are derived once for it here. */
+  const breakdownHasActiveQr = hasActivePaymentQr(breakdownPayment);
   const breakdownCanPay =
     Boolean(breakdownPayment) &&
     ["UNPAID", "REJECTED"].includes(breakdownPayment.status) &&
-    !hasActivePaymentQr(breakdownPayment);
+    !breakdownHasActiveQr;
   const breakdownUpdatingChoice = updatingChoiceId === breakdownPaymentId;
   const breakdownWorking =
     breakdownUpdatingChoice ||
@@ -1340,7 +1330,7 @@ export function PaymentPage() {
 
             return (
               <article key={payment.id} className="border-b border-hairline last:border-b-0">
-                <div className={`grid gap-4 p-5 sm:p-6 lg:items-center lg:gap-8 ${canPay ? "lg:grid-cols-[minmax(0,1fr)_auto_auto]" : "lg:grid-cols-[minmax(0,1fr)_auto]"}`}>
+                <div className="grid gap-4 p-5 sm:p-6 lg:grid-cols-[minmax(0,1fr)_auto_auto] lg:items-center lg:gap-8">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs text-ink-soft">{paymentTypeLabel(payment)}</span>
@@ -1359,6 +1349,9 @@ export function PaymentPage() {
                     <p className="mt-1 break-words text-sm leading-6 text-ink-soft">
                       {paymentContext(payment)}
                     </p>
+                    {qrPaymentPending ? (
+                      <p className="mt-2 text-sm text-ink-soft">Scan the clinic QR code to pay.</p>
+                    ) : null}
                     {payment.rejectionReason ? (
                       <p className="mt-2 text-sm font-semibold text-danger-700">
                         {payment.rejectionReason}
@@ -1371,18 +1364,16 @@ export function PaymentPage() {
                     <p className="text-2xl font-semibold tabular-nums text-ink lg:mt-1">{money(payment.amountDue)}</p>
                   </div>
 
-                  {canPay ? (
-                    <div className="flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() => openBill(payment)}
-                        aria-haspopup="dialog"
-                        className="primary-action min-w-28 text-sm"
-                      >
-                        Pay now
-                      </button>
-                    </div>
-                  ) : null}
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => openBill(payment)}
+                      aria-haspopup="dialog"
+                      className={`${canPay ? "primary-action" : "quiet-action"} min-w-28 text-sm`}
+                    >
+                      {canPay ? "Pay now" : "View payment"}
+                    </button>
+                  </div>
                 </div>
 
                 {payment.paidAt ? (
@@ -1452,6 +1443,26 @@ export function PaymentPage() {
                         : "The doctor’s secretary confirms payment after receiving your cash."}
                     </p>
                   </div>
+                ) : breakdownHasActiveQr ? (
+                  <section className="mt-5 rounded-xl border border-hairline bg-canvas-soft p-4">
+                    <h3 className="font-semibold text-ink">Pay using the clinic QR</h3>
+                    <p className="mt-2 text-sm leading-6 text-ink-soft">
+                      Ask your doctor’s secretary for the QR code for this bill and scan it to pay {money(breakdownPayment.amountDue)}.
+                    </p>
+                    <p className="mt-2 text-sm leading-6 text-ink-soft">
+                      To pay cash or use online checkout, ask the secretary to cancel the QR or wait until it expires.
+                    </p>
+                    <p className="mt-2 text-xs text-ink-soft">
+                      QR expires {formatDateTime(breakdownPayment.paymentQr.expiresAt)}. Payment is confirmed automatically after it succeeds.
+                    </p>
+                  </section>
+                ) : breakdownPayment.status === "PENDING_VERIFICATION" ? (
+                  <section className="mt-5 rounded-xl border border-hairline bg-canvas-soft p-4">
+                    <h3 className="font-semibold text-ink">Payment verification pending</h3>
+                    <p className="mt-2 text-sm leading-6 text-ink-soft">
+                      Your payment is awaiting verification. Contact your doctor’s secretary to check its progress.
+                    </p>
+                  </section>
                 ) : null
               }
               payAction={
@@ -1472,7 +1483,7 @@ export function PaymentPage() {
                         ? breakdownPayment.paymongoCheckoutUrl
                           ? "Continue online payment"
                           : "Pay online"
-                        : "Choose pay onsite"}
+                        : "Pay Cash"}
                   </button>
                 ) : null
               }

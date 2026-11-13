@@ -1,5 +1,6 @@
 import { prisma } from "../config/prisma.js";
 import { AppError } from "../common/utils/AppError.js";
+import { recoverSecretaryPriorityNotifications } from "./staffNotificationService.js";
 
 function visibleInbox(userId) {
   return { userId, channel: "IN_APP", dismissedAt: null };
@@ -22,6 +23,7 @@ function serializeNotification(notification) {
 }
 
 export async function listUserNotifications(userId, unreadOnly) {
+  await recoverSecretaryPriorityNotifications(prisma, userId);
   const inbox = visibleInbox(userId);
   const [notifications, unreadCount, readNotification] = await Promise.all([
     prisma.notification.findMany({

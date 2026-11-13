@@ -38,13 +38,20 @@ export async function bookAppointment(details, priorityId) {
   let body = details;
   if (priorityId) {
     body = new FormData();
-    for (const [key, value] of Object.entries(details)) body.append(key, value);
+    for (const [key, value] of Object.entries(details)) {
+      body.append(key, key === "concernSelections" ? JSON.stringify(value) : value);
+    }
     body.append("priorityId", priorityId);
   }
   const response = await api.post("/patient/appointments", body, priorityId ? {
     headers: { "Content-Type": "multipart/form-data" }, timeout: 120000,
   } : undefined);
   return response.data.appointment;
+}
+
+export async function getDoctorConcernChoices(doctorId) {
+  const response = await api.get(`/patient/doctors/${doctorId}/concerns`);
+  return response.data.concerns;
 }
 
 export async function cancelAppointment(appointmentId) {

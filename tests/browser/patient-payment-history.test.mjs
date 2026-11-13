@@ -64,6 +64,17 @@ try {
   }));
   const current = { ...history[24], id: "current", status: "UNPAID", amountPaid: 0, paidAt: null, verifiedAt: null };
   let currentRecords = [current];
+  const paymentChoices = [];
+  await context.route("**/api/patient/payments/current/pay", async (route) => {
+    const choice = route.request().postDataJSON();
+    paymentChoices.push(choice);
+    currentRecords = currentRecords.map((payment) => ({
+      ...payment,
+      method: choice.method,
+      onsitePaymentRequestedAt: choice.method === "CASH" ? new Date().toISOString() : null,
+    }));
+    await route.fulfill({ json: { payment: currentRecords[0] } });
+  });
   await context.route("**/api/patient/payments?**", async (route) => {
     const params = new URL(route.request().url()).searchParams;
     queries.push(Object.fromEntries(params));
@@ -108,8 +119,19 @@ try {
   const billDialog = page.getByRole("dialog", { name: "Bill breakdown" });
   await expect(billDialog.getByText("Subtotal", { exact: true })).toBeVisible();
   await expect(billDialog.getByText("Discount", { exact: true })).toBeVisible();
-  await page.keyboard.press("Escape");
+  await expect(billDialog.getByRole("button", { name: "Close", exact: true })).toHaveCount(0);
+  const closeBreakdown = billDialog.getByRole("button", { name: "Close bill breakdown", exact: true });
+  const closeBreakdownBounds = await closeBreakdown.boundingBox();
+  assert.ok(closeBreakdownBounds.width >= 44 && closeBreakdownBounds.height >= 44);
+  const closeBreakdownIconBounds = await closeBreakdown.locator("svg").boundingBox();
+  assert.ok(closeBreakdownIconBounds.width >= 24 && closeBreakdownIconBounds.height >= 24);
+  await billDialog.getByRole("radio", { name: /^Cash\b/ }).click();
+  await expect(billDialog.getByRole("button", { name: "Pay Cash", exact: true })).toBeVisible();
+  await billDialog.getByRole("button", { name: "Pay Cash", exact: true }).click();
   await expect(billDialog).toHaveCount(0);
+  assert.equal(paymentChoices.at(-1).method, "CASH");
+  assert.equal(paymentChoices.at(-1).amountPaid, 0);
+  await expect(currentBill.getByText("Pay onsite", { exact: true })).toBeVisible();
   await expect(currentBill.getByRole("button", { name: "Pay now", exact: true })).toBeFocused();
   await page.screenshot({ path: path.join(screenshotDirectory, "payment-current-desktop.png"), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -123,13 +145,42 @@ try {
   await currentBill.getByRole("button", { name: "Pay now", exact: true }).click();
   await expect(billDialog.getByRole("heading", { name: "Choose how to pay", exact: true })).toBeVisible();
   await expect(billDialog.getByText("Cash", { exact: true })).toBeVisible();
+  await expect(billDialog.getByRole("button", { name: "Pay Cash", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   currentRecords = [{ ...current, method: "ONLINE", paymentQr: { active: true, expiresAt: new Date(Date.now() + 300_000).toISOString() } }];
   await page.reload();
   await expect(currentBill.getByText("Payment pending", { exact: true })).toBeVisible();
   await expect(currentBill.getByRole("button", { name: "Pay now", exact: true })).toHaveCount(0);
-  await expect(currentBill.getByRole("button", { name: /View bill/ })).toHaveCount(0);
-  await expect(billDialog).toHaveCount(0);
+  await currentBill.getByRole("button", { name: "View payment", exact: true }).click();
+  await expect(billDialog.getByRole("heading", { name: "Pay using the clinic QR", exact: true })).toBeVisible();
+  await expect(billDialog.getByText(/Ask your doctor’s secretary for the QR code/)).toBeVisible();
+  await expect(billDialog.getByText(/QR expires/)).toBeVisible();
+  await expect(billDialog.getByRole("radiogroup")).toHaveCount(0);
+  await expect(billDialog.getByRole("button", { name: /^(Pay Cash|Pay online)$/ })).toHaveCount(0);
+  await page.screenshot({ path: path.join(screenshotDirectory, "payment-pending-qr-desktop.png"), fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), true);
+  await page.screenshot({ path: path.join(screenshotDirectory, "payment-pending-qr-mobile.png"), fullPage: true });
+  await page.setViewportSize({ width: 1360, height: 1000 });
+  await billDialog.getByRole("button", { name: "Close bill breakdown", exact: true }).click();
+  await expect(currentBill.getByRole("button", { name: "View payment", exact: true })).toBeFocused();
+
+  currentRecords = [{ ...current, method: "ONLINE", paymentQr: { active: true, expiresAt: new Date(Date.now() - 1000).toISOString() } }];
+  await page.reload();
+  await currentBill.getByRole("button", { name: "Pay now", exact: true }).click();
+  await expect(billDialog.getByRole("heading", { name: "Choose how to pay", exact: true })).toBeVisible();
+  await expect(billDialog.getByRole("button", { name: "Pay online", exact: true })).toBeVisible();
+  await billDialog.getByRole("radio", { name: /^Cash\b/ }).click();
+  await expect(billDialog.getByRole("button", { name: "Pay Cash", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  currentRecords = [{ ...current, status: "PENDING_VERIFICATION", amountPaid: 200 }];
+  await page.reload();
+  await currentBill.getByRole("button", { name: "View payment", exact: true }).click();
+  await expect(billDialog.getByRole("heading", { name: "Payment verification pending", exact: true })).toBeVisible();
+  await expect(billDialog.getByRole("radiogroup")).toHaveCount(0);
+  await expect(billDialog.getByRole("button", { name: /^(Pay Cash|Pay online)$/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   currentRecords = [{ ...current, status: "REJECTED", rejectionReason: "Please check your payment reference." }];
   await page.reload();
   await expect(currentBill.getByText("Please check your payment reference.", { exact: true })).toBeVisible();

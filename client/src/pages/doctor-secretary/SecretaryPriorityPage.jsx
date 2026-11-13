@@ -63,7 +63,6 @@ export function SecretaryPriorityPage() {
   const [loadError, setLoadError] = useState("");
   const [message, setMessage] = useState("");
   const [selectedId, setSelectedId] = useState(null);
-  const [verificationNote, setVerificationNote] = useState("");
   const [reviewError, setReviewError] = useState("");
   const [savingDecision, setSavingDecision] = useState("");
   const activeDateRef = useRef(clinicDate);
@@ -122,7 +121,6 @@ export function SecretaryPriorityPage() {
 
   function openRequest(request) {
     setSelectedId(request.id);
-    setVerificationNote(request.verificationNote ?? "");
     setReviewError("");
   }
 
@@ -142,10 +140,9 @@ export function SecretaryPriorityPage() {
     try {
       await verifySecretaryPriorityRequest(request.id, {
         status: decision,
-        verificationNote: verificationNote.trim(),
       });
       setRequests((current) => current.map((row) => row.id === request.id
-        ? { ...row, status: decision, canReview: false, verificationNote: verificationNote.trim() }
+        ? { ...row, status: decision, canReview: false }
         : row));
       setSelectedId(null);
       setMessage(`${request.patient.name}’s priority claim ${decision === "APPROVED" ? "approved" : "rejected"}.`);
@@ -209,7 +206,6 @@ export function SecretaryPriorityPage() {
               </svg>
               <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search patients" className="aesthetic-input min-h-11 py-2.5 pl-9 text-sm" />
             </label>
-            <button type="button" onClick={loadRequests} disabled={refreshing} className="quiet-action min-h-11 shrink-0 px-4 py-2.5 text-sm disabled:opacity-50">{refreshing && !loading ? "Refreshing…" : "Refresh"}</button>
           </div>
         </div>
 
@@ -286,13 +282,12 @@ export function SecretaryPriorityPage() {
         scrollBody
         footer={selectedRequest ? (
           <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:justify-end">
-            <button type="button" onClick={closeReview} disabled={Boolean(savingDecision)} className={`quiet-action disabled:opacity-50 ${canReview ? "" : "col-span-2"}`}>{canReview ? "Cancel" : "Close"}</button>
             {canReview ? (
               <>
                 <button type="button" onClick={() => review("REJECTED")} disabled={Boolean(savingDecision)} className="quiet-action border-danger-200 text-danger-700 disabled:opacity-50">{savingDecision === "REJECTED" ? "Rejecting…" : "Reject claim"}</button>
-                <button type="button" onClick={() => review("APPROVED")} disabled={Boolean(savingDecision)} className="primary-action col-span-2 disabled:opacity-50">{savingDecision === "APPROVED" ? "Approving…" : "Approve priority"}</button>
+                <button type="button" onClick={() => review("APPROVED")} disabled={Boolean(savingDecision)} className="primary-action disabled:opacity-50">{savingDecision === "APPROVED" ? "Approving…" : "Approve priority"}</button>
               </>
-            ) : null}
+            ) : <button type="button" onClick={closeReview} className="quiet-action col-span-2">Close</button>}
           </div>
         ) : null}
       >
@@ -305,14 +300,7 @@ export function SecretaryPriorityPage() {
               <PriorityRequestSummary priority={selectedRequest} canView />
             </div>
             {canReview ? (
-              <>
-                <p className="text-sm leading-6 text-ink-soft">Confirm eligibility using the patient’s physical ID or maternal record. Your decision applies to this visit.</p>
-                <label className="block text-sm font-semibold text-ink">
-                  Verification note <span className="font-normal text-ink-soft">(optional)</span>
-                  <textarea value={verificationNote} onChange={(event) => setVerificationNote(event.target.value)} maxLength={500} rows={3} disabled={Boolean(savingDecision)} placeholder="Add any relevant verification details" className="aesthetic-input mt-2 resize-y text-sm font-normal disabled:opacity-60" />
-                  <span aria-hidden="true" className="mt-1.5 block text-right text-xs font-normal text-ink-soft">{verificationNote.length}/500</span>
-                </label>
-              </>
+              <p className="text-sm leading-6 text-ink-soft">Confirm eligibility using the patient’s physical ID or maternal record. Your decision applies to this visit.</p>
             ) : (
               <>
                 {selectedRequest.status === "PENDING" ? <p className="text-sm leading-6 text-ink-soft">{unavailableReason(selectedRequest)}</p> : null}

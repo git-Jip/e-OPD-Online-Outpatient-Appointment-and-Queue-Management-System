@@ -48,7 +48,7 @@ const server = await createServer({
     },
   }, react(), tailwindcss()],
   resolve: { dedupe: ["react", "react-dom"] },
-  server: { host: "127.0.0.1", port: 0, fs: { allow: [root, await fs.realpath(path.join(root, "client/node_modules"))] } },
+  server: { hmr: false, host: "127.0.0.1", port: 0, fs: { allow: [root, await fs.realpath(path.join(root, "client/node_modules"))] } },
   optimizeDeps: { entries: [], include: ["react", "react-dom/client", "react-router-dom", "axios"] },
 });
 
@@ -117,6 +117,9 @@ try {
       return route.fulfill({ json: clinicAvailability === "NONE"
         ? { hasClinicSchedule: false, bookingStatus: "NO_SLOTS", slots: [] }
         : { hasClinicSchedule: true, bookingStatus: "OPEN", slots: [{ startTime: "08:00", endTime: "16:00" }] } });
+    }
+    if (/^\/api\/patient\/doctors\/[^/]+\/concerns$/.test(requestPath)) {
+      return route.fulfill({ json: { concerns: [] } });
     }
     assert.equal(requestPath, "/api/doctors/amelia/monthly-availability");
     return route.fulfill({ json: { days: bookingDays.map(date => ({
@@ -333,9 +336,10 @@ try {
   await page.getByRole("button", { name: "Confirm schedule", exact: true }).click();
   const details = page.getByRole("dialog", { name: "Appointment details", exact: true });
   await expect(details).toBeVisible();
-  await details.getByLabel("What is the checkup for?").fill("Follow-up consultation");
+  await details.getByRole("checkbox", { name: "Other concern", exact: true }).check();
+  await details.getByLabel("Describe your concern", { exact: true }).fill("Follow-up consultation");
   await expect(details.getByRole("button", { name: "Book appointment", exact: true })).toBeEnabled();
-  await details.getByRole("button", { name: "Back", exact: true }).click();
+  await details.getByRole("button", { name: "Close", exact: true }).click();
   await selectBookingDate("2098-04-16");
   await expect(page.getByRole("button", { name: "8:30 AM", exact: true })).toBeEnabled();
   await expect(page.getByText(dailyLimit, { exact: true })).toHaveCount(0);
@@ -355,9 +359,10 @@ try {
   await page.getByRole("button", { name: "8:30 AM", exact: true }).click();
   await page.getByRole("button", { name: "Confirm schedule", exact: true }).click();
   await expect(details).toBeVisible();
-  await details.getByLabel("What is the checkup for?").fill("Another appointment after a completed visit");
+  await details.getByRole("checkbox", { name: "Other concern", exact: true }).check();
+  await details.getByLabel("Describe your concern", { exact: true }).fill("Another appointment after a completed visit");
   await expect(details.getByRole("button", { name: "Book appointment", exact: true })).toBeEnabled();
-  await details.getByRole("button", { name: "Back", exact: true }).click();
+  await details.getByRole("button", { name: "Close", exact: true }).click();
   await page.getByRole("button", { name: "Back to doctor", exact: true }).click();
   await page.getByRole("button", { name: "Join today's clinic list", exact: true }).click();
   await expect(page.getByText(dailyLimit, { exact: true })).toBeVisible();

@@ -54,11 +54,11 @@ This figure illustrates the Schedules Module, which consists of Weekly Schedule 
 
 ### 1.2.1 Weekly Schedule Form
 
-The Weekly Schedule Form submodule lets the doctor add or edit a weekly clinic schedule by selecting the clinic day, start time, end time, patient booking opening time, effective coverage dates, and whether the schedule is active for online booking.
+The Weekly Schedule Form submodule lets the doctor add or edit a weekly clinic schedule by selecting the clinic day, start time, end time, patient booking opening time, effective coverage dates, and whether the schedule is active for online booking. Add schedule opens with no clinic days selected. The doctor chooses individual days or uses the Weekdays or Full week shortcut before saving.
 
 ### 1.2.2 Weekly Schedule List
 
-The Weekly Schedule List submodule displays existing weekly clinic schedules with their day, clinic hours, patient booking opening time, effective coverage, and active or inactive state.
+The Weekly Schedule List submodule displays existing weekly clinic schedules with their day, clinic hours, patient booking opening time, effective coverage, and active or inactive state. Selecting a schedule row opens its edit, clinic date cancellation, and removal actions.
 
 ### 1.2.3 Schedule Status Control
 

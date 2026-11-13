@@ -190,7 +190,7 @@ export function SecretaryDiscountRules() {
         title={editor?.id ? "Edit discount" : "Add discount"}
         onClose={() => setEditor(null)}
         closeDisabled={saving}
-        maxWidthClassName="max-w-[calc(100%_-_2rem)] sm:max-w-md"
+        maxWidthClassName="max-w-md"
         scrollBody
         footer={(
           <div className="flex flex-wrap items-center justify-between gap-2">

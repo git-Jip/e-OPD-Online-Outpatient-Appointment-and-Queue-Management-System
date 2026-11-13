@@ -5,6 +5,7 @@ import { getPatientForUser } from "./patientService.js";
 import { accessiblePatientIds, patientAccountUserId } from "./patientRecordAccessService.js";
 import { expirePastAppointments } from "./appointmentExpiryService.js";
 import { orderQueueBoard, queueLaneOf, saveApprovedPriorityPlacement } from "./queueOrderService.js";
+import { notifyPriorityRequestSubmitted } from "./staffNotificationService.js";
 
 const activeQueueStatuses = ["WAITING", "CALLED", "SERVING"];
 
@@ -150,13 +151,14 @@ export async function assignQueueEntry(
 
   // Keep the claim submitted for this appointment, including its supporting ID.
   const appointmentClaim = await transaction.priorityRequest.findUnique({ where: { appointmentId: appointment.id } });
+  let priorityRequestId = appointmentClaim?.id;
   if (appointmentClaim) {
     await transaction.priorityRequest.update({ where: { id: appointmentClaim.id }, data: { queueEntryId: queue.id } });
     if (appointmentClaim.status === "APPROVED") {
       await saveApprovedPriorityPlacement(transaction, { ...queue, appointment });
     }
   } else if (priorityCategory) {
-    await transaction.priorityRequest.create({
+    const claim = await transaction.priorityRequest.create({
       data: {
         patientId: appointment.patientId,
         appointmentId: appointment.id,
@@ -164,7 +166,9 @@ export async function assignQueueEntry(
         category: priorityCategory,
       },
     });
+    priorityRequestId = claim.id;
   }
+  if (priorityRequestId) await notifyPriorityRequestSubmitted(transaction, priorityRequestId);
 
   if (notifyPatient) await transaction.notification.create({
     data: {

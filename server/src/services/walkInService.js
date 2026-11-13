@@ -13,6 +13,7 @@ import { assertPatientDailyVisitAvailable } from "./patientDailyVisitService.js"
 import { fullAppointmentSlot, terminalAppointmentStatuses } from "./appointmentIntervals.js";
 import { isSerializationConflict, runSerializableTransaction } from "../common/utils/transaction.js";
 import { triggerSmsDispatch } from "./smsService.js";
+import { notifyPriorityRequestSubmitted } from "./staffNotificationService.js";
 import {
   normalizeContactNumber,
   patientContactFields,
@@ -417,13 +418,14 @@ export async function registerWalkInVisit({
       : null;
     if (bookingPath === "APPOINTMENT") {
       if (input.priorityCategory && !verifiedPriority) {
-        await transaction.priorityRequest.create({
+        const claim = await transaction.priorityRequest.create({
           data: {
             patientId: patient.id,
             appointmentId: appointment.id,
             category: input.priorityCategory,
           },
         });
+        await notifyPriorityRequestSubmitted(transaction, claim.id);
       }
       const requestedAt = operationNow();
       await transaction.notification.create({

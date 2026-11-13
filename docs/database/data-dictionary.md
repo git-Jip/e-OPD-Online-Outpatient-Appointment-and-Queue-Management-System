@@ -942,5 +942,22 @@ the same walk-in registration and is redeemed within the registration window.
 Older records remain subject to the staff physical-ID and exact-account check.
 An invitation or matching email alone cannot consume the code or transfer a record.
 
+## Doctor booking setup
+
+### Table 35 — Data Dictionary for Doctor Concern Option
+
+| Field Name | Data type | Null | Description |
+| --- | --- | --- | --- |
+| id | uuid | No | Unique concern option identifier |
+| doctorId | uuid | No | Doctor who owns the choice |
+| label | varchar(100) | No | Patient-visible concern wording |
+| isActive | boolean | No | Whether the choice is available for future bookings |
+| createdById | uuid | No | Account that created the choice |
+| updatedById | uuid | No | Account that last changed the choice |
+| createdAt | timestamp | No | Creation time |
+| updatedAt | timestamp | No | Revision used to detect stale booking selections and concurrent offline changes |
+
+DoctorConcernOption stores reusable booking concerns maintained by the assigned secretary. Active labels are unique within each doctor regardless of letter case. Removal deactivates the option. The appointment stores a readable snapshot in its existing reasonForVisit field, preserving the concern after catalog edits.
+
 Sources: [Prisma schema](../../server/prisma/schema.prisma) and the module
 descriptions under [docs/modules](../modules).

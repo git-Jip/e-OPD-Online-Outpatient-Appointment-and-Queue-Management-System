@@ -147,9 +147,11 @@ try {
   });
   assert.deepEqual(new Set(secretaryAlerts.map((alert) => alert.title)), new Set([
     "Patient cancelled an appointment", "Patient payment verified",
-    "Doctor cancelled an appointment", "New medical request", "New priority request",
+    "Doctor cancelled an appointment", "New medical request",
   ]));
-  assert.equal(secretaryAlerts.length, 5);
+  assert.equal(secretaryAlerts.length, 4);
+  assert.equal(secretaryAlerts.some((alert) => alert.title === "New priority request"), false,
+    "Cancelled visits must not produce a pending priority alert.");
   const doctorAlerts = await prisma.notification.findMany({
     where: { userId: doctor.id, deduplicationKey: { startsWith: "staff:" } },
   });

@@ -14,6 +14,7 @@ import * as certificates from "../controllers/medicalCertificateController.js";
 import { getNotifications } from "../controllers/notificationController.js";
 import { getSpecializations } from "../controllers/doctorSpecializationController.js";
 import { getDoctorSignature, saveDoctorSignature } from "./doctorSignatureService.js";
+import * as concerns from "../controllers/doctorConcernController.js";
 
 const personnel = ["DOCTOR", "DOCTOR_SECRETARY", "OPD_STAFF"];
 const hours = 12 * 60 * 60 * 1000;
@@ -72,6 +73,9 @@ async function invoke(handler, request) {
 }
 
 const definitions = [
+  ["POST", /^\/doctor\/managed-concerns$/, ["DOCTOR_SECRETARY"], concerns.createManagedConcern, null],
+  ["PUT", /^\/doctor\/managed-concerns\/([^/]+)$/, ["DOCTOR_SECRETARY"], concerns.updateManagedConcern, "concern"],
+  ["DELETE", /^\/doctor\/managed-concerns\/([^/]+)$/, ["DOCTOR_SECRETARY"], concerns.removeManagedConcern, "concern"],
   ["POST", /^\/staff\/walk-ins$/, ["OPD_STAFF"], staff.createWalkIn, null],
   ["POST", /^\/staff\/reports$/, ["OPD_STAFF"], staffOperations.generateReport, null],
   ["POST", /^\/doctor\/walk-ins$/, ["DOCTOR_SECRETARY"], clinic.createSecretaryWalkIn, null],
@@ -110,7 +114,7 @@ function definitionFor(action, scope) {
   return { url, handler: definition[3], kind: definition[4], id };
 }
 
-const models = { appointment: "appointment", queue: "queue", queueSession: "queueSession", payment: "paymentRecord", priorityRequest: "priorityRequest", certificate: "medicalCertificate", medicalRequest: "medicalRequest", signature: "doctor" };
+const models = { concern: "doctorConcernOption", appointment: "appointment", queue: "queue", queueSession: "queueSession", payment: "paymentRecord", priorityRequest: "priorityRequest", certificate: "medicalCertificate", medicalRequest: "medicalRequest", signature: "doctor" };
 async function versionRecord(kind, id, scope, database = prisma) {
   const model = models[kind];
   const record = await database[model].findUnique({ where: { id }, ...(kind === "appointment" ? { include: { queue: true, priorityRequest: true, paymentRecord: { include: { lineItems: true } } } } : kind === "medicalRequest" ? { include: { paymentRecord: { include: { lineItems: true } } } } : {}) });
@@ -127,14 +131,14 @@ async function versionRecord(kind, id, scope, database = prisma) {
     if (!doctorId && record.queueEntryId) doctorId = (await database.queue.findUnique({ where: { id: record.queueEntryId }, include: { queueSession: true } }))?.queueSession.doctorId;
   }
   if (scope.doctorId && doctorId !== scope.doctorId) throw new AppError("This record does not belong to your clinic.", 403);
-  return { record, hash: digest(record) };
+  return { record, hash: kind === "concern" ? record.updatedAt.toISOString() : digest(record) };
 }
 
 async function allVersions(scope, database = prisma) {
   const where = scope.doctorId ? { doctorId: scope.doctorId } : {};
   // Load each bounded collection together. Looking up every version separately
   // would make preparation and each replay issue thousands of database queries.
-  const [appointments, sessions, certs, requests, doctor] = await Promise.all([
+  const [appointments, sessions, certs, requests, doctor, concernOptions] = await Promise.all([
     database.appointment.findMany({ where, orderBy: { createdAt: "desc" }, take: 1000,
       include: { queue: true, priorityRequest: true, paymentRecord: { include: { lineItems: true } } } }),
     database.queueSession.findMany({ where, orderBy: { createdAt: "desc" }, take: 100, include: { queues: true } }),
@@ -144,6 +148,7 @@ async function allVersions(scope, database = prisma) {
       include: { paymentRecord: { include: { lineItems: true } }, appointment: { select: { doctorId: true } } },
     }) : [],
     scope.role === "DOCTOR" ? database.doctor.findUnique({ where: { id: scope.doctorId } }) : null,
+    scope.role === "DOCTOR_SECRETARY" ? database.doctorConcernOption.findMany({ where }) : [],
   ]);
   const versions = {};
   const add = (kind, record) => { if (record) versions[`${kind}:${record.id}`] = digest(record); };
@@ -169,6 +174,7 @@ async function allVersions(scope, database = prisma) {
     add("medicalRequest", record); addPayment(record.paymentRecord);
   }
   add("signature", doctor);
+  for (const concern of concernOptions) versions[`concern:${concern.id}`] = concern.updatedAt.toISOString();
   return versions;
 }
 
@@ -187,6 +193,7 @@ async function snapshotResponses(original, scope) {
     ...(scope.role === "DOCTOR_SECRETARY" ? [
       ["/doctor/price-rules", {}, clinic.getActivePriceRules], ["/doctor/payments", {}, clinic.getPayments],
       ["/doctor/managed-price-rules", {}, clinic.getManagedPriceRules],
+      ["/doctor/managed-concerns", {}, concerns.getManagedConcerns],
       ["/doctor/priority-requests", {}, clinic.getPriorityRequests],
     ] : [
       ["/doctor/certificates/patients", { pageSize: "50" }, certificates.getCertificateVisits],
@@ -263,7 +270,7 @@ async function verifyGrant(token, scope, database = prisma) {
 
 async function mappingsFor(action, response, database) {
   const values = { ...response.data, ...(response.data.certificate ? { certificateId: response.data.certificate.id } : {}),
-    paymentId: response.data.payment?.id, priorityRequestId: response.data.request?.id,
+    paymentId: response.data.payment?.id, priorityRequestId: response.data.request?.id, concernId: response.data.concern?.id,
     queueId: response.data.queue?.id, queueSessionId: response.data.session?.id };
   const appointmentId = response.data.appointmentId ?? response.data.appointment?.id;
   if (appointmentId) {
@@ -274,7 +281,7 @@ async function mappingsFor(action, response, database) {
   const mapping = {};
   for (const [field, local] of Object.entries(action.localIds ?? {})) if (typeof values[field] === "string") mapping[local] = values[field];
   if (action.localId) {
-    const id = values.certificateId ?? values.appointmentId ?? response.data.request?.id ?? response.data.queue?.id;
+    const id = values.concernId ?? values.certificateId ?? values.appointmentId ?? response.data.request?.id ?? response.data.queue?.id;
     if (id) mapping[action.localId] = id;
   }
   return mapping;

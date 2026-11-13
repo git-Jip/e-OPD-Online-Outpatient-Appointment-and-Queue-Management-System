@@ -64,6 +64,45 @@ export function isPwaOfflineUsable() { return valid(activeAccount); }
 export function isPwaOfflineMode() { return !online && isPwaOfflineUsable(); }
 export function setPwaOfflineConnectionAvailable(available) { online = Boolean(available); publish(); }
 
+// Editors can stay open while a provisional concern gains its hospital ID.
+// Resolve that identity before a normal online write can overtake its journal.
+export async function resolvePwaConcernId(id) {
+  if (!id || !activeId || roleOf(activeAccount?.user) !== "DOCTOR_SECRETARY") return id;
+  const accountId = activeId, epoch = generation;
+  const inspect = account => {
+    const resolve = value => account.concernMappings?.[value] ?? account.mappings?.[value] ?? value;
+    const canonicalId = resolve(id);
+    const matches = action => action.changed?.some(key =>
+      key.startsWith("concern:") && resolve(key.slice("concern:".length)) === canonicalId);
+    const actions = (account.outbox ?? []).filter(matches);
+    const creation = [...actions, ...(account.reviewHistory ?? [])].find(action => action.localIds?.concernId === id);
+    return { canonicalId, actions, creation };
+  };
+  let account = await current({ requireGrant: false });
+  let target = inspect(account);
+  if (online && target.actions.some(action => action.state === "PENDING")) {
+    // The shared promise also covers an already-running reconnect replay.
+    try { await syncPwaOffline(); } catch { /* Inspect the retained target below. */ }
+    if (accountId !== activeId || epoch !== generation) throw offlineError("Your sign-in changed. Reopen the concern to continue.");
+    account = await current({ requireGrant: false });
+    target = inspect(account);
+  }
+  if (target.actions.some(action => action.state === "CONFLICT") ||
+      target.creation?.state === "CONFLICT") {
+    throw offlineError("This concern has a saved change that needs review. Open the offline status to resolve it before saving again.");
+  }
+  if (online && target.actions.some(action => action.state === "PENDING")) {
+    throw offlineError("This concern is still synchronizing. Keep your edits and retry after the connection is restored.");
+  }
+  if (online && target.creation && target.canonicalId === id) {
+    throw offlineError("This concern has not been added to the hospital records. Keep your wording and review its saved change in the offline status.");
+  }
+  if (account.entities?.concerns?.[target.canonicalId]?.isActive === false) {
+    throw offlineError("This concern has been removed. Close the editor and choose an active concern.");
+  }
+  return target.canonicalId;
+}
+
 export function getPwaPendingReports() {
   const account = activeAccount;
   if (!activeId || account?.user?.id !== activeId || roleOf(account.user) !== "OPD_STAFF") return [];
@@ -128,6 +167,9 @@ function captureMetadata(account, config, data) {
   if (account.responses.length > 200) account.responses.splice(0, account.responses.length - 200);
   ingestResponse(account, config, data);
   const path = requestPath(config);
+  if (path === "/doctor/managed-concerns") {
+    for (const concern of data.concerns ?? []) account.versions[`concern:${concern.id}`] = concern.updatedAt;
+  }
   if (path === "/doctor/price-rules") account.priceRules = data.priceRules;
   if (path === "/doctor/profile/signature") account.signature = data.signature ? { ...copy(data.signature), revision: data.revision ?? data.signature.revision ?? 0 } : null;
   if (path === "/doctor/certificates/patients") {
@@ -151,7 +193,8 @@ export async function authorizePwaOffline(user) {
       if (epoch !== generation || activeId !== user.id) return;
       // Never replace projections while there is unacknowledged local work.
       if (old?.outbox?.some(a => a.state !== "APPLIED")) return { result: false };
-      const value = { user: copy(user), grant: data.grant, responses: [], doctors: data.snapshot.doctors ?? [], versions: data.snapshot.versions ?? {}, outbox: [], reviewHistory: old?.reviewHistory ?? [], mappings: {}, preparedAt: data.snapshot.preparedAt };
+      const concernMappings = old?.grant?.doctorId === data.grant.doctorId ? old?.concernMappings ?? {} : {};
+      const value = { user: copy(user), grant: data.grant, responses: [], doctors: data.snapshot.doctors ?? [], versions: data.snapshot.versions ?? {}, outbox: [], reviewHistory: old?.reviewHistory ?? [], mappings: { ...concernMappings }, concernMappings, preparedAt: data.snapshot.preparedAt };
       ensureEntities(value);
       ingestSessions(value, data.snapshot.sessions);
       for (const r of data.snapshot.responses) captureMetadata(value, r, r.data);
@@ -171,12 +214,25 @@ export async function authorizePwaOffline(user) {
 export async function cachePwaResponse(config, data) {
   if (!activeId || !data) return;
   const session = getQueueSessionUpdate(config, activeAccount?.user, data);
-  if (!session && !canCacheRequest(config, activeAccount?.user)) return;
+  const concernWrite = roleOf(activeAccount?.user) === "DOCTOR_SECRETARY" &&
+    ["post", "put", "delete"].includes((config.method ?? "get").toLowerCase()) &&
+    /^\/doctor\/managed-concerns(?:\/[^/]+)?$/.test(requestPath(config));
+  if (!session && !concernWrite && !canCacheRequest(config, activeAccount?.user)) return;
   const id = activeId, epoch = generation;
   await vault.mutate(id, account => {
     if (epoch !== generation || activeId !== id) return;
     if (!account?.grant || account.outbox.some(a => a.state !== "APPLIED")) return;
     if (session) ingestSessions(account, [session]);
+    else if (concernWrite) {
+      const concerns = ensureEntities(account).concerns;
+      if (data.concern?.id) {
+        concerns[data.concern.id] = { ...data.concern, isActive: true };
+        account.versions[`concern:${data.concern.id}`] = data.concern.updatedAt;
+      } else if ((config.method ?? "").toLowerCase() === "delete") {
+        const concernId = requestPath(config).split("/")[3];
+        if (concerns[concernId]) concerns[concernId].isActive = false;
+      }
+    }
     else captureMetadata(account, config, data);
     return { value: account };
   });
@@ -216,7 +272,10 @@ export async function handlePwaOfflineRequest(config) {
     if (entity) {
       const key = `${entity.kind}:${entity.id}`;
       action.baseVersion = before.versions[key];
-      const previous = before.outbox.filter(a => a.state !== "APPLIED" && (a.changed?.includes(key) || Object.values(a.localIds ?? {}).includes(entity.id)));
+      const resolve = value => entity.kind === "concern" ? mapped(value, before.mappings) : value;
+      const previous = before.outbox.filter(a => a.state !== "APPLIED" &&
+        (a.changed?.some(changed => resolve(changed) === key) ||
+          Object.values(a.localIds ?? {}).some(localId => resolve(localId) === entity.id)));
       action.dependsOn = previous.map(a => a.id);
       if (!action.baseVersion && !previous.length) throw offlineError("This record was not authorized for offline changes. Reconnect to load it.");
     }
@@ -315,6 +374,11 @@ export async function syncPwaOffline() {
             entry.state = "APPLIED";
             const mapping = result.mapping ?? {};
             before.mappings = { ...before.mappings, ...mapping };
+            const localConcernId = entry.localIds?.concernId;
+            if (localConcernId && mapping[localConcernId]) {
+              const concernMappings = Object.entries(before.concernMappings ?? {}).filter(([id]) => id !== localConcernId);
+              before.concernMappings = Object.fromEntries([...concernMappings, [localConcernId, mapping[localConcernId]]].slice(-1000));
+            }
             before.entities = mapped(before.entities, mapping);
             before.responses = mapped(before.responses, mapping);
             before.certificatePatients = mapped(before.certificatePatients, mapping);
@@ -363,7 +427,8 @@ export async function discardPwaOfflineConflicts() {
   await vault.mutate(id, before => {
     if (epoch !== generation || !online) throw offlineError("Your session changed. Review the saved changes again.");
     if (before.outbox.some(a => a.state === "PENDING") || before.outbox.filter(a => a.state === "CONFLICT").some(a => !conflicts.some(c => c.id === a.id))) throw offlineError("More changes were saved. Synchronize them before continuing.");
-    const value = { user: before.user, grant: data.grant, responses: [], doctors: data.snapshot.doctors ?? [], versions: data.snapshot.versions ?? {}, outbox: [], mappings: {},
+    const concernMappings = before.grant?.doctorId === data.grant.doctorId ? before.concernMappings ?? {} : {};
+    const value = { user: before.user, grant: data.grant, responses: [], doctors: data.snapshot.doctors ?? [], versions: data.snapshot.versions ?? {}, outbox: [], mappings: { ...concernMappings }, concernMappings,
       reviewHistory: [...(before.reviewHistory ?? []), ...conflicts.map(a => ({ ...a, discardedAt: new Date().toISOString() }))], preparedAt: data.snapshot.preparedAt };
     ensureEntities(value);
     ingestSessions(value, data.snapshot.sessions);

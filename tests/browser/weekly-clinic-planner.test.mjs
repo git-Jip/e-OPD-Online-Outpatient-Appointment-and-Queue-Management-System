@@ -129,6 +129,9 @@ try {
     await page.getByRole("button", { name: "Add schedule", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Add schedule", exact: true });
     await expect(dialog).toBeVisible();
+    const clinicDays = dialog.getByRole("group", { name: "Clinic days" });
+    await expect(clinicDays.locator('button[aria-pressed="false"]')).toHaveCount(days.length);
+    await expect(dialog.getByText("No days selected", { exact: true })).toBeVisible();
     return dialog;
   };
 
@@ -145,6 +148,10 @@ try {
 
   let dialog = await openAdd();
   await expect(dialog.getByRole("button", { name: "Both", exact: true })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Save schedule", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("Select at least one clinic day.");
+  await expect(dialog.getByRole("alert")).toBeFocused();
+  assert.equal(writes.length, 0, "Saving without a selected day must not send a request.");
   await dialog.getByRole("button", { name: "Full week", exact: true }).click();
   for (const day of days) await expect(dialog.getByRole("button", { name: day[0] + day.slice(1).toLowerCase(), exact: true })).toHaveAttribute("aria-pressed", "true");
   await dialog.getByRole("button", { name: /^By appointment/ }).click();
@@ -234,6 +241,7 @@ try {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await open("/secretary/schedules");
   dialog = await openAdd();
+  await dialog.getByRole("button", { name: "Weekdays", exact: true }).click();
   await dialog.getByLabel("Start time", { exact: true }).fill("08:00");
   await dialog.getByLabel("End time", { exact: true }).fill("12:00");
   const beforeReplacement = records.map(record => ({ ...record }));
@@ -272,6 +280,7 @@ try {
 
   await page.setViewportSize({ width: 1440, height: 1000 });
   dialog = await openAdd();
+  await dialog.getByRole("button", { name: "Weekdays", exact: true }).click();
   await dialog.getByRole("button", { name: "Save schedule", exact: true }).click();
   confirmation = page.getByRole("dialog", { name: "Replace existing clinic hours?", exact: true });
   await expect(confirmation).toBeVisible();
@@ -297,11 +306,23 @@ try {
     bookingMethod: "BOTH", patientBookingOpensAt: "06:00", slotDurationMinutes: 30,
     maxPatients: 1, effectiveFrom: today, effectiveUntil: "", isActive: true,
   }];
-  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.setViewportSize({ width: 390, height: 844 });
   await open("/secretary/schedules");
-  await page.getByRole("button", { name: "Manage Monday 8:00 AM", exact: true }).click();
-  await page.getByRole("dialog", { name: "Manage schedule", exact: true }).getByRole("button", { name: /^Edit schedule/ }).click();
+  const mondaySchedule = page.getByRole("button", { name: /^Manage Monday 8:00 AM/ });
+  const scheduleActions = page.getByRole("dialog", { name: "Manage schedule", exact: true });
+  await expect(page.getByText("Manage", { exact: true })).toHaveCount(0);
+  await mondaySchedule.focus();
+  await page.keyboard.press("Enter");
+  await expect(scheduleActions).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(scheduleActions).toHaveCount(0);
+  await expect(mondaySchedule).toBeFocused();
+
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await mondaySchedule.getByText("8:00 AM–12:00 PM", { exact: true }).click();
+  await scheduleActions.getByRole("button", { name: /^Edit schedule/ }).click();
   dialog = page.getByRole("dialog", { name: "Edit schedule", exact: true });
+  await expect(dialog.getByRole("button", { name: "Monday", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(dialog.getByRole("button", { name: /^By appointment/ })).toHaveAttribute("aria-pressed", "false");
   await expect(dialog.getByRole("button", { name: /^By schedule/ })).toHaveAttribute("aria-pressed", "false");
   await expect(dialog.getByRole("button", { name: "Both", exact: true })).toHaveCount(0);
@@ -316,8 +337,8 @@ try {
   assert.equal(writes.at(-1).data.bookingMethod, "SCHEDULE");
   assert.equal(records[0].id, "legacy-schedule");
 
-  await page.getByRole("button", { name: "Manage Monday 8:00 AM", exact: true }).click();
-  await page.getByRole("dialog", { name: "Manage schedule", exact: true }).getByRole("button", { name: /^Cancel a clinic date/ }).click();
+  await mondaySchedule.click();
+  await scheduleActions.getByRole("button", { name: /^Cancel a clinic date/ }).click();
   dialog = page.getByRole("dialog", { name: "Cancel a clinic date", exact: true });
   const clinicDate = await dialog.getByLabel("Clinic date", { exact: true }).inputValue();
   assert.ok(clinicDate >= today);
@@ -327,8 +348,8 @@ try {
   assert.ok(writes.at(-1).path.endsWith("/appointment-cancellations"));
   assert.deepEqual(writes.at(-1).data, { scheduleId: "legacy-schedule", appointmentDate: clinicDate });
 
-  await page.getByRole("button", { name: "Manage Monday 8:00 AM", exact: true }).click();
-  await page.getByRole("dialog", { name: "Manage schedule", exact: true }).getByRole("button", { name: /^Remove schedule/ }).click();
+  await mondaySchedule.click();
+  await scheduleActions.getByRole("button", { name: /^Remove schedule/ }).click();
   dialog = page.getByRole("alertdialog", { name: "Remove this recurring schedule?", exact: true });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Remove schedule", exact: true }).click();

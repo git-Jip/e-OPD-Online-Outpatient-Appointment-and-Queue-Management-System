@@ -2,7 +2,7 @@ const personnelRoles = new Set(["OPD_STAFF", "DOCTOR_SECRETARY", "DOCTOR"]);
 const queueSessionStatusPath = /^\/doctor\/queue-sessions\/([^/]+)\/status$/;
 const readRoutes = [
   /^\/staff\/(profile|doctors|patients|appointments|visit-monitor\/queues|payments|reports)$/,
-  /^\/doctor\/(profile|profile\/signature|schedules|unavailability|appointments|patients|walk-in-patients|medical-requests|payments|payments\/history|price-rules|managed-price-rules|priority-requests|certificates|certificates\/patients)$/,
+  /^\/doctor\/(profile|profile\/signature|schedules|unavailability|appointments|patients|walk-in-patients|medical-requests|payments|payments\/history|price-rules|managed-price-rules|managed-concerns|priority-requests|certificates|certificates\/patients)$/,
   /^\/doctor\/certificates\/[^/]+$/,
   /^\/doctors(?:\/[^/]+\/(?:availability|monthly-availability))?$/,
   /^\/doctor-specializations(?:\/[^/]+\/sub-specializations)?$/,
@@ -42,6 +42,7 @@ export function canCacheRequest(config, user) {
   const role = roleOf(user);
   if (path.startsWith("/staff/") && role !== "OPD_STAFF") return false;
   if (path.startsWith("/doctor/") && role === "OPD_STAFF") return false;
+  if (path === "/doctor/managed-concerns" && role !== "DOCTOR_SECRETARY") return false;
   return readRoutes.some(route => route.test(path));
 }
 
@@ -61,6 +62,9 @@ export function commandKind(config, user) {
   if (method === "post" && path === "/staff/reports" && role === "OPD_STAFF") return "report";
   if (method === "post" && path === "/doctor/walk-ins" && role === "DOCTOR_SECRETARY" && body.existingPatientId) return "walkIn";
   if (role === "DOCTOR_SECRETARY") {
+    if (method === "post" && path === "/doctor/managed-concerns") return "concernCreate";
+    if (method === "put" && /^\/doctor\/managed-concerns\/[^/]+$/.test(path)) return "concernUpdate";
+    if (method === "delete" && /^\/doctor\/managed-concerns\/[^/]+$/.test(path)) return "concernRemove";
     if (method === "patch" && /^\/doctor\/queues\/[^/]+\/status$/.test(path) && ["CALLED", "SERVING", "COMPLETED", "SKIPPED", "CANCELLED"].includes(body.status)) return "queue";
     if (method === "patch" && queueSessionStatusPath.test(path) && ["OPEN", "PAUSED"].includes(body.status)) return "session";
     if (method === "post" && /^\/doctor\/appointments\/[^/]+\/call$/.test(path)) return "call";
@@ -86,7 +90,7 @@ export function commandKind(config, user) {
 export function commandEntity(config, kind) {
   const path = requestPath(config);
   const id = path.split("/")[3];
-  const entityKind = { queue: "queue", session: "queueSession", call: "appointment", cancel: "appointment", diagnosis: "appointment", priority: "priorityRequest", paymentVerify: "payment", certificateSave: "certificate", certificateDelete: "certificate", certificateFinish: "certificate" }[kind];
+  const entityKind = { concernUpdate: "concern", concernRemove: "concern", queue: "queue", session: "queueSession", call: "appointment", cancel: "appointment", diagnosis: "appointment", priority: "priorityRequest", paymentVerify: "payment", certificateSave: "certificate", certificateDelete: "certificate", certificateFinish: "certificate" }[kind];
   if (kind === "payment") return { kind: path.includes("medical-requests") ? "medicalRequest" : "appointment", id };
   return entityKind ? { kind: entityKind, id } : null;
 }

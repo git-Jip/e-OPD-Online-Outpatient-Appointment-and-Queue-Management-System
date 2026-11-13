@@ -340,6 +340,8 @@ model User {
   doctorPriceRulesCreated   DoctorServicePriceRule[] @relation("DoctorPriceRuleCreatedBy")
   doctorPriceRulesUpdated   DoctorServicePriceRule[] @relation("DoctorPriceRuleUpdatedBy")
   discountRulesCreated      DiscountRule[]       @relation("DiscountRuleCreatedBy")
+  concernOptionsCreated     DoctorConcernOption[] @relation("ConcernOptionCreatedBy")
+  concernOptionsUpdated     DoctorConcernOption[] @relation("ConcernOptionUpdatedBy")
   paymentDiscountsApproved  PaymentDiscount[]    @relation("PaymentDiscountApprovedBy")
   faqsCreated               Faq[]                @relation("FaqCreatedBy")
   faqsUpdated               Faq[]                @relation("FaqUpdatedBy")
@@ -580,12 +582,29 @@ model Doctor {
   certificateSignatureRevision    Int @default(0)
   servicePriceRules               DoctorServicePriceRule[]
   discountRules                   DiscountRule[]
+  concernOptions                  DoctorConcernOption[]
   offlineGrants                   OfflineAccessGrant[]
   lanScopes                       LanClinicScope[]
 
   @@index([lastName, firstName])
   @@index([specialization, isAcceptingAppointments])
   @@map("DoctorProfile")
+}
+
+model DoctorConcernOption {
+  id          String   @id @default(uuid()) @db.Uuid
+  doctorId    String   @db.Uuid
+  label       String   @db.VarChar(100)
+  isActive    Boolean  @default(true)
+  createdById String   @db.Uuid
+  updatedById String   @db.Uuid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  doctor      Doctor   @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  createdBy   User     @relation("ConcernOptionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  updatedBy   User     @relation("ConcernOptionUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
+
+  @@index([doctorId, isActive])
 }
 
 model DoctorSecretary {

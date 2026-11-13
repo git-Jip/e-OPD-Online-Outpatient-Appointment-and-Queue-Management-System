@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { getPatientDoctorConcerns } from "../controllers/doctorConcernController.js";
 import { activateInvitation } from "../controllers/patientInvitationController.js";
 import { uploadPriorityId } from "../middleware/priorityUpload.js";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
@@ -104,6 +105,7 @@ patientRouter.delete(
   cancelCurrentPatientPairing,
 );
 patientRouter.use(requireCompletePatientProfile);
+patientRouter.get("/doctors/:id/concerns", getPatientDoctorConcerns);
 patientRouter.get("/appointments", getAppointments);
 patientRouter.post("/appointments", uploadPriorityId, bookAppointment);
 patientRouter.patch("/appointments/:id/cancel", cancelAppointment);

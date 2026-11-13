@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import console from "node:console";
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
@@ -13,7 +14,13 @@ import { nativeSelect, selectDropdown } from "../helpers/searchableSelect.js";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const { createServer } = await import(pathToFileURL(path.join(root, "client/node_modules/vite/dist/node/index.js")));
 const { default: react } = await import(pathToFileURL(path.join(root, "client/node_modules/@vitejs/plugin-react/dist/index.js")));
+const { default: tailwindcss } = await import(pathToFileURL(path.join(root, "client/node_modules/@tailwindcss/vite/dist/index.mjs")));
 const doctorId = "11111111-1111-4111-8111-111111111111";
+const concernVersion = "2026-10-17T00:00:00.000Z";
+const startingConcerns = [
+  { id: "22222222-2222-4222-8222-222222222222", label: "Pain", updatedAt: concernVersion },
+  { id: "33333333-3333-4333-8333-333333333333", label: "Routine follow-up", updatedAt: concernVersion },
+];
 const entry = `
   import React from 'react';
   import {createRoot} from 'react-dom/client';
@@ -21,6 +28,7 @@ const entry = `
   import {BookAppointmentPage} from '/src/pages/patient/BookAppointmentPage.jsx';
   import {SecretaryPriorityPage} from '/src/pages/doctor-secretary/SecretaryPriorityPage.jsx';
   import {api} from '/src/services/api.js';
+  import '/src/styles.css';
   window.qa={proofs:0};
   api.defaults.baseURL=location.origin+'/api';
   createRoot(document.getElementById('root')).render(
@@ -47,7 +55,16 @@ const plugin = {
     });
   },
 };
-const server = await createServer({ configFile: false, root: path.join(root, "client"), plugins: [plugin, react()], resolve: { dedupe: ["react", "react-dom"] }, server: { host: "127.0.0.1", port: 0, fs: { allow: [root, await fs.realpath(path.join(root, "client/node_modules"))] } }, optimizeDeps: { entries: [], include: ["react", "react-dom/client", "react-router-dom", "axios"] }, logLevel: "error" });
+const server = await createServer({
+  configFile: false,
+  root: path.join(root, "client"),
+  cacheDir: path.join(root, "node_modules/.cache/patient-priority-booking"),
+  plugins: [plugin, react(), tailwindcss()],
+  resolve: { dedupe: ["react", "react-dom"] },
+  server: { hmr: false, host: "127.0.0.1", port: 0, fs: { allow: [root, await fs.realpath(path.join(root, "client/node_modules"))] } },
+  optimizeDeps: { entries: [], include: ["react", "react-dom/client", "react-router-dom", "axios"] },
+  logLevel: "error",
+});
 await server.listen();
 const browser = await chromium.launch({ headless: true, channel: "chrome" });
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, timezoneId: "Asia/Singapore" });
@@ -57,10 +74,13 @@ const pageErrors = [];
 page.on("pageerror", (error) => pageErrors.push(error.message));
 const posts = [];
 const reviews = [];
-const screenshotDirectory = process.env.EOPD_TEST_SCREENSHOT_DIR;
+const screenshotDirectory = process.env.EOPD_TEST_SCREENSHOT_DIR || await fs.mkdtemp(path.join(os.tmpdir(), "eopd-patient-concerns-"));
 if (screenshotDirectory) await fs.mkdir(screenshotDirectory, { recursive: true });
 let available = true;
 let failBooking = false;
+let failConcernLoad = false;
+let staleConcern = false;
+let concerns = [...startingConcerns];
 let documentType = "application/pdf";
 let documentDenied = false;
 let documentCalls = 0;
@@ -68,11 +88,16 @@ let reviewed = false;
 const pdf = Buffer.from("%PDF-1.4\nFictional test ID");
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP6kAAAAASUVORK5CYII=", "base64");
 const doctor = { id: doctorId, name: "Demo Doctor", specialization: "General OPD", methods: ["SCHEDULE", "APPOINTMENT"], roomNumber: "101", clinicSchedule: [{ dayOfWeek: "SUNDAY", bookingOpensAt: "06:00" }] };
+const otherDoctor = { ...doctor, id: "44444444-4444-4444-8444-444444444444", name: "Other Doctor" };
 await context.route("**/api/**", async (route) => {
   const req = route.request();
   const url = new URL(req.url());
   let result;
-  if (req.method() === "GET" && url.pathname === "/api/doctors") result = { doctors: [doctor] };
+  if (req.method() === "GET" && url.pathname === "/api/doctors") result = { doctors: [doctor, otherDoctor] };
+  else if (req.method() === "GET" && /^\/api\/patient\/doctors\/[^/]+\/concerns$/.test(url.pathname)) {
+    if (failConcernLoad) return route.fulfill({ status: 503, json: { message: "Concern list unavailable." } });
+    result = { concerns };
+  }
   else if (req.method() === "GET" && url.pathname === "/api/patient/appointments") result = { appointments: [] };
   else if (url.pathname.includes("/monthly-availability")) result = { days: [{ date: "2026-10-19", methods: ["APPOINTMENT"], appointmentSlots: [{ startTime: "09:00", available, reason: available ? null : "TAKEN" }] }] };
   else if (url.pathname.includes("/availability")) result = { hasClinicSchedule: true, slots: [{ startTime: "09:00", endTime: "09:30" }], bookingStatus: "OPEN" };
@@ -80,6 +105,10 @@ await context.route("**/api/**", async (route) => {
     const contentType = req.headers()["content-type"];
     const body = contentType.startsWith("multipart/") ? Object.fromEntries(await new globalThis.Response(req.postDataBuffer(), { headers: { "Content-Type": contentType } }).formData()) : req.postDataJSON();
     posts.push(body);
+    if (staleConcern) {
+      staleConcern = false;
+      return route.fulfill({ status: 409, json: { message: "The concern choices changed. Review them before booking.", details: { code: "CONCERN_OPTIONS_CHANGED" } } });
+    }
     if (failBooking) { await route.fulfill({ status: 409, json: { message: "The selected time was just taken." } }); return; }
     result = { appointment: { id: "fictional-appointment", queue: body.bookingPath === "SCHEDULE" ? { queueNumber: 12 } : null } };
   } else if (req.method() === "GET" && url.pathname === "/api/doctor/priority-requests") {
@@ -95,21 +124,26 @@ await context.route("**/api/**", async (route) => {
 });
 await page.clock.install({ time: new Date("2026-10-18T04:00:00Z") });
 const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
-const assets = await fs.readdir(path.join(root, "client/dist/assets"));
-const css = await fs.readFile(path.join(root, "client/dist/assets", assets.find((name) => name.startsWith("index-") && name.endsWith(".css"))), "utf8");
 const dialog = page.getByRole("dialog", { name: "Appointment details" });
-const reason = () => dialog.getByLabel("What is the checkup for?");
+const reason = () => dialog.getByLabel("Describe your concern", { exact: true });
+const concern = name => dialog.getByRole("checkbox", { name, exact: true });
+async function fillOther(value) {
+  await concern("Other concern").check();
+  await reason().fill(value);
+}
 const upload = () => dialog.locator('input[type="file"]');
 const submit = () => dialog.getByRole("button", { name: /Book appointment|Join today's queue/, exact: true });
 let checks = 0;
 async function check(name, action) { await action(); checks++; console.log(`PASS ${name}`); }
-async function open(url) { await page.goto(origin + url); await page.addStyleTag({ content: css }); }
+async function open(url) {
+  await page.goto(origin + url, { waitUntil: "domcontentloaded", timeout: 30000 });
+}
 async function appointment() {
   await open(`/patient/doctors/${doctorId}`);
   await page.getByRole("button", { name: "Book an appointment", exact: true }).click();
   await page.getByRole("button", { name: /Oct.*19.*2026/ }).click();
   await page.getByRole("button", { name: "9:00 AM", exact: true }).click();
-  await expect(page.getByLabel("What is the checkup for?")).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Patient concern", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Confirm schedule", exact: true }).click();
   await expect(dialog).toBeVisible();
 }
@@ -117,11 +151,19 @@ async function appointment() {
 try {
   await check("Confirm schedule opens a floating visit form without submitting", async () => {
     await appointment();
-    await expect(reason()).toBeVisible();
+    await expect(dialog.getByRole("group", { name: "Patient concern", exact: true })).toBeVisible();
+    await expect(concern("Pain")).not.toBeChecked();
+    await expect(concern("Routine follow-up")).not.toBeChecked();
+    await expect(concern("Other concern")).not.toBeChecked();
+    await expect(reason()).toHaveCount(0);
+    await submit().click();
+    await expect(dialog.getByRole("alert")).toHaveText("Select a patient concern or choose Other concern.");
     await expect(dialog).toContainText("2026-10-19 at 9:00 AM");
     assert.equal(await page.evaluate(() => globalThis.document.body.style.overflow), "hidden");
     assert.equal(posts.length, 0);
-    await reason().fill("Fictional consultation");
+    await concern("Pain").check();
+    await concern("Routine follow-up").check();
+    await fillOther("Fictional consultation");
     await selectDropdown(dialog.getByLabel("Priority category"), "SENIOR_CITIZEN");
     await expect(dialog.getByText("Supporting ID or maternal record (optional)")).toBeVisible();
     await expect(upload()).not.toHaveAttribute("required", "");
@@ -135,13 +177,18 @@ try {
     await expect(page.getByRole("button", { name: "Confirm schedule", exact: true })).toBeFocused();
     await page.getByRole("button", { name: "Confirm schedule", exact: true }).click();
     await expect(reason()).toHaveValue("Fictional consultation");
+    await expect(concern("Pain")).toBeChecked();
+    await expect(concern("Routine follow-up")).toBeChecked();
     await expect(nativeSelect(dialog.getByLabel("Priority category"))).toHaveValue("SENIOR_CITIZEN");
     await expect(dialog.getByText("priority-id.pdf is ready to upload.", { exact: true })).toBeVisible();
     assert.equal(await page.locator("#appointment-details-form").evaluate((form) => form.checkValidity()), true);
   });
-  await check("mobile dialog scrolls and keeps its submit action within the viewport", async () => {
-    for (const width of [390, 320]) {
+  await check("appointment details stay centered and bounded on desktop and mobile", async () => {
+    for (const width of [1920, 640, 390, 320]) {
       await page.setViewportSize({ width, height: 640 });
+      const bounds = await dialog.boundingBox();
+      assert.ok(bounds.width <= Math.min(672, width - 32), `Dialog is too wide at ${width}px.`);
+      assert.ok(Math.abs(bounds.x - (width - bounds.x - bounds.width)) <= 1, "Dialog is horizontally centered.");
       assert.ok(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth));
       const box = await submit().boundingBox();
       assert.ok(box.y >= 0 && box.y + box.height <= 640);
@@ -161,10 +208,13 @@ try {
     await expect(page).toHaveURL(origin + "/patient/appointments");
     assert.equal(posts.at(-1).priorityId.name, "priority-id.pdf");
     assert.equal(posts.at(-1).bookingPath, "APPOINTMENT");
+    assert.deepEqual(JSON.parse(posts.at(-1).concernSelections), startingConcerns.map(({ id, updatedAt }) => ({ id, updatedAt })));
+    assert.equal(posts.at(-1).otherConcern, "Fictional consultation");
+    assert.equal("reasonForVisit" in posts.at(-1), false);
   });
   await check("appointment priority can be requested without an ID", async () => {
     await appointment();
-    await reason().fill("Fictional appointment without uploaded ID");
+    await fillOther("Fictional appointment without uploaded ID");
     await selectDropdown(dialog.getByLabel("Priority category"), "SENIOR_CITIZEN");
     await submit().click();
     await expect(page).toHaveURL(origin + "/patient/appointments");
@@ -174,7 +224,7 @@ try {
   });
   await check("changing category clears the ID and invalid files require an explicit discard", async () => {
     await appointment();
-    await reason().fill("Fictional follow-up consultation");
+    await fillOther("Fictional follow-up consultation");
     await selectDropdown(dialog.getByLabel("Priority category"), "PREGNANT");
     await upload().setInputFiles({ name: "priority-id.pdf", mimeType: "application/pdf", buffer: pdf });
     await selectDropdown(dialog.getByLabel("Priority category"), "PERSON_WITH_DISABILITY");
@@ -192,7 +242,7 @@ try {
   });
   await check("availability updates disable a taken time without losing entered details", async () => {
     await appointment();
-    await reason().fill("Fictional concern stays entered");
+    await fillOther("Fictional concern stays entered");
     available = false;
     await page.evaluate(() => globalThis.qa.refresh());
     await expect(submit()).toBeDisabled();
@@ -201,13 +251,13 @@ try {
     available = true;
     await page.evaluate(() => globalThis.qa.refresh());
     await expect(submit()).toBeEnabled();
-    await dialog.getByRole("button", { name: "Back", exact: true }).click();
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
   });
   await check("same-day clinic visits accept a priority request without an ID", async () => {
     await open(`/patient/doctors/${doctorId}`);
     await page.getByRole("button", { name: "Join today's clinic list", exact: true }).click();
     await page.getByRole("button", { name: "Continue to visit details", exact: true }).click();
-    await reason().fill("Fictional same-day consultation");
+    await fillOther("Fictional same-day consultation");
     await selectDropdown(dialog.getByLabel("Priority category"), "PREGNANT");
     await submit().click();
     await expect(page).toHaveURL(origin + "/patient/appointments");
@@ -219,7 +269,7 @@ try {
     await open(`/patient/doctors/${doctorId}`);
     await page.getByRole("button", { name: "Join today's clinic list", exact: true }).click();
     await page.getByRole("button", { name: "Continue to visit details", exact: true }).click();
-    await reason().fill("Fictional same-day consultation with ID");
+    await fillOther("Fictional same-day consultation with ID");
     await selectDropdown(dialog.getByLabel("Priority category"), "PERSON_WITH_DISABILITY");
     await upload().setInputFiles({ name: "priority-id.png", mimeType: "image/png", buffer: png });
     await submit().click();
@@ -227,12 +277,101 @@ try {
     assert.equal(posts.at(-1).bookingPath, "SCHEDULE");
     assert.equal(posts.at(-1).priorityId.name, "priority-id.png");
   });
+  await check("maintained choices refresh live and when details reopen without clearing selections", async () => {
+    await appointment();
+    await concern("Pain").check();
+    concerns = [...startingConcerns, {
+      id: "77777777-7777-4777-8777-777777777777", label: "Another maintained concern",
+      updatedAt: "2026-10-18T02:00:00.000Z",
+    }];
+    await page.evaluate(() => globalThis.qa.refresh());
+    await expect(concern("Another maintained concern")).toBeVisible();
+    await expect(concern("Another maintained concern")).not.toBeChecked();
+    await expect(concern("Pain")).toBeChecked();
+    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    concerns = [...startingConcerns];
+    await page.getByRole("button", { name: "Confirm schedule", exact: true }).click();
+    await expect(concern("Another maintained concern")).toHaveCount(0);
+    await expect(concern("Pain")).toBeChecked();
+  });
+  await check("renamed and removed choices require review without losing entered details", async () => {
+    await appointment();
+    await concern("Pain").check();
+    await concern("Routine follow-up").check();
+    await fillOther("Keep my entered details.");
+    concerns = [{ ...startingConcerns[0], label: "Body pain", updatedAt: "2026-10-18T01:00:00.000Z" }];
+    staleConcern = true;
+    await submit().click();
+    await expect(dialog.getByText("Some selected choices changed. Clear the earlier choice or select its updated wording below.")).toBeVisible();
+    await expect(reason()).toHaveValue("Keep my entered details.");
+    await expect(concern("Body pain")).not.toBeChecked();
+    await concern("Body pain").check();
+    await dialog.getByRole("checkbox", { name: /Routine follow-up.*No longer available/ }).click();
+    await expect(dialog.getByRole("checkbox", { name: /Routine follow-up.*No longer available/ })).toHaveCount(0);
+    await submit().click();
+    await expect(page).toHaveURL(origin + "/patient/appointments");
+    assert.deepEqual(posts.at(-1).concernSelections, [{ id: concerns[0].id, updatedAt: concerns[0].updatedAt }]);
+    concerns = [...startingConcerns];
+  });
+  await check("catalog failures keep Other concern usable and allow retry", async () => {
+    failConcernLoad = true;
+    await appointment();
+    await expect(dialog.getByText("Concern choices could not load. You can describe your concern below.")).toBeVisible();
+    await fillOther("A concern described without a catalog.");
+    failConcernLoad = false;
+    await dialog.getByRole("button", { name: "Retry", exact: true }).click();
+    await expect(concern("Pain")).toBeVisible();
+    await expect(reason()).toHaveValue("A concern described without a catalog.");
+    await submit().click();
+    await expect(page).toHaveURL(origin + "/patient/appointments");
+    assert.deepEqual(posts.at(-1).concernSelections, []);
+  });
+  await check("an empty catalog and combined length validation preserve booking access", async () => {
+    concerns = [];
+    await appointment();
+    await expect(dialog.getByRole("checkbox")).toHaveCount(1);
+    await fillOther("Concern available through Other.");
+    await submit().click();
+    await expect(page).toHaveURL(origin + "/patient/appointments");
+    concerns = [...startingConcerns];
+    await appointment();
+    await concern("Pain").check();
+    await fillOther("x".repeat(500));
+    const count = posts.length;
+    await submit().click();
+    await expect(dialog.getByRole("alert")).toHaveText("Keep your selected concerns and other details within 500 characters.");
+    assert.equal(posts.length, count);
+    await reason().fill("Short details");
+    await concern("Other concern").uncheck();
+    await submit().click();
+    await expect(page).toHaveURL(origin + "/patient/appointments");
+    assert.deepEqual(posts.at(-1).concernSelections, [{ id: startingConcerns[0].id, updatedAt: concernVersion }]);
+    assert.equal("otherConcern" in posts.at(-1), false);
+  });
+  await check("changing doctor clears selections and Other concern details", async () => {
+    await appointment();
+    await concern("Pain").check();
+    await fillOther("Concern for the first doctor.");
+    await page.evaluate((url) => {
+      globalThis.history.pushState({}, "", url);
+      globalThis.dispatchEvent(new globalThis.PopStateEvent("popstate"));
+    }, `/patient/doctors/${otherDoctor.id}`);
+    await page.getByRole("button", { name: "Book an appointment", exact: true }).click();
+    await page.getByRole("button", { name: /Oct.*19.*2026/ }).click();
+    await page.getByRole("button", { name: "9:00 AM", exact: true }).click();
+    await page.getByRole("button", { name: "Confirm schedule", exact: true }).click();
+    await expect(dialog).toContainText("Other Doctor");
+    await expect(concern("Pain")).not.toBeChecked();
+    await expect(concern("Other concern")).not.toBeChecked();
+    await concern("Other concern").check();
+    await expect(reason()).toHaveValue("");
+  });
   await check("secretary can view a PDF and reject without a verification note", async () => {
     await open("/secretary/priorities");
     await expect(page.getByLabel("Verification note")).toHaveCount(0);
     await page.getByRole("button", { name: "Review", exact: true }).click();
     const review = page.getByRole("dialog", { name: "Review priority claim", exact: true });
-    await expect(review.getByLabel(/Verification note/)).toHaveValue("");
+    await expect(review.getByLabel(/Verification note/)).toHaveCount(0);
     await expect(review.getByRole("button", { name: "Reject claim", exact: true })).toBeEnabled();
     await review.getByRole("button", { name: "View submitted ID", exact: true }).click();
     const preview = page.getByRole("dialog", { name: "Submitted priority ID" });
@@ -246,7 +385,7 @@ try {
     assert.equal(await page.evaluate(async (url) => { try { await globalThis.fetch(url); return false; } catch { return true; } }, firstSrc), true, "closing must revoke the private blob URL");
     await review.getByRole("button", { name: "Reject claim", exact: true }).click();
     await expect(page.getByText("Demo Patient’s priority claim rejected.", { exact: true })).toBeVisible();
-    assert.deepEqual(reviews.at(-1), { status: "REJECTED", verificationNote: "" });
+    assert.deepEqual(reviews.at(-1), { status: "REJECTED" });
   });
   await check("secretary can view an image and approve without a note", async () => {
     reviewed = false; documentType = "image/png";
@@ -262,7 +401,7 @@ try {
     await preview.getByRole("button", { name: "Close", exact: true }).click();
     await review.getByRole("button", { name: "Approve priority", exact: true }).click();
     await expect(page.getByText("Demo Patient’s priority claim approved.", { exact: true })).toBeVisible();
-    assert.deepEqual(reviews.at(-1), { status: "APPROVED", verificationNote: "" });
+    assert.deepEqual(reviews.at(-1), { status: "APPROVED" });
   });
   await check("a failed ID preview shows an error inside the preview", async () => {
     reviewed = false; documentDenied = true;
@@ -276,7 +415,7 @@ try {
   });
   assert.deepEqual(pageErrors, []);
   assert.equal(await page.evaluate(() => globalThis.qa.proofs), 0);
-  console.log(JSON.stringify({ checks, bookings: posts.length, reviews: reviews.length, documentCalls, pageErrors }));
+  console.log(JSON.stringify({ checks, bookings: posts.length, reviews: reviews.length, documentCalls, pageErrors, screenshotDirectory }));
 } finally {
   await context.close();
   await browser.close();

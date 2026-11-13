@@ -156,6 +156,7 @@ export function DoctorAppointmentsPage({
   headerEyebrow = "Doctor workspace",
   headerTitle = "Appointment monitoring",
   headerDescription = "Review booked times, called patients, and consultations.",
+  headerActions = null,
   showSecretaryViews = false,
 } = {}) {
   const [appointmentResult, setAppointmentResult] = useState(null);
@@ -471,7 +472,7 @@ export function DoctorAppointmentsPage({
 
   return (
     <section>
-      <PageHeader icon="calendar" eyebrow={headerEyebrow} title={headerTitle} description={headerDescription} />
+      <PageHeader icon="calendar" eyebrow={headerEyebrow} title={headerTitle} description={headerDescription} actions={headerActions} />
       <div className="mt-5 rounded-2xl border border-hairline bg-white">
         <div className="flex flex-wrap items-center justify-between gap-3 p-3 sm:px-4">
           <nav aria-label="Appointment views" className="flex flex-wrap gap-1 rounded-xl bg-canvas-soft p-1">

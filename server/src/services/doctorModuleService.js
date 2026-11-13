@@ -1,4 +1,5 @@
 import { operationNow } from "../config/operationContext.js";
+import { notifyPriorityRequestSubmitted } from "./staffNotificationService.js";
 import { patientAccountUserId } from "./patientRecordAccessService.js";
 import { createHash } from "node:crypto";
 import { prisma } from "../config/prisma.js";
@@ -1951,24 +1952,27 @@ export async function createSecretaryPriorityRequest(userId, input) {
     );
   }
 
-  const request = await prisma.priorityRequest.create({
-    data: {
-      patientId: queue.patientId,
-      appointmentId: queue.appointmentId,
-      queueEntryId: queue.id,
-      category: input.category,
-    },
+  return prisma.$transaction(async (transaction) => {
+    const request = await transaction.priorityRequest.create({
+      data: {
+        patientId: queue.patientId,
+        appointmentId: queue.appointmentId,
+        queueEntryId: queue.id,
+        category: input.category,
+      },
+    });
+    await transaction.auditTrail.create({
+      data: {
+        actorUserId: userId,
+        action: "PRIORITY_REQUEST_CREATED",
+        entityType: "PRIORITY_REQUEST",
+        entityId: request.id,
+        newValues: { category: request.category, status: request.status },
+      },
+    });
+    await notifyPriorityRequestSubmitted(transaction, request.id);
+    return request;
   });
-  await prisma.auditTrail.create({
-    data: {
-      actorUserId: userId,
-      action: "PRIORITY_REQUEST_CREATED",
-      entityType: "PRIORITY_REQUEST",
-      entityId: request.id,
-      newValues: { category: request.category, status: request.status },
-    },
-  });
-  return request;
 }
 
 export async function listSecretaryPriorityRequests(userId, query = {}) {

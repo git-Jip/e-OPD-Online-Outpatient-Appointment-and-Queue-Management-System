@@ -49,11 +49,11 @@ This figure illustrates the Schedules Module, which consists of Weekly Schedule 
 
 ### 1.2.1 Weekly Schedule Form
 
-The Weekly Schedule Form submodule lets the secretary add or edit the assigned doctor's weekly schedule by setting the clinic day, start time, end time, patient booking opening time, effective coverage dates, and active booking state.
+The Weekly Schedule Form submodule lets the secretary add or edit the assigned doctor's weekly schedule by setting the clinic day, start time, end time, patient booking opening time, effective coverage dates, and active booking state. Add schedule opens with no clinic days selected. The secretary chooses individual days or uses the Weekdays or Full week shortcut before saving.
 
 ### 1.2.2 Weekly Schedule List
 
-The Weekly Schedule List submodule displays the assigned doctor's weekly schedules with their clinic day, time range, patient booking opening time, effective coverage, and active or inactive state.
+The Weekly Schedule List submodule displays the assigned doctor's weekly schedules with their clinic day, time range, patient booking opening time, effective coverage, and active or inactive state. Selecting a schedule row opens its edit, clinic date cancellation, and removal actions.
 
 ### 1.2.3 Schedule Status Control
 
@@ -76,9 +76,10 @@ flowchart TB
     M --> B["Approval and Rejection Review<br/>1.3.2"]
     M --> C["Today and History Views<br/>1.3.3"]
     M --> D["Appointment Cancellation<br/>1.3.4"]
+    M --> E["Patient Concerns<br/>1.3.5"]
 ```
 
-This figure illustrates the Appointments Module, which consists of Appointment Request List, Approval and Rejection Review, Today and History Views, and Appointment Cancellation submodules.
+This figure illustrates the Appointments Module, which consists of Appointment Request List, Approval and Rejection Review, Today and History Views, Appointment Cancellation, and Patient Concerns submodules.
 
 ### 1.3.1 Appointment Request List
 
@@ -95,6 +96,12 @@ The Today and History Views submodule opens on Today's appointments for the curr
 ### 1.3.4 Appointment Cancellation
 
 The Appointment Cancellation submodule allows the secretary to cancel eligible pending, confirmed, checked-in, or queued appointments for the assigned doctor with an optional note for the patient. Cancellation updates the appointment, clears any active queue entry, creates an in-app notice, and queues one PhilSMS cancellation alert for the affected patient.
+
+### 1.3.5 Patient Concerns
+
+The Patient Concerns submodule opens from the Appointments header and lists the assigned doctor's booking choices alphabetically. The secretary can add a concern or select a row to edit its wording. Removal is available within the editor and requires confirmation. Other concern is always available to patients. Changes apply to future bookings while earlier visits retain their recorded concern text.
+
+An authorized prepared personnel device can add, edit, and remove these choices offline. Saved changes remain encrypted on that device and synchronize when connectivity returns. Concurrent edits, name conflicts, or changes to the secretary's assignment require review through the existing synchronization status.
 
 ## 1.4 Queue Module
 
@@ -159,7 +166,7 @@ This figure illustrates the Priority Module, which consists of Priority Request 
 
 ### 1.5.1 Priority Request Filters
 
-The Priority Request Filters submodule allows the secretary to filter the assigned doctor's priority claims by queue date and by all, pending, approved, or rejected status. The page opens on today's pending claims, a date picker opens earlier queue dates for review, and the list refreshes automatically.
+The Priority Request Filters submodule opens on today's pending claims for the assigned doctor and offers Pending and Reviewed views with patient-name or contact-number search. The list refreshes automatically.
 
 ### 1.5.2 Priority Request List
 
@@ -167,7 +174,7 @@ The Priority Request List submodule displays the patient name, contact number, p
 
 ### 1.5.3 Priority Verification Decision
 
-The Priority Verification Decision submodule allows the secretary to approve or reject a pending claim after checking the patient's physical identification or maternal record, with a verification note recording the evidence checked. Decisions are available only on the queue date while the patient is still waiting or called, because priority no longer affects queue order after that point. Rejection requires a note explaining the reason. Each decision is recorded in the audit trail and sends the patient an in-app notification, and an approved claim places the patient ahead of regular waiting patients on the Queue Board and in the patient's people-ahead count.
+The Priority Verification Decision submodule opens a review dialog where the secretary approves or rejects a pending claim after checking the patient's physical identification or maternal record. The dialog offers the two decision buttons and an upper-right close control. Decisions are available before consultation on the visit date. Each decision is audited and sends the patient an in-app notification. Approved priority affects the by-schedule lane according to the shared queue rotation. Historical verification notes remain available in reviewed claim details.
 
 ## 1.6 Patients Module
 
@@ -314,7 +321,7 @@ The Notification Dropdown submodule displays recent notifications from the top n
 
 ### 1.10.2 Notification List
 
-The Notification List submodule displays persisted notifications for the secretary account, including unread filtering and notification details.
+The Notification List submodule displays persisted notifications for the secretary account, including unread filtering and notification details. A new pending priority request sends an in-app alert to each active secretary assigned to the doctor. The alert identifies the patient, category, and visit date. Opening the inbox also recovers missed pending requests. Each request produces one alert per secretary, including after a read alert is cleared.
 
 ### 1.10.3 Read Status Management
 

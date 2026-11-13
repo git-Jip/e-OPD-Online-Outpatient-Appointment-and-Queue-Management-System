@@ -97,7 +97,7 @@ export function FormDialog({
           onClose();
         }
       }}
-      className="fixed inset-0 z-[85] flex items-start justify-center overflow-y-auto bg-hero/55 p-4-[2px] sm:items-center"
+      className="fixed inset-0 z-[85] flex items-start justify-center overflow-y-auto bg-hero/55 p-4 sm:items-center"
     >
       <div
         ref={dialogRef}

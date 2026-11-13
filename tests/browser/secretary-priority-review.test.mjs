@@ -124,6 +124,7 @@ try {
   };
   await page.goto(`${origin}/secretary/priority`);
   await expect(page.getByRole("heading", { name: "Priority verification", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Refresh", exact: true })).toHaveCount(0);
   await expect(page.locator(".admin-hero-card").getByText("Today", { exact: true })).toHaveCount(0);
   await expect(pendingTab()).toHaveAttribute("aria-selected", "true");
   await pendingTab().focus();
@@ -169,16 +170,15 @@ try {
   assert.equal(documentReads, 1);
   await preview.getByRole("button", { name: "Close", exact: true }).click();
   await expect(reviewDialog()).toBeVisible();
-  await reviewDialog().getByLabel(/Verification note/).fill("Physical PWD ID checked.");
+  await expect(reviewDialog().getByLabel(/Verification note/)).toHaveCount(0);
+  await expect(reviewDialog().getByRole("button", { name: "Cancel", exact: true })).toHaveCount(0);
   failNextDecision = true;
   holdDecision = {};
   await reviewDialog().getByRole("button", { name: "Approve priority", exact: true }).click();
   await expect.poll(() => writes.length).toBe(1);
   await expect(reviewDialog().getByRole("button", { name: /^(Approve priority|Approving.*)$/ })).toBeDisabled();
   await expect(reviewDialog().getByRole("button", { name: "Reject claim", exact: true })).toBeDisabled();
-  await expect(reviewDialog().getByRole("button", { name: "Cancel", exact: true })).toBeDisabled();
   await expect(reviewDialog().getByRole("button", { name: "Close", exact: true })).toBeDisabled();
-  await expect(reviewDialog().getByLabel(/Verification note/)).toBeDisabled();
   await page.keyboard.press("Escape");
   await expect(reviewDialog()).toBeVisible();
   assert.equal(writes.length, 1, "A busy review cannot submit a second decision.");
@@ -186,20 +186,18 @@ try {
   holdDecision = null;
   await expect(page.getByText("This decision could not be saved. Please try again.", { exact: true })).toBeVisible();
   await expect(reviewDialog()).toBeVisible();
-  await expect(reviewDialog().getByLabel(/Verification note/)).toHaveValue("Physical PWD ID checked.");
   await reviewDialog().getByRole("button", { name: "Approve priority", exact: true }).click();
   await expect(reviewDialog()).toHaveCount(0);
-  assert.deepEqual(writes.at(-1), { id: "direct", payload: { status: "APPROVED", verificationNote: "Physical PWD ID checked." } });
+  assert.deepEqual(writes.at(-1), { id: "direct", payload: { status: "APPROVED" } });
   await search.fill("");
   await expect(row("Alicia Santos")).toHaveCount(0);
 
   await row("Beatriz Reyes").getByRole("button", { name: "Review", exact: true }).click();
   await expect(reviewDialog().getByRole("button", { name: "View submitted ID", exact: true })).toHaveCount(0);
   await expect(reviewDialog()).toContainText(/physical ID or maternal record/i);
-  await reviewDialog().getByLabel(/Verification note/).fill("Patient could not confirm eligibility.");
   await reviewDialog().getByRole("button", { name: "Reject claim", exact: true }).click();
   await expect(reviewDialog()).toHaveCount(0);
-  assert.deepEqual(writes.at(-1), { id: "schedule", payload: { status: "REJECTED", verificationNote: "Patient could not confirm eligibility." } });
+  assert.deepEqual(writes.at(-1), { id: "schedule", payload: { status: "REJECTED" } });
 
   await reviewedTab().click();
   await expect(reviewedTab()).toHaveAttribute("aria-selected", "true");
@@ -209,9 +207,12 @@ try {
   await expectRequestDate("Beatriz Reyes", previousDayRequest, "Apr 13, 2098");
   await row("Alicia Santos").getByRole("button", { name: "View details", exact: true }).click();
   const details = page.getByRole("dialog").filter({ hasText: "Alicia Santos" });
-  await expect(details).toContainText("Physical PWD ID checked.");
   await expect(details.getByRole("button", { name: "Approve priority", exact: true })).toHaveCount(0);
   await details.getByRole("button", { name: "Close", exact: true }).last().click();
+  await row("Diana Ramos").getByRole("button", { name: "View details", exact: true }).click();
+  const historicalDetails = page.getByRole("dialog", { name: "Priority claim details", exact: true });
+  await expect(historicalDetails).toContainText("ID checked at the clinic.");
+  await historicalDetails.getByRole("button", { name: "Close", exact: true }).last().click();
   await search.fill("No such patient");
   await expect(row("Alicia Santos")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "No matching patients", exact: true })).toBeVisible();
@@ -238,7 +239,7 @@ try {
   await expect(row("Carmen Garcia")).toBeVisible();
   await expect(page.getByText("Priority claims could not be loaded. Please try again.", { exact: true })).toHaveCount(0);
   assert.deepEqual(pageErrors, []);
-  console.log(`PASS: today's appointment and schedule claims, Manila request dates, search, pending/reviewed tabs, private ID preview, deliberate decisions, busy-state protection, failed-save note retention, read-only details, mobile fit and load failure. Screenshots: ${temporary}`);
+  console.log(`PASS: today's appointment and schedule claims, Manila request dates, search, pending/reviewed tabs, private ID preview, decisions without note entry, busy-state protection, failed-save retry, read-only details, mobile fit and load failure. Screenshots: ${temporary}`);
 } finally {
   holdDecision?.release?.();
   await browser?.close();

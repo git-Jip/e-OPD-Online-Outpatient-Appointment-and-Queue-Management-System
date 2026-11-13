@@ -1,4 +1,5 @@
 import { prisma } from "../config/prisma.js";
+import { resolveBookingConcern } from "./doctorConcernService.js";
 import { writeAuditTrail } from "./auditService.js";
 import { AppError } from "../common/utils/AppError.js";
 import {
@@ -21,6 +22,7 @@ import { accessiblePatientIds } from "./patientRecordAccessService.js";
 import { assertPatientDailyVisitAvailable } from "./patientDailyVisitService.js";
 import { assignQueueEntry, cancelActiveQueueEntry } from "./queueService.js";
 import { triggerSmsDispatch } from "./smsService.js";
+import { notifyPriorityRequestSubmitted } from "./staffNotificationService.js";
 import { priorityDocumentMetadata, removePriorityDocument, storePriorityDocument, validatePriorityDocument } from "./priorityDocumentStorageService.js";
 import {
   fullAppointmentSlot,
@@ -346,7 +348,7 @@ export async function bookPatientAppointment(userId, input, file) {
                 appointmentDate,
                 startTime: bookingSlot.startTime,
                 endTime: bookingSlot.endTime,
-                reasonForVisit: input.reasonForVisit,
+                reasonForVisit: await resolveBookingConcern(transaction, input, input.doctorId),
                 source: "ONLINE",
                 bookingPath,
                 status: "CONFIRMED",
@@ -358,7 +360,7 @@ export async function bookPatientAppointment(userId, input, file) {
               newValues: { patientId: patient.id, doctorId: input.doctorId, appointmentDate, startTime: bookingSlot.startTime, endTime: bookingSlot.endTime, bookingPath, status: createdAppointment.status } });
 
             if (input.priorityCategory) {
-              await transaction.priorityRequest.create({
+              const claim = await transaction.priorityRequest.create({
                 data: {
                   patientId: patient.id,
                   appointmentId: createdAppointment.id,
@@ -366,6 +368,7 @@ export async function bookPatientAppointment(userId, input, file) {
                   ...storedDocument,
                 },
               });
+              await notifyPriorityRequestSubmitted(transaction, claim.id);
             }
 
             if (joinsClinicQueueImmediately) {

@@ -3,6 +3,7 @@ import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog.jsx";
 import { FormDialog } from "../../components/common/FormDialog.jsx";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
+import { LineIcon } from "../../components/navigation/LineIcon.jsx";
 import { ScheduleEditorDialog } from "../../components/schedules/ScheduleEditorDialog.jsx";
 import { getApiError } from "../../services/api.js";
 import {
@@ -154,23 +155,34 @@ export function DoctorSchedulePage({
                   <h3 className="text-sm font-semibold text-ink">{formatClinicDay(day)}</h3>
                   <p className="text-xs text-ink-soft md:mt-1">{hasOpenHours ? "Clinic day" : "Closed"}</p>
                 </div>
-                {entries.length === 0 ? <p className="self-center text-sm text-ink-soft">No clinic hours</p> : <div className="min-w-0 divide-y divide-hairline">
+                {entries.length === 0 ? <p className="self-center px-2 text-sm text-ink-soft">No clinic hours</p> : <div className="min-w-0 divide-y divide-hairline">
                   {entries.map((schedule) => {
                     const availability = scheduleAvailability(schedule, today);
-                    return <article key={schedule.id} className="grid min-w-0 gap-3 py-2 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center">
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-ink">{formatClinicTime(schedule.startTime)}–{formatClinicTime(schedule.endTime)}</p>
-                        <p className="mt-1 text-xs leading-5 text-ink-soft">From {formatLongDate(schedule.effectiveFrom)}{schedule.effectiveUntil ? ` to ${formatLongDate(schedule.effectiveUntil)}` : " · repeats weekly"}</p>
+                    return (
+                      <div key={schedule.id} className="py-1 first:pt-0 last:pb-0">
+                        <button
+                          type="button"
+                          onClick={() => { setActionError(""); setManagedSchedule(schedule); }}
+                          className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-lg px-2 py-2 text-left transition hover:bg-canvas-soft focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600"
+                        >
+                          <span className="grid min-w-0 gap-2 sm:grid-cols-2 sm:gap-3">
+                            <span className="min-w-0">
+                              <span className="sr-only">{`Manage ${formatClinicDay(day)} `}</span>
+                              <span className="block text-sm font-semibold text-ink">{formatClinicTime(schedule.startTime)}–{formatClinicTime(schedule.endTime)}</span>
+                              <span className="mt-1 block text-xs leading-5 text-ink-soft">From {formatLongDate(schedule.effectiveFrom)}{schedule.effectiveUntil ? ` to ${formatLongDate(schedule.effectiveUntil)}` : " · repeats weekly"}</span>
+                            </span>
+                            <span className="min-w-0">
+                              <span className="block text-sm font-medium text-ink">{clinicMethodLabel(schedule.bookingMethod)}</span>
+                              <span className="mt-1 block text-xs text-ink-soft">{schedule.bookingMethod === "APPOINTMENT" ? `${schedule.slotDurationMinutes}-minute appointments` : schedule.bookingMethod === "SCHEDULE" ? `Registration opens ${formatClinicTime(schedule.patientBookingOpensAt || "06:00")}` : "Select a type when editing"}</span>
+                            </span>
+                          </span>
+                          <span className="flex items-center gap-2 text-ink-soft sm:gap-4">
+                            <span className="inline-flex items-center gap-1 text-xs"><span aria-hidden="true">{availability === "Open" ? "✓" : availability === "Upcoming" ? "◷" : "—"}</span>{availability}</span>
+                            <LineIcon name="chevronRight" className="h-4 w-4 shrink-0" />
+                          </span>
+                        </button>
                       </div>
-                      <div>
-                        <p className="text-sm font-medium text-ink">{clinicMethodLabel(schedule.bookingMethod)}</p>
-                        <p className="mt-1 text-xs text-ink-soft">{schedule.bookingMethod === "APPOINTMENT" ? `${schedule.slotDurationMinutes}-minute appointments` : schedule.bookingMethod === "SCHEDULE" ? `Registration opens ${formatClinicTime(schedule.patientBookingOpensAt || "06:00")}` : "Select a type when editing"}</p>
-                      </div>
-                      <div className="flex items-center justify-between gap-3 sm:justify-end">
-                        <span className="inline-flex items-center gap-1 text-xs text-ink-soft"><span aria-hidden="true">{availability === "Open" ? "✓" : availability === "Upcoming" ? "◷" : "—"}</span>{availability}</span>
-                        <button type="button" aria-label={`Manage ${formatClinicDay(day)} ${formatClinicTime(schedule.startTime)}`} onClick={() => { setActionError(""); setManagedSchedule(schedule); }} className="quiet-action px-3 py-2 text-sm">Manage</button>
-                      </div>
-                    </article>;
+                    );
                   })}
                 </div>}
               </section>;

@@ -10,6 +10,7 @@ import { prisma } from "../../src/config/prisma.js";
 import { getSessionVersion } from "../../src/services/authService.js";
 import { ensureSystemRoles } from "../../src/services/roleService.js";
 import { deleteMedicalRequestDocument } from "../../src/services/documentStorageService.js";
+import { createDoctorConcern, updateDoctorConcern } from "../../src/services/doctorConcernService.js";
 
 assert.equal(env.NODE_ENV, "test");
 assert.match(new URL(env.DATABASE_URL).pathname, /^\/eopd_fixture_[a-f0-9]{16}_test$/);
@@ -78,6 +79,47 @@ try {
     assert.equal(doctorPrepared.grant.role, "DOCTOR");
     assert.ok(doctorPrepared.snapshot.responses.some(r => r.url === "/doctor/certificates/patients"));
     assert.equal(secretaryPrepared.snapshot.responses.some(r => r.url === "/doctor/walk-in-patients"), false);
+  });
+  await check("secretary concerns bootstrap, create, edit and remove with one receipt per action", async () => {
+    const seeded = await createDoctorConcern({ actorUserId: secretary.id }, { label: "Headache" });
+    const prepared = await prepare(secretary);
+    assert.deepEqual(prepared.snapshot.responses.find(row => row.url === "/doctor/managed-concerns").data.concerns, [seeded]);
+    assert.equal(prepared.snapshot.versions[`concern:${seeded.id}`], seeded.updatedAt);
+    assert.equal(staffPrepared.snapshot.responses.some(row => row.url === "/doctor/managed-concerns"), false);
+    assert.equal(doctorPrepared.snapshot.responses.some(row => row.url === "/doctor/managed-concerns"), false);
+
+    const localConcern = randomUUID();
+    const create = action("/doctor/managed-concerns", "POST", { label: "Follow-up" }, undefined,
+      { localId: localConcern, localIds: { concernId: localConcern } });
+    const created = await replay(secretary, prepared, create);
+    assert.equal(created.status, "applied", JSON.stringify(created));
+    const concernId = created.mapping[localConcern];
+    assert.ok(concernId);
+    const key = `concern:${concernId}`;
+    assert.equal(created.versions[key], created.response.data.concern.updatedAt);
+    assert.deepEqual(await replay(secretary, prepared, create), created);
+    assert.equal(await prisma.doctorConcernOption.count({ where: { doctorId: doctors[0].doctor.id, label: "Follow-up" } }), 1);
+
+    const edit = action(`/doctor/managed-concerns/${concernId}`, "PUT", { label: "General consultation" },
+      created.versions[key], { dependsOn: [create.id] });
+    const edited = await replay(secretary, prepared, edit);
+    assert.equal(edited.status, "applied", JSON.stringify(edited));
+    assert.equal(edited.response.data.concern.label, "General consultation");
+    const remove = action(`/doctor/managed-concerns/${concernId}`, "DELETE", {}, edited.versions[key], { dependsOn: [edit.id] });
+    assert.equal((await replay(secretary, prepared, remove)).status, "applied");
+    assert.equal((await prisma.doctorConcernOption.findUniqueOrThrow({ where: { id: concernId } })).isActive, false);
+
+    await updateDoctorConcern({ actorUserId: secretary.id }, seeded.id, { label: "Changed on another device" });
+    const stale = action(`/doctor/managed-concerns/${seeded.id}`, "PUT", { label: "Saved offline wording" },
+      prepared.snapshot.versions[`concern:${seeded.id}`]);
+    const conflict = await replay(secretary, prepared, stale);
+    assert.equal(conflict.status, "conflict");
+    assert.equal((await prisma.doctorConcernOption.findUniqueOrThrow({ where: { id: seeded.id } })).label, "Changed on another device");
+    assert.deepEqual(await replay(secretary, prepared, stale), conflict);
+
+    const forbidden = action("/doctor/managed-concerns", "POST", { label: "Unauthorized" });
+    assert.equal((await api(staff, "/actions", { grantToken: staffPrepared.grant.token, action: forbidden })).status, 403);
+    assert.equal((await api(doctors[0], "/actions", { grantToken: doctorPrepared.grant.token, action: forbidden })).status, 403);
   });
   await check("offline report requests generate downloadable files once", async () => {
     const filters = { dateFrom: "2026-11-03", dateTo: "2026-11-03", channel: "CASH" };
