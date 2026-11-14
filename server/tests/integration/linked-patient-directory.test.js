@@ -4,7 +4,7 @@ import { prisma } from "../../src/config/prisma.js";
 import { getBusinessDateText } from "../../src/common/utils/date.js";
 import { completeAccountPairing } from "../../src/services/patientAccountConnectionService.js";
 import { archivePatient, restorePatient } from "../../src/services/patientArchiveService.js";
-import { listDoctorPatients, searchWalkInPatients } from "../../src/services/doctorModuleService.js";
+import { getDoctorAppointmentPatient, listDoctorPatients, searchWalkInPatients } from "../../src/services/doctorModuleService.js";
 import { ensureSystemRoles } from "../../src/services/roleService.js";
 import { registerWalkIn, searchPatients } from "../../src/services/staffService.js";
 import { seedPersonnel } from "./support/patient-directory-archive-fixtures.js";
@@ -118,6 +118,12 @@ try {
     assert.deepEqual(ids(doctorPatient.visitHistory), [oldVisit.id, latestVisit.id].sort());
     assert.equal(JSON.stringify(doctorPatient).includes(privateVisit.diagnosis), false);
     assert.equal(doctorPatient.latestAppointment.id, latestVisit.id);
+    const visitPatient = await getDoctorAppointmentPatient(actorId, oldVisit.id);
+    assert.equal(visitPatient.id, online.patient.id);
+    assert.equal(visitPatient.appointmentCount, 2);
+    assert.deepEqual(ids(visitPatient.visitHistory), [oldVisit.id, latestVisit.id].sort());
+    assert.equal(visitPatient.latestAppointment.id, latestVisit.id);
+    await assert.rejects(getDoctorAppointmentPatient(actorId, privateVisit.id), { statusCode: 404 });
   }
   const otherDoctorPatients = await listDoctorPatients(otherClinic.doctorUserId, { search, records: "COMPLETED" });
   assert.deepEqual(ids(otherDoctorPatients), [online.patient.id]);

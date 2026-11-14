@@ -217,8 +217,6 @@ function serializeDoctorPatient(patient, completedAppointments = []) {
 
   return {
     id: patient.id,
-    linkedPatientIds: patient.linkedPatientIds,
-    linkedPatientIdentities: patient.linkedPatientIdentities,
     name: fullName(patient),
     contactNumber: patient.contactNumber,
     email: patient.user.firebaseUid ? patient.user.email : null,
@@ -242,6 +240,7 @@ function serializeDoctorPatient(patient, completedAppointments = []) {
           id: latestAppointment.id,
           appointmentDate: dateText(latestAppointment.appointmentDate),
           startTime: latestAppointment.startTime,
+          bookingPath: latestAppointment.bookingPath,
           reasonForVisit: latestAppointment.reasonForVisit,
           diagnosis: latestAppointment.diagnosis,
           status: latestAppointment.status,
@@ -1214,7 +1213,7 @@ export async function recordDoctorAppointmentDiagnosis(
   appointmentId,
   input,
 ) {
-  const finishSavedDiagnosis = input.finishConsultation && input.diagnosis === undefined;
+  const updatesDiagnosis = input.diagnosis !== undefined;
   const diagnosis = typeof input.diagnosis === "string" ? input.diagnosis.trim() : "";
   if (input.finishConsultation) {
     const actor = await prisma.user.findUnique({ where: { id: userId }, select: { role: { select: { code: true } } } });
@@ -1222,7 +1221,7 @@ export async function recordDoctorAppointmentDiagnosis(
       throw new AppError("Only the doctor can finish this consultation.", 403);
     }
   }
-  if (!finishSavedDiagnosis && (diagnosis.length < 3 || diagnosis.length > 1000)) {
+  if ((!input.finishConsultation || updatesDiagnosis) && (diagnosis.length < 3 || diagnosis.length > 1000)) {
     throw new AppError("Enter a diagnosis of 3 to 1,000 characters.", 400);
   }
   const doctor = await getDoctorForUser(userId);
@@ -1243,22 +1242,15 @@ export async function recordDoctorAppointmentDiagnosis(
     appointment.queue?.status !== "SERVING"
   ) {
     throw new AppError(
-      "Diagnosis can only be recorded for the patient currently being served.",
+      input.finishConsultation
+        ? "Only the consultation currently in progress can be finished."
+        : "Diagnosis can only be recorded for the patient currently being served.",
       409,
     );
   }
 
   const updated = await runSerializableTransaction(prisma, async (transaction) => {
     const completedAt = input.finishConsultation ? operationNow() : null;
-    if (finishSavedDiagnosis) {
-      const current = await transaction.appointment.findUniqueOrThrow({
-        where: { id: appointment.id },
-        select: { diagnosis: true },
-      });
-      if ((current.diagnosis?.trim().length ?? 0) < 3) {
-        throw new AppError("Save a diagnosis before finishing the consultation.", 409);
-      }
-    }
     if (input.finishConsultation) {
       // Queue-first locking matches clinic closure and other consultation actions.
       const finishedQueue = await transaction.queue.updateMany({
@@ -1277,7 +1269,7 @@ export async function recordDoctorAppointmentDiagnosis(
         queue: { is: { status: input.finishConsultation ? "COMPLETED" : "SERVING" } },
       },
       data: {
-        ...(!finishSavedDiagnosis ? { diagnosis } : {}),
+        ...(updatesDiagnosis ? { diagnosis } : {}),
         ...(input.finishConsultation ? { status: "COMPLETED", completedAt } : {}),
       },
     });
@@ -1309,7 +1301,7 @@ export async function recordDoctorAppointmentDiagnosis(
       },
     });
 
-    if (!finishSavedDiagnosis) {
+    if (updatesDiagnosis) {
       await transaction.auditTrail.create({
         data: {
           actorUserId: userId,
@@ -2256,6 +2248,39 @@ export async function notifySecretaryQueueEntry(userId, queueId, noticeType) {
   };
 }
 
+function doctorPatientInclude(appointmentScope) {
+  return {
+    user: true,
+    appointments: {
+      where: appointmentScope,
+      include: { queue: true },
+      orderBy: [{ appointmentDate: "desc" }, { startTime: "desc" }, { id: "desc" }],
+      take: 1,
+    },
+    _count: { select: { appointments: { where: appointmentScope } } },
+  };
+}
+
+export async function getDoctorAppointmentPatient(userId, appointmentId) {
+  const doctor = await getDoctorForUser(userId);
+  const appointmentScope = { doctorId: doctor.id };
+  const patient = await prisma.patient.findFirst({
+    where: canonicalPatientDirectoryWhere(
+      matchingPatientRecordWhere({ appointments: { some: { id: appointmentId, ...appointmentScope } } }),
+    ),
+    include: doctorPatientInclude(appointmentScope),
+  });
+  if (!patient) throw new AppError("Appointment not found.", 404);
+
+  const { patients: [record], recordIds } = await loadPatientDirectoryRecords([patient], { appointmentScope });
+  const completedAppointments = await prisma.appointment.findMany({
+    where: { ...appointmentScope, patientId: { in: recordIds }, status: "COMPLETED" },
+    include: { queue: true },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+  });
+  return serializeDoctorPatient(record, completedAppointments);
+}
+
 export async function listDoctorPatients(userId, query) {
   const doctor = await getDoctorForUser(userId);
   const search = query.search?.trim() ?? "";
@@ -2292,20 +2317,7 @@ export async function listDoctorPatients(userId, query) {
       archiveScope,
       matchingPatientRecordWhere(buildPatientSearchWhere(search, { includeEmail: true })),
     ),
-    include: {
-      user: true,
-      appointments: {
-        where: appointmentScope,
-        include: { queue: true },
-        orderBy: [{ appointmentDate: "desc" }, { startTime: "desc" }],
-        take: 1,
-      },
-      _count: {
-        select: {
-          appointments: { where: appointmentScope },
-        },
-      },
-    },
+    include: doctorPatientInclude(appointmentScope),
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: search ? 50 : 200,
   };
@@ -2344,6 +2356,8 @@ export async function listDoctorPatients(userId, query) {
 
   const results = patients.map((patient) => ({
     ...serializeDoctorPatient(patient, completedByPatient.get(patient.id) ?? []),
+    linkedPatientIds: patient.linkedPatientIds,
+    linkedPatientIdentities: patient.linkedPatientIdentities,
     ...(archiveDetails ? { archive: archiveDetails.get(patient.id) ?? null } : {}),
   }));
   return page

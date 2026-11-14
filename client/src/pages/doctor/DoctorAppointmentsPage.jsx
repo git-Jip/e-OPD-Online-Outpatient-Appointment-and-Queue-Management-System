@@ -8,6 +8,7 @@ import { AppointmentDatePicker } from "../../components/appointments/Appointment
 import { CancellationReasonField } from "../../components/appointments/CancellationReasonField.jsx";
 import { PriorityRequestSummary } from "../../components/appointments/PriorityRequestSummary.jsx";
 import { AppointmentVisitStatus } from "../../components/appointments/AppointmentVisitState.jsx";
+import { AppointmentPatientButton, AppointmentPatientDialog } from "../../components/patient/AppointmentPatientDialog.jsx";
 import { getApiError } from "../../services/api.js";
 import {
   callSecretaryAppointmentPatient,
@@ -83,6 +84,7 @@ function SecretaryHistoryGroup({
   emptyText,
   page,
   onPageChange,
+  onOpenPatient,
 }) {
   const pageCount = Math.max(1, Math.ceil(appointments.length / historyPerPage));
   const currentPage = Math.min(page, pageCount);
@@ -116,9 +118,7 @@ function SecretaryHistoryGroup({
                 {appointment.startTime}–{appointment.endTime}
               </p>
             </div>
-            <p className="min-w-0 font-semibold text-ink lg:truncate">
-              {appointment.patient.name}
-            </p>
+            <AppointmentPatientButton appointment={appointment} onOpen={onOpenPatient} />
             <div className="min-w-0 text-ink-soft">
               <p className="lg:truncate">
                 {appointment.diagnosis ||
@@ -162,6 +162,7 @@ export function DoctorAppointmentsPage({
   showSecretaryViews = false,
 } = {}) {
   const [appointmentResult, setAppointmentResult] = useState(null);
+  const [patientAppointment, setPatientAppointment] = useState(null);
   const appointmentLoadRef = useRef(null);
   const [historyPage, setHistoryPage] = useState(1);
   const [otherHistoryPage, setOtherHistoryPage] = useState(1);
@@ -362,7 +363,9 @@ export function DoctorAppointmentsPage({
       setDiagnosisId("");
       setDiagnosis("");
       setError(
-        "Diagnosis can only be recorded for the patient currently being served.",
+        finishConsultation
+          ? "Only the consultation currently in progress can be finished."
+          : "Diagnosis can only be recorded for the patient currently being served.",
       );
       return;
     }
@@ -615,7 +618,7 @@ export function DoctorAppointmentsPage({
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <h3 className="font-semibold text-ink">
-                        {appointment.patient.name}
+                        <AppointmentPatientButton appointment={appointment} onOpen={setPatientAppointment} />
                       </h3>
                       <AppointmentVisitStatus appointment={appointment} audience="personnel" />
                       {isNextUp ? (
@@ -707,6 +710,7 @@ export function DoctorAppointmentsPage({
               emptyText={date ? "No completed booked visits on this date." : "No completed booked visits yet."}
               page={historyPage}
               onPageChange={setHistoryPage}
+              onOpenPatient={setPatientAppointment}
             />
           </section>
           {secretaryOtherOutcomes.length > 0 ? (
@@ -728,6 +732,7 @@ export function DoctorAppointmentsPage({
                 emptyText="No other outcomes on this date."
                 page={otherHistoryPage}
                 onPageChange={setOtherHistoryPage}
+                onOpenPatient={setPatientAppointment}
               />
             </details>
           ) : null}
@@ -771,9 +776,7 @@ export function DoctorAppointmentsPage({
                       ? "Clinic queue"
                       : `${appointment.startTime}-${appointment.endTime}`}
                   </span>
-                  <span className="truncate font-semibold text-ink">
-                    {appointment.patient.name}
-                  </span>
+                  <AppointmentPatientButton appointment={appointment} onOpen={setPatientAppointment} />
                   <span className="truncate text-ink-soft">
                     {appointment.diagnosis
                       || appointment.cancellationReason
@@ -839,7 +842,9 @@ export function DoctorAppointmentsPage({
                   <p className="text-xs font-semibold uppercase tracking-wide text-brand-700">
                     Booked appointment
                   </p>
-                  <h2 className="mt-1 text-lg font-semibold text-ink">{appointment.patient.name}</h2>
+                  <h2 className="mt-1 text-lg font-semibold text-ink">
+                    <AppointmentPatientButton appointment={appointment} onOpen={setPatientAppointment} />
+                  </h2>
                   <p className="mt-1 break-words text-sm text-ink-soft">
                     {[
                       appointment.patient.contactNumber,
@@ -930,8 +935,9 @@ export function DoctorAppointmentsPage({
                     <button
                       type="button"
                       onClick={() => handleDiagnosis(appointment.id, true)}
-                      disabled={savingDiagnosisId === appointment.id || (appointment.diagnosis?.trim().length ?? 0) < 3}
-                      className="primary-action rounded-xl px-4 py-2 text-sm disabled:opacity-60"
+                      disabled={savingDiagnosisId === appointment.id}
+                      aria-busy={savingDiagnosisId === appointment.id}
+                      className={`${appointment.diagnosis ? "primary-action rounded-xl" : "quiet-action"} px-4 py-2 text-sm disabled:opacity-60`}
                     >
                       {savingDiagnosisId === appointment.id ? "Finishing..." : "Finish"}
                     </button>
@@ -1058,6 +1064,9 @@ export function DoctorAppointmentsPage({
           description={`Mark ${noShowTarget.patient.name} as absent for this appointment?`}
           tone="danger" busy={noShowBusy} error={noShowError} onConfirm={confirmNoShow}
           onCancel={() => { if (!noShowBusy) setNoShowTarget(null); }} />
+      ) : null}
+      {patientAppointment ? (
+        <AppointmentPatientDialog key={patientAppointment.id} appointment={patientAppointment} onClose={() => setPatientAppointment(null)} />
       ) : null}
     </section>
   );

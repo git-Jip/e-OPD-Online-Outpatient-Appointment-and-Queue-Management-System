@@ -112,3 +112,31 @@ test("offline queue history sorts by visit date then creation time and ID with b
   assert.equal(legacy.appointments[0].id, "previous-day-newer-created");
   assert.equal(localRead(many, { url: "/doctor/appointments" }).appointments.length, 61);
 });
+
+test("offline daily queue history resolves visit dates and pages in queue order", context => {
+  useHospitalToday(context);
+  const saved = cache([
+    appointment({ id: "first", queue: { queueNumber: 1 } }),
+    appointment({ id: "second", queue: { queueNumber: 2 }, createdAt: "2026-11-04T01:00:00Z" }),
+    appointment({ id: "previous", appointmentDate: "2026-11-02" }),
+    appointment({ id: "earliest", appointmentDate: "2026-10-30" }),
+  ]);
+  const daily = params => localRead(saved, { url: "/doctor/appointments", params: { view: "QUEUE_HISTORY_DAY", ...params } });
+  const result = daily({ pageSize: 1 });
+  assert.equal(result.visitDate, today);
+  assert.equal(result.previousVisitDate, "2026-11-02");
+  assert.equal(result.nextVisitDate, null);
+  assert.deepEqual(result.appointments.map(row => row.id), ["first"]);
+  assert.deepEqual(daily({ pageSize: 1, page: 2 }).appointments.map(row => row.id), ["second"]);
+  assert.equal(daily({ date: "2026-11-02" }).nextVisitDate, today);
+  assert.equal(daily({ date: "2026-11-02" }).previousVisitDate, "2026-10-30");
+  const noMatches = daily({ search: "No matching patient" });
+  assert.equal(noMatches.visitDate, today);
+  assert.deepEqual(noMatches.appointments, []);
+  const emptyDay = daily({ date: "2026-11-01" });
+  assert.equal(emptyDay.visitDate, "2026-11-01");
+  assert.equal(emptyDay.previousVisitDate, "2026-10-30");
+  assert.equal(emptyDay.nextVisitDate, "2026-11-02");
+  assert.throws(() => daily({ date: "2026-11-05" }), /Select today or an earlier/);
+  assert.equal(localRead(cache([]), { url: "/doctor/appointments", params: { view: "QUEUE_HISTORY_DAY" } }).visitDate, null);
+});

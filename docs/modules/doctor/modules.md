@@ -97,9 +97,15 @@ The Appointment Worklist submodule opens on the current business date automatica
 
 Today's appointments shows active bookings for the clinic date. The Other date calendar enables upcoming days with booked appointments, and Show All displays all upcoming bookings. History lists completed, cancelled, rejected, expired, and no-show appointments, including records closed today and future appointments that were cancelled.
 
+Selecting a patient name in Appointments or in the by-schedule Queue opens read-only patient information, including personal and hospital details and completed consultation history under the doctor. This is available for first visits as well as returning patients.
+
+On a prepared device, patient information opens offline from saved clinic records in both booking views. Finish also works offline with or without a diagnosis, survives a reload, and synchronizes when the connection returns.
+
 ### 1.3.3 Diagnosis Entry
 
 The Diagnosis Entry submodule allows the doctor to save or update the diagnosis for a by-appointment visit only while the linked queue entry is `SERVING` and the patient is shown as Now serving. By-schedule visits provide the same action in the patient's Queue row, together with the saved diagnosis. Diagnosis entry is unavailable before the patient's turn and after the consultation is completed; completed diagnoses remain read-only in Patient Records.
+
+In Appointments and Queue, Finish appears beside Record diagnosis for the patient currently in consultation. The doctor can finish with or without a saved diagnosis.
 
 ### 1.3.4 Appointment Cancellation
 

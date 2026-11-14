@@ -1,12 +1,53 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ingestResponse, localRead, projectCommand } from "../client/src/services/pwaOffline/projections.js";
+import { canCacheRequest } from "../client/src/services/pwaOffline/policy.js";
 
 const doctor = { id: "doctor", name: "Clinic doctor" };
 const previous = { id: "counter", name: "Previous patient name", contactNumber: "09123456789", email: "previous@example.test" };
 const current = { id: "online", name: "Current patient name", contactNumber: "09987654321", hasOnlineAccount: true, linkedPatientIds: ["online", "counter"], appointmentCount: 2 };
 const visit = { id: "previous-visit", patient: previous, doctor, appointmentDate: "2026-11-03", startTime: "08:00", status: "COMPLETED", diagnosis: "Previous diagnosis" };
 const read = (saved, params = {}, url = "/staff/patients") => localRead(saved, { url, params });
+
+test("offline patient information opens from either booking path with verified aliases and scoped history", () => {
+  for (const role of ["DOCTOR", "DOCTOR_SECRETARY"]) {
+    for (const bookingPath of ["SCHEDULE", "APPOINTMENT"]) {
+      const saved = { user: { role }, grant: { doctorId: doctor.id }, doctors: [doctor] };
+      const patient = { ...current, dateOfBirth: "1990-01-01", addressLine: "Saved patient address", archive: { archivedAt: "2026-11-01" } };
+      ingestResponse(saved, { url: "/doctor/patients" }, { patients: [patient] });
+      const active = { ...visit, id: "active", appointmentDate: "2026-11-04", bookingPath, status: "IN_CONSULTATION" };
+      ingestResponse(saved, { url: "/doctor/appointments" }, { appointments: [active, visit,
+        { ...visit, id: "foreign", doctor: { id: "other-doctor" }, diagnosis: "Private foreign history" },
+      ] });
+      const config = { method: "get", url: "/doctor/appointments/active/patient" };
+      assert.equal(canCacheRequest(config, saved.user), true);
+      const result = localRead(saved, config);
+      assert.equal(result.patient.id, current.id);
+      assert.equal(result.patient.dateOfBirth, patient.dateOfBirth);
+      assert.equal(result.patient.addressLine, patient.addressLine);
+      assert.equal(result.patient.latestAppointment.id, active.id);
+      assert.deepEqual(result.patient.visitHistory.map(row => row.id), [visit.id]);
+      assert.equal(JSON.stringify(result).includes("Private foreign history"), false);
+      assert.equal(saved.entities.appointments.active.patient.id, previous.id);
+      assert.throws(() => localRead(saved, { url: "/doctor/appointments/foreign/patient" }), /unavailable on this device/);
+      assert.throws(() => localRead(saved, { url: "/doctor/appointments/missing/patient" }), /unavailable on this device/);
+    }
+  }
+  for (const role of ["PATIENT", "OPD_STAFF", "ADMIN"]) {
+    assert.equal(canCacheRequest({ method: "get", url: "/doctor/appointments/active/patient" }, { role }), false);
+  }
+});
+
+test("offline first-visit information supports empty history and requires saved personal details", () => {
+  const saved = { user: { role: "DOCTOR" }, grant: { doctorId: doctor.id }, doctors: [doctor] };
+  const firstVisit = { ...visit, id: "first-visit", status: "IN_CONSULTATION", diagnosis: null };
+  ingestResponse(saved, { url: "/doctor/appointments" }, { appointments: [firstVisit] });
+  const config = { url: "/doctor/appointments/first-visit/patient" };
+  assert.throws(() => localRead(saved, config), /Reconnect to load it/);
+  ingestResponse(saved, { url: "/doctor/patients" }, { patients: [{ ...previous, dateOfBirth: "1990-01-01" }] });
+  assert.deepEqual(localRead(saved, config).patient.visitHistory, []);
+  assert.equal(localRead(saved, config).patient.latestAppointment.id, firstVisit.id);
+});
 
 test("verified linked records stay one offline directory row in either ingestion order", () => {
   for (const appointmentsFirst of [false, true]) {

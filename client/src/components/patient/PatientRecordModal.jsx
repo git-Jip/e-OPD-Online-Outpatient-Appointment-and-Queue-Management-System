@@ -62,7 +62,7 @@ function LatestVisitSummary({ latest, mode }) {
     >
       <LatestVisitRow
         label="Schedule"
-        value={`${latest.appointmentDate} | ${latest.startTime}`}
+        value={`${latest.appointmentDate} | ${latest.bookingPath === "SCHEDULE" ? "By schedule" : latest.startTime}`}
       />
       {mode === "staff" && latest.doctor ? (
         <LatestVisitRow
@@ -188,68 +188,82 @@ export function PatientRecordModal({ patient, mode, onClose, showVisitHistory, a
           </button>
         </div>
 
-        <div className="grid min-h-0 flex-1 gap-x-8 gap-y-5 overflow-y-auto px-4 py-4 sm:px-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-          <RecordSection title="Personal details">
-            <DetailRow label="Contact number" value={patient.contactNumber} />
-            <DetailRow
-              label="Online account"
-              value={
-                patient.email || "Not yet linked to an online account"
-              }
-            />
-            <DetailRow label="Gender" value={patient.gender} />
-            <DetailRow
-              label="Date of birth"
-              value={formatLongDate(patient.dateOfBirth)}
-            />
-            <DetailRow label="Address" value={formatAddress(patient)} />
-          </RecordSection>
-
-          <RecordSection title="Hospital details">
-            <DetailRow label="Patient type" value={formatPatientType(patient)} />
-            <DetailRow
-              label="Hospital patient number"
-              value={patient.hospitalPatientNumber}
-            />
-            <DetailRow
-              label="Total OPD visits"
-              value={`${patient.appointmentCount ?? 0}`}
-            />
-            <DetailRow
-              label="Last hospital visit"
-              value={
-                patient.lastHospitalVisitDate
-                  ? formatLongDate(patient.lastHospitalVisitDate)
-                  : ""
-              }
-            />
-            <DetailRow
-              label="Previous doctor"
-              value={patient.previousHospitalDoctor}
-            />
-          </RecordSection>
-
-          {attendance ? <div className="md:col-span-2">{attendance}</div> : null}
-
-          <section className="md:col-span-2">
-            <h3 className="border-b border-hairline pb-2 text-sm font-medium text-ink-soft">
-              Latest OPD visit
-            </h3>
-            <LatestVisitSummary latest={patient.latestAppointment} mode={mode} />
-          </section>
-
-          {showVisitHistory ? (
-            <section className="md:col-span-2">
-              <h3 className="border-b border-hairline pb-2 text-sm font-medium text-ink-soft">
-                Completed consultation history
-              </h3>
-              <VisitHistory visits={patient.visitHistory} mode={mode} />
-            </section>
-          ) : null}
-
-          {accountConnection ? <div className="md:col-span-2">{accountConnection}</div> : null}
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
+          <PatientRecordDetails
+            patient={patient}
+            mode={mode}
+            showVisitHistory={showVisitHistory}
+            accountConnection={accountConnection}
+            attendance={attendance}
+          />
         </div>
       </section>
+    </div>
+  );
+}
+
+export function PatientRecordDetails({ patient, mode, showVisitHistory, accountConnection, attendance }) {
+  return (
+    <div className="grid gap-x-8 gap-y-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <RecordSection title="Personal details">
+        <DetailRow label="Contact number" value={patient.contactNumber} />
+        <DetailRow
+          label="Online account"
+          value={
+            patient.email || "Not yet linked to an online account"
+          }
+        />
+        <DetailRow label="Gender" value={patient.gender} />
+        <DetailRow
+          label="Date of birth"
+          value={formatLongDate(patient.dateOfBirth)}
+        />
+        <DetailRow label="Address" value={formatAddress(patient)} />
+      </RecordSection>
+
+      <RecordSection title="Hospital details">
+        <DetailRow label="Patient type" value={formatPatientType(patient)} />
+        <DetailRow
+          label="Hospital patient number"
+          value={patient.hospitalPatientNumber}
+        />
+        <DetailRow
+          label="Total OPD visits"
+          value={`${patient.appointmentCount ?? 0}`}
+        />
+        <DetailRow
+          label="Last hospital visit"
+          value={
+            patient.lastHospitalVisitDate
+              ? formatLongDate(patient.lastHospitalVisitDate)
+              : ""
+          }
+        />
+        <DetailRow
+          label="Previous doctor"
+          value={patient.previousHospitalDoctor}
+        />
+      </RecordSection>
+
+      {attendance ? <div className="md:col-span-2">{attendance}</div> : null}
+
+      <section className="md:col-span-2">
+        <h3 className="border-b border-hairline pb-2 text-sm font-medium text-ink-soft">
+          Latest OPD visit
+        </h3>
+        <LatestVisitSummary latest={patient.latestAppointment} mode={mode} />
+      </section>
+
+      {showVisitHistory ? (
+        <section className="md:col-span-2">
+          <h3 className="border-b border-hairline pb-2 text-sm font-medium text-ink-soft">
+            Completed consultation history
+          </h3>
+          <VisitHistory visits={patient.visitHistory} mode={mode} />
+        </section>
+      ) : null}
+
+      {accountConnection ? <div className="md:col-span-2">{accountConnection}</div> : null}
     </div>
   );
 }

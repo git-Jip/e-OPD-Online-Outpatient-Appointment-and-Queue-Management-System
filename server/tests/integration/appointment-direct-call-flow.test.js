@@ -205,7 +205,6 @@ try {
   assert.equal(await prisma.paymentRecord.count({ where: { appointmentId: first.id } }), 0);
   assert.equal(await prisma.notification.count({ where: { appointmentId: first.id, title: "Consultation completed" } }), 0);
 
-  await assert.rejects(recordDoctorAppointmentDiagnosis(doctorUser.id, first.id, { finishConsultation: true }), /Save a diagnosis/);
   const savedDiagnosis = await recordDoctorAppointmentDiagnosis(doctorUser.id, first.id, { diagnosis: "Initial diagnosis" });
   assert.equal(savedDiagnosis.status, "IN_CONSULTATION");
   assert.equal(savedDiagnosis.queue.status, "SERVING");
@@ -245,8 +244,15 @@ try {
   assert.equal(winner.status, "IN_QUEUE");
   assert.equal(winner.queue.status, "CALLED");
   assert.equal(await prisma.queue.count({ where: { queueSessionId: sessionId, status: "CALLED" } }), 1);
+  await assert.rejects(recordDoctorAppointmentDiagnosis(doctorUser.id, winner.id, { finishConsultation: true }), { statusCode: 409 });
   await serve(winner.id);
-  await recordDoctorAppointmentDiagnosis(doctorUser.id, winner.id, { diagnosis: "Race winner consultation", finishConsultation: true });
+  await assert.rejects(recordDoctorAppointmentDiagnosis(secretary.id, winner.id, { finishConsultation: true }), { statusCode: 403 });
+  const finishedWithoutDiagnosis = await recordDoctorAppointmentDiagnosis(doctorUser.id, winner.id, { finishConsultation: true });
+  assert.equal(finishedWithoutDiagnosis.status, "COMPLETED");
+  assert.equal(finishedWithoutDiagnosis.queue.status, "COMPLETED");
+  assert.equal(finishedWithoutDiagnosis.diagnosis, null);
+  assert.equal(await prisma.paymentRecord.count({ where: { appointmentId: winner.id } }), 1);
+  assert.equal(await prisma.auditTrail.count({ where: { action: "APPOINTMENT_DIAGNOSIS_RECORDED", entityId: winner.id } }), 0);
   const repeated = await Promise.allSettled([call(appointmentIds[3], clock("10:18")), call(appointmentIds[3], clock("10:18"))]);
   assert.equal(repeated.filter(result => result.status === "fulfilled").length, 2);
   assert.equal(await prisma.queue.count({ where: { appointmentId: appointmentIds[3] } }), 1);

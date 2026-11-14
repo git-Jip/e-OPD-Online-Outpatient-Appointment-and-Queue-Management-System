@@ -71,7 +71,9 @@ try {
   await prisma.doctorServicePriceRule.create({ data: { doctorId: doctor.doctor.id, code: "OPD_SCHEDULE_CONSULTATION", name: "Schedule consultation",
     amount: 300, createdById: doctor.id, updatedById: doctor.id } });
   const priced = await appointment();
-  await recordDoctorAppointmentDiagnosis(doctor.id, priced.id, { diagnosis: "Routine outpatient care", finishConsultation: true });
+  const finishedWithoutDiagnosis = await recordDoctorAppointmentDiagnosis(doctor.id, priced.id, { finishConsultation: true });
+  assert.equal(finishedWithoutDiagnosis.diagnosis, null);
+  assert.equal(finishedWithoutDiagnosis.queue.status, "COMPLETED");
   const pricedBill = (await read()).payments.find(p => p.appointment?.id === priced.id);
   assert.equal(pricedBill.amountDue, 300);
   assert.equal(pricedBill.isPosted, false);

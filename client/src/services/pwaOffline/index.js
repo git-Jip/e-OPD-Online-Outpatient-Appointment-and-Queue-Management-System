@@ -213,6 +213,8 @@ export async function authorizePwaOffline(user) {
 
 export async function cachePwaResponse(config, data) {
   if (!activeId || !data) return;
+  // Offline patient details are projected from the scoped snapshot.
+  if (/^\/doctor\/appointments\/[^/]+\/patient$/.test(requestPath(config))) return;
   const session = getQueueSessionUpdate(config, activeAccount?.user, data);
   const certificate = data.certificate;
   const issuedRemoval = roleOf(activeAccount?.user) === "DOCTOR" && config.method?.toLowerCase() === "post" &&

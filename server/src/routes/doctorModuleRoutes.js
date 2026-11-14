@@ -23,6 +23,7 @@ import {
   deleteMedicalRequestDocument,
   deleteSchedule,
   generatePaymentQr,
+  getAppointmentPatient,
   getAppointments,
   markAppointmentNoShow,
   getQueueDisplay,
@@ -97,6 +98,7 @@ doctorModuleRouter.get("/unavailability", getUnavailability);
 doctorModuleRouter.post("/unavailability", addUnavailability);
 doctorModuleRouter.delete("/unavailability/:id", removeUnavailability);
 doctorModuleRouter.get("/appointments", getAppointments);
+doctorModuleRouter.get("/appointments/:id/patient", getAppointmentPatient);
 doctorModuleRouter.get("/managed-concerns", authorizeRoles("DOCTOR_SECRETARY"), getManagedConcerns);
 doctorModuleRouter.post("/managed-concerns", authorizeRoles("DOCTOR_SECRETARY"), createManagedConcern);
 doctorModuleRouter.put("/managed-concerns/:id", authorizeRoles("DOCTOR_SECRETARY"), updateManagedConcern);

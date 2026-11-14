@@ -34,6 +34,27 @@ test("offline diagnosis completion appears in secretary billing without fabricat
   assert.deepEqual(read({}).unbilledAppointments, []);
 });
 
+test("offline doctor Finish completes the serving visit and preserves its diagnosis field", () => {
+  for (const diagnosis of [null, "Previously saved diagnosis"]) {
+    const saved = { ...savedAccount(), user: { role: "DOCTOR" } };
+    ingestResponse(saved, { url: "/doctor/appointments" }, { appointments: [{ ...visit, diagnosis, status: "IN_CONSULTATION",
+      queue: { id: "queue", queueNumber: 1, status: "SERVING", session: { id: "session", currentlyServingNumber: 1 } } }] });
+    const action = { localIds: {}, createdAt: new Date().toISOString() };
+    const config = { url: "/doctor/appointments/visit/diagnosis", data: { finishConsultation: true } };
+    const appointment = saved.entities.appointments.visit;
+    appointment.queue.status = "CALLED";
+    assert.throws(() => projectCommand(saved, config, "diagnosis", action), /currently in progress/);
+    appointment.queue.status = "SERVING";
+    projectCommand(saved, config, "diagnosis", action);
+    assert.equal(appointment.status, "COMPLETED");
+    assert.equal(appointment.diagnosis, diagnosis);
+    assert.equal(appointment.completedAt, action.createdAt);
+    assert.equal(appointment.queue.status, "COMPLETED");
+    assert.equal(appointment.queue.completedAt, action.createdAt);
+    assert.equal(saved.entities.sessions.session.currentlyServingNumber, null);
+  }
+});
+
 test("pending billing payloads remain available in the saved secretary snapshot", () => {
   const saved = savedAccount();
   ingestResponse(saved, { url: "/doctor/payments" }, { payments: [], unbilledAppointments: [visit] });
@@ -59,7 +80,8 @@ test("offline saved bills use the latest consultation status and become visible 
   const document = { id: "document", appointment: null, status: "UNPAID",
     medicalRequest: { id: "request", patient: visit.patient, doctor, appointment: { ...visit, status: "CONFIRMED" } } };
   ingestResponse(saved, { url: "/doctor/payments" }, { payments: [payment, document] });
-  ingestResponse(saved, { url: "/doctor/appointments" }, { appointments: [{ ...visit, status: "IN_CONSULTATION" }] });
+  ingestResponse(saved, { url: "/doctor/appointments" }, { appointments: [{ ...visit, status: "IN_CONSULTATION",
+    queue: { id: "queue", queueNumber: 1, status: "SERVING", session: { id: "session", currentlyServingNumber: 1 } } }] });
   const read = () => localRead(saved, { url: "/doctor/payments" });
   assert.deepEqual(read().payments.map(row => row.id), [document.id]);
   assert.deepEqual(read().unbilledAppointments, []);

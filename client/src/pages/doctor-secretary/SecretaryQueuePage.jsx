@@ -6,6 +6,7 @@ import { CancellationReasonField } from "../../components/appointments/Cancellat
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import { LineIcon } from "../../components/navigation/LineIcon.jsx";
 import { QueueHistory } from "../../components/queue/QueueHistory.jsx";
+import { AppointmentPatientButton, AppointmentPatientDialog } from "../../components/patient/AppointmentPatientDialog.jsx";
 import { getApiError } from "../../services/api.js";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import {
@@ -48,6 +49,7 @@ function queueDataForDate(date, result) {
 
 export function SecretaryQueuePage() {
   const [view, setView] = useState("QUEUE");
+  const [patientAppointment, setPatientAppointment] = useState(null);
   const [queueData, setQueueData] = useState(null);
   const [date, setDate] = useState(getHospitalDateText);
   const [message, setMessage] = useState("");
@@ -432,7 +434,9 @@ export function SecretaryQueuePage() {
         <div className={`grid h-11 w-11 place-items-center rounded-lg border text-xl font-semibold ${isApprovedPriority ? "border-accent-200 bg-accent-50 text-accent-700" : "border-brand-100 bg-brand-50 text-brand-800"}`}>{appointment.queue.queueNumber}</div>
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="break-words font-semibold text-ink">{appointment.patient.name}</h3>
+            <h3 className="break-words font-semibold text-ink">
+              <AppointmentPatientButton appointment={appointment} onOpen={setPatientAppointment} />
+            </h3>
             {queueStatus !== "WAITING" ? <StatusBadge kind="queue" status={queueStatus} label={queueStatus === "SERVING" ? "Now serving" : undefined} /> : null}
             {queueId === nextUpQueueId ? <span className="rounded-full border border-brand-200 bg-brand-50 px-2.5 py-1 text-xs font-semibold uppercase text-brand-800">Next up</span> : null}
           </div>
@@ -563,7 +567,7 @@ export function SecretaryQueuePage() {
         {[{ value: "QUEUE", label: "Queue" }, { value: "HISTORY", label: "History" }].map((tab) => <button key={tab.value} id={`queue-tab-${tab.value}`} type="button" role="tab" aria-selected={view === tab.value} aria-controls={`queue-panel-${tab.value}`} tabIndex={view === tab.value ? 0 : -1} onClick={() => { if (view !== tab.value) changeView(tab.value); }} className={`rounded-lg px-5 py-2.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 ${view === tab.value ? "bg-brand-900 text-white shadow-sm" : "text-ink-soft hover:bg-canvas-soft"}`}>{tab.label}</button>)}
       </div>
 
-      {view === "HISTORY" ? <div role="tabpanel" id="queue-panel-HISTORY" aria-labelledby="queue-tab-HISTORY"><QueueHistory /></div> : <div role="tabpanel" id="queue-panel-QUEUE" aria-labelledby="queue-tab-QUEUE">
+      {view === "HISTORY" ? <div role="tabpanel" id="queue-panel-HISTORY" aria-labelledby="queue-tab-HISTORY"><QueueHistory onOpenPatient={setPatientAppointment} /></div> : <div role="tabpanel" id="queue-panel-QUEUE" aria-labelledby="queue-tab-QUEUE">
       {error ? <div className="status-error">{error}</div> : null}
       {message ? <div className="status-success">{message}</div> : null}
 
@@ -649,7 +653,9 @@ export function SecretaryQueuePage() {
                 <div className="grid h-11 w-11 place-items-center rounded-lg border border-pending-200 bg-white font-semibold text-pending-800">--</div>
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="break-words font-semibold text-ink">{appointment.patient.name}</h3>
+                    <h3 className="break-words font-semibold text-ink">
+                      <AppointmentPatientButton appointment={appointment} onOpen={setPatientAppointment} />
+                    </h3>
                     <span className="rounded-full border border-pending-200 bg-pending-50 px-2.5 py-1 text-xs font-semibold uppercase text-pending-800">
                       {appointment.status === "CONFIRMED" ? "Awaiting arrival" : "Checked in"}
                     </span>
@@ -726,6 +732,9 @@ export function SecretaryQueuePage() {
       >
         <CancellationReasonField value={clinicCancellationReason} onChange={setClinicCancellationReason} disabled={cancellingClinic} />
       </ConfirmDialog>
+      {patientAppointment ? (
+        <AppointmentPatientDialog key={patientAppointment.id} appointment={patientAppointment} onClose={() => setPatientAppointment(null)} />
+      ) : null}
     </section>
   );
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Pager } from "../common/Pager.jsx";
 import { StatusBadge } from "../common/StatusBadge.jsx";
 import { LineIcon } from "../navigation/LineIcon.jsx";
+import { AppointmentPatientButton } from "../patient/AppointmentPatientDialog.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
 import { getDoctorAppointments } from "../../services/doctorModuleService.js";
@@ -9,7 +10,7 @@ import { formatLongDate, getHospitalDateText } from "../../utils/date.js";
 
 const pageSize = 10;
 
-export function QueueHistory() {
+export function QueueHistory({ onOpenPatient }) {
   const [query, setQuery] = useState({ search: "", date: "", page: 1 });
   const [day, setDay] = useState({ visitDate: null, previousVisitDate: null, nextVisitDate: null });
   const [records, setRecords] = useState([]);
@@ -112,7 +113,7 @@ export function QueueHistory() {
                   {records.map((record) => <tr key={record.id} className="align-top">
                     <td className="px-5 py-5 font-semibold tabular-nums text-ink sm:px-6">{record.queue?.queueNumber ?? "—"}</td>
                     <th scope="row" className="min-w-44 px-4 py-5 font-normal">
-                      <span className="block break-words font-semibold text-ink">{record.patient.name}</span>
+                      <AppointmentPatientButton appointment={record} onOpen={onOpenPatient} />
                       {record.patient.contactNumber ? <span className="mt-1 block text-xs text-ink-soft">{record.patient.contactNumber}</span> : null}
                       {record.reasonForVisit ? <span className="mt-2 block break-words text-xs leading-5 text-ink-soft">{record.reasonForVisit}</span> : null}
                     </th>

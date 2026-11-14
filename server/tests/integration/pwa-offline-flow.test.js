@@ -252,14 +252,16 @@ try {
     assert.equal((await replay(secretary, currentSecretary, stale)).status, "conflict");
   });
   const latestDoctor = await prepare(doctors[0]);
-  await check("only the doctor can save diagnosis and finish, with one resulting bill", async () => {
-    const finish = action(`/doctor/appointments/${appointmentId}/diagnosis`, "PATCH", { diagnosis: "Routine outpatient care", finishConsultation: true }, latestDoctor.snapshot.versions[`appointment:${appointmentId}`]);
+  await check("only the doctor can finish without diagnosis, with one resulting bill", async () => {
+    const finish = action(`/doctor/appointments/${appointmentId}/diagnosis`, "PATCH", { finishConsultation: true }, latestDoctor.snapshot.versions[`appointment:${appointmentId}`]);
     assert.equal((await api(secretary, "/actions", { grantToken: currentSecretary.grant.token, action: finish })).status, 403);
     const result = await replay(doctors[0], latestDoctor, finish);
     assert.equal(result.status, "applied", JSON.stringify(result));
     assert.deepEqual(await replay(doctors[0], latestDoctor, finish), result);
     assert.equal(await prisma.paymentRecord.count({ where: { appointmentId } }), 1);
     assert.equal((await prisma.appointment.findUniqueOrThrow({ where: { id: appointmentId } })).status, "COMPLETED");
+    assert.equal((await prisma.appointment.findUniqueOrThrow({ where: { id: appointmentId } })).diagnosis, null);
+    assert.equal(await prisma.auditTrail.count({ where: { action: "APPOINTMENT_DIAGNOSIS_RECORDED", entityId: appointmentId } }), 0);
   });
   await check("cash payment uses the existing bill and is recorded exactly once", async () => {
     const prepared = await prepare(secretary);
@@ -313,7 +315,7 @@ try {
     assert.equal((await getStrike()).excuseReason, "QUEUE_RECALLED");
     assert.equal((await prisma.appointment.findUniqueOrThrow({ where: { id: visit.id } })).status, "IN_QUEUE");
 
-    const cancel = action(path, "PATCH", { status: "CANCELLED" }, corrected.versions[queueVersionKey], { dependsOn: [recall.id] });
+    const cancel = action(path, "PATCH", { status: "CANCELLED", reason: "Fixture clinic visit cancelled." }, corrected.versions[queueVersionKey], { dependsOn: [recall.id] });
     assert.equal((await replay(secretary, prepared, cancel)).status, "applied");
   });
   await check("certificate draft, signature and finish replay preserve one signed version and bill", async () => {

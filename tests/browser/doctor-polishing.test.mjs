@@ -153,6 +153,41 @@ try {
     if (params.get("view") === "HISTORY") appointments.sort((left, right) => right.appointmentDate.localeCompare(left.appointmentDate) || right.startTime.localeCompare(left.startTime));
     return route.fulfill({ json: { appointments, summary: { total: appointments.length } } });
   });
+  const patientReads = [];
+  let failPatientRead = false;
+  await page.route("**/api/doctor/appointments/*/patient", async (route) => {
+    const appointmentId = new URL(route.request().url()).pathname.split("/").at(-2);
+    patientReads.push(appointmentId);
+    if (failPatientRead) {
+      failPatientRead = false;
+      return route.fulfill({ status: 503, json: { message: "Patient information is temporarily unavailable." } });
+    }
+    const visit = [...records, ...history, pastQueue].find((record) => record.id === appointmentId);
+    assert.ok(visit);
+    return route.fulfill({ json: { patient: {
+      ...visit.patient,
+      dateOfBirth: "1990-01-01",
+      addressLine: "Fixture patient address",
+      latestAppointment: visit,
+      visitHistory: [],
+    } } });
+  });
+  async function expectPatientDetails(name, appointmentId, { retry = false } = {}) {
+    const trigger = page.getByRole("button", { name, exact: true });
+    await trigger.focus();
+    await trigger.press("Enter");
+    const dialog = page.getByRole("dialog", { name, exact: true });
+    if (retry) {
+      await expect(dialog.getByRole("alert")).toContainText("temporarily unavailable");
+      await dialog.getByRole("button", { name: "Try again", exact: true }).click();
+    }
+    await expect(dialog.getByText("Fixture patient address", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("No completed consultation history recorded yet.")).toBeVisible();
+    assert.equal(patientReads.at(-1), appointmentId);
+    await dialog.getByRole("button", { name: "Close", exact: true }).press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+  }
   await page.route("**/api/doctor/appointment-cancellations", async route => {
     const data = route.request().postDataJSON(); writes.push(data);
     if (failCancellation) return route.fulfill({ status: 409, json: { message: "Queue changed. Try again." } });
@@ -171,6 +206,7 @@ try {
   await expect(page.getByText("Lucas Castillo", { exact: true })).toBeVisible();
   const confirmedCard = page.locator("article").filter({ has: page.getByText("Mateo Santiago", { exact: true }) });
   await expect(confirmedCard).toBeVisible();
+  await expectPatientDetails("Mateo Santiago", "confirmed");
   await expect(confirmedCard.getByText(/^confirmed$/i)).toHaveCount(0);
   await expect(confirmedCard.getByRole("button", { name: "Cancel appointment", exact: true })).toHaveCount(0);
   await expect(page.locator("article").filter({ has: page.getByText("Lucas Castillo", { exact: true }) }).getByText("Waiting", { exact: true })).toHaveCount(0);
@@ -184,6 +220,7 @@ try {
   await expect(page.getByText("Nathan Bautista", { exact: true })).toHaveCount(0);
 
   await open("/secretary/appointments");
+  await expectPatientDetails("Lucas Castillo", "booked");
   await expect(page.getByRole("button", { name: "Today's appointments", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByLabel("Status", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Requests", exact: true })).toHaveCount(0);
@@ -260,6 +297,7 @@ try {
 
   await open("/secretary/queue");
   await expect(page.getByRole("heading", { name: "Sofia Mendoza", exact: true })).toBeVisible();
+  await expectPatientDetails("Sofia Mendoza", "schedule-serving");
   await expect(page.getByRole("heading", { name: "Gabriel Villanueva", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Lucas Castillo", exact: true })).toHaveCount(0);
 
@@ -281,6 +319,8 @@ try {
   const row = name => page.locator("article").filter({ has: page.getByRole("heading", { name, exact: true }) });
   const servingRow = row("Sofia Mendoza");
   await expect(servingRow.getByRole("button", { name: "Record diagnosis" })).toBeVisible();
+  failPatientRead = true;
+  await expectPatientDetails("Sofia Mendoza", "schedule-serving", { retry: true });
   await expect(row("Gabriel Villanueva").getByRole("button", { name: /diagnosis/ })).toHaveCount(0);
   await expect(row("Amelia Navarro").getByRole("button", { name: /diagnosis/ })).toHaveCount(0);
   await expect(page.getByText("Lucas Castillo", { exact: true })).toHaveCount(0);
@@ -352,7 +392,8 @@ try {
   await expect(row("Paula Previous Aguilar")).toBeVisible();
   await expect(row("Paula Previous Aguilar")).toContainText("Previously recorded diagnosis");
   await expect(page.getByText("Past queue · View only", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button")).toHaveCount(0);
+  await expect(page.getByRole("button")).toHaveText(["Paula Previous Aguilar"]);
+  await expectPatientDetails("Paula Previous Aguilar", "past-serving");
   await expect(page.getByLabel("Queue date", { exact: true })).toBeEnabled();
   assert.equal(writes.length, writesBeforeHistory, "Past queue browsing cannot write diagnosis or cancel visits.");
   await page.getByLabel("Queue date", { exact: true }).fill(futureDate);
@@ -373,9 +414,21 @@ try {
   await bookedRow.getByRole("button", { name: "Finish", exact: true }).click();
   await expect(bookedRow).toHaveCount(0);
   assert.deepEqual(writes.at(-1), { finishConsultation: true });
+
+  const followUp = visit("booked-no-diagnosis", "Maria Flores", "APPOINTMENT", "IN_CONSULTATION", "SERVING", 7);
+  followUp.diagnosis = null;
+  records.push(followUp);
+  await page.evaluate(() => window.dispatchEvent(new window.Event("clinic:refresh")));
+  const followUpRow = page.locator("article").filter({ hasText: "Maria Flores" });
+  await expect(followUpRow.getByRole("button", { name: "Record diagnosis", exact: true })).toBeVisible();
+  await followUpRow.getByRole("button", { name: "Finish", exact: true }).click();
+  await expect(followUpRow).toHaveCount(0);
+  assert.deepEqual(writes.at(-1), { finishConsultation: true });
+  assert.equal(followUp.diagnosis, null);
   await page.getByRole("button", { name: "History", exact: true }).click();
   await expect(page.getByText("Lucas Castillo", { exact: true })).toBeVisible();
   await expect(page.getByText("Acute viral syndrome", { exact: true })).toBeVisible();
+  await expect(page.getByText("Maria Flores", { exact: true })).toBeVisible();
 
   // The same shared appointments component must preserve the secretary's view.
   await open("/secretary/appointments");

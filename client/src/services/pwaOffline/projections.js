@@ -136,7 +136,7 @@ function matchesPatient(patient, search, { includeEmail }) {
   });
 }
 
-function patientDirectoryRows(account, path, params) {
+function patientDirectoryRows(account, path, params, visitPatientId) {
   const e = ensureEntities(account), patients = Object.values(e.patients);
   // Keep clinical records under their original IDs. Only the directory view
   // follows the server's verified aliases; names alone never join records.
@@ -149,13 +149,15 @@ function patientDirectoryRows(account, path, params) {
   const newestVisitFirst = (a, b) => String(b.appointmentDate ?? "").localeCompare(String(a.appointmentDate ?? "")) ||
     String(b.startTime ?? "").localeCompare(String(a.startTime ?? "")) || b.id.localeCompare(a.id);
   const inDoctorScope = visit => !assignedDoctorId || !(visit.doctor?.id ?? visit.doctorId) || (visit.doctor?.id ?? visit.doctorId) === assignedDoctorId;
+  const canonicalVisitPatientId = canonicalById.get(visitPatientId) ?? visitPatientId;
   return patients.filter(patient => (canonicalById.get(patient.id) ?? patient.id) === patient.id).flatMap(patient => {
+    if (canonicalVisitPatientId && patient.id !== canonicalVisitPatientId) return [];
     const ids = new Set([patient.id, ...(patient.linkedPatientIds ?? [])]);
     const records = [patient, ...(patient.linkedPatientIdentities ?? []).filter(record => ids.has(record.id)),
       ...[...ids].filter(id => id !== patient.id).map(id => e.patients[id]).filter(Boolean)];
     if (!records.some(record => matchesPatient(record, params.search, { includeEmail: !path.endsWith("/walk-in-patients") }))) return [];
     const archived = Boolean(patient.isArchived ?? patient.archivedAt ?? patient.archive);
-    if ((params.view === "ARCHIVED") !== archived) return [];
+    if (!visitPatientId && (params.view === "ARCHIVED") !== archived) return [];
     const visits = Object.values(e.appointments).filter(visit => ids.has(visit.patient?.id) && inDoctorScope(visit) && (!completedOnly || visit.status === "COMPLETED"));
     const history = new Map(records.flatMap(record => record.visitHistory ?? []).filter(inDoctorScope).map(visit => [visit.id, visit]));
     for (const visit of visits) {
@@ -177,6 +179,16 @@ function patientDirectoryRows(account, path, params) {
 export function localRead(account, config) {
   const path = requestPath(config), p = requestParams(config), e = ensureEntities(account);
   const doctors = account.doctors ?? [];
+  const patientVisitId = path.match(/^\/doctor\/appointments\/([^/]+)\/patient$/)?.[1];
+  if (patientVisitId) {
+    const visit = e.appointments[patientVisitId];
+    const assignedDoctorId = account.grant?.doctorId;
+    requireValue(assignedDoctorId && visit?.patient?.id && (visit.doctor?.id ?? visit.doctorId) === assignedDoctorId,
+      "This visit is unavailable on this device. Reconnect to load patient information.");
+    const [patient] = patientDirectoryRows(account, "/doctor/patients", {}, visit.patient.id);
+    requireValue(patient?.dateOfBirth, "This patient information is unavailable on this device. Reconnect to load it.");
+    return { patient: { ...patient, offlineSnapshot: true } };
+  }
   if (path === "/auth/me") return { user: roleOf(account.user) === "DOCTOR" ? { ...account.user, displayName: formatDoctorName(account.user.displayName) } : account.user };
   if (path === "/doctor/managed-concerns") return {
     concerns: Object.values(e.concerns).filter(row => row.isActive !== false)
@@ -206,17 +218,22 @@ export function localRead(account, config) {
     }
     return clinicAvailability(account, doctor, p.date);
   }
-  if (path === "/doctor/appointments" && p.view === "QUEUE_HISTORY") {
+  if (path === "/doctor/appointments" && ["QUEUE_HISTORY", "QUEUE_HISTORY_DAY"].includes(p.view)) {
     const today = hospitalClock().date, assignedDoctorId = account.grant?.doctorId;
+    const byDay = p.view === "QUEUE_HISTORY_DAY";
+    if (byDay) requireValue(!p.date || p.date <= today, "Select today or an earlier visit date for queue history.");
     const terms = (p.search ?? "").trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const rows = Object.values(e.appointments).filter(a => {
-      const patientName = name(a.patient ?? {}).toLowerCase();
-      return a.bookingPath === "SCHEDULE" && closed.has(a.status) && date(a.appointmentDate) <= today &&
-        (!assignedDoctorId || a.doctor?.id === assignedDoctorId) &&
-        (!p.date || date(a.appointmentDate) === p.date) && (!p.status || a.status === p.status) &&
-        terms.every(term => patientName.includes(term));
-    }).sort((a, b) => date(b.appointmentDate).localeCompare(date(a.appointmentDate)) ||
-      String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")) || b.id.localeCompare(a.id));
+    const scoped = Object.values(e.appointments).filter(a =>
+      a.bookingPath === "SCHEDULE" && closed.has(a.status) && date(a.appointmentDate) <= today &&
+      (!assignedDoctorId || (a.doctor?.id ?? a.doctorId) === assignedDoctorId));
+    const dates = byDay ? [...new Set(scoped.map(a => date(a.appointmentDate)))].sort().reverse() : [];
+    const visitDate = p.date || dates[0] || null;
+    const rows = scoped.filter(a => (!visitDate || date(a.appointmentDate) === visitDate) &&
+      (!p.status || a.status === p.status) && terms.every(term => name(a.patient ?? {}).toLowerCase().includes(term)))
+      .sort((a, b) => (byDay
+        ? (a.queue?.queueNumber ?? Infinity) - (b.queue?.queueNumber ?? Infinity)
+        : date(b.appointmentDate).localeCompare(date(a.appointmentDate))) ||
+        String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")) || b.id.localeCompare(a.id));
     const page = Math.min(100000, Math.max(1, Math.trunc(Number(p.page) || 1)));
     const pageSize = Math.min(50, Math.max(1, Math.trunc(Number(p.pageSize) || 10)));
     const summary = rows.reduce((counts, row) => ({ ...counts, [row.status]: (counts[row.status] ?? 0) + 1 }), { total: rows.length });
@@ -225,6 +242,11 @@ export function localRead(account, config) {
         queue: a.queue ? { ...a.queue, session: { ...a.queue.session, ...e.sessions[a.queue.session?.id] } } : null })),
       summary,
       pageInfo: { page, pageSize, total: rows.length, pageCount: Math.max(1, Math.ceil(rows.length / pageSize)) },
+      ...(byDay ? {
+        visitDate,
+        previousVisitDate: dates.find(day => day < visitDate) ?? null,
+        nextVisitDate: dates.findLast(day => day > visitDate) ?? null,
+      } : {}),
       offlineSnapshot: true,
     };
   }
@@ -530,16 +552,20 @@ export function projectCommand(account, config, kind, action) {
       }
     }
     else {
-      requireValue(typeof b.diagnosis === "string" && b.diagnosis.trim().length >= 3 && b.diagnosis.length <= 1000, "Enter a diagnosis between 3 and 1,000 characters.");
-      requireValue(appointment.status === "IN_CONSULTATION" || appointment.queue?.status === "SERVING", "Start this consultation before saving its diagnosis.");
-      appointment.diagnosis = b.diagnosis.trim();
+      const updatesDiagnosis = b.diagnosis !== undefined;
+      if (!b.finishConsultation || updatesDiagnosis) {
+        requireValue(typeof b.diagnosis === "string" && b.diagnosis.trim().length >= 3 && b.diagnosis.trim().length <= 1000, "Enter a diagnosis between 3 and 1,000 characters.");
+      }
+      requireValue(appointment.status === "IN_CONSULTATION" && appointment.queue?.status === "SERVING", "Only the consultation currently in progress can be updated.");
+      if (updatesDiagnosis) appointment.diagnosis = b.diagnosis.trim();
       if (b.finishConsultation) {
         appointment.status = "COMPLETED";
-        if (appointment.queue) {
-          appointment.queue.status = "COMPLETED"; mark("queue", appointment.queue.id);
-          const session = e.sessions[appointment.queue.session?.id];
-          if (session?.currentlyServingNumber === appointment.queue.queueNumber) { session.currentlyServingNumber = null; mark("queueSession", session.id); }
-        }
+        appointment.completedAt = now;
+        appointment.queue.status = "COMPLETED";
+        appointment.queue.completedAt = now;
+        mark("queue", appointment.queue.id);
+        const session = e.sessions[appointment.queue.session?.id];
+        if (session?.currentlyServingNumber === appointment.queue.queueNumber) { session.currentlyServingNumber = null; mark("queueSession", session.id); }
       }
     }
     mark("appointment", id); return output({ appointment, message: "Visit change saved on this device." });

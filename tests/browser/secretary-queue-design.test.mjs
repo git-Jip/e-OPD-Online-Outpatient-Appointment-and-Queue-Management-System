@@ -102,6 +102,7 @@ try {
     };
   })];
   const historyReads = [];
+  const patientReads = [];
   let rows = [];
   let hasTodaySession = false;
   let pastReadGate = null;
@@ -114,6 +115,13 @@ try {
   await page.route("**/api/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    const patientVisit = url.pathname.match(/^\/api\/doctor\/appointments\/([^/]+)\/patient$/u);
+    if (request.method() === "GET" && patientVisit) {
+      patientReads.push(patientVisit[1]);
+      const visit = historyRows.find((record) => record.id === patientVisit[1]);
+      assert.ok(visit);
+      return route.fulfill({ json: { patient: { ...visit.patient, latestAppointment: visit } } });
+    }
     if (request.method() === "GET" && url.pathname === "/api/doctor/appointments") {
       if (url.searchParams.get("view") === "QUEUE_HISTORY_DAY") {
         const params = Object.fromEntries(url.searchParams);
@@ -425,6 +433,11 @@ try {
   await expect(historyTable.getByRole("row")).toHaveCount(11);
   await expect(historyTable.getByRole("columnheader")).toHaveText(["Queue no.", "Patient", "Status"]);
   await expect(historyTable.getByRole("rowheader").filter({ hasText: finished.patient.name })).toBeVisible();
+  await historyTable.getByRole("button", { name: finished.patient.name, exact: true }).click();
+  const patientDialog = page.getByRole("dialog", { name: finished.patient.name, exact: true });
+  await expect(patientDialog.getByRole("heading", { name: "Personal details", exact: true })).toBeVisible();
+  assert.deepEqual(patientReads, [finished.id]);
+  await patientDialog.getByRole("button", { name: "Close", exact: true }).click();
   await expect(historyTable.getByText("History Patient M", { exact: true })).toHaveCount(0);
   await expect(historyPanel.getByRole("heading", { name: "October 29, 2026", exact: true })).toBeVisible();
   await expect(historyDate).toHaveValue(latestHistoryDate);
@@ -539,7 +552,7 @@ try {
   await expect(row(pastVisit.patient.name)).toBeVisible();
   await expect(page.getByRole("article")).toHaveCount(pastRows.length - 1);
   await expect(page.getByText("Past queue · View only", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button")).toHaveCount(0);
+  await expect(page.getByRole("button").and(page.locator(':not([aria-haspopup="dialog"])'))).toHaveCount(0);
   await expect(page.locator("summary")).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Register walk-in", exact: true })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Review priority claims", exact: true })).toHaveCount(0);
@@ -548,7 +561,7 @@ try {
     session.status = status;
     await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("queue-fixture-refresh")));
     await expect(page.getByText(status, { exact: true })).toBeVisible();
-    await expect(page.getByRole("button")).toHaveCount(0);
+    await expect(page.getByRole("button").and(page.locator(':not([aria-haspopup="dialog"])'))).toHaveCount(0);
   }
   assert.equal(writes.length, writesBeforeHistory, "Past queue browsing must not issue queue, priority, notification, session or assignment writes.");
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -570,7 +583,7 @@ try {
   await page.clock.setSystemTime(new Date("2026-10-31T00:00:01+08:00"));
   await page.clock.fastForward(30_001);
   await expect(page.getByText("Past queue · View only", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button")).toHaveCount(0);
+  await expect(page.getByRole("button").and(page.locator(':not([aria-haspopup="dialog"])'))).toHaveCount(0);
   await expect(page.locator("summary")).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Register walk-in", exact: true })).toHaveCount(0);
   await expect(dateField).toHaveValue(today);

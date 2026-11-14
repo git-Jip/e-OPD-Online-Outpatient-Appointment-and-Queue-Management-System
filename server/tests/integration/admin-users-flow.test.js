@@ -171,6 +171,15 @@ try {
   });
   scopedAppointmentId = secretaryScopedAppointment.id;
 
+  const appointmentPatientPath = `/doctor/appointments/${scopedAppointmentId}/patient`;
+  const secretaryHeaders = { Authorization: `Bearer ${secretaryLogin.accessToken}` };
+  const { patient: firstVisitPatient } = await request(appointmentPatientPath, { headers: secretaryHeaders });
+  assert.equal(firstVisitPatient.id, assignedPatient.id);
+  assert.equal(firstVisitPatient.addressLine, assignedPatient.addressLine);
+  assert.equal(firstVisitPatient.latestAppointment.id, scopedAppointmentId);
+  assert.deepEqual(firstVisitPatient.visitHistory, []);
+  await assert.rejects(request(appointmentPatientPath, { headers: adminHeaders }), /^Error: 403:/);
+
   const secretaryPatients = await request("/doctor/patients", {
     headers: { Authorization: `Bearer ${secretaryLogin.accessToken}` },
   });
@@ -204,6 +213,10 @@ try {
     method: "POST",
     body: JSON.stringify({ email: doctorEmail, password }),
   });
+  const { patient: completedVisitPatient } = await request(appointmentPatientPath, {
+    headers: { Authorization: `Bearer ${managedDoctorLogin.accessToken}` },
+  });
+  assert.equal(completedVisitPatient.visitHistory[0].diagnosis, "Completed consultation record check");
   const doctorRecords = await request(
     `/doctor/patients?records=COMPLETED&search=${encodeURIComponent(
       assignedPatient.lastName,

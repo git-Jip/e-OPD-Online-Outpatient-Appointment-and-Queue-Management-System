@@ -34,6 +34,7 @@ import {
   createDoctorSchedule,
   createDoctorSchedulesBatch,
   deleteDoctorSchedule,
+  getDoctorAppointmentPatient,
   getDoctorModuleProfile,
   getSecretaryPriorityDocument,
   listDoctorAppointments,
@@ -189,6 +190,13 @@ export async function getAppointments(req, res) {
   const query = doctorAppointmentQuerySchema.parse(req.query);
   const result = await listDoctorAppointments(req.auth.userId, query);
   res.json(result);
+}
+
+export async function getAppointmentPatient(req, res) {
+  const { id } = doctorModuleIdSchema.parse(req.params);
+  const patient = await getDoctorAppointmentPatient(req.auth.userId, id);
+  await auditSensitiveAccess(req, "PATIENT", [patient.id]);
+  res.json({ patient });
 }
 
 export async function markAppointmentNoShow(req, res) {

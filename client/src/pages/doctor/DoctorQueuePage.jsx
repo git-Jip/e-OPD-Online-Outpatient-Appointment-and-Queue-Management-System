@@ -3,11 +3,13 @@ import { ConfirmDialog } from "../../components/common/ConfirmDialog.jsx";
 import { CancellationReasonField } from "../../components/appointments/CancellationReasonField.jsx";
 import { DiagnosisInput } from "../../components/common/DiagnosisInput.jsx";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
+import { AppointmentPatientButton, AppointmentPatientDialog } from "../../components/patient/AppointmentPatientDialog.jsx";
 import { LineIcon } from "../../components/navigation/LineIcon.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
 import {
   cancelDoctorAppointmentsByDate,
+  finishDoctorAppointmentConsultation,
   getDoctorAppointments,
   saveDoctorAppointmentDiagnosis,
 } from "../../services/doctorModuleService.js";
@@ -16,7 +18,7 @@ import { formatLongDate } from "../../utils/date.js";
 import { summarizeSecretaryQueue } from "../../utils/secretaryQueueSummary.js";
 const cancellableStatuses = new Set(["PENDING", "CONFIRMED", "CHECKED_IN", "IN_QUEUE"]);
 
-function QueuePatient({ appointment, nextQueueId, onDiagnosisSaved, readOnly }) {
+function QueuePatient({ appointment, nextQueueId, onDiagnosisSaved, onOpenPatient, readOnly }) {
   const { queue, patient } = appointment;
   const [editing, setEditing] = useState(false);
   const [diagnosis, setDiagnosis] = useState("");
@@ -33,14 +35,18 @@ function QueuePatient({ appointment, nextQueueId, onDiagnosisSaved, readOnly }) 
     }
   }, [canRecordDiagnosis]);
 
-  async function saveDiagnosis(event) {
-    event.preventDefault();
-    if (!canRecordDiagnosis || appointment.appointmentDate.slice(0, 10) < getHospitalDateText() || diagnosis.trim().length < 3 || savingRef.current) return;
+  async function finishConsultation(diagnosisToSave) {
+    if (!canRecordDiagnosis || appointment.appointmentDate.slice(0, 10) < getHospitalDateText() || savingRef.current) return;
+    if (diagnosisToSave !== undefined && diagnosisToSave.length < 3) return;
     savingRef.current = true;
     setSaving(true);
     setError("");
     try {
-      await saveDoctorAppointmentDiagnosis(appointment.id, diagnosis.trim(), { finishConsultation: true });
+      if (diagnosisToSave === undefined) {
+        await finishDoctorAppointmentConsultation(appointment.id);
+      } else {
+        await saveDoctorAppointmentDiagnosis(appointment.id, diagnosisToSave, { finishConsultation: true });
+      }
       setEditing(false);
       await onDiagnosisSaved();
     } catch (requestError) {
@@ -62,7 +68,9 @@ function QueuePatient({ appointment, nextQueueId, onDiagnosisSaved, readOnly }) 
       </div>
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className="break-words font-semibold text-ink">{patient.name}</h3>
+          <h3 className="break-words font-semibold text-ink">
+            <AppointmentPatientButton appointment={appointment} onOpen={onOpenPatient} />
+          </h3>
           {queue && queue.status !== "WAITING" ? <StatusBadge kind="queue" status={queue.status} label={queue.status === "SERVING" && !readOnly ? "Now serving" : undefined} /> : null}
           {!queue ? (
             <StatusBadge kind="appointment" status={appointment.status} label={appointment.status === "CONFIRMED" ? "Awaiting arrival" : "Checked in"} />
@@ -79,10 +87,13 @@ function QueuePatient({ appointment, nextQueueId, onDiagnosisSaved, readOnly }) 
           <button type="button" onClick={() => { setDiagnosis(appointment.diagnosis ?? ""); setEditing(true); setError(""); }} disabled={saving} className="primary-action px-4 py-2 text-sm disabled:opacity-60">
             {appointment.diagnosis ? "Edit diagnosis" : "Record diagnosis"}
           </button>
+          <button type="button" onClick={() => finishConsultation()} disabled={saving} aria-busy={saving} className="quiet-action px-4 py-2 text-sm disabled:opacity-60">
+            {saving ? "Finishing..." : "Finish"}
+          </button>
         </div>
       ) : null}
       {canRecordDiagnosis && editing ? (
-          <form onSubmit={saveDiagnosis} className="col-start-2 min-w-0 rounded-xl border border-hairline bg-white p-4 xl:col-span-2">
+          <form onSubmit={(event) => { event.preventDefault(); finishConsultation(diagnosis.trim()); }} className="col-start-2 min-w-0 rounded-xl border border-hairline bg-white p-4 xl:col-span-2">
             <p className="mb-3 text-sm text-ink-soft">Saving the diagnosis finishes this consultation and moves the visit to history.</p>
             <DiagnosisInput value={diagnosis} onChange={(event) => setDiagnosis(event.target.value)} disabled={saving} />
             <div className="mt-3 flex flex-wrap gap-2">
@@ -99,6 +110,7 @@ function QueuePatient({ appointment, nextQueueId, onDiagnosisSaved, readOnly }) 
 
 export function DoctorQueuePage() {
   const [date, setDate] = useState(getHospitalDateText);
+  const [patientAppointment, setPatientAppointment] = useState(null);
   const [appointments, setAppointments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -245,8 +257,8 @@ export function DoctorQueuePage() {
           </div>
         ) : (
           <div className="divide-y divide-hairline">
-            {awaitingQueue.map((appointment) => <QueuePatient key={appointment.id} appointment={appointment} readOnly={isPastDate} onDiagnosisSaved={loadQueue} />)}
-            {queued.map((appointment) => <QueuePatient key={appointment.id} appointment={appointment} readOnly={isPastDate} nextQueueId={nextWaiting?.queue.id} onDiagnosisSaved={loadQueue} />)}
+            {awaitingQueue.map((appointment) => <QueuePatient key={appointment.id} appointment={appointment} readOnly={isPastDate} onDiagnosisSaved={loadQueue} onOpenPatient={setPatientAppointment} />)}
+            {queued.map((appointment) => <QueuePatient key={appointment.id} appointment={appointment} readOnly={isPastDate} nextQueueId={nextWaiting?.queue.id} onDiagnosisSaved={loadQueue} onOpenPatient={setPatientAppointment} />)}
           </div>
         )}
       </div>
@@ -265,6 +277,9 @@ export function DoctorQueuePage() {
       >
         <CancellationReasonField value={cancellationReason} onChange={setCancellationReason} disabled={cancelling} />
       </ConfirmDialog>
+      {patientAppointment ? (
+        <AppointmentPatientDialog key={patientAppointment.id} appointment={patientAppointment} onClose={() => setPatientAppointment(null)} />
+      ) : null}
     </section>
   );
 }

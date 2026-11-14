@@ -86,7 +86,7 @@ try {
       writes.push({ method: request.method(), path: url.pathname, body });
       if (refuseSave) return route.fulfill({ status: 409, json: { message: "Unable to finish this visit. Please try again." } });
       if (saveGate) await saveGate;
-      active.diagnosis = body.diagnosis;
+      if (body.diagnosis !== undefined) active.diagnosis = body.diagnosis;
       if (body.finishConsultation) {
         active.status = "COMPLETED";
         active.queue.status = "COMPLETED";
@@ -100,6 +100,9 @@ try {
   const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
   await page.goto(`${origin}/doctor/queue`);
   const row = (id) => page.getByRole("article").filter({ has: page.getByRole("heading", { name: `Patient ${id}`, exact: true }) });
+  const consultationActions = (visitRow) => visitRow.getByRole("button", {
+    name: /^(Finish|Record diagnosis|Edit diagnosis|Save diagnosis and finish)$/,
+  });
   const unsaved = row("unsaved");
   await expect(row("waiting")).toBeVisible();
   await expect(row("waiting").getByText("Next up", { exact: true })).toBeVisible();
@@ -124,7 +127,7 @@ try {
   await expect(unsaved.getByRole("textbox", { name: "Diagnosis", exact: true })).toHaveCount(0);
   await expect(unsaved.getByText("COMPLETED", { exact: true })).toBeVisible();
   await expect(unsaved.getByText("Diagnosis: Viral respiratory infection", { exact: true })).toBeVisible();
-  await expect(unsaved.getByRole("button")).toHaveCount(0);
+  await expect(consultationActions(unsaved)).toHaveCount(0);
 
   active = visit("saved", "Saved earlier diagnosis");
   await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("fixture-refresh")));
@@ -142,15 +145,31 @@ try {
   releaseSave();
   saveGate = null;
   await expect(saved.getByText("COMPLETED", { exact: true })).toBeVisible();
-  await expect(saved.getByRole("button")).toHaveCount(0);
+  await expect(consultationActions(saved)).toHaveCount(0);
   await page.screenshot({ path: path.join(temporaryDirectory, "doctor-queue-finished.png"), fullPage: true });
+
+  active = visit("no-diagnosis", null);
+  await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("fixture-refresh")));
+  const noDiagnosis = row("no-diagnosis");
+  const finishOnly = noDiagnosis.getByRole("button", { name: "Finish", exact: true });
+  await expect(noDiagnosis.getByRole("button", { name: "Record diagnosis", exact: true })).toBeVisible();
+  await expect(row("waiting").getByRole("button", { name: "Finish", exact: true })).toHaveCount(0);
+  refuseSave = true;
+  await finishOnly.click();
+  await expect(noDiagnosis.getByRole("alert")).toHaveText("Unable to finish this visit. Please try again.");
+  refuseSave = false;
+  await finishOnly.click();
+  await expect(noDiagnosis.getByText("COMPLETED", { exact: true })).toBeVisible();
+  await expect(consultationActions(noDiagnosis)).toHaveCount(0);
+  assert.deepEqual(writes.at(-1).body, { finishConsultation: true });
+  assert.equal(active.diagnosis, null);
 
   const beforeHistory = writes.length;
   await page.getByLabel("Queue date", { exact: true }).fill("2026-11-02");
   await expect(row("past")).toBeVisible();
   await expect(page.getByText("Past queue · View only", { exact: true })).toBeVisible();
   await expect(row("past").getByText("Diagnosis: Previously recorded diagnosis", { exact: true })).toBeVisible();
-  await expect(row("past").getByRole("button")).toHaveCount(0);
+  await expect(consultationActions(row("past"))).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "Diagnosis", exact: true })).toHaveCount(0);
   assert.equal(writes.length, beforeHistory);
   assert.ok(writes.every((write) => write.body.finishConsultation === true));
