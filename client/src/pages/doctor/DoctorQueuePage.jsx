@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog.jsx";
+import { CancellationReasonField } from "../../components/appointments/CancellationReasonField.jsx";
 import { DiagnosisInput } from "../../components/common/DiagnosisInput.jsx";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import { LineIcon } from "../../components/navigation/LineIcon.jsx";
@@ -103,6 +104,7 @@ export function DoctorQueuePage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [cancelDate, setCancelDate] = useState("");
+  const [cancellationReason, setCancellationReason] = useState("");
   const [cancelling, setCancelling] = useState(false);
   const [cancellationError, setCancellationError] = useState("");
   const cancellingRef = useRef(false);
@@ -153,7 +155,8 @@ export function DoctorQueuePage() {
   const hasQueueRecords = queued.length > 0 || awaitingQueue.length > 0;
 
   async function cancelRemainingQueue() {
-    if (!cancelDate || cancelDate < getHospitalDateText() || cancellingRef.current) return;
+    const reason = cancellationReason.trim();
+    if (!cancelDate || cancelDate < getHospitalDateText() || cancellingRef.current || !reason) return;
     cancellingRef.current = true;
     setCancelling(true);
     setCancellationError("");
@@ -161,7 +164,7 @@ export function DoctorQueuePage() {
       const result = await cancelDoctorAppointmentsByDate({
         appointmentDate: cancelDate,
         bookingPath: "SCHEDULE",
-        reason: "Doctor cancelled the remaining by-schedule queue.",
+        reason,
       });
       setCancelDate("");
       setMessage(`${result.cancelledAppointments} remaining queue visits cancelled. Patients will be notified.`);
@@ -221,7 +224,7 @@ export function DoctorQueuePage() {
               </div>
             ) : null}
             {!isPastDate && !loading && remainingCount > 0 ? (
-              <button type="button" disabled={cancelling} onClick={() => { setCancellationError(""); setCancelDate(date); }} className="rounded-xl border border-danger-200 px-4 py-2.5 text-sm font-semibold text-danger-700 hover:bg-danger-50 disabled:opacity-50">
+              <button type="button" disabled={cancelling} onClick={() => { setCancellationError(""); setCancellationReason(""); setCancelDate(date); }} className="rounded-xl border border-danger-200 px-4 py-2.5 text-sm font-semibold text-danger-700 hover:bg-danger-50 disabled:opacity-50">
                 Cancel remaining queue
               </button>
             ) : null}
@@ -255,10 +258,13 @@ export function DoctorQueuePage() {
         cancelLabel="Keep queue"
         tone="danger"
         busy={cancelling}
+        confirmDisabled={!cancellationReason.trim()}
         error={cancellationError}
         onConfirm={cancelRemainingQueue}
         onCancel={() => { if (!cancellingRef.current) setCancelDate(""); }}
-      />
+      >
+        <CancellationReasonField value={cancellationReason} onChange={setCancellationReason} disabled={cancelling} />
+      </ConfirmDialog>
     </section>
   );
 }

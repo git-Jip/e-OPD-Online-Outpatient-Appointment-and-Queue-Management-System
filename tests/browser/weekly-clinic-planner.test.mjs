@@ -367,6 +367,7 @@ try {
   await expect(dialog).toContainText("Consultations already in progress can finish.");
   const clinicDateTrigger = dialog.getByRole("button", { name: "Clinic date", exact: true });
   const cancelClinicDate = dialog.getByRole("button", { name: "Cancel clinic date", exact: true });
+  const cancellationReason = dialog.getByRole("textbox", { name: "Cancellation reason" });
   await expect(dialog.getByRole("alert")).toContainText("Clinic dates are temporarily unavailable.");
   await expect(clinicDateTrigger).toBeDisabled();
   await expect(cancelClinicDate).toBeDisabled();
@@ -404,6 +405,10 @@ try {
   await page.screenshot({ path: path.join(output, "clinic-cancellation-calendar-320.png"), fullPage: true });
   await cancellationCalendar.locator(`button[data-date="${clinicDate}"]`).click();
   await expect(cancellationCalendar).toHaveCount(0);
+  await expect(cancelClinicDate).toBeDisabled();
+  await cancellationReason.fill("   ");
+  await expect(cancelClinicDate).toBeDisabled();
+  await cancellationReason.fill("  The clinic is closed for maintenance.  ");
   await expect(cancelClinicDate).toBeEnabled();
   await page.setViewportSize({ width: 1440, height: 1000 });
   const writesBeforeCancellation = writes.length;
@@ -414,11 +419,12 @@ try {
   await expect(dialog).toHaveCount(0);
   assert.equal(writes.length, writesBeforeCancellation + 1, "Repeated cancellation submits must issue one request.");
   assert.ok(writes.at(-1).path.endsWith("/appointment-cancellations"));
-  assert.deepEqual(writes.at(-1).data, { scheduleId: "legacy-schedule", appointmentDate: clinicDate });
+  assert.deepEqual(writes.at(-1).data, { scheduleId: "legacy-schedule", appointmentDate: clinicDate, reason: "The clinic is closed for maintenance." });
 
   await mondaySchedule.click();
   await scheduleActions.getByRole("button", { name: /^Cancel a clinic date/ }).click();
   await expect(dialog).toBeVisible();
+  await expect(cancellationReason).toHaveValue("");
   await expect(clinicDateTrigger).toBeEnabled();
   await expect(cancelClinicDate).toBeDisabled();
   await clinicDateTrigger.click();

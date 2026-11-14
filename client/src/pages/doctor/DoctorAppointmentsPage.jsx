@@ -5,12 +5,13 @@ import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import { AppointmentDatePicker } from "../../components/appointments/AppointmentDatePicker.jsx";
+import { CancellationReasonField } from "../../components/appointments/CancellationReasonField.jsx";
 import { PriorityRequestSummary } from "../../components/appointments/PriorityRequestSummary.jsx";
 import { AppointmentVisitStatus } from "../../components/appointments/AppointmentVisitState.jsx";
 import { getApiError } from "../../services/api.js";
 import {
   callSecretaryAppointmentPatient,
-  cancelDoctorAppointment,
+  cancelDoctorAppointmentsByDate,
   finishDoctorAppointmentConsultation,
   getDoctorAppointments,
   markDoctorAppointmentNoShow,
@@ -23,6 +24,7 @@ import {
   isAppointmentStartReached,
 } from "../../utils/appointmentCheckInWindow.js";
 import { Pager } from "../../components/common/Pager.jsx";
+import { formatLongDate } from "../../utils/date.js";
 
 const historyStatuses = [
   "COMPLETED",
@@ -167,8 +169,11 @@ export function DoctorAppointmentsPage({
   // Open on today; other dates keep future bookings accessible.
   const [view, setView] = useState(defaultDoctorView);
   const [date, setDate] = useState("");
-  const [cancelId, setCancelId] = useState("");
-  const [reason, setReason] = useState("");
+  const [cancellationDate, setCancellationDate] = useState("");
+  const [cancellationReason, setCancellationReason] = useState("");
+  const [cancellationBusy, setCancellationBusy] = useState(false);
+  const [cancellationError, setCancellationError] = useState("");
+  const cancellationActionRef = useRef(false);
   const [diagnosisId, setDiagnosisId] = useState("");
   const [diagnosis, setDiagnosis] = useState("");
   const [savingDiagnosisId, setSavingDiagnosisId] = useState("");
@@ -196,6 +201,10 @@ export function DoctorAppointmentsPage({
   const appointments = isOtherDateView && date
     ? viewAppointments.filter((appointment) => appointment.appointmentDate === date)
     : viewAppointments;
+  const bulkDate = view === "TODAY" ? today : isOtherDateView ? date : "";
+  const canCancelDate = bulkDate && appointments.some((appointment) =>
+    appointment.appointmentDate === bulkDate && cancellable.includes(appointment.status),
+  );
 
   const loadAppointments = useCallback(async () => {
     const load = appointmentLoadRef.current;
@@ -270,17 +279,29 @@ export function DoctorAppointmentsPage({
     }
   }, [appointments, diagnosisId]);
 
-  async function handleCancellation(appointmentId) {
-    setError("");
+  function openCancellation() {
+    setCancellationDate(bulkDate);
+    setCancellationReason("");
+    setCancellationError("");
+  }
+
+  async function confirmCancellation() {
+    const reason = cancellationReason.trim();
+    if (cancellationActionRef.current || !cancellationDate || !reason) return;
+    cancellationActionRef.current = true;
+    setCancellationBusy(true);
+    setCancellationError("");
     setMessage("");
     try {
-      await cancelDoctorAppointment(appointmentId, reason);
-      setMessage("Appointment cancelled and the patient was notified.");
-      setCancelId("");
-      setReason("");
+      const result = await cancelDoctorAppointmentsByDate({ appointmentDate: cancellationDate, bookingPath: "APPOINTMENT", reason });
+      setMessage(result.message);
+      setCancellationDate("");
       await loadAppointments();
     } catch (requestError) {
-      setError(getApiError(requestError));
+      setCancellationError(getApiError(requestError));
+    } finally {
+      cancellationActionRef.current = false;
+      setCancellationBusy(false);
     }
   }
 
@@ -469,6 +490,12 @@ export function DoctorAppointmentsPage({
   const historyCount = showSecretaryViews
     ? `${secretaryCompleted.length} completed · ${secretaryOtherOutcomes.length} other outcomes`
     : `${appointments.length} ${appointments.length === 1 ? "history record" : "history records"}`;
+  const cancelAllButton = canCancelDate ? (
+    <button type="button" onClick={openCancellation} disabled={cancellationBusy}
+      className="quiet-action px-4 py-2 text-sm text-danger-700 disabled:opacity-60">
+      Cancel appointments
+    </button>
+  ) : null;
 
   return (
     <section>
@@ -496,9 +523,12 @@ export function DoctorAppointmentsPage({
               </button>
             ))}
           </nav>
-          <p className="px-1 text-sm font-medium text-ink-soft">
-            {isHistoryView ? historyCount : `${bookedCount}${view === "TODAY" ? " today" : ""}`}
-          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="px-1 text-sm font-medium text-ink-soft">
+              {isHistoryView ? historyCount : `${bookedCount}${view === "TODAY" ? " today" : ""}`}
+            </p>
+            {view === "TODAY" ? cancelAllButton : null}
+          </div>
         </div>
         {showDateFilter ? (
           <div className="flex flex-wrap items-end gap-3 rounded-b-2xl border-t border-hairline bg-canvas-soft/40 px-4 py-3 sm:justify-end">
@@ -524,6 +554,7 @@ export function DoctorAppointmentsPage({
                 />
               </label>
             )}
+            {isOtherDateView ? cancelAllButton : null}
             {date ? (
               <button type="button" onClick={() => setDate("")} className="quiet-action mb-0.5 px-4 py-2 text-sm">
                 {isOtherDateView ? "Show All" : "Clear date"}
@@ -795,6 +826,8 @@ export function DoctorAppointmentsPage({
             const isWaitingForTurn =
               !showSecretaryViews &&
               ["WAITING", "CALLED"].includes(appointment.queue?.status);
+            const callOnVisitDate = showSecretaryViews && !appointment.queue &&
+              appointment.status === "CONFIRMED" && callWindow.phase === "OTHER_DATE";
 
             return (
               <article
@@ -923,114 +956,63 @@ export function DoctorAppointmentsPage({
                   </p>
                   {noShowButton}
                 </div>
-              ) : cancellable.includes(appointment.status) ? (
-                cancelId === appointment.id ? (
-                  <div className="mt-4 rounded-xl border border-danger-100 bg-danger-50/80 p-4">
-                    <p className="text-sm font-semibold text-danger-900">
-                      Cancel this appointment
-                    </p>
-                    <p className="mt-1 text-sm leading-6 text-danger-700">
-                      This cancels only this patient&apos;s appointment and
-                      sends them a notification.
-                    </p>
-                    <label className="block text-sm font-medium text-ink">
-                      Note for patient (optional)
-                      <textarea
-                        rows="2"
-                        maxLength="500"
-                        value={reason}
-                        onChange={(event) => setReason(event.target.value)}
-                        className="aesthetic-input mt-2"
-                      />
-                    </label>
-                    <div className="mt-3 flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleCancellation(appointment.id)}
-                        className="rounded-xl bg-danger-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-danger-700"
-                      >
-                        Confirm
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCancelId("");
-                          setReason("");
-                        }}
-                        className="quiet-action px-4 py-2 text-sm"
-                      >
-                        Keep appointment
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    {canCallQueue ? (
-                      <button
-                        type="button"
-                        onClick={() => handleCallPatient(appointment.id)}
-                        disabled={queueBusy || assigningAppointmentId === appointment.id}
-                        className="primary-action rounded-xl px-4 py-2 text-sm disabled:opacity-60"
-                      >
-                        {assigningAppointmentId === appointment.id
-                          ? "Calling..."
-                          : "Call patient"}
-                      </button>
-                    ) : null}
-                    {canServeQueue ? (
-                      <button
-                        type="button"
-                        onClick={() => handleQueueStatus(appointment.queue.id, "SERVING")}
-                        disabled={queueBusy || assigningAppointmentId === appointment.id}
-                        className="primary-action rounded-xl px-4 py-2 text-sm disabled:opacity-60"
-                      >
-                        {queueActionKey === `${appointment.queue.id}:SERVING`
-                          ? "Starting..."
-                          : "Serve now"}
-                      </button>
-                    ) : null}
-                    {canSkipQueue ? (
-                      <button
-                        type="button"
-                        onClick={() => handleQueueStatus(appointment.queue.id, "SKIPPED")}
-                        disabled={queueBusy || assigningAppointmentId === appointment.id}
-                        className="quiet-action rounded-xl px-4 py-2 text-sm disabled:opacity-60"
-                      >
-                        {queueActionKey === `${appointment.queue.id}:SKIPPED`
-                          ? "Updating..."
-                          : "Skip"}
-                      </button>
-                    ) : null}
-                    {canAssignQueue ? (
-                      <button
-                        type="button"
-                        onClick={() => handleCallPatient(appointment.id)}
-                        disabled={assigningAppointmentId === appointment.id}
-                        className="primary-action rounded-xl px-4 py-2 text-sm disabled:opacity-60"
-                      >
-                        {assigningAppointmentId === appointment.id
-                          ? "Calling..."
-                          : "Call patient"}
-                      </button>
-                    ) : null}
-                    {showSecretaryViews &&
-                    !appointment.queue &&
-                    appointment.status === "CONFIRMED" &&
-                    callWindow.phase === "OTHER_DATE" ? (
-                      <p className="rounded-xl border border-hairline bg-canvas-soft px-4 py-2 text-sm font-semibold text-ink-soft">
-                        Call patient on the appointment date, once the patient is at the clinic.
-                      </p>
-                    ) : null}
+              ) : (canCallQueue || canServeQueue || canSkipQueue || canAssignQueue || noShowButton || callOnVisitDate) ? (
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {canCallQueue ? (
                     <button
                       type="button"
-                      onClick={() => setCancelId(appointment.id)}
-                      className="rounded-xl border border-danger-200 bg-white px-4 py-2 text-sm font-semibold text-danger-700 transition hover:border-danger-300 hover:bg-danger-50"
+                      onClick={() => handleCallPatient(appointment.id)}
+                      disabled={queueBusy || assigningAppointmentId === appointment.id}
+                      className="primary-action rounded-xl px-4 py-2 text-sm disabled:opacity-60"
                     >
-                      Cancel appointment
+                      {assigningAppointmentId === appointment.id
+                        ? "Calling..."
+                        : "Call patient"}
                     </button>
-                    {noShowButton}
-                  </div>
-                )
+                  ) : null}
+                  {canServeQueue ? (
+                    <button
+                      type="button"
+                      onClick={() => handleQueueStatus(appointment.queue.id, "SERVING")}
+                      disabled={queueBusy || assigningAppointmentId === appointment.id}
+                      className="primary-action rounded-xl px-4 py-2 text-sm disabled:opacity-60"
+                    >
+                      {queueActionKey === `${appointment.queue.id}:SERVING`
+                        ? "Starting..."
+                        : "Serve now"}
+                    </button>
+                  ) : null}
+                  {canSkipQueue ? (
+                    <button
+                      type="button"
+                      onClick={() => handleQueueStatus(appointment.queue.id, "SKIPPED")}
+                      disabled={queueBusy || assigningAppointmentId === appointment.id}
+                      className="quiet-action rounded-xl px-4 py-2 text-sm disabled:opacity-60"
+                    >
+                      {queueActionKey === `${appointment.queue.id}:SKIPPED`
+                        ? "Updating..."
+                        : "Skip"}
+                    </button>
+                  ) : null}
+                  {canAssignQueue ? (
+                    <button
+                      type="button"
+                      onClick={() => handleCallPatient(appointment.id)}
+                      disabled={assigningAppointmentId === appointment.id}
+                      className="primary-action rounded-xl px-4 py-2 text-sm disabled:opacity-60"
+                    >
+                      {assigningAppointmentId === appointment.id
+                        ? "Calling..."
+                        : "Call patient"}
+                    </button>
+                  ) : null}
+                  {callOnVisitDate ? (
+                    <p className="rounded-xl border border-hairline bg-canvas-soft px-4 py-2 text-sm font-semibold text-ink-soft">
+                      Call patient on the appointment date, once the patient is at the clinic.
+                    </p>
+                  ) : null}
+                  {noShowButton}
+                </div>
               ) : null}
             </article>
           );
@@ -1063,6 +1045,14 @@ export function DoctorAppointmentsPage({
         ) : null}
       </div>
       )}
+      {cancellationDate ? (
+        <ConfirmDialog open title="Cancel appointments?" confirmLabel="Cancel appointments" cancelLabel="Keep appointments"
+          description={`Cancel the outstanding booked appointments for ${formatLongDate(cancellationDate)}? Affected patients will receive the cancellation reason.`}
+          tone="danger" busy={cancellationBusy} confirmDisabled={!cancellationReason.trim()} error={cancellationError}
+          onConfirm={confirmCancellation} onCancel={() => { if (!cancellationActionRef.current) setCancellationDate(""); }}>
+          <CancellationReasonField value={cancellationReason} onChange={setCancellationReason} disabled={cancellationBusy} />
+        </ConfirmDialog>
+      ) : null}
       {noShowTarget ? (
         <ConfirmDialog open title="Mark patient as no-show?" confirmLabel="Mark no show" cancelLabel="Keep appointment"
           description={`Mark ${noShowTarget.patient.name} as absent for this appointment?`}

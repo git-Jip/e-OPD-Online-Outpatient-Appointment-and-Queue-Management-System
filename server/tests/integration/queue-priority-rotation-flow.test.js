@@ -236,7 +236,14 @@ try {
   await expectForwardOrder([2, 3, 4, 5, 8, 6, 7, 9]);
   for (const number of [2, 3]) { await callForward(number); await finishForward(number); }
   await expectForwardOrder([4, 5, 8, 6, 7, 9]);
-  await updateSecretaryQueueEntryStatus(secretary.id, forwardRows[5].queue.id, "CANCELLED");
+  const cancelled = forwardRows[5];
+  await assert.rejects(updateSecretaryQueueEntryStatus(secretary.id, cancelled.queue.id, "CANCELLED", { reason: "  " }), /Enter a cancellation reason/);
+  await updateSecretaryQueueEntryStatus(secretary.id, cancelled.queue.id, "CANCELLED", { reason: "  Clinic staffing changed.  " });
+  assert.equal((await prisma.appointment.findUniqueOrThrow({ where: { id: cancelled.appointmentId } })).cancellationReason, "Clinic staffing changed.");
+  const cancellationNotice = await prisma.notification.findFirst({ where: {
+    queueEntryId: cancelled.queue.id, channel: "IN_APP", message: { contains: "Reason: Clinic staffing changed." },
+  } });
+  assert.ok(cancellationNotice);
   await updateSecretaryQueueEntryStatus(secretary.id, forwardRows[6].queue.id, "SKIPPED");
   await expectForwardOrder([4, 5, 8, 9]);
   for (const number of [4, 5]) { await callForward(number); await finishForward(number); }

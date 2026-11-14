@@ -6,6 +6,7 @@ import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { LineIcon } from "../../components/navigation/LineIcon.jsx";
 import { ScheduleEditorDialog } from "../../components/schedules/ScheduleEditorDialog.jsx";
 import { AppointmentDatePicker } from "../../components/appointments/AppointmentDatePicker.jsx";
+import { CancellationReasonField } from "../../components/appointments/CancellationReasonField.jsx";
 import { getApiError } from "../../services/api.js";
 import {
   cancelDoctorAppointmentsByDate, createDoctorSchedulesBatch, deleteDoctorSchedule,
@@ -45,6 +46,7 @@ export function DoctorSchedulePage({
   const [schedulePendingDelete, setSchedulePendingDelete] = useState(null);
   const [cancellationSchedule, setCancellationSchedule] = useState(null);
   const [cancellationDate, setCancellationDate] = useState("");
+  const [cancellationReason, setCancellationReason] = useState("");
   const [cancellationExceptions, setCancellationExceptions] = useState(null);
   const [cancellationDatesRevision, setCancellationDatesRevision] = useState(0);
   const [loadingCancellationDates, setLoadingCancellationDates] = useState(false);
@@ -143,6 +145,7 @@ export function DoctorSchedulePage({
     setCancellationDatesError("");
     setCancellationSchedule(schedule);
     setCancellationDate(nextClinicDate(schedule));
+    setCancellationReason("");
   }
 
   async function cancelClinicDate(event) {
@@ -152,11 +155,20 @@ export function DoctorSchedulePage({
       setActionError("Select an available clinic date.");
       return;
     }
+    const reason = cancellationReason.trim();
+    if (!reason) {
+      setActionError("Enter a cancellation reason.");
+      return;
+    }
     cancellingRef.current = true;
     setActionError("");
     setCancelling(true);
     try {
-      const result = await cancelDoctorAppointmentsByDate({ appointmentDate: cancellationDate, scheduleId: cancellationSchedule.id });
+      const result = await cancelDoctorAppointmentsByDate({
+        appointmentDate: cancellationDate,
+        scheduleId: cancellationSchedule.id,
+        reason,
+      });
       setMessage(result.message);
       setCancellationSchedule(null);
       await loadData();
@@ -264,8 +276,9 @@ export function DoctorSchedulePage({
             <p role="alert" className="text-sm text-danger-700">{cancellationDatesError}</p>
             <button type="button" onClick={() => setCancellationDatesRevision(current => current + 1)} className="quiet-action px-3 py-2 text-sm">Retry</button>
           </div> : null}
+          <CancellationReasonField value={cancellationReason} onChange={setCancellationReason} disabled={cancelling} />
           {actionError ? <p role="alert" className="text-sm text-danger-700">{actionError}</p> : null}
-          <div className="flex justify-end gap-2"><button type="button" disabled={cancelling} onClick={() => setCancellationSchedule(null)} className="quiet-action px-4 py-2.5 text-sm">Keep clinic date</button><button disabled={cancelling || loadingCancellationDates || Boolean(cancellationDatesError) || !selectedCancellationDate} className="rounded-xl bg-danger-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">{cancelling ? "Cancelling..." : "Cancel clinic date"}</button></div>
+          <div className="flex flex-wrap justify-end gap-2"><button type="button" disabled={cancelling} onClick={() => setCancellationSchedule(null)} className="quiet-action px-4 py-2.5 text-sm">Keep clinic date</button><button disabled={cancelling || loadingCancellationDates || Boolean(cancellationDatesError) || !selectedCancellationDate || !cancellationReason.trim()} className="rounded-xl bg-danger-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60">{cancelling ? "Cancelling..." : "Cancel clinic date"}</button></div>
         </form>
       </FormDialog>
 

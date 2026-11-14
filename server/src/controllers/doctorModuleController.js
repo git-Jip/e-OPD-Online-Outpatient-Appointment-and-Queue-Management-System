@@ -442,12 +442,12 @@ export async function getPaymentQrStatus(req, res) {
 
 export async function callQueue(req, res) {
   const { id } = doctorModuleIdSchema.parse(req.params);
-  const { status, confirmAbsence } = secretaryQueueStatusSchema.parse(req.body);
+  const { status, confirmAbsence, reason } = secretaryQueueStatusSchema.parse(req.body);
   const queue = await updateSecretaryQueueEntryStatus(
     req.auth.userId,
     id,
     status,
-    { confirmAbsence },
+    { confirmAbsence, reason },
   );
   res.json({
     message: `Queue number ${queue.queueNumber} marked ${status.toLowerCase()}.`,

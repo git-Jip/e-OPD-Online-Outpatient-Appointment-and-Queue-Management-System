@@ -5,7 +5,7 @@ process.env.DATABASE_URL = "postgresql://placeholder:placeholder@127.0.0.1:5432/
 process.env.JWT_SECRET = "test-only-jwt-secret-with-32-characters";
 const { prisma } = await import("../../src/config/prisma.js");
 const { cancelDoctorAppointmentsByDate, recordDoctorAppointmentDiagnosis } = await import("../../src/services/doctorModuleService.js");
-const { cancelAppointmentsByDateSchema } = await import("../../src/common/validators/doctorModuleSchemas.js");
+const { cancelAppointmentsByDateSchema, doctorCancellationSchema, secretaryQueueStatusSchema, unavailablePeriodSchema } = await import("../../src/common/validators/doctorModuleSchemas.js");
 const { enqueueAutomaticThirdInLineSms, enqueueThirdInLineSms } = await import("../../src/services/smsService.js");
 const { getBusinessDateText } = await import("../../src/common/utils/date.js");
 const { getPatientQueues, patientQueueStatusNotice } = await import("../../src/services/queueService.js");
@@ -19,10 +19,33 @@ function mockMethod(t, model, name, implementation) {
 }
 
 test("bulk cancellation validates its optional booking path", () => {
+  const input = { appointmentDate: getBusinessDateText(), reason: "Clinic staffing changed." };
+  assert.equal(cancelAppointmentsByDateSchema.parse({ ...input, bookingPath: "SCHEDULE" }).bookingPath, "SCHEDULE");
+  assert.equal(cancelAppointmentsByDateSchema.parse(input).bookingPath, undefined);
+  assert.equal(cancelAppointmentsByDateSchema.safeParse({ ...input, bookingPath: "INVALID" }).success, false);
+});
+
+test("manual clinic and appointment cancellation schemas require a trimmed reason", () => {
   const appointmentDate = getBusinessDateText();
-  assert.equal(cancelAppointmentsByDateSchema.parse({ appointmentDate, bookingPath: "SCHEDULE" }).bookingPath, "SCHEDULE");
-  assert.equal(cancelAppointmentsByDateSchema.parse({ appointmentDate }).bookingPath, undefined);
-  assert.equal(cancelAppointmentsByDateSchema.safeParse({ appointmentDate, bookingPath: "INVALID" }).success, false);
+  const cases = [
+    [cancelAppointmentsByDateSchema, { appointmentDate, bookingPath: "APPOINTMENT" }],
+    [cancelAppointmentsByDateSchema, { appointmentDate, bookingPath: "SCHEDULE" }],
+    [cancelAppointmentsByDateSchema, { appointmentDate, scheduleId: "5dfc75b2-73a0-4510-800f-3b2e94ba72f0" }],
+    [unavailablePeriodSchema, { exceptionDate: appointmentDate }],
+    [doctorCancellationSchema, {}],
+    [secretaryQueueStatusSchema, { status: "CANCELLED" }],
+  ];
+  for (const [schema, payload] of cases) {
+    for (const reason of [undefined, "", " \n\t ", "x".repeat(501)]) {
+      const result = schema.safeParse({ ...payload, reason });
+      assert.equal(result.success, false);
+      assert.equal(result.error.issues[0].path[0], "reason");
+    }
+    assert.equal(schema.parse({ ...payload, reason: "  Doctor unavailable.  " }).reason, "Doctor unavailable.");
+  }
+  for (const status of ["CALLED", "SERVING", "COMPLETED", "SKIPPED"]) {
+    assert.equal(secretaryQueueStatusSchema.safeParse({ status }).success, true);
+  }
 });
 
 test("queue cancellation scopes the doctor, date and schedule lane and creates each cancellation SMS atomically", async t => {
@@ -57,7 +80,8 @@ test("queue cancellation scopes the doctor, date and schedule lane and creates e
   mockMethod(t, prisma, "$queryRaw", async () => [{ installed: false }]);
   mockMethod(t, prisma.doctor, "findUnique", async () => ({ id: "doctor" }));
   mockMethod(t, prisma, "$transaction", async callback => callback(transaction));
-  assert.deepEqual(await cancelDoctorAppointmentsByDate("doctor-user", { appointmentDate, bookingPath: "SCHEDULE" }), { cancelledAppointments: 2 });
+  const reason = "Clinic staffing changed.";
+  assert.deepEqual(await cancelDoctorAppointmentsByDate("doctor-user", { appointmentDate, bookingPath: "SCHEDULE", reason }), { cancelledAppointments: 2 });
   assert.equal(lookup.doctorId, "doctor");
   assert.equal(lookup.appointmentDate.toISOString().slice(0, 10), appointmentDate);
   assert.equal(lookup.bookingPath, "SCHEDULE");
@@ -65,10 +89,10 @@ test("queue cancellation scopes the doctor, date and schedule lane and creates e
   assert.equal(sms.length, 2);
   assert.ok(sms.every(notification => notification.channel === "SMS" && notification.type === "DOCTOR_CANCELLATION" && notification.recipient === "639171234567"));
   assert.deepEqual(sms.map(notification => notification.deduplicationKey), ["sms:doctor-cancellation:waiting", "sms:doctor-cancellation:called"]);
-  await assert.rejects(cancelDoctorAppointmentsByDate("doctor-user", { appointmentDate: "2000-01-01", bookingPath: "SCHEDULE" }), /past date/);
+  await assert.rejects(cancelDoctorAppointmentsByDate("doctor-user", { appointmentDate: "2000-01-01", bookingPath: "SCHEDULE", reason }), /past date/);
 
   updated.length = 0;
-  await cancelDoctorAppointmentsByDate("doctor-user", { appointmentDate });
+  await cancelDoctorAppointmentsByDate("doctor-user", { appointmentDate, reason });
   assert.equal(lookup.bookingPath, undefined);
   assert.deepEqual(updated.map(input => input.where.id), ["waiting", "called", "booked"]);
 });

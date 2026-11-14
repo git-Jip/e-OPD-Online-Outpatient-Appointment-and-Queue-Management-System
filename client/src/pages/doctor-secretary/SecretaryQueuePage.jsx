@@ -2,6 +2,7 @@ import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog.jsx";
+import { CancellationReasonField } from "../../components/appointments/CancellationReasonField.jsx";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import { LineIcon } from "../../components/navigation/LineIcon.jsx";
 import { QueueHistory } from "../../components/queue/QueueHistory.jsx";
@@ -60,6 +61,7 @@ export function SecretaryQueuePage() {
   const [absenceError, setAbsenceError] = useState("");
   const [updatingSession, setUpdatingSession] = useState(false);
   const [clinicCancellationDate, setClinicCancellationDate] = useState("");
+  const [clinicCancellationReason, setClinicCancellationReason] = useState("");
   const [cancellingClinic, setCancellingClinic] = useState(false);
   const [clinicCancellationError, setClinicCancellationError] = useState("");
   const [autoAssigning, setAutoAssigning] = useState(false);
@@ -228,7 +230,8 @@ export function SecretaryQueuePage() {
   }
 
   async function cancelClinicDate() {
-    if (cancellingClinicRef.current) return;
+    const reason = clinicCancellationReason.trim();
+    if (cancellingClinicRef.current || !reason) return;
     if (clinicCancellationDate < getHospitalDateText()) {
       setClinicCancellationError("Select today or a future clinic date.");
       return;
@@ -239,7 +242,7 @@ export function SecretaryQueuePage() {
     try {
       const { cancelledAppointments } = await addDoctorUnavailability({
         exceptionDate: clinicCancellationDate,
-        reason: "The clinic day was cancelled.",
+        reason,
       });
       requestRef.current += 1;
       setQueueData((current) => current?.date === clinicCancellationDate
@@ -603,7 +606,7 @@ export function SecretaryQueuePage() {
                   <button type="button" disabled={updatingSession} onClick={() => changeSession(queueSession.id, "OPEN")} className="quiet-action px-3 py-2 text-xs disabled:opacity-50">Resume</button>
                 ) : null}
                 {canCancelClinic ? (
-                  <button type="button" disabled={updatingSession || Boolean(callingQueueId || updatingQueueAction)} onClick={() => { setClinicCancellationError(""); setClinicCancellationDate(date); }} className="quiet-action px-3 py-2 text-xs text-danger-700 disabled:opacity-50">Cancel clinic day</button>
+                  <button type="button" disabled={updatingSession || Boolean(callingQueueId || updatingQueueAction)} onClick={() => { setClinicCancellationError(""); setClinicCancellationReason(""); setClinicCancellationDate(date); }} className="quiet-action px-3 py-2 text-xs text-danger-700 disabled:opacity-50">Cancel clinic day</button>
                 ) : null}
               </div>
               {queueSession?.status === "CLOSED" ? <p className="text-xs text-ink-soft">Closed after clinic hours.</p> : null}
@@ -718,8 +721,11 @@ export function SecretaryQueuePage() {
         cancelLabel="Keep clinic open"
         tone="danger"
         busy={cancellingClinic}
+        confirmDisabled={!clinicCancellationReason.trim()}
         error={clinicCancellationError}
-      />
+      >
+        <CancellationReasonField value={clinicCancellationReason} onChange={setClinicCancellationReason} disabled={cancellingClinic} />
+      </ConfirmDialog>
     </section>
   );
 }

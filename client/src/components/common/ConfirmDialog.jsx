@@ -23,7 +23,9 @@ export function ConfirmDialog({
   cancelLabel = "Cancel",
   tone = "default",
   busy = false,
+  confirmDisabled = false,
   error = "",
+  children,
 }) {
   const dialogRef = useRef(null);
   const cancelRef = useRef(null);
@@ -118,6 +120,8 @@ export function ConfirmDialog({
           </p>
         ) : null}
 
+        {children ? <div className="mt-4">{children}</div> : null}
+
         {error ? (
           <p role="alert" className="mt-4 rounded-xl border border-danger-200 bg-danger-50 px-3 py-2 text-sm text-danger-800">
             {error}
@@ -134,7 +138,7 @@ export function ConfirmDialog({
           >
             {cancelLabel}
           </button>
-          <button type="button" onClick={onConfirm} disabled={busy} className={confirmClass}>
+          <button type="button" onClick={onConfirm} disabled={busy || confirmDisabled} className={confirmClass}>
             {busy ? "Working..." : confirmLabel}
           </button>
         </div>

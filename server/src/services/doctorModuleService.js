@@ -7,6 +7,7 @@ import { prisma } from "../config/prisma.js";
 import { resolveDoctorSpecialization, resolveDoctorSubSpecialization } from "./doctorSpecializationService.js";
 import { priorityDocumentMetadata, readPriorityDocument } from "./priorityDocumentStorageService.js";
 import { AppError } from "../common/utils/AppError.js";
+import { cancellationReasonSchema } from "../common/validators/doctorModuleSchemas.js";
 import {
   isSerializationConflict,
   lockUserForUpdate,
@@ -75,9 +76,6 @@ const closedAppointmentStatuses = [
 // CHECKED_IN is a recovery state for records created before check-in and queue
 // assignment became atomic. Confirmed appointments still await arrival.
 const queueAssignableStatuses = ["CHECKED_IN"];
-const defaultAppointmentCancellationReason =
-  "Appointment was cancelled by the doctor.";
-const defaultDateCancellationReason = "Clinic schedule was cancelled.";
 const dayOfWeekByIndex = [
   "SUNDAY",
   "MONDAY",
@@ -696,6 +694,7 @@ export async function addDoctorUnavailability(userId, input) {
 }
 
 async function saveDoctorUnavailability(userId, doctor, input) {
+  const reason = cancellationReasonSchema.parse(input.reason);
   if (input.exceptionDate < getBusinessDateText()) {
     throw new AppError("Unavailable periods cannot be added in the past.", 400);
   }
@@ -720,7 +719,7 @@ async function saveDoctorUnavailability(userId, doctor, input) {
         type: "UNAVAILABLE",
         startTime,
         endTime,
-        reason: input.reason || null,
+        reason,
         createdById: userId,
       },
     });
@@ -788,8 +787,7 @@ async function saveDoctorUnavailability(userId, doctor, input) {
         },
         data: {
           status: "CANCELLED",
-          cancellationReason:
-            input.reason || "Doctor is unavailable at the scheduled time.",
+          cancellationReason: reason,
           cancelledById: userId,
           cancelledAt: operationNow(),
         },
@@ -812,7 +810,7 @@ async function saveDoctorUnavailability(userId, doctor, input) {
           channel: "IN_APP",
           status: "SENT",
           title: "Doctor schedule cancellation",
-          message: `Your appointment on ${appointmentWhen(appointment, input.exceptionDate)} was cancelled because the doctor is unavailable.`,
+          message: `Your appointment on ${appointmentWhen(appointment, input.exceptionDate)} was cancelled because the doctor is unavailable. Reason: ${reason}`,
           sentAt: operationNow(),
         },
       });
@@ -820,15 +818,14 @@ async function saveDoctorUnavailability(userId, doctor, input) {
       await enqueueDoctorCancellationSms(transaction, {
         appointment,
         appointmentWhen: appointmentWhen(appointment, input.exceptionDate),
-        cancellationReason:
-          input.reason || "Doctor is unavailable at the scheduled time.",
+        cancellationReason: reason,
       });
       await writeAuditTrail({ database: transaction, actorUserId: userId, action: "APPOINTMENT_CANCELLED", entityType: "APPOINTMENT", entityId: appointment.id,
-        oldValues: { status: appointment.status }, newValues: { status: "CANCELLED" }, reason: input.reason || "Doctor unavailable." });
+        oldValues: { status: appointment.status }, newValues: { status: "CANCELLED" }, reason });
     }
 
       await writeAuditTrail({ database: transaction, actorUserId: userId, action: "DOCTOR_UNAVAILABILITY_CREATED", entityType: "SCHEDULE_EXCEPTION", entityId: exception.id,
-        newValues: { doctorId: doctor.id, exceptionDate, startTime, endTime, cancelledCount: affected.length }, reason: input.reason });
+        newValues: { doctorId: doctor.id, exceptionDate, startTime, endTime, cancelledCount: affected.length }, reason });
       return {
         exception: serializeException(exception),
         cancelledAppointments: affected.length,
@@ -848,13 +845,13 @@ async function saveDoctorUnavailability(userId, doctor, input) {
 }
 
 export async function cancelDoctorAppointmentsByDate(userId, input) {
+  const reason = cancellationReasonSchema.parse(input.reason);
   const doctor = await getDoctorForUser(userId);
   if (input.appointmentDate < getBusinessDateText()) {
     throw new AppError("Appointments cannot be cancelled for a past date.", 400);
   }
 
   const appointmentDate = toDatabaseDate(input.appointmentDate);
-  const reason = input.reason || defaultDateCancellationReason;
   if (input.scheduleId) {
     const schedule = await prisma.doctorSchedule.findFirst({
       where: { id: input.scheduleId, doctorId: doctor.id },
@@ -1562,8 +1559,9 @@ export async function updateSecretaryQueueEntryStatus(
   userId,
   queueId,
   status,
-  { confirmAbsence = false } = {},
+  { confirmAbsence = false, reason } = {},
 ) {
+  const cancellationReason = status === "CANCELLED" ? cancellationReasonSchema.parse(reason) : null;
   const isFinishing = status === "COMPLETED";
   if (isFinishing || confirmAbsence) {
     const actor = await prisma.user.findUnique({
@@ -1673,8 +1671,7 @@ export async function updateSecretaryQueueEntryStatus(
     appointmentData.status = "CANCELLED";
     appointmentData.cancelledAt = operationNow();
     appointmentData.cancelledById = userId;
-    appointmentData.cancellationReason =
-      "Cancelled by the Secretary from queue.";
+    appointmentData.cancellationReason = cancellationReason;
   }
 
   try {
@@ -1806,6 +1803,7 @@ export async function updateSecretaryQueueEntryStatus(
           });
         }
 
+        const notice = patientQueueStatusNotice(queue, status, doctor.roomNumber);
         await transaction.notification.create({
           data: {
             userId: await patientAccountUserId(queue.patient, transaction),
@@ -1814,23 +1812,24 @@ export async function updateSecretaryQueueEntryStatus(
             type: "QUEUE_UPDATE",
             channel: "IN_APP",
             status: "SENT",
-            ...patientQueueStatusNotice(queue, status, doctor.roomNumber),
+            ...notice,
+            ...(cancellationReason ? { message: `${notice.message} Reason: ${cancellationReason}` } : {}),
             sentAt: operationNow(),
           },
         });
 
-        await transaction.auditTrail.create({
-          data: {
-            actorUserId: userId,
-            action: "QUEUE_STATUS_CHANGED",
-            entityType: "QUEUE",
-            entityId: queueId,
-            newValues: {
-              from: queue.status,
-              to: status,
-              doctorId: doctor.id,
-            },
+        await writeAuditTrail({
+          database: transaction,
+          actorUserId: userId,
+          action: "QUEUE_STATUS_CHANGED",
+          entityType: "QUEUE",
+          entityId: queueId,
+          newValues: {
+            from: queue.status,
+            to: status,
+            doctorId: doctor.id,
           },
+          reason: cancellationReason,
         });
       },
       { isolationLevel: "Serializable" },
@@ -2358,7 +2357,7 @@ export async function cancelDoctorAppointment(
   reason,
 ) {
   const doctor = await getDoctorForUser(userId);
-  const cancellationReason = reason || defaultAppointmentCancellationReason;
+  const cancellationReason = cancellationReasonSchema.parse(reason);
   const cancelledAt = operationNow();
   let updated;
   try {

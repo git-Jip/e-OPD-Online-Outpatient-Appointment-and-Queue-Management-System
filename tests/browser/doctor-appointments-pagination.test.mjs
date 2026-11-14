@@ -56,6 +56,8 @@ try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   const errors = [];
   const reads = [];
+  const cancellations = [];
+  let failCancellation = false;
   page.on("pageerror", error => errors.push(error.message));
   const today = "2026-11-13";
   const dateOffset = offset => {
@@ -93,7 +95,7 @@ try {
   const history = Array.from({ length: 11 }, (_, index) => visit(
     `history-${index}`, `History patient ${String(index).padStart(2, "0")}`, pastDate, index, "COMPLETED",
   ));
-  const otherRecords = [
+  let otherRecords = [
     visit("today", "Today's booked patient", today, 50),
     {
       ...visit("today-earlier", "Earlier patient today", today, 49),
@@ -120,12 +122,35 @@ try {
     appointments.sort((left, right) => right.createdAt.localeCompare(left.createdAt) || right.id.localeCompare(left.id));
     await route.fulfill({ json: { appointments, summary: { total: appointments.length } } });
   });
+  await page.route("**/api/doctor/appointment-cancellations", async route => {
+    assert.equal(route.request().method(), "POST");
+    const input = route.request().postDataJSON();
+    cancellations.push(input);
+    if (failCancellation) {
+      return route.fulfill({ status: 409, json: { message: "Could not cancel appointments. Please try again." } });
+    }
+    const matches = appointment => appointment.appointmentDate === input.appointmentDate && appointment.bookingPath === input.bookingPath;
+    const cancellable = new Set(["PENDING", "CONFIRMED", "CHECKED_IN", "IN_QUEUE"]);
+    const eligible = appointment => matches(appointment) && cancellable.has(appointment.status);
+    const cancelledAppointments = [...visibleFuture, ...otherRecords].filter(eligible).length;
+    const cancel = appointment => eligible(appointment)
+      ? { ...appointment, status: "CANCELLED", cancellationReason: input.reason }
+      : appointment;
+    visibleFuture = visibleFuture.map(cancel);
+    otherRecords = otherRecords.map(cancel);
+    await route.fulfill({ json: { cancelledAppointments, message: `${cancelledAppointments} appointments were cancelled.` } });
+  });
   const base = `http://127.0.0.1:${server.httpServer.address().port}`;
   const open = route => page.goto(base + route);
   const next = page.getByRole("button", { name: "Next page of appointments", exact: true });
   const previous = page.getByRole("button", { name: "Previous page of appointments", exact: true });
   const dateFilter = page.getByRole("button", { name: "Appointment date", exact: true });
   const showAll = page.getByRole("button", { name: "Show All", exact: true });
+  const cancelAll = page.getByRole("button", { name: "Cancel appointments", exact: true });
+  const cancelIndividual = page.getByRole("button", { name: "Cancel appointment", exact: true });
+  const cancellationDialog = page.getByRole("alertdialog", { name: "Cancel appointments?", exact: true });
+  const confirmCancellation = cancellationDialog.getByRole("button", { name: "Cancel appointments", exact: true });
+  const cancellationReason = cancellationDialog.getByLabel(/Cancellation reason/u);
   const calendar = page.getByRole("dialog", { name: "Choose appointment date", exact: true });
   const day = (date) => calendar.locator(`button[data-date="${date}"]`);
   const nextMonth = calendar.getByRole("button", { name: "Next month", exact: true });
@@ -284,8 +309,93 @@ try {
   await expect(page.getByText("Completed appointment today", { exact: true })).toBeVisible();
   await expect(page.getByLabel("History date", { exact: true })).toBeVisible();
   await expect(statusFilter).toHaveCount(0);
+  await expect(cancelAll).toHaveCount(0);
+  assert.deepEqual(cancellations, [], "Viewing and filtering appointments must not cancel any bookings.");
+
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  for (const role of ["doctor", "secretary"]) {
+    visibleFuture = [...future];
+    await open(`/${role}/appointments`);
+    await expect(page.getByText("Today's booked patient", { exact: true })).toBeVisible();
+    await expect(cancelAll).toHaveCount(1);
+    await expect(cancelIndividual).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Other date", exact: true }).click();
+    await expect(cardHeadings.first()).toBeVisible();
+    await expect(cancelAll).toHaveCount(0);
+    await expect(cancelIndividual).toHaveCount(0);
+    await dateFilter.click();
+    await day(tomorrow).click();
+    await expect(cardHeadings).toHaveCount(7);
+    await expect(cancelAll).toHaveCount(1);
+    await expect(cancelIndividual).toHaveCount(0);
+    if (role === "secretary") {
+      const dateBox = await dateFilter.boundingBox();
+      const cancelBox = await cancelAll.boundingBox();
+      assert.ok(dateBox && cancelBox && Math.abs(dateBox.y - cancelBox.y) < 12,
+        "The cancellation control should align with the selected date on desktop.");
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(cancelAll).toBeVisible();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+        "The selected-date toolbar with cancellation must fit a 390px screen.");
+      await page.setViewportSize({ width: 1440, height: 1000 });
+    }
+
+    const previousCancellationCount = cancellations.length;
+    await cancelAll.click();
+    await expect(confirmCancellation).toBeDisabled();
+    await cancellationReason.fill("   ");
+    await expect(confirmCancellation).toBeDisabled();
+    await cancellationDialog.getByRole("button", { name: "Keep appointments", exact: true }).click();
+    await expect(cancellationDialog).toHaveCount(0);
+    await expect(cardHeadings).toHaveCount(7);
+    assert.equal(cancellations.length, previousCancellationCount);
+
+    await cancelAll.click();
+    await cancellationReason.fill("  Clinic equipment maintenance.  ");
+    await expect(confirmCancellation).toBeEnabled();
+    if (role === "doctor") {
+      failCancellation = true;
+      await confirmCancellation.click();
+      await expect(cancellationDialog.getByRole("alert")).toContainText("Please try again.");
+      await expect(cancellationReason).toHaveValue("  Clinic equipment maintenance.  ");
+      await expect(cardHeadings).toHaveCount(7);
+      failCancellation = false;
+    }
+    const expectedCancellationCount = cancellations.length;
+    const previousReadCount = reads.length;
+    await confirmCancellation.click();
+    await expect(cancellationDialog).toHaveCount(0);
+    assert.deepEqual(cancellations.slice(expectedCancellationCount), [{
+      appointmentDate: tomorrow,
+      bookingPath: "APPOINTMENT",
+      reason: "Clinic equipment maintenance.",
+    }]);
+    await expect.poll(() => reads.length).toBeGreaterThan(previousReadCount);
+    await expect(page.getByText(name(12), { exact: true })).toHaveCount(0);
+    if (await showAll.isVisible()) await showAll.click();
+    await expect(cardHeadings).toHaveCount(6);
+    await expect(page.getByText(name(11), { exact: true })).toBeVisible();
+    await expect(cancelAll).toHaveCount(0);
+  }
+
+  await page.getByRole("button", { name: "Today's appointments", exact: true }).click();
+  await expect(cardHeadings).toHaveCount(2);
+  await cancelAll.click();
+  await cancellationReason.fill("Doctor is unavailable today.");
+  await confirmCancellation.click();
+  await expect(cancellationDialog).toHaveCount(0);
+  assert.deepEqual(cancellations.at(-1), {
+    appointmentDate: today,
+    bookingPath: "APPOINTMENT",
+    reason: "Doctor is unavailable today.",
+  });
+  await expect(cardHeadings).toHaveCount(0);
+  await expect(cancelAll).toHaveCount(0);
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await expect(page.getByText("Completed appointment today", { exact: true })).toBeVisible();
   assert.deepEqual(errors, []);
-  console.log("PASS: Doctor and secretary calendars browse empty months, enable booked dates after live updates, and reset with Show All. Sorting, pagination, history, and mobile layout pass.");
+  console.log("PASS: Doctor and secretary calendars, selected-date cancellation with a required reason, sorting, pagination, history, and mobile layout.");
 } finally {
   await browser.close();
   await server.close();

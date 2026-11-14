@@ -47,7 +47,11 @@ const timeSchema = z
   .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use a valid 24-hour time.");
 
 const optionalTime = timeSchema.optional().or(z.literal(""));
-const optionalReason = z.string().trim().max(500).optional().or(z.literal(""));
+const cancellationReasonRequired = "Enter a cancellation reason.";
+export const cancellationReasonSchema = z.string({ error: cancellationReasonRequired })
+  .trim()
+  .min(1, cancellationReasonRequired)
+  .max(500, "Use 500 characters or fewer for the cancellation reason.");
 const optionalText = (maximum) =>
   z.string().trim().max(maximum).optional().or(z.literal(""));
 
@@ -134,7 +138,7 @@ export const unavailablePeriodSchema = z
     exceptionDate: z.string().date(),
     startTime: optionalTime,
     endTime: optionalTime,
-    reason: optionalReason,
+    reason: cancellationReasonSchema,
   })
   .refine(
     (input) =>
@@ -158,7 +162,7 @@ export const cancelAppointmentsByDateSchema = z.object({
   appointmentDate: z.string().date(),
   scheduleId: z.string().uuid().optional(),
   bookingPath: z.enum(["SCHEDULE", "APPOINTMENT"]).optional(),
-  reason: optionalReason,
+  reason: cancellationReasonSchema,
 });
 
 export const doctorAppointmentQuerySchema = z.object({
@@ -234,7 +238,7 @@ export const secretaryMedicalRequestReviewSchema = z
   );
 
 export const doctorCancellationSchema = z.object({
-  reason: optionalReason,
+  reason: cancellationReasonSchema,
 });
 
 export const doctorAppointmentDiagnosisSchema = z.object({
@@ -248,9 +252,13 @@ export const doctorAppointmentDiagnosisSchema = z.object({
 export const secretaryQueueStatusSchema = z.object({
   status: z.enum(["CALLED", "SERVING", "COMPLETED", "SKIPPED", "CANCELLED"]),
   confirmAbsence: z.boolean().optional(),
+  reason: cancellationReasonSchema.optional(),
 }).refine(input => !input.confirmAbsence || input.status === "SKIPPED", {
   path: ["confirmAbsence"],
   message: "Absence can only be confirmed when marking a no-show.",
+}).refine(input => input.status !== "CANCELLED" || Boolean(input.reason), {
+  path: ["reason"],
+  message: cancellationReasonRequired,
 });
 
 export const secretaryQueueNotificationSchema = z.object({

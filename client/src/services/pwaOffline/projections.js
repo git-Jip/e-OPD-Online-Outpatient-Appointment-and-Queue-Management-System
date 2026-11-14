@@ -471,12 +471,18 @@ export function projectCommand(account, config, kind, action) {
     const transitions = { WAITING: ["CALLED", "SKIPPED", "CANCELLED"], CALLED: ["SERVING", "SKIPPED", "CANCELLED"], SERVING: ["COMPLETED", "CANCELLED"], SKIPPED: ["CALLED", "CANCELLED"] };
     requireValue(transitions[q.status]?.includes(b.status), "This queue action is not available for the patient's current status.");
     requireValue(!["CALLED", "SERVING"].includes(b.status) || !Object.values(e.appointments).some(a => a.id !== row.id && a.doctor?.id === row.doctor?.id && (a.status === "IN_CONSULTATION" || ["CALLED", "SERVING"].includes(a.queue?.status))), "Finish the current consultation before calling another patient.");
+    const cancellationReason = typeof b.reason === "string" ? b.reason.trim() : "";
+    if (b.status === "CANCELLED") requireValue(cancellationReason && cancellationReason.length <= 500, "Enter a cancellation reason of up to 500 characters.");
     q.status = b.status;
     if (b.status === "CALLED") { session.regularCallsSincePriority = q.priority?.status === "APPROVED" ? 0 : (session.regularCallsSincePriority ?? 0) + 1; session.currentlyServingNumber = q.queueNumber; row.status = "IN_QUEUE"; q.calledAt = now; }
     if (b.status === "SERVING") { row.status = "IN_CONSULTATION"; q.serviceStartedAt = now; session.currentlyServingNumber = q.queueNumber; }
     if (finishing) { row.status = "COMPLETED"; row.completedAt = now; q.completedAt = now; }
     if (b.status === "SKIPPED") row.status = "NO_SHOW";
-    if (b.status === "CANCELLED") row.status = "CANCELLED";
+    if (b.status === "CANCELLED") {
+      row.status = "CANCELLED";
+      row.cancellationReason = cancellationReason;
+      row.cancelledAt = now;
+    }
     if (["COMPLETED", "SKIPPED", "CANCELLED"].includes(b.status) && session.currentlyServingNumber === q.queueNumber) session.currentlyServingNumber = null;
     mark("queue", id); mark("queueSession", session.id); mark("appointment", row.id);
     return output({ queue: q, message: "Queue change saved on this device." });
@@ -514,7 +520,9 @@ export function projectCommand(account, config, kind, action) {
       mark("queue", appointment.queue.id); mark("queueSession", session.id);
     } else if (kind === "cancel") {
       requireValue(!closed.has(appointment.status) && appointment.status !== "IN_CONSULTATION", "This visit cannot be cancelled.");
-      appointment.status = "CANCELLED"; appointment.cancellationReason = b.reason; appointment.cancelledAt = now;
+      const reason = typeof b.reason === "string" ? b.reason.trim() : "";
+      requireValue(reason && reason.length <= 500, "Enter a cancellation reason of up to 500 characters.");
+      appointment.status = "CANCELLED"; appointment.cancellationReason = reason; appointment.cancelledAt = now;
       if (appointment.queue) {
         appointment.queue.status = "CANCELLED"; mark("queue", appointment.queue.id);
         const session = e.sessions[appointment.queue.session?.id];

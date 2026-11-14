@@ -395,13 +395,13 @@ try {
     {
       method: "PATCH",
       headers: authHeaders,
-      body: JSON.stringify({}),
+      body: JSON.stringify({ reason: " Doctor unavailable. " }),
     },
   );
   assert.equal(cancelled.appointment.status, "CANCELLED");
   assert.equal(
     cancelled.appointment.cancellationReason,
-    "Appointment was cancelled by the doctor.",
+    "Doctor unavailable.",
   );
   assert.equal(cancelled.appointment.queue.status, "CANCELLED");
 
@@ -454,6 +454,7 @@ try {
     body: JSON.stringify({
       appointmentDate: secondDateText,
       scheduleId: created.schedule.id,
+      reason: "Clinic schedule was cancelled.",
     }),
   });
   assert.equal(dateCancellation.cancelledAppointments, 2);

@@ -104,7 +104,7 @@ try {
     const before = await notices(booked.id);
     await assert.rejects(bookPatientAppointment(patients[0].id, details("09:30")), /already have a visit/);
     await assert.rejects(cancelPatientAppointment(patients[1].id, booked.id), /not found/);
-    await assert.rejects(cancelDoctorAppointment(secretaries[4].id, booked.id), /not found/);
+    await assert.rejects(cancelDoctorAppointment(secretaries[4].id, booked.id, "Doctor unavailable"), /not found/);
     assert.deepEqual(await notices(booked.id), before);
   });
   await check("the doctor is notified even when no assigned secretary is active", async () => {

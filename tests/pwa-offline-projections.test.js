@@ -8,6 +8,25 @@ const doctor = { id: "doctor", name: "Fictional doctor" };
 const visit = { id: "visit", patient, doctor, appointmentDate: "2026-11-03", startTime: "08:00", status: "CONFIRMED", bookingPath: "APPOINTMENT" };
 const account = () => ({ user: { role: "OPD_STAFF" }, grant: {}, doctors: [doctor], responses: [], mappings: {}, outbox: [] });
 
+test("offline visit cancellation rejects blank reasons and records the trimmed reason", () => {
+  const appointmentDate = hospitalClock().date;
+  for (const kind of ["cancel", "queue"]) {
+    const saved = { ...account(), user: { role: "DOCTOR_SECRETARY" }, grant: { doctorId: doctor.id } };
+    const config = { url: kind === "cancel" ? "/doctor/appointments/visit/cancel" : "/doctor/queues/queue/status" };
+    const session = { id: "session", doctorId: doctor.id, queueDate: appointmentDate, status: "OPEN" };
+    const queue = { id: "queue", queueNumber: 1, status: "WAITING", session };
+    ingestResponse(saved, { url: "/doctor/appointments" }, { appointments: [{ ...visit, appointmentDate, status: "IN_QUEUE", queue }] });
+    const cancel = reason => projectCommand(saved, { ...config, data: { status: "CANCELLED", reason } }, kind,
+      { createdAt: new Date().toISOString(), localIds: {} });
+    assert.throws(() => cancel("   "), /cancellation reason/iu);
+    assert.equal(saved.entities.appointments.visit.status, "IN_QUEUE");
+    assert.equal(saved.entities.appointments.visit.queue.status, "WAITING");
+    cancel("  Clinic staffing changed.  ");
+    assert.equal(saved.entities.appointments.visit.status, "CANCELLED");
+    assert.equal(saved.entities.appointments.visit.cancellationReason, "Clinic staffing changed.");
+  }
+});
+
 test("offline doctor names use MD while patient and other personnel names stay unchanged", () => {
   const saved = account();
   saved.doctors = [{ id: "doctor", firstName: "Ana", middleName: "Mae", lastName: "Reyes", suffix: "Jr." }];

@@ -61,7 +61,7 @@ The Schedule Status Control submodule allows the secretary to edit a schedule or
 
 ### 1.2.4 Clinic Day Cancellation
 
-The Clinic Day Cancellation submodule allows the secretary to select a weekly schedule and cancel its clinic date for the assigned doctor. It records a full-day closure that disables both By schedule and By appointment bookings for that date, including when no patients are booked. Remaining visits in both lanes are cancelled and their patients are notified through in-app notices and PhilSMS when a valid Philippine mobile number is available. Consultations already in progress can finish. Other dates retain their recurring hours.
+The Clinic Day Cancellation submodule allows the secretary to select a weekly schedule and cancel its clinic date for the assigned doctor. Confirmation requires a cancellation reason. It records a full-day closure that disables both By schedule and By appointment bookings for that date, including when no patients are booked. Remaining visits in both lanes are cancelled and their patients are notified through in-app notices and PhilSMS when a valid Philippine mobile number is available. Consultations already in progress can finish. Other dates retain their recurring hours.
 
 The clinic date picker uses the Walk-ins calendar. It enables upcoming dates matching the selected schedule's weekday and effective coverage, with full-day cancellations disabled.
 
@@ -97,7 +97,7 @@ The Today and History Views submodule opens on Today's appointments for the curr
 
 ### 1.3.4 Appointment Cancellation
 
-The Appointment Cancellation submodule allows the secretary to cancel eligible pending, confirmed, checked-in, or queued appointments for the assigned doctor with an optional note for the patient. Cancellation updates the appointment, clears any active queue entry, creates an in-app notice, and queues one PhilSMS cancellation alert for the affected patient.
+Cancel appointments appears for today and next to a selected date under Other date when eligible booked visits are available. A nonblank reason is required. The action cancels eligible by-appointment visits for the scoped doctor on that date, clears related active queue entries, and notifies affected patients. Consultations in progress and by-schedule visits remain available. Appointments can still be booked for the date while its clinic hours are open.
 
 ### 1.3.5 Patient Concerns
 
@@ -152,7 +152,7 @@ The row menu offers **No show** for a waiting or called patient. For a called pa
 
 The Automatic Session Closure submodule lets the system close an open or paused queue after the assigned doctor's clinic end time once no patient remains waiting, called, or in service. The secretary can pause or resume queue calling but does not manually close the session. When no applicable clinic schedule exists, the latest queued appointment end time provides the closing-time fallback.
 
-**Cancel clinic day** appears beside **Pause** or **Resume**. After confirmation, it closes new bookings and walk-ins for the selected date, cancels remaining visits in both lanes, and notifies affected patients. Consultations already in progress can finish. The action requires a connection and applies only to the assigned doctor.
+**Cancel clinic day** appears beside **Pause** or **Resume**. After a reason is entered and confirmed, it closes new bookings and walk-ins for the selected date, cancels remaining visits in both lanes, and notifies affected patients. Consultations already in progress can finish. The action requires a connection and applies only to the assigned doctor.
 
 ## 1.5 Priority Module
 
