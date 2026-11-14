@@ -8,6 +8,11 @@ export const systemRoles = [
 
 export const permissionDefinitions = [
   {
+    code: "MANAGE_PATIENT_FEEDBACK",
+    name: "Manage patient feedback",
+    description: "Review and publish consented patient booking feedback.",
+  },
+  {
     code: "PATIENT_PORTAL_ACCESS",
     name: "Patient portal access",
     description: "Use patient profile, appointment, and queue features.",
@@ -95,6 +100,7 @@ export const defaultRolePermissions = {
     "ARCHIVE_PATIENT_DIRECTORY",
   ],
   ADMIN: [
+    "MANAGE_PATIENT_FEEDBACK",
     "PATIENT_PORTAL_ACCESS",
     "DOCTOR_MODULE_ACCESS",
     "OPD_OPERATIONS_ACCESS",

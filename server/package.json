@@ -12,6 +12,7 @@
     "admin:create": "tsx scripts/create-admin.js",
     "backup:rehearse": "node scripts/rehearse-offsite-backup.js",
     "test:auth": "tsx tests/run-integration-test.js tests/integration/auth-flow.test.js",
+    "test:feedback": "node tests/run-disposable-integration-test.js tests/integration/patient-feedback-flow.test.js",
     "test:realtime": "tsx tests/integration/realtime-security.test.js",
     "test:sms-unit": "tsx tests/unit/sms-service.test.js",
     "test:queue-order": "tsx tests/unit/queue-order-service.test.js && node tests/unit/forward-priority-placement.test.js",

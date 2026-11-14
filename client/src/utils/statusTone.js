@@ -136,6 +136,12 @@ const auditStatuses = {
 };
 
 const statusSets = {
+  feedback: { map: {
+    PENDING_REVIEW: { tone: "pending", icon: "clock", label: "Pending review" },
+    REVIEWED_PRIVATE: { tone: "neutral", icon: "eye", label: "Reviewed privately" },
+    PUBLISHED: { tone: "success", icon: "check", label: "Published" },
+    HIDDEN: { tone: "muted", icon: "dash", label: "Hidden" },
+  }, fallback: "PENDING_REVIEW" },
   appointment: { map: appointmentStatuses, fallback: "NO_SHOW" },
   queue: { map: queueStatuses, fallback: "WAITING" },
   priority: { map: priorityStatuses, fallback: "PENDING" },

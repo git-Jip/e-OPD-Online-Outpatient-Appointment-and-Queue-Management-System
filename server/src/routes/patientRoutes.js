@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { getPatientFeedback, submitPatientFeedback, dismissPatientFeedback } from "../controllers/patientFeedbackController.js";
 import { getPatientDoctorConcerns } from "../controllers/doctorConcernController.js";
 import { activateInvitation } from "../controllers/patientInvitationController.js";
 import { uploadPriorityId } from "../middleware/priorityUpload.js";
@@ -56,6 +57,10 @@ const recordMatchLimiter = rateLimit({
   legacyHeaders: false,
   keyGenerator: (req) => req.auth?.userId ?? ipKeyGenerator(req.ip),
 });
+const feedbackWriteLimiter = rateLimit({
+  windowMs: 60000, limit: 30, standardHeaders: true, legacyHeaders: false,
+  keyGenerator: req => req.auth?.userId ?? ipKeyGenerator(req.ip),
+});
 
 export const patientRouter = Router();
 
@@ -105,6 +110,9 @@ patientRouter.delete(
   cancelCurrentPatientPairing,
 );
 patientRouter.use(requireCompletePatientProfile);
+patientRouter.get("/feedback", getPatientFeedback);
+patientRouter.post("/feedback", feedbackWriteLimiter, submitPatientFeedback);
+patientRouter.post("/feedback/dismiss", feedbackWriteLimiter, dismissPatientFeedback);
 patientRouter.get("/doctors/:id/concerns", getPatientDoctorConcerns);
 patientRouter.get("/appointments", getAppointments);
 patientRouter.post("/appointments", uploadPriorityId, bookAppointment);

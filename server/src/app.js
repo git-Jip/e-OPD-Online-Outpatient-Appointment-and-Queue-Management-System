@@ -1,4 +1,5 @@
 import express from "express";
+import { getPublicFeedback } from "./controllers/patientFeedbackController.js";
 import cors from "cors";
 import helmet from "helmet";
 import morgan from "morgan";
@@ -73,6 +74,7 @@ app.use("/api/clinic-outage", retiredOfflineRouter);
 app.use("/api/webhooks", payMongoWebhookRouter);
 app.use("/api/pwa", pwaOfflineRouter);
 app.use(express.json({ limit: "1mb" }));
+app.get("/api/feedback", rateLimit({ windowMs: 60000, limit: 120, standardHeaders: true, legacyHeaders: false }), getPublicFeedback);
 app.get("/api/certificates/verify/:token", rateLimit({ windowMs: 60000, limit: 60, standardHeaders: true, legacyHeaders: false }), verifyCertificate);
 
 app.use("/api/auth", authRouter);

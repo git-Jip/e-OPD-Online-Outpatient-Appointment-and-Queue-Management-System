@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { DoctorAvatar } from "../components/doctor/DoctorAvatar.jsx";
+import { PatientFeedbackProvider } from "../components/feedback/PatientFeedbackProvider.jsx";
 import { formatDoctorName } from "../../../shared/doctorName.js";
 import { maxPatientMailboxSelection } from "../../../shared/patientMailbox.js";
 import { Link, Outlet, useLocation } from "react-router-dom";
@@ -1184,7 +1185,7 @@ export function DashboardLayout() {
 
           <main className="workspace-main dashboard-main-offset relative flex-1 px-4 py-6 sm:px-6 lg:px-8">
             <div className="mx-auto max-w-7xl">
-              <Outlet />
+              <PatientFeedbackProvider><Outlet /></PatientFeedbackProvider>
             </div>
           </main>
 

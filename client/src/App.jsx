@@ -1,4 +1,6 @@
 import { Navigate, Route, Routes } from "react-router-dom";
+import { FeedbackPage } from "./pages/FeedbackPage.jsx";
+import { AdminFeedbackPage } from "./pages/administrator/AdminFeedbackPage.jsx";
 import { CertificateVerificationPage } from "./pages/CertificateVerificationPage.jsx";
 import { AuthLayout } from "./layouts/AuthLayout.jsx";
 import { DashboardLayout } from "./layouts/DashboardLayout.jsx";
@@ -67,6 +69,7 @@ export function App() {
       <Route path="/terms" element={<TermsPage />} />
       <Route path="/privacy" element={<PrivacyPage />} />
       <Route path="/faq" element={<FaqPage />} />
+      <Route path="/feedback" element={<FeedbackPage />} />
       {/* A monitor stays on its number-only screen if its session expires. */}
       <Route path="/secretary/queue-display" element={<QueueDisplayPage />} />
       {/* Public on purpose: the gateway returns here by top-level navigation,
@@ -147,6 +150,7 @@ export function App() {
       <Route element={<ProtectedRoute allowedRoles={["ADMIN"]} />}>
         <Route element={<DashboardLayout />}>
           <Route path="/admin/dashboard" element={<AdminDashboard />} />
+          <Route path="/admin/feedback" element={<AdminFeedbackPage />} />
           <Route path="/admin/users" element={<AdminUsersPage />} />
           <Route path="/admin/privileges" element={<AdminPrivilegesPage />} />
           <Route path="/admin/audit-trail" element={<AdminAuditPage />} />

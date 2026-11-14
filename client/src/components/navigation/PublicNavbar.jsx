@@ -265,6 +265,7 @@ export function PublicNavbar({ variant = "solid", sections = PUBLIC_NAV_SECTIONS
             >
               FAQ
             </Link>
+            <Link to="/feedback" onClick={() => setOpen(false)} className="rounded-xl px-4 py-3 text-base font-medium text-ink transition hover:bg-black/5">Patient feedback</Link>
           </nav>
         </div>
       ) : null}

@@ -7,6 +7,7 @@ import { LineIcon } from "../../components/navigation/LineIcon.jsx";
 import { PriorityRequestSummary } from "../../components/appointments/PriorityRequestSummary.jsx";
 import { AppointmentVisitGuidance, AppointmentVisitStatus } from "../../components/appointments/AppointmentVisitState.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
+import { usePatientFeedback } from "../../contexts/PatientFeedbackContext.js";
 import { getApiError } from "../../services/api.js";
 import { getHospitalDateText } from "../../utils/appointmentCheckInWindow.js";
 import {
@@ -183,7 +184,7 @@ function ActiveVisitCard({ appointment, cancellingId, cancelId, onCancel, onKeep
   );
 }
 
-function PastAppointmentRow({ appointment }) {
+function PastAppointmentRow({ appointment, feedback }) {
   const resultLabel =
     appointment.status === "COMPLETED"
       ? "Diagnosis"
@@ -233,6 +234,8 @@ function PastAppointmentRow({ appointment }) {
           <span className="font-semibold text-ink-soft">{resultLabel}:</span>{" "}
           {result}
         </p>
+        {feedback?.information?.eligibleVisits?.some(visit => visit.id === appointment.id) ?
+          <button type="button" className="mt-2 text-sm font-semibold text-brand-800 underline" onClick={() => feedback.openFeedback({ id: appointment.id })}>Leave feedback</button> : null}
       </div>
       <StatusBadge
         className="md:justify-self-end"
@@ -244,6 +247,7 @@ function PastAppointmentRow({ appointment }) {
 }
 
 export function AppointmentListPage() {
+  const feedback = usePatientFeedback();
   const location = useLocation();
   const [appointments, setAppointments] = useState([]);
   const [activeTab, setActiveTab] = useState(
@@ -349,6 +353,13 @@ export function AppointmentListPage() {
       {message ? <div role="status" className="status-success">{message}</div> : null}
       {error ? <div role="alert" className="status-error">{error}</div> : null}
 
+      <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-hairline bg-white p-4 text-sm">
+        <div>
+          <p className="font-semibold text-ink">{feedback?.information?.submitted ? "Feedback submitted — thank you." : "Share your e-OPD booking experience after a completed, fully settled visit."}</p>
+        </div>
+        <Link to="/feedback" className="font-semibold text-brand-800 underline">Read patient feedback</Link>
+      </div>
+
       <div className="mt-5">
         <div role="group" aria-label="Visit views" className="inline-flex max-w-full flex-wrap gap-1 rounded-xl border border-hairline bg-canvas-soft p-1">
           {visitTabs.map((tab) => {
@@ -416,6 +427,7 @@ export function AppointmentListPage() {
                 <PastAppointmentRow
                   key={appointment.id}
                   appointment={appointment}
+                  feedback={feedback}
                 />
               );
             }
