@@ -159,6 +159,7 @@ function PrivacyContent() {
           <li>billing and payment information, including charges, payment status, transaction references, receipts, and the payment method recorded by the hospital or payment provider;</li>
           <li>documents you provide and documents released to you, including medical certificates when applicable; and</li>
           <li>technical information needed to operate and secure the service, such as device, browser, network, error, and audit information.</li>
+          <li>voluntary booking-experience ratings, comments, and feedback review records.</li>
         </ul>
         <p>
           Health information and certain government-issued or medical record identifiers are sensitive personal information under the Philippine Data Privacy Act of 2012.
@@ -200,6 +201,9 @@ function PrivacyContent() {
 
       <section>
         <h2>5. Storage and retention</h2>
+        <p>
+          Patient feedback is optional and is reviewed by administrators. Submitted ratings and comments may be published after administrator review. Public feedback uses the label Verified patient and omits your account and visit details. Avoid including medical details or identifying information in your comment. You only need to submit feedback once. For concerns about published feedback, contact the hospital through the channels below.
+        </p>
         <p>
           Records are retained only for as long as needed for patient care, hospital operations, legal or regulatory duties, accounting, security, dispute resolution, and legitimate claims. The exact period can differ by record type. When information is no longer required, the hospital will securely delete, anonymize, or archive it according to its approved retention schedule.
         </p>

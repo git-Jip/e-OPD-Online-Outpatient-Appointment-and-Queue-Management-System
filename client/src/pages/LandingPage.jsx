@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { PublicFeedback } from "../components/feedback/PublicFeedback.jsx";
 import { HospitalLogo } from "../components/common/HospitalLogo.jsx";
 import { LineIcon } from "../components/navigation/LineIcon.jsx";
 import landingHospitalBg from "../assets/landing-hospital-bg.webp";
@@ -307,6 +308,8 @@ export function LandingPage() {
         </div>
       </section>
 
+      <section className={section} aria-label="Patient feedback"><div className={shell}><PublicFeedback preview /></div></section>
+
       <footer className="safe-area-footer border-t border-hairline bg-white px-5 py-10 text-center text-sm text-ink-soft sm:px-6 lg:px-8">
         <p>
           Copyright 2026 Balayan Bayview Hospital and Medical Center e-OPD.
@@ -332,6 +335,7 @@ export function LandingPage() {
           <Link className="font-medium text-ink hover:text-accent-700" to="/faq">
             FAQ
           </Link>
+          <Link className="font-medium text-ink hover:text-accent-700" to="/feedback">Patient feedback</Link>
         </nav>
       </footer>
     </main>

@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { getAdminFeedback, moderatePatientFeedback } from "../controllers/patientFeedbackController.js";
 import {
   assignUserRole,
   archiveUserAccount,
@@ -31,6 +32,8 @@ import {
 export const adminRouter = Router();
 
 adminRouter.use(authenticate, authorizeRoles("ADMIN"));
+adminRouter.get("/feedback", authorizePermission("MANAGE_PATIENT_FEEDBACK"), getAdminFeedback);
+adminRouter.patch("/feedback/:id", authorizePermission("MANAGE_PATIENT_FEEDBACK"), requireReverification, moderatePatientFeedback);
 adminRouter.post("/specializations", authorizePermission("MANAGE_USERS"), requireReverification, addSpecialization);
 adminRouter.delete("/specializations/:name", authorizePermission("MANAGE_USERS"), requireReverification, removeSpecialization);
 adminRouter.post("/specializations/:specialization/sub-specializations", authorizePermission("MANAGE_USERS"), requireReverification, addSubSpecialization);

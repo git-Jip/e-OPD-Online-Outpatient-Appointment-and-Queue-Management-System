@@ -45,6 +45,7 @@ export const roleNavigation = {
   ],
   ADMIN: [
     { label: "Dashboard", tabLabel: "Home", to: "/admin/dashboard", icon: "dashboard" },
+    { label: "Patient feedback", tabLabel: "Feedback", to: "/admin/feedback", icon: "clipboard" },
     { label: "Users", to: "/admin/users", icon: "users" },
     { label: "Privileges", tabLabel: "Access", to: "/admin/privileges", icon: "shield" },
     { label: "Audit trail", to: "/admin/audit-trail", icon: "clipboard" },
