@@ -20,6 +20,7 @@ import {
 } from "../../services/patientService.js";
 import { getHospitalDateText } from "../../utils/date.js";
 import { concernText } from "../../../../shared/patientConcerns.js";
+import { DoctorAvatar } from "../../components/doctor/DoctorAvatar.jsx";
 
 const today = getHospitalDateText();
 const dailyVisitLimitMessage = "You already have a visit on this date. You can book another day.";
@@ -43,16 +44,6 @@ function getDoctorField(doctor) {
 
 function getDoctorSpecialtyLabel(doctor) {
   return [getDoctorField(doctor), doctor.subSpecialization].filter(Boolean).join(" · ");
-}
-
-function getInitials(name) {
-  return name
-    .split(" ")
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part.at(0))
-    .join("")
-    .toUpperCase();
 }
 
 function getDoctorTitle(name) {
@@ -609,15 +600,10 @@ export function BookAppointmentPage({ directoryMode = false }) {
                       className="block w-full text-left"
                     >
                       <span
-                        className={`relative block h-44 overflow-hidden rounded-lg border ${accent}`}
+                        className={`grid h-44 place-items-center rounded-lg border ${accent}`}
                       >
-                        <span className="absolute inset-x-0 bottom-0 h-16 bg-white/65" />
-                        <span className="absolute left-1/2 top-8 grid h-20 w-20 -translate-x-1/2 place-items-center rounded-full border-4 border-white bg-white text-xl font-semibold text-ink">
-                          {getInitials(doctor.name)}
-                        </span>
-                        <span className="absolute bottom-0 left-1/2 h-20 w-28 -translate-x-1/2 rounded-t-full bg-white" />
-                        <span className="absolute bottom-4 left-1/2 h-12 w-24 -translate-x-1/2 rounded-t-full bg-brand-700/90" />
-                        <span className="absolute bottom-0 left-1/2 h-10 w-16 -translate-x-1/2 rounded-t-xl bg-white" />
+                        <DoctorAvatar name={getDoctorTitle(doctor.name)} picture={doctor.profilePicture}
+                          className="h-32 w-32 border-4 border-white bg-white text-3xl font-semibold text-brand-800" />
                       </span>
 
                       <span className="block px-2 pb-2 pt-3">
@@ -690,14 +676,9 @@ export function BookAppointmentPage({ directoryMode = false }) {
               </div>
 
               <div className="grid lg:grid-cols-[18rem_minmax(0,1fr)]">
-                <div className="relative min-h-64 overflow-hidden border-b border-hairline bg-brand-50 lg:border-b-0 lg:border-r">
-                  <div className="absolute inset-x-0 bottom-0 h-24 bg-white/75" />
-                  <div className="absolute left-1/2 top-10 grid h-28 w-28 -translate-x-1/2 place-items-center rounded-full border-4 border-white bg-white text-3xl font-semibold text-ink">
-                    {getInitials(selectedDoctor.name)}
-                  </div>
-                  <div className="absolute bottom-0 left-1/2 h-32 w-44 -translate-x-1/2 rounded-t-full bg-white" />
-                  <div className="absolute bottom-7 left-1/2 h-20 w-36 -translate-x-1/2 rounded-t-full bg-brand-700/90" />
-                  <div className="absolute bottom-0 left-1/2 h-16 w-24 -translate-x-1/2 rounded-t-xl bg-white" />
+                <div className="grid min-h-64 place-items-center border-b border-hairline bg-brand-50 p-6 lg:border-b-0 lg:border-r">
+                  <DoctorAvatar name={getDoctorTitle(selectedDoctor.name)} picture={selectedDoctor.profilePicture}
+                    className="h-40 w-40 border-4 border-white bg-white text-4xl font-semibold text-brand-800 sm:h-48 sm:w-48" />
                 </div>
 
                 <header className="min-w-0 px-5 py-8 sm:px-8 sm:py-10">

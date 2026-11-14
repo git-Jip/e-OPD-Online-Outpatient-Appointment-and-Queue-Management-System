@@ -2,6 +2,7 @@
 // Every patient and API response in this fixture is fictional.
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
+import { createRequire } from "node:module";
 import console from "node:console";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
@@ -17,12 +18,16 @@ const client = path.join(root, "client");
 const temporaryDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "eopd-offline-patient-information-"));
 const dist = path.join(temporaryDirectory, "dist");
 const { build } = await import(pathToFileURL(path.join(client, "node_modules/vite/dist/node/index.js")));
+const sharp = createRequire(path.join(root, "server/package.json"))("sharp");
+const pictureBytes = await sharp({ create: { width: 256, height: 256, channels: 3, background: "#26784c" } }).webp().toBuffer();
+const pictureData = { picture: { dataUrl: `data:image/webp;base64,${pictureBytes.toString("base64")}` }, revision: 1 };
 const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const previousDate = new Date(`${today}T00:00:00Z`);
 previousDate.setUTCDate(previousDate.getUTCDate() - 1);
 const yesterday = previousDate.toISOString().slice(0, 10);
 const doctor = { id: randomUUID(), name: "Fictional Doctor", firstName: "Fictional", lastName: "Doctor",
   specialization: "INTERNAL MEDICINE", roomNumber: "101", licenseNumber: "FICTIONAL-PRC", isAcceptingAppointments: true };
+doctor.profilePicture = { doctorId: doctor.id, revision: 1, mimeType: "image/webp", width: 256, height: 256 };
 const patient = { id: randomUUID(), name: "Fictional Patient", contactNumber: "09123456789", dateOfBirth: "1990-01-01",
   addressLine: "Saved clinic address", gender: "Female", hasOnlineAccount: false };
 const fixtures = {};
@@ -31,6 +36,7 @@ for (const role of ["doctor", "secretary"]) {
     const key = `${role}-${bookingPath}`;
     const user = { id: randomUUID(), role: role === "doctor" ? "DOCTOR" : "DOCTOR_SECRETARY", displayName: `Fictional ${role}`,
       email: `${key}@example.test`, firstName: "Fictional", lastName: role, profileComplete: true, mfa: { accessBlocked: false } };
+    if (role === "doctor") user.profilePicture = doctor.profilePicture;
     const session = { id: randomUUID(), doctorId: doctor.id, queueDate: today, status: "OPEN", currentlyServingNumber: 1 };
     const visit = { id: randomUUID(), patient, doctor, appointmentDate: today, bookingPath, source: "WALK_IN",
       status: "IN_CONSULTATION", reasonForVisit: "Fictional concern", diagnosis: null, startTime: "09:00", endTime: "09:30",
@@ -44,7 +50,9 @@ for (const role of ["doctor", "secretary"]) {
 }
 function snapshot(fixture) {
   return [
-    { url: "/doctor/profile", params: {}, data: { profile: { ...doctor, assignedDoctor: doctor } } },
+    { url: "/doctor/profile", params: {}, data: { profile: { ...doctor, role: fixture.user.role, assignedDoctor: doctor } } },
+    { url: "/doctor/profile/picture", params: {}, data: { picture: doctor.profilePicture, revision: 1, storageConfigured: true } },
+    { url: `/doctors/${doctor.id}/picture`, params: { revision: "1" }, data: pictureData },
     { url: "/doctor/schedules", params: {}, data: { schedules: [] } },
     { url: "/doctor/unavailability", params: {}, data: { exceptions: [] } },
     { url: "/doctor/appointments", params: {}, data: { appointments: [fixture.visit, fixture.history] } },
@@ -178,6 +186,9 @@ try {
     }
     await page.reload();
     await expect(page.getByRole("heading", { name: "Connection unavailable", exact: true })).toHaveCount(0);
+    if (fixture.role === "doctor") {
+      await expect(page.getByRole("img", { name: /^Profile picture of Fictional doctor/ })).toBeVisible();
+    }
     if (fixture.role === "doctor" && module === "appointments") {
       await page.getByRole("button", { name: "History", exact: true }).click();
       await expect(page.getByRole("button", { name: patient.name, exact: true })).toHaveCount(2);
@@ -193,11 +204,41 @@ try {
       await openPatient();
     }
     assert.equal(await page.evaluate(() => globalThis.offlineEngine.getPwaOfflineStatus().pendingCount), fixture.role === "doctor" ? 1 : 0);
+    if (fixture.role === "doctor") {
+      await page.getByRole("button", { name: "Open profile menu", exact: true }).click();
+      await page.getByRole("menuitem", { name: "Profile", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "Profile picture", exact: true })).toBeVisible();
+      await expect(page.getByRole("img", { name: /^Profile picture of Fictional doctor/ })).toHaveCount(2);
+      await expect(page.getByLabel("Choose profile picture", { exact: true })).toBeDisabled();
+      await expect(page.getByRole("button", { name: "Remove picture", exact: true })).toBeDisabled();
+      const cacheUrls = await page.evaluate(async () => (await Promise.all((await globalThis.caches.keys()).map(async key =>
+        (await (await globalThis.caches.open(key)).keys()).map(request => request.url)))).flat());
+      assert(!cacheUrls.some(url => url.includes("/api/")), "Private images must stay out of the public service-worker cache.");
+    }
     await context.setOffline(false);
     if (fixture.role === "doctor") {
       await page.waitForFunction(() => globalThis.offlineEngine.getPwaOfflineStatus().pendingCount === 0);
       assert.equal(fixture.writes, 1);
       assert.equal(fixture.visit.diagnosis, null);
+      if (module === "queue") {
+        const cleared = await page.evaluate(async id => {
+          const engine = globalThis.offlineEngine;
+          await engine.cachePwaResponse({ method: "delete", url: "/doctor/profile/picture" },
+            { picture: null, revision: 2, storageConfigured: true });
+          const identity = await engine.getPwaCachedResponse({ url: "/auth/me" });
+          let oldPictureAvailable = false;
+          try {
+            await engine.getPwaCachedResponse({ url: `/doctors/${id}/picture`, params: { revision: 1 } });
+            oldPictureAvailable = true;
+          } catch { /* A removed picture must no longer be available offline. */ }
+          return { picture: identity.user.profilePicture, oldPictureAvailable };
+        }, doctor.id);
+        assert.deepEqual(cleared, { picture: null, oldPictureAvailable: false });
+        await context.setOffline(true);
+        await page.reload();
+        await expect(page.getByRole("heading", { name: "Profile picture", exact: true })).toBeVisible();
+        await expect(page.getByRole("img", { name: /^Profile picture of/ })).toHaveCount(0);
+      }
     }
     await context.close();
     console.log(`PASS ${key} patient information offline, reload, and consultation completion.`);

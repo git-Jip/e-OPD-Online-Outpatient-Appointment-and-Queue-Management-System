@@ -1,4 +1,5 @@
 import { prisma } from "../config/prisma.js";
+import { doctorPictureMetadata } from "./doctorPicturePresentation.js";
 import { formatDoctorName } from "../../../shared/doctorName.js";
 import { AppError } from "../common/utils/AppError.js";
 import {
@@ -160,6 +161,7 @@ export async function listAvailableDoctors() {
     return {
       id: doctor.id,
       name: formatDoctorName(doctor),
+      profilePicture: doctorPictureMetadata(doctor),
       specialization: doctor.specialization,
       subSpecialization: doctor.subSpecialization ?? null,
       roomNumber: doctor.roomNumber,

@@ -1,12 +1,23 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getQueueSessionUpdate } from "../client/src/services/pwaOffline/policy.js";
+import { getQueueSessionUpdate, canCacheRequest, commandKind } from "../client/src/services/pwaOffline/policy.js";
 import { hospitalClock, ingestResponse, ingestSessions, localRead, projectCommand, reconcilePwaReceipt } from "../client/src/services/pwaOffline/projections.js";
 
 const patient = { id: "patient", name: "Fictional patient" };
 const doctor = { id: "doctor", name: "Fictional doctor" };
 const visit = { id: "visit", patient, doctor, appointmentDate: "2026-11-03", startTime: "08:00", status: "CONFIRMED", bookingPath: "APPOINTMENT" };
 const account = () => ({ user: { role: "OPD_STAFF" }, grant: {}, doctors: [doctor], responses: [], mappings: {}, outbox: [] });
+
+test("profile pictures use their protected cached response and photo edits require a connection", () => {
+  const saved = { ...account(), user: { role: "DOCTOR" }, grant: { doctorId: doctor.id } };
+  const config = { url: "/doctors/doctor/picture", params: { revision: 1 } };
+  assert.equal(canCacheRequest(config, saved.user), true);
+  assert.equal(canCacheRequest(config, { role: "PATIENT" }), false);
+  assert.equal(localRead(saved, config), null, "The photo route must reach the encrypted response cache instead of returning availability.");
+  for (const method of ["put", "delete"]) {
+    assert.equal(commandKind({ method, url: "/doctor/profile/picture", data: {} }, saved.user), null);
+  }
+});
 
 test("offline visit cancellation rejects blank reasons and records the trimmed reason", () => {
   const appointmentDate = hospitalClock().date;

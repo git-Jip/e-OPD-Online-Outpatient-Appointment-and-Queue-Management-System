@@ -8,6 +8,7 @@ import { expirePastAppointments } from "./services/appointmentExpiryService.js";
 import { autoCloseEndedQueueSessions } from "./services/queueSessionClosureService.js";
 import { startOffsiteBackupScheduler } from "./services/offsiteBackupScheduler.js";
 import { startAdminNotificationScheduler } from "./services/adminNotificationScheduler.js";
+import { startDoctorPictureCleanup } from "./services/doctorPictureCleanup.js";
 import { reconcilePaidMedicalRequests } from "./services/medicalRequestService.js";
 import { attachRealtime, publishDataChanged } from "./realtime.js";
 import {
@@ -25,6 +26,7 @@ async function startServer() {
   const stopSmsDispatcher = startSmsDispatcher();
   const stopOffsiteBackupScheduler = startOffsiteBackupScheduler();
   const stopAdminNotificationScheduler = startAdminNotificationScheduler();
+  const stopPictureCleanup = startDoctorPictureCleanup();
 
   let clinicLifecycleRunning = false;
   const clinicLifecycleTimer = setInterval(async () => {
@@ -58,6 +60,7 @@ async function startServer() {
     stopSmsDispatcher();
     stopOffsiteBackupScheduler();
     stopAdminNotificationScheduler();
+    stopPictureCleanup();
     io.close(async () => {
       await prisma.$disconnect();
       process.exit(0);

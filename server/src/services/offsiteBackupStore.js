@@ -45,7 +45,7 @@ export function snapshotObjectKey(snapshotId, name) {
   if (!/^[0-9TZ-]{20,35}-[a-f0-9]{32}$/.test(snapshotId)) {
     throw new Error("Invalid offsite snapshot ID.");
   }
-  if (!/^(database|manifest|medical-[a-f0-9]{32})\.enc$/.test(name)) {
+  if (!/^(database|manifest|medical-[a-f0-9]{32}|picture-[a-f0-9]{32})\.enc$/.test(name)) {
     throw new Error("Invalid offsite backup object name.");
   }
   return `${snapshotPrefix}${snapshotId}/${name}`;

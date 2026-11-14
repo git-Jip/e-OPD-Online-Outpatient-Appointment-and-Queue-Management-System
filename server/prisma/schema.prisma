@@ -587,6 +587,8 @@ model Doctor {
   directMedicalRequests           MedicalRequest[] @relation("MedicalRequestDoctor")
   certificateSignature            Json?
   certificateSignatureRevision    Int @default(0)
+  profilePicture                  Json?
+  profilePictureRevision          Int @default(0)
   servicePriceRules               DoctorServicePriceRule[]
   discountRules                   DiscountRule[]
   concernOptions                  DoctorConcernOption[]
@@ -596,6 +598,17 @@ model Doctor {
   @@index([lastName, firstName])
   @@index([specialization, isAcceptingAppointments])
   @@map("DoctorProfile")
+}
+
+model DoctorPictureCleanup {
+  id          String   @id @default(uuid()) @db.Uuid
+  bucket      String   @db.VarChar(63)
+  objectKey   String   @db.VarChar(255)
+  notBefore   DateTime
+  createdAt   DateTime @default(now())
+
+  @@unique([bucket, objectKey])
+  @@index([notBefore])
 }
 
 model DoctorConcernOption {

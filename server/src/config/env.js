@@ -44,6 +44,10 @@ const envSchema = z
     PG_RESTORE_PATH: z.string().min(1).optional(),
     EXPORT_DIRECTORY: z.string().min(1).default("storage/exports"),
     STORAGE_DRIVER: z.enum(["local", "supabase"]).default("local"),
+    R2_ACCOUNT_ID: optionalNonEmptyString.pipe(z.string().regex(/^[a-f0-9]{32}$/i).optional()),
+    R2_ACCESS_KEY_ID: optionalNonEmptyString,
+    R2_SECRET_ACCESS_KEY: optionalNonEmptyString,
+    R2_PROFILE_PICTURE_BUCKET: optionalNonEmptyString.pipe(z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/).optional()),
     SUPABASE_URL: z.string().url().optional(),
     SUPABASE_SERVICE_ROLE_KEY: z.string().min(1).optional(),
     SUPABASE_STORAGE_BUCKET: z

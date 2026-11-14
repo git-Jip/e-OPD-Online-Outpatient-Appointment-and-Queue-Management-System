@@ -2,10 +2,11 @@ const personnelRoles = new Set(["OPD_STAFF", "DOCTOR_SECRETARY", "DOCTOR"]);
 const queueSessionStatusPath = /^\/doctor\/queue-sessions\/([^/]+)\/status$/;
 const readRoutes = [
   /^\/staff\/(profile|doctors|patients|appointments|visit-monitor\/queues|payments|reports)$/,
-  /^\/doctor\/(profile|profile\/signature|schedules|unavailability|appointments|patients|walk-in-patients|medical-requests|payments|payments\/history|price-rules|managed-price-rules|managed-concerns|priority-requests|certificates|certificates\/patients)$/,
+  /^\/doctor\/(profile|profile\/signature|profile\/picture|schedules|unavailability|appointments|patients|walk-in-patients|medical-requests|payments|payments\/history|price-rules|managed-price-rules|managed-concerns|priority-requests|certificates|certificates\/patients)$/,
   /^\/doctor\/appointments\/[^/]+\/patient$/,
   /^\/doctor\/certificates\/[^/]+$/,
   /^\/doctors(?:\/[^/]+\/(?:availability|monthly-availability))?$/,
+  /^\/doctors\/[^/]+\/picture$/,
   /^\/doctor-specializations(?:\/[^/]+\/sub-specializations)?$/,
   /^\/notifications$/,
 ];

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { DoctorAvatar } from "../components/doctor/DoctorAvatar.jsx";
 import { formatDoctorName } from "../../../shared/doctorName.js";
 import { maxPatientMailboxSelection } from "../../../shared/patientMailbox.js";
 import { Link, Outlet, useLocation } from "react-router-dom";
@@ -993,7 +994,7 @@ function PatientMailboxDropdown() {
   );
 }
 
-function ProfileMenu({ initials, logout, profilePath, role, userName }) {
+function ProfileMenu({ initials, logout, profilePath, role, userName, profilePicture }) {
   const menuRef = useRef(null);
   const [open, setOpen] = useState(false);
   const [logoutError, setLogoutError] = useState("");
@@ -1041,8 +1042,10 @@ function ProfileMenu({ initials, logout, profilePath, role, userName }) {
         onClick={() => setOpen((current) => !current)}
         className="grid h-11 w-11 min-w-0 place-items-center rounded-xl border border-hairline bg-white transition hover:border-brand-300 hover:bg-brand-50 sm:flex sm:h-auto sm:w-auto sm:items-center sm:gap-3 sm:px-3 sm:py-2"
       >
-        <div className="grid h-9 w-9 place-items-center rounded-lg bg-accent-cta text-xs font-semibold text-white">
-          {initials}
+        <div className={`grid h-9 w-9 place-items-center bg-accent-cta text-xs font-semibold text-white ${role === "DOCTOR" ? "rounded-full" : "rounded-lg"}`}>
+          {role === "DOCTOR"
+            ? <DoctorAvatar name={userName} picture={profilePicture} className="h-9 w-9" />
+            : initials}
         </div>
         <div className="hidden max-w-44 text-right sm:block">
           <p className="truncate text-sm font-semibold text-ink-soft">{userName}</p>
@@ -1173,6 +1176,7 @@ export function DashboardLayout() {
                   profilePath={profilePath}
                   role={user?.role}
                   userName={userName}
+                  profilePicture={user?.profilePicture}
                 />
               </div>
             </div>

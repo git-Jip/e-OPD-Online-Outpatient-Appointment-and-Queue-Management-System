@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import { createClient } from "@supabase/supabase-js";
 import pg from "pg";
 import { env } from "../config/env.js";
+import { doctorPictureInventory, doctorPictureBackupBytes } from "./doctorPictureBackup.js";
 import { decryptToFile, encryptToFile } from "./offsiteBackupCrypto.js";
 import {
   getSnapshotFile,
@@ -192,6 +193,7 @@ export async function createOffsiteSnapshot() {
         const exported = await client.query("SELECT pg_export_snapshot() AS id");
         const snapshot = exported.rows[0].id;
         const objects = await withCategory("DATABASE_INVENTORY_FAILED", () => inventory(client));
+        const pictures = await withCategory("DATABASE_INVENTORY_FAILED", () => doctorPictureInventory(client));
         const dumpPath = path.join(directory, "database.dump");
         await runPgTool(
           env.PG_DUMP_PATH || "pg_dump",
@@ -210,7 +212,7 @@ export async function createOffsiteSnapshot() {
         transactionOpen = false;
         const dumpSize = (await fs.stat(dumpPath)).size;
         await withCategory("B2_CAPACITY_CHECK_FAILED", () =>
-          ensureSnapshotCapacity(estimateSnapshotBytes(dumpSize, objects)));
+          ensureSnapshotCapacity(estimateSnapshotBytes(dumpSize, [...objects, ...pictures])));
         const databaseEncrypted = path.join(directory, "database.enc");
         const database = await encryptToFile(
           createReadStream(dumpPath), databaseEncrypted, env.BACKUP_ENCRYPTION_KEY,
@@ -242,8 +244,20 @@ export async function createOffsiteSnapshot() {
           medicalFiles.push({ objectPath, name, ...metadata });
         }
 
+        const doctorPictures = [];
+        for (const picture of pictures) {
+          const name = `picture-${crypto.randomUUID().replaceAll("-", "")}.enc`;
+          const encryptedPath = path.join(directory, name);
+          const bytes = await withCategory("PICTURE_DOWNLOAD_FAILED", () => doctorPictureBackupBytes(picture));
+          const metadata = await encryptToFile(Readable.from([bytes]), encryptedPath, env.BACKUP_ENCRYPTION_KEY);
+          await withCategory("B2_UPLOAD_FAILED", () =>
+            putSnapshotFile(snapshotObjectKey(snapshotId, name), encryptedPath));
+          await fs.unlink(encryptedPath);
+          doctorPictures.push({ doctorId: picture.doctorId, bucket: picture.bucket, objectKey: picture.objectKey, name, ...metadata });
+        }
+
         const manifest = {
-          version: 1,
+          version: 2,
           snapshotId,
           projectRef,
           medicalBucket,
@@ -251,6 +265,7 @@ export async function createOffsiteSnapshot() {
           createdAt: new Date().toISOString(),
           database,
           medicalFiles,
+          doctorPictures,
         };
         const manifestPath = path.join(directory, "manifest.enc");
         await encryptToFile(
@@ -261,7 +276,7 @@ export async function createOffsiteSnapshot() {
         await withCategory("B2_UPLOAD_FAILED", () =>
           putSnapshotFile(snapshotObjectKey(snapshotId, "manifest.enc"), manifestPath));
         manifestCommitted = true;
-        return { snapshotId, medicalFileCount: medicalFiles.length };
+        return { snapshotId, medicalFileCount: medicalFiles.length, doctorPictureCount: doctorPictures.length };
       } catch (error) {
         if (!manifestCommitted) {
           try {
@@ -311,16 +326,18 @@ async function materializeLatestSnapshot(directory) {
   await fs.unlink(encryptedManifest);
   const manifest = JSON.parse(await fs.readFile(plainManifest, "utf8"));
   if (
-    manifest.version !== 1 || manifest.snapshotId !== snapshotId ||
+    ![1, 2].includes(manifest.version) || manifest.snapshotId !== snapshotId ||
     manifest.projectRef !== projectRef || manifest.medicalBucket !== medicalBucket ||
     manifest.backupBucket !== offsiteBackupBucket || !Array.isArray(manifest.medicalFiles) ||
-    !manifest.database?.encryptedSha256
+    !manifest.database?.encryptedSha256 ||
+    (manifest.version === 2 && !Array.isArray(manifest.doctorPictures))
   ) {
     throw new Error("Offsite backup manifest is invalid.");
   }
   const entries = [
     { ...manifest.database, name: "database.enc" },
     ...manifest.medicalFiles,
+    ...(manifest.doctorPictures ?? []),
   ];
   for (const item of entries) {
     const key = snapshotObjectKey(snapshotId, item.name);
@@ -340,6 +357,7 @@ async function materializeLatestSnapshot(directory) {
     snapshotId,
     completedAt: latest.completedAt.toISOString(),
     medicalFileCount: manifest.medicalFiles.length,
+    doctorPictureCount: manifest.doctorPictures?.length ?? 0,
   };
 }
 

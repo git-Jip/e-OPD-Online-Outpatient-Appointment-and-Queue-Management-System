@@ -6,6 +6,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import pg from "pg";
 import { extractLatestOffsiteSnapshot } from "./offsiteBackupService.js";
+import { validateRecoveredDoctorPictures } from "./doctorPictureBackup.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -101,11 +102,20 @@ export async function rehearseLatestOffsiteSnapshot(maintenanceUrl) {
         manifest,
         references.rows.map((row) => row.path),
       );
+      const photoColumn = await restored.query(
+        `SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
+         AND table_name = 'DoctorProfile' AND column_name = 'profilePicture'`,
+      );
+      const pictures = photoColumn.rowCount ? await restored.query(
+        'SELECT id AS "doctorId", "profilePicture" AS picture FROM public."DoctorProfile" WHERE "profilePicture" IS NOT NULL',
+      ) : { rows: [] };
+      const verifiedDoctorPictureCount = validateRecoveredDoctorPictures(manifest, pictures.rows);
       outcome = {
         snapshotId: snapshot.snapshotId,
         restoredTableCount: result.rows[0].count,
         verifiedMedicalFileCount: snapshot.medicalFileCount,
         verifiedMedicalReferenceCount,
+        verifiedDoctorPictureCount,
       };
     } finally {
       await restored.end().catch(() => {});

@@ -1,5 +1,6 @@
 import { operationContext, operationNow } from "../config/operationContext.js";
 import { formatDoctorName } from "../../../shared/doctorName.js";
+import { doctorPictureMetadata } from "./doctorPicturePresentation.js";
 import { notifyPriorityRequestSubmitted } from "./staffNotificationService.js";
 import { patientAccountUserId } from "./patientRecordAccessService.js";
 import { createHash } from "node:crypto";
@@ -259,6 +260,8 @@ function serializeDoctorProfile(doctor) {
   return {
     role: "DOCTOR",
     id: doctor.id,
+    profilePicture: doctorPictureMetadata(doctor),
+    profilePictureRevision: doctor.profilePictureRevision ?? 0,
     email: doctor.user.email,
     firstName: doctor.firstName,
     middleName: doctor.middleName ?? "",

@@ -1,5 +1,6 @@
 import { compare, hash } from "bcryptjs";
 import { formatDoctorName } from "../../../shared/doctorName.js";
+import { doctorPictureMetadata } from "./doctorPicturePresentation.js";
 import crypto from "node:crypto";
 import jwt from "jsonwebtoken";
 import { prisma } from "../config/prisma.js";
@@ -124,6 +125,7 @@ function serializeUser(user) {
     status: user.status,
     personnelPasswordSetupRequired: user.personnelPasswordSetupRequired,
     displayName: getDisplayName(user),
+    ...(user.role.code === "DOCTOR" ? { profilePicture: doctorPictureMetadata(user.doctor) } : {}),
     firstName: profile?.firstName ?? "",
     lastName: profile?.lastName ?? "",
     profileComplete: Boolean(profile),

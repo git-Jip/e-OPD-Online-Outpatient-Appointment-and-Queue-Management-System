@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { viewProfilePicture } from "../controllers/doctorPictureController.js";
 import {
   getAvailability,
   getDoctors,
@@ -13,5 +14,6 @@ doctorRouter.use(authenticate);
 
 doctorRouter.get("/specializations", getSpecializations);
 doctorRouter.get("/", authorizeRoles("PATIENT"), getDoctors);
+doctorRouter.get("/:id/picture", authorizeRoles("PATIENT", "DOCTOR"), viewProfilePicture);
 doctorRouter.get("/:id/monthly-availability", authorizeRoles("PATIENT", "DOCTOR_SECRETARY", "OPD_STAFF"), getMonthlyAvailability);
 doctorRouter.get("/:id/availability", authorizeRoles("PATIENT", "DOCTOR_SECRETARY", "OPD_STAFF"), getAvailability);

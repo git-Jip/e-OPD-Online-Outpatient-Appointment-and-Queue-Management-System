@@ -202,7 +202,7 @@ export function localRead(account, config) {
     const available = p.bookingPath === "APPOINTMENT" ? d.isAcceptingAppointments && a.appointmentTimes.length > 0 : p.date === hospitalClock().date && windows.length > 0 && !["CLOSED", "PAUSED"].includes(session?.status);
     return { ...d, name: formatDoctorName(d), acceptsAppointments: d.isAcceptingAppointments && (d.schedules ?? []).some(s => s.isActive !== false && ["APPOINTMENT", "BOTH"].includes(s.bookingMethod)), ...(p.date ? { walkInAvailability: { available: Boolean(available), reason: available ? null : "No saved clinic availability for this date. Check the clinic schedule or reconnect.", windows: p.bookingPath === "APPOINTMENT" ? a.appointmentWindows : windows, appointmentTimes: a.appointmentTimes } } : {}) };
   }) };
-  const doctorId = path.match(/^\/doctors\/([^/]+)\//)?.[1];
+  const doctorId = path.match(/^\/doctors\/([^/]+)\/(?:availability|monthly-availability)$/)?.[1];
   if (doctorId) {
     const doctor = doctors.find(d => d.id === doctorId);
     requireValue(doctor, "This doctor's schedule is not saved on this device.");

@@ -367,6 +367,8 @@ export function AuthProvider({ children }) {
     const currentEpoch = epoch.current;
     const result = await getCurrentUser();
     if (epoch.current !== currentEpoch) throw new Error("Your sign-in changed.");
+    if (result.user.role === "DOCTOR") await setPwaOfflineUser(result.user);
+    if (epoch.current !== currentEpoch) throw new Error("Your sign-in changed.");
     sessionRole.current = result.user.role;
     setUser((current) => ({
       ...result.user,

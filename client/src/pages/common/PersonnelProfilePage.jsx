@@ -87,6 +87,7 @@ export function PersonnelProfilePage({
   roleLabel,
   loadProfile,
   saveProfile,
+  children,
 }) {
   const { refreshUser } = useAuth();
   const saveProfileWithVerification = useReverifiedAction(saveProfile);
@@ -209,6 +210,7 @@ export function PersonnelProfilePage({
   return (
     <section className="mx-auto max-w-4xl">
         <PageHeader icon="user" eyebrow="Account details" title={`${roleLabel} profile`} description="Keep the information used by patients and hospital personnel accurate." />
+        {children}
 
         {message ? <div className="status-success">{message}</div> : null}
         {error ? <div className="status-error">{error}</div> : null}

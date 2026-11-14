@@ -1,4 +1,6 @@
 import { Router } from "express";
+import { getProfilePicture, saveProfilePicture, removeProfilePicture } from "../controllers/doctorPictureController.js";
+import { uploadDoctorPicture } from "../middleware/doctorPictureUpload.js";
 import {
   getManagedConcerns, createManagedConcern, updateManagedConcern, removeManagedConcern,
 } from "../controllers/doctorConcernController.js";
@@ -85,6 +87,9 @@ doctorModuleRouter.use(
 );
 doctorModuleRouter.get("/profile", getProfile);
 doctorModuleRouter.put("/profile", requireProfileReverification, updateProfile);
+doctorModuleRouter.get("/profile/picture", authorizeRoles("DOCTOR"), getProfilePicture);
+doctorModuleRouter.put("/profile/picture", authorizeRoles("DOCTOR"), requireProfileReverification, uploadDoctorPicture, saveProfilePicture);
+doctorModuleRouter.delete("/profile/picture", authorizeRoles("DOCTOR"), requireProfileReverification, removeProfilePicture);
 
 doctorModuleRouter.get("/profile/signature", authorizeRoles("DOCTOR"), getSignature);
 doctorModuleRouter.put("/profile/signature", authorizeRoles("DOCTOR"), uploadDoctorSignature, saveSignature);

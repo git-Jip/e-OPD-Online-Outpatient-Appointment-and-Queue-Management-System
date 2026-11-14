@@ -215,6 +215,8 @@ export async function cachePwaResponse(config, data) {
   if (!activeId || !data) return;
   // Offline patient details are projected from the scoped snapshot.
   if (/^\/doctor\/appointments\/[^/]+\/patient$/.test(requestPath(config))) return;
+  const pictureWrite = roleOf(activeAccount?.user) === "DOCTOR" &&
+    ["put", "delete"].includes(config.method?.toLowerCase()) && requestPath(config) === "/doctor/profile/picture";
   const session = getQueueSessionUpdate(config, activeAccount?.user, data);
   const certificate = data.certificate;
   const issuedRemoval = roleOf(activeAccount?.user) === "DOCTOR" && config.method?.toLowerCase() === "post" &&
@@ -223,7 +225,7 @@ export async function cachePwaResponse(config, data) {
   const concernWrite = roleOf(activeAccount?.user) === "DOCTOR_SECRETARY" &&
     ["post", "put", "delete"].includes((config.method ?? "get").toLowerCase()) &&
     /^\/doctor\/managed-concerns(?:\/[^/]+)?$/.test(requestPath(config));
-  if (!session && !concernWrite && !issuedRemoval && !canCacheRequest(config, activeAccount?.user)) return;
+  if (!session && !concernWrite && !issuedRemoval && !pictureWrite && !canCacheRequest(config, activeAccount?.user)) return;
   const id = activeId, epoch = generation;
   await vault.mutate(id, account => {
     if (epoch !== generation || activeId !== id) return;
@@ -233,7 +235,23 @@ export async function cachePwaResponse(config, data) {
       if (row) row.archivedAt = certificate.archivedAt;
       return { value: account };
     }
-    if (account.outbox.some(a => a.state !== "APPLIED")) return;
+    if (pictureWrite) {
+      const doctorId = account.grant?.doctorId;
+      account.user.profilePicture = data.picture;
+      account.doctors = (account.doctors ?? []).map(doctor => doctor.id === doctorId
+        ? { ...doctor, profilePicture: data.picture, profilePictureRevision: data.revision } : doctor);
+      account.responses = account.responses.filter(record => record.url !== `/doctors/${doctorId}/picture`);
+      for (const record of account.responses) {
+        if (record.url === "/doctor/profile" && record.data?.profile) {
+          record.data.profile.profilePicture = data.picture;
+          record.data.profile.profilePictureRevision = data.revision;
+        }
+      }
+      captureMetadata(account, { url: "/doctor/profile/picture" }, data);
+      return { value: account };
+    }
+    if (account.outbox.some(a => a.state !== "APPLIED") &&
+        !/^\/doctors\/[^/]+\/picture$/.test(requestPath(config))) return;
     if (session) ingestSessions(account, [session]);
     else if (concernWrite) {
       const concerns = ensureEntities(account).concerns;

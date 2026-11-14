@@ -15,6 +15,8 @@ import { getNotifications } from "../controllers/notificationController.js";
 import { getSpecializations } from "../controllers/doctorSpecializationController.js";
 import { getDoctorSignature, saveDoctorSignature } from "./doctorSignatureService.js";
 import * as concerns from "../controllers/doctorConcernController.js";
+import { getOwnedDoctorPicture, pictureContents } from "./doctorPictureService.js";
+import { doctorPictureMetadata } from "./doctorPicturePresentation.js";
 
 const personnel = ["DOCTOR", "DOCTOR_SECRETARY", "OPD_STAFF"];
 const hours = 12 * 60 * 60 * 1000;
@@ -199,6 +201,7 @@ async function snapshotResponses(original, scope) {
       ["/doctor/certificates/patients", { pageSize: "50" }, certificates.getCertificateVisits],
       ["/doctor/certificates", {}, certificates.getCertificates],
       ["/doctor/profile/signature", {}, async (req, res) => res.json(await getDoctorSignature(req.auth.userId))],
+      ["/doctor/profile/picture", {}, async (req, res) => res.json(await getOwnedDoctorPicture(req.auth.userId))],
     ]),
   ];
   entries.push(["/notifications", {}, getNotifications], ["/doctor-specializations", {}, getSpecializations]);
@@ -214,13 +217,27 @@ async function snapshotResponses(original, scope) {
     id: true, firstName: true, middleName: true, lastName: true, suffix: true, specialization: true,
     subSpecialization: true, roomNumber: true, isAcceptingAppointments: true,
     schedules: true, scheduleExceptions: true,
+    profilePicture: true, profilePictureRevision: true,
   } });
+  const preparedDoctors = [];
+  for (const doctor of doctors) {
+    if (scope.doctorId && doctor.profilePicture) {
+      try {
+        const data = await pictureContents(doctor);
+        responses.push({ url: `/doctors/${doctor.id}/picture`, params: { revision: String(doctor.profilePictureRevision) }, data });
+      } catch {
+        // Optional images must not block offline preparation for clinical work.
+        console.error("Unable to prepare a doctor profile picture.", { doctorId: doctor.id });
+      }
+    }
+    preparedDoctors.push({ ...doctor, profilePicture: doctorPictureMetadata(doctor) });
+  }
   const sessions = await prisma.queueSession.findMany({
     where: { ...(scope.doctorId ? { doctorId: scope.doctorId } : {}), queueDate: new Date(`${today}T00:00:00.000Z`) },
     select: { id: true, doctorId: true, queueDate: true, status: true, lastIssuedNumber: true,
       currentlyServingNumber: true, regularCallsSincePriority: true, scheduleQueueOrder: true, closedAt: true },
   });
-  return { responses, doctors, sessions };
+  return { responses, doctors: preparedDoctors, sessions };
 }
 
 export async function preparePwaOffline(original, rawInput) {
