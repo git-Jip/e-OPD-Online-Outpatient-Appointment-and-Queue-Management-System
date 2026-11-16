@@ -6,6 +6,7 @@ import {
   sendAdminDailySummary,
 } from "./adminNotificationService.js";
 import { checkStaffNotifications } from "./staffNotificationService.js";
+import { runHospitalSystemTask } from "./hospitalRecoveryState.js";
 
 const intervalMs = 5 * 60 * 1000;
 const outageThresholdMs = 15 * 60 * 1000;
@@ -42,7 +43,7 @@ export function startAdminNotificationScheduler() {
     if (running) return;
     running = true;
     try {
-      await checkAdminNotifications();
+      await runHospitalSystemTask(() => checkAdminNotifications());
     } catch (error) {
       console.error("Unable to check administrator notifications.", error);
     } finally {

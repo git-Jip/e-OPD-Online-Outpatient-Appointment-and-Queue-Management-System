@@ -9,6 +9,8 @@ import { env } from "../config/env.js";
 import { prisma } from "../config/prisma.js";
 import { writeAuditTrail } from "./auditService.js";
 import { assertOnlineOnlyBackupArchive } from "../security/onlineOnlyBackup.js";
+import { resolvePostgresTool } from "./postgresBackupTools.js";
+import { tryHospitalBackupLock } from "./hospitalBackupLock.js";
 
 const execFileAsync = promisify(execFile);
 const backupMagic = Buffer.from("EOPDBAK1", "ascii");
@@ -66,34 +68,6 @@ function connectionOptions() {
   }
 
   return { args, processEnvironment };
-}
-
-async function resolvePostgresTool(configuredPath, toolName) {
-  const candidates = [
-    configuredPath,
-    process.platform === "win32"
-      ? `C:\\Program Files\\PostgreSQL\\17\\bin\\${toolName}.exe`
-      : null,
-    toolName,
-  ].filter(Boolean);
-
-  for (const candidate of candidates) {
-    if (
-      path.isAbsolute(candidate) ||
-      candidate.includes("/") ||
-      candidate.includes("\\")
-    ) {
-      try {
-        await fs.access(candidate);
-        return candidate;
-      } catch {
-        continue;
-      }
-    }
-    return candidate;
-  }
-
-  throw new AppError(`${toolName} is not installed or configured.`, 500);
 }
 
 async function runPostgresTool(executable, args, processEnvironment) {
@@ -239,6 +213,7 @@ function beginMaintenanceOperation() {
 
 export async function createBackup(actor) {
   beginMaintenanceOperation();
+  let operationLease;
 
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
   const fileName = `e-opd-database-${timestamp}.dump.enc`;
@@ -249,6 +224,8 @@ export async function createBackup(actor) {
   let temporaryDumpDirectory;
 
   try {
+    operationLease = await tryHospitalBackupLock();
+    if (!operationLease) throw new AppError("Another backup operation is already running.", 409);
     await fs.mkdir(directory, { recursive: true });
     record = await prisma.backupRecord.create({
       data: {
@@ -338,13 +315,14 @@ export async function createBackup(actor) {
     await fs.unlink(storagePath).catch(() => {});
     throw error;
   } finally {
+    maintenanceOperationInProgress = false;
+    await operationLease?.release();
     if (temporaryDumpPath) {
       await fs.unlink(temporaryDumpPath).catch(() => {});
     }
     if (temporaryDumpDirectory) {
       await fs.rm(temporaryDumpDirectory, { force: true, recursive: true });
     }
-    maintenanceOperationInProgress = false;
   }
 }
 
@@ -448,9 +426,15 @@ export async function getBackupDownload(backupId) {
 export async function restoreBackup(actor, backupId) {
   beginMaintenanceOperation();
 
+  let operationLease;
   let temporaryDumpPath;
   let temporaryDumpDirectory;
   try {
+    if (["localhost", "127.0.0.1", "[::1]"].includes(new URL(env.DATABASE_URL).hostname)) {
+      throw new AppError("Use a tested complete hospital backup for production recovery. It includes maintenance, files, and a safety copy.", 409);
+    }
+    operationLease = await tryHospitalBackupLock();
+    if (!operationLease) throw new AppError("Another backup operation is already running.", 409);
     const { record, resolvedPath } = await findBackupFile(backupId);
     const encryptedBackup = await fs.readFile(resolvedPath);
     const checksum = crypto
@@ -545,12 +529,13 @@ export async function restoreBackup(actor, backupId) {
     });
     return serializeBackup(restoredRecord);
   } finally {
+    maintenanceOperationInProgress = false;
+    await operationLease?.release();
     if (temporaryDumpPath) {
       await fs.unlink(temporaryDumpPath).catch(() => {});
     }
     if (temporaryDumpDirectory) {
       await fs.rm(temporaryDumpDirectory, { force: true, recursive: true });
     }
-    maintenanceOperationInProgress = false;
   }
 }

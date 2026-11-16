@@ -111,10 +111,12 @@ export const defaultRolePermissions = {
 
 export async function ensureSystemRoles() {
   const { prisma } = await import("../config/prisma.js");
+  const existingRoles = new Set((await prisma.role.findMany({ select: { code: true } })).map(role => role.code));
+  const existingPermissions = new Set((await prisma.permission.findMany({ select: { code: true } })).map(permission => permission.code));
   for (const role of systemRoles) {
     await prisma.role.upsert({
       where: { code: role.code },
-      update: { name: role.name, isActive: true },
+      update: { name: role.name },
       create: role,
     });
   }
@@ -144,6 +146,8 @@ export async function ensureSystemRoles() {
   )) {
     const role = roleByCode.get(roleCode);
     for (const permissionCode of permissionCodes) {
+      // Startup must not restore grants deliberately withdrawn by administrators.
+      if (existingRoles.has(roleCode) && existingPermissions.has(permissionCode)) continue;
       const permission = permissionByCode.get(permissionCode);
       await prisma.rolePermission.upsert({
         where: {

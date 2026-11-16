@@ -12,6 +12,10 @@ import {
 
 let io = null;
 
+export function disconnectHospitalClients() {
+  io?.disconnectSockets(true);
+}
+
 export function publishDataChanged() {
   if (!io) return;
   void emitApplicationMfaDataChanged(io.sockets.sockets.values());

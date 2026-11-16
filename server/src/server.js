@@ -7,6 +7,9 @@ import { backfillMissingDoctorPrices } from "./services/doctorPriceRuleService.j
 import { expirePastAppointments } from "./services/appointmentExpiryService.js";
 import { autoCloseEndedQueueSessions } from "./services/queueSessionClosureService.js";
 import { startOffsiteBackupScheduler } from "./services/offsiteBackupScheduler.js";
+import { startHospitalBackupScheduler } from "./services/hospitalBackupScheduler.js";
+import { recoverInterruptedHospitalRestore } from "./services/hospitalRestoreService.js";
+import { runHospitalSystemTask } from "./services/hospitalRecoveryState.js";
 import { startAdminNotificationScheduler } from "./services/adminNotificationScheduler.js";
 import { startDoctorPictureCleanup } from "./services/doctorPictureCleanup.js";
 import { reconcilePaidMedicalRequests } from "./services/medicalRequestService.js";
@@ -17,14 +20,18 @@ import {
 } from "./services/smsService.js";
 
 async function startServer() {
-  await ensureSystemRoles();
-  await backfillMissingDoctorPrices();
-  await expirePastAppointments();
-  await autoCloseEndedQueueSessions({ skipAppointmentSweep: true });
-  await failStaleProcessingSms();
-  await reconcilePaidMedicalRequests();
+  await recoverInterruptedHospitalRestore();
+  await runHospitalSystemTask(async () => {
+    await ensureSystemRoles();
+    await backfillMissingDoctorPrices();
+    await expirePastAppointments();
+    await autoCloseEndedQueueSessions({ skipAppointmentSweep: true });
+    await failStaleProcessingSms();
+    await reconcilePaidMedicalRequests();
+  });
   const stopSmsDispatcher = startSmsDispatcher();
   const stopOffsiteBackupScheduler = startOffsiteBackupScheduler();
+  const stopHospitalBackupScheduler = startHospitalBackupScheduler();
   const stopAdminNotificationScheduler = startAdminNotificationScheduler();
   const stopPictureCleanup = startDoctorPictureCleanup();
 
@@ -33,14 +40,16 @@ async function startServer() {
     if (clinicLifecycleRunning) return;
     clinicLifecycleRunning = true;
     try {
-      const now = new Date();
-      await expirePastAppointments({ now });
-      const closedCount = await autoCloseEndedQueueSessions({
-        now,
-        skipAppointmentSweep: true,
+      await runHospitalSystemTask(async () => {
+        const now = new Date();
+        await expirePastAppointments({ now });
+        const closedCount = await autoCloseEndedQueueSessions({
+          now,
+          skipAppointmentSweep: true,
+        });
+        const releasedCount = await reconcilePaidMedicalRequests();
+        if (closedCount > 0 || releasedCount > 0) publishDataChanged();
       });
-      const releasedCount = await reconcilePaidMedicalRequests();
-      if (closedCount > 0 || releasedCount > 0) publishDataChanged();
     } catch (error) {
       console.error("Unable to resolve ended clinic visits.", error);
     } finally {
@@ -59,6 +68,7 @@ async function startServer() {
     clearInterval(clinicLifecycleTimer);
     stopSmsDispatcher();
     stopOffsiteBackupScheduler();
+    stopHospitalBackupScheduler();
     stopAdminNotificationScheduler();
     stopPictureCleanup();
     io.close(async () => {

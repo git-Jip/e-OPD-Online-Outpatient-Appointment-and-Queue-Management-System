@@ -61,6 +61,35 @@ export async function getBackups() {
   return response.data.backups;
 }
 
+export async function getHospitalBackups(page = 1) {
+  return (await api.get("/admin/backups/hospital", { params: { page } })).data;
+}
+
+export async function createHospitalBackup() {
+  return (await api.post("/admin/backups/hospital")).data.operation;
+}
+
+export async function retryHospitalBackup(snapshotId) {
+  return (await api.post(`/admin/backups/hospital/${snapshotId}/retry`)).data.operation;
+}
+
+export async function testHospitalRestore(snapshotId, source) {
+  return (await api.post(`/admin/backups/hospital/${snapshotId}/rehearse`, { source })).data.operation;
+}
+
+export async function getHospitalBackupRetention(snapshotId) {
+  return (await api.get(`/admin/backups/hospital/${snapshotId}/retention`)).data;
+}
+
+export async function restoreHospitalProduction(snapshotId, source, confirmation) {
+  return (await api.post(`/admin/backups/hospital/${snapshotId}/restore`, { source, confirmation })).data.operation;
+}
+
+export async function decideHospitalRecovery(restoreId, decision, acknowledgeRecovery) {
+  return (await api.post("/admin/backups/hospital/restore/decision", { restoreId, decision, acknowledgeRecovery },
+    { timeout: 10 * 60 * 1000 })).data;
+}
+
 export async function createBackup() {
   const response = await api.post("/admin/backups");
   return response.data.backup;

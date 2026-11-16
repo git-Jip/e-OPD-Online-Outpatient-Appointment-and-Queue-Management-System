@@ -1,6 +1,7 @@
 import { env } from "../config/env.js";
 import { createOffsiteSnapshot } from "./offsiteBackupService.js";
 import { notifyAdministrators } from "./adminNotificationService.js";
+import { runHospitalSystemTask } from "./hospitalRecoveryState.js";
 
 const checkIntervalMs = 60 * 60 * 1000;
 let activeRun;
@@ -10,7 +11,7 @@ let lastFailureCategory = null;
 async function checkForBackup() {
   if (activeRun) return activeRun;
   lastAttemptAt = new Date().toISOString();
-  activeRun = createOffsiteSnapshot()
+  activeRun = runHospitalSystemTask(() => createOffsiteSnapshot()
     .then((result) => {
       lastFailureCategory = null;
       if (result.snapshotId) {
@@ -35,7 +36,7 @@ async function checkForBackup() {
         key: `offsite-failed:${lastAttemptAt}`,
       }).catch((notificationError) => console.error("Unable to notify administrators of offsite backup failure.", notificationError));
       return { failed: true };
-    })
+    }))
     .finally(() => {
       activeRun = null;
     });

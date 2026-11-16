@@ -98,6 +98,7 @@ button[data-view-tab]:focus-visible {
      hits -- and keeps the fill vivid. Use it for filled controls with white
      labels; use the ramp for everything else. */
   --color-accent-cta: #c25400;
+  --color-rating-star: #a66a00; /* Selected feedback stars. */
 
   /* --- Status: happening right now. Violet, because the two states it marks
          -- a patient in consultation, a patient being served -- sit next to
@@ -195,6 +196,7 @@ button[data-view-tab]:focus-visible {
   --color-canvas-soft: #fbfbfd; /* Inset panels inside a workspace. */
   --color-canvas-muted: #f5f5f7; /* The next step down again. */
   --color-hairline: #d2d2d7; /* Card borders and rules. */
+
 }
 
 :root {
@@ -379,26 +381,6 @@ input::-ms-clear {
     @apply fixed right-4 top-24 z-50 max-w-sm rounded-xl border border-pending-200 bg-pending-50 p-3 text-sm font-bold text-pending-800 shadow-lg shadow-pending-900/10 sm:right-6;
     animation: toast-dismiss 5s ease forwards;
     margin-top: 0 !important;
-  }
-
-  /* The landing page runs on pure neutral greys while the rest of the app keeps
-     its green-tinted ones. Scoped to the subtree rather than changed at
-     `@theme`, because `--color-ink` and `--color-canvas` are read by every
-     workspace surface and this feature only covers the landing page.
-     Orange has to be the only warm colour here or it stops reading as the
-     primary, which is why these are neutral and not `stone`. */
-  /* Apple's own neutral values, which are near-neutral rather than pure grey:
-     #1d1d1f primary text, #6e6e73 secondary, #f5f5f7 the alternating band,
-     #d2d2d7 dividers. They still satisfy "no temperature" -- orange stays the
-     only warm thing here -- and they are what makes the page read as Apple
-     rather than as generic flat design. */
-  .landing-page {
-    --color-ink: #1d1d1f;
-    --color-ink-soft: #6e6e73;
-    --color-canvas: #ffffff;
-    --color-canvas-soft: #fbfbfd;
-    --color-canvas-muted: #f5f5f7;
-    --color-hairline: #d2d2d7;
   }
 
   /* The landing page's primary button. Deliberately NOT `.primary-action`:

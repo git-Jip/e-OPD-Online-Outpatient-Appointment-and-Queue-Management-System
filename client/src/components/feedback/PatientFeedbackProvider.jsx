@@ -7,7 +7,7 @@ import { connectionRestoredEvent, isPwaConnectionAvailable } from "../../service
 import { getApiError } from "../../services/api.js";
 import { getPatientFeedback, submitPatientFeedback, dismissPatientFeedback } from "../../services/feedbackService.js";
 import { FormDialog } from "../common/FormDialog.jsx";
-import { FeedbackStars } from "./FeedbackStars.jsx";
+import FeedbackRating from "../ui/rating-group.tsx";
 
 function PatientFeedbackSession({ children }) {
   const [information, setInformation] = useState(null);
@@ -140,7 +140,7 @@ function PatientFeedbackSession({ children }) {
       onClose={dismiss} closeDisabled={busy} scrollBody>
       <form onSubmit={submit}>
         {error ? <p role="alert" className="mb-4 text-sm text-danger-700">{error}</p> : null}
-        <FeedbackStars value={rating} onChange={setRating} disabled={busy} />
+        <FeedbackRating value={rating} onChange={setRating} disabled={busy} />
         <label className="mt-5 block text-sm font-semibold text-ink">Comment (optional)
           <textarea value={comment} onChange={event => setComment(event.target.value)} maxLength={1000} disabled={busy}
             rows={4} className="aesthetic-input mt-2 w-full" aria-describedby="feedback-comment-help" />

@@ -1786,6 +1786,30 @@ model BackupRecord {
   @@index([status, createdAt])
 }
 
+model HospitalBackupRun {
+  scheduledAt        DateTime  @id @db.Timestamptz(3)
+  snapshotId         String    @unique @db.VarChar(80)
+  capturedAt         DateTime? @db.Timestamptz(3)
+  snapshotBytes      BigInt?
+  attemptCount       Int       @default(0)
+  lastAttemptAt      DateTime? @db.Timestamptz(3)
+  retryAt            DateTime? @db.Timestamptz(3)
+  localVerifiedAt    DateTime? @db.Timestamptz(3)
+  offsiteVerifiedAt  DateTime? @db.Timestamptz(3)
+  completedAt        DateTime? @db.Timestamptz(3)
+  localPrunedAt      DateTime? @db.Timestamptz(3)
+  offsitePrunedAt    DateTime? @db.Timestamptz(3)
+  captureFailure     String?   @db.VarChar(80)
+  localFailure       String?   @db.VarChar(80)
+  offsiteFailure     String?   @db.VarChar(80)
+  maintenanceAt      DateTime? @db.Timestamptz(3)
+  maintenanceFailure String?   @db.VarChar(80)
+  localStoredBytes   BigInt?
+  offsiteStoredBytes BigInt?
+
+  @@index([capturedAt])
+}
+
 model SyncOperation {
   id                String            @id @default(uuid()) @db.Uuid
   clientOperationId String            @unique @db.VarChar(100)

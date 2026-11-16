@@ -8,11 +8,11 @@ process.env.JWT_SECRET ??= "test-only-jwt-secret-with-32-characters";
 const { emitApplicationMfaDataChanged } = await import("../../src/realtime.js");
 
 const userId = "8f1805a9-149e-45b1-9c07-04258eff2b6e";
-const clerkUserId = "user_verified";
-const clerkSessionId = `sess_${"A".repeat(24)}`;
+const clerkUserId = "1466033e-dc3c-468a-8707-a2f73546c6f5";
+const clerkSessionId = "3a1c62e5-b451-4d74-95d2-f1a5c0699b15";
 const now = new Date();
 
-test("outbound realtime notices require current Clerk and app MFA assurance", async () => {
+test("outbound realtime notices require current Supabase and app MFA assurance", async () => {
   let userStatus = "ACTIVE";
   let roleActive = true;
   let factorVersion = 1;
@@ -27,7 +27,7 @@ test("outbound realtime notices require current Clerk and app MFA assurance", as
       async findUnique({ where }) {
         assert.equal(where.id, userId);
         return {
-          firebaseUid: `clerk:${clerkUserId}`,
+          firebaseUid: `supabase:${clerkUserId}`,
           status: userStatus,
           role: { code: "DOCTOR", isActive: roleActive },
         };

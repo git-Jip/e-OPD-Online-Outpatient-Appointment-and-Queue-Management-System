@@ -1,5 +1,6 @@
 import { prisma } from "../config/prisma.js";
 import { deleteDoctorPicture, isDoctorPictureStorageConfigured } from "./doctorPictureStorage.js";
+import { runHospitalSystemTask } from "./hospitalRecoveryState.js";
 
 let running = false;
 
@@ -31,7 +32,7 @@ export async function cleanupDoctorPictures() {
 
 export function startDoctorPictureCleanup() {
   if (!isDoctorPictureStorageConfigured()) return () => {};
-  const run = () => cleanupDoctorPictures().catch(() => console.error("Profile picture cleanup could not run."));
+  const run = () => runHospitalSystemTask(() => cleanupDoctorPictures()).catch(() => console.error("Profile picture cleanup could not run."));
   const timer = setInterval(run, 60 * 1000);
   timer.unref();
   void run();

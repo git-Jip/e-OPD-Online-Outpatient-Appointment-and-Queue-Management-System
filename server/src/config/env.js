@@ -38,6 +38,7 @@ const envSchema = z
     BACKUP_DIRECTORY: z.string().min(1).default("storage/backups"),
     BACKUP_ENCRYPTION_KEY: z.string().min(32).optional(),
     EOPD_OFFSITE_BACKUP_RELEASE: z.enum(["disabled", "enabled"]).default("disabled"),
+    EOPD_HOSPITAL_BACKUP_CONFIG: optionalNonEmptyString,
     B2_KEY_ID: optionalNonEmptyString,
     B2_APPLICATION_KEY: optionalNonEmptyString,
     PG_DUMP_PATH: z.string().min(1).optional(),

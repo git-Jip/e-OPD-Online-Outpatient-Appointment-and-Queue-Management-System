@@ -2,6 +2,7 @@ import "dotenv/config";
 import { randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
 
 const target = process.argv[2];
@@ -22,6 +23,24 @@ const serverRoot = fileURLToPath(new URL("../", import.meta.url));
 const admin = new pg.Client({ connectionString: adminUrl.toString() });
 const childEnv = { ...process.env, DATABASE_URL: testUrl.toString(), NODE_ENV: "test", PHILSMS_API_TOKEN: "", PHILSMS_SENDER_ID: "" };
 let created = false;
+
+async function removeDisposableDatabase() {
+  // This exact random name was created below; never derive a deletion target
+  // from the configured application's database name.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await admin.query(`DROP DATABASE "${databaseName}" WITH (FORCE)`);
+      break;
+    } catch (error) {
+      // A just-finished fixture can still have a privileged autovacuum worker.
+      // Wait for it to exit instead of granting the application broader privileges.
+      if (error.code !== "42501" || attempt >= 20) throw error;
+      await delay(500);
+    }
+  }
+  console.log("Disposable test database removed.");
+}
+
 try {
   await admin.connect();
   await admin.query(`CREATE DATABASE "${databaseName}"`);
@@ -40,11 +59,9 @@ try {
   });
   process.exitCode = result.status ?? 1;
 } finally {
-  if (created) {
-    // This exact random name was created above; never derive a deletion target
-    // from the configured application's database name.
-    await admin.query(`DROP DATABASE "${databaseName}" WITH (FORCE)`);
-    console.log("Disposable test database removed.");
+  try {
+    if (created) await removeDisposableDatabase();
+  } finally {
+    await admin.end();
   }
-  await admin.end();
 }

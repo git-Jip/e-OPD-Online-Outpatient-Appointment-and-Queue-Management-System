@@ -1,6 +1,11 @@
 import { Router } from "express";
 import { getAdminFeedback, moderatePatientFeedback } from "../controllers/patientFeedbackController.js";
 import {
+  getHospitalBackups, getHospitalBackupRetention, makeHospitalBackup,
+  retryHospitalBackup, testHospitalRestore,
+  beginHospitalRestore, getHospitalRecoveryStatus, decideHospitalRecovery,
+} from "../controllers/hospitalBackupController.js";
+import {
   assignUserRole,
   archiveUserAccount,
   createUser,
@@ -32,6 +37,14 @@ import {
 export const adminRouter = Router();
 
 adminRouter.use(authenticate, authorizeRoles("ADMIN"));
+adminRouter.get("/backups/hospital", authorizePermission("MANAGE_BACKUPS"), getHospitalBackups);
+adminRouter.get("/backups/hospital/restore/status", authorizePermission("MANAGE_BACKUPS"), getHospitalRecoveryStatus);
+adminRouter.post("/backups/hospital/restore/decision", authorizePermission("MANAGE_BACKUPS"), requireReverification, decideHospitalRecovery);
+adminRouter.post("/backups/hospital", authorizePermission("MANAGE_BACKUPS"), requireReverification, makeHospitalBackup);
+adminRouter.post("/backups/hospital/:snapshotId/retry", authorizePermission("MANAGE_BACKUPS"), requireReverification, retryHospitalBackup);
+adminRouter.post("/backups/hospital/:snapshotId/rehearse", authorizePermission("MANAGE_BACKUPS"), requireReverification, testHospitalRestore);
+adminRouter.post("/backups/hospital/:snapshotId/restore", authorizePermission("MANAGE_BACKUPS"), requireReverification, beginHospitalRestore);
+adminRouter.get("/backups/hospital/:snapshotId/retention", authorizePermission("MANAGE_BACKUPS"), getHospitalBackupRetention);
 adminRouter.get("/feedback", authorizePermission("MANAGE_PATIENT_FEEDBACK"), getAdminFeedback);
 adminRouter.patch("/feedback/:id", authorizePermission("MANAGE_PATIENT_FEEDBACK"), requireReverification, moderatePatientFeedback);
 adminRouter.post("/specializations", authorizePermission("MANAGE_USERS"), requireReverification, addSpecialization);

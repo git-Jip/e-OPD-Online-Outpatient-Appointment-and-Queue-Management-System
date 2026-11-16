@@ -4,6 +4,7 @@ import { AppError } from "../common/utils/AppError.js";
 import { env, supabaseAuthEnv } from "../config/env.js";
 import { prisma } from "../config/prisma.js";
 import { requirePasswordLoginGrant } from "../services/passwordLoginService.js";
+import { assertFreshRestoreAuthentication } from "../services/hospitalRecoveryState.js";
 
 const identityPrefix = "supabase:";
 let publicClient;
@@ -61,16 +62,17 @@ export async function verifySupabaseAccessToken(token) {
       !Number.isFinite(claims.exp) || claims.exp * 1000 <= Date.now()) {
     throw new AppError("Your session is invalid or expired.", 401);
   }
+  const authenticatedAt = new Date(Math.max(0, ...(Array.isArray(claims.amr)
+    ? claims.amr.filter(method => method.method !== "token_refresh").map(method => Number(method.timestamp) || 0)
+    : [])) * 1000);
+  await assertFreshRestoreAuthentication(authenticatedAt);
   await requirePasswordLoginGrant(claims, data.user.id);
   return {
     user: data.user,
     sessionId: claims.session_id,
     expiresAt: new Date(claims.exp * 1000),
     issuedAt: new Date(claims.iat * 1000),
-    authenticatedAt: new Date(Math.max(0, ...(Array.isArray(claims.amr)
-      ? claims.amr.filter((method) => method.method !== "token_refresh")
-        .map((method) => Number(method.timestamp) || 0)
-      : [])) * 1000),
+    authenticatedAt,
     token,
   };
 }

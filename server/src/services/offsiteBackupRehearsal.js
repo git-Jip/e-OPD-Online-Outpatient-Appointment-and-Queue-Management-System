@@ -7,21 +7,11 @@ import { promisify } from "node:util";
 import pg from "pg";
 import { extractLatestOffsiteSnapshot } from "./offsiteBackupService.js";
 import { validateRecoveredDoctorPictures } from "./doctorPictureBackup.js";
+import { validateLocalRehearsalUrl } from "./postgresBackupTools.js";
+
+export { validateLocalRehearsalUrl };
 
 const execFileAsync = promisify(execFile);
-
-export function validateLocalRehearsalUrl(value) {
-  const url = new URL(value);
-  if (
-    !["postgres:", "postgresql:"].includes(url.protocol) ||
-    !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) ||
-    !url.pathname || url.pathname === "/" ||
-    url.search || url.hash
-  ) {
-    throw new Error("Restore rehearsal requires a local PostgreSQL maintenance database.");
-  }
-  return url;
-}
 
 export function validateRecoveredMedicalReferences(manifest, references) {
   const prefix = `supabase://${manifest.medicalBucket}/`;
