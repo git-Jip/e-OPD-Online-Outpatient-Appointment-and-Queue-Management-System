@@ -692,6 +692,8 @@ export async function listSecretaryCheckoutExceptions(userId, { cursor } = {}) {
       checkoutSessionId: item.gatewaySessionId,
       gatewayPaymentId: item.gatewayPaymentId,
       reason: item.reconciliationReason,
+      recoveryEvidence: item.reconciliationReason === "HOSPITAL_RESTORE_REVIEW"
+        ? item.requestPayload?.recoveryEvidence ?? null : null,
     };
   });
   return {
@@ -1344,6 +1346,10 @@ async function verifyPaymentRecord(userId, payment, input) {
   }
 
   await prisma.$transaction(async (transaction) => {
+    await transaction.$queryRaw`SELECT "id" FROM "Payment" WHERE "id" = ${payment.id}::uuid FOR UPDATE`;
+    if (await transaction.paymentCheckoutSession.count({ where: { paymentId: payment.id, reconciliationStatus: "PENDING" } })) {
+      throw new AppError("Resolve the payment reconciliation hold before verifying this payment.", 409);
+    }
     const saved = await transaction.paymentRecord.updateMany({
       where: { id: payment.id, status: "PENDING_VERIFICATION" },
       data: {

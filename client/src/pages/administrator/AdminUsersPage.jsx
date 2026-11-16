@@ -958,7 +958,7 @@ export function AdminUsersPage() {
           onChange={updateFilter}
           className="rounded-xl border border-hairline px-3 py-2"
         >
-          <option value="">All statuses</option>
+          <option value="">All status</option>
           <option value="ACTIVE">Active</option>
           <option value="INACTIVE">Inactive</option>
           <option value="SUSPENDED">Suspended</option>

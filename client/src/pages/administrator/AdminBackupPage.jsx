@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog.jsx";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
+import { HospitalBackupPanel } from "../../components/backup/HospitalBackupPanel.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import {
   getSensitiveActionError,
@@ -11,7 +12,6 @@ import {
   deleteBackups,
   downloadBackup,
   getBackups,
-  restoreDatabaseBackup,
 } from "../../services/adminService.js";
 import { getApiError } from "../../services/api.js";
 
@@ -33,21 +33,21 @@ function formatBytes(value) {
 export function AdminBackupPage() {
   const createWithVerification = useReverifiedAction(createBackup);
   const downloadWithVerification = useReverifiedAction(downloadBackup);
-  const restoreWithVerification = useReverifiedAction(restoreDatabaseBackup);
   const deleteWithVerification = useReverifiedAction(deleteBackups);
   const [backups, setBackups] = useState([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
-  const [restoringId, setRestoringId] = useState("");
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [deleteTargets, setDeleteTargets] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [hospitalBusy, setHospitalBusy] = useState(false);
   const busyRef = useRef(false);
   const requestRef = useRef(0);
-  const busy = creating || Boolean(restoringId) || deleting;
+  const legacyBusy = creating || deleting;
+  const busy = legacyBusy || hospitalBusy;
   const selectableBackups = backups.filter(backup => ["COMPLETED", "RESTORED", "FAILED"].includes(backup.status));
   const allSelected = selectableBackups.length > 0 && selectableBackups.every(backup => selectedIds.has(backup.id));
 
@@ -76,14 +76,14 @@ export function AdminBackupPage() {
   useRealtimeRefresh(() => { if (!busyRef.current) loadBackups(); });
 
   async function makeBackup() {
-    if (busyRef.current) return;
+    if (busyRef.current || hospitalBusy) return;
     busyRef.current = true;
     setCreating(true);
     setMessage("");
     setError("");
     try {
       await createWithVerification();
-      setMessage("Application-data backup created successfully.");
+      setMessage("Database-only backup created successfully.");
       await loadBackups();
     } catch (requestError) {
       setError(getSensitiveActionError(requestError));
@@ -94,7 +94,7 @@ export function AdminBackupPage() {
   }
 
   async function download(record) {
-    if (busyRef.current) return;
+    if (busyRef.current || hospitalBusy) return;
     setError("");
     try {
       const { blob, fileName } = await downloadWithVerification(record);
@@ -111,36 +111,6 @@ export function AdminBackupPage() {
     }
   }
 
-  async function restore(record) {
-    if (busyRef.current) return;
-    const confirmation = window.prompt(
-      "This replaces the current database with the selected backup. Type RESTORE E-OPD DATABASE to continue:",
-    );
-    if (confirmation !== "RESTORE E-OPD DATABASE") {
-      if (confirmation !== null) {
-        setError("Restore cancelled because the confirmation text did not match.");
-      }
-      return;
-    }
-
-    setRestoringId(record.id);
-    busyRef.current = true;
-    setMessage("");
-    setError("");
-    try {
-      await restoreWithVerification(record.id, confirmation);
-      setMessage(
-        "Database restored successfully. Sign in again if your session changed.",
-      );
-      await loadBackups();
-    } catch (requestError) {
-      setError(getSensitiveActionError(requestError));
-    } finally {
-      setRestoringId("");
-      busyRef.current = false;
-    }
-  }
-
   function toggleSelection(id) {
     setSelectedIds(current => {
       const next = new Set(current);
@@ -150,7 +120,7 @@ export function AdminBackupPage() {
   }
 
   async function deleteSelected() {
-    if (!deleteTargets?.length || busyRef.current) return;
+    if (!deleteTargets?.length || busyRef.current || hospitalBusy) return;
     busyRef.current = true;
     requestRef.current += 1;
     setDeleting(true);
@@ -180,18 +150,23 @@ export function AdminBackupPage() {
         icon="download"
         eyebrow="Administration"
         title="Backups"
-        description="Create encrypted PostgreSQL backups containing the complete database. Keep the encryption key safe; a backup cannot be restored without it."
-        actions={
+        description="Create encrypted hospital snapshots and review verified copies and recovery tests."
+      />
+      <HospitalBackupPanel disabled={legacyBusy} onBusyChange={setHospitalBusy} />
+
+      <div className="mt-10 flex flex-wrap items-start justify-between gap-4 border-t border-hairline pt-6">
+        <div><h2 className="text-xl font-semibold tracking-tight text-ink">Database-only backups</h2>
+          <p className="mt-1 text-sm text-ink-soft">Encrypted PostgreSQL records.</p>
+        </div>
           <button
             type="button"
             disabled={loading || busy}
             onClick={makeBackup}
-            className="primary-action disabled:opacity-50"
+            className="quiet-action px-4 py-2.5 text-sm disabled:opacity-50"
           >
-            {creating ? "Creating backup..." : "Create backup"}
+            {creating ? "Creating database backup..." : "Create database backup"}
           </button>
-        }
-      />
+      </div>
 
       {message ? (
         <div className="status-success">{message}</div>
@@ -201,8 +176,7 @@ export function AdminBackupPage() {
       ) : null}
 
       <div className="mt-5 rounded-xl border border-pending-200 bg-pending-50 p-3 text-sm text-pending-800">
-        Restoring replaces the current database. Create a fresh backup first
-        and restore only during a maintenance window.
+        Use a tested complete backup above for hospital recovery. Database-only copies remain available for download and isolated recovery.
       </div>
 
       <div className="mt-5 flex flex-wrap items-center gap-3">
@@ -257,6 +231,7 @@ export function AdminBackupPage() {
                     </td>
                     <td className="px-4 py-3 font-medium text-ink-soft">
                       {backup.fileName}
+                      <span className="mt-1 block text-xs font-normal">Database only</span>
                     </td>
                     <td className="px-4 py-3 text-ink-soft">
                       {new Date(backup.createdAt).toLocaleString()}
@@ -275,16 +250,6 @@ export function AdminBackupPage() {
                             className="font-semibold text-brand-700 hover:underline"
                           >
                             Download
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => restore(backup)}
-                            className="font-semibold text-danger-600 hover:underline disabled:opacity-50"
-                          >
-                            {restoringId === backup.id
-                              ? "Restoring..."
-                              : "Restore"}
                           </button>
                         </div>
                       ) : (

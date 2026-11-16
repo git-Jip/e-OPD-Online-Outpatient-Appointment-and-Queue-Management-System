@@ -175,6 +175,29 @@ export const deleteBackupsSchema = z.object({
     .transform(ids => [...new Set(ids)]),
 });
 
+export const hospitalSnapshotParamSchema = z.object({
+  snapshotId: z.string().regex(/^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z-[a-f0-9-]{36}$/),
+});
+
+export const hospitalRehearsalSchema = z.object({
+  source: z.enum(["local", "b2"]),
+}).strict();
+
+export const hospitalProductionRestoreSchema = z.object({
+  source: z.enum(["local", "b2"]),
+  confirmation: z.string().min(1).max(100),
+}).strict();
+
+export const hospitalRecoveryDecisionSchema = z.object({
+  restoreId: z.uuid(),
+  decision: z.enum(["reopen", "rollback"]),
+  acknowledgeRecovery: z.boolean().default(false),
+}).strict();
+
+export const hospitalBackupQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).max(100000).default(1),
+});
+
 export const adminIdSchema = z.object({
   id: z.string().uuid(),
 });

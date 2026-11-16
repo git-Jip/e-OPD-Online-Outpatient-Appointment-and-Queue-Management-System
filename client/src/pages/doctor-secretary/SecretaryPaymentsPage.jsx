@@ -24,6 +24,8 @@ import {
 const billableStatuses = ["COMPLETED"];
 
 const checkoutReasonLabels = {
+  HOSPITAL_RESTORE_REVIEW: "Compare the preserved hospital receipt with the recovered bill",
+  HOSPITAL_RESTORE_PROVIDER_CHECK: "Online payment status could not be confirmed after recovery",
   AMOUNT_OR_CURRENCY_MISMATCH: "Gateway amount or currency differs from the checkout",
   CHECKOUT_OUTCOME_UNCERTAIN: "Checkout creation could not be confirmed",
   GATEWAY_PAYMENT_ID_MISSING: "Gateway payment ID is missing",
@@ -209,7 +211,7 @@ function CheckoutReconciliationPanel() {
             <article key={item.id} className="rounded-lg border border-hairline p-4">
               <h3 className="font-semibold text-ink">{item.patientName} · {item.context}</h3>
               <p className="mt-1 text-sm text-ink-soft">
-                Gateway: {gatewayAmount(item.paidAmountCentavos, item.paidCurrency)} · Expected: {gatewayAmount(item.expectedAmountCentavos, item.expectedCurrency)} · Current bill: PHP {Number(item.billAmountDue).toFixed(2)} ({item.billStatus})
+                {item.reason === "HOSPITAL_RESTORE_REVIEW" ? "Preserved amount" : "Gateway"}: {gatewayAmount(item.paidAmountCentavos, item.paidCurrency)} · Expected: {gatewayAmount(item.expectedAmountCentavos, item.expectedCurrency)} · Current bill: PHP {Number(item.billAmountDue).toFixed(2)} ({item.billStatus})
               </p>
               <p className="mt-1 text-sm text-ink-soft">
                 Reason: {checkoutReasonLabels[item.reason] ?? "Checkout needs manual review"} · {item.paidAt
@@ -220,6 +222,9 @@ function CheckoutReconciliationPanel() {
               <p className="mt-1 break-all text-xs text-ink-soft">
                 Checkout {item.checkoutSessionId ?? "Unknown"} · Payment {item.gatewayPaymentId ?? "Unknown"}
               </p>
+              {item.recoveryEvidence ? <p className="mt-2 break-words text-sm text-ink-soft">
+                Preserved receipt: {item.recoveryEvidence.method} · PHP {Number(item.recoveryEvidence.amountPaid).toFixed(2)} · {item.recoveryEvidence.reference || item.recoveryEvidence.checkoutSessionId || item.recoveryEvidence.paymentIntentId || "No external reference"}. Check the original receipt or PayMongo record before marking this reviewed.
+              </p> : null}
               {item.reason === "CHECKOUT_OUTCOME_UNCERTAIN" ? (
                 <>
                   <p className="mt-2 text-sm text-ink-soft">

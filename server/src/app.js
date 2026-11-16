@@ -21,6 +21,7 @@ import { payMongoWebhookRouter } from "./routes/payMongoWebhookRoutes.js";
 import { staffRouter } from "./routes/staffRoutes.js";
 import { errorHandler, notFound } from "./middleware/errorHandler.js";
 import { auditRequestContext } from "./config/auditContext.js";
+import { hospitalMaintenanceMiddleware, publicHospitalRestoreState, readHospitalRestoreState } from "./services/hospitalRecoveryState.js";
 
 export const app = express();
 
@@ -39,6 +40,14 @@ app.use(
   }),
 );
 app.use(morgan(env.NODE_ENV === "production" ? "combined" : "dev"));
+app.get("/api/maintenance", async (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json(publicHospitalRestoreState(await readHospitalRestoreState()));
+});
+app.get("/api/health", (_req, res) => {
+  res.json({ status: "ok", service: "e-OPD API" });
+});
+app.use(hospitalMaintenanceMiddleware);
 app.use(auditRequestContext);
 
 app.use("/api", (_req, res, next) => {
@@ -58,10 +67,6 @@ app.use((req, res, next) => {
     }
   });
   next();
-});
-
-app.get("/api/health", (_req, res) => {
-  res.json({ status: "ok", service: "e-OPD API" });
 });
 
 // Older installed clients must never prepare or replay operational offline work.

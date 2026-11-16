@@ -3,6 +3,90 @@ import { Link } from "react-router-dom";
 import { getPublicFeedback } from "../../services/feedbackService.js";
 import { FeedbackStars } from "./FeedbackStars.jsx";
 import { Pager } from "../common/Pager.jsx";
+import "./public-feedback.css";
+
+function FeedbackPresentation({ result, loading, error, onRetry, preview, pagination }) {
+  const count = result?.summary.count ?? 0;
+  const Heading = preview ? "h2" : "h1";
+
+  return (
+    <div className={`landing-feedback-preview${preview ? "" : " public-feedback-full"}`}>
+      <div className="landing-feedback-header">
+        <div>
+          <p className="public-feedback-eyebrow">{preview ? "FROM OUR PATIENTS" : "e-OPD BOOKING EXPERIENCE"}</p>
+          <Heading>{preview ? "e-OPD booking experience" : "Patient feedback"}</Heading>
+          <p className="landing-feedback-description">
+            These ratings cover the online booking process. Patients can leave feedback after completing and settling their visits.
+          </p>
+        </div>
+        {preview && <Link to="/feedback" className="landing-feedback-link">
+          View all feedback
+          <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M4 10h11m-4-4 4 4-4 4" />
+          </svg>
+        </Link>}
+      </div>
+
+      {loading ? (
+        <p role="status" className="landing-feedback-state">Loading patient feedback…</p>
+      ) : error ? (
+        <div role="alert" className="landing-feedback-state">
+          <p>{error}</p>
+          <button type="button" onClick={onRetry}>Retry</button>
+        </div>
+      ) : count ? (
+        <>
+          <div className="landing-feedback-content">
+            <div className="landing-feedback-score">
+              <p className="landing-feedback-score-label">Average booking rating</p>
+              <p className="landing-feedback-score-value">
+                {result.summary.average.toFixed(1)} <span>out of 5</span>
+              </p>
+              <p className="landing-feedback-count">
+                {count} published {count === 1 ? "review" : "reviews"}
+              </p>
+            </div>
+            {!preview && (
+              <div className="feedback-distribution">
+                <h2>Rating breakdown</h2>
+                {result.summary.distribution.map(({ rating, count: ratingCount }) => (
+                  <div className="feedback-distribution-row" key={rating}>
+                    <span>{rating} {rating === 1 ? "star" : "stars"}</span>
+                    <meter min={0} max={count} value={ratingCount} aria-label={`${rating} ${rating === 1 ? "star" : "stars"}: ${ratingCount} reviews`} />
+                    <span>{ratingCount}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="landing-feedback-reviews">
+              {result.reviews.map((review) => (
+                <article key={review.id} className="landing-feedback-review">
+                  <FeedbackStars value={review.rating} />
+                  {review.comment ? (
+                    <p className="landing-feedback-comment">{review.comment}</p>
+                  ) : (
+                    <p className="landing-feedback-rating-only">{preview ? "Rating only" : "A rating was provided without a comment."}</p>
+                  )}
+                  <div className="landing-feedback-review-meta">
+                    <span>Verified patient</span>
+                    <p>{review.submittedMonth}</p>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+          <p className="landing-feedback-note">
+            The rating is based on published reviews. Comments are checked for privacy, abuse, and spam.
+            Newest submissions appear first.
+          </p>
+          {pagination}
+        </>
+      ) : (
+        <p className="landing-feedback-state">No patient feedback has been published yet.</p>
+      )}
+    </div>
+  );
+}
 
 export function PublicFeedback({ preview = false }) {
   const [result, setResult] = useState(null);
@@ -32,29 +116,25 @@ export function PublicFeedback({ preview = false }) {
     return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", refresh); };
   }, [load]);
 
-  return <div>
-    <div className="flex flex-wrap items-end justify-between gap-4">
-      <div><h2 className="text-2xl font-semibold tracking-tight text-ink">e-OPD booking experience</h2>
-        <p className="mt-2 max-w-2xl text-sm leading-6 text-ink-soft">Feedback from patients after a completed, fully settled online visit. Ratings describe online booking, rather than medical care.</p></div>
-      {preview ? <Link to="/feedback" className="quiet-action">View all feedback</Link> : null}
-    </div>
-    {error ? <div role="alert" className="mt-5 rounded-xl border border-hairline p-5 text-sm text-ink-soft">{error} <button type="button" onClick={load} className="font-semibold text-brand-800 underline">Retry</button></div> : null}
-    {loading ? <p className="py-8 text-sm text-ink-soft">Loading patient feedback...</p> : result?.summary.count ? <>
-      <div className="mt-6 flex flex-wrap gap-8 rounded-xl border border-hairline bg-white p-5">
-        <div><p className="text-3xl font-semibold text-ink">{result.summary.average.toFixed(1)} <span className="text-base text-ink-soft">/ 5</span></p>
-          <p className="mt-2 text-sm text-ink-soft">{result.summary.count} published {result.summary.count === 1 ? "review" : "reviews"}</p></div>
-        {!preview ? <div className="min-w-40 flex-1 space-y-1">{result.summary.distribution.map(item => <div key={item.rating} className="flex items-center gap-3 text-xs text-ink-soft"><span className="w-12 shrink-0">{item.rating} stars</span><meter min={0} max={result.summary.count} value={item.count} aria-label={`${item.rating} stars: ${item.count} reviews`} className="h-3 w-full max-w-xs" /><span>{item.count}</span></div>)}</div> : null}
-      </div>
-      <p className="mt-3 text-xs leading-5 text-ink-soft">Average and counts include only published reviews. Comments are reviewed for privacy, abuse, and spam. Newest submissions appear first.</p>
-      <div className={`mt-5 grid gap-4 ${preview ? "md:grid-cols-3" : ""}`}>
-        {result.reviews.map(review => <article key={review.id} className="min-w-0 rounded-xl border border-hairline bg-white p-5">
-          <FeedbackStars value={review.rating} />
-          <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-6 text-ink">{review.comment || "A rating was provided without a comment."}</p>
-          <p className="mt-4 text-xs font-semibold text-ink-soft">Verified patient · {review.submittedMonth}</p>
-        </article>)}
-      </div>
-      {!preview ? <Pager page={page} pageCount={Math.max(1, Math.ceil(result.total / 5))} hasPrevious={page > 1} hasNext={page * 5 < result.total}
-        onPrevious={() => setPage(page - 1)} onNext={() => setPage(page + 1)} itemName="published feedback" className="mt-5" /> : null}
-    </> : !error ? <p className="mt-6 rounded-xl border border-hairline bg-white p-6 text-sm text-ink-soft">No patient feedback has been published yet.</p> : null}
-  </div>;
+  return (
+    <FeedbackPresentation
+      result={result}
+      loading={loading}
+      error={error}
+      onRetry={() => { setLoading(true); void load(); }}
+      preview={preview}
+      pagination={!preview && result && (result.total > 5 || page > 1) ? (
+        <Pager
+          page={page}
+          pageCount={Math.max(1, Math.ceil(result.total / 5))}
+          hasPrevious={page > 1}
+          hasNext={page * 5 < result.total}
+          onPrevious={() => setPage(page - 1)}
+          onNext={() => setPage(page + 1)}
+          itemName="published feedback"
+          className="mt-5"
+        />
+      ) : null}
+    />
+  );
 }

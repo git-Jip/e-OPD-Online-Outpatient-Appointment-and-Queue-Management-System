@@ -5,6 +5,7 @@ import { prisma } from "../config/prisma.js";
 import { philSmsEnv } from "../config/env.js";
 import { orderQueueBoard } from "./queueOrderService.js";
 import { getBusinessDateText } from "../common/utils/date.js";
+import { runHospitalSystemTask } from "./hospitalRecoveryState.js";
 
 const activeQueueStatuses = ["WAITING", "CALLED", "SERVING"];
 const dispatchIntervalMs = 5_000;
@@ -368,7 +369,7 @@ export function triggerSmsDispatch() {
   if (!activeDispatch) {
     // Queue mutations already trigger this worker after commit. The five-second
     // scan also catches priority changes, restarts, and queues without an open UI.
-    activeDispatch = enqueueAutomaticThirdInLineSms()
+    activeDispatch = runHospitalSystemTask(() => enqueueAutomaticThirdInLineSms()
       .catch((error) => {
         console.error("Unable to check automatic queue SMS notifications.", error);
       })
@@ -383,7 +384,7 @@ export function triggerSmsDispatch() {
       })
       .catch((error) => {
         console.error("Unable to dispatch pending SMS notifications.", error);
-      })
+      }))
       .finally(() => {
         activeDispatch = null;
       });

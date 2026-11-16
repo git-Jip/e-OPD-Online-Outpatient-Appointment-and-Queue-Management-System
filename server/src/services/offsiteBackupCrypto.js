@@ -32,18 +32,18 @@ export async function encryptToFile(source, destinationPath, secret) {
     },
   });
 
+  await fs.writeFile(destinationPath, Buffer.concat([magic, iv]), {
+    flag: "wx",
+    mode: 0o600,
+  });
   try {
-    await fs.writeFile(destinationPath, Buffer.concat([magic, iv]), {
-      flag: "wx",
-      mode: 0o600,
-    });
     await pipeline(
       source,
       measurePlaintext,
       cipher,
       createWriteStream(destinationPath, { flags: "a", mode: 0o600 }),
     );
-    await fs.appendFile(destinationPath, cipher.getAuthTag());
+    await fs.appendFile(destinationPath, cipher.getAuthTag(), { flush: true });
     const stat = await fs.stat(destinationPath);
     return {
       plaintextSha256: plaintextHash.digest("hex"),
@@ -57,15 +57,18 @@ export async function encryptToFile(source, destinationPath, secret) {
   }
 }
 
-export async function decryptToFile(
+export async function decryptToStream(
   encryptedPath,
-  destinationPath,
+  openDestination,
   secret,
   expected,
 ) {
   const stat = await fs.stat(encryptedPath);
   if (stat.size < headerLength + tagLength) {
     throw new Error("Offsite backup is truncated.");
+  }
+  if (expected?.encryptedSize != null && stat.size !== expected.encryptedSize) {
+    throw new Error("Offsite backup encrypted size mismatch.");
   }
   if (expected?.encryptedSha256) {
     const actual = await digestFile(encryptedPath);
@@ -105,28 +108,37 @@ export async function decryptToFile(
     },
   });
 
+  await pipeline(
+    stat.size === headerLength + tagLength
+      ? Readable.from([])
+      : createReadStream(encryptedPath, {
+          start: headerLength,
+          end: stat.size - tagLength - 1,
+        }),
+    decipher,
+    measurePlaintext,
+    openDestination(),
+  );
+  const actualSha256 = plaintextHash.digest("hex");
+  if (
+    (expected?.plaintextSha256 && expected.plaintextSha256 !== actualSha256) ||
+    (expected?.plaintextSize != null && expected.plaintextSize !== plaintextSize)
+  ) {
+    throw new Error("Offsite backup plaintext mismatch.");
+  }
+  return { plaintextSha256: actualSha256, plaintextSize };
+}
+
+export async function decryptToFile(encryptedPath, destinationPath, secret, expected) {
+  let created = false;
   try {
-    await pipeline(
-      stat.size === headerLength + tagLength
-        ? Readable.from([])
-        : createReadStream(encryptedPath, {
-            start: headerLength,
-            end: stat.size - tagLength - 1,
-          }),
-      decipher,
-      measurePlaintext,
-      createWriteStream(destinationPath, { flags: "wx", mode: 0o600 }),
-    );
-    const actualSha256 = plaintextHash.digest("hex");
-    if (
-      (expected?.plaintextSha256 && expected.plaintextSha256 !== actualSha256) ||
-      (expected?.plaintextSize != null && expected.plaintextSize !== plaintextSize)
-    ) {
-      throw new Error("Offsite backup plaintext mismatch.");
-    }
-    return { plaintextSha256: actualSha256, plaintextSize };
+    return await decryptToStream(encryptedPath, () => {
+      const destination = createWriteStream(destinationPath, { flags: "wx", mode: 0o600 });
+      destination.once("open", () => { created = true; });
+      return destination;
+    }, secret, expected);
   } catch (error) {
-    await fs.unlink(destinationPath).catch(() => {});
+    if (created) await fs.unlink(destinationPath).catch(() => {});
     throw error;
   }
 }

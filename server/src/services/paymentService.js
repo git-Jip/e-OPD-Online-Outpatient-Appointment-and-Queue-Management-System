@@ -1490,6 +1490,57 @@ export async function syncPayMongoPaymentQr(paymentId) {
   return paymentQrResult(payment, paymentIntent);
 }
 
+// Recovery checks known provider resources through the normal receipt validation.
+// This performs status reads only; it never creates or charges a checkout.
+export async function reconcileHospitalRecoveryProviders() {
+  const bills = await prisma.paymentRecord.findMany({
+    where: { OR: [
+      { status: { notIn: ["VERIFIED", "REFUNDED"] }, OR: [
+        { paymongoPaymentIntentId: { not: null } }, { paymongoCheckoutSessionId: { not: null } },
+      ] },
+      { checkoutSessions: { some: { gatewaySessionId: { not: null }, OR: [
+        { lifecycle: { in: ["CREATED", "PREPARING"] } }, { reconciliationStatus: "PENDING" },
+      ] } } },
+    ] },
+    include: { checkoutSessions: true },
+  });
+  const result = { checked: 0, failed: [], reconciliationRequired: 0 };
+  for (const bill of bills) {
+    const sessions = new Set(bill.checkoutSessions.filter(row =>
+      ["CREATED", "PREPARING"].includes(row.lifecycle) || row.reconciliationStatus === "PENDING")
+      .map(row => row.gatewaySessionId).filter(Boolean));
+    if (bill.paymongoCheckoutSessionId && !["VERIFIED", "REFUNDED"].includes(bill.status)) sessions.add(bill.paymongoCheckoutSessionId);
+    const checks = [...sessions].map(sessionId => async () => {
+      const payment = await getPayMongoPaymentRecord(bill.id);
+      const session = await fetchPayMongoCheckoutSession(sessionId);
+      const event = { ...getPayMongoEvent({ data: session }), eventId: `hospital_restore:${session.id}` };
+      const outcome = await applyPayMongoPayment(payment, event, "HOSPITAL_RESTORE_PAYMENT_SYNCED");
+      if (event.paymentAttributes.status === "paid" && !outcome.processed) {
+        const history = await prisma.paymentCheckoutSession.findUnique({ where: { gatewaySessionId: sessionId } });
+        if (!history || (!history.reconciliationStatus && history.lifecycle !== "PAID")) {
+          throw new Error("Unmatched paid checkout.");
+        }
+      }
+    });
+    if (bill.paymongoPaymentIntentId && bill.paymongoQrGeneratedAt && !["VERIFIED", "REFUNDED"].includes(bill.status)) {
+      checks.push(() => syncPayMongoPaymentQr(bill.id));
+    }
+    let failed = false;
+    for (const check of checks) {
+      try { await check(); result.checked++; } catch { failed = true; }
+    }
+    if (failed) {
+      result.failed.push(bill.id);
+      await prisma.paymentCheckoutSession.create({ data: {
+        paymentId: bill.id, lifecycle: "PAID_EXCEPTION", reconciliationStatus: "PENDING",
+        reconciliationReason: "HOSPITAL_RESTORE_PROVIDER_CHECK",
+      } });
+    }
+  }
+  result.reconciliationRequired = await prisma.paymentCheckoutSession.count({ where: { reconciliationStatus: "PENDING" } });
+  return result;
+}
+
 export async function cancelPayMongoPaymentQr(
   actorUserId,
   paymentId,

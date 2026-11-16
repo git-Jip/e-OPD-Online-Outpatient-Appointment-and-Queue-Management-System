@@ -4,12 +4,13 @@ import { env } from "./env.js";
 import { operationContext } from "./operationContext.js";
 import { auditTransactionContext } from "./auditContext.js";
 import { createAuditExtension } from "../services/auditExtension.js";
+import { createHospitalRecoveryExtension } from "../services/hospitalRecoveryState.js";
 
 const adapter = new PrismaPg(env.DATABASE_URL);
 
 const basePrisma = new PrismaClient({ adapter });
 const nameFields = { firstName: true, middleName: true, lastName: true, suffix: true };
-const auditedPrisma = basePrisma.$extends(createAuditExtension(userId => (auditTransactionContext.getStore() ?? basePrisma).user.findUnique({
+const auditedPrisma = basePrisma.$extends(createHospitalRecoveryExtension()).$extends(createAuditExtension(userId => (auditTransactionContext.getStore() ?? basePrisma).user.findUnique({
   where: { id: userId },
   select: { email: true, role: { select: { code: true } },
     patient: { select: nameFields }, doctor: { select: nameFields }, doctorSecretary: { select: nameFields },

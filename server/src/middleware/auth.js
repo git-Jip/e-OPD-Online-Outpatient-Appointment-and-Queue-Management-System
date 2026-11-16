@@ -5,6 +5,7 @@ import { getSessionVersion, verifyAccessToken } from "../services/authService.js
 import { requiresPersonnelMfa } from "../security/mfaPolicy.js";
 import { getApplicationMfaStatus } from "../services/applicationMfaService.js";
 import { rememberAuthSession, supabaseIdentityId, verifySupabaseAccessToken } from "../security/supabaseIdentity.js";
+import { assertFreshRestoreAuthentication, assertHospitalRecoveryRole } from "../services/hospitalRecoveryState.js";
 
 export function isApplicationMfaAuthorizationEnabled() {
   return true;
@@ -40,6 +41,7 @@ async function authenticateLegacyTestToken(req) {
   const authorization = req.headers.authorization;
   if (!authorization?.startsWith("Bearer ")) throw new AppError("Authentication is required.", 401);
   const payload = verifyAccessToken(authorization.slice(7));
+  await assertFreshRestoreAuthentication(new Date(Number(payload.iat) * 1000));
   if (typeof payload === "string" || typeof payload.sub !== "string") {
     throw new AppError("Your session is invalid or expired.", 401);
   }
@@ -52,6 +54,7 @@ async function authenticateLegacyTestToken(req) {
     throw new AppError("Your session is invalid or expired.", 401);
   }
   req.auth = { userId: payload.sub, role: user.role.code };
+  await assertHospitalRecoveryRole(user.role.code);
 }
 
 function bearerToken(req) {
@@ -88,6 +91,7 @@ async function findIdentityUser(database, identity) {
       role: { select: { code: true, isActive: true } } },
   });
   requireActiveUser(user);
+  await assertHospitalRecoveryRole(user.role.code);
   return user;
 }
 

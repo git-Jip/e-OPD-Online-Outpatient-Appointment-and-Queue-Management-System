@@ -66,6 +66,9 @@ api.interceptors.response.use(
   },
   (error) => {
     finishPwaWrite(error.config);
+    if (error.response?.status === 503 && error.response?.data?.details?.code === "SYSTEM_MAINTENANCE") {
+      window.dispatchEvent(new Event("eopd:hospital-maintenance"));
+    }
     const requestUrl = error.config?.url ?? "";
     const publicAuthPaths = [
       "/auth/signup",

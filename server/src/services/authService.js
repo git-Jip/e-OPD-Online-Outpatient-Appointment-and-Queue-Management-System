@@ -18,6 +18,7 @@ import { supabaseIdentityId } from "../security/supabaseIdentity.js";
 import { getPatientForUser } from "./patientService.js";
 import { updatePatientProfileSchema } from "../common/validators/patientSchemas.js";
 import { lockUserForUpdate, runSerializableTransaction } from "../common/utils/transaction.js";
+import { assertHospitalRecoveryRole } from "./hospitalRecoveryState.js";
 
 const roleDashboardPaths = {
   PATIENT: "/patient/dashboard",
@@ -423,6 +424,7 @@ export async function syncSupabaseUser(identity, options = {}) {
     throw new AppError("Multiple local accounts use this email. Contact an administrator.", 409);
   }
   const emailUser = emailUsers[0] ?? null;
+  await assertHospitalRecoveryRole(linkedUser?.role.code);
   if (linkedUser && emailUser && linkedUser.id !== emailUser.id) {
     throw new AppError("This sign-in and email belong to different e-OPD accounts.", 409);
   }

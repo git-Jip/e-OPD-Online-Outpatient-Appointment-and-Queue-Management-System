@@ -1,23 +1,20 @@
 import { expect, test } from "@playwright/test";
 
-/* Layout guarantees for the public landing page, for
-   .agents/features/20260929-landing-portal-entrance.
+/* Public landing presentation and navigation guarantees. These checks use
+   public routes and do not require an authenticated account. */
 
-   Every test here loads `/` and nothing else, so unlike auth-smoke.spec.js it
-   needs no Clerk publishable key: the landing page renders the same signed out
-   whether or not Clerk is configured. */
-
-/* Mirrors the `preparation` array in client/src/pages/LandingPage.jsx. If that
-   copy changes, this list changes with it -- the point of the assertion is that
-   the items survived folding the old About section into Before you visit. */
-const PREPARATION = [
-  "Use an active contact number for updates.",
-  "Prepare your patient information and valid ID.",
-  "Bring priority documents if you qualify.",
-  "Review your appointment details before submitting.",
+const SERVICES = [
+  "Clinical Chemistry",
+  "Clinical Microscopy",
+  "ECG",
+  "General Medicine",
+  "Hematology Tests",
+  "Internal Medicine",
+  "Obstetrics and Gynecology",
+  "Pediatrics",
+  "Surgery",
+  "X-ray",
 ];
-
-const ADDRESS = "Balayan-Batangas Rd, Balayan, Batangas";
 
 /* 1280x720 is Chromium's default and is set explicitly so the assertion
    does not silently start measuring a different viewport if playwright.config
@@ -37,45 +34,53 @@ test("the hero omits Create Account while Sign In stays in the header at 1280x72
 });
 
 /* AC1. */
-test("the page is four content sections and a footer", async ({ page }) => {
+test("the page keeps five content sections including patient feedback and a footer", async ({ page }) => {
   await page.goto("/");
 
-  await expect(page.locator("main.landing-page > section")).toHaveCount(4);
+  await expect(page.locator("main.landing-page > section")).toHaveCount(5);
+  await expect(page.getByRole("region", { name: "Patient feedback", exact: true })).toBeVisible();
   await expect(page.locator("main.landing-page > footer")).toHaveCount(1);
 });
 
-/* U5, U6 (plan 3): an asymmetric hero over centred sections. The hero headline
-   is deliberately NOT centred -- plan 2 centred it and the user rejected that --
-   while the three sections below still are. Both halves are asserted here so
-   neither can drift back without failing. */
-test("the hero is left-aligned and the section headings are centred", async ({
-  page,
-}) => {
-  await page.goto("/");
-
-  const hero = page.locator("main.landing-page > section").first();
-  await expect(hero.locator("h1")).not.toHaveCSS("text-align", "center");
-
-  for (const id of ["#what-you-can-do", "#how-it-works", "#before-you-visit"]) {
-    await expect(page.locator(`${id} h2`)).toHaveCSS("text-align", "center");
-  }
-});
-
-/* U5 (plan 3): the hero photograph runs past the right edge of the viewport.
-   The bleed depends on `overflow-x-hidden` on `main` -- without it the whole
-   page gains a horizontal scrollbar, which the desktop overflow assertion
-   below is there to catch. The 390px overflow test near the bottom of this file
-   does not cover it, because below `lg` the photo is an ordinary plate. */
-test("the hero photo bleeds past the right edge without scrolling the page", async ({
+test("the desktop hero is white and places the introduction beside the collage", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto("/");
 
-  const photo = page.locator("main.landing-page > section").first().locator("img");
-  const box = await photo.boundingBox();
+  const hero = page.locator("main.landing-page > section").first();
+  const heading = hero.locator("h1");
+  const collage = hero.locator(".landing-hero-collage");
+  await expect(hero).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  await expect(heading).toHaveCSS("text-align", "left");
+  await expect(collage).toBeVisible();
 
-  expect(box.x + box.width).toBeGreaterThan(1280);
+  const [headingBox, collageBox] = await Promise.all([heading.boundingBox(), collage.boundingBox()]);
+  expect(headingBox.x + headingBox.width).toBeLessThanOrEqual(collageBox.x + 1);
+  expect(headingBox.y).toBeLessThan(collageBox.y + collageBox.height);
+  expect(headingBox.y + headingBox.height).toBeGreaterThan(collageBox.y);
+
+  for (const id of ["#what-you-can-do", "#how-it-works", "#services"]) {
+    await expect(page.locator(`${id} h2`)).toHaveCSS("text-align", "center");
+  }
+});
+
+test("the desktop collage loads three distinct local hospital photographs with descriptions", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/");
+
+  const photos = page.locator(".landing-hero-collage img");
+  await expect(photos).toHaveCount(3);
+  await expect.poll(() => photos.evaluateAll((nodes) => nodes.every((node) => node.complete && node.naturalWidth > 0))).toBe(true);
+  for (const photo of await photos.all()) {
+    await expect(photo).toBeVisible();
+    await expect(photo).toHaveAttribute("alt", /\S+/);
+  }
+  const sources = await photos.evaluateAll((nodes) => nodes.map((node) => node.currentSrc));
+  expect(new Set(sources).size).toBe(3);
+  expect(sources.every((source) => new URL(source).origin === new URL(page.url()).origin)).toBe(true);
 
   const overflow = await page.evaluate(() => {
     const root = globalThis.document.documentElement;
@@ -89,7 +94,7 @@ test("the hero photo bleeds past the right edge without scrolling the page", asy
 
    The band assertion is the one that earns its place: the tiles are white
    *because* the section behind them is grey. Anyone who makes the tiles
-   `bg-canvas-muted`, or flips the section to white, renders six invisible
+   `bg-canvas-muted`, or flips the section to white, renders three invisible
    panels, and nothing else here would catch it. */
 test("the capability section is three white tiles on the grey band", async ({
   page,
@@ -131,8 +136,10 @@ test("every header anchor resolves to a section on the page", async ({
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto("/");
 
-  const links = page.locator('nav[aria-label="Site sections"] a');
+  const navigation = page.getByRole("navigation", { name: "Site sections" });
+  const links = navigation.getByRole("link");
   await expect(links).toHaveCount(3);
+  await expect(navigation.getByRole("link", { name: "Services", exact: true })).toHaveAttribute("href", "#services");
 
   const hrefs = await links.evaluateAll((nodes) =>
     nodes.map((node) => node.getAttribute("href")),
@@ -184,23 +191,46 @@ test("clicking a header anchor scrolls its section clear of the header", async (
   }
 });
 
-/* AC6. */
-test("before you visit keeps the preparation items and the address", async ({
-  page,
-}) => {
+test("the Services gallery loads local photos and offers keyboard and reduced-motion browsing", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/");
 
-  const beforeYouVisit = page.locator("#before-you-visit");
-  await expect(beforeYouVisit).toBeVisible();
-  await expect(beforeYouVisit.getByText(ADDRESS)).toBeVisible();
+  const services = page.locator("#services");
+  await expect(services.getByRole("heading", { name: "Services", exact: true })).toBeVisible();
+  await expect(services.getByRole("button")).toHaveCount(0);
+  const gallery = services.locator(".landing-service-gallery");
+  await expect(gallery).toHaveAttribute("tabindex", "0");
+  const group = gallery.locator(".landing-service-group").first();
+  await expect(group.locator("figcaption")).toHaveText(SERVICES);
+  const photos = group.locator("img");
+  await expect(photos).toHaveCount(SERVICES.length);
+  await gallery.scrollIntoViewIfNeeded();
+  const track = gallery.locator(".landing-service-track");
+  await expect(track).not.toHaveCSS("animation-name", "none");
 
-  for (const item of PREPARATION) {
-    await expect(beforeYouVisit.getByText(item)).toBeVisible();
+  await gallery.focus();
+  await expect(gallery).toBeFocused();
+  await expect(gallery).toHaveCSS("overflow-x", "auto");
+  await expect(track).toHaveCSS("animation-name", "none");
+  const duplicate = gallery.locator('.landing-service-group[aria-hidden="true"]');
+  await expect(duplicate).toBeHidden();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(() => gallery.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
+  for (const photo of await photos.all()) {
+    await photo.scrollIntoViewIfNeeded();
+    await expect.poll(() => photo.evaluate((item) => item.complete && item.naturalWidth > 0 && new URL(item.currentSrc).origin === globalThis.location.origin)).toBe(true);
   }
+
+  await gallery.blur();
+  await expect(track).not.toHaveCSS("animation-name", "none");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(duplicate).toBeHidden();
+  await expect(track).toHaveCSS("animation-name", "none");
+  await expect(gallery).toHaveCSS("overflow-x", "auto");
 });
 
-/* Mobile keeps Sign In in the header and the photo edge to edge. */
-test("at 390px the hero omits Create Account and the photo runs edge to edge", async ({
+test("at 390px the hero centres its introduction and keeps the collage inside the screen", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -215,9 +245,39 @@ test("at 390px the hero omits Create Account and the photo runs edge to edge", a
     page.locator("header.public-navbar").getByRole("link", { name: "Sign In", exact: true }),
   ).toBeInViewport();
 
-  const photo = await hero.locator("img").boundingBox();
-  expect(photo.x).toBeLessThanOrEqual(0);
-  expect(photo.width).toBeGreaterThanOrEqual(390);
+  await expect(hero.locator("h1")).toHaveCSS("text-align", "center");
+  const collage = hero.locator(".landing-hero-collage");
+  await expect(collage).toBeVisible();
+  const photos = collage.locator("img");
+  await expect(photos).toHaveCount(3);
+  for (const photo of await photos.all()) {
+    await expect(photo).toBeVisible();
+    const box = await photo.boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(-1);
+    expect(box.x + box.width).toBeLessThanOrEqual(391);
+  }
+});
+
+test("the hero staggers text entrance and presents it immediately with reduced motion", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/");
+
+  const copy = page.locator(".landing-hero-copy");
+  const text = [copy.locator("h1"), copy.locator(".landing-hero-description"), copy.getByRole("link")];
+  for (const element of text) {
+    await expect(element).not.toHaveCSS("animation-name", "none");
+  }
+  const delays = await Promise.all(text.map((element) =>
+    element.evaluate((node) => Number.parseFloat(globalThis.getComputedStyle(node).animationDelay)),
+  ));
+  expect(delays[1]).toBeGreaterThan(delays[0]);
+  expect(delays[2]).toBeGreaterThan(delays[1]);
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const element of text) {
+    await expect(element).toHaveCSS("animation-name", "none");
+    await expect(element).toHaveCSS("opacity", "1");
+  }
 });
 
 /* U8 (plan 6): the header shows the hospital's real logo, not a redrawn cross.

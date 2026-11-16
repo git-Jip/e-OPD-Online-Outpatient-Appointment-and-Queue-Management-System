@@ -40,10 +40,10 @@ function isLocalStoragePath(storagePath) {
   return resolvedPath.startsWith(`${medicalRequestDocumentDirectory}${path.sep}`);
 }
 
-function resolveLocalStoragePath(storagePath) {
+function resolveLocalStoragePath(storagePath, localDirectory = medicalRequestDocumentDirectory) {
   const resolvedPath = path.resolve(storagePath ?? "");
 
-  if (!resolvedPath.startsWith(`${medicalRequestDocumentDirectory}${path.sep}`)) {
+  if (!resolvedPath.startsWith(`${path.resolve(localDirectory)}${path.sep}`)) {
     throw new AppError("The medical request document path is invalid.", 404);
   }
 
@@ -155,8 +155,8 @@ export async function deleteMedicalRequestDocument(storagePath) {
   }
 }
 
-async function getLocalDocument(storagePath) {
-  const resolvedPath = resolveLocalStoragePath(storagePath);
+async function getLocalDocument(storagePath, localDirectory) {
+  const resolvedPath = resolveLocalStoragePath(storagePath, localDirectory);
 
   try {
     return {
@@ -206,10 +206,10 @@ async function getSupabaseDocument(storagePath) {
   };
 }
 
-export async function getMedicalRequestDocument(storagePath) {
+export async function getMedicalRequestDocument(storagePath, { localDirectory } = {}) {
   if (storagePath?.startsWith(supabasePrefix)) {
     return getSupabaseDocument(storagePath);
   }
 
-  return getLocalDocument(storagePath);
+  return getLocalDocument(storagePath, localDirectory);
 }

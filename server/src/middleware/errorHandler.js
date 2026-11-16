@@ -10,7 +10,7 @@ export function notFound(req, _res, next) {
 }
 
 export async function errorHandler(error, req, res, _next) {
-  await auditRequestFailure(error, req);
+  if (error.details?.code !== "SYSTEM_MAINTENANCE") await auditRequestFailure(error, req);
   if (error instanceof ZodError) {
     return res.status(400).json({
       message: "Please check the submitted information.",
@@ -46,6 +46,7 @@ export async function errorHandler(error, req, res, _next) {
       statusCode >= 500 && !isOperationalError
         ? "An unexpected error occurred."
         : (error.message ?? "The request could not be completed."),
-    details: statusCode < 500 ? error.details : undefined,
+    details: error.details?.code === "SYSTEM_MAINTENANCE" ? { code: "SYSTEM_MAINTENANCE" }
+      : statusCode < 500 ? error.details : undefined,
   });
 }

@@ -10,7 +10,7 @@ import { getRoleDashboardPath } from "../../utils/auth.js";
 const PUBLIC_NAV_SECTIONS = [
   { label: "What you can do", href: "#what-you-can-do" },
   { label: "How it works", href: "#how-it-works" },
-  { label: "Before you visit", href: "#before-you-visit" },
+  { label: "Services", href: "#services" },
 ];
 
 const PANEL_ID = "public-navbar-panel";

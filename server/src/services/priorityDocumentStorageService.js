@@ -65,14 +65,14 @@ export async function storePriorityDocument(file) {
   };
 }
 
-function location(storagePath) {
+function location(storagePath, localDirectory = directory) {
   const remotePrefix = `supabase://${env.SUPABASE_STORAGE_BUCKET}/${prefix}`;
   if (storagePath?.startsWith(remotePrefix)) {
     const name = storagePath.slice(remotePrefix.length);
     if (/^[a-f0-9-]+\.(pdf|jpg|png)$/.test(name)) return { remote: `${prefix}${name}` };
   }
   const local = path.resolve(storagePath ?? "");
-  if (path.dirname(local) === path.resolve(directory) && /^[a-f0-9-]+\.(pdf|jpg|png)$/.test(path.basename(local))) return { local };
+  if (path.dirname(local) === path.resolve(localDirectory) && /^[a-f0-9-]+\.(pdf|jpg|png)$/.test(path.basename(local))) return { local };
   throw new AppError("Priority ID not found.", 404);
 }
 
@@ -87,8 +87,8 @@ export async function removePriorityDocument(storagePath) {
   }
 }
 
-export async function readPriorityDocument(storagePath) {
-  const target = location(storagePath);
+export async function readPriorityDocument(storagePath, { localDirectory } = {}) {
+  const target = location(storagePath, localDirectory);
   if (target.remote) {
     const { data, error } = await storage().download(target.remote);
     if (error || !data) throw new AppError("Priority ID not found.", 404);
