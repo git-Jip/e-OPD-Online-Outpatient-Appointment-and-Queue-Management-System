@@ -245,16 +245,18 @@ try {
   await login();
   const oldToken = token;
   // Exercise compatibility with the complete format created before backup-run tracking was added.
+  const serverDirectory = fileURLToPath(new URL("../../", import.meta.url));
+  const installedMigrations = (await fs.readdir(path.join(serverDirectory, "prisma/migrations"), { withFileTypes: true }))
+    .filter(entry => entry.isDirectory()).map(entry => entry.name).sort();
   const compatibilityClient = new pg.Client({ connectionString: sourceUrl.toString() });
   await compatibilityClient.connect();
   try {
     const latest = await compatibilityClient.query('SELECT migration_name FROM public."_prisma_migrations" WHERE finished_at IS NOT NULL ORDER BY migration_name DESC LIMIT 1');
-    assert.equal(latest.rows[0].migration_name, "20261115120000_hospital_backup_runs");
+    assert.equal(latest.rows[0].migration_name, installedMigrations.at(-1));
     await compatibilityClient.query('DROP TABLE public."HospitalBackupRun"');
-    await compatibilityClient.query('DELETE FROM public."_prisma_migrations" WHERE migration_name = $1', ["20261115120000_hospital_backup_runs"]);
+    await compatibilityClient.query('DELETE FROM public."_prisma_migrations" WHERE migration_name >= $1', ["20261115120000_hospital_backup_runs"]);
   } finally { await compatibilityClient.end(); }
   const snapshot = await createHospitalBackup(drive, key);
-  const serverDirectory = fileURLToPath(new URL("../../", import.meta.url));
   await promisify(execFile)(process.execPath, [path.join(serverDirectory, "node_modules", "prisma", "build", "index.js"), "migrate", "deploy"], {
     cwd: serverDirectory, env: process.env, windowsHide: true,
   });

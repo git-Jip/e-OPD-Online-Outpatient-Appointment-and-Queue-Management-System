@@ -5,8 +5,11 @@ import { operationContext } from "./operationContext.js";
 import { auditTransactionContext } from "./auditContext.js";
 import { createAuditExtension } from "../services/auditExtension.js";
 import { createHospitalRecoveryExtension } from "../services/hospitalRecoveryState.js";
+import { hospitalBackupConnection } from "../services/hospitalBackupConnection.js";
 
-const adapter = new PrismaPg(env.DATABASE_URL);
+const adapter = new PrismaPg(env.EOPD_HOSPITAL_BACKUP_REMOTE === "enabled" || env.EOPD_MIGRATION_STAGING === "enabled"
+  ? hospitalBackupConnection(env.DATABASE_URL, { allowRemote: true, supabaseUrl: env.SUPABASE_URL }).clientOptions
+  : env.DATABASE_URL);
 
 const basePrisma = new PrismaClient({ adapter });
 const nameFields = { firstName: true, middleName: true, lastName: true, suffix: true };

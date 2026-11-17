@@ -20,6 +20,9 @@ import {
 } from "./services/smsService.js";
 
 async function startServer() {
+  if (env.EOPD_MIGRATION_STAGING === "enabled") {
+    throw new Error("Migration staging requires npm run start:migration; ordinary startup jobs are prohibited.");
+  }
   await recoverInterruptedHospitalRestore();
   await runHospitalSystemTask(async () => {
     await ensureSystemRoles();

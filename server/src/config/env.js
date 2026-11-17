@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { z } from "zod";
+import { migrationStagingDisabledSettings } from "../security/migrationStagingPolicy.js";
 
 function isRealPublishableKey(value) {
   return /^pk_(test|live)_[A-Za-z0-9_-]{10,}$/.test(value ?? "");
@@ -39,6 +40,8 @@ const envSchema = z
     BACKUP_ENCRYPTION_KEY: z.string().min(32).optional(),
     EOPD_OFFSITE_BACKUP_RELEASE: z.enum(["disabled", "enabled"]).default("disabled"),
     EOPD_HOSPITAL_BACKUP_CONFIG: optionalNonEmptyString,
+    EOPD_HOSPITAL_BACKUP_REMOTE: z.enum(["disabled", "enabled"]).default("disabled"),
+    EOPD_MIGRATION_STAGING: z.enum(["disabled", "enabled"]).default("disabled"),
     B2_KEY_ID: optionalNonEmptyString,
     B2_APPLICATION_KEY: optionalNonEmptyString,
     PG_DUMP_PATH: z.string().min(1).optional(),
@@ -147,7 +150,7 @@ const envSchema = z
           message: "The Supabase Auth publishable key is required in production.",
         });
       }
-      if (!input.SUPABASE_AUTH_SECRET_KEY) {
+      if (!input.SUPABASE_AUTH_SECRET_KEY && input.EOPD_MIGRATION_STAGING !== "enabled") {
         context.addIssue({
           code: "custom",
           path: ["SUPABASE_AUTH_SECRET_KEY"],
@@ -187,7 +190,13 @@ const envSchema = z
 
   });
 
-export const env = envSchema.parse(process.env);
+const environment = { ...process.env };
+if (environment.EOPD_MIGRATION_STAGING === "enabled") {
+  for (const field of migrationStagingDisabledSettings) {
+    if (environment[field]?.trim() === "") delete environment[field];
+  }
+}
+export const env = envSchema.parse(environment);
 export const supabaseAuthEnv = {
   isConfigured: Boolean(env.SUPABASE_AUTH_URL && env.SUPABASE_AUTH_PUBLISHABLE_KEY),
   isAdminConfigured: Boolean(env.SUPABASE_AUTH_URL && env.SUPABASE_AUTH_SECRET_KEY),

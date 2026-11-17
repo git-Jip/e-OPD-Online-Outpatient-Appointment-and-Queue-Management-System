@@ -1,14 +1,14 @@
 import pg from "pg";
 import { env } from "../config/env.js";
+import { hospitalBackupConnection } from "./hospitalBackupConnection.js";
 
 const advisoryLockId = "7462371982382";
 
 export async function tryHospitalBackupLock() {
-  const url = new URL(env.DATABASE_URL);
-  if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
-    throw new Error("Hospital backup operations require local PostgreSQL.");
-  }
-  const lease = new pg.Client({ connectionString: url.toString(), connectionTimeoutMillis: 10_000 });
+  const connection = hospitalBackupConnection(env.DATABASE_URL, {
+    allowRemote: env.EOPD_HOSPITAL_BACKUP_REMOTE === "enabled", supabaseUrl: env.SUPABASE_URL,
+  });
+  const lease = new pg.Client(connection.clientOptions);
   let lost = false;
   lease.on("error", () => { lost = true; });
   try {
