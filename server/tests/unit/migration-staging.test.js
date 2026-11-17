@@ -161,6 +161,27 @@ test("clinic writes require an explicit staging opt-in and never enable identity
   }
 });
 
+test("clinic testing allows only a validated cash-onsite choice without patient-reported collection", () => {
+  const path = "/api/patient/payments/12345678-1234-1234-1234-123456789abc/pay";
+  const config = { ...base, EOPD_MIGRATION_CLINIC_WRITES: "enabled" };
+  for (const amountPaid of [0, "0"]) {
+    const request = { method: "PATCH", path, body: { method: "CASH", amountPaid,
+      paymentProvider: "", externalReference: "" } };
+    assert.equal(isMigrationStagingRequestAllowed(request, config), true);
+    assert.equal(isMigrationStagingRequestAllowed(request, base), false);
+    assert.equal(isMigrationStagingRequestAllowed(request, { ...config, EOPD_MIGRATION_STAGING: "disabled" }), false);
+    assert.equal(isMigrationStagingRequestAllowed({ ...request, path: path.toUpperCase() + "/" }, config), true);
+    assert.equal(isMigrationStagingRequestAllowed({ ...request, method: "POST" }, config), false);
+    assert.equal(isMigrationStagingRequestAllowed({ ...request, path: path + "/extra" }, config), false);
+  }
+  for (const body of [
+    undefined, null, {}, { method: "CASH" },
+    { method: "CASH", amountPaid: 200 }, { method: "CASH", amountPaid: -1 },
+    { method: "CASH", amountPaid: "invalid" }, { method: "CASH", amountPaid: 0, paymentProvider: 123 },
+    ...["ONLINE", "CARD", "E_WALLET"].flatMap(method => [0, 200].map(amountPaid => ({ method, amountPaid }))),
+  ]) assert.equal(isMigrationStagingRequestAllowed({ method: "PATCH", path, body }, config), false, JSON.stringify(body));
+});
+
 test("enabled clinic requests still reach authentication while disabled integration requests stop at the boundary", async () => {
   const app = express();
   app.use(express.json());
@@ -172,10 +193,14 @@ test("enabled clinic requests still reach authentication while disabled integrat
   const origin = `http://127.0.0.1:${server.address().port}`;
   try {
     assert.equal((await fetch(origin + "/api/patient/appointments", { method: "POST" })).status, 401);
+    assert.equal((await fetch(origin + "/api/patient/payments/12345678-1234-1234-1234-123456789abc/pay", {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ method: "CASH", amountPaid: 0 }),
+    })).status, 401);
     const blocked = await fetch(origin + "/api/webhooks/paymongo", { method: "POST" });
     assert.equal(blocked.status, 403);
     assert.equal((await blocked.json()).details.code, "MIGRATION_STAGING_ACTION_DISABLED");
-    assert.equal(protectedRequests, 1);
+    assert.equal(protectedRequests, 2);
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
 
@@ -196,6 +221,7 @@ test("the staging HTTP boundary preserves sign-in and MFA while blocking all bus
       ["POST", "/api/auth/mfa/enroll", {}, 403], ["POST", "/api/auth/mfa/recover", {}, 403],
       ["POST", "/api/auth/personnel/setup-password", {}, 403],
       ["PATCH", "/api/doctor/profile", {}, 403], ["POST", "/api/patient/appointments", {}, 403],
+      ["PATCH", "/api/patient/payments/12345678-1234-1234-1234-123456789abc/pay", { method: "CASH", amountPaid: 0 }, 403],
       ["POST", "/api/staff/payments", {}, 403], ["POST", "/api/webhooks/paymongo", {}, 403],
       ["POST", "/api/pwa/actions", {}, 403], ["DELETE", "/api/admin/users/fixture", null, 403],
     ]) {

@@ -1,3 +1,5 @@
+import { submitPatientPaymentSchema } from "../common/validators/paymentSchemas.js";
+
 // Staging uses existing identities, but never receives production Auth admin,
 // payment, messaging, or hospital backup credentials.
 export const migrationStagingDisabledSettings = Object.freeze([
@@ -18,6 +20,7 @@ const sessionPosts = new Set([
 // operations remain blocked even when clinic testing is enabled.
 const id = "[0-9a-f-]{36}";
 const routes = patterns => patterns.map(pattern => new RegExp(`^${pattern}$`));
+const patientPaymentChoiceRoute = new RegExp(`^/api/patient/payments/${id}/pay$`);
 const clinicRoutes = {
   POST: routes([
     "/api/patient/appointments", "/api/patient/feedback", "/api/patient/feedback/dismiss",
@@ -63,8 +66,13 @@ export function isMigrationStagingRequestAllowed({ method, path, body }, config 
     return !body?.mode || body.mode === "sign-in";
   }
   if (method === "POST" && sessionPosts.has(route)) return true;
-  return migrationStagingClinicWritesEnabled(config) &&
-    (clinicRoutes[method]?.some?.(pattern => pattern.test(route)) ?? false);
+  if (!migrationStagingClinicWritesEnabled(config)) return false;
+  if (method === "PATCH" && patientPaymentChoiceRoute.test(route)) {
+    // A patient chooses onsite collection; only the secretary records money received.
+    const input = submitPatientPaymentSchema.safeParse(body);
+    return input.success && input.data.method === "CASH" && input.data.amountPaid === 0;
+  }
+  return clinicRoutes[method]?.some?.(pattern => pattern.test(route)) ?? false;
 }
 
 export function createMigrationStagingMiddleware(config = process.env) {
