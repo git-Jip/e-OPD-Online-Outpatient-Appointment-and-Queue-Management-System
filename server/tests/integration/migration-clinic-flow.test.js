@@ -47,6 +47,10 @@ try {
     doctorSecretary: { create: { firstName: "Clinic", lastName: "Secretary", contactNumber: "09170000003",
       employeeNumber: "CLINIC-SEC", assignedDoctorId: doctor.doctor.id } },
   } });
+  const otherPatient = await prisma.user.create({ data: { ...consent, email: "clinic-other-patient@eopd.test", roleId: roles.PATIENT,
+    patient: { create: { firstName: "Other", lastName: "Patient", contactNumber: "09170000004",
+      dateOfBirth: new Date("1990-01-01"), addressLine: "Fictional test address" } },
+  } });
   const admin = await prisma.user.create({ data: { ...consent, email: "clinic-admin@eopd.test", roleId: roles.ADMIN } });
   await prisma.doctorServicePriceRule.create({ data: { doctorId: doctor.doctor.id, code: "OPD_SCHEDULE_CONSULTATION",
     category: "APPOINTMENT", name: "Test schedule consultation", amount: 200, createdById: doctor.id, updatedById: doctor.id } });
@@ -95,15 +99,51 @@ try {
   }
   await perform(doctor, "DOCTOR", "PATCH", `/doctor/appointments/${appointmentId}/diagnosis`, { finishConsultation: true });
   assert.equal((await prisma.appointment.findUniqueOrThrow({ where: { id: appointmentId } })).status, "COMPLETED");
+  const draftBill = await prisma.paymentRecord.findUniqueOrThrow({ where: { appointmentId } });
+  const cashPath = `/patient/payments/${draftBill.id}/pay`;
+  const cashChoice = { amountPaid: 0, method: "CASH", paymentProvider: "", externalReference: "" };
+  await perform(patient, "PATIENT", "PATCH", cashPath, cashChoice, 404);
+  await perform(secretary, "DOCTOR_SECRETARY", "POST", `/doctor/appointments/${appointmentId}/payment`, {
+    subtotal: 200, totalDiscount: 0, amountPaid: 0, method: "CASH", lineItems: [],
+  }, 201);
+  const readonlyCash = await fetch(readonly + cashPath, {
+    method: "PATCH", headers: patientHeaders, body: JSON.stringify(cashChoice) });
+  assert.equal(readonlyCash.status, 403);
+  await perform(otherPatient, "PATIENT", "PATCH", cashPath, cashChoice, 404);
+  await perform(secretary, "DOCTOR_SECRETARY", "PATCH", cashPath, cashChoice, 403);
+  for (const body of [{ ...cashChoice, amountPaid: 200 }, { ...cashChoice, method: "ONLINE" }]) {
+    await perform(patient, "PATIENT", "PATCH", cashPath, body, 403);
+  }
+  const selected = await perform(patient, "PATIENT", "PATCH", cashPath, cashChoice);
+  assert.equal(selected.payment.status, "UNPAID");
+  assert.equal(selected.payment.amountPaid, 0);
+  assert.equal(selected.payment.amountDue, 200);
+  assert.equal(selected.payment.method, "CASH");
+  assert(selected.payment.onsitePaymentRequestedAt);
+  assert.equal(selected.payment.paidAt, null);
+  assert.equal(selected.payment.verifiedAt, null);
+  const unpaidBill = await prisma.paymentRecord.findUniqueOrThrow({ where: { id: draftBill.id } });
+  assert.equal(unpaidBill.status, "UNPAID");
+  assert.equal(Number(unpaidBill.amountPaid), 0);
+  assert(unpaidBill.onsitePaymentRequestedAt);
+  assert.equal(unpaidBill.verifiedById, null);
+  assert.equal((await perform(patient, "PATIENT", "GET", "/patient/feedback")).invitation, null);
   await perform(secretary, "DOCTOR_SECRETARY", "POST", `/doctor/appointments/${appointmentId}/payment`, {
     subtotal: 200, totalDiscount: 0, amountPaid: 200, method: "CASH", lineItems: [],
   }, 201);
+  const paidBill = await prisma.paymentRecord.findUniqueOrThrow({ where: { id: draftBill.id } });
+  assert.equal(paidBill.status, "VERIFIED");
+  assert.equal(Number(paidBill.amountPaid), 200);
+  assert.equal(paidBill.verifiedById, secretary.id);
+  assert(paidBill.verifiedAt);
+  await perform(patient, "PATIENT", "PATCH", cashPath, cashChoice, 409);
   assert.equal((await perform(patient, "PATIENT", "GET", "/patient/feedback")).invitation.id, appointmentId);
   const submitted = await perform(patient, "PATIENT", "POST", "/patient/feedback", { appointmentId, rating: 5 });
   await perform(admin, "ADMIN", "PATCH", `/admin/feedback/${submitted.feedback.id}`, { status: "PUBLISHED", revision: 0 });
   assert.equal((await perform(patient, "PATIENT", "GET", "/patient/feedback")).submitted, true);
   console.log("PASS Clinic joining requires opt-in, authentication and the patient role; creates one queue entry; rejects duplicate visits, cross-role updates and provider callbacks.");
   console.log("PASS Clinic testing supports calling/serving, finishing without diagnosis, onsite payment, patient feedback and authorized publication.");
+  console.log("PASS Patient cash selection preserves an unpaid bill until secretary collection and rejects unposted bills, other patients, non-patient roles and payment claims.");
 } finally {
   await Promise.all(servers.map(server => new Promise(resolve => server.close(resolve))));
   mock.timers.reset();
