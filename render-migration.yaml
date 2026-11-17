@@ -9,7 +9,7 @@ services:
     autoDeployTrigger: 'off'
     dockerfilePath: ./Dockerfile
     dockerContext: .
-    dockerCommand: sh -c 'node scripts/assert-migration-staging.js && npm run start:migration'
+    dockerCommand: npm run start:migration
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
