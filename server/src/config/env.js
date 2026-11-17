@@ -42,6 +42,7 @@ const envSchema = z
     EOPD_HOSPITAL_BACKUP_CONFIG: optionalNonEmptyString,
     EOPD_HOSPITAL_BACKUP_REMOTE: z.enum(["disabled", "enabled"]).default("disabled"),
     EOPD_MIGRATION_STAGING: z.enum(["disabled", "enabled"]).default("disabled"),
+    EOPD_MIGRATION_CLINIC_WRITES: z.enum(["disabled", "enabled"]).default("disabled"),
     B2_KEY_ID: optionalNonEmptyString,
     B2_APPLICATION_KEY: optionalNonEmptyString,
     PG_DUMP_PATH: z.string().min(1).optional(),
@@ -99,6 +100,10 @@ const envSchema = z
       .default("development"),
   })
   .superRefine((input, context) => {
+    if (input.EOPD_MIGRATION_CLINIC_WRITES === "enabled" && input.EOPD_MIGRATION_STAGING !== "enabled") {
+      context.addIssue({ code: "custom", path: ["EOPD_MIGRATION_CLINIC_WRITES"],
+        message: "Clinic testing requires the isolated migration staging service." });
+    }
     if (input.NODE_ENV === "production" && !input.BACKUP_ENCRYPTION_KEY) {
       context.addIssue({
         code: "custom",

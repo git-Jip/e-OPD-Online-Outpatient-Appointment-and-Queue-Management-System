@@ -7,7 +7,7 @@ import rateLimit from "express-rate-limit";
 import { verifyCertificate } from "./controllers/medicalCertificateController.js";
 import { isAllowedOrigin } from "./config/allowedOrigin.js";
 import { env } from "./config/env.js";
-import { migrationStagingMiddleware } from "./security/migrationStagingPolicy.js";
+import { migrationStagingMiddleware, migrationStagingClinicWritesEnabled } from "./security/migrationStagingPolicy.js";
 import { publishDataChanged } from "./realtime.js";
 import { adminRouter } from "./routes/adminRoutes.js";
 import { authRouter } from "./routes/authRoutes.js";
@@ -51,7 +51,7 @@ app.get("/api/maintenance", async (_req, res) => {
 });
 app.get("/api/health", (_req, res) => {
   res.json({ status: "ok", service: "e-OPD API", ...(env.EOPD_MIGRATION_STAGING === "enabled"
-    ? { environment: "migration-staging", userEdits: "disabled", backgroundJobs: "disabled" } : {}) });
+    ? { environment: "migration-staging", userEdits: migrationStagingClinicWritesEnabled(env) ? "clinic-only" : "disabled", backgroundJobs: "disabled" } : {}) });
 });
 app.use(hospitalMaintenanceMiddleware);
 app.use(auditRequestContext);

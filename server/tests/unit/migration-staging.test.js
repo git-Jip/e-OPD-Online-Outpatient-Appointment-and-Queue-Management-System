@@ -10,7 +10,7 @@ import express from "express";
 import { parse } from "dotenv";
 import { assertMigrationStagingEnvironment, isMigrationStagingChecksumValid } from "../../scripts/assert-migration-staging.js";
 import { assertProductionEnvironment } from "../../scripts/assert-production.js";
-import { migrationStagingDisabledSettings, migrationStagingMiddleware } from "../../src/security/migrationStagingPolicy.js";
+import { migrationStagingDisabledSettings, migrationStagingMiddleware, createMigrationStagingMiddleware, isMigrationStagingRequestAllowed } from "../../src/security/migrationStagingPolicy.js";
 import { prepareMigrationRenderEnvironment } from "../../scripts/prepare-migration-render-env.js";
 
 const reference = "qvpucgnkstqnomfopqwm";
@@ -38,6 +38,7 @@ test("the staging security migration must match its saved checksum across Window
 
 test("staging accepts only the copied test project and retains MFA without production write credentials", () => {
   assert.doesNotThrow(() => assertMigrationStagingEnvironment(base));
+  assert.doesNotThrow(() => assertMigrationStagingEnvironment({ ...base, EOPD_MIGRATION_CLINIC_WRITES: "enabled" }));
   assert.throws(() => assertProductionEnvironment(base));
   for (const [field, value] of [
     ...migrationStagingDisabledSettings.map(field => [field, "private-sentinel"]),
@@ -53,6 +54,7 @@ test("staging accepts only the copied test project and retains MFA without produ
     ["EOPD_MIGRATION_STAGING", "disabled"], ["EOPD_APPLICATION_MFA_RELEASE", "disabled"],
     ["EOPD_APPLICATION_MFA_LOCAL_PROBE", "enabled"], ["EOPD_OFFSITE_BACKUP_RELEASE", "enabled"],
     ["EOPD_HOSPITAL_BACKUP_REMOTE", "enabled"], ["MFA_ENCRYPTION_KEY", "invalid"],
+    ["EOPD_MIGRATION_CLINIC_WRITES", "invalid"],
     ["MFA_ENCRYPTION_KEY", base.JWT_SECRET],
   ]) {
     assert.throws(() => assertMigrationStagingEnvironment({ ...base, [field]: value }),
@@ -97,6 +99,7 @@ test("the private Render export preserves authenticator access and excludes prod
     const destination = await prepareMigrationRenderEnvironment(config);
     const original = parse(await fs.readFile(destination));
     assert.equal(original.MFA_ENCRYPTION_KEY, base.MFA_ENCRYPTION_KEY);
+    assert.equal(original.EOPD_MIGRATION_CLINIC_WRITES, "disabled");
     assert.notEqual(original.BACKUP_ENCRYPTION_KEY, base.BACKUP_ENCRYPTION_KEY);
     for (const field of migrationStagingDisabledSettings) assert.equal(original[field], "", field);
     assert.doesNotMatch(await fs.readFile(destination, "utf8"), /private-sentinel/);
@@ -104,10 +107,76 @@ test("the private Render export preserves authenticator access and excludes prod
     const repeated = parse(await fs.readFile(destination));
     assert.equal(repeated.JWT_SECRET, original.JWT_SECRET);
     assert.equal(repeated.BACKUP_ENCRYPTION_KEY, original.BACKUP_ENCRYPTION_KEY);
+    await fs.writeFile(destination, (await fs.readFile(destination, "utf8")).replace(
+      'EOPD_MIGRATION_CLINIC_WRITES="disabled"', 'EOPD_MIGRATION_CLINIC_WRITES="enabled"'));
+    await prepareMigrationRenderEnvironment(config);
+    assert.equal(parse(await fs.readFile(destination)).EOPD_MIGRATION_CLINIC_WRITES, "enabled");
   } finally {
     await fs.unlink(path.join(directory, "render-api.env")).catch(error => { if (error.code !== "ENOENT") throw error; });
     await fs.rmdir(directory);
   }
+});
+
+test("clinic testing cannot be enabled on the ordinary production configuration", () => {
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", 'await import("./src/config/env.js")'], {
+    cwd: fileURLToPath(new URL("../../", import.meta.url)), encoding: "utf8",
+    env: { SystemRoot: process.env.SystemRoot, PATH: process.env.PATH, ...base,
+      DOTENV_CONFIG_PATH: "tests/unit/nonexistent.env", SUPABASE_AUTH_SECRET_KEY: "fixture-auth-admin-key",
+      EOPD_MIGRATION_STAGING: "disabled", EOPD_MIGRATION_CLINIC_WRITES: "enabled" },
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /EOPD_MIGRATION_CLINIC_WRITES/);
+});
+
+test("clinic writes require an explicit staging opt-in and never enable identity, provider, photo or recovery operations", () => {
+  const id = "12345678-1234-1234-1234-123456789abc";
+  const config = { ...base, EOPD_MIGRATION_CLINIC_WRITES: "enabled" };
+  for (const [method, path] of [
+    ["POST", "/api/patient/appointments"], ["PATCH", `/api/patient/appointments/${id}/cancel`],
+    ["POST", "/api/patient/feedback"], ["POST", "/api/patient/feedback/dismiss"],
+    ["POST", "/api/doctor/schedules"], ["PUT", `/api/doctor/schedules/${id}`],
+    ["PATCH", `/api/doctor/queues/${id}/status`], ["PATCH", `/api/doctor/appointments/${id}/diagnosis`],
+    ["POST", `/api/doctor/appointments/${id}/payment`], ["PATCH", `/api/admin/feedback/${id}`],
+    ["POST", "/api/patient/medical-requests"], ["POST", `/api/doctor/certificates/${id}/finalize`],
+  ]) {
+    const request = { method, path };
+    assert.equal(isMigrationStagingRequestAllowed(request, base), false, `${method} ${path} defaults to blocked`);
+    assert.equal(isMigrationStagingRequestAllowed(request, config), true, `${method} ${path} can reach ordinary authorization`);
+    assert.equal(isMigrationStagingRequestAllowed(request, { ...config, EOPD_MIGRATION_STAGING: "disabled" }), false);
+  }
+  for (const [method, path, body] of [
+    ["POST", "/api/auth/supabase/sync", { mode: "sign-up" }],
+    ["POST", "/api/auth/mfa/enroll"], ["POST", "/api/auth/mfa/recover"],
+    ["POST", "/api/auth/personnel/setup-password"], ["POST", "/api/admin/users"],
+    ["PUT", "/api/doctor/profile/picture"], ["DELETE", "/api/doctor/profile/picture"],
+    ["POST", "/api/staff/walk-ins"], ["POST", "/api/doctor/walk-ins"],
+    ["POST", `/api/patient/payments/${id}/paymongo-checkout`],
+    ["POST", `/api/doctor/payments/${id}/qr`], ["POST", "/api/webhooks/paymongo"],
+    ["POST", "/api/pwa/actions"], ["POST", "/api/admin/backups/hospital"],
+    ["POST", `/api/admin/backups/hospital/${id}/restore`],
+    ["POST", "/api/patient/appointments/extra"],
+  ]) assert.equal(isMigrationStagingRequestAllowed({ method, path, body }, config), false, `${method} ${path}`);
+  for (const field of migrationStagingDisabledSettings) {
+    assert.throws(() => assertMigrationStagingEnvironment({ ...config, [field]: "private-sentinel" }));
+  }
+});
+
+test("enabled clinic requests still reach authentication while disabled integration requests stop at the boundary", async () => {
+  const app = express();
+  app.use(express.json());
+  app.use(createMigrationStagingMiddleware({ ...base, EOPD_MIGRATION_CLINIC_WRITES: "enabled" }));
+  let protectedRequests = 0;
+  app.use((_req, res) => { protectedRequests++; res.status(401).json({ message: "Authentication is required." }); });
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise(resolve => server.once("listening", resolve));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  try {
+    assert.equal((await fetch(origin + "/api/patient/appointments", { method: "POST" })).status, 401);
+    const blocked = await fetch(origin + "/api/webhooks/paymongo", { method: "POST" });
+    assert.equal(blocked.status, 403);
+    assert.equal((await blocked.json()).details.code, "MIGRATION_STAGING_ACTION_DISABLED");
+    assert.equal(protectedRequests, 1);
+  } finally { await new Promise(resolve => server.close(resolve)); }
 });
 
 test("the staging HTTP boundary preserves sign-in and MFA while blocking all business and provider writes", async () => {

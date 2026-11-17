@@ -17,6 +17,7 @@ export async function prepareMigrationRenderEnvironment(config) {
   } catch (error) { if (error.code !== "ENOENT") throw error; }
   const values = {
     NODE_ENV: "production", EOPD_MIGRATION_STAGING: "enabled",
+    EOPD_MIGRATION_CLINIC_WRITES: previous.EOPD_MIGRATION_CLINIC_WRITES || "disabled",
     NODE_EXTRA_CA_CERTS: "certs/supabase-root-2021.crt",
     EOPD_APPLICATION_MFA_RELEASE: "enabled", EOPD_APPLICATION_MFA_LOCAL_PROBE: "disabled",
     EOPD_OFFSITE_BACKUP_RELEASE: "disabled", EOPD_HOSPITAL_BACKUP_REMOTE: "disabled",

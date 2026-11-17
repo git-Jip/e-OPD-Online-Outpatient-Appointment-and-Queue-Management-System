@@ -20,6 +20,8 @@ function requireSetting(valid, field) {
 
 export function assertMigrationStagingEnvironment(config = process.env) {
   requireSetting(config.EOPD_MIGRATION_STAGING === "enabled", "EOPD_MIGRATION_STAGING");
+  requireSetting(!config.EOPD_MIGRATION_CLINIC_WRITES ||
+    ["disabled", "enabled"].includes(config.EOPD_MIGRATION_CLINIC_WRITES), "EOPD_MIGRATION_CLINIC_WRITES");
   requireSetting(config.NODE_ENV === "production", "NODE_ENV");
   requireSetting(config.EOPD_APPLICATION_MFA_RELEASE === "enabled", "EOPD_APPLICATION_MFA_RELEASE");
   requireSetting(!config.EOPD_APPLICATION_MFA_LOCAL_PROBE ||

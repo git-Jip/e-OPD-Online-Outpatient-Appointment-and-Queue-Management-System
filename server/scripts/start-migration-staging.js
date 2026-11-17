@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { Client } from "pg";
 import { assertMigrationStagingEnvironment, isMigrationStagingChecksumValid } from "./assert-migration-staging.js";
 import { decryptTotpSecret, readMfaKey } from "../src/security/applicationMfaCrypto.js";
+import { migrationStagingClinicWritesEnabled } from "../src/security/migrationStagingPolicy.js";
 
 let database;
 let prisma;
@@ -50,7 +51,8 @@ try {
     server.once("error", reject);
     server.listen(env.PORT, "0.0.0.0", resolve);
   });
-  console.log(`e-OPD migration staging API is listening on port ${env.PORT}. User edits and background jobs are disabled.`);
+  console.log(`e-OPD migration staging API is listening on port ${env.PORT}. ${migrationStagingClinicWritesEnabled(env)
+    ? "Clinic workflow testing is enabled." : "User edits are disabled."} Background jobs are disabled.`);
   let closing = false;
   const shutdown = () => {
     if (closing) return;
