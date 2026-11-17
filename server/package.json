@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "tsx watch src/server.js",
     "start": "tsx src/server.js",
+    "start:migration": "tsx scripts/start-migration-staging.js",
+    "migration:render-env": "node scripts/prepare-migration-render-env.js",
     "seed": "tsx prisma/seed.js",
     "seed:demo": "tsx prisma/demo-seed.js",
     "seed:doctor-roster": "tsx prisma/seed-doctor-roster.js",
@@ -15,6 +17,8 @@
     "backup:recover": "tsx scripts/hospital-recovery.js",
     "backup:configure-b2": "node scripts/configure-hospital-b2.js",
     "backup:check": "node scripts/check-hospital-backup.js",
+    "backup:worker": "tsx scripts/hospital-backup-worker.js",
+    "migration:test": "tsx scripts/migrate-hospital-test.js",
     "test:auth": "tsx tests/run-integration-test.js tests/integration/auth-flow.test.js",
     "test:feedback": "node tests/run-disposable-integration-test.js tests/integration/patient-feedback-flow.test.js",
     "test:realtime": "tsx tests/integration/realtime-security.test.js",

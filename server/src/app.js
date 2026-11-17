@@ -7,6 +7,7 @@ import rateLimit from "express-rate-limit";
 import { verifyCertificate } from "./controllers/medicalCertificateController.js";
 import { isAllowedOrigin } from "./config/allowedOrigin.js";
 import { env } from "./config/env.js";
+import { migrationStagingMiddleware } from "./security/migrationStagingPolicy.js";
 import { publishDataChanged } from "./realtime.js";
 import { adminRouter } from "./routes/adminRoutes.js";
 import { authRouter } from "./routes/authRoutes.js";
@@ -39,13 +40,18 @@ app.use(
     },
   }),
 );
+if (env.EOPD_MIGRATION_STAGING === "enabled") {
+  app.use(express.json({ limit: "1mb" }));
+  app.use(migrationStagingMiddleware);
+}
 app.use(morgan(env.NODE_ENV === "production" ? "combined" : "dev"));
 app.get("/api/maintenance", async (_req, res) => {
   res.set("Cache-Control", "no-store");
   res.json(publicHospitalRestoreState(await readHospitalRestoreState()));
 });
 app.get("/api/health", (_req, res) => {
-  res.json({ status: "ok", service: "e-OPD API" });
+  res.json({ status: "ok", service: "e-OPD API", ...(env.EOPD_MIGRATION_STAGING === "enabled"
+    ? { environment: "migration-staging", userEdits: "disabled", backgroundJobs: "disabled" } : {}) });
 });
 app.use(hospitalMaintenanceMiddleware);
 app.use(auditRequestContext);

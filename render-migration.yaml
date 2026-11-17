@@ -1,0 +1,60 @@
+# Separate migration test API. The existing production service uses render.yaml.
+services:
+  - type: web
+    name: eOpdMigrationApi
+    runtime: docker
+    region: singapore
+    plan: free
+    rootDir: .
+    autoDeployTrigger: 'off'
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    dockerCommand: sh -c 'node scripts/assert-migration-staging.js && npm run start:migration'
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: EOPD_MIGRATION_STAGING
+        value: enabled
+      - key: EOPD_APPLICATION_MFA_RELEASE
+        value: enabled
+      - key: EOPD_APPLICATION_MFA_LOCAL_PROBE
+        value: disabled
+      - key: EOPD_OFFSITE_BACKUP_RELEASE
+        value: disabled
+      - key: EOPD_HOSPITAL_BACKUP_REMOTE
+        value: disabled
+      - key: NODE_EXTRA_CA_CERTS
+        value: certs/supabase-root-2021.crt
+      - key: STORAGE_DRIVER
+        value: supabase
+      - key: SUPABASE_URL
+        value: https://qvpucgnkstqnomfopqwm.supabase.co
+      - key: SUPABASE_STORAGE_BUCKET
+        value: e-opd-migration-test
+      - key: SUPABASE_AUTH_URL
+        value: https://khqovdlsgzjyfzmuckyy.supabase.co
+      - key: CLIENT_URL
+        value: http://localhost:6174
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: SUPABASE_AUTH_PUBLISHABLE_KEY
+        sync: false
+      - key: MFA_ENCRYPTION_KEY
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: BACKUP_ENCRYPTION_KEY
+        sync: false
+      - key: PATIENT_ACCOUNT_PAIRING_SECRET
+        sync: false
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_PROFILE_PICTURE_BUCKET
+        sync: false

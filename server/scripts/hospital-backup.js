@@ -47,7 +47,7 @@ try {
           endpoint: backupConfig.B2_ENDPOINT,
           region: backupConfig.B2_REGION,
           prefix: backupConfig.B2_PREFIX,
-          snapshotPrefix: backupConfig.B2_PREFIX + "snapshots/",
+          snapshotPrefix: backupConfig.B2_SNAPSHOT_PREFIX || backupConfig.B2_PREFIX + "snapshots/",
           restore: {
             accessKeyId: backupConfig.B2_RESTORE_KEY_ID || backupConfig.B2_KEY_ID,
             secretAccessKey: backupConfig.B2_RESTORE_APPLICATION_KEY || backupConfig.B2_APPLICATION_KEY,

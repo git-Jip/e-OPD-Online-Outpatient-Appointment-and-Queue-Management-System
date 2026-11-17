@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { decryptToStream, encryptToFile } from "./offsiteBackupCrypto.js";
 import { resolvePostgresTool } from "./postgresBackupTools.js";
+import { hospitalBackupConnection } from "./hospitalBackupConnection.js";
 
 const format = "e-opd-hospital-backup";
 const version = 1;
@@ -146,7 +147,7 @@ export async function hospitalDocumentReferences(client) {
   return result.rows;
 }
 
-async function dumpDatabase(url, executable, snapshot, directory, key) {
+async function dumpDatabase(url, executable, snapshot, directory, key, pgEnvironment = {}) {
   const dump = spawn(executable, [
     "--format=custom", "--no-owner", "--no-privileges", "--schema=public", "--no-password",
     "--snapshot", snapshot, "--host", url.hostname.replace(/^\[|\]$/g, ""), "--port", url.port || "5432",
@@ -156,6 +157,7 @@ async function dumpDatabase(url, executable, snapshot, directory, key) {
       ...process.env,
       PGPASSWORD: decodeURIComponent(url.password),
       PGSSLMODE: url.searchParams.get("sslmode") || "prefer",
+      ...pgEnvironment,
     },
     stdio: ["ignore", "pipe", "ignore"],
     windowsHide: true,
@@ -170,7 +172,7 @@ async function dumpDatabase(url, executable, snapshot, directory, key) {
   });
   const [stored, exited] = await Promise.allSettled([copy, finished]);
   if (exited.status === "rejected") {
-    throw new Error("PostgreSQL dump failed. Check the local connection and pg_dump configuration.", { cause: exited.reason });
+    throw new Error("PostgreSQL dump failed. Check the configured connection and pg_dump configuration.", { cause: exited.reason });
   }
   if (stored.status === "rejected") throw stored.reason;
   if (!stored.value.plaintextSize) throw new Error("PostgreSQL produced an empty dump.");
@@ -178,13 +180,12 @@ async function dumpDatabase(url, executable, snapshot, directory, key) {
 }
 
 async function captureDatabase(env, doctorPictureInventory, directory, key) {
-  const url = new URL(env.DATABASE_URL);
-  if (!["postgres:", "postgresql:"].includes(url.protocol) ||
-      !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) || url.pathname.length <= 1) {
-    throw new Error("The hospital snapshot requires the configured local PostgreSQL database.");
-  }
+  const connection = hospitalBackupConnection(env.DATABASE_URL, {
+    allowRemote: env.EOPD_HOSPITAL_BACKUP_REMOTE === "enabled", supabaseUrl: env.SUPABASE_URL,
+  });
+  const { url } = connection;
   const executable = await resolvePostgresTool(env.PG_DUMP_PATH, "pg_dump");
-  const client = new pg.Client({ connectionString: url.toString(), connectionTimeoutMillis: 10_000 });
+  const client = new pg.Client(connection.clientOptions);
   try {
     await client.connect();
     await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
@@ -193,10 +194,10 @@ async function captureDatabase(env, doctorPictureInventory, directory, key) {
       'SELECT migration_name AS name, checksum FROM public."_prisma_migrations"',
       "WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY started_at, migration_name",
     ].join(" "));
-    if (!migrations.rows.length) throw new Error("The local database has no recorded Prisma migrations.");
+    if (!migrations.rows.length) throw new Error("The database has no recorded Prisma migrations.");
     const documents = await hospitalDocumentReferences(client);
     const pictures = await doctorPictureInventory(client);
-    const database = await dumpDatabase(url, executable, snapshot.rows[0].id, directory, key);
+    const database = await dumpDatabase(url, executable, snapshot.rows[0].id, directory, key, connection.pgEnvironment);
     await client.query("COMMIT");
     return { database, migrations: migrations.rows, documents, pictures };
   } finally {

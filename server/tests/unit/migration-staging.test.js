@@ -1,0 +1,140 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import express from "express";
+import { parse } from "dotenv";
+import { assertMigrationStagingEnvironment, isMigrationStagingChecksumValid } from "../../scripts/assert-migration-staging.js";
+import { assertProductionEnvironment } from "../../scripts/assert-production.js";
+import { migrationStagingDisabledSettings, migrationStagingMiddleware } from "../../src/security/migrationStagingPolicy.js";
+import { prepareMigrationRenderEnvironment } from "../../scripts/prepare-migration-render-env.js";
+
+const reference = "qvpucgnkstqnomfopqwm";
+const base = {
+  NODE_ENV: "production", EOPD_MIGRATION_STAGING: "enabled", EOPD_APPLICATION_MFA_RELEASE: "enabled",
+  NODE_EXTRA_CA_CERTS: "certs/supabase-root-2021.crt", STORAGE_DRIVER: "supabase",
+  SUPABASE_URL: `https://${reference}.supabase.co`, SUPABASE_STORAGE_BUCKET: "e-opd-migration-test",
+  DATABASE_URL: `postgresql://postgres.${reference}:fictional@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres?sslmode=verify-full`,
+  SUPABASE_SERVICE_ROLE_KEY: "sb_secret_fictional-key",
+  SUPABASE_AUTH_URL: "https://khqovdlsgzjyfzmuckyy.supabase.co",
+  SUPABASE_AUTH_PUBLISHABLE_KEY: "sb_publishable_fictional-key", CLIENT_URL: "http://localhost:6174",
+  MFA_ENCRYPTION_KEY: "a".repeat(64), JWT_SECRET: "b".repeat(64), BACKUP_ENCRYPTION_KEY: "c".repeat(64),
+  R2_ACCOUNT_ID: "d".repeat(32), R2_ACCESS_KEY_ID: "fictional", R2_SECRET_ACCESS_KEY: "fictional", R2_PROFILE_PICTURE_BUCKET: "fixture-doctors",
+};
+
+test("the staging security migration must match its saved checksum across Windows and Linux line endings", () => {
+  const sql = "ALTER TABLE example ENABLE ROW LEVEL SECURITY;\n";
+  for (const saved of [sql, sql.replaceAll("\n", "\r\n")]) {
+    const checksum = createHash("sha256").update(saved).digest("hex");
+    assert(isMigrationStagingChecksumValid(checksum, sql));
+    assert(isMigrationStagingChecksumValid(checksum, sql.replaceAll("\n", "\r\n")));
+    assert(!isMigrationStagingChecksumValid(checksum, sql.replace("ENABLE", "DISABLE")));
+  }
+});
+
+test("staging accepts only the copied test project and retains MFA without production write credentials", () => {
+  assert.doesNotThrow(() => assertMigrationStagingEnvironment(base));
+  assert.throws(() => assertProductionEnvironment(base));
+  for (const [field, value] of [
+    ...migrationStagingDisabledSettings.map(field => [field, "private-sentinel"]),
+    ["DATABASE_URL", base.DATABASE_URL.replace(reference, "khqovdlsgzjyfzmuckyy")],
+    ["DATABASE_URL", base.DATABASE_URL.replace(":5432/", ":6543/")],
+    ["DATABASE_URL", base.DATABASE_URL.replace("verify-full", "require")],
+    ["DATABASE_URL", base.DATABASE_URL + "&sslmode=disable"],
+    ["DATABASE_URL", "postgresql://test:fictional@localhost:5433/hospital"],
+    ["SUPABASE_URL", "https://khqovdlsgzjyfzmuckyy.supabase.co"],
+    ["SUPABASE_STORAGE_BUCKET", "e-opd-medical-requests"],
+    ["SUPABASE_AUTH_URL", `https://${reference}.supabase.co`],
+    ["CLIENT_URL", "https://eopd-bbhmc.com"],
+    ["EOPD_MIGRATION_STAGING", "disabled"], ["EOPD_APPLICATION_MFA_RELEASE", "disabled"],
+    ["EOPD_APPLICATION_MFA_LOCAL_PROBE", "enabled"], ["EOPD_OFFSITE_BACKUP_RELEASE", "enabled"],
+    ["EOPD_HOSPITAL_BACKUP_REMOTE", "enabled"], ["MFA_ENCRYPTION_KEY", "invalid"],
+    ["MFA_ENCRYPTION_KEY", base.JWT_SECRET],
+  ]) {
+    assert.throws(() => assertMigrationStagingEnvironment({ ...base, [field]: value }),
+      error => error.message === `Migration staging configuration rejected: ${field}.`, field);
+  }
+});
+
+test("staging can omit Auth admin credentials without weakening ordinary production validation", () => {
+  const cwd = fileURLToPath(new URL("../../", import.meta.url));
+  for (const enabled of [true, false]) {
+    const result = spawnSync(process.execPath, ["--input-type=module", "-e", 'await import("./src/config/env.js")'], {
+      cwd, encoding: "utf8", env: {
+        ...process.env, ...base, DOTENV_CONFIG_PATH: "tests/unit/nonexistent.env",
+        ...Object.fromEntries(migrationStagingDisabledSettings.map(field => [field, ""])),
+        ...(enabled ? {} : { EOPD_MIGRATION_STAGING: "disabled", SUPABASE_AUTH_SECRET_KEY: "" }),
+      },
+    });
+    assert.equal(result.status === 0, enabled, "Only staging allows the missing Auth admin key.");
+  }
+});
+
+test("the ordinary API entry point refuses staging before running clinic or cleanup jobs", () => {
+  const result = spawnSync(process.execPath, ["--import", "tsx", "src/server.js"], {
+    cwd: fileURLToPath(new URL("../../", import.meta.url)), encoding: "utf8", timeout: 20000,
+    env: { ...process.env, ...base, DOTENV_CONFIG_PATH: "tests/unit/nonexistent.env",
+      ...Object.fromEntries(migrationStagingDisabledSettings.map(field => [field, ""])),
+    },
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /ordinary startup jobs are prohibited/);
+});
+
+test("the private Render export preserves authenticator access and excludes production integration secrets", async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "eopd-render-env-"));
+  const config = { directory, target: {
+    connection: { url: new URL(base.DATABASE_URL) }, projectUrl: base.SUPABASE_URL,
+    secretKey: base.SUPABASE_SERVICE_ROLE_KEY, bucket: base.SUPABASE_STORAGE_BUCKET,
+  }, sourceEnvironment: { ...base, SUPABASE_AUTH_SECRET_KEY: "production-auth-private-sentinel",
+    B2_APPLICATION_KEY: "production-backup-private-sentinel", PAYMONGO_SECRET_KEY: "production-payment-private-sentinel",
+  } };
+  try {
+    const destination = await prepareMigrationRenderEnvironment(config);
+    const original = parse(await fs.readFile(destination));
+    assert.equal(original.MFA_ENCRYPTION_KEY, base.MFA_ENCRYPTION_KEY);
+    assert.notEqual(original.BACKUP_ENCRYPTION_KEY, base.BACKUP_ENCRYPTION_KEY);
+    for (const field of migrationStagingDisabledSettings) assert.equal(original[field], "", field);
+    assert.doesNotMatch(await fs.readFile(destination, "utf8"), /private-sentinel/);
+    await prepareMigrationRenderEnvironment(config);
+    const repeated = parse(await fs.readFile(destination));
+    assert.equal(repeated.JWT_SECRET, original.JWT_SECRET);
+    assert.equal(repeated.BACKUP_ENCRYPTION_KEY, original.BACKUP_ENCRYPTION_KEY);
+  } finally {
+    await fs.unlink(path.join(directory, "render-api.env")).catch(error => { if (error.code !== "ENOENT") throw error; });
+    await fs.rmdir(directory);
+  }
+});
+
+test("the staging HTTP boundary preserves sign-in and MFA while blocking all business and provider writes", async () => {
+  const app = express();
+  app.use(express.json());
+  app.use(migrationStagingMiddleware);
+  app.use((_req, res) => res.json({ reachedApplication: true }));
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise(resolve => server.once("listening", resolve));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  try {
+    for (const [method, path, body, expected] of [
+      ["GET", "/api/health", null, 200], ["GET", "/api/patient/appointments", null, 200],
+      ["POST", "/api/auth/password-login", {}, 200], ["POST", "/api/auth/supabase/sync", { mode: "sign-in" }, 200],
+      ["POST", "/api/auth/supabase/sync", { mode: "sign-up" }, 403],
+      ["POST", "/api/auth/mfa/verify", {}, 200], ["POST", "/api/auth/session/revoke", {}, 200],
+      ["POST", "/api/auth/mfa/enroll", {}, 403], ["POST", "/api/auth/mfa/recover", {}, 403],
+      ["POST", "/api/auth/personnel/setup-password", {}, 403],
+      ["PATCH", "/api/doctor/profile", {}, 403], ["POST", "/api/patient/appointments", {}, 403],
+      ["POST", "/api/staff/payments", {}, 403], ["POST", "/api/webhooks/paymongo", {}, 403],
+      ["POST", "/api/pwa/actions", {}, 403], ["DELETE", "/api/admin/users/fixture", null, 403],
+    ]) {
+      const response = await fetch(origin + path, { method,
+        ...(body ? { body: JSON.stringify(body), headers: { "Content-Type": "application/json" } } : {}),
+      });
+      assert.equal(response.status, expected, `${method} ${path}`);
+      if (expected === 403) assert.equal((await response.json()).details.code, "MIGRATION_STAGING_READ_ONLY");
+    }
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});
