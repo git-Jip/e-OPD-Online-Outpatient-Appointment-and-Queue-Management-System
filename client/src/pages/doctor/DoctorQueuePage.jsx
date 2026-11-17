@@ -164,7 +164,9 @@ export function DoctorQueuePage() {
   const remainingCount = scheduleAppointments.filter((appointment) => cancellableStatuses.has(appointment.status)).length;
   const queueSession = queued.find((appointment) => appointment.queue.session)?.queue.session;
   const isPastDate = date < today;
-  const hasQueueRecords = queued.length > 0 || awaitingQueue.length > 0;
+  const visibleQueue = queued.filter((appointment) => isPastDate ||
+    (appointment.status !== "COMPLETED" && appointment.queue.status !== "COMPLETED"));
+  const hasQueueRecords = visibleQueue.length > 0 || awaitingQueue.length > 0;
 
   async function cancelRemainingQueue() {
     const reason = cancellationReason.trim();
@@ -258,7 +260,7 @@ export function DoctorQueuePage() {
         ) : (
           <div className="divide-y divide-hairline">
             {awaitingQueue.map((appointment) => <QueuePatient key={appointment.id} appointment={appointment} readOnly={isPastDate} onDiagnosisSaved={loadQueue} onOpenPatient={setPatientAppointment} />)}
-            {queued.map((appointment) => <QueuePatient key={appointment.id} appointment={appointment} readOnly={isPastDate} nextQueueId={nextWaiting?.queue.id} onDiagnosisSaved={loadQueue} onOpenPatient={setPatientAppointment} />)}
+            {visibleQueue.map((appointment) => <QueuePatient key={appointment.id} appointment={appointment} readOnly={isPastDate} nextQueueId={nextWaiting?.queue.id} onDiagnosisSaved={loadQueue} onOpenPatient={setPatientAppointment} />)}
           </div>
         )}
       </div>

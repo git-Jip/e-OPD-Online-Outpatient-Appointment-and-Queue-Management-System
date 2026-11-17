@@ -195,6 +195,11 @@ try {
       await page.getByRole("button", { name: patient.name, exact: true }).first().click();
       await expect(page.getByRole("dialog", { name: patient.name, exact: true }).getByText(patient.addressLine, { exact: true })).toBeVisible();
       await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
+    } else if (fixture.role === "doctor" && module === "queue") {
+      await expect(page.getByRole("button", { name: patient.name, exact: true })).toHaveCount(0);
+      await expect(page.getByRole("heading", { name: "No patients in this queue", exact: true })).toBeVisible();
+      await page.getByLabel("Queue date", { exact: true }).fill(yesterday);
+      await openPatient();
     } else {
       await openPatient();
     }
@@ -217,10 +222,16 @@ try {
     }
     await context.setOffline(false);
     if (fixture.role === "doctor") {
-      await page.waitForFunction(() => globalThis.offlineEngine.getPwaOfflineStatus().pendingCount === 0);
+      await page.waitForFunction(() => {
+        const status = globalThis.offlineEngine.getPwaOfflineStatus();
+        return status.pendingCount === 0 && !status.syncing;
+      });
       assert.equal(fixture.writes, 1);
       assert.equal(fixture.visit.diagnosis, null);
       if (module === "queue") {
+        // Stop fixture refreshes before simulating a successful photo-removal response.
+        await page.waitForLoadState("networkidle");
+        await context.setOffline(true);
         const cleared = await page.evaluate(async id => {
           const engine = globalThis.offlineEngine;
           await engine.cachePwaResponse({ method: "delete", url: "/doctor/profile/picture" },
@@ -234,7 +245,6 @@ try {
           return { picture: identity.user.profilePicture, oldPictureAvailable };
         }, doctor.id);
         assert.deepEqual(cleared, { picture: null, oldPictureAvailable: false });
-        await context.setOffline(true);
         await page.reload();
         await expect(page.getByRole("heading", { name: "Profile picture", exact: true })).toBeVisible();
         await expect(page.getByRole("img", { name: /^Profile picture of/ })).toHaveCount(0);

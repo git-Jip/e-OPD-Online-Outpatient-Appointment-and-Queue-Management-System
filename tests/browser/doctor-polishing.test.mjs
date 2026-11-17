@@ -326,7 +326,8 @@ try {
   await expect(page.getByText("Lucas Castillo", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Sofia Mendoza", { exact: true })).toHaveCount(1);
   await expect(page.getByText("Now serving", { exact: true })).toHaveCount(1);
-  await expect(page.locator("article h3")).toHaveText(["Beatrice Alexandra De Los Santos", "Sofia Mendoza", "Gabriel Villanueva", "Amelia Navarro"]);
+  await expect(row("Amelia Navarro")).toHaveCount(0);
+  await expect(page.locator("article h3")).toHaveText(["Beatrice Alexandra De Los Santos", "Sofia Mendoza", "Gabriel Villanueva"]);
   await expect(row("Gabriel Villanueva").getByText("Next up", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /Call patient|Serve now|^Complete$|Pause|Resume/ })).toHaveCount(0);
   await page.screenshot({ path: path.join(output, "doctor-queue-active.png"), fullPage: true });
@@ -381,11 +382,10 @@ try {
   await page.screenshot({ path: path.join(output, "doctor-queue-320.png"), fullPage: true });
   await servingRow.getByRole("textbox", { name: "Diagnosis", exact: true }).fill("Allergic rhinitis");
   await servingRow.getByRole("button", { name: "Save diagnosis and finish" }).click();
-  await expect(servingRow.getByText("Diagnosis: Allergic rhinitis", { exact: true })).toBeVisible();
+  await expect(servingRow).toHaveCount(0);
   assert.deepEqual(writes.at(-1), { diagnosis: "Allergic rhinitis", finishConsultation: true });
   assert.equal(records[0].status, "COMPLETED");
-  await expect(servingRow.getByRole("textbox", { name: "Diagnosis", exact: true })).toHaveCount(0);
-  await expect(servingRow.getByRole("button", { name: /diagnosis/ })).toHaveCount(0);
+  assert.equal(records[0].diagnosis, "Allergic rhinitis");
 
   const writesBeforeHistory = writes.length;
   await page.getByLabel("Queue date", { exact: true }).fill(pastDate);
@@ -400,7 +400,7 @@ try {
   await expect(row("Felix Future Santos")).toBeVisible();
   await expect(page.getByRole("button", { name: "Cancel remaining queue", exact: true })).toBeEnabled();
   await page.getByLabel("Queue date", { exact: true }).fill(today);
-  await expect(servingRow).toBeVisible();
+  await expect(servingRow).toHaveCount(0);
   queueMode = false;
 
   records[2].status = "IN_CONSULTATION"; records[2].queue.status = "SERVING";

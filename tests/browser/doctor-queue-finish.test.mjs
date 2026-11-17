@@ -69,6 +69,8 @@ try {
   waiting.queue = { ...waiting.queue, status: "WAITING", queueNumber: 2, boardPosition: 2,
     priority: { id: "priority-waiting", category: "PERSON_WITH_DISABILITY", status: "PENDING" } };
   const past = visit("past", "Previously recorded diagnosis", "2026-11-02");
+  past.status = "COMPLETED";
+  past.queue.status = "COMPLETED";
   const writes = [];
   const unexpected = [];
   const errors = [];
@@ -124,10 +126,10 @@ try {
   assert.deepEqual(writes.at(-1), { method: "PATCH", path: "/api/doctor/appointments/unsaved/diagnosis", body: { diagnosis: "Viral respiratory infection", finishConsultation: true } });
   refuseSave = false;
   await finish.click();
-  await expect(unsaved.getByRole("textbox", { name: "Diagnosis", exact: true })).toHaveCount(0);
-  await expect(unsaved.getByText("COMPLETED", { exact: true })).toBeVisible();
-  await expect(unsaved.getByText("Diagnosis: Viral respiratory infection", { exact: true })).toBeVisible();
-  await expect(consultationActions(unsaved)).toHaveCount(0);
+  await expect(unsaved).toHaveCount(0);
+  assert.equal(active.diagnosis, "Viral respiratory infection");
+  await expect(row("waiting")).toBeVisible();
+  await expect(row("waiting").getByText("Next up", { exact: true })).toBeVisible();
 
   active = visit("saved", "Saved earlier diagnosis");
   await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("fixture-refresh")));
@@ -144,8 +146,8 @@ try {
   assert.deepEqual(writes.at(-1).body, { diagnosis: "Saved earlier diagnosis", finishConsultation: true });
   releaseSave();
   saveGate = null;
-  await expect(saved.getByText("COMPLETED", { exact: true })).toBeVisible();
-  await expect(consultationActions(saved)).toHaveCount(0);
+  await expect(saved).toHaveCount(0);
+  assert.equal(active.diagnosis, "Saved earlier diagnosis");
   await page.screenshot({ path: path.join(temporaryDirectory, "doctor-queue-finished.png"), fullPage: true });
 
   active = visit("no-diagnosis", null);
@@ -159,10 +161,22 @@ try {
   await expect(noDiagnosis.getByRole("alert")).toHaveText("Unable to finish this visit. Please try again.");
   refuseSave = false;
   await finishOnly.click();
-  await expect(noDiagnosis.getByText("COMPLETED", { exact: true })).toBeVisible();
-  await expect(consultationActions(noDiagnosis)).toHaveCount(0);
+  await expect(noDiagnosis).toHaveCount(0);
   assert.deepEqual(writes.at(-1).body, { finishConsultation: true });
   assert.equal(active.diagnosis, null);
+  await expect(row("waiting")).toBeVisible();
+  await page.reload();
+  await expect(noDiagnosis).toHaveCount(0);
+  await expect(row("waiting")).toBeVisible();
+
+  waiting.status = "COMPLETED";
+  waiting.queue.status = "COMPLETED";
+  await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("fixture-refresh")));
+  await expect(page.getByRole("heading", { name: "No patients in this queue", exact: true })).toBeVisible();
+  await expect(page.getByRole("article")).toHaveCount(0);
+  await expect(page.getByText("OPEN", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "No patients in this queue", exact: true })).toBeVisible();
 
   const beforeHistory = writes.length;
   await page.getByLabel("Queue date", { exact: true }).fill("2026-11-02");
@@ -175,7 +189,7 @@ try {
   assert.ok(writes.every((write) => write.body.finishConsultation === true));
   assert.deepEqual(unexpected, []);
   assert.deepEqual(errors, []);
-  process.stdout.write(`Doctor queue finish checks passed. Screenshot: ${temporaryDirectory}\n`);
+  process.stdout.write(`Doctor queue finish checks passed: completed rows leave the active queue after refresh/reload, waiting patients remain, and past consultations stay viewable. Screenshot: ${temporaryDirectory}\n`);
 } finally {
   await browser?.close();
   await server.close();
