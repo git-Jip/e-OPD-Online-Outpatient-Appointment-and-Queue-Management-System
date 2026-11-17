@@ -16,6 +16,8 @@ services:
         value: production
       - key: EOPD_MIGRATION_STAGING
         value: enabled
+      - key: EOPD_MIGRATION_CLINIC_WRITES
+        value: disabled
       - key: EOPD_APPLICATION_MFA_RELEASE
         value: enabled
       - key: EOPD_APPLICATION_MFA_LOCAL_PROBE
