@@ -30,6 +30,8 @@ test("/faq is public and renders without a session", async ({ page }) => {
   await expect(
     page.getByRole("heading", { name: "Frequently asked questions" }),
   ).toBeVisible();
+  await expect(page.locator("header.public-navbar").getByRole("link", { name: "Sign Up", exact: true })).toHaveCount(0);
+  await expect(page.locator("header.public-navbar").getByRole("link", { name: "Sign In", exact: true })).toBeVisible();
 });
 
 /* AC2 */
@@ -208,4 +210,5 @@ test("/faq has no horizontal overflow at 320px", async ({ page }) => {
     return root.scrollWidth - root.clientWidth;
   });
   expect(overflow).toBeLessThanOrEqual(1);
+  await expect(page.locator("header.public-navbar").getByRole("link", { name: "Sign Up", exact: true })).toHaveCount(0);
 });

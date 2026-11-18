@@ -120,6 +120,7 @@ export function FaqPage() {
       title="Frequently asked questions"
       summary="How registration, queues, payments and document requests work in e-OPD. For anything about the hospital itself, please contact the hospital directly."
       meta={null}
+      showSignUp={false}
     >
       {FAQ_GROUPS.map((group) => (
         <section key={group.heading}>

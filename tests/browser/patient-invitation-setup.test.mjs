@@ -300,7 +300,7 @@ try {
     await expect(interrupted.page).toHaveURL(`${baseUrl}/login`);
     await interrupted.page.getByLabel("Email address", { exact: true }).fill("patient@example.test");
     await interrupted.page.getByLabel("Password", { exact: true }).fill("fixture-password");
-    await interrupted.page.getByRole("button", { name: "Sign in with password", exact: true }).click();
+    await interrupted.page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(interrupted.page).toHaveURL(`${baseUrl}/patient/setup-password`);
     await expect(interrupted.page.locator('input[type="password"]')).toHaveCount(0);
     await interrupted.page.getByRole("button", { name: "Continue to dashboard" }).click();

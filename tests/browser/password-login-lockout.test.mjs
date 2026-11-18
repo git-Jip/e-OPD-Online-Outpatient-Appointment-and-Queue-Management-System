@@ -48,6 +48,7 @@ const server = await createServer({
       `;
       if (normalized.endsWith("/config/supabase.js")) return `
         export const supabase={auth:{
+          getSession:async()=>({data:{session:null}}),
           signInWithPassword:async()=>{throw new Error('Password sign-in must use the server attempt check.');},
           setSession:async(session)=>{window.authActions.push({type:'setSession',session});return {error:null};},
           resetPasswordForEmail:async()=>{window.authActions.push({type:'reset'});return {error:null};},
@@ -104,7 +105,7 @@ try {
   await page.goto(url);
   const email = page.getByLabel("Email address", { exact: true });
   const password = page.getByLabel("Password", { exact: true });
-  const signIn = page.getByRole("button", { name: "Sign in with password", exact: true });
+  const signIn = page.getByRole("button", { name: "Sign in", exact: true });
   await email.fill("Patient@Example.test");
   await password.fill("fixture-incorrect-password");
   for (let remaining = 4; remaining >= 1; remaining -= 1) {

@@ -374,7 +374,7 @@ function PaymentReceiptModal({ payment, onClose }) {
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-[80] flex items-center justify-center overflow-hidden bg-hero/55 p-2-[2px] sm:p-6"
+      className="fixed inset-0 z-[80] flex items-center justify-center overflow-hidden bg-hero/55 p-2 sm:p-6"
     >
       <section
         role="dialog"
@@ -428,7 +428,7 @@ function PaymentReceiptModal({ payment, onClose }) {
           </button>
         </header>
 
-        <div className="min-h-0 flex-1 overscroll-contain overflow-y-auto px-5 py-5 sm:px-6">
+        <div className="min-h-0 flex-auto overscroll-contain overflow-y-auto px-5 py-5 sm:px-6">
           <div className="grid gap-5 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:items-start">
             <div className="space-y-5">
               <div className="rounded-xl border border-success-100 bg-success-50/70 px-4 py-3">
@@ -675,7 +675,7 @@ function BillBreakdownModal({
           </button>
         </header>
 
-        <div className="min-h-0 flex-1 overscroll-contain overflow-y-auto px-5 py-5 sm:px-6">
+        <div className="min-h-0 flex-auto overscroll-contain overflow-y-auto px-5 py-5 sm:px-6">
           <dl className="grid gap-x-5 gap-y-4 rounded-xl border border-hairline p-4 sm:grid-cols-2">
             <div>
               <dt className="text-xs font-semibold uppercase tracking-wide text-ink-soft">

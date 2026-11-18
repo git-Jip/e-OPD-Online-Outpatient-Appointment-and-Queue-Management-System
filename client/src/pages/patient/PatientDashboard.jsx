@@ -202,13 +202,13 @@ function QueueMonitor({ queues, error, loading }) {
   const activeQueue = queues[0];
 
   return (
-    <section className="relative overflow-hidden rounded-3xl border border-brand-100 bg-white p-5 sm:p-7">
+    <section className="relative min-w-0 overflow-hidden rounded-3xl border border-brand-100 bg-white p-5 sm:p-7">
       <div className="relative flex flex-wrap items-start justify-between gap-4">
-        <div className="flex items-start gap-3">
+        <div className="flex min-w-0 items-start gap-3">
           <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-brand-50 text-brand-700 ring-1 ring-brand-100">
             <DashboardIcon name="pulse" className="h-6 w-6" />
           </span>
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-2">
               <p className="text-sm font-semibold text-accent-700">
                 Live queue
@@ -241,12 +241,12 @@ function QueueMonitor({ queues, error, loading }) {
       ) : activeQueue ? (
         <div className="mt-7 overflow-hidden rounded-3xl border border-hairline bg-canvas-muted p-5 sm:p-7">
 
-          <div className="relative grid gap-7 lg:grid-cols-[0.8fr_1.2fr] lg:items-center">
-            <div className="border-b border-hairline pb-6 lg:border-b-0 lg:border-r lg:pb-0 lg:pr-7">
+          <div className="relative grid min-w-0 grid-cols-1 gap-7 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] lg:items-center">
+            <div className="min-w-0 border-b border-hairline pb-6 lg:border-b-0 lg:border-r lg:pb-0 lg:pr-7">
               <p className="text-sm font-semibold text-accent-700">
                 Your queue number
               </p>
-              <div className="mt-3 flex items-end gap-3">
+              <div className="mt-3 flex flex-wrap items-end gap-3">
                 <p className="text-7xl font-semibold leading-none tracking-[-0.08em] sm:text-8xl">
                   {activeQueue.queueNumber ?? "—"}
                 </p>
@@ -263,12 +263,12 @@ function QueueMonitor({ queues, error, loading }) {
               </p>
             </div>
 
-            <div>
+            <div className="min-w-0">
               <div className="grid grid-cols-2 gap-3">
                 <div className="rounded-2xl bg-canvas-muted p-4 ring-1 ring-hairline">
                   <p className="text-xs font-semibold text-ink-soft">Now serving</p>
                   <p className="mt-2 text-4xl font-semibold tracking-tight">
-                    {activeQueue.currentlyServingBookingPath === "APPOINTMENT" ? <span className="text-xl">Appointment</span> : activeQueue.currentlyServingBookingPath === "SCHEDULE" ? activeQueue.currentlyServingNumber ?? "—" : "—"}
+                    {activeQueue.currentlyServingBookingPath === "APPOINTMENT" ? <span className="block break-words text-base sm:text-xl">Appointment</span> : activeQueue.currentlyServingBookingPath === "SCHEDULE" ? activeQueue.currentlyServingNumber ?? "—" : "—"}
                   </p>
                 </div>
                 <div className="rounded-2xl bg-canvas-muted p-4 ring-1 ring-hairline">
@@ -284,8 +284,8 @@ function QueueMonitor({ queues, error, loading }) {
                   <DashboardIcon name="doctor" />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate font-semibold">{activeQueue.doctor.name}</p>
-                  <p className="mt-1 text-sm text-ink-soft">
+                  <p className="break-words font-semibold">{activeQueue.doctor.name}</p>
+                  <p className="mt-1 break-words text-sm text-ink-soft">
                     {activeQueue.doctor.specialization}
                     {activeQueue.doctor.roomNumber
                       ? ` · Room ${activeQueue.doctor.roomNumber}`
@@ -595,7 +595,7 @@ export function PatientDashboard() {
   return (
     <section className="space-y-7 pb-4">
       <PatientSummaryHeader firstName={firstName} />
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(21rem,0.75fr)]">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(21rem,0.75fr)]">
         <QueueMonitor
           queues={clinicQueues}
           error={error}

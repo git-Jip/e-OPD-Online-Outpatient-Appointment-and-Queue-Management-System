@@ -99,7 +99,7 @@ export function ConfirmDialog({
           onCancel();
         }
       }}
-      className="fixed inset-0 z-[85] flex items-center justify-center overflow-hidden bg-hero/55 p-4-[2px]"
+      className="fixed inset-0 z-[85] flex items-center justify-center overflow-hidden bg-hero/55 p-4"
     >
       <div
         ref={dialogRef}
