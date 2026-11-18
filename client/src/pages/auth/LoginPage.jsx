@@ -162,7 +162,7 @@ export function LoginPage() {
             </button>
           </div>
           <button type="submit" className="primary-action w-full" disabled={busy || passwordBlocked}>
-            {pendingAction === "sign-in" ? "Signing in..." : passwordBlocked ? "Try again after cooldown" : "Sign in with password"}
+            {pendingAction === "sign-in" ? "Signing in..." : passwordBlocked ? "Try again after cooldown" : "Sign in"}
           </button>
         </form>
         <div className="flex items-center gap-3" aria-hidden="true">

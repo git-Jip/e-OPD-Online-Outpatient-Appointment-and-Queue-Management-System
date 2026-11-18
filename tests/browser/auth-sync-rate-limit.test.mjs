@@ -228,7 +228,7 @@ try {
           patient.page.waitForEvent("load"),
           patient.page.getByRole("button", { name: "Sign out", exact: true }).click(),
         ]);
-        await expect(patient.page.getByRole("button", { name: "Sign in with password", exact: true })).toBeVisible();
+        await expect(patient.page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
         assert.equal(patient.calls.filter(call => call.path === "/api/auth/session/revoke").length, 1);
         assert.equal(await patient.page.evaluate(() => window.sessionStorage.getItem("fixtureSignOutScope")), "local");
       }
@@ -247,7 +247,7 @@ try {
       personnelSecurity.page.waitForEvent("load"),
       personnelSecurity.page.getByRole("button", { name: "Sign out", exact: true }).click(),
     ]);
-    await expect(personnelSecurity.page.getByRole("button", { name: "Sign in with password", exact: true })).toBeVisible();
+    await expect(personnelSecurity.page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
     assert.equal(personnelSecurity.calls.filter(call => call.path === "/api/auth/mfa/revoke").length, 1);
     assert.equal(personnelSecurity.calls.filter(call => call.path === "/api/auth/session/revoke").length, 1);
     assert.equal(await personnelSecurity.page.evaluate(() => window.sessionStorage.getItem("fixtureSignOutScope")), "local");

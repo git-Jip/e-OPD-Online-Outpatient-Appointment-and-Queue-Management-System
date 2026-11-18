@@ -249,7 +249,7 @@ function MedicalRequestDetailsModal({
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-[80] flex items-center justify-center overflow-hidden bg-hero/55 p-2-[2px] sm:p-6"
+      className="fixed inset-0 z-[80] flex items-center justify-center overflow-hidden bg-hero/55 p-2 sm:p-6"
     >
       <section
         role="dialog"
@@ -301,7 +301,7 @@ function MedicalRequestDetailsModal({
           </button>
         </header>
 
-        <div className="min-h-0 flex-1 overscroll-contain overflow-y-auto px-5 py-5 sm:px-6">
+        <div className="min-h-0 flex-auto overscroll-contain overflow-y-auto px-5 py-5 sm:px-6">
           <div className="grid gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(18rem,0.85fr)] lg:items-start">
             <div className="space-y-5">
               <section className="rounded-xl border border-hairline p-4 sm:p-5">

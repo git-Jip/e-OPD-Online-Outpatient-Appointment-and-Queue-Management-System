@@ -4,8 +4,9 @@ import console from "node:console";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import process from "node:process";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
-import { chromium, expect } from "@playwright/test";
+import { chromium, webkit, expect } from "@playwright/test";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const { createServer } = await import(pathToFileURL(path.join(root, "client/node_modules/vite/dist/node/index.js")));
@@ -52,7 +53,8 @@ const server = await createServer({
 let browser;
 try {
   await server.listen();
-  browser = await chromium.launch({ headless: true, channel: "chrome" });
+  const useWebkit = process.env.EOPD_LAYOUT_BROWSER === "webkit";
+  browser = await (useWebkit ? webkit : chromium).launch({ headless: true, ...(useWebkit ? {} : { channel: "chrome" }) });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
@@ -193,6 +195,38 @@ try {
   await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("clinic:refresh")));
   await expect(queue.getByText("Appointment", { exact: true })).toHaveCount(0);
   await expect(queue).not.toContainText("981");
+  queues = [clinicQueue];
+  await page.setViewportSize({ width: 1440, height: 1000 });
+
+  // An active clinic with a long doctor name must not widen the inner grid
+  // and hide queue details behind the card's overflow boundary on phones.
+  const longDoctorName = "Alexandria Beatriz Montgomery Delos Santos, MD";
+  queues = [{ ...clinicQueue, status: "WAITING", queueNumber: 3, peopleAhead: 1,
+    doctor: { ...clinic.doctor, name: longDoctorName } }];
+  appointments = [];
+  for (const width of [390, 360, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await open();
+    const doctorName = queue.getByText(longDoctorName, { exact: true });
+    await expect(doctorName).toBeVisible();
+    await page.screenshot({ path: path.join(screenshots, `active-clinic-mobile-${width}.png`), fullPage: true, animations: "disabled" });
+    const bounds = await queue.boundingBox();
+    for (const text of [
+      queue.getByText("Check your place in line here while you wait for your turn.", { exact: true }),
+      queue.getByText("Now serving", { exact: true }),
+      queue.getByText("People ahead", { exact: true }),
+      doctorName,
+    ]) {
+      const box = await text.boundingBox();
+      assert.ok(box.x >= bounds.x && box.x + box.width <= bounds.x + bounds.width,
+        `Queue content must stay inside its card at ${width}px: ${await text.textContent()}`);
+      assert.ok(await text.evaluate(el => el.scrollWidth <= el.clientWidth + 1),
+        `Queue text must wrap completely at ${width}px: ${await text.textContent()}`);
+    }
+    assert.ok(await queue.evaluate(el => el.scrollWidth <= el.clientWidth + 1),
+      `The live queue must not hide horizontal overflow at ${width}px`);
+    assert.ok(await page.evaluate(() => globalThis.document.documentElement.scrollWidth) <= width + 1);
+  }
   queues = [clinicQueue];
   await page.setViewportSize({ width: 1440, height: 1000 });
 

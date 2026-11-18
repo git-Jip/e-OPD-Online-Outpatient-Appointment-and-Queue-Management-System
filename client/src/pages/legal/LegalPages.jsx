@@ -18,11 +18,12 @@ export function LegalShell({
   title,
   summary,
   meta = `Effective date: ${EFFECTIVE_DATE} · Version 1.0`,
+  showSignUp = true,
   children,
 }) {
   return (
     <main className="min-h-screen bg-canvas-soft text-ink">
-      <PublicNavbar sections={[]} />
+      <PublicNavbar sections={[]} showSignUp={showSignUp} />
 
       <article className="public-header-offset mx-auto max-w-3xl px-5 pb-10 sm:px-8 sm:pb-14">
         <p className="text-sm font-semibold text-accent-700">{eyebrow}</p>
@@ -362,13 +363,14 @@ function PatientConsentDialog({ onAccept, onClose, returnFocusRef, disabled }) {
           ×
         </button>
       </header>
+      {/* A content-sized flex basis keeps auto-height mobile dialogs from collapsing this reader. */}
       <div
         ref={scrollRef}
         role="region"
         aria-label="Legal documents"
         tabIndex={0}
         onScroll={checkEnd}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-800 sm:px-6 sm:py-5"
+        className="min-h-0 flex-auto overflow-y-auto overscroll-contain px-4 py-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-800 sm:px-6 sm:py-5"
       >
         <div ref={contentRef}>
           <h2 className="text-lg font-semibold text-ink">Terms and Conditions</h2>
@@ -513,7 +515,7 @@ function LegalDocumentModal({ documentKey, onClose }) {
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-[80] flex items-center justify-center overflow-hidden bg-hero/55 p-2-[2px] sm:p-6"
+      className="fixed inset-0 z-[80] flex items-center justify-center overflow-hidden bg-hero/55 p-2 sm:p-6"
     >
       <section
         role="dialog"
@@ -549,7 +551,7 @@ function LegalDocumentModal({ documentKey, onClose }) {
 
         <div
           key={documentKey}
-          className="min-h-0 flex-1 overscroll-contain overflow-y-auto px-5 py-5 sm:px-6"
+          className="min-h-0 flex-auto overscroll-contain overflow-y-auto px-5 py-5 sm:px-6"
         >
           <p className="text-sm leading-6 text-ink-soft">{summary}</p>
           <div className="legal-document mt-5">

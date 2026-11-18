@@ -493,7 +493,7 @@ function MailboxDocumentModal({
           onClose();
         }
       }}
-      className="fixed inset-0 z-[80] flex items-center justify-center overflow-hidden bg-hero/55 p-3-[2px] sm:p-6"
+      className="fixed inset-0 z-[80] flex items-center justify-center overflow-hidden bg-hero/55 p-3 sm:p-6"
     >
       <section
         role="dialog"
