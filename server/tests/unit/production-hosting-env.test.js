@@ -47,6 +47,24 @@ test("accepts the selected production project for storage and Auth with test pay
   }));
 });
 
+test("accepts the approved Render client origin while rejecting unrelated Render apps and URL decorations", () => {
+  const hostname = "e-opd-online-outpatient-appointment-and.onrender.com";
+  assert.doesNotThrow(() => assertProductionEnvironment({ ...base, CLIENT_URL: `https://${hostname}` }));
+  for (const CLIENT_URL of [
+    "https://another-clinic.onrender.com",
+    `http://${hostname}`,
+    `https://${hostname}.evil.example`,
+    `https://${hostname}:8443`,
+    `https://${hostname}/patient`,
+    `https://${hostname}?redirect=other`,
+    `https://${hostname}#fragment`,
+    `https://user:password@${hostname}`,
+  ]) {
+    assert.throws(() => assertProductionEnvironment({ ...base, CLIENT_URL }),
+      { message: "Production configuration rejected: CLIENT_URL." });
+  }
+});
+
 test("rejects staging, wrong payment mode, incomplete integrations, and unsafe URLs by name", () => {
   for (const [name, value] of [
     ["EOPD_RELEASE_TARGET", "preview"],

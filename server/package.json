@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/server.js",
     "start": "tsx src/server.js",
+    "start:production": "node scripts/assert-production.js && npm start",
     "start:migration": "tsx scripts/start-migration-staging.js",
     "migration:render-env": "node scripts/prepare-migration-render-env.js",
     "seed": "tsx prisma/seed.js",
