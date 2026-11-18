@@ -12,7 +12,7 @@ export const personnelFieldRules = {
   email: { label: "Email address", maximum: 254, pattern: emailPattern },
   secretaryName: { label: "Secretary name", maximum: 150, pattern: namePattern },
   secretaryContactNumber: { label: "Secretary contact number", pattern: /^[0-9]{11}$/ },
-  bio: { label: "Short bio", maximum: 1000 },
+  bio: { label: "Professional bio", maximum: 1000 },
   position: { label: "Position", minimum: 2, maximum: 100 },
 };
 

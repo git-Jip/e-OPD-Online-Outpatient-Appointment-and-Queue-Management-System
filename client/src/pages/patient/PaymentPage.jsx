@@ -277,7 +277,7 @@ function PaymentHistoryRow({ payment, onOpen }) {
           </svg>
         </span>
         <div className="min-w-0">
-          <p className="text-sm font-semibold text-accent-700">
+          <p className="text-sm font-semibold text-brand-700">
             {paymentTypeLabel(payment)}
           </p>
           <h2 className="mt-0.5 truncate font-semibold text-ink">
@@ -515,7 +515,7 @@ function PaymentReceiptModal({ payment, onClose }) {
             <div className="rounded-xl border border-hairline bg-canvas-soft/60 p-4 sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <p className="text-sm font-semibold text-accent-700">
+                  <p className="text-sm font-semibold text-brand-700">
                     Receipt breakdown
                   </p>
                   <h3 className="mt-1 text-lg font-semibold text-ink">
@@ -1189,7 +1189,6 @@ export function PaymentPage() {
           );
         })}
         </div>
-        <p className="text-xs text-ink-soft">{paymentView === "HISTORY" ? "Your payment records and receipts" : "Bills ready for payment"}</p>
       </nav>
 
       {paymentView === "HISTORY" ? (
@@ -1283,8 +1282,6 @@ export function PaymentPage() {
               <button type="button" onClick={() => { setLoading(true); loadPayments(); }} className="quiet-action mt-5">Try again</button>
             ) : paymentView === "HISTORY" && hasHistoryFilters ? (
               <button type="button" onClick={clearHistoryFilters} className="quiet-action mt-5">Clear filters</button>
-            ) : paymentView === "CURRENT" && paymentCounts.history > 0 ? (
-              <button type="button" onClick={() => selectPaymentView("HISTORY")} className="quiet-action mt-5 inline-flex items-center gap-2">View payment history <span aria-hidden="true">→</span></button>
             ) : null}
           </div>
         ) : paymentView === "HISTORY" ? (

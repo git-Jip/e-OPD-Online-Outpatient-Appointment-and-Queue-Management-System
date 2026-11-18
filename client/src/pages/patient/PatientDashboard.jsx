@@ -33,7 +33,7 @@ const quickActions = [
     href: "/patient/medical-requests",
     icon: "document",
     meta: "Documents",
-    tone: "bg-info-50 text-info-700 ring-info-100",
+    tone: "bg-canvas-soft text-ink-soft ring-hairline",
   },
 ];
 
@@ -210,7 +210,7 @@ function QueueMonitor({ queues, error, loading }) {
           </span>
           <div>
             <div className="flex items-center gap-2">
-              <p className="text-sm font-semibold text-accent-700">
+              <p className="text-sm font-semibold text-brand-700">
                 Live queue
               </p>
               {activeQueue ? (
@@ -243,7 +243,7 @@ function QueueMonitor({ queues, error, loading }) {
 
           <div className="relative grid gap-7 lg:grid-cols-[0.8fr_1.2fr] lg:items-center">
             <div className="border-b border-hairline pb-6 lg:border-b-0 lg:border-r lg:pb-0 lg:pr-7">
-              <p className="text-sm font-semibold text-accent-700">
+              <p className="text-sm font-semibold text-brand-700">
                 Your queue number
               </p>
               <div className="mt-3 flex items-end gap-3">
@@ -323,14 +323,14 @@ function UpcomingAppointmentSummary({ appointment, queue, error, loading }) {
     <section className="rounded-3xl border border-hairline bg-white p-5 sm:p-7">
       <div className="flex items-center justify-between gap-4">
         <div>
-          <p className="text-sm font-semibold text-accent-700">
+          <p className="text-sm font-semibold text-brand-700">
             Next visit
           </p>
           <h2 className="mt-1 text-2xl font-semibold tracking-tight text-ink">
             Appointment
           </h2>
         </div>
-        <span className="grid h-11 w-11 place-items-center rounded-2xl bg-info-50 text-info-700 ring-1 ring-info-100">
+        <span className="grid h-11 w-11 place-items-center rounded-2xl bg-canvas-soft text-ink-soft ring-1 ring-hairline">
           <DashboardIcon name="calendar" className="h-6 w-6" />
         </span>
       </div>
@@ -405,6 +405,7 @@ function UpcomingAppointmentSummary({ appointment, queue, error, loading }) {
           <p className="mt-2 text-sm leading-6 text-ink-soft">
             Browse doctors to book an appointment.
           </p>
+          <Link to="/patient/doctors" className="primary-action mt-5">Find a doctor</Link>
         </div>
       )}
     </section>
@@ -416,16 +417,10 @@ function QuickActionGrid() {
     <section>
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-sm font-semibold text-accent-700">
-            More services
-          </p>
-          <h2 className="mt-1 text-2xl font-semibold tracking-tight text-ink">
+          <h2 className="text-2xl font-semibold tracking-tight text-ink">
             Patient services
           </h2>
         </div>
-        <p className="text-sm font-medium text-ink-soft">
-          Payments and document requests
-        </p>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
@@ -473,7 +468,7 @@ function PatientSummaryHeader({ firstName }) {
       <div className="relative flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
         <div className="max-w-3xl">
           <div className="flex flex-wrap items-center gap-3">
-            <span className="rounded-full bg-accent-50 px-3 py-1.5 text-xs font-semibold text-accent-700">
+            <span className="rounded-full bg-brand-50 px-3 py-1.5 text-xs font-semibold text-brand-800">
               Patient home
             </span>
             <span className="text-xs font-semibold text-ink-soft">{formatToday()}</span>
@@ -489,7 +484,7 @@ function PatientSummaryHeader({ firstName }) {
 
         <Link
           to="/patient/doctors"
-          className="inline-flex w-fit shrink-0 items-center gap-2 rounded-full bg-accent-cta px-5 py-3 text-sm font-semibold text-white transition hover:bg-accent-700"
+          className="inline-flex w-fit shrink-0 items-center gap-2 rounded-full bg-brand-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-brand-700"
         >
           Find a doctor
           <DashboardIcon name="arrow" className="h-4 w-4" />

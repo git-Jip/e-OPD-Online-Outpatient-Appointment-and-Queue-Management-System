@@ -29,7 +29,7 @@ function slotTone(isActive) {
    full-slot gradient is far too heavy, so the bar carries the same gradient
    tokens on a small pill behind the icon instead. */
 function pillTone(isActive) {
-  return isActive ? "bg-accent-cta text-white" : "";
+  return isActive ? "bg-brand-600 text-white" : "";
 }
 
 function ScrollButton({ direction, onClick }) {
