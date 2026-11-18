@@ -24,6 +24,7 @@ function replace(t, model, key, implementation) {
 
 test("Excel and PDF downloads use the correct file type; older CSV downloads retain ownership checks", async t => {
   replace(t, prisma.oPDStaff, "findUnique", async () => ({ isActive: true }));
+  replace(t, prisma.auditTrail, "create", async () => ({}));
   for (const [format, mime, bytes] of [
     ["XLSX", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Buffer.from("PK-fixture")],
     ["PDF", "application/pdf", Buffer.from("%PDF-fixture")],
@@ -39,7 +40,7 @@ test("Excel and PDF downloads use the correct file type; older CSV downloads ret
     response.attachment = value => { attachment = value; };
     const chunks = [];
     response.on("data", chunk => chunks.push(chunk));
-    await downloadReport({ auth: { userId: "staff-fixture" }, params: { id: reportId } }, response);
+    await downloadReport({ auth: { userId: "staff-fixture" }, params: { id: reportId }, get: () => null }, response);
     assert.equal(contentType, mime);
     assert.equal(attachment, fileName);
     assert.deepEqual(Buffer.concat(chunks), bytes);

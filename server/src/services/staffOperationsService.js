@@ -23,6 +23,7 @@ import { renderReportPdf } from "./reportPdfService.js";
 import { renderReportXlsx } from "./reportXlsxService.js";
 import { hasMedicalRequestOnlineAccount, processMedicalRequestPayment } from "./medicalRequestService.js";
 import { patientAccountUserId } from "./patientRecordAccessService.js";
+import { isCloudArtifactPath, retainedArtifactStorage } from "./retainedArtifactStorage.js";
 
 function fullName(person) {
   return [
@@ -1647,6 +1648,9 @@ export async function createReport(userId, input) {
       generatedById: userId,
     },
   });
+  let retainedPath;
+  let generatedPath;
+  let retainedRecord;
 
   try {
     const exportData = await buildReport(input.type, filters);
@@ -1658,6 +1662,7 @@ export async function createReport(userId, input) {
     const channelSuffix = filters.channel && filters.channel !== "ALL" ? `-${filters.channel.toLowerCase()}` : "";
     const fileName = `${input.type.toLowerCase()}${channelSuffix}-${stamp}.${extension}`;
     const storagePath = path.join(directory, `${record.id}-${fileName}`);
+    generatedPath = storagePath;
     afterOperationRollback(() => fs.rm(storagePath, { force: true }));
     if (format === "PDF") {
       await renderReportPdf({
@@ -1683,12 +1688,18 @@ export async function createReport(userId, input) {
         storagePath,
       });
     }
+    retainedRecord = { id: record.id, fileName };
+    retainedPath = await retainedArtifactStorage.store("reports", storagePath, retainedRecord,
+      format === "PDF" ? "application/pdf" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    if (isCloudArtifactPath(retainedPath)) {
+      afterOperationRollback(() => retainedArtifactStorage.remove("reports", retainedPath, retainedRecord));
+    }
     const updated = await prisma.report.update({
       where: { id: record.id },
       data: {
         status: "READY",
         fileName,
-        storagePath,
+        storagePath: retainedPath,
         generatedAt,
       },
     });
@@ -1700,6 +1711,9 @@ export async function createReport(userId, input) {
     });
     return serializeReport(updated);
   } catch (error) {
+    if (isCloudArtifactPath(retainedPath)) {
+      await retainedArtifactStorage.remove("reports", retainedPath, retainedRecord).catch(() => {});
+    }
     await prisma.report.update({
       where: { id: record.id },
       data: {
@@ -1708,6 +1722,8 @@ export async function createReport(userId, input) {
       },
     });
     throw error;
+  } finally {
+    if (isCloudArtifactPath(retainedPath)) await fs.unlink(generatedPath).catch(() => {});
   }
 }
 
@@ -1772,6 +1788,10 @@ function isWithinDirectory(directory, candidate) {
 }
 
 async function resolveManagedReportPath(report) {
+  if (isCloudArtifactPath(report.storagePath)) {
+    retainedArtifactStorage.validate("reports", report.storagePath, report);
+    return report.storagePath;
+  }
   const directory = exportDirectory();
   const resolvedPath = path.resolve(report.storagePath);
   const storedName = path.basename(resolvedPath);
@@ -1827,7 +1847,8 @@ export async function deleteReport(userId, reportId) {
         try {
           // Keep unlink last: audit/database errors before this point retain the
           // file; file errors roll back both the record deletion and its audit.
-          await fs.unlink(storagePath);
+          if (isCloudArtifactPath(storagePath)) await retainedArtifactStorage.remove("reports", storagePath, report);
+          else await fs.unlink(storagePath);
           removedFile = true;
         } catch (error) {
           if (error.code !== "ENOENT") {
@@ -1855,6 +1876,10 @@ export async function getReportDownload(userId, reportId) {
     throw new AppError("Completed report not found.", 404);
   }
   const resolvedPath = await resolveManagedReportPath(report);
+  if (isCloudArtifactPath(resolvedPath)) {
+    const body = await retainedArtifactStorage.read("reports", resolvedPath, report);
+    return { fileName: report.fileName, storagePath: resolvedPath, format: report.format, body };
+  }
   try {
     await fs.access(resolvedPath);
   } catch {

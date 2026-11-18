@@ -1,4 +1,5 @@
 import { createReadStream } from "node:fs";
+import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import {
   adminIdSchema,
@@ -154,7 +155,7 @@ export async function downloadBackup(req, res) {
   await writeAuditTrail({ ...requestAuditContext(req), action: "BACKUP_DOWNLOAD_STARTED", entityType: "BACKUP", entityId: id });
   res.attachment(backup.fileName);
   res.type("application/octet-stream");
-  await pipeline(createReadStream(backup.storagePath), res);
+  await pipeline(backup.body ? Readable.from([backup.body]) : createReadStream(backup.storagePath), res);
 }
 
 export async function restoreDatabaseBackup(req, res) {
