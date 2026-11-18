@@ -75,6 +75,7 @@ const native = mock.method(globalThis, "fetch", async (url, options) => {
 });
 const { app } = await import("../../src/app.js");
 const { prisma } = await import("../../src/config/prisma.js");
+const { env } = await import("../../src/config/env.js");
 const { ensureSystemRoles } = await import("../../src/services/roleService.js");
 let server;
 let token;
@@ -132,6 +133,8 @@ try {
   const snapshotId = create.data.operation.snapshotId;
   let snapshot = state.snapshots.find(row => row.snapshotId === snapshotId);
   assert(snapshot.localVerifiedAt && snapshot.localAvailable);
+  assert.equal(state.localAvailabilityChecked, true);
+  assert.equal(state.managedByHospitalWorker, false);
   assert.equal(snapshot.offsiteVerifiedAt, null);
   assert(snapshot.canRetry && snapshot.failures.length);
   assert.equal(snapshot.retryAt, null);
@@ -193,17 +196,45 @@ try {
   const firstPage = (await request("/admin/backups/hospital?page=1")).data;
   const secondPage = (await request("/admin/backups/hospital?page=2")).data;
   assert.equal(firstPage.pagination.total, 31);
-  assert.equal(firstPage.snapshots.length, 25);
-  assert.equal(secondPage.snapshots.length, 6);
+  assert.equal(firstPage.pagination.pageSize, 5);
+  assert.equal(firstPage.pagination.totalPages, 7);
+  assert.equal(firstPage.snapshots.length, 5);
+  assert.equal(secondPage.snapshots.length, 5);
   assert(!secondPage.snapshots.some(row => firstPage.snapshots.some(other => other.snapshotId === row.snapshotId)));
+  const allSnapshots = [...firstPage.snapshots, ...secondPage.snapshots];
+  for (let page = 3; page <= firstPage.pagination.totalPages; page++) {
+    const result = (await request("/admin/backups/hospital?page=" + page)).data;
+    assert.equal(result.snapshots.length, page === 7 ? 1 : 5);
+    allSnapshots.push(...result.snapshots);
+  }
+  assert.equal(new Set(allSnapshots.map(row => row.snapshotId)).size, 31);
+  assert.equal((await request("/admin/backups/hospital?page=99")).data.pagination.page, 7);
   const olderId = secondPage.snapshots[0].snapshotId;
   assert.equal((await request("/admin/backups/hospital/" + olderId + "/rehearse", token, "POST", { source: "local" })).status, 409);
   assert.equal((await request("/admin/backups/hospital?page=0")).status, 400);
+  const originalConfig = env.EOPD_HOSPITAL_BACKUP_CONFIG;
+  const originalDatabase = env.DATABASE_URL;
+  try {
+    env.EOPD_HOSPITAL_BACKUP_CONFIG = path.join(root, "not-configured.env");
+    env.DATABASE_URL = "postgresql://fixture:fixture@db.fixture.supabase.co:5432/postgres";
+    const hosted = (await request("/admin/backups/hospital")).data;
+    assert.equal(hosted.configured, false);
+    assert.equal(hosted.localAvailabilityChecked, false);
+    assert.equal(hosted.managedByHospitalWorker, true);
+    const recorded = hosted.snapshots.find(row => row.snapshotId === snapshotId);
+    assert(recorded.localVerifiedAt, "The recorded verification must be retained.");
+    assert.equal(recorded.localAvailable, false, "A remote drive must not be claimed accessible.");
+    env.DATABASE_URL = originalDatabase;
+    assert.equal((await request("/admin/backups/hospital")).data.managedByHospitalWorker, false);
+  } finally {
+    env.EOPD_HOSPITAL_BACKUP_CONFIG = originalConfig;
+    env.DATABASE_URL = originalDatabase;
+  }
   const permission = await prisma.permission.findUniqueOrThrow({ where: { code: "MANAGE_BACKUPS" } });
   await prisma.rolePermission.deleteMany({ where: { roleId: users.ADMIN.roleId, permissionId: permission.id } });
   assert.equal((await request("/admin/backups/hospital")).status, 403);
   assert.equal((await request("/admin/backups/hospital", token, "POST")).status, 403);
-  console.log("Admin backup APIs passed authorization, async creation, conflict handling, retry, restore tests, retention inspection and audit checks.");
+  console.log("Admin backup APIs passed five-row pagination without lost entries, remote-drive uncertainty, authorization, async creation, retry, restore tests, retention inspection and audit checks.");
 } finally {
   releaseUpload();
   if (server) await new Promise(resolve => server.close(resolve));

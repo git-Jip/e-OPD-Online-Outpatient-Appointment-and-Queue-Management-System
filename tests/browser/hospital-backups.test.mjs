@@ -63,6 +63,7 @@ try {
   };
   const data = {
     configured: true, schedulingEnabled: false, retentionConfigured: false,
+    localAvailabilityChecked: true, managedByHospitalWorker: false,
     operation: null, lastOperation: null, issues: [], rehearsals: [report],
     snapshots: [{
       snapshotId: firstId, capturedAt: "2026-11-15T21:27:49Z", snapshotBytes: "2000000",
@@ -75,6 +76,10 @@ try {
       offsiteFailure: "B2_REQUEST_FAILED", failures: ["B2_REQUEST_FAILED"], canRetry: true, attemptCount: 1,
     }],
   };
+  data.snapshots.push(...Array.from({ length: 9 }, (_value, index) => ({
+    ...data.snapshots[0], snapshotId: firstId.slice(0, -2) + String(index + 30),
+    capturedAt: new Date(Date.UTC(2026, 10, 14, 9 - index)).toISOString(), latestTest: null,
+  })));
   let polls = 0;
   let operations = 0;
   let testSource = "";
@@ -105,10 +110,11 @@ try {
         };
         data.operation = null;
       }
-      const selectedPage = Number(url.searchParams.get("page") || 1);
+      const totalPages = Math.max(1, Math.ceil(data.snapshots.length / 5));
+      const selectedPage = Math.min(Number(url.searchParams.get("page") || 1), totalPages);
       return route.fulfill({ json: { ...data,
-        pagination: { page: selectedPage, totalPages: 2, total: 26, pageSize: 25 },
-        snapshots: selectedPage === 2 ? [data.snapshots[1]] : data.snapshots,
+        pagination: { page: selectedPage, totalPages, total: data.snapshots.length, pageSize: 5 },
+        snapshots: data.snapshots.slice((selectedPage - 1) * 5, selectedPage * 5),
       } });
     }
     if (url.pathname.endsWith("/restore/decision")) {
@@ -158,6 +164,8 @@ try {
   await expect(page.getByRole("button", { name: "Create database backup", exact: true })).toBeEnabled();
 
   const backupRows = page.getByRole("region", { name: "Complete hospital backups" }).locator("table").first().locator("tbody tr");
+  await expect(backupRows).toHaveCount(5);
+  await expect(page.getByRole("navigation", { name: "Complete backup pages" })).toContainText("Page 1 of 3 · 11 snapshots · 5 per page");
   const firstLatestTest = backupRows.first().locator("td").nth(4);
   const secondLatestTest = backupRows.nth(1).locator("td").nth(4);
   await expect(firstLatestTest.getByText("Passed", { exact: true })).toBeVisible();
@@ -197,10 +205,16 @@ try {
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect(page.getByRole("alert")).toHaveCount(0);
   await page.getByRole("button", { name: "Next", exact: true }).click();
-  await expect(page.getByText("Page 2 of 2 · 26 snapshots")).toBeVisible();
+  await expect(page.getByText("Page 2 of 3 · 11 snapshots")).toBeVisible();
+  await expect(backupRows).toHaveCount(5);
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(page.getByText("Page 3 of 3 · 11 snapshots")).toBeVisible();
+  await expect(backupRows).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Next", exact: true })).toBeDisabled();
   await page.getByRole("button", { name: "Previous", exact: true }).click();
-  await expect(page.getByText("Page 1 of 2 · 26 snapshots")).toBeVisible();
+  await expect(page.getByText("Page 2 of 3 · 11 snapshots")).toBeVisible();
+  await page.getByRole("button", { name: "Previous", exact: true }).click();
+  await expect(page.getByText("Page 1 of 3 · 11 snapshots")).toBeVisible();
   await page.getByRole("button", { name: "Details", exact: true }).first().click();
   await page.getByLabel("Backup copy").selectOption("b2");
   await page.getByRole("button", { name: "Restore to production", exact: true }).click();
@@ -248,8 +262,47 @@ try {
   await expect(page.getByRole("button", { name: "Test restore", exact: true })).toBeVisible();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   await page.screenshot({ path: path.join(previews, "mobile.png"), fullPage: true });
+  data.rehearsals = Array.from({ length: 7 }, (_value, index) => ({ ...report, rehearsalId: "report-" + index }));
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await page.getByText("Recent restore tests", { exact: true }).click();
+  const restoreRows = page.locator("details table tbody tr");
+  const restorePages = page.getByRole("navigation", { name: "Restore test pages" });
+  await expect(restoreRows).toHaveCount(5);
+  await expect(restorePages).toContainText("Showing 1–5 of 7 tests");
+  await restorePages.getByRole("button", { name: "Next page of restore tests", exact: true }).click();
+  await expect(restoreRows).toHaveCount(2);
+  await expect(restorePages).toContainText("Showing 6–7 of 7 tests");
+  data.rehearsals = [report];
+  data.snapshots = data.snapshots.slice(0, 1);
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(restoreRows).toHaveCount(1);
+  await expect(restorePages).toHaveCount(0);
+  const pages = page.getByRole("navigation", { name: "Complete backup pages" });
+  await expect(pages).toContainText("Page 1 of 1 · 1 snapshot · 5 per page");
+  await expect(pages.getByRole("button", { name: "Previous", exact: true })).toBeDisabled();
+  await expect(pages.getByRole("button", { name: "Next", exact: true })).toBeDisabled();
+  data.configured = false;
+  data.localAvailabilityChecked = false;
+  data.managedByHospitalWorker = true;
+  data.snapshots[0].localAvailable = false;
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  const localCopy = backupRows.first().locator("td").nth(2);
+  await expect(localCopy).toContainText("Not checked here");
+  await expect(localCopy).toContainText("Last verified");
+  await expect(localCopy.getByText("Unavailable", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("B2 cleanup needs a separate retention key.", { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/Managed on hospital PC/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Create backup", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Test restore", exact: true })).toBeDisabled();
+  await page.setViewportSize({ width: 1440, height: 1080 });
+  await page.screenshot({ path: path.join(previews, "hosted.png"), fullPage: true });
+  data.configured = true;
+  data.localAvailabilityChecked = true;
+  data.managedByHospitalWorker = false;
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(localCopy.getByText("Unavailable", { exact: true })).toBeVisible();
   assert.deepEqual(errors, []);
-  console.log("Admin backup UI passed desktop/mobile rendering, async actions, typed production confirmation, reviewed reopening, maintenance blocking, retry, copy selection, lock status and error recovery.");
+  console.log("Admin backup UI passed desktop/mobile rendering, five-row pagination including a single page, hosted drive uncertainty, async actions, recovery controls, retry, copy selection and error recovery.");
   console.log("Previews saved in " + previews);
 } finally {
   await browser?.close();

@@ -89,12 +89,14 @@ export async function listHospitalBackupRegister({ page = 1, snapshotId = null }
   }]));
   const issues = [];
   let reports = [];
+  let localAvailabilityChecked = false;
   if (config) {
     const [catalogs, history] = await Promise.allSettled([
       listHospitalBackups(config.localDirectory), readReports(config.reportDirectory),
     ]);
     if (catalogs.status === "rejected") issues.push("The local backup drive could not be read.");
     else {
+      localAvailabilityChecked = true;
       for (const catalog of catalogs.value) {
         const row = rows.get(catalog.snapshotId) ?? {
           snapshotId: catalog.snapshotId, capturedAt: catalog.createdAt, scope: "DATABASE_AND_FILES", tracked: false,
@@ -142,11 +144,13 @@ export async function listHospitalBackupRegister({ page = 1, snapshotId = null }
       (!row.completedAt || row.failures.length > 0);
   }
   const matching = snapshotId ? snapshots.filter(row => row.snapshotId === snapshotId) : snapshots;
-  const pageSize = 25;
+  const pageSize = 5;
   const totalPages = Math.max(1, Math.ceil(matching.length / pageSize));
   const currentPage = Math.min(page, totalPages);
   return {
     configured: Boolean(config), schedulingEnabled: Boolean(env.EOPD_HOSPITAL_BACKUP_CONFIG),
+    localAvailabilityChecked,
+    managedByHospitalWorker: !["localhost", "127.0.0.1", "[::1]"].includes(new URL(env.DATABASE_URL).hostname),
     retentionConfigured: Boolean(config?.b2.retention),
     retention: { frequentDays: 7, dailyDays: 30, monthlyMonths: 3 },
     operation: activeOperation ?? hospitalBackupSchedulerStatus(),

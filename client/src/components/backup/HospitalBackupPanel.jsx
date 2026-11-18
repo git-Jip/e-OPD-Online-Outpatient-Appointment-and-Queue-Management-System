@@ -32,12 +32,12 @@ function testText(test) {
   return test.successful === false ? "Failed" : "Unfinished";
 }
 
-function CopyStatus({ verifiedAt, prunedAt, available, failure, unavailable = false }) {
-  const label = prunedAt ? "Retired" : unavailable ? "Unavailable" : failure ? "Needs attention" : verifiedAt ? "Verified" : available ? "Available" : "Pending";
-  const color = failure || unavailable ? "text-danger-700" : verifiedAt && !prunedAt ? "text-brand-800" : "text-ink-soft";
+function CopyStatus({ verifiedAt, prunedAt, available, failure, unavailable = false, unchecked = false }) {
+  const label = prunedAt ? "Retired" : unavailable ? "Unavailable" : failure ? "Needs attention" : unchecked ? "Not checked here" : verifiedAt ? "Verified" : available ? "Available" : "Pending";
+  const color = failure || unavailable ? "text-danger-700" : verifiedAt && !prunedAt && !unchecked ? "text-brand-800" : "text-ink-soft";
   return <div className={color}>
     <span className="font-semibold">{label}</span>
-    {verifiedAt ? <span className="mt-1 block text-xs font-normal text-ink-soft">{dateText(verifiedAt)}</span> : null}
+    {verifiedAt ? <span className="mt-1 block text-xs font-normal text-ink-soft">{unchecked ? "Last verified " : ""}{dateText(verifiedAt)}</span> : null}
   </div>;
 }
 
@@ -190,6 +190,8 @@ export function HospitalBackupPanel({ disabled = false, onBusyChange }) {
   const restoreTestsOffset = (restoreTestsPage - 1) * restoreTestsPageSize;
   const visibleRestoreTests = restoreTests.slice(restoreTestsOffset, restoreTestsOffset + restoreTestsPageSize);
   const usage = snapshots.find(snapshot => snapshot.localStoredBytes != null || snapshot.offsiteStoredBytes != null);
+  const localAvailabilityChecked = data?.localAvailabilityChecked ?? Boolean(data?.configured);
+  const managedOnHospitalPc = data?.managedByHospitalWorker && !data.configured;
 
   const snapshot = snapshots.find(item => item.snapshotId === expanded);
   const lock = locks[expanded];
@@ -216,10 +218,10 @@ export function HospitalBackupPanel({ disabled = false, onBusyChange }) {
       {data.operation.kind === "restore" ? "Hospital recovery running" : data.operation.kind === "rehearse" ? "Restore test running" : "Backup running"} · Started {dateText(data.operation.startedAt)}. Results refresh automatically.
     </p> : null}
     {data ? <div className="mt-4 rounded-xl border border-hairline bg-canvas-soft px-4 py-3 text-sm leading-6 text-ink-soft">
-      <p><span className="font-semibold text-ink">Schedule</span> {data.schedulingEnabled ? "Every 30 minutes" : (data.configured ? "Disabled · manual backups available" : "Setup required")}</p>
+      <p><span className="font-semibold text-ink">Schedule</span> {managedOnHospitalPc ? "Managed on hospital PC · current status not reported here" : data.schedulingEnabled ? "Every 30 minutes" : (data.configured ? "Disabled · manual backups available" : "Setup required")}</p>
       <p><span className="font-semibold text-ink">Retention</span> Every copy for 7 days · Daily copies for 30 days · Monthly copies for 3 months.</p>
-      {!data.retentionConfigured ? <p className="text-pending-800">B2 cleanup needs a separate retention key.</p> : null}
-      {!data.configured ? <p className="text-danger-700">Complete backups need a protected backup configuration on the local hospital server.</p> : null}
+      {data.configured && !data.retentionConfigured ? <p className="text-pending-800">B2 cleanup needs a separate retention key.</p> : null}
+      {managedOnHospitalPc ? <p>The hospital PC manages the external drive and backup schedule. This page shows recorded results and cannot check whether that drive is currently connected.</p> : !data.configured ? <p className="text-danger-700">Complete backups need a protected backup configuration on the local hospital server.</p> : null}
       {usage ? <p>Recorded storage usage · Local {sizeText(usage.localStoredBytes)} · B2 {sizeText(usage.offsiteStoredBytes)}</p> : null}
       {data.issues?.map(issue => <p key={issue} className="text-danger-700">{issue}</p>)}
     </div> : null}
@@ -238,7 +240,7 @@ export function HospitalBackupPanel({ disabled = false, onBusyChange }) {
               <tr className={"border-t border-hairline " + (data.operation?.snapshotId === snapshot.snapshotId ? "bg-brand-50/60" : "")}>
                 <td className="px-4 py-4 align-top text-ink">{dateText(snapshot.capturedAt || snapshot.scheduledAt)}</td>
                 <td className="px-4 py-4 align-top text-ink-soft">{sizeText(snapshot.snapshotBytes)}</td>
-                <td className="px-4 py-4 align-top"><CopyStatus verifiedAt={snapshot.localVerifiedAt} prunedAt={snapshot.localPrunedAt} available={snapshot.localAvailable} failure={snapshot.localFailure} unavailable={!snapshot.localAvailable && Boolean(snapshot.localVerifiedAt) && !snapshot.localPrunedAt} /></td>
+                <td className="px-4 py-4 align-top"><CopyStatus verifiedAt={snapshot.localVerifiedAt} prunedAt={snapshot.localPrunedAt} available={snapshot.localAvailable} failure={snapshot.localFailure} unchecked={!localAvailabilityChecked && !snapshot.localAvailable} unavailable={localAvailabilityChecked && !snapshot.localAvailable && Boolean(snapshot.localVerifiedAt) && !snapshot.localPrunedAt} /></td>
                 <td className="px-4 py-4 align-top"><CopyStatus verifiedAt={snapshot.offsiteVerifiedAt} prunedAt={snapshot.offsitePrunedAt} failure={snapshot.offsiteFailure} /></td>
                 <td className="px-4 py-4 align-top">
                   <span className={latestTest?.successful ? "font-semibold text-brand-800" : latestTest?.successful === false ? "font-semibold text-danger-700" : "text-ink-soft"}>{testText(latestTest)}</span>
@@ -257,8 +259,8 @@ export function HospitalBackupPanel({ disabled = false, onBusyChange }) {
         </tbody>
       </table>
     </div>
-    {data?.pagination?.totalPages > 1 ? <nav aria-label="Complete backup pages" className="mt-3 flex flex-wrap items-center justify-between gap-3 text-sm">
-      <p className="text-ink-soft">Page {data.pagination.page} of {data.pagination.totalPages} · {data.pagination.total} snapshots</p>
+    {data?.pagination ? <nav aria-label="Complete backup pages" className="mt-3 flex flex-wrap items-center justify-between gap-3 text-sm">
+      <p className="text-ink-soft">Page {data.pagination.page} of {data.pagination.totalPages} · {data.pagination.total} {data.pagination.total === 1 ? "snapshot" : "snapshots"} · {data.pagination.pageSize} per page</p>
       <div className="flex gap-2">
         <button type="button" disabled={loading || data.pagination.page <= 1} className="quiet-action px-3 py-2 disabled:opacity-50"
           onClick={() => { setExpanded(""); setPage(data.pagination.page - 1); }}>Previous</button>
