@@ -11,6 +11,7 @@ import { writeAuditTrail } from "./auditService.js";
 import { assertOnlineOnlyBackupArchive } from "../security/onlineOnlyBackup.js";
 import { resolvePostgresTool } from "./postgresBackupTools.js";
 import { tryHospitalBackupLock } from "./hospitalBackupLock.js";
+import { isCloudArtifactPath, retainedArtifactStorage } from "./retainedArtifactStorage.js";
 
 const execFileAsync = promisify(execFile);
 const backupMagic = Buffer.from("EOPDBAK1", "ascii");
@@ -112,7 +113,7 @@ async function encryptDump(sourcePath, destinationPath) {
 }
 
 async function decryptDump(sourcePath, destinationPath) {
-  const encryptedBackup = await fs.readFile(sourcePath);
+  const encryptedBackup = Buffer.isBuffer(sourcePath) ? sourcePath : await fs.readFile(sourcePath);
   const minimumLength =
     backupMagic.length +
     initializationVectorLength +
@@ -181,6 +182,11 @@ async function findBackupFile(backupId) {
     throw new AppError("Completed backup not found.", 404);
   }
 
+  if (isCloudArtifactPath(record.storagePath)) {
+    const body = await retainedArtifactStorage.read("backups", record.storagePath, record);
+    return { record, resolvedPath: record.storagePath, body };
+  }
+
   const directory = backupDirectory();
   const resolvedPath = path.resolve(record.storagePath);
   const relativePath = path.relative(directory, resolvedPath);
@@ -222,6 +228,7 @@ export async function createBackup(actor) {
   let record;
   let temporaryDumpPath;
   let temporaryDumpDirectory;
+  let retainedPath;
 
   try {
     operationLease = await tryHospitalBackupLock();
@@ -276,10 +283,12 @@ export async function createBackup(actor) {
       .createHash("sha256")
       .update(encryptedBackup)
       .digest("hex");
+    retainedPath = await retainedArtifactStorage.store("backups", storagePath, record, "application/octet-stream");
     const updated = await prisma.backupRecord.update({
       where: { id: record.id },
       data: {
         status: "COMPLETED",
+        storagePath: retainedPath,
         fileSize: BigInt(encryptedBackup.length),
         checksum,
         completedAt: new Date(),
@@ -301,6 +310,9 @@ export async function createBackup(actor) {
     });
     return serializeBackup(updated);
   } catch (error) {
+    if (isCloudArtifactPath(retainedPath)) {
+      await retainedArtifactStorage.remove("backups", retainedPath, record).catch(() => {});
+    }
     if (record) {
       await prisma.backupRecord
         .update({
@@ -315,6 +327,7 @@ export async function createBackup(actor) {
     await fs.unlink(storagePath).catch(() => {});
     throw error;
   } finally {
+    if (isCloudArtifactPath(retainedPath)) await fs.unlink(storagePath).catch(() => {});
     maintenanceOperationInProgress = false;
     await operationLease?.release();
     if (temporaryDumpPath) {
@@ -335,6 +348,10 @@ export async function listBackups() {
 }
 
 async function managedBackupDeletionPath(record) {
+  if (isCloudArtifactPath(record.storagePath)) {
+    retainedArtifactStorage.validate("backups", record.storagePath, record);
+    return record.storagePath;
+  }
   const directory = backupDirectory();
   const resolvedPath = path.resolve(record.storagePath);
   const isWithin = (parent, candidate) => {
@@ -380,7 +397,8 @@ async function deleteBackup(actor, backupId) {
         try {
           // Persist the audit and delete statement first. Filesystem errors
           // roll back their transaction, and missing files allow safe retries.
-          await fs.unlink(storagePath);
+          if (isCloudArtifactPath(storagePath)) await retainedArtifactStorage.remove("backups", storagePath, record);
+          else await fs.unlink(storagePath);
           removedFile = true;
         } catch (error) {
           if (error.code !== "ENOENT") throw new AppError("The backup file could not be removed. This backup was kept; try again.", 503);
@@ -416,10 +434,11 @@ export async function deleteBackups(actor, backupIds) {
 }
 
 export async function getBackupDownload(backupId) {
-  const { record, resolvedPath } = await findBackupFile(backupId);
+  const { record, resolvedPath, body } = await findBackupFile(backupId);
   return {
     fileName: record.fileName,
     storagePath: resolvedPath,
+    ...(body ? { body } : {}),
   };
 }
 
@@ -435,8 +454,8 @@ export async function restoreBackup(actor, backupId) {
     }
     operationLease = await tryHospitalBackupLock();
     if (!operationLease) throw new AppError("Another backup operation is already running.", 409);
-    const { record, resolvedPath } = await findBackupFile(backupId);
-    const encryptedBackup = await fs.readFile(resolvedPath);
+    const { record, resolvedPath, body } = await findBackupFile(backupId);
+    const encryptedBackup = body ?? await fs.readFile(resolvedPath);
     const checksum = crypto
       .createHash("sha256")
       .update(encryptedBackup)
@@ -453,7 +472,7 @@ export async function restoreBackup(actor, backupId) {
     );
     temporaryDumpDirectory = temporaryDump.directory;
     temporaryDumpPath = temporaryDump.filePath;
-    await decryptDump(resolvedPath, temporaryDumpPath);
+    await decryptDump(encryptedBackup, temporaryDumpPath);
 
     const pgRestore = await resolvePostgresTool(
       env.PG_RESTORE_PATH,

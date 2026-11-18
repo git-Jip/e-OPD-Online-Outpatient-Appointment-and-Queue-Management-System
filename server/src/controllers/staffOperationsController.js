@@ -1,4 +1,5 @@
 import { createReadStream } from "node:fs";
+import { Readable } from "node:stream";
 import { requestAuditContext, writeAuditTrail } from "../services/auditService.js";
 import { pipeline } from "node:stream/promises";
 import {
@@ -87,5 +88,5 @@ export async function downloadReport(req, res) {
     XLSX: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     CSV: "text/csv",
   }[report.format]);
-  await pipeline(createReadStream(report.storagePath), res);
+  await pipeline(report.body ? Readable.from([report.body]) : createReadStream(report.storagePath), res);
 }
