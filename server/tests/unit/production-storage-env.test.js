@@ -43,6 +43,18 @@ const productionSupabase = checkConfig({
 });
 assert.equal(productionSupabase.status, 0);
 
+const productionWithoutApplicationSmtp = checkConfig({
+  NODE_ENV: "production",
+  STORAGE_DRIVER: "supabase",
+  SUPABASE_URL: "https://example.supabase.co",
+  SUPABASE_SERVICE_ROLE_KEY: "fictional-server-only-key",
+  SMTP_HOST: "",
+  SMTP_USER: "",
+  SMTP_PASS: "",
+  SMTP_FROM: "",
+});
+assert.equal(productionWithoutApplicationSmtp.status, 0);
+
 const developmentLocal = checkConfig({ NODE_ENV: "development" });
 assert.equal(developmentLocal.status, 0);
 

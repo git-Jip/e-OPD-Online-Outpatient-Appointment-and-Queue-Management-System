@@ -3,6 +3,10 @@ import { fileURLToPath } from "node:url";
 import { readMfaKey } from "../src/security/applicationMfaCrypto.js";
 
 const PRODUCTION_REF = "khqovdlsgzjyfzmuckyy";
+const productionClientHosts = [
+  "eopd-bbhmc.com",
+  "e-opd-online-outpatient-appointment-and.onrender.com",
+];
 
 function requireSetting(valid, name) {
   if (!valid) throw new Error(`Production configuration rejected: ${name}.`);
@@ -68,7 +72,7 @@ export function assertProductionEnvironment(config = process.env) {
   requireSetting(config.SUPABASE_STORAGE_BUCKET === "e-opd-medical-requests", "SUPABASE_STORAGE_BUCKET");
 
   const client = parseUrl(config.CLIENT_URL, "CLIENT_URL");
-  requireSetting(exactOrigin(client, "eopd-bbhmc.com"), "CLIENT_URL");
+  requireSetting(productionClientHosts.some(host => exactOrigin(client, host)), "CLIENT_URL");
 
   const auth = parseUrl(config.SUPABASE_AUTH_URL, "SUPABASE_AUTH_URL");
   requireSetting(exactOrigin(auth, "khqovdlsgzjyfzmuckyy.supabase.co"), "SUPABASE_AUTH_URL");
