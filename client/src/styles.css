@@ -416,16 +416,16 @@ input::-ms-clear {
     @apply w-full rounded-xl border border-hairline bg-white px-4 py-3 text-ink outline-none transition duration-200 placeholder:text-ink-soft focus:border-accent-500 focus:ring-4 focus:ring-accent-100;
   }
 
-  /* Primary buttons are brand green. The palette spec keeps orange for identity
-     only (logo, favicon, landing page) and amber for pending, so neither may fill
-     a button. Same fill as the My visits "Find a doctor" button. */
+  /* The deep orange, not the logo orange: at #c25400 a filled control cannot be
+     mistaken for a pale amber `pending` chip beside it, which is the collision
+     this palette has always guarded against. White label measures 4.6:1. */
   .primary-action {
     @apply rounded-full px-5 py-3 font-semibold text-white transition disabled:opacity-60;
-    background-color: var(--color-brand-600);
+    background-color: var(--color-accent-cta);
   }
 
   .primary-action:hover:not(:disabled) {
-    background-color: var(--color-brand-700);
+    background-color: var(--color-accent-700);
   }
 
   .soft-pill {
@@ -459,7 +459,7 @@ input::-ms-clear {
   .admin-hero-card,
   .shared-hero-card {
     @apply relative overflow-hidden rounded-3xl border border-hairline bg-card p-6 text-ink sm:p-8;
-    --hero-eyebrow: var(--color-brand-700);
+    --hero-eyebrow: var(--color-accent-700);
     --hero-body: var(--color-ink-soft);
   }
 

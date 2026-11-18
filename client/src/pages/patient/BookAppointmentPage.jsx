@@ -91,20 +91,16 @@ function getBookingModeLabel(doctor) {
 }
 
 function bookingModeTone(doctor) {
-  /* How a doctor takes bookings is attribute text, not a status, so it carries
-     no status colour. "Not accepting" is the inert grey state. */
-  if (!offersMethod(doctor, "SCHEDULE") && !offersMethod(doctor, "APPOINTMENT")) {
-    return "bg-canvas-muted text-ink-soft";
-  }
-  return "border border-hairline bg-white text-ink";
-}
+  const schedule = offersMethod(doctor, "SCHEDULE");
+  const appointment = offersMethod(doctor, "APPOINTMENT");
 
-function formatNextClinicDate(dateText) {
-  return new Date(`${dateText}T00:00:00`).toLocaleDateString("en-PH", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-  });
+  /* Brand hues, not status hues. How a doctor takes bookings is an attribute of
+     the doctor, not a state of anything -- and a green "By schedule" chip sitting
+     near a green "Paid" badge is how the two get read as the same kind of fact. */
+  if (schedule && appointment) return "bg-info-100 text-info-800";
+  if (appointment) return "bg-brand-100 text-brand-800";
+  if (schedule) return "bg-brand-deep-100 text-brand-deep-800";
+  return "bg-canvas-muted text-ink-soft";
 }
 
 function formatOpeningTime(time) {
@@ -119,6 +115,22 @@ function money(value) {
     style: "currency",
     currency: "PHP",
   }).format(value);
+}
+
+function doctorAccent(index) {
+  /* Purely decorative rotation so a list of doctors is not a wall of one
+     colour. Kept off the status ramps for the same reason as bookingModeTone --
+     nothing here is a state, so nothing here should look like one -- and off
+     orange, which is now the action colour: a decorative tile must not look
+     like something you can press. */
+  const accents = [
+    "border-brand-200 bg-brand-50 text-brand-800",
+    "border-brand-deep-200 bg-brand-deep-50 text-brand-deep-800",
+    "border-info-200 bg-info-50 text-info-800",
+    "border-brand-300 bg-brand-100 text-brand-900",
+  ];
+
+  return accents[index % accents.length];
 }
 
 export function BookAppointmentPage({ directoryMode = false }) {
@@ -550,6 +562,11 @@ export function BookAppointmentPage({ directoryMode = false }) {
       <div className="mt-6 space-y-6">
         {!routeDoctorId ? (
           <section className="section-card bg-white">
+            <h2 className="text-xl font-semibold tracking-tight text-ink">Our doctors</h2>
+            <p className="mt-1 text-sm leading-6 text-ink-soft">
+              View clinic details and consultation options before choosing a doctor.
+            </p>
+
             <div className="mt-5 flex flex-col gap-3 rounded-2xl border border-hairline bg-canvas-soft p-3 sm:flex-row">
               <label className="block min-w-0 flex-1 text-sm font-medium text-ink">
                 <span className="sr-only">Search doctors</span>
@@ -568,16 +585,9 @@ export function BookAppointmentPage({ directoryMode = false }) {
               />
             </div>
 
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-ink-soft">
-              <p>{filteredDoctors.length} {filteredDoctors.length === 1 ? "doctor" : "doctors"}</p>
-              {doctorSearch.trim() || selectedField !== "ALL" ? (
-                <button type="button" onClick={() => { setDoctorSearch(""); selectField("ALL"); }} className="font-semibold text-brand-800 hover:text-brand-deep-700">Clear filters</button>
-              ) : null}
-            </div>
-
-            <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              {filteredDoctors.map((doctor) => {
-                const accent = "border-hairline bg-canvas-soft";
+            <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              {filteredDoctors.map((doctor, index) => {
+                const accent = doctorAccent(index);
 
                 return (
                   <article
@@ -609,20 +619,10 @@ export function BookAppointmentPage({ directoryMode = false }) {
                         <span className="mt-2 block text-xs font-semibold text-ink-soft">
                           {doctor.roomNumber ? `Room ${doctor.roomNumber}` : "OPD clinic"}
                         </span>
-                        {doctor.acceptingToday ? (
-                          <span className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-success-800">
-                            <svg aria-hidden="true" className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="m8.5 12.5 2.4 2.4 4.6-5" /></svg>
-                            Accepting today
-                          </span>
-                        ) : doctor.nextClinicDate ? (
-                          <span className="mt-2 block text-xs font-semibold text-ink-soft">
-                            Next clinic {formatNextClinicDate(doctor.nextClinicDate)}
-                          </span>
-                        ) : null}
                         <span
                           className={`mt-3 inline-flex rounded-full px-3 py-1 text-xs font-semibold uppercase ${bookingModeTone(doctor)}`}
                         >
-                          {getBookingModeLabel(doctor) === "Not accepting" ? <svg aria-hidden="true" className="mr-1 inline h-3.5 w-3.5 align-[-2px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="9" /><path d="m5.6 5.6 12.8 12.8" /></svg> : null}{getBookingModeLabel(doctor)}
+                          {getBookingModeLabel(doctor)}
                         </span>
                         <span className="mt-4 block rounded-lg bg-brand-700 px-4 py-2 text-center text-xs font-semibold uppercase tracking-wide text-white transition group-hover:bg-brand-deep-700">
                           View profile
@@ -683,7 +683,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
 
                 <header className="min-w-0 px-5 py-8 sm:px-8 sm:py-10">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-semibold text-brand-700">
+                    <span className="text-sm font-semibold text-accent-700">
                       {getDoctorSpecialtyLabel(selectedDoctor)}
                     </span>
                   </div>
@@ -774,7 +774,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
                       <button
                         type="button"
                         onClick={() => startBooking("APPOINTMENT")}
-                        className="quiet-action w-full border-brand-300 bg-white text-brand-800"
+                        className="quiet-action w-full border-pending-300 bg-pending-50 text-pending-900"
                       >
                         Book an appointment
                       </button>
@@ -792,7 +792,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
                   <button
                     type="button"
                     onClick={resetBooking}
-                    className="mb-3 rounded-lg border border-hairline bg-white px-3 py-2 text-sm font-semibold text-ink transition hover:border-brand-300 hover:text-brand-700"
+                    className="mb-3 rounded-lg border border-hairline bg-white px-3 py-2 text-sm font-semibold text-ink transition hover:border-accent-400 hover:text-accent-700"
                   >
                     Back to doctor
                   </button>
@@ -839,7 +839,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
               {!bookingRestriction && (bookingPath === "SCHEDULE" ? (
                 <div className="mt-5 grid gap-3 rounded-lg border border-brand-200 bg-brand-50/70 p-4 sm:grid-cols-[1fr_auto] sm:items-center">
                   <div>
-                    <p className="text-sm font-semibold text-brand-700">
+                    <p className="text-sm font-semibold text-accent-700">
                       Today&apos;s clinic list
                     </p>
                     <p className="mt-1 text-lg font-semibold text-ink">

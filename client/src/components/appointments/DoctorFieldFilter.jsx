@@ -17,7 +17,7 @@ export function DoctorFieldFilter({ fields, selected, onSelect }) {
     <div className="min-w-0 sm:w-64 sm:shrink-0">
       <label className="relative block text-sm font-medium text-ink">
         <span className="sr-only">Field</span>
-        <svg aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-brand-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <svg aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-accent-700" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
           <path d="M4 7h16M7 12h10M10 17h4" />
         </svg>
         <SearchableSelect

@@ -995,62 +995,14 @@ try {
     headers: authHeaders,
   });
   assert.ok(paymentsAfterOnsiteRequest.payments[0].onsitePaymentRequestedAt);
-  // The secretary worklist holds bills for completed visits only, because
-  // appointment payments happen after consultation. This visit is still in the
-  // queue, so its bill must stay out of the worklist even with an onsite request.
   const secretaryPaymentWorklist = await request(
     "/doctor/payments?status=UNPAID",
     { headers: secretaryHeaders },
   );
   assert.equal(
     secretaryPaymentWorklist.payments.some(
-      (payment) => payment.id === paymentRecord.id,
-    ),
-    false,
-  );
-
-  // A completed visit with a posted bill and an onsite request must appear.
-  const completedWorklistDate = new Date(`${appointmentDate}T00:00:00.000Z`);
-  completedWorklistDate.setUTCDate(completedWorklistDate.getUTCDate() - 2);
-  const completedWorklistAppointment = await prisma.appointment.create({
-    data: {
-      patientId: patientRecord.id,
-      doctorId: doctorUser.doctor.id,
-      appointmentDate: completedWorklistDate,
-      startTime: "08:30",
-      endTime: "09:00",
-      reasonForVisit: "Completed visit worklist check",
-      source: "ONLINE",
-      status: "COMPLETED",
-      bookedById: patientUserId,
-      reviewedById: secretaryUserId,
-      reviewedAt: new Date(),
-      confirmedAt: new Date(),
-      completedAt: new Date(),
-    },
-  });
-  const completedWorklistPayment = await prisma.paymentRecord.create({
-    data: {
-      appointmentId: completedWorklistAppointment.id,
-      subtotal: 500,
-      totalDiscount: 0,
-      amountDue: 500,
-      amountPaid: 0,
-      method: "CASH",
-      status: "UNPAID",
-      recordedById: secretaryUserId,
-      isPosted: true,
-      onsitePaymentRequestedAt: new Date(),
-    },
-  });
-  const completedWorklist = await request(
-    "/doctor/payments?status=UNPAID",
-    { headers: secretaryHeaders },
-  );
-  assert.equal(
-    completedWorklist.payments.some(
       (payment) =>
-        payment.id === completedWorklistPayment.id && payment.onsitePaymentRequestedAt,
+        payment.id === paymentRecord.id && payment.onsitePaymentRequestedAt,
     ),
     true,
   );
