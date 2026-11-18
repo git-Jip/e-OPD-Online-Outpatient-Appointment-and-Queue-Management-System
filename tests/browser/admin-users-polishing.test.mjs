@@ -663,7 +663,7 @@ try {
   await bio.fill("x".repeat(1001));
   await bio.blur();
   await expect(bio).toHaveAttribute("aria-invalid", "true");
-  await expect(profileForm).toContainText("Short bio must contain 1000 characters or fewer.");
+  await expect(profileForm).toContainText("Professional bio must contain 1000 characters or fewer.");
   const beforeOverlongBio = profileWriteCount;
   await profileSave.click();
   assert.equal(profileWriteCount, beforeOverlongBio, "An overlong bio must not save the profile.");

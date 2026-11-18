@@ -142,7 +142,7 @@ function NavigationList({ navigation, pathname }) {
             aria-current={isActive ? "page" : undefined}
             className={`group flex min-w-0 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
               isActive
-                ? "bg-accent-cta text-white"
+                ? "bg-brand-600 text-white"
                 : "text-ink-soft hover:bg-canvas-muted hover:text-ink"
             }`}
           >
@@ -507,7 +507,7 @@ function MailboxDocumentModal({
               <LineIcon name="document" />
             </span>
             <div className="min-w-0">
-              <p className="text-sm font-semibold text-accent-700">
+              <p className="text-sm font-semibold text-brand-700">
                 Medical document
               </p>
               <h2
@@ -1043,7 +1043,7 @@ function ProfileMenu({ initials, logout, profilePath, role, userName, profilePic
         onClick={() => setOpen((current) => !current)}
         className="grid h-11 w-11 min-w-0 place-items-center rounded-xl border border-hairline bg-white transition hover:border-brand-300 hover:bg-brand-50 sm:flex sm:h-auto sm:w-auto sm:items-center sm:gap-3 sm:px-3 sm:py-2"
       >
-        <div className={`grid h-9 w-9 place-items-center bg-accent-cta text-xs font-semibold text-white ${role === "DOCTOR" ? "rounded-full" : "rounded-lg"}`}>
+        <div className={`grid h-9 w-9 place-items-center bg-brand-600 text-xs font-semibold text-white ${role === "DOCTOR" ? "rounded-full" : "rounded-lg"}`}>
           {role === "DOCTOR"
             ? <DoctorAvatar name={userName} picture={profilePicture} className="h-9 w-9" />
             : initials}

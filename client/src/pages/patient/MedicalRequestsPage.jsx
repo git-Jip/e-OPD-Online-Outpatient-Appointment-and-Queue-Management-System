@@ -276,7 +276,7 @@ function MedicalRequestDetailsModal({
               </svg>
             </span>
             <div className="min-w-0">
-              <p className="text-sm font-semibold text-accent-700">
+              <p className="text-sm font-semibold text-brand-700">
                 Medical request
               </p>
               <h2
@@ -396,7 +396,7 @@ function MedicalRequestDetailsModal({
 
             <div className="space-y-5">
               <section className="rounded-xl border border-brand-100 bg-brand-50/50 p-4 sm:p-5">
-                <p className="text-sm font-semibold text-accent-700">
+                <p className="text-sm font-semibold text-brand-700">
                   Billing summary
                 </p>
                 <div className="mt-3 flex items-end justify-between gap-4">
@@ -860,7 +860,9 @@ export function MedicalRequestsPage() {
                       <span className="mt-0.5 text-xs leading-5 text-ink-soft">{visit.doctor.specialization}</span>
                       {visit.bookingPath === "APPOINTMENT" ? (
                         <span className="mt-3 text-xs text-ink-soft">{formatClinicTime(visit.startTime)} – {formatClinicTime(visit.endTime)}</span>
-                      ) : null}
+                      ) : (
+                        <span className="mt-3 text-xs text-ink-soft">Clinic day</span>
+                      )}
                     </label>
                   );
                 })}
@@ -940,6 +942,7 @@ export function MedicalRequestsPage() {
 
             <div className="flex flex-col items-start justify-between gap-4 border-t border-hairline bg-canvas-muted/40 p-5 sm:flex-row sm:items-center sm:p-6">
               <p className="max-w-sm text-xs leading-5 text-ink-soft">Your request goes straight to your doctor. We’ll let you know when your document is ready.</p>
+              {!submitting && !visitsLoading && !selectedAppointment ? <p className="text-xs font-semibold text-ink-soft">Choose a visit to continue.</p> : !submitting && !visitsLoading && !selectedPriceRule ? <p className="text-xs font-semibold text-ink-soft">Choose a document type to continue.</p> : null}
               <button type="submit" disabled={submitting || visitsLoading || Boolean(visitsError) || priceRulesLoading || Boolean(priceRulesError) || !selectedAppointment || !selectedPriceRule} className="primary-action w-full shrink-0 sm:w-auto">
                 {submitting ? "Sending request…" : "Submit request"}
               </button>
@@ -980,7 +983,7 @@ export function MedicalRequestsPage() {
         <section className="mt-8 overflow-hidden rounded-xl border border-brand-100 bg-white">
           <div className="flex flex-wrap items-end gap-x-6 gap-y-3 border-b border-hairline p-5 sm:p-6">
             <div>
-              <p className="text-sm font-semibold text-accent-700">
+              <p className="text-sm font-semibold text-brand-700">
                 Request tracking
               </p>
               <h2 className="mt-1 text-2xl font-semibold tracking-tight text-ink">
@@ -1006,8 +1009,8 @@ export function MedicalRequestsPage() {
                     }}
                     className={`rounded-xl border px-4 py-2 text-sm font-semibold transition ${
                       selected
-                        ? "border-brand-600 bg-accent-cta text-white"
-                        : "border-hairline bg-white text-ink-soft hover:border-accent-400 hover:text-accent-700"
+                        ? "border-brand-600 bg-brand-600 text-white"
+                        : "border-hairline bg-white text-ink-soft hover:border-brand-300 hover:text-brand-700"
                     }`}
                   >
                     {filter.label} ({filterCount(filter.value)})
