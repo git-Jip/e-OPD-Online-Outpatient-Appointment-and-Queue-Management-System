@@ -157,7 +157,7 @@ export function AppointmentScheduler({
     <section className="mt-5 overflow-hidden rounded-xl border border-hairline bg-white">
       <header className="flex flex-wrap items-start justify-between gap-3 border-b border-hairline px-5 py-4 sm:px-6">
         <div>
-          <p className="text-sm font-semibold text-brand-700">
+          <p className="text-sm font-semibold text-accent-700">
             Preferred schedule
           </p>
           <h3 className="mt-1 text-lg font-semibold text-ink">
@@ -223,7 +223,7 @@ export function AppointmentScheduler({
                   aria-current={isToday ? "date" : undefined}
                   className={`relative grid h-10 place-items-center rounded-lg text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
                     isSelected
-                      ? "bg-brand-600 text-white"
+                      ? "bg-accent-cta text-white"
                       : isPast
                         ? "cursor-not-allowed text-neutral-300 line-through"
                         : "text-ink hover:bg-brand-50 hover:text-brand-800"
@@ -292,7 +292,7 @@ export function AppointmentScheduler({
                   title={blockedLabel ? `This time is ${blockedLabel}.` : undefined}
                   className={`rounded-lg border px-3 py-2.5 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 ${
                     isSelected
-                      ? "border-brand-deep-700 bg-brand-600 text-white"
+                      ? "border-brand-deep-700 bg-accent-cta text-white"
                       : blockedReason
                         ? "cursor-not-allowed border-hairline bg-canvas-soft text-neutral-400"
                         : isDisabled

@@ -240,7 +240,7 @@ function PatientProfileContent() {
         >
           <div className="mb-1 sm:col-span-2">
             <div className="flex items-center gap-3">
-              <span className="grid h-9 w-9 place-items-center rounded-2xl bg-brand-600 text-sm font-semibold text-white">
+              <span className="grid h-9 w-9 place-items-center rounded-2xl bg-accent-cta text-sm font-semibold text-white">
                 1
               </span>
               <h2 className="text-lg font-semibold tracking-tight text-ink">

@@ -42,7 +42,7 @@ function ConsultationHours({ method, groups }) {
                           : "Clinic hours not published"}
                       </p>
                       {isQueue && openingTime ? (
-                        <p className="mt-1 text-xs text-ink-soft">Registration opens at {formatClinicTime(openingTime) === "12:00 AM" ? "midnight" : formatClinicTime(openingTime)}</p>
+                        <p className="mt-1 text-xs text-ink-soft">Registration opens at {formatClinicTime(openingTime)}</p>
                       ) : !isQueue && session.slotDurationMinutes ? (
                         <p className="mt-1 text-xs text-ink-soft">{session.slotDurationMinutes}-minute visits</p>
                       ) : null}

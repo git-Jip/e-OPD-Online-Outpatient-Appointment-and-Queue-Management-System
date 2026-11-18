@@ -27,7 +27,7 @@ export function AppointmentPriorityFields({ category, file, fileError, onCategor
             <button
               type="button"
               onClick={() => { if (fileInputRef.current) fileInputRef.current.value = ""; onClearFile(); }}
-              className="text-sm font-medium text-brand-700 underline underline-offset-2"
+              className="text-sm font-medium text-accent-700 underline underline-offset-2"
             >
               {file ? "Remove document" : "Continue without a document"}
             </button>

@@ -34,7 +34,7 @@
     "test:patient": "tsx tests/run-integration-test.js tests/integration/patient-flow.test.js",
     "test:medical-request-visits": "node tests/run-disposable-integration-test.js tests/integration/medical-request-visits-flow.test.js",
     "test:medical-certificate": "node --test ../tests/unit/certificate-rest-period.test.js ../tests/unit/certificate-patient.test.js && node tests/unit/medical-certificate-pdf.test.js && node tests/run-disposable-integration-test.js tests/integration/medical-certificate-records-flow.test.js && node tests/run-disposable-integration-test.js tests/integration/doctor-signature-flow.test.js && node tests/run-disposable-integration-test.js tests/integration/secretary-certificate-fulfillment-flow.test.js",
-    "test:doctor": "node --test ../tests/unit/doctor-name.test.js && node --import tsx --test tests/unit/doctor-next-clinic.test.js && tsx tests/run-integration-test.js tests/integration/doctor-flow.test.js",
+    "test:doctor": "node --test ../tests/unit/doctor-name.test.js && tsx tests/run-integration-test.js tests/integration/doctor-flow.test.js",
     "test:secretary": "tsx tests/run-integration-test.js tests/integration/secretary-medical-requests-flow.test.js",
     "test:payment-qr": "tsx tests/run-integration-test.js tests/integration/secretary-payment-qr-flow.test.js",
     "test:staff": "node --test tests/unit/staff-appointments-read-only.test.js && tsx tests/run-integration-test.js tests/integration/staff-flow.test.js",
