@@ -999,12 +999,13 @@ try {
     "/doctor/payments?status=UNPAID",
     { headers: secretaryHeaders },
   );
+  // The secretary worklist lists bills only for completed visits, so this in-queue visit stays off it.
   assert.equal(
     secretaryPaymentWorklist.payments.some(
       (payment) =>
         payment.id === paymentRecord.id && payment.onsitePaymentRequestedAt,
     ),
-    true,
+    false,
   );
 
   const onlinePaymentChoice = await request(
@@ -1078,6 +1079,15 @@ try {
       lifecycle: "ACTIVE",
     },
   });
+  const completedVisitWorklist = await request(
+    "/doctor/payments?status=UNPAID",
+    { headers: secretaryHeaders },
+  );
+  assert.equal(
+    completedVisitWorklist.payments.some((payment) => payment.id === onlineSyncPayment.id),
+    true,
+  );
+
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url, options) => {
     if (String(url).includes(onlineSyncPayment.paymongoCheckoutSessionId)) {

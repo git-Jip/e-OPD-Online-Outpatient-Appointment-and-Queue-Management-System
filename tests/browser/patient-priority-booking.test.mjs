@@ -90,7 +90,7 @@ let documentCalls = 0;
 let reviewed = false;
 const pdf = Buffer.from("%PDF-1.4\nFictional test ID");
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP6kAAAAASUVORK5CYII=", "base64");
-const doctor = { id: doctorId, name: "Demo Doctor", specialization: "General OPD", methods: ["SCHEDULE", "APPOINTMENT"], roomNumber: "101", clinicSchedule: [{ dayOfWeek: "SUNDAY", bookingOpensAt: "06:00" }] };
+const doctor = { id: doctorId, name: "Demo Doctor", specialization: "General OPD", methods: ["SCHEDULE", "APPOINTMENT"], roomNumber: "101", acceptingToday: true, clinicSchedule: [{ dayOfWeek: "SUNDAY", bookingOpensAt: "06:00" }] };
 const otherDoctor = { ...doctor, id: "44444444-4444-4444-8444-444444444444", name: "Other Doctor" };
 await context.route("**/api/**", async (route) => {
   const req = route.request();
