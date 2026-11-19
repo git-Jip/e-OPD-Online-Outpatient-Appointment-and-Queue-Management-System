@@ -140,6 +140,7 @@ try {
   assert.equal(dismissals, 1);
   await page.goto(`${origin}/patient/appointments`);
   await page.waitForTimeout(1800);
+  await expect(page.getByRole("link", { name: "Read patient feedback", exact: true })).toHaveCount(0);
   if (previews) await page.screenshot({ path: path.join(previews, "patientAppointmentsBeforeSubmit.png") });
   await expect(dialog).toHaveCount(0);
   await page.getByRole("button", { name: "History", exact: true }).click();
@@ -186,7 +187,7 @@ try {
   console.log("PASS keyboard rating, failed save retry, and preserved feedback draft.");
   await page.reload();
   await expect(page.getByText("Feedback submitted — thank you.", { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Read patient feedback", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Read patient feedback", exact: true })).toHaveCount(0);
   if (previews) await page.screenshot({ path: path.join(previews, "patientAppointmentsAfterSubmit.png") });
   await expect(dialog).toHaveCount(0);
   await page.goto(`${origin}/admin/feedback`);
