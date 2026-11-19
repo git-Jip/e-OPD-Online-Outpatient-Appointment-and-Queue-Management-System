@@ -236,6 +236,15 @@
   text-align: center;
 }
 
+/* A service with no licensed photograph yet keeps the same card size. */
+.landing-service-placeholder::before {
+  display: block;
+  aspect-ratio: 3 / 4;
+  border-radius: .75rem;
+  background: linear-gradient(160deg, var(--color-brand-deep-50), var(--color-brand-deep-100));
+  content: "";
+}
+
 /* Keyboard focus, touch and reduced motion use the native scrollable row. */
 @media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
   .landing-service-gallery:not(:focus-within) {

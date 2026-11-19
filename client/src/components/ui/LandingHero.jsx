@@ -9,8 +9,8 @@ export function LandingHero({ tagline, title, description, images, className = "
           </p>
           <h1>{title}</h1>
           <p className="landing-hero-description">{description}</p>
-          <a className="landing-explore" href="#what-you-can-do">
-            Explore your patient portal
+          <a className="landing-explore" href="#services">
+            Our OPD Services
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none">
               <path
                 d="M4 12h15m-6-6 6 6-6 6"

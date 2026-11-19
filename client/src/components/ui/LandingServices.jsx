@@ -1,26 +1,26 @@
-import laboratory from "../../assets/services/clinical-laboratory.webp";
-import microscopy from "../../assets/services/clinical-microscopy.webp";
 import ecg from "../../assets/services/ecg.webp";
 import consultation from "../../assets/services/medical-consultation.webp";
 import ultrasound from "../../assets/services/obstetrics-gynecology.webp";
 import pediatrics from "../../assets/services/pediatrics.webp";
 import surgery from "../../assets/services/surgery.webp";
-import xRay from "../../assets/services/x-ray.webp";
 
-const labPhoto = { src: laboratory, alt: "Yellow-capped blood sample tubes in a laboratory rack" };
 const consultationPhoto = { src: consultation, alt: "A clinician measuring an adult patient's blood pressure" };
 
+/* Services without a licensed photograph yet render as a plain panel of the same
+ * size, rather than borrowing an unrelated image. */
 const services = [
-  { name: "Clinical Chemistry", ...labPhoto },
-  { name: "Clinical Microscopy", src: microscopy, alt: "A scientist examining a sample with a microscope" },
-  { name: "ECG", src: ecg, alt: "Hands holding a printed electrocardiogram tracing" },
-  { name: "General Medicine", ...consultationPhoto },
-  { name: "Hematology Tests", ...labPhoto },
+  { name: "Gastroenterology" },
+  { name: "Cardiology", src: ecg, alt: "Hands holding a printed electrocardiogram tracing" },
+  { name: "Pulmonology" },
+  { name: "Oncology" },
+  { name: "Endocrinology" },
+  { name: "Nephrology" },
   { name: "Internal Medicine", ...consultationPhoto },
-  { name: "Obstetrics and Gynecology", src: ultrasound, alt: "A clinician using an ultrasound probe during a prenatal exam" },
-  { name: "Pediatrics", src: pediatrics, alt: "A clinician examining a child with a stethoscope" },
   { name: "Surgery", src: surgery, alt: "Masked surgeons working together in an operating room" },
-  { name: "X-ray", src: xRay, alt: "A technician adjusting an overhead X-ray machine" },
+  { name: "Urology" },
+  { name: "General Orthopedics" },
+  { name: "Pediatrics", src: pediatrics, alt: "A clinician examining a child with a stethoscope" },
+  { name: "Obstetrics-Gynecology", src: ultrasound, alt: "A clinician using an ultrasound probe during a prenatal exam" },
 ];
 
 function ServicePhotos({ duplicate = false }) {
@@ -28,15 +28,17 @@ function ServicePhotos({ duplicate = false }) {
     <ul className="landing-service-group" aria-hidden={duplicate || undefined}>
       {services.map(({ name, src, alt }) => (
         <li key={name}>
-          <figure className="landing-service-photo">
-            <img
-              src={src}
-              alt={duplicate ? "" : alt}
-              width="640"
-              height="853"
-              decoding="async"
-              fetchPriority="low"
-            />
+          <figure className={`landing-service-photo${src ? "" : " landing-service-placeholder"}`}>
+            {src ? (
+              <img
+                src={src}
+                alt={duplicate ? "" : alt}
+                width="640"
+                height="853"
+                decoding="async"
+                fetchPriority="low"
+              />
+            ) : null}
             <figcaption>{name}</figcaption>
           </figure>
         </li>
@@ -50,12 +52,12 @@ export function LandingServices() {
     <section id="services" className="public-anchor-offset landing-section landing-hospital-services">
       <div className="landing-container">
         <div className="landing-section-heading">
-          <h2>Services</h2>
-          <p>Explore the hospital’s medical, laboratory, and diagnostic services.</p>
+          <h2>Our OPD Services</h2>
+          <p>Explore the hospital’s outpatient medical specialties.</p>
         </div>
       </div>
 
-      <div className="landing-service-gallery" role="region" aria-label="Hospital service photographs" tabIndex={0}>
+      <div className="landing-service-gallery" role="region" aria-label="Hospital outpatient services" tabIndex={0}>
         <div className="landing-service-track">
           <ServicePhotos />
           <ServicePhotos duplicate />
