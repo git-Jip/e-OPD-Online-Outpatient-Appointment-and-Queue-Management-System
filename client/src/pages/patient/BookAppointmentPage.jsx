@@ -5,7 +5,6 @@ import { AppointmentScheduler } from "../../components/appointments/AppointmentS
 import { AppointmentPriorityFields } from "../../components/appointments/AppointmentPriorityFields.jsx";
 import { PatientConcernFields } from "../../components/appointments/PatientConcernFields.jsx";
 import { DoctorFieldFilter } from "../../components/appointments/DoctorFieldFilter.jsx";
-import { DoctorConsultationSchedule } from "../../components/appointments/DoctorConsultationSchedule.jsx";
 import { FormDialog } from "../../components/common/FormDialog.jsx";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
@@ -18,9 +17,10 @@ import {
   getDoctors,
   getPatientBookingOverview,
 } from "../../services/patientService.js";
-import { getHospitalDateText } from "../../utils/date.js";
+import { formatLongDate, getHospitalDateText } from "../../utils/date.js";
 import { concernText } from "../../../../shared/patientConcerns.js";
 import { DoctorAvatar } from "../../components/doctor/DoctorAvatar.jsx";
+import { clinicDays, formatClinicDay, formatClinicTime } from "../../utils/weeklySchedule.js";
 
 const today = getHospitalDateText();
 const dailyVisitLimitMessage = "You already have a visit on this date. You can book another day.";
@@ -60,47 +60,130 @@ function offersMethod(doctor, method) {
   return getDoctorMethods(doctor).includes(method);
 }
 
-function getDoctorDescription(doctor) {
-  const field = getDoctorField(doctor).toLowerCase();
-  const schedule = offersMethod(doctor, "SCHEDULE");
-  const appointment = offersMethod(doctor, "APPOINTMENT");
+const weekdayNames = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
+const statusFilters = [
+  { key: "ALL", label: "All" },
+  { key: "open", label: "Accepting today" },
+  { key: "next", label: "Next clinic" },
+  { key: "closed", label: "Not accepting" },
+];
+const nextClinicDateFormatter = new Intl.DateTimeFormat("en-PH", {
+  timeZone: "Asia/Manila", weekday: "short", month: "short", day: "numeric",
+});
 
-  if (schedule && appointment) {
-    return `Accepts ${field} visits by clinic schedule or appointment.`;
+/* Directory status. The words come from the doctor's published weekly windows, so
+ * they say when to come; the booking step still checks live availability. */
+function getDoctorStatus(doctor) {
+  if (doctor.acceptingToday) {
+    return {
+      key: "open",
+      label: doctor.acceptingTodayUntil
+        ? `Accepting today · until ${formatClinicTime(doctor.acceptingTodayUntil)}`
+        : "Accepting today",
+      icon: "check",
+      className: "text-success-800",
+    };
   }
 
-  if (appointment) {
-    return `Accepts ${field} OPD visits by appointment.`;
+  if (doctor.nextClinicDate) {
+    const [year, month, day] = doctor.nextClinicDate.split("-").map(Number);
+    const label = nextClinicDateFormatter.format(new Date(Date.UTC(year, month - 1, day, 12)));
+    return { key: "next", label: `Next clinic · ${label}`, icon: "calendar", className: "text-ink" };
   }
 
-  if (schedule) {
-    return `Available for ${field} OPD consultations.`;
-  }
-
-  return `No ${field} clinic days are published right now.`;
+  return { key: "closed", label: "Not accepting", icon: "ban", className: "text-ink-soft" };
 }
 
-function getBookingModeLabel(doctor) {
-  const schedule = offersMethod(doctor, "SCHEDULE");
-  const appointment = offersMethod(doctor, "APPOINTMENT");
+function StatusIcon({ name }) {
+  const shapes = {
+    check: (<><circle cx="12" cy="12" r="9" /><path d="M8.5 12.5l2.3 2.3 4.7-5" /></>),
+    calendar: (<><rect x="4" y="5" width="16" height="15" rx="2.5" /><path d="M4 10h16M9 3v4M15 3v4" /></>),
+    ban: (<><circle cx="12" cy="12" r="9" /><path d="M5.7 5.7l12.6 12.6" /></>),
+  };
 
-  if (schedule && appointment) return "By schedule + By appointment";
-  if (appointment) return "By appointment";
-  if (schedule) return "By schedule";
-  return "Not accepting";
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="mt-0.5 h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      {shapes[name]}
+    </svg>
+  );
 }
 
-function bookingModeTone(doctor) {
-  const schedule = offersMethod(doctor, "SCHEDULE");
-  const appointment = offersMethod(doctor, "APPOINTMENT");
+/* Each published window is one entry under its weekday, labelled with the booking type
+ * that uses it, so the two types' hours are never read as one. */
+function entryNotes(entry) {
+  const notes = [];
+  if (entry.method === "SCHEDULE" && entry.bookingOpensAt) {
+    notes.push(`Registration opens at ${formatClinicTime(entry.bookingOpensAt)}`);
+  }
+  if (entry.method === "APPOINTMENT" && entry.slotDurationMinutes) {
+    notes.push(`${entry.slotDurationMinutes}-minute visits`);
+  }
+  if (entry.effectiveFrom > today) {
+    notes.push(`From ${formatLongDate(entry.effectiveFrom)}${entry.effectiveUntil ? ` through ${formatLongDate(entry.effectiveUntil)}` : ""}`);
+  } else if (entry.effectiveUntil) {
+    notes.push(`Until ${formatLongDate(entry.effectiveUntil)}`);
+  }
+  return notes;
+}
 
-  /* Brand hues, not status hues. How a doctor takes bookings is an attribute of
-     the doctor, not a state of anything -- and a green "By schedule" chip sitting
-     near a green "Paid" badge is how the two get read as the same kind of fact. */
-  if (schedule && appointment) return "bg-info-100 text-info-800";
-  if (appointment) return "bg-brand-100 text-brand-800";
-  if (schedule) return "bg-brand-deep-100 text-brand-deep-800";
-  return "bg-canvas-muted text-ink-soft";
+/* One row per weekday, Monday first. Each row lists its windows in time order. */
+function getClinicDayRows(doctor) {
+  const entriesFor = (groups, method) => (groups ?? []).flatMap((group) =>
+    (group.sessions ?? []).map((session) => ({
+      dayOfWeek: group.dayOfWeek,
+      method,
+      startTime: session.startTime,
+      endTime: session.endTime,
+      bookingOpensAt: session.bookingOpensAt ?? group.bookingOpensAt,
+      slotDurationMinutes: session.slotDurationMinutes,
+      effectiveFrom: session.effectiveFrom,
+      effectiveUntil: session.effectiveUntil,
+    })));
+  const entries = [
+    ...entriesFor(doctor.clinicSchedule, "SCHEDULE"),
+    ...entriesFor(doctor.appointmentSchedule, "APPOINTMENT"),
+  ];
+  const todayDayOfWeek = weekdayNames[new Date(`${today}T00:00:00Z`).getUTCDay()];
+
+  return clinicDays.map((dayOfWeek) => ({
+    dayOfWeek,
+    label: formatClinicDay(dayOfWeek),
+    isToday: dayOfWeek === todayDayOfWeek,
+    entries: entries
+      .filter((entry) => entry.dayOfWeek === dayOfWeek)
+      .sort((left, right) => left.startTime.localeCompare(right.startTime)
+        || left.endTime.localeCompare(right.endTime)
+        || (left.method === right.method ? 0 : left.method === "SCHEDULE" ? -1 : 1))
+      .map((entry) => ({ ...entry, notes: entryNotes(entry) })),
+  }));
+}
+
+/* Fees follow the booking types the doctor offers. One figure is shown when both
+ * types charge the same amount. */
+function getFeeSummary(doctor) {
+  const rows = [];
+  if (offersMethod(doctor, "SCHEDULE")) {
+    rows.push({ label: "By schedule", amount: doctor.scheduleConsultationPriceRule?.amount });
+  }
+  if (offersMethod(doctor, "APPOINTMENT")) {
+    rows.push({ label: "By appointment", amount: doctor.consultationPriceRule?.amount });
+  }
+  const amounts = rows.map((row) => row.amount);
+  const same = amounts.length > 0 && amounts.every((amount) => amount !== undefined && amount === amounts[0]);
+  return { rows, same };
+}
+
+/* Decorative rotation so a list of doctors is not one colour. Kept off the status
+ * ramps and off orange, the action colour, so a tile never looks pressable. */
+function doctorAvatarTone(index) {
+  const tones = [
+    "border-brand-200 bg-brand-50 text-brand-800",
+    "border-brand-deep-200 bg-brand-deep-50 text-brand-deep-800",
+    "border-info-200 bg-info-50 text-info-800",
+    "border-brand-300 bg-brand-100 text-brand-900",
+  ];
+
+  return tones[index % tones.length];
 }
 
 function formatOpeningTime(time) {
@@ -117,22 +200,6 @@ function money(value) {
   }).format(value);
 }
 
-function doctorAccent(index) {
-  /* Purely decorative rotation so a list of doctors is not a wall of one
-     colour. Kept off the status ramps for the same reason as bookingModeTone --
-     nothing here is a state, so nothing here should look like one -- and off
-     orange, which is now the action colour: a decorative tile must not look
-     like something you can press. */
-  const accents = [
-    "border-brand-200 bg-brand-50 text-brand-800",
-    "border-brand-deep-200 bg-brand-deep-50 text-brand-deep-800",
-    "border-info-200 bg-info-50 text-info-800",
-    "border-brand-300 bg-brand-100 text-brand-900",
-  ];
-
-  return accents[index % accents.length];
-}
-
 export function BookAppointmentPage({ directoryMode = false }) {
   const navigate = useNavigate();
   const { doctorId: routeDoctorId = "" } = useParams();
@@ -142,6 +209,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
   const [doctors, setDoctors] = useState([]);
   const [doctorSearch, setDoctorSearch] = useState("");
   const [selectedField, setSelectedField] = useState("ALL");
+  const [statusFilter, setStatusFilter] = useState("ALL");
   const [doctorId, setDoctorId] = useState(routeDoctorId);
   const [isScheduling, setIsScheduling] = useState(false);
   const [bookingPath, setBookingPath] = useState("");
@@ -378,7 +446,10 @@ export function BookAppointmentPage({ directoryMode = false }) {
   const todayClinic = todayClinicAvailability?.doctorId === doctorId
     ? todayClinicAvailability
     : null;
-  const canJoinTodayClinic = todayClinic?.hasClinicSchedule === true;
+  const canJoinTodayClinic = todayClinic?.hasClinicSchedule === true && selectedDoctor?.acceptingToday === true;
+  const selectedStatus = selectedDoctor ? getDoctorStatus(selectedDoctor) : null;
+  const clinicRows = selectedDoctor ? getClinicDayRows(selectedDoctor) : [];
+  const fee = selectedDoctor ? getFeeSummary(selectedDoctor) : { rows: [], same: false };
 
   useEffect(() => {
     if (isScheduling || !offersMethod(selectedDoctor, "SCHEDULE")) return undefined;
@@ -409,11 +480,12 @@ export function BookAppointmentPage({ directoryMode = false }) {
       const terms = doctorSearch.trim().toLocaleLowerCase().split(/\s+/).filter(term => term && !/^dr\.?$/u.test(term));
       return doctors.filter((doctor) => {
         if (selectedField !== "ALL" && getDoctorField(doctor) !== selectedField) return false;
+        if (statusFilter !== "ALL" && getDoctorStatus(doctor).key !== statusFilter) return false;
         const searchable = `${getDoctorTitle(doctor.name)} ${getDoctorSpecialtyLabel(doctor)}`.toLocaleLowerCase();
         return terms.every((term) => searchable.includes(term));
       });
     },
-    [doctors, selectedField, doctorSearch],
+    [doctors, selectedField, doctorSearch, statusFilter],
   );
 
   function resetBooking() {
@@ -585,53 +657,63 @@ export function BookAppointmentPage({ directoryMode = false }) {
               />
             </div>
 
-            <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              {filteredDoctors.map((doctor, index) => {
-                const accent = doctorAccent(index);
+            <div role="group" aria-label="Filter by availability" className="mt-4 flex flex-wrap gap-2">
+              {statusFilters.map((filter) => (
+                <button
+                  key={filter.key}
+                  type="button"
+                  aria-pressed={statusFilter === filter.key}
+                  onClick={() => setStatusFilter(filter.key)}
+                  className="h-10 rounded-full border border-hairline bg-white px-4 text-sm font-medium text-ink transition hover:border-brand-200 focus-visible:outline-2 focus-visible:outline-brand-600 aria-pressed:border-brand-300 aria-pressed:bg-brand-100 aria-pressed:text-brand-800"
+                >
+                  {filter.label}
+                </button>
+              ))}
+            </div>
 
-                return (
-                  <article
-                    key={doctor.id}
-                    className="group overflow-hidden rounded-lg border border-hairline bg-white p-2 text-left transition hover:border-brand-300 "
-                  >
-                    <button
-                      type="button"
-                      onClick={() => openDoctorProfile(doctor.id)}
-                      className="block w-full text-left"
-                    >
-                      <span
-                        className={`grid h-44 place-items-center rounded-lg border ${accent}`}
+            <p aria-live="polite" className="mt-5 text-sm text-ink-soft">
+              {filteredDoctors.length} {filteredDoctors.length === 1 ? "doctor" : "doctors"}
+            </p>
+
+            <div className="@container mt-3">
+              <ul aria-label="Doctors" className="grid auto-rows-fr grid-cols-1 gap-4 @md:grid-cols-2 @3xl:grid-cols-3">
+                {filteredDoctors.map((doctor, index) => {
+                  const status = getDoctorStatus(doctor);
+
+                  return (
+                    <li key={doctor.id} className="flex">
+                      <button
+                        type="button"
+                        onClick={() => openDoctorProfile(doctor.id)}
+                        className="flex h-full w-full gap-4 rounded-3xl border border-hairline bg-white p-4 text-left transition hover:border-brand-300 focus-visible:outline-2 focus-visible:outline-brand-600 @md:flex-col @md:gap-5 @md:p-5"
                       >
-                        <DoctorAvatar name={getDoctorTitle(doctor.name)} picture={doctor.profilePicture}
-                          className="h-32 w-32 border-4 border-white bg-white text-3xl font-semibold text-brand-800" />
-                      </span>
-
-                      <span className="block px-2 pb-2 pt-3">
-                        <span className="block text-[0.7rem] font-semibold uppercase tracking-wide text-ink-soft">
-                          {getDoctorSpecialtyLabel(doctor)}
+                        <DoctorAvatar
+                          name={getDoctorTitle(doctor.name)}
+                          picture={doctor.profilePicture}
+                          className={`h-14 w-14 border text-lg font-semibold @md:h-16 @md:w-16 ${doctorAvatarTone(index)}`}
+                        />
+                        <span className="flex min-w-0 flex-1 flex-col gap-3">
+                          <span className="min-w-0">
+                            <span className="block text-lg font-semibold leading-snug text-ink [overflow-wrap:anywhere]">
+                              {getDoctorTitle(doctor.name)}
+                            </span>
+                            <span className="mt-1 block text-sm leading-5 text-ink-soft">
+                              {getDoctorSpecialtyLabel(doctor)}
+                            </span>
+                          </span>
+                          <span className={`inline-flex items-start gap-2 text-sm font-medium leading-5 ${status.className}`}>
+                            <StatusIcon name={status.icon} />
+                            {status.label}
+                          </span>
+                          <span className="mt-auto border-t border-hairline pt-3 text-sm text-ink-soft">
+                            {doctor.roomNumber ? `Room ${doctor.roomNumber}` : "OPD clinic"}
+                          </span>
                         </span>
-                        <span className="mt-1 block text-base font-semibold text-brand-800">
-                          {getDoctorTitle(doctor.name)}
-                        </span>
-                        <span className="mt-2 block min-h-10 text-sm leading-5 text-ink-soft">
-                          {getDoctorDescription(doctor)}
-                        </span>
-                        <span className="mt-2 block text-xs font-semibold text-ink-soft">
-                          {doctor.roomNumber ? `Room ${doctor.roomNumber}` : "OPD clinic"}
-                        </span>
-                        <span
-                          className={`mt-3 inline-flex rounded-full px-3 py-1 text-xs font-semibold uppercase ${bookingModeTone(doctor)}`}
-                        >
-                          {getBookingModeLabel(doctor)}
-                        </span>
-                        <span className="mt-4 block rounded-lg bg-brand-700 px-4 py-2 text-center text-xs font-semibold uppercase tracking-wide text-white transition group-hover:bg-brand-deep-700">
-                          View profile
-                        </span>
-                      </span>
-                    </button>
-                  </article>
-                );
-              })}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
 
             {loadingDoctors ? (
@@ -640,9 +722,9 @@ export function BookAppointmentPage({ directoryMode = false }) {
 
             {!loadingDoctors && filteredDoctors.length === 0 ? (
               <div className="patient-empty-state mt-5">
-                {doctorSearch.trim()
-                  ? "No doctors match your search and selected field."
-                  : "No doctors are listed under this field."}
+                {doctorSearch.trim() || selectedField !== "ALL" || statusFilter !== "ALL"
+                  ? "No doctors match your search and filters."
+                  : "No doctors are listed yet."}
               </div>
             ) : null}
           </section>
@@ -664,92 +746,116 @@ export function BookAppointmentPage({ directoryMode = false }) {
               </button>
             </section>
           ) : (
-            <section className="overflow-hidden rounded-lg border border-hairline bg-white">
-              <div className="border-b border-hairline px-5 py-4 sm:px-8">
+            <section className="overflow-hidden rounded-3xl border border-hairline bg-white">
+              <div className="px-5 pt-5 sm:px-8 sm:pt-6">
                 <button
                   type="button"
                   onClick={() => navigate(doctorDirectoryPath)}
-                  className="text-sm font-semibold text-brand-800 hover:text-brand-deep-700"
+                  className="inline-flex items-center gap-2 text-sm font-semibold text-brand-800 transition hover:text-brand-deep-700"
                 >
+                  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M15 6l-6 6 6 6" />
+                  </svg>
                   Back to doctors
                 </button>
               </div>
 
-              <div className="grid lg:grid-cols-[18rem_minmax(0,1fr)]">
-                <div className="grid min-h-64 place-items-center border-b border-hairline bg-brand-50 p-6 lg:border-b-0 lg:border-r">
-                  <DoctorAvatar name={getDoctorTitle(selectedDoctor.name)} picture={selectedDoctor.profilePicture}
-                    className="h-40 w-40 border-4 border-white bg-white text-4xl font-semibold text-brand-800 sm:h-48 sm:w-48" />
-                </div>
-
-                <header className="min-w-0 px-5 py-8 sm:px-8 sm:py-10">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-semibold text-accent-700">
+              <header className="mt-5 bg-brand-50 px-5 py-8 sm:px-8 sm:py-10">
+                <div className="flex flex-col gap-6 sm:flex-row sm:items-center">
+                  <DoctorAvatar
+                    name={getDoctorTitle(selectedDoctor.name)}
+                    picture={selectedDoctor.profilePicture}
+                    className="h-28 w-28 border-4 border-white bg-white text-4xl font-semibold text-brand-800 sm:h-32 sm:w-32"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-base font-semibold text-accent-700">
                       {getDoctorSpecialtyLabel(selectedDoctor)}
+                    </p>
+                    <h1 className="mt-1 text-3xl font-semibold tracking-tight text-ink [overflow-wrap:anywhere] sm:text-4xl">
+                      {getDoctorTitle(selectedDoctor.name)}
+                    </h1>
+                    <p className="mt-2 text-base text-ink-soft">
+                      {selectedDoctor.roomNumber ? `Room ${selectedDoctor.roomNumber}` : "To be assigned"}
+                    </p>
+                    <span className={`mt-4 inline-flex items-start gap-2 rounded-xl bg-white px-3.5 py-2 text-base font-medium ${selectedStatus.className}`}>
+                      <StatusIcon name={selectedStatus.icon} />
+                      {selectedStatus.label}
                     </span>
                   </div>
-                  <h1 className="mt-3 text-3xl font-semibold tracking-tight text-ink sm:text-4xl">
-                    {getDoctorTitle(selectedDoctor.name)}
-                  </h1>
-                  {selectedDoctor.bio?.trim() ? (
-                    <p className="mt-3 max-w-2xl whitespace-pre-line text-base leading-7 text-ink-soft [overflow-wrap:anywhere]">
-                      {selectedDoctor.bio}
-                    </p>
-                  ) : null}
-                  <dl className="mt-7 grid gap-x-8 gap-y-5 border-t border-hairline pt-6 sm:grid-cols-3">
-                    <div>
-                      <dt className="text-xs font-semibold uppercase text-ink-soft">Clinic room</dt>
-                      <dd className="mt-1 font-semibold text-ink">
-                        {selectedDoctor.roomNumber ? `Room ${selectedDoctor.roomNumber}` : "To be assigned"}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-xs font-semibold uppercase text-ink-soft">Consultation type</dt>
-                      <dd className="mt-1 font-semibold text-ink">
-                        {getBookingModeLabel(selectedDoctor)}
-                      </dd>
-                    </div>
-                  </dl>
-                </header>
-              </div>
-
-              <div className="grid border-t border-hairline lg:grid-cols-[minmax(0,1fr)_22rem]">
-                <div className="px-5 py-7 sm:px-8">
-                  <DoctorConsultationSchedule doctor={selectedDoctor} />
                 </div>
-
-                <aside className="border-t border-hairline bg-canvas-soft px-5 py-7 sm:px-8 lg:border-l lg:border-t-0">
-                  <p className="text-sm font-medium text-ink-soft">
-                    Consultation fee
+                {selectedDoctor.bio?.trim() ? (
+                  <p className="mt-6 max-w-2xl whitespace-pre-line text-base leading-7 text-ink-soft [overflow-wrap:anywhere]">
+                    {selectedDoctor.bio}
                   </p>
-                  <div className="mt-3 space-y-3">
-                    {offersMethod(selectedDoctor, "SCHEDULE") ? (
-                      <div className="flex items-start justify-between gap-4 border-b border-hairline pb-3">
-                        <span className="text-sm font-semibold text-ink-soft">By schedule</span>
-                        <span className="font-semibold text-ink">
-                          {selectedDoctor.scheduleConsultationPriceRule
-                            ? money(selectedDoctor.scheduleConsultationPriceRule.amount)
-                            : "Not set"}
-                        </span>
+                ) : null}
+              </header>
+
+              <div className="grid gap-5 p-5 sm:p-8 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+                <section aria-labelledby="clinic-hours-heading" className="min-w-0 rounded-2xl border border-hairline bg-white p-5 sm:p-6">
+                  <h2 id="clinic-hours-heading" className="text-xl font-semibold text-ink">Clinic hours</h2>
+                  <div className="mt-4 divide-y divide-hairline">
+                    {clinicRows.map((row) => (
+                      <div
+                        key={row.dayOfWeek}
+                        className={`grid gap-x-4 gap-y-3 py-4 sm:grid-cols-[7.5rem_minmax(0,1fr)] ${row.isToday ? "-mx-3 rounded-xl bg-brand-50 px-3" : ""}`}
+                      >
+                        <p className={`flex flex-wrap items-center gap-2 text-base ${row.entries.length ? "font-semibold text-ink" : "text-ink-soft"}`}>
+                          {row.label}
+                          {row.isToday ? (
+                            <span className="rounded-full bg-white px-2.5 py-0.5 text-xs font-semibold text-brand-800">Today</span>
+                          ) : null}
+                        </p>
+                        {row.entries.length ? (
+                          <ul aria-label={`${row.label} clinic hours`} className="space-y-3">
+                            {row.entries.map((entry, index) => (
+                              <li key={`${entry.method}-${index}`}>
+                                <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-base font-medium text-ink">
+                                  <span>{formatClinicTime(entry.startTime)} – {formatClinicTime(entry.endTime)}</span>
+                                  <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${entry.method === "SCHEDULE" ? "bg-brand-deep-100 text-brand-deep-800" : "bg-brand-100 text-brand-800"}`}>
+                                    {entry.method === "SCHEDULE" ? "By schedule" : "By appointment"}
+                                  </span>
+                                </p>
+                                {entry.notes.length ? (
+                                  <p className="mt-1 text-sm leading-6 text-ink-soft">{entry.notes.join(" · ")}</p>
+                                ) : null}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className="text-base text-ink-soft">Closed</p>
+                        )}
                       </div>
-                    ) : null}
-                    {offersMethod(selectedDoctor, "APPOINTMENT") ? (
-                      <div className="flex items-start justify-between gap-4 border-b border-hairline pb-3">
-                        <span className="text-sm font-semibold text-ink-soft">By appointment</span>
-                        <span className="font-semibold text-ink">
-                          {selectedDoctor.consultationPriceRule
-                            ? money(selectedDoctor.consultationPriceRule.amount)
-                            : "Not set"}
-                        </span>
-                      </div>
-                    ) : null}
+                    ))}
                   </div>
-                  <p className="mt-3 text-xs leading-5 text-ink-soft">
+                  {clinicRows.some((row) => row.entries.length) ? null : (
+                    <p className="mt-2 text-sm text-ink-soft">No clinic hours are currently published.</p>
+                  )}
+                </section>
+
+                <aside aria-label="Fee and booking" className="min-w-0 rounded-2xl border border-hairline bg-canvas-soft p-5 sm:p-6">
+                  <p className="text-sm font-medium text-ink-soft">Consultation fee</p>
+                  {fee.same ? (
+                    <p className="mt-1 text-4xl font-semibold tracking-tight text-ink">{money(fee.rows[0].amount)}</p>
+                  ) : (
+                    <dl className="mt-2 space-y-2">
+                      {fee.rows.map((row) => (
+                        <div key={row.label} className="flex items-baseline justify-between gap-4 text-base">
+                          <dt className="text-ink-soft">{row.label}</dt>
+                          <dd className="font-semibold text-ink">
+                            {row.amount === undefined ? "Not set" : money(row.amount)}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
+                  <p className="mt-3 text-sm leading-6 text-ink-soft">
+                    {fee.same && fee.rows.length > 1 ? "Same for either booking type. " : ""}
                     The final consultation charge is recorded after the visit.
                   </p>
 
-                  <div className="mt-6 grid gap-3">
+                  <div className="mt-6 space-y-6">
                     {offersMethod(selectedDoctor, "SCHEDULE") ? (
-                      <div className="grid gap-2">
+                      <div className="space-y-3">
                         <button
                           type="button"
                           onClick={() => startBooking("SCHEDULE")}
@@ -759,25 +865,37 @@ export function BookAppointmentPage({ directoryMode = false }) {
                         >
                           Join today&apos;s clinic list
                         </button>
-                        {!canJoinTodayClinic ? (
-                          <p id="today-clinic-status" role="status" className="text-xs leading-5 text-ink-soft">
+                        {canJoinTodayClinic ? (
+                          <p className="text-sm leading-6 text-ink-soft">
+                            Joining today&apos;s clinic list is automatic. Your secretary reviews priority requests separately.
+                          </p>
+                        ) : (
+                          <p id="today-clinic-status" role="status" className="text-sm leading-6 text-ink-soft">
                             {!todayClinic
                               ? "Checking today's clinic schedule..."
                               : todayClinic.failed
                                 ? "Unable to check today's clinic schedule. Refresh to try again."
-                                : "No clinic schedule today."}
+                                : todayClinic.hasClinicSchedule
+                                  ? "Today's clinic hours have ended."
+                                  : "No clinic schedule today."}
                           </p>
-                        ) : null}
+                        )}
                       </div>
                     ) : null}
+
                     {offersMethod(selectedDoctor, "APPOINTMENT") ? (
-                      <button
-                        type="button"
-                        onClick={() => startBooking("APPOINTMENT")}
-                        className="quiet-action w-full border-pending-300 bg-pending-50 text-pending-900"
-                      >
-                        Book an appointment
-                      </button>
+                      <div className="space-y-3 border-t border-hairline pt-6">
+                        <span className="inline-flex rounded-full border border-pending-300 bg-pending-50 px-3 py-1 text-xs font-semibold text-pending-900">
+                          Needs secretary approval
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => startBooking("APPOINTMENT")}
+                          className="quiet-action w-full border-pending-300 bg-pending-50 text-pending-900"
+                        >
+                          Book an appointment
+                        </button>
+                      </div>
                     ) : null}
                   </div>
                 </aside>

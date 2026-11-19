@@ -107,8 +107,56 @@ function overlaps(startTime, endTime, exception) {
   );
 }
 
+export const NEXT_CLINIC_LOOKAHEAD_DAYS = 30;
+const patientBookingMethods = ["SCHEDULE", "APPOINTMENT"];
+const millisecondsPerDay = 86_400_000;
+
+function dateKey(value) {
+  return value.toISOString().slice(0, 10);
+}
+
+/* The directory's "next clinic" hint. It walks the coming dates with the same
+ * buildDayWindows rules the scheduler uses, so a card cannot report a day as open
+ * when the scheduler would show it closed. Today counts only while one of its
+ * windows has not yet ended; `until` is the latest end among those windows.
+ * Returns null when no bookable date falls inside the lookahead. */
+export function findNextClinicDate({ schedules, exceptions, currentDate, currentTime }) {
+  const start = toDatabaseDate(currentDate);
+
+  for (let offset = 0; offset < NEXT_CLINIC_LOOKAHEAD_DAYS; offset += 1) {
+    const date = new Date(start.getTime() + offset * millisecondsPerDay);
+    const dateText = dateKey(date);
+    const dayExceptions = exceptions.filter(
+      (exception) => dateKey(exception.exceptionDate) === dateText,
+    );
+    const windows = buildDayWindows(
+      schedules.filter((schedule) => scheduleAppliesOn(schedule, date)),
+      dayExceptions,
+      date,
+    ) ?? [];
+    const remaining = windows.filter((window) =>
+      dateText !== currentDate || !currentTime || window.endTime > currentTime,
+    );
+    const methods = patientBookingMethods.filter((method) =>
+      remaining.some((window) => windowAllowsMethod(window, method)),
+    );
+
+    if (methods.length > 0) {
+      const until = remaining.reduce(
+        (latest, window) => (window.endTime > latest ? window.endTime : latest),
+        "",
+      );
+      return { date: dateText, methods, until };
+    }
+  }
+
+  return null;
+}
+
 export async function listAvailableDoctors() {
-  const currentDate = toDatabaseDate(getBusinessDateText());
+  const currentDateText = getBusinessDateText();
+  const currentDate = toDatabaseDate(currentDateText);
+  const currentTime = getBusinessTimeText();
   const doctors = await prisma.doctor.findMany({
     where: {
       isAcceptingAppointments: true,
@@ -137,6 +185,21 @@ export async function listAvailableDoctors() {
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
+  const lookaheadEnd = new Date(
+    currentDate.getTime() + (NEXT_CLINIC_LOOKAHEAD_DAYS - 1) * millisecondsPerDay,
+  );
+  const lookaheadExceptions = doctors.length > 0
+    ? await prisma.scheduleException.findMany({
+        where: {
+          doctorId: { in: doctors.map((doctor) => doctor.id) },
+          exceptionDate: { gte: currentDate, lte: lookaheadEnd },
+        },
+      })
+    : [];
+  const exceptionsByDoctor = lookaheadExceptions.reduce((groups, exception) => {
+    groups.set(exception.doctorId, [...(groups.get(exception.doctorId) ?? []), exception]);
+    return groups;
+  }, new Map());
   const consultationPriceRules = doctors.length > 0
     ? await prisma.doctorServicePriceRule.findMany({
         where: {
@@ -155,6 +218,12 @@ export async function listAvailableDoctors() {
   );
 
   return doctors.map((doctor) => {
+    const nextClinic = findNextClinicDate({
+      schedules: doctor.schedules,
+      exceptions: exceptionsByDoctor.get(doctor.id) ?? [],
+      currentDate: currentDateText,
+      currentTime,
+    });
     const clinicSchedule = groupWeeklyHours(doctor.schedules, "SCHEDULE");
     const appointmentSchedule = groupWeeklyHours(doctor.schedules, "APPOINTMENT");
 
@@ -172,6 +241,11 @@ export async function listAvailableDoctors() {
           (methodsByWindow[schedule.bookingMethod] ?? []).includes(method),
         ),
       ),
+      // Directory hints only: a published window is not a guaranteed free slot.
+      nextClinicDate: nextClinic?.date ?? null,
+      nextClinicMethods: nextClinic?.methods ?? [],
+      acceptingToday: nextClinic?.date === currentDateText,
+      acceptingTodayUntil: nextClinic?.date === currentDateText ? nextClinic.until : null,
       clinicDays: clinicSchedule.map((schedule) => schedule.dayOfWeek),
       clinicSchedule,
       appointmentDays: appointmentSchedule.map((schedule) => schedule.dayOfWeek),

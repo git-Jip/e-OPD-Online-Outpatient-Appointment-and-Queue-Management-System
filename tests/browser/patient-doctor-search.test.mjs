@@ -70,6 +70,7 @@ try {
   const session = (startTime, endTime, bookingOpensAt, effectiveFrom = today) => ({ startTime, endTime, bookingOpensAt, slotDurationMinutes: 30, effectiveFrom, effectiveUntil: null });
   const doctors = [
     { id: "amelia", name: "Amelia Reyes", specialization: "PEDIATRICIAN", bio: savedBio, roomNumber: "101", methods: ["SCHEDULE", "APPOINTMENT"],
+      acceptingToday: true, acceptingTodayUntil: "15:00", nextClinicDate: today, nextClinicMethods: ["SCHEDULE", "APPOINTMENT"],
       clinicDays: ["MONDAY", "THURSDAY"],
       clinicSchedule: [
         { dayOfWeek: "MONDAY", bookingOpensAt: "06:00", sessions: [session("08:00", "12:00", "06:00"), session("13:00", "15:00", "12:00")] },
@@ -82,6 +83,7 @@ try {
       ],
     },
     { id: "gabriel", name: "Gabriel Santos", specialization: "INTERNAL MEDICINE", subSpecialization: "NEURO", bio: null, roomNumber: "202", methods: ["APPOINTMENT"],
+      acceptingToday: false, nextClinicDate: "2098-04-18", nextClinicMethods: ["APPOINTMENT"],
       clinicDays: [], clinicSchedule: [], appointmentDays: ["FRIDAY"],
       appointmentSchedule: [{ dayOfWeek: "FRIDAY", sessions: [session("09:00", "12:00", undefined)] }],
     },
@@ -133,7 +135,7 @@ try {
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/patient/doctors`);
   const search = page.getByLabel("Search doctors", { exact: true });
   const field = page.getByRole("combobox", { name: "Field", exact: true });
-  const cards = page.locator("article");
+  const cards = page.getByRole("list", { name: "Doctors", exact: true }).getByRole("listitem");
   await expect(cards).toHaveCount(4);
   await expect(page.getByText(savedBio, { exact: true })).toHaveCount(0);
   await expect(search).toHaveAttribute("placeholder", "Search doctors");
@@ -205,8 +207,6 @@ try {
   await expect(page.getByText(savedBio, { exact: true })).toHaveCount(1);
   await expect(page.getByRole("heading", { name: "About the doctor", exact: true })).toHaveCount(0);
   await expect(doctorHeader.getByText(/^Accepts /)).toHaveCount(0);
-  await expect(doctorHeader.getByText("By schedule + By appointment", { exact: true })).toHaveCount(1);
-  await expect(doctorHeader.locator("dd").filter({ hasText: "By schedule + By appointment" })).toBeVisible();
   assert.equal(await biography.textContent(), savedBio, "The profile should display the doctor's saved text without interpreting markup.");
   const namePosition = await doctorName.boundingBox();
   const biographyPosition = await biography.boundingBox();
@@ -218,27 +218,30 @@ try {
   await page.screenshot({ path: path.join(output, "profile-mobile.png"), fullPage: true, animations: "disabled" });
 
   // Booking methods must show their own weekdays and clinic hours without mixing them.
-  const schedule = page.getByRole("region", { name: "By schedule", exact: true });
-  const appointments = page.getByRole("region", { name: "By appointment", exact: true });
-  await expect(schedule).toBeVisible();
-  await expect(appointments).toBeVisible();
-  await expect(schedule.getByText("Monday", { exact: true })).toBeVisible();
-  await expect(schedule.getByText("Thursday", { exact: true })).toBeVisible();
-  await expect(schedule.getByText("Tuesday", { exact: true })).toHaveCount(0);
-  await expect(schedule.getByText(/8:00 AM.*12:00 PM/)).toBeVisible();
-  await expect(schedule.getByText(/1:00 PM.*3:00 PM/)).toBeVisible();
-  await expect(schedule.getByText(/Registration opens.*6:00 AM/)).toBeVisible();
-  await expect(schedule.getByText(/10:00 AM.*12:00 PM/)).toHaveCount(0);
-  await expect(schedule.getByText(/2:00 PM.*5:00 PM/)).toHaveCount(0);
-  await expect(appointments.getByText("Tuesday", { exact: true })).toBeVisible();
-  await expect(appointments.getByText("Thursday", { exact: true })).toBeVisible();
-  await expect(appointments.getByText("Monday", { exact: true })).toHaveCount(0);
-  await expect(appointments.getByText(/10:00 AM.*12:00 PM/)).toBeVisible();
-  await expect(appointments.getByText(/2:00 PM.*5:00 PM/)).toBeVisible();
-  await expect(appointments.getByText(/Registration opens/i)).toHaveCount(0);
-  await expect(appointments).toContainText(/30.minute/);
-  await expect(appointments).toContainText(/booked immediately/i);
-  await expect(appointments).toContainText(futureStartLabel);
+  // Each weekday lists its own windows, and every window carries the booking type that uses it.
+  const dayHours = day => page.getByRole("list", { name: `${day} clinic hours`, exact: true });
+  const scheduleEntries = page.getByRole("listitem").filter({ hasText: "By schedule" });
+  const appointmentEntries = page.getByRole("listitem").filter({ hasText: "By appointment" });
+  await expect(scheduleEntries).toHaveCount(3);
+  await expect(appointmentEntries).toHaveCount(2);
+  await expect(dayHours("Monday").getByRole("listitem")).toHaveCount(2);
+  await expect(dayHours("Monday")).toContainText(/8:00 AM.*12:00 PM/);
+  await expect(dayHours("Monday")).toContainText(/1:00 PM.*3:00 PM/);
+  await expect(dayHours("Monday")).toContainText("Registration opens at 6:00 AM");
+  await expect(dayHours("Monday")).not.toContainText("By appointment");
+  await expect(dayHours("Thursday").getByRole("listitem").nth(0)).toContainText(/9:00 AM.*11:00 AM/);
+  await expect(dayHours("Thursday").getByRole("listitem").nth(0)).toContainText("By schedule");
+  await expect(dayHours("Thursday").getByRole("listitem").nth(1)).toContainText(/2:00 PM.*5:00 PM/);
+  await expect(dayHours("Thursday").getByRole("listitem").nth(1)).toContainText("By appointment");
+  await expect(dayHours("Tuesday")).toContainText(/10:00 AM.*12:00 PM/);
+  await expect(dayHours("Tuesday")).toContainText("By appointment");
+  await expect(dayHours("Tuesday")).not.toContainText("By schedule");
+  await expect(dayHours("Tuesday")).toContainText("30-minute visits");
+  await expect(dayHours("Tuesday")).toContainText(futureStartLabel);
+  await expect(scheduleEntries.filter({ hasText: /^(10:00 AM|2:00 PM)\s/ })).toHaveCount(0);
+  await expect(appointmentEntries.filter({ hasText: /^(8:00 AM|9:00 AM|1:00 PM)\s/ })).toHaveCount(0);
+  await expect(appointmentEntries.filter({ hasText: "Registration opens" })).toHaveCount(0);
+  await expect(scheduleEntries.filter({ hasText: "30-minute visits" })).toHaveCount(0);
   assert.ok(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), "Separated patient schedules must fit a 320px screen.");
   await page.screenshot({ path: path.join(output, "profile-schedules-mobile.png"), fullPage: true, animations: "disabled" });
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -251,12 +254,11 @@ try {
     await expect(page.getByRole("heading", { name: "About the doctor", exact: true })).toHaveCount(0);
     const profileHeader = page.locator("header").filter({ has: page.getByRole("heading", { name: /, MD$/ }) });
     await expect(profileHeader).toBeVisible();
-    await expect(profileHeader.locator("p")).toHaveCount(0);
-    await expect(profileHeader.getByText("Consultation type", { exact: true })).toBeVisible();
+    await expect(profileHeader.locator("p").filter({ hasText: /^\s*$/ })).toHaveCount(0);
     if (name === "gabriel") {
-      await expect(page.getByRole("region", { name: "By schedule", exact: true })).toHaveCount(0);
-      await expect(page.getByRole("region", { name: "By appointment", exact: true })).toContainText("Friday");
-      await expect(page.getByRole("region", { name: "By appointment", exact: true })).toContainText(/9:00 AM.*12:00 PM/);
+      await expect(page.getByRole("listitem").filter({ hasText: "By schedule" })).toHaveCount(0);
+      await expect(page.getByRole("list", { name: "Friday clinic hours", exact: true })).toContainText("By appointment");
+      await expect(page.getByRole("list", { name: "Friday clinic hours", exact: true })).toContainText(/9:00 AM.*12:00 PM/);
     }
     await page.getByRole("button", { name: "Back to doctors", exact: true }).click();
   }
@@ -405,7 +407,7 @@ try {
   await overseasPage.route("**/api/**", handleApiRoute);
   await overseasPage.goto(`http://127.0.0.1:${server.httpServer.address().port}/patient/doctors`);
   await overseasPage.getByLabel("Search doctors", { exact: true }).fill("amelia");
-  await overseasPage.locator("article").getByRole("button").click();
+  await overseasPage.getByRole("list", { name: "Doctors", exact: true }).getByRole("listitem").getByRole("button").click();
   await expect(overseasPage.getByRole("button", { name: "Join today's clinic list", exact: true })).toBeEnabled();
   await overseasPage.close();
   assert.deepEqual(errors, []);
