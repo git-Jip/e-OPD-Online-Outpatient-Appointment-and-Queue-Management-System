@@ -65,7 +65,6 @@ const statusFilters = [
   { key: "ALL", label: "All" },
   { key: "open", label: "Accepting today" },
   { key: "next", label: "Next clinic" },
-  { key: "closed", label: "Not accepting" },
 ];
 const nextClinicDateFormatter = new Intl.DateTimeFormat("en-PH", {
   timeZone: "Asia/Manila", weekday: "short", month: "short", day: "numeric",
@@ -885,9 +884,6 @@ export function BookAppointmentPage({ directoryMode = false }) {
 
                     {offersMethod(selectedDoctor, "APPOINTMENT") ? (
                       <div className="space-y-3 border-t border-hairline pt-6">
-                        <span className="inline-flex rounded-full border border-pending-300 bg-pending-50 px-3 py-1 text-xs font-semibold text-pending-900">
-                          Needs secretary approval
-                        </span>
                         <button
                           type="button"
                           onClick={() => startBooking("APPOINTMENT")}

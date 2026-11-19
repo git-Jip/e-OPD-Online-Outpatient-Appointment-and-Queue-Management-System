@@ -266,7 +266,7 @@ try {
   assert.ok(bulletCenter >= editorBounds.y && bulletCenter < editorBounds.y + editorBounds.height,
     "The latest bullet scrolls into view within the editor.");
   await page.goto(`${origin}/doctor/medical-requests`);
-  await workspace.getByRole("checkbox", { name: "Patient has no hospital record" }).check();
+  await workspace.getByRole("checkbox", { name: "Patient has no hospital record in the system" }).check();
   const recipient = workspace.getByRole("textbox", { name: "Patient name", exact: true });
   await recipient.fill("  Lina Test Recipient  ");
   await expect(workspace.getByText("Pick it up at the hospital", { exact: true })).toBeVisible();

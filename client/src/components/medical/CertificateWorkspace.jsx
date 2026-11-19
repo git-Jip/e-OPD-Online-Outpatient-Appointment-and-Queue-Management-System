@@ -388,7 +388,7 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
         {!certificateId ? (
           <label className="flex items-start gap-2 text-sm text-ink">
             <input type="checkbox" checked={manualRecipient} disabled={disabled || creationStarted} onChange={(event) => changeRecipientMode(event.target.checked)} className="mt-1 accent-brand-700" />
-            Patient has no hospital record
+            Patient has no hospital record in the system
           </label>
         ) : null}
         <div className="grid gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">

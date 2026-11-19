@@ -353,10 +353,12 @@ export function AppointmentListPage() {
       {message ? <div role="status" className="status-success">{message}</div> : null}
       {error ? <div role="alert" className="status-error">{error}</div> : null}
 
-      <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-hairline bg-white p-4 text-sm">
-        <div>
-          <p className="font-semibold text-ink">{feedback?.information?.submitted ? "Feedback submitted — thank you." : "Share your e-OPD booking experience after a completed, fully settled visit."}</p>
-        </div>
+      <div className={feedback?.information?.submitted
+        ? "mt-5 flex justify-end text-sm"
+        : "mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-hairline bg-white p-4 text-sm"}>
+        {feedback?.information?.submitted ? null : (
+          <p className="font-semibold text-ink">Share your e-OPD booking experience after a completed, fully settled visit.</p>
+        )}
         <Link to="/feedback" className="font-semibold text-brand-800 underline">Read patient feedback</Link>
       </div>
 
