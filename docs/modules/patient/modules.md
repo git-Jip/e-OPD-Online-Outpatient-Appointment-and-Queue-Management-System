@@ -266,6 +266,8 @@ The Read Status Management submodule allows the patient to mark individual notif
 
 ## 1.9 Password and Security Module
 
+New passwords entered during account setup or password reset require at least eight characters, an uppercase letter, a lowercase letter, a number, and a special character. The forms display a live requirements checklist and password-confirmation status. The matching Supabase Auth policy must also be configured; existing passwords remain accepted for ordinary sign-in.
+
 The Password and Security Module lets the patient request a verified-email password-reset link and review or revoke active application sessions. Patients sign in with verified email/password or Google and use their active session for authenticated actions. Patient accounts do not enroll or verify an e-OPD authenticator, including accounts with historical authenticator enrollment. Role, permission, ownership, document-release, and payment checks continue to apply.
 
 ### Figure 9: Hierarchical Diagram of Password and Security Module

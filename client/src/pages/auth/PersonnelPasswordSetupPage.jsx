@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { PasswordField } from "../../components/common/PasswordField.jsx";
+import { PasswordRequirements } from "../../components/common/PasswordRequirements.jsx";
+import { getPasswordValidationError, minPasswordLength } from "../../config/passwordPolicy.js";
 import { supabase } from "../../config/supabase.js";
 import { rememberAuthMode, useAuth } from "../../contexts/AuthContext.jsx";
 import { api, getApiError } from "../../services/api.js";
@@ -23,8 +25,9 @@ export function PersonnelPasswordSetupPage() {
   async function savePassword(event) {
     event.preventDefault();
     if (busy || passwordSaved) return;
-    if (password.length < 8) {
-      setError("Use at least 8 characters.");
+    const passwordError = getPasswordValidationError(password);
+    if (passwordError) {
+      setError(passwordError);
       return;
     }
     if (password.length > 1024) {
@@ -126,14 +129,16 @@ export function PersonnelPasswordSetupPage() {
       </div>
       : <form className="space-y-4" onSubmit={savePassword}>
         <PasswordField id="personnel-new-password" name="personnel-new-password"
-          label="Password" autoComplete="new-password" minLength={8} maxLength={1024} required
+          label="Password" autoComplete="new-password" minLength={minPasswordLength} maxLength={1024} required
+          describedBy="personnel-password-requirements"
           value={password} onChange={(event) => { setPassword(event.target.value); setError(""); }}
           visible={showPassword} onToggleVisibility={() => setShowPassword((value) => !value)} />
         <PasswordField id="personnel-confirm-password" name="personnel-confirm-password"
-          label="Confirm password" autoComplete="new-password" minLength={8} maxLength={1024} required
+          label="Confirm password" autoComplete="new-password" minLength={minPasswordLength} maxLength={1024} required
+          describedBy="personnel-password-requirements"
           value={confirmation} onChange={(event) => { setConfirmation(event.target.value); setError(""); }}
           visible={showConfirmation} onToggleVisibility={() => setShowConfirmation((value) => !value)} />
-        <p className="text-xs leading-5 text-ink-soft">Use at least 8 characters. Keep this password private.</p>
+        <PasswordRequirements id="personnel-password-requirements" password={password} confirmPassword={confirmation} />
         <button type="submit" className="primary-action w-full" disabled={busy}>
           {busy ? "Saving password..." : "Save password and continue"}
         </button>

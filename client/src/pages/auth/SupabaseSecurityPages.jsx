@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "../../config/supabase.js";
+import { PasswordRequirements } from "../../components/common/PasswordRequirements.jsx";
+import { getPasswordValidationError, minPasswordLength } from "../../config/passwordPolicy.js";
 import { rememberAuthMode, useAuth } from "../../contexts/AuthContext.jsx";
 import { getUserHomePath } from "../../utils/auth.js";
 import { api } from "../../services/api.js";
@@ -165,7 +167,8 @@ export function ResetPasswordPage() {
 
   async function save(event) {
     event.preventDefault();
-    if (password.length < 8) { setError("Use at least 8 characters."); return; }
+    const passwordError = getPasswordValidationError(password);
+    if (passwordError) { setError(passwordError); return; }
     if (password !== confirm) { setError("Passwords do not match."); return; }
     setBusy(true); setError("");
     const { error: updateError } = await supabase.auth.updateUser({ password });
@@ -185,10 +188,13 @@ export function ResetPasswordPage() {
     {ready ? <form className="space-y-4" onSubmit={save}>
       <label htmlFor="reset-new-password">New password</label>
       <input id="reset-new-password" type="password" className="aesthetic-input" required
-        minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} />
+        minLength={minPasswordLength} aria-describedby="reset-password-requirements"
+        value={password} onChange={(event) => setPassword(event.target.value)} />
       <label htmlFor="reset-confirm-password">Confirm new password</label>
       <input id="reset-confirm-password" type="password" className="aesthetic-input" required
-        minLength={8} value={confirm} onChange={(event) => setConfirm(event.target.value)} />
+        minLength={minPasswordLength} aria-describedby="reset-password-requirements"
+        value={confirm} onChange={(event) => setConfirm(event.target.value)} />
+      <PasswordRequirements id="reset-password-requirements" password={password} confirmPassword={confirm} />
       <button type="submit" disabled={busy} className="primary-action w-full">
         {busy ? "Saving..." : "Save new password"}
       </button>

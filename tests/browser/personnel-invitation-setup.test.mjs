@@ -14,7 +14,7 @@ const entry = `
   import {createRoot} from 'react-dom/client';
   import {BrowserRouter, Route, Routes} from 'react-router-dom';
   import {AuthProvider,useAuth} from '/src/contexts/AuthContext.jsx';
-  import {AuthCompletePage} from '/src/pages/auth/SupabaseSecurityPages.jsx';
+  import {AuthCompletePage,ResetPasswordPage} from '/src/pages/auth/SupabaseSecurityPages.jsx';
   import {PersonnelPasswordSetupPage} from '/src/pages/auth/PersonnelPasswordSetupPage.jsx';
   import {ApplicationMfaPage} from '/src/pages/auth/ApplicationMfaPage.jsx';
   import {ProtectedRoute} from '/src/routes/ProtectedRoute.jsx';
@@ -35,6 +35,7 @@ const entry = `
     <BrowserRouter><AuthProvider><AuthProbe/><Routes>
       <Route path="/auth/complete" element={<AuthCompletePage/>}/>
       <Route path="/personnel/setup-password" element={<PersonnelPasswordSetupPage/>}/>
+      <Route path="/reset-password" element={<ResetPasswordPage/>}/>
       <Route path="/account/mfa-enrollment" element={<ApplicationMfaPage/>}/>
       <Route path="/login" element={<h1>Sign in</h1>}/>
       <Route path="/signup" element={<h1>Patient signup must not open</h1>}/>
@@ -82,6 +83,7 @@ const server = await createServer({
             notify('SIGNED_IN',session);
             return {data:{session},error:null};
           },
+          updateUser:async(input)=>{window.fixtureAuth.push({type:'password-update',input});return {error:null}},
           signOut:async()=>{session=null;sessionStorage.removeItem('fixtureSession');notify('SIGNED_OUT',null);return {error:null}},
         }};
       `;
@@ -90,7 +92,7 @@ const server = await createServer({
       instance.middlewares.use(async (req, res, next) => {
         const pathname = new URL(req.url, "http://fixture.test").pathname;
         if (!["/auth/complete", "/personnel/setup-password", "/account/mfa-enrollment",
-          "/doctor/dashboard", "/login"].includes(pathname)) return next();
+          "/doctor/dashboard", "/login", "/reset-password"].includes(pathname)) return next();
         res.setHeader("Content-Type", "text/html");
         res.end(await instance.transformIndexHtml(req.url,
           '<!doctype html><html><body><div id="root"></div><script type="module" src="/personnel-invitation-fixture.jsx"></script></body></html>'));
@@ -172,7 +174,7 @@ try {
         return reply(201,
           { secret: "JBSWY3DPEHPK3PXP", uri: "otpauth://totp/e-OPD:staff@example.test?secret=JBSWY3DPEHPK3PXP&issuer=e-OPD" });
       }
-      if (["/api/auth/mfa/revoke", "/api/auth/session/revoke"].includes(url.pathname)) {
+      if (["/api/auth/mfa/revoke", "/api/auth/session/revoke", "/api/auth/sessions/revoke-all"].includes(url.pathname)) {
         return reply(200, { revoked: true });
       }
       throw new Error(`Unexpected API call: ${request.method()} ${url.pathname}`);
@@ -192,12 +194,22 @@ try {
     assert.equal(await invited.page.getByRole("heading", { name: "Authenticator security" }).count(), 0);
     assert.deepEqual(await invited.page.evaluate(() => globalThis.fixtureAuth), [{ type: "exchange", code: "fixture-code" }]);
     assert.equal(await invited.page.evaluate(() => globalThis.sessionStorage.getItem("eopd_supabase_auth_mode")), null);
-    await invited.page.getByLabel("Password", { exact: true }).fill("fixture-password");
+    for (const [password, message] of [
+      ["abcdef1!", "uppercase letter"], ["ABCDEF1!", "lowercase letter"],
+      ["Abcdefg!", "number"], ["Abcdef12", "special character"],
+    ]) {
+      await invited.page.getByLabel("Password", { exact: true }).fill(password);
+      await invited.page.getByLabel("Confirm password", { exact: true }).fill(password);
+      await invited.page.getByRole("button", { name: "Save password and continue" }).click();
+      await expect(invited.page.getByRole("alert")).toContainText(message);
+      assert.equal(invited.calls.filter((call) => call.path.endsWith("/setup-password")).length, 0);
+    }
+    await invited.page.getByLabel("Password", { exact: true }).fill("Fixture-password1!");
     await invited.page.getByLabel("Confirm password", { exact: true }).fill("other-password");
     await invited.page.getByRole("button", { name: "Save password and continue" }).click();
     await expect(invited.page.getByRole("alert")).toHaveText("Passwords do not match.");
     assert.equal(invited.calls.filter((call) => call.path.endsWith("/setup-password")).length, 0);
-    await invited.page.getByLabel("Confirm password", { exact: true }).fill("fixture-password");
+    await invited.page.getByLabel("Confirm password", { exact: true }).fill("Fixture-password1!");
     await invited.page.getByRole("button", { name: "Save password and continue" }).click();
     await expect(invited.page.getByRole("heading", { name: "Authenticator security" })).toBeVisible();
     await expect(invited.page.getByText("Scan this QR code, or enter the setup key in your authenticator app.")).toBeVisible();
@@ -205,9 +217,9 @@ try {
     await expect(invited.page.locator('section:has-text("Scan this QR code") svg')).toBeVisible();
     assert.equal(invited.calls.filter((call) => call.path === "/api/auth/mfa/enroll").length, 1);
     assert.deepEqual(invited.calls.filter((call) => call.path.endsWith("/setup-password"))
-      .map((call) => call.body), [{ password: "fixture-password" }]);
+      .map((call) => call.body), [{ password: "Fixture-password1!" }]);
     assert.deepEqual(invited.calls.filter((call) => call.path === "/api/auth/password-login")
-      .map((call) => call.body), [{ email: "staff@example.test", password: "fixture-password" }]);
+      .map((call) => call.body), [{ email: "staff@example.test", password: "Fixture-password1!" }]);
     const setupCallIndex = invited.calls.findIndex((call) => call.path.endsWith("/setup-password"));
     assert.ok(invited.calls.slice(setupCallIndex + 1).some((call) =>
       call.path === "/api/auth/supabase/sync" && call.authorization === "Bearer fresh-access"));
@@ -220,8 +232,8 @@ try {
   try {
     const { page, calls } = refreshingDuringEnrollment;
     await expect(page.getByRole("heading", { name: "Create your password" })).toBeVisible();
-    await page.getByLabel("Password", { exact: true }).fill("fixture-password");
-    await page.getByLabel("Confirm password", { exact: true }).fill("fixture-password");
+    await page.getByLabel("Password", { exact: true }).fill("Fixture-password1!");
+    await page.getByLabel("Confirm password", { exact: true }).fill("Fixture-password1!");
     await page.getByRole("button", { name: "Save password and continue" }).click();
     await expect.poll(() => calls.filter((call) => call.path === "/api/auth/mfa/enroll").length)
       .toBe(1);
@@ -254,8 +266,8 @@ try {
     const failed = await fixture({ setupStatus });
     try {
       await expect(failed.page.getByRole("heading", { name: "Create your password" })).toBeVisible();
-      await failed.page.getByLabel("Password", { exact: true }).fill("fixture-password");
-      await failed.page.getByLabel("Confirm password", { exact: true }).fill("fixture-password");
+      await failed.page.getByLabel("Password", { exact: true }).fill("Fixture-password1!");
+      await failed.page.getByLabel("Confirm password", { exact: true }).fill("Fixture-password1!");
       await failed.page.getByRole("button", { name: "Save password and continue" }).click();
       await expect(failed.page.getByRole("alert")).toHaveText("Unable to save password.");
       assert.equal(await failed.page.getByRole("heading", { name: "Authenticator security" }).count(), 0);
@@ -276,8 +288,8 @@ try {
   const expiredSession = await fixture({ invalidateOnComplete: true });
   try {
     await expect(expiredSession.page.getByRole("heading", { name: "Create your password" })).toBeVisible();
-    await expiredSession.page.getByLabel("Password", { exact: true }).fill("fixture-password");
-    await expiredSession.page.getByLabel("Confirm password", { exact: true }).fill("fixture-password");
+    await expiredSession.page.getByLabel("Password", { exact: true }).fill("Fixture-password1!");
+    await expiredSession.page.getByLabel("Confirm password", { exact: true }).fill("Fixture-password1!");
     await expiredSession.page.getByRole("button", { name: "Save password and continue" }).click();
     await expect(expiredSession.page.getByRole("heading", { name: "Authenticator security" })).toBeVisible();
     assert.equal(expiredSession.calls.filter((call) => call.path === "/api/auth/password-login").length, 1);
@@ -288,8 +300,8 @@ try {
   const revokedSession = await fixture({ rejectSyncAfterSetup: true });
   try {
     await expect(revokedSession.page.getByRole("heading", { name: "Create your password" })).toBeVisible();
-    await revokedSession.page.getByLabel("Password", { exact: true }).fill("fixture-password");
-    await revokedSession.page.getByLabel("Confirm password", { exact: true }).fill("fixture-password");
+    await revokedSession.page.getByLabel("Password", { exact: true }).fill("Fixture-password1!");
+    await revokedSession.page.getByLabel("Confirm password", { exact: true }).fill("Fixture-password1!");
     await revokedSession.page.getByRole("button", { name: "Save password and continue" }).click();
     await expect(revokedSession.page.getByRole("heading", { name: "Authenticator security" })).toBeVisible();
     assert.ok(revokedSession.calls.some((call) => call.path === "/api/auth/supabase/sync" &&
@@ -301,8 +313,8 @@ try {
   const failedHandoff = await fixture({ invalidateOnComplete: true, passwordLoginStatus: 503 });
   try {
     await expect(failedHandoff.page.getByRole("heading", { name: "Create your password" })).toBeVisible();
-    await failedHandoff.page.getByLabel("Password", { exact: true }).fill("fixture-password");
-    await failedHandoff.page.getByLabel("Confirm password", { exact: true }).fill("fixture-password");
+    await failedHandoff.page.getByLabel("Password", { exact: true }).fill("Fixture-password1!");
+    await failedHandoff.page.getByLabel("Confirm password", { exact: true }).fill("Fixture-password1!");
     await failedHandoff.page.getByRole("button", { name: "Save password and continue" }).click();
     await expect(failedHandoff.page.getByRole("heading", { name: "Password created" })).toBeVisible();
     assert.equal(failedHandoff.calls.filter((call) => call.path === "/api/auth/password-login").length, 1);
@@ -312,6 +324,31 @@ try {
       "Manual fallback must not trigger a second automatic attempt.");
     assert.deepEqual(failedHandoff.errors, []);
   } finally { await failedHandoff.close(); }
+
+  const reset = await fixture({ route: "/reset-password?code=fixture-code" });
+  try {
+    await expect(reset.page.getByRole("heading", { name: "Reset password" })).toBeVisible();
+    for (const [password, message] of [
+      ["abcdef1!", "uppercase letter"], ["ABCDEF1!", "lowercase letter"],
+      ["Abcdefg!", "number"], ["Abcdef12", "special character"],
+    ]) {
+      await reset.page.getByLabel("New password", { exact: true }).fill(password);
+      await reset.page.getByLabel("Confirm new password", { exact: true }).fill(password);
+      await reset.page.getByRole("button", { name: "Save new password" }).click();
+      await expect(reset.page.getByRole("alert")).toContainText(message);
+      assert.equal((await reset.page.evaluate(() => globalThis.fixtureAuth))
+        .filter((event) => event.type === "password-update").length, 0);
+    }
+    await reset.page.getByLabel("New password", { exact: true }).fill("Abcdef1!");
+    await reset.page.getByLabel("Confirm new password", { exact: true }).fill("Abcdef1!");
+    await reset.page.getByRole("button", { name: "Save new password" }).click();
+    await expect(reset.page).toHaveURL(baseUrl + "/login");
+    assert.equal(reset.calls.filter((call) => call.path === "/api/auth/sessions/revoke-all").length, 1);
+    assert.deepEqual((await reset.page.evaluate(() => globalThis.fixtureAuth))
+      .filter((event) => event.type === "password-update"),
+    [{ type: "password-update", input: { password: "Abcdef1!" } }]);
+    assert.deepEqual(reset.errors, []);
+  } finally { await reset.close(); }
 
   const existing = await fixture({ existing: true, route: "/personnel/setup-password" });
   try {

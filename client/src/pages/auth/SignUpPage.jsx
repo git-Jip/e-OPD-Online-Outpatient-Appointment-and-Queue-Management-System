@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { GoogleAuthButton } from "../../components/common/GoogleAuthButton.jsx";
 import { PasswordField } from "../../components/common/PasswordField.jsx";
+import { PasswordRequirements } from "../../components/common/PasswordRequirements.jsx";
+import { getPasswordValidationError, minPasswordLength } from "../../config/passwordPolicy.js";
 import { PreAccountPatientForm } from "../../components/patient/PreAccountPatientForm.jsx";
 import { supabase } from "../../config/supabase.js";
 import { rememberAuthMode, useAuth } from "../../contexts/AuthContext.jsx";
@@ -65,7 +67,7 @@ export function SignUpPage() {
   const canCreateAccount = Boolean(supabase)
     && !busy
     && (supabaseSignedIn || emailPattern.test(email.trim()))
-    && password.length >= 8
+    && !getPasswordValidationError(password)
     && password === confirmPassword
     && termsAccepted;
   const resendSeconds = pendingVerification
@@ -151,7 +153,8 @@ export function SignUpPage() {
   async function createAccount(event) {
     event.preventDefault();
     if (!supabase || requestInFlight.current) return;
-    if (password.length < 8) { setError("Password must have at least 8 characters."); return; }
+    const passwordError = getPasswordValidationError(password);
+    if (passwordError) { setError(passwordError); return; }
     if (password !== confirmPassword) { setError("Passwords do not match."); return; }
     if (!termsAccepted) { setError("Accept the terms and privacy notice to continue."); return; }
     requestInFlight.current = true;
@@ -374,14 +377,17 @@ export function SignUpPage() {
         <input id="signup-email" className="aesthetic-input" type="email" autoComplete="email"
           value={email} onChange={(event) => setEmail(event.target.value)} required disabled={busy} />
       </> : null}
-      <PasswordField id="signup-password" name="password" label="Password" minLength={8}
+      <PasswordField id="signup-password" name="password" label="Password" minLength={minPasswordLength}
+        describedBy="signup-password-requirements"
         visible={showPassword} onToggleVisibility={() => setShowPassword((current) => !current)}
         autoComplete="new-password" value={password}
         onChange={(event) => setPassword(event.target.value)} required disabled={busy} />
-      <PasswordField id="signup-confirm-password" name="confirmPassword" label="Confirm password" minLength={8}
+      <PasswordField id="signup-confirm-password" name="confirmPassword" label="Confirm password" minLength={minPasswordLength}
+        describedBy="signup-password-requirements"
         visible={showConfirmPassword} onToggleVisibility={() => setShowConfirmPassword((current) => !current)}
         autoComplete="new-password" value={confirmPassword}
         onChange={(event) => setConfirmPassword(event.target.value)} required disabled={busy} />
+      <PasswordRequirements id="signup-password-requirements" password={password} confirmPassword={confirmPassword} />
       <PatientLegalConsent accepted={termsAccepted} onChange={changeAccountConsent}
         autoOpen={autoOpenConsent} disabled={busy} />
       <button type="submit" disabled={!canCreateAccount}

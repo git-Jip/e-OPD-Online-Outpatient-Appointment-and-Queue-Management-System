@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { minPasswordLength } from "../../config/passwordPolicy.js";
+import { passwordRules } from "../../config/passwordPolicy.js";
 
 const ANNOUNCE_DELAY_MS = 700;
 
@@ -76,16 +76,16 @@ function breachRow(status) {
 export function PasswordRequirements({
   password,
   confirmPassword,
-  breachStatus = "idle",
+  breachStatus = null,
   id,
 }) {
-  const lengthMet = password.length >= minPasswordLength;
+  const checks = passwordRules.map((rule) => ({ ...rule, met: rule.test(password) }));
   const showMatch = confirmPassword.length > 0;
   const matchMet = showMatch && password === confirmPassword;
-  const breach = breachRow(breachStatus);
+  const breach = breachStatus ? breachRow(breachStatus) : null;
 
   const summary = [
-    lengthMet ? `At least ${minPasswordLength} characters met.` : null,
+    ...checks.filter((check) => check.met).map((check) => check.label + " met."),
     showMatch ? (matchMet ? "Passwords match." : "Passwords do not match yet.") : null,
     breachStatus === "clear" ? "Not found in a known data breach." : null,
     breachStatus === "breached" ? "This password was found in a known data breach." : null,
@@ -113,12 +113,10 @@ export function PasswordRequirements({
   return (
     <div id={id}>
       <ul className="space-y-1.5 text-sm font-semibold">
-        <Requirement
-          tone={lengthMet ? "met" : "unmet"}
-          icon={lengthMet ? <CheckIcon /> : <DotIcon />}
-        >
-          At least {minPasswordLength} characters
-        </Requirement>
+        {checks.map((check) => <Requirement key={check.id}
+          tone={check.met ? "met" : "unmet"} icon={check.met ? <CheckIcon /> : <DotIcon />}>
+          {check.label}
+        </Requirement>)}
 
         <Requirement
           tone={!showMatch ? "unmet" : matchMet ? "met" : "warn"}
@@ -127,9 +125,9 @@ export function PasswordRequirements({
           Both passwords match
         </Requirement>
 
-        <Requirement tone={breach.tone} icon={breach.icon}>
+        {breach ? <Requirement tone={breach.tone} icon={breach.icon}>
           {breach.text}
-        </Requirement>
+        </Requirement> : null}
       </ul>
 
       <p aria-atomic="true" aria-live="polite" className="sr-only">

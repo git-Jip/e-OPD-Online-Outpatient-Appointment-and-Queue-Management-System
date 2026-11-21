@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { PasswordField } from "../../components/common/PasswordField.jsx";
+import { PasswordRequirements } from "../../components/common/PasswordRequirements.jsx";
+import { getPasswordValidationError, minPasswordLength } from "../../config/passwordPolicy.js";
 import { supabase } from "../../config/supabase.js";
 import { rememberAuthMode, useAuth } from "../../contexts/AuthContext.jsx";
 import { api, getApiError } from "../../services/api.js";
@@ -100,8 +102,10 @@ export function PatientPasswordSetupPage() {
   async function savePassword(event) {
     event.preventDefault();
     if (busyRef.current || passwordSaved) return;
-    if (password.length < 8 || password.length > 1024) {
-      setError("Use between 8 and 1024 characters.");
+    const passwordError = getPasswordValidationError(password);
+    if (passwordError) { setError(passwordError); return; }
+    if (password.length > 1024) {
+      setError("Use no more than 1024 characters.");
       return;
     }
     if (password !== confirmation) { setError("Passwords do not match."); return; }
@@ -187,14 +191,16 @@ export function PatientPasswordSetupPage() {
     {error ? <p role="alert" className="rounded-xl border border-danger-200 bg-danger-50 p-3 text-sm text-danger-800">{error}</p> : null}
     {invitation && !passwordSaved ? <form className="space-y-4" onSubmit={savePassword}>
       <PasswordField id="patient-new-password" name="patient-new-password" label="Password"
-        autoComplete="new-password" minLength={8} maxLength={1024} required disabled={busy}
+        autoComplete="new-password" minLength={minPasswordLength} maxLength={1024} required disabled={busy}
+        describedBy="patient-password-requirements"
         value={password} onChange={(event) => { setPassword(event.target.value); setError(""); }}
         visible={showPassword} onToggleVisibility={() => setShowPassword((value) => !value)} />
       <PasswordField id="patient-confirm-password" name="patient-confirm-password" label="Confirm password"
-        autoComplete="new-password" minLength={8} maxLength={1024} required disabled={busy}
+        autoComplete="new-password" minLength={minPasswordLength} maxLength={1024} required disabled={busy}
+        describedBy="patient-password-requirements"
         value={confirmation} onChange={(event) => { setConfirmation(event.target.value); setError(""); }}
         visible={showConfirmation} onToggleVisibility={() => setShowConfirmation((value) => !value)} />
-      <p className="text-xs leading-5 text-ink-soft">Use at least 8 characters. Keep this password private.</p>
+      <PasswordRequirements id="patient-password-requirements" password={password} confirmPassword={confirmation} />
       <PatientLegalConsent accepted={termsAccepted} onChange={setTermsAccepted} autoOpen disabled={busy} />
       <button type="submit" className="primary-action w-full" disabled={busy || !termsAccepted}>
         {busy ? "Saving password..." : "Save password and continue"}

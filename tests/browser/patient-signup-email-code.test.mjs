@@ -187,8 +187,8 @@ try {
   const password = page.getByLabel("Password", {exact: true});
   const confirmation = page.getByLabel("Confirm password", {exact: true});
   await page.getByLabel("Email address", {exact: true}).fill("Patient@Example.test");
-  await password.fill("fixture-password-for-signup");
-  await confirmation.fill("fixture-password-for-signup");
+  await password.fill("Fixture-password-for-signup1!");
+  await confirmation.fill("Fixture-password-for-signup1!");
   await page.getByRole("button", {name: "Show password", exact: true}).click();
   await expect(password).toHaveAttribute("type", "text");
   await expect(confirmation).toHaveAttribute("type", "password");
@@ -206,8 +206,8 @@ try {
   await page.keyboard.press("Escape");
   await expect(termsLink).toBeFocused();
   await expect(page.getByLabel("Email address", {exact: true})).toHaveValue("Patient@Example.test");
-  await expect(password).toHaveValue("fixture-password-for-signup");
-  await expect(confirmation).toHaveValue("fixture-password-for-signup");
+  await expect(password).toHaveValue("Fixture-password-for-signup1!");
+  await expect(confirmation).toHaveValue("Fixture-password-for-signup1!");
   await expect(consent(page)).not.toBeChecked();
   await consent(page).press("Space");
   await expect(accept(page)).toBeDisabled();
@@ -223,6 +223,14 @@ try {
   await expect(googleSignup).toBeDisabled();
   await consent(page).click();
   await acceptTerms(page);
+  for (const weakPassword of ["abcdef1!", "ABCDEF1!", "Abcdefg!", "Abcdef12"]) {
+    await password.fill(weakPassword);
+    await confirmation.fill(weakPassword);
+    await expect(sendCode).toBeDisabled();
+    assert.equal((await actions("signup")).length, 0);
+  }
+  await password.fill("Fixture-password-for-signup1!");
+  await confirmation.fill("Fixture-password-for-signup1!");
   await sendCode.click();
   await expect(page.getByRole("heading", {name: "Verify your email", exact: true})).toBeVisible();
   assert.equal((await actions("signup")).length, 1);
@@ -230,7 +238,7 @@ try {
   assert.equal((await pending()).email, "patient@example.test");
   assert.equal((await pending()).termsAccepted, true);
   assert.equal(await password.count(), 0);
-  assert.equal(JSON.stringify(await storage()).includes("fixture-password-for-signup"), false);
+  assert.equal(JSON.stringify(await storage()).includes("Fixture-password-for-signup1!"), false);
   assert.equal(context.pages().length, 1);
 
   const code = page.getByLabel("Verification code", {exact: true});
@@ -278,8 +286,8 @@ try {
   await expect(password).toHaveValue("");
   await expect(confirmation).toHaveValue("");
   await page.getByLabel("Email address", {exact: true}).fill("second@example.test");
-  await password.fill("fixture-password-for-signup");
-  await confirmation.fill("fixture-password-for-signup");
+  await password.fill("Fixture-password-for-signup1!");
+  await confirmation.fill("Fixture-password-for-signup1!");
   await sendCode.click();
   await page.evaluate(() => {
     const key = "eopd_patient_signup_verification";
@@ -324,8 +332,8 @@ try {
     await acceptTerms(boundary);
     const boundaryEmail = `length-${token.length}@example.test`;
     await boundary.getByLabel("Email address", {exact: true}).fill(boundaryEmail);
-    await boundary.getByLabel("Password", {exact: true}).fill("fixture-boundary-password");
-    await boundary.getByLabel("Confirm password", {exact: true}).fill("fixture-boundary-password");
+    await boundary.getByLabel("Password", {exact: true}).fill("Fixture-boundary-password1!");
+    await boundary.getByLabel("Confirm password", {exact: true}).fill("Fixture-boundary-password1!");
     await boundary.getByRole("button", {name: "Send verification code", exact: true}).click();
     const boundaryCode = boundary.getByLabel("Verification code", {exact: true});
     await boundaryCode.fill(token);
@@ -343,12 +351,12 @@ try {
   invite.on("pageerror", (error) => errors.push(error.message));
   await invite.goto(`${url}?scenario=invite`);
   await acceptTerms(invite);
-  await invite.getByLabel("Password", {exact: true}).fill("fixture-invitation-password");
-  await invite.getByLabel("Confirm password", {exact: true}).fill("fixture-invitation-password");
+  await invite.getByLabel("Password", {exact: true}).fill("Fixture-invitation-password1!");
+  await invite.getByLabel("Confirm password", {exact: true}).fill("Fixture-invitation-password1!");
   await invite.getByRole("button", {name: "Finish account setup", exact: true}).click();
   await expect(invite.getByRole("heading", {name: "Patient information setup", exact: true})).toBeVisible();
   assert.deepEqual(await invite.evaluate(() => globalThis.authActions.filter((action) => ["signup", "verify", "updateUser", "complete"].includes(action.type))), [
-    {type: "updateUser", input: {password: "fixture-invitation-password"}},
+    {type: "updateUser", input: {password: "Fixture-invitation-password1!"}},
     {type: "complete", mode: "sign-up"},
   ]);
   await invite.close();

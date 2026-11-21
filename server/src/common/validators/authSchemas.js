@@ -1,12 +1,6 @@
 import { z } from "zod";
 import { updatePatientProfileSchema } from "./patientSchemas.js";
-
-const passwordSchema = z
-  .string()
-  .min(8, "Password must contain at least 8 characters.")
-  .regex(/[a-z]/, "Password must contain a lowercase letter.")
-  .regex(/[A-Z]/, "Password must contain an uppercase letter.")
-  .regex(/[0-9]/, "Password must contain a number.");
+import { passwordSchema } from "./passwordSchema.js";
 
 const optionalPastDateSchema = z.preprocess(
   (value) => (value === "" || value === null ? undefined : value),
@@ -54,7 +48,7 @@ export const passwordLoginSchema = z.object({
 });
 
 export const personnelInvitationPasswordSchema = z.object({
-  password: z.string().min(8, "Password must contain at least 8 characters.").max(1024),
+  password: passwordSchema.max(1024),
 });
 
 export const clerkSyncSchema = z.object({

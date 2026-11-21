@@ -2,13 +2,7 @@ import { z } from "zod";
 import { auditCategories, auditOutcomes } from "../../../../shared/audit.js";
 import { normalizeDoctorSpecialization } from "../utils/doctorSpecialization.js";
 import { personnelFieldSchema } from "./personnelSchemas.js";
-
-const passwordSchema = z
-  .string()
-  .min(8, "Password must contain at least 8 characters.")
-  .regex(/[a-z]/, "Password must contain a lowercase letter.")
-  .regex(/[A-Z]/, "Password must contain an uppercase letter.")
-  .regex(/[0-9]/, "Password must contain a number.");
+import { passwordSchema } from "./passwordSchema.js";
 
 const optionalText = (maximum) =>
   z.string().trim().max(maximum).optional().or(z.literal(""));

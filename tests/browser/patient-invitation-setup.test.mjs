@@ -211,8 +211,8 @@ try {
   }
   async function enterPassword(page) {
     await acceptTerms(page);
-    await page.getByLabel("Password", { exact: true }).fill("fixture-password");
-    await page.getByLabel("Confirm password", { exact: true }).fill("fixture-password");
+    await page.getByLabel("Password", { exact: true }).fill("Fixture-password1!");
+    await page.getByLabel("Confirm password", { exact: true }).fill("Fixture-password1!");
   }
   const submitButton = (page) => page.getByRole("button", { name: "Save password and continue" });
   const submit = (page) => submitButton(page).click();
@@ -232,18 +232,18 @@ try {
       await expect(invited.page.getByRole("heading", { name: "Create your password" })).toBeVisible();
       await expect(invited.page.getByRole("checkbox")).not.toBeChecked();
       assert.equal(await invited.page.getByLabel(/First name|Last name|Date of birth/).count(), 0);
-      await invited.page.getByLabel("Password", { exact: true }).fill("fixture-password");
+      await invited.page.getByLabel("Password", { exact: true }).fill("Fixture-password1!");
       await invited.page.getByLabel("Confirm password", { exact: true }).fill("different-password");
       await expect(submitButton(invited.page)).toBeDisabled();
       assert.equal(invited.calls.length, 0, "A password alone is not consent to create the account.");
       await invited.page.getByRole("checkbox").click();
       await acceptTerms(invited.page);
-      await expect(invited.page.getByLabel("Password", { exact: true })).toHaveValue("fixture-password");
+      await expect(invited.page.getByLabel("Password", { exact: true })).toHaveValue("Fixture-password1!");
       await expect(invited.page.getByLabel("Confirm password", { exact: true })).toHaveValue("different-password");
       await submit(invited.page);
       await expect(invited.page.getByRole("alert")).toContainText("Passwords do not match");
       assert.equal(invited.calls.length, 0);
-      await invited.page.getByLabel("Confirm password", { exact: true }).fill("fixture-password");
+      await invited.page.getByLabel("Confirm password", { exact: true }).fill("Fixture-password1!");
       // A stale signup restored while setup is open must not be submitted either.
       await invited.page.evaluate(() => globalThis.sessionStorage.setItem("eopd_patient_signup_draft", JSON.stringify({
         choice: "new", createdAt: Date.now(), intendedEmail: "patient@example.test",
@@ -263,9 +263,9 @@ try {
         "Bearer fresh-access");
       assert.equal(invited.calls.filter((call) => call.path === "/api/auth/me").length, 1);
       assert.deepEqual(invited.calls.filter((call) => call.path === "/api/auth/password-login")
-        .map((call) => call.body), [{ email: "patient@example.test", password: "fixture-password" }]);
+        .map((call) => call.body), [{ email: "patient@example.test", password: "Fixture-password1!" }]);
       const updates = await invited.page.evaluate(() => globalThis.fixtureAuth.filter((call) => call.type === "update"));
-      assert.deepEqual(updates, [{ type: "update", body: { password: "fixture-password" }, identity: "patient-identity" }]);
+      assert.deepEqual(updates, [{ type: "update", body: { password: "Fixture-password1!" }, identity: "patient-identity" }]);
       assert.equal(await invited.page.locator('input[type="password"]').count(), 0);
       assert.deepEqual(invited.errors, []);
     } finally { await invited.close(); }
@@ -299,7 +299,7 @@ try {
     await interrupted.page.getByRole("button", { name: "Sign in with your new password" }).click();
     await expect(interrupted.page).toHaveURL(`${baseUrl}/login`);
     await interrupted.page.getByLabel("Email address", { exact: true }).fill("patient@example.test");
-    await interrupted.page.getByLabel("Password", { exact: true }).fill("fixture-password");
+    await interrupted.page.getByLabel("Password", { exact: true }).fill("Fixture-password1!");
     await interrupted.page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(interrupted.page).toHaveURL(`${baseUrl}/patient/setup-password`);
     await expect(interrupted.page.locator('input[type="password"]')).toHaveCount(0);
