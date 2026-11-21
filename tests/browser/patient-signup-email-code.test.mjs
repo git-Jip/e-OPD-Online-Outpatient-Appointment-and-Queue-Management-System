@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { chromium, expect } from "@playwright/test";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
+const previewDirectory = path.join(root, "output/password-checklist");
 const { createServer } = await import(pathToFileURL(path.join(root, "client/node_modules/vite/dist/node/index.js")));
 const { default: react } = await import(pathToFileURL(path.join(root, "client/node_modules/@vitejs/plugin-react/dist/index.js")));
 const { default: tailwindcss } = await import(pathToFileURL(path.join(root, "client/node_modules/@tailwindcss/vite/dist/index.mjs")));
@@ -21,7 +22,7 @@ const entry = `
   createRoot(document.getElementById('root')).render(
     <MemoryRouter initialEntries={['/signup']}>
       <Routes>
-        <Route path="/signup" element={<SignUpPage/>}/>
+        <Route path="/signup" element={<main className="mx-auto max-w-xl p-5"><SignUpPage/></main>}/>
         <Route path="/patient/profile" element={<h1>Patient information setup</h1>}/>
         <Route path="/patient/dashboard" element={<h1>Patient workspace</h1>}/>
       </Routes>
@@ -58,6 +59,7 @@ const server = await createServer({
         export const supabase={auth:{
           signUp:async(input)=>{
             window.authActions.push({type:'signup',input});
+            if(window.signupError) return {data:{user:null,session:null},error:window.signupError};
             return {data:{user:{id:'fixture-patient'},session:null},error:null};
           },
           verifyOtp:async(input)=>{
@@ -186,6 +188,40 @@ try {
   await expect(consent(page)).not.toBeChecked();
   const password = page.getByLabel("Password", {exact: true});
   const confirmation = page.getByLabel("Confirm password", {exact: true});
+  const checklist = page.getByRole("group", {name: "Password requirements", exact: true});
+  const passwordFields = page.getByRole("group", {name: "Choose a password", exact: true});
+  await expect(checklist).toBeVisible();
+  await expect(checklist.getByRole("listitem")).toHaveCount(6);
+  await expect(checklist.getByText("0/6 met", {exact: true})).toBeVisible();
+  const confirmationBox = await confirmation.boundingBox();
+  const checklistBox = await checklist.boundingBox();
+  assert.ok(checklistBox.y >= confirmationBox.y + confirmationBox.height,
+    "The checklist must appear immediately after Confirm password.");
+  await expect(password).toHaveAttribute("aria-describedby", "signup-password-requirements");
+  for (const [value, newlyMet] of [
+    ["A", "uppercase"], ["Aa", "lowercase"], ["Aa1", "number"],
+    ["Aa1!", "special"], ["Abcdef1!", "length"],
+  ]) {
+    await password.fill(value);
+    await expect(checklist.locator('[data-requirement="' + newlyMet + '"]')).toHaveAttribute("data-state", "met");
+  }
+  await password.fill("abcdef1!");
+  await expect(checklist.locator('[data-requirement="uppercase"]')).toHaveAttribute("data-state", "unmet");
+  await confirmation.fill("abcdef1!");
+  await expect(checklist.locator('[data-requirement="match"]')).toHaveAttribute("data-state", "met");
+  await fs.mkdir(previewDirectory, {recursive: true});
+  await page.setViewportSize({width: 1000, height: 1000});
+  await passwordFields.screenshot({path: path.join(previewDirectory, "desktop-in-progress.png"), animations: "disabled"});
+  await password.fill("Abcdef1!");
+  await expect(checklist.locator('[data-requirement="match"]')).toHaveAttribute("data-state", "unmet");
+  await confirmation.fill("Abcdef1!");
+  await expect(checklist.getByText("6/6 met", {exact: true})).toBeVisible();
+  await confirmation.blur();
+  await passwordFields.screenshot({path: path.join(previewDirectory, "desktop-complete.png"), animations: "disabled"});
+  await page.setViewportSize({width: 320, height: 900});
+  assert.ok(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth));
+  await passwordFields.screenshot({path: path.join(previewDirectory, "mobile-complete.png"), animations: "disabled"});
+  await page.setViewportSize({width: 1000, height: 1000});
   await page.getByLabel("Email address", {exact: true}).fill("Patient@Example.test");
   await password.fill("Fixture-password-for-signup1!");
   await confirmation.fill("Fixture-password-for-signup1!");
@@ -372,6 +408,47 @@ try {
   assert.equal(googleActions.find((action) => action.type === "google").input.provider, "google");
   assert.equal(googleActions.filter((action) => ["signup", "verify", "complete"].includes(action.type)).length, 0);
   await google.close();
+  const policyPage = await context.newPage();
+  policyPage.on("pageerror", (error) => errors.push(error.message));
+  await policyPage.goto(url);
+  await acceptTerms(policyPage);
+  await policyPage.getByLabel("Email address", {exact: true}).fill("patient@example.test");
+  const policyChecklist = policyPage.getByRole("group", {name: "Password requirements", exact: true});
+  const providerErrors = [
+    {error: {code: "weak_password", name: "AuthWeakPasswordError",
+      message: "Password should contain at least one character of each: abcdefghijklmnopqrstuvwxyz, ABCDEFGHIJKLMNOPQRSTUVWXYZ, 0123456789, !@#"},
+    expected: "This password wasn't accepted. Try a different password."},
+    {error: {message: "Password should contain at least one character of each: abcdefghijklmnopqrstuvwxyz"},
+      expected: "This password wasn't accepted. Try a different password."},
+    {error: {code: "weak_password", reasons: ["pwned"], message: "Password was compromised in a breach."},
+      expected: "This password is too common. Choose a different password."},
+    {error: {code: "weak_password", reasons: ["length"], message: "Password should be at least 12 characters."},
+      expected: "Choose a longer password and follow the requirements above."},
+  ];
+  for (const [index, scenario] of providerErrors.entries()) {
+    await policyPage.getByLabel("Password", {exact: true}).fill("Fixture-password-" + index + "!");
+    await policyPage.getByLabel("Confirm password", {exact: true}).fill("Fixture-password-" + index + "!");
+    await policyPage.evaluate(error => { globalThis.signupError = error; }, scenario.error);
+    await policyPage.getByRole("button", {name: "Send verification code", exact: true}).click();
+    await expect(policyChecklist.getByRole("alert")).toHaveText(scenario.expected);
+    await expect(policyPage.getByRole("alert")).toHaveCount(1);
+    await expect(policyPage.getByLabel("Password", {exact: true})).toHaveAttribute("aria-invalid", "true");
+    assert.equal((await policyPage.locator("body").innerText()).includes("abcdefghijklmnopqrstuvwxyz"), false);
+    if (index === 0) {
+      await policyPage.getByRole("group", {name: "Choose a password", exact: true})
+        .screenshot({path: path.join(previewDirectory, "provider-error.png"), animations: "disabled"});
+    }
+    await policyPage.getByLabel("Password", {exact: true}).fill("Fixture-new-password-" + index + "!");
+    await expect(policyChecklist.getByRole("alert")).toHaveCount(0);
+  }
+  await policyPage.getByLabel("Confirm password", {exact: true}).fill("Fixture-new-password-3!");
+  await policyPage.evaluate(() => {
+    globalThis.signupError = {code: "over_email_send_rate_limit", message: "Please wait before requesting another email."};
+  });
+  await policyPage.getByRole("button", {name: "Send verification code", exact: true}).click();
+  await expect(policyPage.getByRole("alert")).toHaveText("Please wait before requesting another email.");
+  await expect(policyChecklist.getByRole("alert")).toHaveCount(0);
+  await policyPage.close();
   assert.deepEqual(errors, []);
   console.log("Patient email-code signup browser checks passed: consent review and dismissal, keyboard and mobile reading, acceptance on reload and retry, 6/8/10-digit codes, resend, changed email, invitations, and Google.");
 } finally {
