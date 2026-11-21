@@ -14,7 +14,7 @@ const { default: react } = await import(pathToFileURL(path.join(root, "client/no
 const { default: tailwindcss } = await import(pathToFileURL(path.join(root, "client/node_modules/@tailwindcss/vite/dist/index.mjs")));
 const sharp = createRequire(path.join(root, "server/package.json"))("sharp");
 const temporaryDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "eopd-doctor-picture-"));
-const bytes = await sharp({ create: { width: 256, height: 256, channels: 3, background: "#287c52" } }).webp().toBuffer();
+const bytes = await sharp({ create: { width: 512, height: 512, channels: 3, background: "#287c52" } }).webp().toBuffer();
 const dataUrl = `data:image/webp;base64,${bytes.toString("base64")}`;
 const entry = `
   import React from 'react'; import {createRoot} from 'react-dom/client';
@@ -84,7 +84,7 @@ try {
   let failImage = false;
   let conflict = false;
   const writes = [];
-  const metadata = () => ({ doctorId: "doctor", revision, mimeType: "image/webp", width: 256, height: 256 });
+  const metadata = () => ({ doctorId: "doctor", revision, mimeType: "image/webp", width: 512, height: 512 });
   const doctor = () => ({ id: "doctor", role: "DOCTOR", name: "Ana Reyes, MD", firstName: "Ana", lastName: "Reyes",
     middleName: "", suffix: "", email: "ana@example.test", contactNumber: "09123456789", licenseNumber: "FIXTURE-PRC",
     specialization: "INTERNAL MEDICINE", roomNumber: "101", isAcceptingAppointments: true,
@@ -142,6 +142,7 @@ try {
   await section.getByRole("button", { name: "Save picture", exact: true }).click();
   await expect(page.getByRole("img", { name: "Profile picture of Ana Reyes, MD", exact: true })).toHaveCount(2);
   await expect(section.getByRole("img")).toHaveAttribute("src", dataUrl);
+  await expect.poll(() => section.getByRole("img").evaluate(image => image.naturalWidth)).toBe(512);
   await expect(page.getByRole("textbox", { name: "First name", exact: true })).toHaveValue("Unsaved Ana");
   await input.setInputFiles(file);
   await section.getByRole("button", { name: "Cancel", exact: true }).click();

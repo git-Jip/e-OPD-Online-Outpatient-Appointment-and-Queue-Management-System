@@ -218,7 +218,7 @@ This figure illustrates the Staff Profile Module, which consists of Profile Summ
 
 ### 1.7.1 Profile Summary
 
-The Profile Summary submodule uses the patient profile's centered layout and Your details card, showing the staff member's employee number, position, full name, email and contact details in a responsive definition list. Edit profile opens the existing editable fields. Save returns to the updated summary, Cancel discards unsaved edits, and a failed save keeps the form and entered values. Employee identifiers remain controlled by administrators.
+The Profile Summary submodule uses a centered layout with a name-and-initials identity band and a Your details card grouped into personal and work details. It shows the staff member's employee number, position, full name, email and contact details in responsive definition lists. Edit profile opens grouped editable fields with an unsaved-changes indicator and a footer containing Save and Cancel. The identity band retains saved values while editing. Save returns to the updated summary, Cancel discards unsaved edits, and a failed save keeps the form and entered values. Employee identifiers remain controlled by administrators.
 
 ### 1.7.2 Editable Profile Form
 

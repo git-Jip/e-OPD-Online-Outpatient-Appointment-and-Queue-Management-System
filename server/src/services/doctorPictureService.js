@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import sharp from "sharp";
 import { Prisma } from "../generated/prisma/client.ts";
 import { prisma } from "../config/prisma.js";
 import { env } from "../config/env.js";
@@ -34,8 +35,9 @@ export async function pictureContents(doctor) {
   if (bytes.length !== doctor.profilePicture.size || digest(bytes) !== doctor.profilePicture.sha256) {
     throw new AppError("The profile picture could not be verified.", 503);
   }
+  const { width, height } = doctorPictureMetadata(doctor);
   return { picture: { dataUrl: `data:image/webp;base64,${bytes.toString("base64")}`, mimeType: "image/webp",
-    width: 256, height: 256 }, revision: doctor.profilePictureRevision };
+    width, height }, revision: doctor.profilePictureRevision };
 }
 
 export async function getVisibleDoctorPicture(auth, doctorId, revision) {
@@ -87,10 +89,11 @@ export async function saveDoctorPicture(context, file, revision) {
     throw new AppError("Profile picture storage is not configured. Contact the hospital administrator.", 503);
   }
   const bytes = await normalizeDoctorPicture(file);
+  const { width, height } = await sharp(bytes).metadata();
   const reference = {
     bucket: env.R2_PROFILE_PICTURE_BUCKET,
     objectKey: `doctor-profile-pictures/${doctor.id}/${randomUUID()}.webp`,
-    mimeType: "image/webp", width: 256, height: 256, size: bytes.length, sha256: digest(bytes),
+    mimeType: "image/webp", width, height, size: bytes.length, sha256: digest(bytes),
   };
   // Record the candidate before upload so a crash cannot leave an untracked object.
   const candidate = await prisma.doctorPictureCleanup.create({ data: {

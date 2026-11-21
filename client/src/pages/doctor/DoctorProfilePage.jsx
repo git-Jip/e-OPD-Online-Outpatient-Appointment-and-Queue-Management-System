@@ -1,5 +1,5 @@
 import { PersonnelProfilePage } from "../common/PersonnelProfilePage.jsx";
-import { DoctorPictureEditor } from "../../components/doctor/DoctorPictureEditor.jsx";
+import { DoctorIdentityBand } from "../../components/doctor/DoctorIdentityBand.jsx";
 import {
   getDoctorModuleProfile,
   updateDoctorModuleProfile,
@@ -11,8 +11,7 @@ export function DoctorProfilePage() {
       roleLabel="Doctor"
       loadProfile={getDoctorModuleProfile}
       saveProfile={updateDoctorModuleProfile}
-    >
-      <DoctorPictureEditor />
-    </PersonnelProfilePage>
+      renderBand={(profile) => <DoctorIdentityBand profile={profile} />}
+    />
   );
 }

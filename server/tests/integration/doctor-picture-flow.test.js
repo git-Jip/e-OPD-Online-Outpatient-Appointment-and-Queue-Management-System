@@ -77,11 +77,11 @@ try {
   const patient = await account("PATIENT", "Patient");
   const doctorId = owner.doctor.id;
   const visiblePath = `/doctors/${doctorId}/picture`;
-  const png = await sharp({ create: { width: 320, height: 200, channels: 3,
+  const png = await sharp({ create: { width: 1200, height: 800, channels: 3,
     background: { r: 30, g: 110, b: 90 } } }).png().toBuffer();
   const jpeg = await sharp(png).jpeg().toBuffer();
   const webp = await sharp(png).webp().toBuffer();
-  const signature = { dataUrl: `data:image/png;base64,${png.toString("base64")}`, mimeType: "image/png", width: 320, height: 200 };
+  const signature = { dataUrl: `data:image/png;base64,${png.toString("base64")}`, mimeType: "image/png", width: 1200, height: 800 };
   await prisma.doctor.update({ where: { id: doctorId }, data: { certificateSignature: signature, certificateSignatureRevision: 3 } });
   server = app.listen(0, "127.0.0.1");
   await new Promise(resolve => server.once("listening", resolve));
@@ -105,9 +105,11 @@ try {
     const bytes = objects.get(row.profilePicture.objectKey);
     const metadata = await sharp(bytes).metadata();
     assert.equal(metadata.format, "webp");
-    assert.equal(metadata.width, 256);
-    assert.equal(metadata.height, 256);
-    assert.ok(bytes.length <= 32768);
+    assert.equal(metadata.width, 512);
+    assert.equal(metadata.height, 512);
+    assert.ok(bytes.length <= 256 * 1024);
+    assert.equal(row.profilePicture.width, metadata.width);
+    assert.equal(row.profilePicture.height, metadata.height);
     assert.equal(metadata.exif, undefined);
     assert.deepEqual(row.certificateSignature, signature);
     assert.equal(row.certificateSignatureRevision, 3);
@@ -116,6 +118,8 @@ try {
   await check("authorized reads expose the picture while ownership and private references stay enforced", async () => {
     const image = await request(patient, { endpoint: `${visiblePath}?revision=1` });
     assert.equal(image.status, 200);
+    assert.equal(image.data.picture.width, 512);
+    assert.equal(image.data.picture.height, 512);
     assert.match(image.data.picture.dataUrl, /^data:image\/webp;base64,/u);
     assert.equal(image.headers.get("cache-control"), "private, no-store");
     assert.equal((await request(other, { endpoint: visiblePath })).status, 404);
@@ -123,6 +127,8 @@ try {
     assert.equal((await request(secretary, { endpoint: visiblePath })).status, 403);
     const profile = await request(owner, { endpoint: "/doctor/profile" });
     assert.equal(profile.data.profile.profilePicture.doctorId, doctorId);
+    assert.equal(profile.data.profile.profilePicture.width, 512);
+    assert.equal(profile.data.profile.profilePicture.height, 512);
     const identity = await request(owner, { endpoint: "/auth/me" });
     assert.equal(identity.data.user.profilePicture.revision, 1);
     const directory = await request(patient, { endpoint: "/doctors" });
@@ -174,6 +180,8 @@ try {
     assert.equal(prepared.status, 200, JSON.stringify(prepared.data));
     const response = prepared.data.snapshot.responses.find(record => record.url === visiblePath);
     assert.equal(response.data.revision, 2);
+    assert.equal(response.data.picture.width, 512);
+    assert.equal(response.data.picture.height, 512);
     assert.match(response.data.picture.dataUrl, /^data:image\/webp;base64,/u);
     const metadata = prepared.data.snapshot.responses.find(record => record.url === "/doctor/profile/picture");
     assert.equal(metadata.data.picture.doctorId, doctorId);

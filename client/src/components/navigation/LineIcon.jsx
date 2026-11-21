@@ -11,6 +11,7 @@ const iconPaths = {
   download: "M12 4v10m0 0 4-4m-4 4-4-4M5 18v2h14v-2",
   document: "M7 3h7l4 4v14H7V3Zm7 0v5h5M9 13h6M9 17h6",
   folder: "M3 7h7l2 2h9v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z",
+  lock: "M7 11V8a5 5 0 0 1 10 0v3M6 11h12v9H6v-9Z",
   mailbox: "M4 6h16v12H4V6Zm0 2 8 5 8-5",
   /* Three dots rather than a 2x2 grid glyph: the grid reads as `dashboard`,
      which is always the first slot of the same tab bar. */

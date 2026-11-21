@@ -301,7 +301,7 @@ This figure illustrates the Secretary Profile Module, which consists of Profile 
 
 ### 1.9.1 Profile Summary
 
-The Profile Summary submodule uses the patient profile's centered layout and Your details card, showing the secretary's employee number, position, full name, email, contact details and assigned doctor. Edit profile opens the existing editable fields. Save returns to the updated summary, Cancel discards unsaved edits, and a failed save keeps the form and entered values. Employee and assigned-doctor identifiers remain controlled by administrators.
+The Profile Summary submodule uses a centered layout with a name-and-initials identity band and a Your details card grouped into personal, work, and assigned-doctor details. It shows the secretary's employee number, position, full name, email, contact details and assigned doctor. Edit profile opens grouped editable fields with an unsaved-changes indicator and a footer containing Save and Cancel. The identity band retains saved values while editing. Save returns to the updated summary, Cancel discards unsaved edits, and a failed save keeps the form and entered values. Employee and assigned-doctor identifiers remain controlled by administrators.
 
 ### 1.9.2 Assigned Doctor Context
 

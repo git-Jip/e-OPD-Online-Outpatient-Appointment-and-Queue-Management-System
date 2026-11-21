@@ -147,6 +147,8 @@ The Completed Consultation History submodule displays completed consultations fo
 
 The Doctor Profile Module lets the doctor maintain professional and contact information used by patients and hospital personnel.
 
+The doctor can preview, replace, or remove their own profile picture. JPG, PNG, and WebP uploads up to 5 MB are supported. New uploads are saved as square WebP pictures up to 512 × 512 pixels at quality 90, without enlarging smaller originals, and must fit a 256 KB stored-file limit. Pictures that cannot fit at that quality are rejected. Existing pictures continue to display, and uploading the original photo again is necessary to improve a previously compressed picture.
+
 ### Figure 5: Hierarchical Diagram of Doctor Profile Module
 
 ```mermaid
@@ -161,7 +163,7 @@ This figure illustrates the Doctor Profile Module, which consists of Profile Sum
 
 ### 1.5.1 Profile Summary
 
-The Profile Summary submodule uses the patient profile's centered layout and Your details card. It shows the doctor's full name, contact information, license number, specialization, room, accepting-appointments state and other saved professional details in a responsive definition list. Edit profile opens the existing editable fields; Save returns to the updated summary, Cancel discards unsaved edits, and a failed save keeps the form and entered values. The license number remains controlled by administrators.
+The Profile Summary submodule uses a centered layout with an identity band containing photo controls, the doctor's full name, specialization, room, and accepting-appointments state. The Your details card groups personal, professional, secretary, booking, and biography information in responsive definition lists. Edit profile opens grouped editable fields and a footer with Save, Cancel, and an unsaved-changes indicator. The identity band continues to show saved profile values during editing. Save returns to the updated summary, Cancel discards unsaved edits, and a failed save keeps the form and entered values. The license number remains controlled by administrators.
 
 ### 1.5.2 Professional Information
 
