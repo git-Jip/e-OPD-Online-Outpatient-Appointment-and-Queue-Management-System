@@ -116,15 +116,14 @@ export function DoctorIdentityBand({ profile }) {
 
   return (
     <div className="rounded-t-2xl border-b border-brand-100 bg-brand-50 px-5 py-6 sm:px-8 sm:py-8">
-      <div className="grid gap-6 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-center sm:gap-8">
-        <section aria-labelledby="doctor-picture-heading" className="flex min-w-0 flex-col items-start gap-4 sm:w-56">
+      <div className="grid gap-6 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start sm:gap-6">
+        <section aria-labelledby="doctor-picture-heading" className="flex min-w-0 flex-col items-start gap-4 sm:w-36">
           <h3 id="doctor-picture-heading" className="text-xs font-semibold uppercase tracking-[0.12em] text-brand-700">Profile picture</h3>
           {/* Alt text keeps the signed-in display name, as the former picture editor did. */}
           <DoctorAvatar name={user?.displayName || name} picture={saved ? saved.picture : user?.profilePicture} previewUrl={preview}
             className="h-24 w-24 bg-brand-100 text-2xl font-semibold text-brand-800 ring-4 ring-canvas sm:h-28 sm:w-28" />
           {error ? <div role="alert" className="status-error">{error}</div> : null}
           {message ? <div role="status" className="status-success">{message}</div> : null}
-          <p className="text-xs leading-5 text-ink-soft">JPG, PNG, or WebP, up to 5 MB. For best results, use an original photo at least 512 × 512 pixels. The picture is cropped to a square.</p>
           {!connected ? <p className="text-xs leading-5 text-ink-soft">Reconnect to change your picture.</p>
             : saved?.storageConfigured === false ? <p className="text-xs leading-5 text-ink-soft">Profile picture storage needs administrator setup.</p> : null}
           <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={selectPicture}
@@ -163,6 +162,11 @@ export function DoctorIdentityBand({ profile }) {
               {accepting ? "Accepting appointments" : "Not accepting appointments"}
             </span>
           </div>
+          {profile.bio?.trim() ? (
+            <p className="mt-4 max-w-2xl whitespace-pre-line text-sm leading-6 text-ink">{profile.bio.trim()}</p>
+          ) : (
+            <p className="mt-4 text-sm text-ink-soft">Not provided</p>
+          )}
         </div>
       </div>
     </div>

@@ -115,13 +115,6 @@ function ProfileDetails({ profile }) {
           <span className="mt-1 block text-xs font-medium text-ink-soft">Patients can see this doctor in the doctor directory.</span>
         </Field>
       </DetailSection>
-      <DetailSection id="detail-bio" icon="document" title="Professional bio">
-        <Field label="Professional bio" wide>
-          <span className="block rounded-xl border border-canvas-muted bg-canvas-soft px-4 py-3 font-normal leading-6 text-ink">
-            {profile.bio || <span className="text-ink-soft">Not provided</span>}
-          </span>
-        </Field>
-      </DetailSection>
     </div>
   );
 }
