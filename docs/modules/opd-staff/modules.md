@@ -254,6 +254,8 @@ The Read Status Management submodule allows staff to mark individual notificatio
 
 ## 1.9 Password and Security Module
 
+New passwords entered during account setup or password reset require at least eight characters, an uppercase letter, a lowercase letter, a number, and a special character. The forms display a live requirements checklist and password-confirmation status. The matching Supabase Auth policy must also be configured; existing passwords remain accepted for ordinary sign-in.
+
 When an existing OPD staff authenticator session expires or is revoked, e-OPD signs the browser out fully and returns it to sign-in, including after session restoration. A fresh sign-in still requires authenticator verification. No additional inactivity timer is used.
 
 The Password and Security Module lets OPD staff manage a Clerk username, sign-in methods, required authenticator-app MFA, backup codes, passwords, connected accounts, and active sessions. OPD staff cannot access the personnel workspace or protected APIs until an authenticator is enrolled and the current session has verified the second factor. Protected personnel actions generally require recent strict multi-factor reverification; account-code issuance, older-record connection and pending-request refusal use the current authenticator-backed staff session without an extra prompt. OPD staff retain read-only payment monitoring; payment verification remains with the assigned doctor's secretary.

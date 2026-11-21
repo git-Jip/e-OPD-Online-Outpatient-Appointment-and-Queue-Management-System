@@ -17,6 +17,14 @@ Add the defense-preview origin only if that environment is intentionally connect
 
 Enable Google under Authentication > Providers and keep the Google Cloud OAuth redirect URI set to the Supabase callback shown in that provider screen. Keep Confirm Email enabled for password sign-up. Google users must have a verified email. Configure production SMTP and review email OTP expiration so confirmation, invitation, and reset links can be delivered reliably. Supabase invitation links use the Email OTP expiration setting; e-OPD does not set a seven-day invite lifetime.
 
+## Password requirements
+
+In Authentication > Sign In / Providers > Email, set the minimum password length to **8** and select the requirement for **lowercase letters, uppercase letters, digits, and symbols**. Save the configuration for each Supabase Auth project used by the application.
+
+Signup, patient and personnel invitation setup, and password reset use the shared application policy and show a live requirements checklist. The personnel invitation API also validates the password before changing the linked identity. Browser validation does not replace the Supabase setting: signup and patient password updates call Supabase directly, so its own policy must reject weaker passwords.
+
+This policy applies to newly created or reset passwords. Do not apply composition checks to ordinary sign-in or force existing users to reset their passwords as part of this change. Configuring the Auth policy does not require a Prisma migration.
+
 ## Keys
 
 From Project Settings > API Keys in **e-opd-production**, copy the publishable key (`sb_publishable_...`) and the server-only secret key (`sb_secret_...`). Set:

@@ -220,8 +220,8 @@ try {
   async function verifySignup(test) {
     await acceptSignupTerms(test);
     await test.page.getByLabel("Email address", {exact: true}).fill("patient@example.test");
-    await test.page.getByLabel("Password", {exact: true}).fill("fixture-signup-password");
-    await test.page.getByLabel("Confirm password", {exact: true}).fill("fixture-signup-password");
+    await test.page.getByLabel("Password", {exact: true}).fill("Fixture-signup-password1!");
+    await test.page.getByLabel("Confirm password", {exact: true}).fill("Fixture-signup-password1!");
     await test.page.getByRole("button", {name: "Send verification code", exact: true}).click();
     await test.page.getByLabel("Verification code", {exact: true}).fill("00123456");
     await test.page.getByRole("button", {name: "Create Account", exact: true}).click();

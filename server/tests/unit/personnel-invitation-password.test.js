@@ -159,7 +159,8 @@ test("a Supabase identity with an unverified or changed email cannot set the lin
 
 test("setup accepts the invitation identity before MFA and MFA mutations wait for password setup", () => {
   assert.equal(personnelInvitationPasswordSchema.safeParse({ password: "short" }).success, false);
-  assert.equal(personnelInvitationPasswordSchema.safeParse({ password: "long-enough" }).success, true);
+  assert.equal(personnelInvitationPasswordSchema.safeParse({ password: "long-enough" }).success, false);
+  assert.equal(personnelInvitationPasswordSchema.safeParse({ password: "Abcdef1!" }).success, true);
   const route = (path) => authRouter.stack.find((layer) => layer.route?.path === path &&
     layer.route.methods.post)?.route;
   const setupHandlers = route("/personnel/setup-password")?.stack.map((layer) => layer.handle);

@@ -245,6 +245,8 @@ The Read Status Management submodule allows administrators to mark one notificat
 
 ## 1.9 Password and Security Module
 
+New passwords entered during account setup or password reset require at least eight characters, an uppercase letter, a lowercase letter, a number, and a special character. The forms display a live requirements checklist and password-confirmation status. The matching Supabase Auth policy must also be configured; existing passwords remain accepted for ordinary sign-in.
+
 When an existing administrator authenticator session expires or is revoked, e-OPD signs the browser out fully and returns it to sign-in, including after session restoration. A fresh sign-in still requires authenticator verification. No additional inactivity timer is used.
 
 The Password and Security Module provides Clerk-managed username, sign-in, and security settings for the administrator's own account. Authenticator-app MFA is required, and the administrator cannot access the personnel workspace or protected APIs until an authenticator is enrolled and the current session has verified the second factor.

@@ -243,6 +243,8 @@ The Read Status Management submodule allows the user to mark individual notifica
 
 ## 1.8 Password and Security Module
 
+New passwords entered during account setup or password reset require at least eight characters, an uppercase letter, a lowercase letter, a number, and a special character. The forms display a live requirements checklist and password-confirmation status. The matching Supabase Auth policy must also be configured; existing passwords remain accepted for ordinary sign-in.
+
 When an existing doctor authenticator session expires or is revoked, e-OPD signs the browser out fully and returns it to sign-in, including after session restoration. A fresh sign-in still requires authenticator verification. No additional inactivity timer is used.
 
 The Password and Security Module lets the doctor manage a Clerk username, sign-in methods, required authenticator-app MFA, backup codes, passwords, connected accounts, and active sessions. The doctor cannot access the personnel workspace or protected APIs until an authenticator is enrolled and the current session has verified the second factor. Uploading, replacing, or deleting a patient medical document requires recent strict multi-factor reverification. Releasing a prepared document uses the signed-in session without an extra challenge and still requires verified payment.

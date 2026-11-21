@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { PasswordField } from "../../components/common/PasswordField.jsx";
+import { getPasswordValidationError, minPasswordLength, passwordHelperText } from "../../config/passwordPolicy.js";
 import { getApiError } from "../../services/api.js";
 import { resetPassword } from "../../services/authService.js";
 
@@ -9,25 +10,9 @@ const initialForm = {
   confirmPassword: "",
 };
 
-function validatePassword(password) {
-  if (password.length < 8) {
-    return "Password must contain at least 8 characters.";
-  }
-  if (!/[a-z]/.test(password)) {
-    return "Password must contain a lowercase letter.";
-  }
-  if (!/[A-Z]/.test(password)) {
-    return "Password must contain an uppercase letter.";
-  }
-  if (!/[0-9]/.test(password)) {
-    return "Password must contain a number.";
-  }
-  return "";
-}
-
 function validateResetForm(form) {
   const errors = {};
-  const passwordError = validatePassword(form.password);
+  const passwordError = getPasswordValidationError(form.password);
 
   if (passwordError) {
     errors.password = passwordError;
@@ -107,13 +92,14 @@ export function ResetPasswordPage() {
 
       {!message ? (
         <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>
+          <p className="text-sm text-ink-soft">{passwordHelperText}</p>
           <PasswordField
             label="New password"
             name="password"
             autoComplete="new-password"
             error={errors.password}
             required
-            minLength={8}
+            minLength={minPasswordLength}
             value={form.password}
             onChange={updateField}
             visible={showPassword}
@@ -125,7 +111,7 @@ export function ResetPasswordPage() {
             autoComplete="new-password"
             error={errors.confirmPassword}
             required
-            minLength={8}
+            minLength={minPasswordLength}
             value={form.confirmPassword}
             onChange={updateField}
             visible={showConfirmPassword}
