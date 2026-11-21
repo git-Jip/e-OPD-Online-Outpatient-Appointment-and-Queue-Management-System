@@ -53,6 +53,7 @@ try {
   browser = await chromium.launch({ headless: true, channel: "chrome" });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1080 } });
   const errors = [];
+  const databaseOnlyRequests = [];
   page.on("pageerror", error => errors.push(error.message));
   const firstId = "2026-11-15T21-27-49-595Z-82a1e95e-b86e-4f16-900c-d9e275da8e27";
   const failedId = "2026-11-15T20-57-49-595Z-82a1e95e-b86e-4f16-900c-d9e275da8e28";
@@ -91,6 +92,9 @@ try {
     const request = route.request();
     const url = new URL(request.url());
     const method = request.method();
+    if (url.pathname.startsWith("/api/admin/backups") && !url.pathname.startsWith("/api/admin/backups/hospital")) {
+      databaseOnlyRequests.push(method + " " + url.pathname);
+    }
     if (url.pathname === "/api/maintenance") return route.fulfill({ json: data.recovery ?? { active: false, phase: "IDLE" } });
     if (url.pathname === "/api/admin/backups/hospital") {
       if (method === "POST") {
@@ -159,9 +163,11 @@ try {
   const origin = "http://127.0.0.1:" + server.httpServer.address().port;
   await page.goto(origin + "/admin/backups");
   await expect(page.getByRole("heading", { name: "Complete backups", exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Database-only backups" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Database-only backups" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Restore database", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Create database backup", exact: true })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Create database backup", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Delete selected", exact: true })).toHaveCount(0);
+  await expect(page.getByText("older-database.dump.enc", { exact: true })).toHaveCount(0);
 
   const backupRows = page.getByRole("region", { name: "Complete hospital backups" }).locator("table").first().locator("tbody tr");
   await expect(backupRows).toHaveCount(5);
@@ -188,7 +194,7 @@ try {
   await page.getByRole("button", { name: "Test restore", exact: true }).click();
   await expect(page.getByText(/Restore test running/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Create backup", exact: true })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Create database backup", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Create database backup", exact: true })).toHaveCount(0);
   await expect(page.getByText(/Operation completed/)).toBeVisible({ timeout: 10000 });
   assert.equal(testSource, "b2");
   await page.getByRole("button", { name: "Retry", exact: true }).click();
@@ -302,6 +308,7 @@ try {
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect(localCopy.getByText("Unavailable", { exact: true })).toBeVisible();
   assert.deepEqual(errors, []);
+  assert.deepEqual(databaseOnlyRequests, [], "The page must not read or mutate database-only backups.");
   console.log("Admin backup UI passed desktop/mobile rendering, five-row pagination including a single page, hosted drive uncertainty, async actions, recovery controls, retry, copy selection and error recovery.");
   console.log("Previews saved in " + previews);
 } finally {

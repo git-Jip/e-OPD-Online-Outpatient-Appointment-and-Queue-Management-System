@@ -156,7 +156,7 @@ The Recorded Change Details submodule provides an expandable view of the actor i
 
 ## 1.6 Backups Module
 
-The Backups Module allows administrators with backup-management permission to create, download, restore, and delete protected PostgreSQL database backups for the application. The page shows backup creation and the backup register without the Daily offsite backup status panel. Configured server-side scheduled backups continue independently of this page.
+The Backups Module allows administrators with backup-management permission to create complete hospital snapshots, review local-drive and Backblaze B2 copies, run isolated restore tests, and recover the hospital system. The Database-only backups section and its creation, download, selection, and deletion controls are removed from the page. Existing database-only files and records, protected server APIs, and scheduled backup services are preserved.
 
 ### Figure 6: Hierarchical Diagram of Backups Module
 
@@ -165,27 +165,27 @@ flowchart TB
     M["Backups<br/>1.6"]
     M --> A["Backup Creation<br/>1.6.1"]
     M --> B["Backup Register<br/>1.6.2"]
-    M --> C["Backup Download<br/>1.6.3"]
-    M --> D["Database Restore<br/>1.6.4"]
+    M --> C["Restore Tests<br/>1.6.3"]
+    M --> D["Hospital Recovery<br/>1.6.4"]
 ```
 
-This figure illustrates the Backups Module, which consists of Backup Creation, Backup Register, Backup Download, and Database Restore submodules.
+This figure illustrates the Backups Module, which consists of Backup Creation, Backup Register, Restore Tests, and Hospital Recovery submodules.
 
 ### 1.6.1 Backup Creation
 
-The Backup Creation submodule creates an encrypted PostgreSQL backup of the application database. The backup process records the generated file name, checksum, file size, completion status, and audit information for the backup operation.
+The Backup Creation submodule requests a complete encrypted snapshot containing database records, medical documents, retained certificates, priority files, and doctor photos. The page reports asynchronous operation progress and refreshes the results. Manual creation requires the protected hospital backup configuration; the hosted page identifies when the hospital PC manages the external drive and backup schedule.
 
 ### 1.6.2 Backup Register
 
-The Backup Register submodule lists backup records with the backup file name, creation date and time, file size, status, and any available error message. Administrators can select completed, restored, and failed backups individually or select all eligible entries in the displayed list. The same checkboxes allow deselection. Backups still being created cannot be selected for deletion. Delete selected opens a confirmation before permanently removing the selected backup files and list entries; failed entries whose files are already absent can also be removed. Each deletion is audited, and the current application database and unselected backups are preserved. Successful deletions leave the list, while entries that could not be removed remain selected for review or retry.
+The Backup Register submodule displays five complete snapshots per page, with capture time, size, local-drive and Backblaze B2 copy status, and the latest restore-test result. Details expose recorded failures, retry actions, available copy selection, and Object Lock checks. A hosted page that cannot check the hospital drive reports that uncertainty instead of declaring the drive unavailable. The removed database-only register is no longer loaded by this page.
 
-### 1.6.3 Backup Download
+### 1.6.3 Restore Tests
 
-The Backup Download submodule allows administrators to download backup files when the backup record is completed or restored. The download uses the stored backup file name so the exported file can be identified outside the application.
+The Restore Tests submodule tests a selected available local-drive or Backblaze B2 copy in an isolated temporary database and files. It reports document references, files, doctor photos, duration, and errors. Recent restore tests are paginated separately. Testing does not replace the production database.
 
-### 1.6.4 Database Restore
+### 1.6.4 Hospital Recovery
 
-The Database Restore submodule restores the database from a selected completed or restored backup only after the administrator enters the required confirmation text. The restore process validates the backup checksum and its compatibility with online-only operation before replacing the current database, marks the backup as restored, and records the restore action in the audit trail. Backups containing the former operational offline system are refused before replacement and remain available for download and recovery in an isolated database.
+The Hospital Recovery submodule requires a successful restore test for the selected snapshot and copy, followed by explicit confirmation. Recovery pauses hospital activity, creates a safety database copy, and restores database records and supported files. An administrator reviews the recovered system before reopening it or rolling back. Existing permissions, session assurance, recovery checks, and audit requirements remain enforced.
 
 ## 1.7 Archive Management Module
 
