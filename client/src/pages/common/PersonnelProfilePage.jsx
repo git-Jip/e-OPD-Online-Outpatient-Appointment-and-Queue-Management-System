@@ -4,6 +4,7 @@ import { formatDoctorName } from "../../../../shared/doctorName.js";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { DoctorSpecializationSelect } from "../../components/common/DoctorSpecializationSelect.jsx";
 import { LineIcon } from "../../components/navigation/LineIcon.jsx";
+import { ProfileDetailSection as DetailSection, ProfileField as Field, ProfileFormSection as FormSection, ProfileIdentityBand } from "../../components/profile/ProfileSections.jsx";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getSensitiveActionError, useReverifiedAction } from "../../hooks/useReverifiedAction.js";
@@ -15,53 +16,12 @@ function fullNameOf(profile) {
   return [profile.firstName, profile.middleName, profile.lastName, profile.suffix].filter(Boolean).join(" ");
 }
 
-function initialsOf(name) {
-  return name.split(" ").filter(Boolean).slice(0, 2).map((word) => word[0]).join("").toUpperCase() || "•";
-}
-
-function LockedBadge() {
-  return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-canvas-muted px-2 py-0.5 text-xs font-semibold text-ink-soft">
-      <LineIcon name="lock" className="h-3 w-3" />
-      Locked
-    </span>
-  );
-}
-
 /* Visual switch for the read-only summary. The editable form uses a real checkbox. */
 function SwitchTrack({ on }) {
   return (
     <span aria-hidden="true" className={`relative inline-flex h-6 w-11 shrink-0 rounded-full transition ${on ? "bg-brand-700" : "bg-hairline"}`}>
       <span className={`absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-canvas ring-1 ring-hairline transition ${on ? "translate-x-5" : ""}`} />
     </span>
-  );
-}
-
-function Field({ label, value, locked = false, wide = false, children }) {
-  return (
-    <div className={wide ? "min-w-0 sm:col-span-2" : "min-w-0"}>
-      <dt className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-ink-soft">
-        <span>{label}</span>
-        {locked ? <LockedBadge /> : null}
-      </dt>
-      <dd className="mt-1 whitespace-pre-wrap break-words text-sm font-semibold text-ink">
-        {children ?? (value || <span className="font-medium text-ink-soft">Not provided</span>)}
-      </dd>
-    </div>
-  );
-}
-
-function DetailSection({ id, icon, title, children }) {
-  return (
-    <div role="group" aria-labelledby={id} className="min-w-0 border-t border-canvas-muted pt-6 first:border-t-0 first:pt-0">
-      <h3 id={id} className="flex items-center gap-2.5 text-sm font-semibold text-ink">
-        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-brand-50 text-brand-700">
-          <LineIcon name={icon} className="h-4 w-4" />
-        </span>
-        {title}
-      </h3>
-      <dl className="mt-4 grid gap-x-6 gap-y-5 text-sm sm:grid-cols-2">{children}</dl>
-    </div>
   );
 }
 
@@ -119,45 +79,11 @@ function ProfileDetails({ profile }) {
   );
 }
 
-function FormSection({ icon, title, children }) {
-  return (
-    <fieldset className="min-w-0 border-t border-canvas-muted pt-7 first:border-t-0 first:pt-0">
-      <legend className="mb-4 w-full">
-        <span className="flex items-center gap-2.5 text-sm font-semibold text-ink">
-          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-brand-50 text-brand-700">
-            <LineIcon name={icon} className="h-4 w-4" />
-          </span>
-          {title}
-        </span>
-      </legend>
-      <div className="grid gap-4 sm:grid-cols-2">{children}</div>
-    </fieldset>
-  );
-}
-
 function ProfileLoading({ roleLabel }) {
   return (
     <section className="mx-auto max-w-4xl">
       <PageHeader icon="user" eyebrow="Account details" title={`${roleLabel} profile`} description={`Please wait while we get your ${roleLabel.toLowerCase()} details.`} />
     </section>
-  );
-}
-
-/* Band for roles without a picture editor (secretaries and OPD staff). */
-function DefaultBand({ profile, roleLabel }) {
-  const name = fullNameOf(profile) || roleLabel;
-  return (
-    <div className="rounded-t-2xl border-b border-brand-100 bg-brand-50 px-5 py-6 sm:px-8 sm:py-8">
-      <div className="flex items-center gap-5">
-        <span aria-hidden="true" className="grid h-20 w-20 shrink-0 place-items-center rounded-full bg-brand-100 text-2xl font-semibold text-brand-800">
-          {initialsOf(name)}
-        </span>
-        <div className="min-w-0">
-          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-brand-700">{roleLabel}</p>
-          <h2 className="mt-1.5 break-words text-2xl font-semibold tracking-tight text-ink sm:text-3xl">{name}</h2>
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -331,7 +257,7 @@ export function PersonnelProfilePage({
 
       {profile ? (
         <div className="mt-6 rounded-2xl border border-hairline bg-canvas">
-          {renderBand ? renderBand(identityProfile) : <DefaultBand profile={identityProfile} roleLabel={roleLabel} />}
+          {renderBand ? renderBand(identityProfile) : <ProfileIdentityBand name={fullNameOf(identityProfile) || roleLabel} roleLabel={roleLabel} />}
 
           <div className="p-5 sm:p-8">
             {editing ? (

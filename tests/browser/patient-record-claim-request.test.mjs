@@ -232,7 +232,7 @@ try {
   }
   async function expectConnectedProfile(test) {
     await expect(test.page.getByRole("heading", {name: "Your details", exact: true})).toBeVisible();
-    await expect(test.page.getByText("Fixture Patient", {exact: true})).toBeVisible();
+    await expect(test.page.getByRole("region", {name: "Your details", exact: true}).getByText("Fixture Patient", {exact: true})).toBeVisible();
     await expect(test.page.getByRole("button", {name: "Edit profile", exact: true})).toBeVisible();
     await expect(connectionIcon(test)).toHaveCount(0);
     await expect(connectionDialog(test)).toHaveCount(0);
