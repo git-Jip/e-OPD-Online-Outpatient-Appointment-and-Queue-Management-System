@@ -56,12 +56,24 @@ before-and-after values; one without them shows the action summary only.
 
 ### Figure 06: Process Flowchart of Backups Module
 
-![Process flowchart of the Backups module.](./flowcharts/06-backups.png)
+```mermaid
+flowchart TD
+    A["Open Backups"] --> B["Review complete snapshots and copy status"]
+    B --> C{"Choose action"}
+    C -->|Create backup| D["Capture encrypted database and supported files"]
+    D --> B
+    C -->|Test restore| E["Choose available local-drive or B2 copy"]
+    E --> F["Run isolated restore test"]
+    F --> G{"Test passed for selected copy?"}
+    G -->|Yes| H["Confirm hospital recovery"]
+    H --> I["Restore and review the hospital system"]
+    I --> J["Reopen or roll back"]
+    G -->|No| B
+```
 
-The figure shows backup handling. Creating a backup writes an encrypted file
-with its checksum and size, a completed backup can be downloaded, and restoring
-one requires the confirmation text before the checksum is validated and the
-database is replaced. Each action is recorded in the audit trail.
+The figure shows complete hospital backup handling. Database-only creation,
+downloads, selection, and deletion are removed from the page. Existing backup
+files and records remain preserved.
 
 ### Figure 07: Process Flowchart of Archive Management Module
 
