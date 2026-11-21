@@ -102,7 +102,7 @@ The Patient Selection Mode submodule lets staff choose whether the walk-in visit
 
 The New Patient Entry submodule provides the personnel workflow for creating an official hospital record when a first-time walk-in patient is not already registered. It collects required patient identity, contact, address, and birth date information. An optional patient-agreed email requests an account invitation after successful registration; staff do not enter a password. Before a new record is created the system checks for patients already on file with the same mobile number, or the same name and date of birth, and refuses the registration while showing the matching records so staff can select an existing patient instead. Staff may confirm that the person in front of them is a different patient and register anyway, which is recorded in the audit trail.
 
-Patients who open an OPD account invitation review the Terms and Conditions and Privacy Notice during their private password setup. Accepting both documents enables the patient to continue setup.
+Patients who open an OPD account invitation review the Terms and Conditions and Privacy Notice during their private password setup. Acknowledging reading leaves the consent box unchecked; the patient ticks it separately to accept both documents and continue setup.
 
 ### 1.3.3 Walk-in Visit Details
 

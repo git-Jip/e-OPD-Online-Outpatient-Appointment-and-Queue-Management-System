@@ -17,6 +17,15 @@ Add the defense-preview origin only if that environment is intentionally connect
 
 Enable Google under Authentication > Providers and keep the Google Cloud OAuth redirect URI set to the Supabase callback shown in that provider screen. Keep Confirm Email enabled for password sign-up. Google users must have a verified email. Configure production SMTP and review email OTP expiration so confirmation, invitation, and reset links can be delivered reliably. Supabase invitation links use the Email OTP expiration setting; e-OPD does not set a seven-day invite lifetime.
 
+For patient signup, open Authentication > Email Templates > Confirm sign up and include the code in the email body using the template variable shown below. Keep any secondary confirmation link for older clients. Do not replace the invitation or password-reset templates with this content.
+
+    <p>Your e-OPD verification code is:</p>
+    <h2>{{ .Token }}</h2>
+
+After a successful signup request, the application always opens code entry in the original tab, with a 60-second resend countdown. No client feature flag is needed. The email must contain the token for this screen to be usable; changing the application alone cannot change a hosted email template. Supabase validates the 6–10 digit code. Existing confirmed accounts reported by the provider show "This account is already in use." and a sign-in link; pending invitations remain eligible for verification.
+
+Acknowledging the combined legal reader does not accept the documents or check the checkbox. Patients must tick the checkbox explicitly after reading, both in signup and invitation password setup.
+
 ## Password requirements
 
 In Authentication > Sign In / Providers > Email, set the minimum password length to **8** and select the requirement for **lowercase letters, uppercase letters, digits, and symbols**. Save the configuration for each Supabase Auth project used by the application.

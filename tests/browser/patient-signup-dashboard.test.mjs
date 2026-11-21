@@ -41,7 +41,6 @@ const entry = `
 const server = await createServer({
   configFile: false, root: path.join(root, "client"), logLevel: "error",
   define: {
-    "import.meta.env.VITE_PATIENT_SIGNUP_EMAIL_CODE_ENABLED": JSON.stringify("true"),
     "import.meta.env.VITE_API_URL": JSON.stringify("/api"),
   },
   cacheDir: path.join(root, "node_modules/.cache/patient-signup-dashboard-browser"),
@@ -212,9 +211,11 @@ try {
     await reader.getByRole("region", {name: "Legal documents", exact: true})
       .evaluate((area) => { area.scrollTop = area.scrollHeight; });
     await reader.getByRole("button", {
-      name: "I have read and accept the Terms and Conditions and Privacy Notice", exact: true,
+      name: "I have read the Terms and Conditions and Privacy Notice", exact: true,
     }).click();
     await expect(reader).toHaveCount(0);
+    await expect(test.page.getByRole("checkbox")).not.toBeChecked();
+    await test.page.getByRole("checkbox").check();
   }
 
   async function verifySignup(test) {

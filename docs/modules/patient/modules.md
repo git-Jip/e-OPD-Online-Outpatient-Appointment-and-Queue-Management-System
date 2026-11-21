@@ -2,7 +2,9 @@
 
 The Patient role provides profile completion, doctor browsing, appointment booking and management, medical request management, payment submission and history, queue monitoring, and notifications for the authenticated patient's own records. Patient routes require Patient Portal permission and profile completion before doctor, appointment, queue, payment, and medical request workflows are available.
 
-During signup, Patient information links to the Privacy Notice before the details fields. The account form opens a Terms and Conditions and Privacy Notice reader automatically, as does password setup for an OPD invitation. After reaching the end, the patient can accept both documents to check the consent box and continue account setup.
+During signup, Patient information links to the Privacy Notice before the details fields. The account form opens a Terms and Conditions and Privacy Notice reader automatically, as does password setup for an OPD invitation. After reaching the end, the patient acknowledges reading and returns to the form with the consent box still unchecked. The patient must tick it explicitly to accept and continue account setup.
+
+Sending a signup verification code opens the code-entry step in the same tab without a build flag. The patient can resend after the visible 60-second countdown; reloading retains the remaining wait, and a successful resend restarts it. A confirmed existing account shows "This account is already in use." with a sign-in link, while unfinished invitations can continue verification. The code and password are not stored in the patient draft.
 
 ## 1.1 Patient Dashboard Module
 

@@ -13,7 +13,7 @@ import {
 } from "../../utils/patientSignupDraft.js";
 import { clearPatientSignupChoice, setPatientSignupChoice } from "../../utils/patientSignupChoice.js";
 import {
-  clearPatientSignupVerification, getPatientSignupVerification, savePatientSignupVerification,
+  clearPatientSignupVerification, getPatientSignupVerification, isExistingSignupAccount, savePatientSignupVerification,
   updatePatientSignupVerificationConsent,
 } from "../../utils/patientSignupVerification.js";
 import { PatientLegalConsent } from "../legal/LegalPages.jsx";
@@ -21,8 +21,6 @@ import { PatientLegalConsent } from "../legal/LegalPages.jsx";
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const verificationCodePattern = /^\d{6,10}$/;
 const resendCooldownMs = 60 * 1000;
-const emailCodeVerificationEnabled =
-  import.meta.env.VITE_PATIENT_SIGNUP_EMAIL_CODE_ENABLED === "true";
 
 function signupRedirectUrl() {
   const redirectTo = new URL("/auth/complete", window.location.origin);
@@ -47,9 +45,9 @@ export function SignUpPage() {
   const [patientChoice, setPatientChoice] = useState("");
   const [accountStep, setAccountStep] = useState(() => Boolean(getPatientSignupDraft()));
   const [formDetails, setFormDetails] = useState(null);
-  const [pendingVerification, setPendingVerification] = useState(() =>
-    emailCodeVerificationEnabled ? getPatientSignupVerification() : null);
+  const [pendingVerification, setPendingVerification] = useState(getPatientSignupVerification);
   const [email, setEmail] = useState(() => pendingVerification?.email ?? "");
+  const [emailError, setEmailError] = useState("");
   const [verificationCode, setVerificationCode] = useState("");
   const [emailVerified, setEmailVerified] = useState(false);
   const [currentTime, setCurrentTime] = useState(Date.now);
@@ -107,6 +105,7 @@ export function SignUpPage() {
     setPassword("");
     setConfirmPassword("");
     setPasswordError("");
+    setEmailError("");
     setShowPassword(false);
     setShowConfirmPassword(false);
     setError("");
@@ -160,7 +159,7 @@ export function SignUpPage() {
     if (password !== confirmPassword) { setPasswordError("Passwords do not match."); return; }
     if (!termsAccepted) { setError("Accept the terms and privacy notice to continue."); return; }
     requestInFlight.current = true;
-    setBusy(true); setError(""); setNotice(""); setPasswordError("");
+    setBusy(true); setError(""); setNotice(""); setPasswordError(""); setEmailError("");
     rememberAuthMode("sign-up", true);
     try {
       if (!supabaseSignedIn) setPatientSignupDraftEmail(email);
@@ -170,12 +169,17 @@ export function SignUpPage() {
             email: email.trim().toLowerCase(), password,
             options: { emailRedirectTo: signupRedirectUrl() },
           });
+      if (!supabaseSignedIn && isExistingSignupAccount(data, signUpError)) {
+        rememberAuthMode("sign-up");
+        setEmailError("This account is already in use.");
+        return;
+      }
       if (signUpError) throw signUpError;
       if (supabaseSignedIn || data?.session) {
         const result = await completeSupabaseSession("sign-up");
         clearPatientSignupVerification();
         navigate(getSignupCompletionPath(result.user), { replace: true });
-      } else if (emailCodeVerificationEnabled) {
+      } else {
         const pending = savePatientSignupVerification(email, termsAccepted);
         if (!pending) throw new Error("Your patient information expired. Enter it again before creating an account.");
         rememberAuthMode("sign-up");
@@ -186,10 +190,6 @@ export function SignUpPage() {
         setConfirmPassword("");
         setShowPassword(false);
         setShowConfirmPassword(false);
-      } else {
-        setPassword("");
-        setConfirmPassword("");
-        setNotice("Check your email to verify the account, then return here to finish setup.");
       }
     } catch (requestError) {
       const policyError = passwordPolicyErrorMessage(requestError);
@@ -359,7 +359,7 @@ export function SignUpPage() {
       <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-3 text-sm">
         {!emailVerified ? <button type="button" onClick={resendCode} disabled={busy || resendSeconds > 0}
           className="font-semibold text-accent-700 disabled:cursor-not-allowed disabled:text-ink-soft">
-          {resendSeconds > 0 ? `Resend in ${resendSeconds}s` : "Resend code"}
+          {resendSeconds > 0 ? `Resend code in ${resendSeconds}s` : "Resend code"}
         </button> : null}
         {!emailVerified ? <button type="button" onClick={changeEmail} disabled={busy}
           className="font-semibold text-accent-700 underline">Change email</button> : null}
@@ -379,7 +379,13 @@ export function SignUpPage() {
       {!supabaseSignedIn ? <>
         <label className="block text-sm font-medium" htmlFor="signup-email">Email address</label>
         <input id="signup-email" className="aesthetic-input" type="email" autoComplete="email"
-          value={email} onChange={(event) => setEmail(event.target.value)} required disabled={busy} />
+          aria-invalid={emailError ? "true" : undefined}
+          aria-describedby={emailError ? "signup-email-error" : undefined}
+          value={email} onChange={(event) => { setEmail(event.target.value); setEmailError(""); }}
+          required disabled={busy} />
+        {emailError ? <p id="signup-email-error" role="alert" className="text-sm text-danger-800">
+          {emailError}{" "}<Link to="/login" className="font-semibold underline">Sign in instead</Link>.
+        </p> : null}
       </> : null}
       <fieldset className="min-w-0 space-y-4">
         <legend className="sr-only">Choose a password</legend>
@@ -401,8 +407,8 @@ export function SignUpPage() {
         autoOpen={autoOpenConsent} disabled={busy} />
       <button type="submit" disabled={!canCreateAccount}
         className="primary-action w-full disabled:cursor-not-allowed">
-        {busy ? "Creating account..." : supabaseSignedIn ? "Finish account setup"
-          : emailCodeVerificationEnabled ? "Send verification code" : "Send verification email"}
+        {supabaseSignedIn ? (busy ? "Saving account..." : "Finish account setup")
+          : (busy ? "Sending verification code..." : "Send verification code")}
       </button>
     </form>
     <div className="flex items-center gap-3" aria-hidden="true">
