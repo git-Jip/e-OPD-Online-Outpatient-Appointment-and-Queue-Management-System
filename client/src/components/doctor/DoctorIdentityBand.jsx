@@ -1,0 +1,170 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { DoctorAvatar } from "./DoctorAvatar.jsx";
+import { formatDoctorName } from "../../../../shared/doctorName.js";
+import { useAuth } from "../../contexts/AuthContext.jsx";
+import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
+import { usePwaOfflineStatus } from "../../hooks/usePwaOfflineStatus.js";
+import { isPwaConnectionAvailable } from "../../services/pwaActivity.js";
+import { getApiError } from "../../services/api.js";
+import { getMyDoctorPicture, saveMyDoctorPicture, removeMyDoctorPicture } from "../../services/doctorPictureService.js";
+
+/* Identity band at the top of the doctor profile. The picture controls keep the
+   behaviour of the former DoctorPictureEditor: JPG, PNG or WebP up to 5 MB, a
+   square crop, save, cancel and remove against the latest revision, and read-only
+   states while offline or when storage is not configured. */
+export function DoctorIdentityBand({ profile }) {
+  const { user, refreshUser } = useAuth();
+  usePwaOfflineStatus();
+  const [saved, setSaved] = useState(null);
+  const [file, setFile] = useState(null);
+  const [preview, setPreview] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const fileRef = useRef(null);
+  const actionRef = useRef(false);
+  const selectionRef = useRef(null);
+  const mountedRef = useRef(true);
+  const requestRef = useRef(0);
+  const connected = isPwaConnectionAvailable();
+
+  const loadPicture = useCallback(async () => {
+    if (selectionRef.current || actionRef.current) return;
+    const requestId = ++requestRef.current;
+    try {
+      const result = await getMyDoctorPicture();
+      if (mountedRef.current && requestId === requestRef.current && !selectionRef.current && !actionRef.current) {
+        setSaved(result);
+        setError("");
+      }
+    } catch (requestError) {
+      if (mountedRef.current && requestId === requestRef.current) setError(getApiError(requestError));
+    }
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    void loadPicture();
+    return () => { mountedRef.current = false; };
+  }, [loadPicture]);
+  useRealtimeRefresh(loadPicture);
+
+  useEffect(() => {
+    if (!file) { setPreview(""); return; }
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  function clearSelection() {
+    selectionRef.current = null;
+    setFile(null);
+    if (fileRef.current) fileRef.current.value = "";
+  }
+
+  function selectPicture(event) {
+    const selected = event.target.files?.[0];
+    if (!selected) return;
+    setError("");
+    setMessage("");
+    if (!["image/png", "image/jpeg", "image/webp"].includes(selected.type) || selected.size > 5 * 1024 * 1024) {
+      setError("Choose a JPG, PNG, or WebP picture of 5 MB or smaller.");
+      event.target.value = "";
+      return;
+    }
+    selectionRef.current = selected;
+    setFile(selected);
+  }
+
+  async function changePicture(remove = false) {
+    if (actionRef.current || !connected || !saved || (!remove && !file)) return;
+    actionRef.current = true;
+    requestRef.current++;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const result = remove
+        ? await removeMyDoctorPicture(saved.revision)
+        : await saveMyDoctorPicture(file, saved.revision);
+      if (!mountedRef.current) return;
+      setSaved(result);
+      clearSelection();
+      setMessage(remove ? "Profile picture removed." : "Profile picture saved.");
+      await refreshUser();
+    } catch (requestError) {
+      if (!mountedRef.current) return;
+      setError(getApiError(requestError));
+      // Keep the selected file for retry, but use the current revision after a conflict.
+      if (requestError.response?.data?.details?.code === "DOCTOR_PICTURE_CHANGED") {
+        try {
+          const current = await getMyDoctorPicture();
+          if (mountedRef.current) setSaved(current);
+        } catch { /* The existing error provides the retry feedback. */ }
+      }
+    } finally {
+      actionRef.current = false;
+      if (mountedRef.current) setBusy(false);
+    }
+  }
+
+  const editable = connected && saved?.storageConfigured && !busy;
+  const removable = connected && Boolean(saved) && !busy;
+  const name = formatDoctorName(profile) || "Doctor";
+  const specialty = [profile.specialization, profile.subSpecialization].filter(Boolean).join(" · ");
+  const accepting = Boolean(profile.isAcceptingAppointments);
+
+  return (
+    <div className="rounded-t-2xl border-b border-brand-100 bg-brand-50 px-5 py-6 sm:px-8 sm:py-8">
+      <div className="grid gap-6 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-center sm:gap-8">
+        <section aria-labelledby="doctor-picture-heading" className="flex min-w-0 flex-col items-start gap-4 sm:w-56">
+          <h3 id="doctor-picture-heading" className="text-xs font-semibold uppercase tracking-[0.12em] text-brand-700">Profile picture</h3>
+          {/* Alt text keeps the signed-in display name, as the former picture editor did. */}
+          <DoctorAvatar name={user?.displayName || name} picture={saved ? saved.picture : user?.profilePicture} previewUrl={preview}
+            className="h-24 w-24 bg-brand-100 text-2xl font-semibold text-brand-800 ring-4 ring-canvas sm:h-28 sm:w-28" />
+          {error ? <div role="alert" className="status-error">{error}</div> : null}
+          {message ? <div role="status" className="status-success">{message}</div> : null}
+          <p className="text-xs leading-5 text-ink-soft">JPG, PNG, or WebP, up to 5 MB. For best results, use an original photo at least 512 × 512 pixels. The picture is cropped to a square.</p>
+          {!connected ? <p className="text-xs leading-5 text-ink-soft">Reconnect to change your picture.</p>
+            : saved?.storageConfigured === false ? <p className="text-xs leading-5 text-ink-soft">Profile picture storage needs administrator setup.</p> : null}
+          <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={selectPicture}
+            aria-label="Choose profile picture" disabled={!editable} tabIndex={-1} className="sr-only" />
+          <div className="flex flex-wrap gap-2">
+            {file ? (
+              <>
+                <button type="button" onClick={() => changePicture()} disabled={!editable} className="primary-action px-4 py-2 text-sm disabled:opacity-50">
+                  {busy ? "Saving..." : "Save picture"}
+                </button>
+                <button type="button" onClick={() => { clearSelection(); setError(""); }} disabled={busy} className="quiet-action px-4 py-2 text-sm">Cancel</button>
+              </>
+            ) : (
+              <>
+                <button type="button" onClick={() => fileRef.current?.click()} disabled={!editable} className="quiet-action px-4 py-2 text-sm disabled:opacity-50">Change photo</button>
+                {saved?.picture ? <button type="button" onClick={() => changePicture(true)} disabled={!removable}
+                  className="quiet-action px-4 py-2 text-sm disabled:opacity-50">{busy ? "Removing..." : "Remove picture"}</button> : null}
+                {!saved ? <button type="button" onClick={loadPicture} className="quiet-action px-4 py-2 text-sm">Reload picture</button> : null}
+              </>
+            )}
+          </div>
+        </section>
+
+        <div className="min-w-0">
+          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-brand-700">Doctor</p>
+          <h2 className="mt-1.5 break-words text-2xl font-semibold tracking-tight text-ink sm:text-3xl">{name}</h2>
+          {specialty ? <p className="mt-2 text-sm font-medium text-brand-800">{specialty}</p> : null}
+          <div className="mt-4 flex flex-wrap gap-2">
+            {profile.roomNumber ? (
+              <span className="inline-flex min-h-8 items-center rounded-full bg-canvas px-3 py-1.5 text-xs font-semibold text-brand-800 ring-1 ring-brand-200">
+                Room {profile.roomNumber}
+              </span>
+            ) : null}
+            <span className="inline-flex min-h-8 items-center gap-2 rounded-full bg-canvas px-3 py-1.5 text-xs font-semibold text-brand-800 ring-1 ring-brand-200">
+              <span aria-hidden="true" className={`h-2 w-2 rounded-full ${accepting ? "bg-brand-600" : "bg-hairline"}`} />
+              {accepting ? "Accepting appointments" : "Not accepting appointments"}
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

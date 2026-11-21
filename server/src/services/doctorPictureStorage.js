@@ -2,7 +2,7 @@ import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } fro
 import { env } from "../config/env.js";
 import { AppError } from "../common/utils/AppError.js";
 
-export const maximumPictureBytes = 32 * 1024;
+export const maximumPictureBytes = 256 * 1024;
 let client;
 
 export function isDoctorPictureStorageConfigured() {

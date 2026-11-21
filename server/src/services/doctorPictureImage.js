@@ -15,9 +15,11 @@ export async function normalizeDoctorPicture(file) {
         metadata.width < 32 || metadata.height < 32) {
       throw new AppError("Upload a single JPG, PNG, or WebP image at least 32 × 32 pixels.", 400);
     }
-    const pixels = image.rotate().resize(256, 256, { fit: "cover", position: "centre" });
-    let bytes = await pixels.clone().webp({ quality: 80 }).toBuffer();
-    if (bytes.length > maximumPictureBytes) bytes = await pixels.clone().webp({ quality: 50 }).toBuffer();
+    const dimension = Math.min(512, metadata.width, metadata.height);
+    const pixels = image.rotate().resize(dimension, dimension, {
+      fit: "cover", position: "centre", withoutEnlargement: true,
+    });
+    const bytes = await pixels.webp({ quality: 90 }).toBuffer();
     if (bytes.length > maximumPictureBytes) throw new AppError("This picture is too detailed. Choose a simpler image.", 400);
     return bytes;
   } catch (error) {

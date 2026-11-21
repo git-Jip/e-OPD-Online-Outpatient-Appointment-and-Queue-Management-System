@@ -38,6 +38,8 @@ const entry = `
         window.fixtureProfile={...window.fixtureProfile,...payload};
       }else window.fixtureReads++;
       data={profile:{...window.fixtureProfile}};
+    }else if(config.url==='/doctor/profile/picture'){
+      data={picture:null,revision:0,storageConfigured:true};
     }else if(config.url==='/doctors/specializations'){
       data={specializations:['INTERNAL MEDICINE','ENT'],subSpecializations:{'INTERNAL MEDICINE':['GASTRO','NEURO']}};
     }else if(config.url==='/doctor/certificates/patients'){
@@ -106,8 +108,10 @@ try {
     await expect(details.getByText(route === "doctor" ? "Camila Mae Reyes, MD" : "Camila Mae Reyes", { exact: true })).toBeVisible();
     await expect(details).toContainText(identifier);
     if (route === "secretary") await expect(details).toContainText("Elena Santos, MD");
-    assert.equal(await page.locator("input").count(), 0, "Profiles open in read-only view.");
-    assert.equal(await details.locator("dl").evaluate(node => getComputedStyle(node).gridTemplateColumns.split(" ").length), 2);
+    // The doctor's picture control is a file input inside the identity band; no other form input may appear in the read-only view.
+    assert.equal(await page.locator("input:not([type='file'])").count(), 0, "Profiles open in read-only view.");
+    const desktopColumns = await details.locator("dl").evaluateAll(nodes => nodes.map(node => getComputedStyle(node).gridTemplateColumns.split(" ").length));
+    assert.ok(desktopColumns.length > 0 && desktopColumns.every(count => count === 2), "Each detail group uses two columns on larger screens.");
     await page.screenshot({ path: path.join(screenshots, `${route}-profile.png`) });
     await page.getByRole("button", { name: "Edit profile", exact: true }).click();
     const firstName = page.locator('input[name="firstName"]');
@@ -148,7 +152,8 @@ try {
     else assert.equal(payload.position, "OPD personnel");
 
     await page.setViewportSize({ width: 390, height: 844 });
-    assert.equal(await details.locator("dl").evaluate(node => getComputedStyle(node).gridTemplateColumns.split(" ").length), 1);
+    const mobileColumns = await details.locator("dl").evaluateAll(nodes => nodes.map(node => getComputedStyle(node).gridTemplateColumns.split(" ").length));
+    assert.ok(mobileColumns.length > 0 && mobileColumns.every(count => count === 1), "Each detail group uses one column on small screens.");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
     await page.getByRole("button", { name: "Edit profile", exact: true }).click();
     await expect(firstName).toBeInViewport();
