@@ -112,7 +112,7 @@ try {
           if (mode === "signup") await page.getByRole("checkbox").click();
           const dialog = page.getByRole("dialog", { name: "Terms and Conditions and Privacy Notice", exact: true });
           const region = dialog.getByRole("region", { name: "Legal documents", exact: true });
-          const accept = dialog.getByRole("button", { name: "I have read and accept the Terms and Conditions and Privacy Notice", exact: true });
+          const accept = dialog.getByRole("button", { name: "I have read the Terms and Conditions and Privacy Notice", exact: true });
           await expect(dialog).toBeVisible();
           await expect(accept).toBeDisabled();
           await page.screenshot({ path: path.join(output, `${engine}-${flexBasis}-${mode}-${viewport.width}x${viewport.height}.png`) });
@@ -126,6 +126,9 @@ try {
           await expect(accept).toBeEnabled();
           await accept.click();
           await expect(dialog).toHaveCount(0);
+          await expect(page.getByRole("checkbox")).not.toBeChecked();
+          await expect(page.getByRole("status")).toHaveText("Consent pending");
+          await page.getByRole("checkbox").check();
           await expect(page.getByRole("checkbox")).toBeChecked();
           assert.equal(await page.evaluate(() => globalThis.document.body.style.overflow), "");
         }

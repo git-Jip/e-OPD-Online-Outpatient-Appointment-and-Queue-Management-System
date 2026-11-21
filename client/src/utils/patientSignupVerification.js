@@ -3,6 +3,19 @@ import { getPatientSignupDraft } from "./patientSignupDraft.js";
 const storageKey = "eopd_patient_signup_verification";
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+export function isExistingSignupAccount(data, error) {
+  if (error) {
+    return error.code === "user_already_exists" || error.code === "email_exists"
+      || /^(?:user already registered|a user with this email address has already been registered|email address is already in use)\.?$/i
+        .test(error.message ?? "");
+  }
+  const user = data?.user;
+  // Supabase masks confirmed duplicates with empty identities. Unconfirmed
+  // invitations can also omit identities, but retain their authenticated role.
+  return !data?.session && Array.isArray(user?.identities) && user.identities.length === 0
+    && (!user.invited_at || user.role === "");
+}
+
 export function clearPatientSignupVerification() {
   sessionStorage.removeItem(storageKey);
 }

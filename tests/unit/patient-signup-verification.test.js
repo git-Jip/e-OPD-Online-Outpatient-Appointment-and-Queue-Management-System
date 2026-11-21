@@ -6,7 +6,7 @@ import {
   startPatientSignupOAuth,
 } from "../../client/src/utils/patientSignupDraft.js";
 import {
-  clearPatientSignupVerification, getPatientSignupVerification, savePatientSignupVerification,
+  clearPatientSignupVerification, getPatientSignupVerification, isExistingSignupAccount, savePatientSignupVerification,
 } from "../../client/src/utils/patientSignupVerification.js";
 
 const realNow = Date.now;
@@ -33,6 +33,33 @@ after(() => {
   else globalThis.window = originalWindow;
   if (originalStorage === undefined) delete globalThis.sessionStorage;
   else globalThis.sessionStorage = originalStorage;
+});
+
+test("signup recognizes explicit provider duplicate errors and masked duplicate responses", () => {
+  for (const error of [
+    {code: "user_already_exists"}, {code: "email_exists"},
+    {message: "User already registered"},
+    {message: "A user with this email address has already been registered."},
+    {message: "Email address is already in use."},
+  ]) assert.equal(isExistingSignupAccount(null, error), true);
+  assert.equal(isExistingSignupAccount({user: {identities: []}, session: null}, null), true);
+  assert.equal(isExistingSignupAccount({user: {
+    identities: [], role: "", invited_at: "2026-11-01T00:00:00Z",
+  }, session: null}, null), true, "A masked confirmed invitation is still an existing account.");
+});
+
+test("signup does not mistake new users, unconfirmed invitations or unrelated errors for duplicate accounts", () => {
+  for (const data of [
+    null, {}, {user: null}, {user: {id: "fixture"}},
+    {user: {identities: [{provider: "email"}]}},
+    {user: {identities: [], role: "authenticated", invited_at: "2026-11-01T00:00:00Z"}},
+    {user: {identities: []}, session: {access_token: "fixture"}},
+  ]) assert.equal(isExistingSignupAccount(data, null), false);
+  for (const error of [
+    {code: "over_email_send_rate_limit", message: "Too many requests."},
+    {code: "weak_password", message: "Password is too short."},
+    {message: "Email address is invalid."}, {},
+  ]) assert.equal(isExistingSignupAccount(null, error), false);
 });
 
 test("pending verification stores only the normalized email and draft-bound timestamps", () => {

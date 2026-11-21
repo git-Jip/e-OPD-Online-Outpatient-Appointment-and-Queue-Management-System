@@ -32,7 +32,6 @@ const entry = `
 `;
 const server = await createServer({
   configFile: false, root: path.join(root, "client"), logLevel: "error",
-  define: { "import.meta.env.VITE_PATIENT_SIGNUP_EMAIL_CODE_ENABLED": JSON.stringify("true") },
   cacheDir: path.join(root, "node_modules/.cache/patient-signup-email-code-browser"),
   plugins: [{
     name: "isolated-patient-signup-email-code", enforce: "pre",
@@ -59,8 +58,9 @@ const server = await createServer({
         export const supabase={auth:{
           signUp:async(input)=>{
             window.authActions.push({type:'signup',input});
+            if(window.signupResult) return window.signupResult;
             if(window.signupError) return {data:{user:null,session:null},error:window.signupError};
-            return {data:{user:{id:'fixture-patient'},session:null},error:null};
+            return {data:{user:{id:'fixture-patient',identities:[{provider:'email'}]},session:null},error:null};
           },
           verifyOtp:async(input)=>{
             const mode = window.authActions.at(-1);
@@ -105,7 +105,7 @@ const server = await createServer({
 const reader = (page) => page.getByRole("dialog", {name: "Terms and Conditions and Privacy Notice", exact: true});
 const documents = (page) => reader(page).getByRole("region", {name: "Legal documents", exact: true});
 const accept = (page) => reader(page).getByRole("button", {
-  name: "I have read and accept the Terms and Conditions and Privacy Notice", exact: true,
+  name: "I have read the Terms and Conditions and Privacy Notice", exact: true,
 });
 const consent = (page) => page.getByRole("checkbox", {
   name: "I accept the Terms and Conditions and Privacy Notice.",
@@ -117,6 +117,9 @@ async function acceptTerms(page) {
   await expect(accept(page)).toBeEnabled();
   await accept(page).click();
   await expect(reader(page)).toHaveCount(0);
+  await expect(consent(page)).not.toBeChecked();
+  await consent(page).check();
+  await expect(consent(page)).toBeChecked();
 }
 
 let browser;
@@ -251,6 +254,12 @@ try {
   await page.keyboard.press("End");
   await expect(accept(page)).toBeEnabled();
   await accept(page).click();
+  await expect(reader(page)).toHaveCount(0);
+  await expect(consent(page)).not.toBeChecked();
+  await expect(sendCode).toBeDisabled();
+  await expect(googleSignup).toBeDisabled();
+  await expect(page.getByText("Documents reviewed. Tick the checkbox to accept.")).toBeVisible();
+  await consent(page).check();
   await expect(consent(page)).toBeChecked();
   await expect(sendCode).toBeEnabled();
   await expect(googleSignup).toBeEnabled();
@@ -258,7 +267,8 @@ try {
   await expect(sendCode).toBeDisabled();
   await expect(googleSignup).toBeDisabled();
   await consent(page).click();
-  await acceptTerms(page);
+  await expect(consent(page)).toBeChecked();
+  await expect(reader(page)).toHaveCount(0);
   for (const weakPassword of ["abcdef1!", "ABCDEF1!", "Abcdefg!", "Abcdef12"]) {
     await password.fill(weakPassword);
     await confirmation.fill(weakPassword);
@@ -269,6 +279,11 @@ try {
   await confirmation.fill("Fixture-password-for-signup1!");
   await sendCode.click();
   await expect(page.getByRole("heading", {name: "Verify your email", exact: true})).toBeVisible();
+  await expect(page.getByRole("button", {name: "Resend code in 60s", exact: true})).toBeDisabled();
+  await page.clock.fastForward(1000);
+  await expect(page.getByRole("button", {name: "Resend code in 59s", exact: true})).toBeDisabled();
+  assert.equal((await actions("resend")).length, 0);
+  await page.screenshot({path: path.join(previewDirectory, "verification-code.png"), animations: "disabled"});
   assert.equal((await actions("signup")).length, 1);
   assert.equal((await actions("complete")).length, 0, "No patient sync before email verification.");
   assert.equal((await pending()).email, "patient@example.test");
@@ -298,7 +313,7 @@ try {
   assert.equal((await actions("signup")).length, 0, "Reload must not send another email.");
   assert.equal((await actions("complete")).length, 0);
   assert.equal(JSON.stringify(await storage()).includes("00123456"), false);
-  await expect(page.getByRole("button", {name: /Resend in \d+s/})).toBeDisabled();
+  await expect(page.getByRole("button", {name: /Resend code in \d+s/})).toBeDisabled();
 
   await page.clock.fastForward(60_001);
   await page.evaluate(() => { globalThis.resendLimited = true; });
@@ -312,7 +327,7 @@ try {
   await page.clock.fastForward(60_001);
   await page.evaluate(() => { globalThis.resendLimited = false; });
   await page.getByRole("button", {name: "Resend code", exact: true}).click();
-  await expect(page.getByRole("button", {name: /Resend in \d+s/})).toBeDisabled();
+  await expect(page.getByRole("button", {name: /Resend code in \d+s/})).toBeDisabled();
   assert.equal((await actions("resend")).length, 2);
   await page.getByRole("button", {name: "Change email", exact: true}).click();
   await expect(reader(page)).toBeVisible();
@@ -448,6 +463,32 @@ try {
   await policyPage.getByRole("button", {name: "Send verification code", exact: true}).click();
   await expect(policyPage.getByRole("alert")).toHaveText("Please wait before requesting another email.");
   await expect(policyChecklist.getByRole("alert")).toHaveCount(0);
+  const duplicateResults = [
+    {data: {user: null, session: null}, error: {code: "user_already_exists", message: "User already registered"}},
+    {data: {user: null, session: null}, error: {message: "User already registered"}},
+    {data: {user: {id: "masked", role: "", identities: []}, session: null}, error: null},
+  ];
+  for (const result of duplicateResults) {
+    await policyPage.evaluate(result => { globalThis.signupResult = result; }, result);
+    await policyPage.getByRole("button", {name: "Send verification code", exact: true}).click();
+    await expect(policyPage.getByRole("alert")).toContainText("This account is already in use.");
+    await expect(policyPage.getByRole("link", {name: "Sign in instead", exact: true})).toHaveAttribute("href", "/login");
+    await expect(policyPage.getByLabel("Email address", {exact: true})).toHaveAttribute("aria-invalid", "true");
+    await expect(policyPage.getByLabel("Verification code", {exact: true})).toHaveCount(0);
+    assert.equal(await policyPage.evaluate(() => globalThis.sessionStorage.getItem("eopd_patient_signup_verification")), null);
+    assert.equal(await policyPage.evaluate(() => globalThis.authActions.filter(action => action.type === "complete").length), 0);
+    await policyPage.getByLabel("Email address", {exact: true}).fill("another@example.test");
+    await expect(policyPage.getByRole("alert")).toHaveCount(0);
+    await policyPage.getByLabel("Email address", {exact: true}).fill("patient@example.test");
+  }
+  // An unfinished invitation is allowed to receive its signup verification code.
+  await policyPage.evaluate(() => {
+    globalThis.signupResult = {data: {user: {
+      id: "invited", identities: [], role: "authenticated", invited_at: "2026-11-01T00:00:00Z",
+    }, session: null}, error: null};
+  });
+  await policyPage.getByRole("button", {name: "Send verification code", exact: true}).click();
+  await expect(policyPage.getByLabel("Verification code", {exact: true})).toBeVisible();
   await policyPage.close();
   assert.deepEqual(errors, []);
   console.log("Patient email-code signup browser checks passed: consent review and dismissal, keyboard and mobile reading, acceptance on reload and retry, 6/8/10-digit codes, resend, changed email, invitations, and Google.");

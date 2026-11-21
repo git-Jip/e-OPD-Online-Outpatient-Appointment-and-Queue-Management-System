@@ -296,7 +296,7 @@ export function PrivacyPage() {
   );
 }
 
-function PatientConsentDialog({ onAccept, onClose, returnFocusRef, disabled }) {
+function PatientConsentDialog({ onReviewed, onClose, returnFocusRef, disabled }) {
   const dialogRef = useRef(null);
   const scrollRef = useRef(null);
   const contentRef = useRef(null);
@@ -389,8 +389,8 @@ function PatientConsentDialog({ onAccept, onClose, returnFocusRef, disabled }) {
       </div>
       <footer className="shrink-0 border-t border-hairline px-4 py-3 sm:px-6 sm:py-4">
         {!reachedEnd ? <p className="mb-2 text-sm text-ink-soft">Scroll to the end to continue.</p> : null}
-        <button type="button" disabled={!reachedEnd || disabled} onClick={onAccept} className="primary-action w-full text-sm">
-          I have read and accept the Terms and Conditions and Privacy Notice
+        <button type="button" disabled={!reachedEnd || disabled} onClick={onReviewed} className="primary-action w-full text-sm">
+          I have read the Terms and Conditions and Privacy Notice
         </button>
       </footer>
     </dialog>
@@ -399,6 +399,8 @@ function PatientConsentDialog({ onAccept, onClose, returnFocusRef, disabled }) {
 
 export function PatientLegalConsent({ accepted, onChange, autoOpen = false, disabled = false }) {
   const [open, setOpen] = useState(false);
+  const [documentsReviewed, setDocumentsReviewed] = useState(accepted);
+  const reviewedHintId = useId();
   const checkboxRef = useRef(null);
   const autoOpened = useRef(false);
 
@@ -416,10 +418,11 @@ export function PatientLegalConsent({ accepted, onChange, autoOpen = false, disa
           ref={checkboxRef}
           type="checkbox"
           checked={accepted}
+          aria-describedby={documentsReviewed && !accepted ? reviewedHintId : undefined}
           required
           disabled={disabled}
           onChange={() => {
-            if (accepted) onChange(false);
+            if (accepted || documentsReviewed) onChange(!accepted);
             else setOpen(true);
           }}
         />
@@ -437,13 +440,16 @@ export function PatientLegalConsent({ accepted, onChange, autoOpen = false, disa
           >Terms and Conditions</Link> and <Link to="/privacy" className="font-semibold text-accent-700">Privacy Notice</Link>.
         </span>
       </label>
+      {documentsReviewed && !accepted ? <p id={reviewedHintId} className="text-xs leading-5 text-ink-soft">
+        Documents reviewed. Tick the checkbox to accept.
+      </p> : null}
       {open ? (
         <PatientConsentDialog
           disabled={disabled}
           returnFocusRef={checkboxRef}
           onClose={() => setOpen(false)}
-          onAccept={() => {
-            onChange(true);
+          onReviewed={() => {
+            setDocumentsReviewed(true);
             setOpen(false);
           }}
         />

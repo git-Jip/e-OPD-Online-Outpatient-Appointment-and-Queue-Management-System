@@ -199,7 +199,7 @@ try {
 
   const consentDialog = (page) => page.getByRole("dialog", { name: "Terms and Conditions and Privacy Notice" });
   const acceptButton = (dialog) => dialog.getByRole("button", {
-    name: "I have read and accept the Terms and Conditions and Privacy Notice",
+    name: "I have read the Terms and Conditions and Privacy Notice",
   });
   async function acceptTerms(page) {
     const dialog = consentDialog(page);
@@ -207,6 +207,9 @@ try {
     await dialog.getByRole("region", { name: "Legal documents" }).press("End");
     await acceptButton(dialog).click();
     await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole("checkbox")).not.toBeChecked();
+    await expect(submitButton(page)).toBeDisabled();
+    await page.getByRole("checkbox").check();
     await expect(page.getByRole("checkbox")).toBeChecked();
   }
   async function enterPassword(page) {
