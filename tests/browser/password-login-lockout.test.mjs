@@ -201,6 +201,11 @@ try {
   await expect(page.getByRole("button", {name:"Continue with Google",exact:true})).toHaveCount(0);
   assert.equal((await page.locator("body").innerText()).includes("Google"), false);
   await expect(emailOption).toBeChecked();
+  await expect(email).toHaveCount(0);
+  assert.equal(await page.evaluate(() => globalThis.authActions.length), 0);
+  await page.getByRole("button", {name:"Continue",exact:true}).click();
+  await expect(page.getByRole("heading", {name:"Enter your email",exact:true})).toBeVisible();
+  await expect(email).toBeFocused();
   assert.equal(await page.evaluate(() => globalThis.authActions.length), 0);
   await page.getByRole("button", {name:"Continue",exact:true}).click();
   await expect(email).toHaveAttribute("aria-invalid", "true");
@@ -210,6 +215,9 @@ try {
   await expect(page.getByText("Enter a valid email address.", {exact:true})).toBeVisible();
   assert.equal(await page.evaluate(() => globalThis.authActions.length), 0);
   await email.fill("Patient@Example.test");
+  await page.getByRole("button", {name:"Back to recovery options",exact:true}).click();
+  await expect(email).toHaveCount(0);
+  await expect(choices).toContainText("patient@example.test");
   await page.getByRole("heading", {name:"Choose a way to continue",exact:true}).click();
   await page.screenshot({path:path.join(previews,"desktop.png"),animations:"disabled"});
   for (const width of [390,320]) {
@@ -237,7 +245,7 @@ try {
   });
   await expect(page.getByRole("button", {name:"Sending...",exact:true})).toBeDisabled();
   await expect(passwordOption).toBeDisabled();
-  await expect(email).toBeDisabled();
+  await expect(email).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => typeof globalThis.releaseReset)).toBe("function");
   await page.evaluate(() => {globalThis.holdReset=false;globalThis.releaseReset();});
   await expect(page.getByRole("heading", {name:"Check your email",exact:true})).toBeVisible();

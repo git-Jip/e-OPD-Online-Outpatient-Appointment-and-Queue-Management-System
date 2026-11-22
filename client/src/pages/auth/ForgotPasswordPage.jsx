@@ -22,6 +22,7 @@ export function ForgotPasswordPage() {
   const navigate = useNavigate();
   const [email, setEmail] = useState(() => typeof state?.email === "string" ? state.email.slice(0, 254) : "");
   const [method, setMethod] = useState("email");
+  const [enteringEmail, setEnteringEmail] = useState(false);
   const [emailError, setEmailError] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -31,12 +32,24 @@ export function ForgotPasswordPage() {
   const inFlight = useRef(false);
   const secondsUntilResend = Math.max(0, Math.ceil((requestedAt + resendCooldownMs - now) / 1000));
   const returningEmail = email.trim().toLowerCase();
+  const hasValidEmail = emailPattern.test(returningEmail) && returningEmail.length <= 254;
 
   useEffect(() => {
     if (!requestedAt) return undefined;
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [requestedAt]);
+
+  function continueWithEmail(event) {
+    if (!hasValidEmail) {
+      event.preventDefault();
+      setEmailError("");
+      setError("");
+      setEnteringEmail(true);
+      return;
+    }
+    void sendResetLink(event);
+  }
 
   async function sendResetLink(event) {
     event.preventDefault();
@@ -59,6 +72,7 @@ export function ForgotPasswordPage() {
       setRequestedAt(timestamp);
       setNow(timestamp);
       setSentEmail(address);
+      setEnteringEmail(false);
     } catch (requestError) {
       setError(requestError.message || "The reset link could not be sent. Please try again.");
     } finally {
@@ -104,6 +118,24 @@ export function ForgotPasswordPage() {
       </form>
       <button type="button" disabled={busy} onClick={() => { setSentEmail(""); setError(""); }}
         className="quiet-action w-full">Try another way</button>
+    </> : enteringEmail ? <>
+      <div>
+        <h2 className="text-2xl font-semibold tracking-tight text-ink">Enter your email</h2>
+        <p className="mt-2 text-sm leading-6 text-ink-soft">Use the email address connected to your e-OPD account.</p>
+      </div>
+      {error ? <p role="alert" className="rounded-xl border border-danger-200 bg-danger-50 p-3 text-sm text-danger-800">{error}</p> : null}
+      <form onSubmit={sendResetLink} className="space-y-4" noValidate>
+        <FormField label="Email address" aria-label="Email address" name="recovery-email" type="email" autoComplete="email" autoFocus required
+          maxLength={254} value={email} error={emailError} disabled={busy}
+          onChange={(event) => { setEmail(event.target.value); setEmailError(""); setError(""); }} />
+        <button type="submit" disabled={busy || secondsUntilResend > 0}
+          className="primary-action w-full disabled:cursor-not-allowed disabled:opacity-60">
+          {busy ? "Sending..." : "Continue"}
+        </button>
+      </form>
+      <button type="button" disabled={busy}
+        onClick={() => { setEnteringEmail(false); setEmailError(""); setError(""); }}
+        className="quiet-action w-full">Back to recovery options</button>
     </> : <>
       <div>
         <h2 className="text-2xl font-semibold tracking-tight text-ink">Choose a way to continue</h2>
@@ -119,7 +151,9 @@ export function ForgotPasswordPage() {
           </span>
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-semibold text-ink">{option.title}</span>
-            <span className="mt-1 block text-xs leading-5 text-ink-soft">{option.description}</span>
+            <span className="mt-1 block break-all text-xs leading-5 text-ink-soft">
+              {option.id === "email" && hasValidEmail ? returningEmail : option.description}
+            </span>
           </span>
           <input type="radio" name="recoveryMethod" value={option.id}
             aria-label={option.title} checked={method === option.id}
@@ -128,10 +162,7 @@ export function ForgotPasswordPage() {
         </label>)}
       </fieldset>
       {error ? <p role="alert" className="rounded-xl border border-danger-200 bg-danger-50 p-3 text-sm text-danger-800">{error}</p> : null}
-      {method === "email" ? <form onSubmit={sendResetLink} className="space-y-4" noValidate>
-        <FormField label="Email address" aria-label="Email address" name="recovery-email" type="email" autoComplete="email" required
-          maxLength={254} value={email} error={emailError} disabled={busy}
-          onChange={(event) => { setEmail(event.target.value); setEmailError(""); setError(""); }} />
+      {method === "email" ? <form onSubmit={continueWithEmail} className="space-y-4">
         <button type="submit" disabled={busy || secondsUntilResend > 0}
           className="primary-action w-full disabled:cursor-not-allowed disabled:opacity-60">
           {busy ? "Sending..." : secondsUntilResend > 0 ? <>
