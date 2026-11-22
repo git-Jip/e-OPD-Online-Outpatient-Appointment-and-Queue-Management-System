@@ -79,10 +79,19 @@ function reconcileSpecialty(form, catalog, saved) {
 
 function Field({ label, name, form, onChange, serverError = "", ...inputProps }) {
   const errorId = useId();
-  const [touched, setTouched] = useState(false);
+  const [validationAttempted, setValidationAttempted] = useState(false);
   const rule = personnelFieldRules[name];
   const validationMessage = getPersonnelFieldError(name, form[name], Boolean(inputProps.required));
-  const error = serverError || (touched ? validationMessage : "");
+  const text = form[name]?.trim() ?? "";
+  let fieldError = validationMessage;
+  if (!validationAttempted) {
+    const incompleteName = rule?.minimum && text.length < rule.minimum && !/\p{N}/u.test(text);
+    if (!text || incompleteName) fieldError = "";
+    else if (name === "contactNumber") {
+      fieldError = /[^0-9]/.test(text) ? "Use digits only in the contact number." : "";
+    }
+  }
+  const error = serverError || fieldError;
   return (
     <label className="text-sm font-medium text-ink">
       {label}
@@ -94,12 +103,11 @@ function Field({ label, name, form, onChange, serverError = "", ...inputProps })
           event.target.setCustomValidity(getPersonnelFieldError(name, event.target.value, Boolean(inputProps.required)));
           onChange(event);
         }}
-        onBlur={() => setTouched(true)}
-        onInvalid={() => setTouched(true)}
+        onInvalid={() => setValidationAttempted(true)}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? errorId : undefined}
-        maxLength={rule?.maximum}
-        {...(name === "contactNumber" ? { type: "tel", inputMode: "numeric" } : {})}
+        maxLength={name === "licenseNumber" ? 100 : rule?.maximum}
+        {...(name === "contactNumber" ? { type: "tel", inputMode: "numeric", maxLength: 11, pattern: "[0-9]{11}" } : {})}
         className={inputClassName}
         {...inputProps}
       />
