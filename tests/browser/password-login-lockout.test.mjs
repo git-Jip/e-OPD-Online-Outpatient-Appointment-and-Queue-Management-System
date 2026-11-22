@@ -67,8 +67,7 @@ const server = await createServer({
           },
           signInWithOAuth:async(input)=>{
             window.authActions.push({type:'google',input});
-            if(window.googleThrows) throw new Error('Google could not be reached.');
-            return {error:window.googleError||null};
+            return {error:null};
           }
         }};
       `;
@@ -196,8 +195,11 @@ try {
   await page.getByRole("button", {name:"Forgot password?",exact:true}).click();
   const choices = page.getByRole("group", {name:"Account recovery options",exact:true});
   const emailOption = choices.getByRole("radio", {name:"Send a reset link by email",exact:true});
-  const googleOption = choices.getByRole("radio", {name:"Continue with Google",exact:true});
   const passwordOption = choices.getByRole("radio", {name:"Continue with password",exact:true});
+  await expect(choices.getByRole("radio")).toHaveCount(2);
+  await expect(page.getByRole("radio", {name:"Continue with Google",exact:true})).toHaveCount(0);
+  await expect(page.getByRole("button", {name:"Continue with Google",exact:true})).toHaveCount(0);
+  assert.equal((await page.locator("body").innerText()).includes("Google"), false);
   await expect(emailOption).toBeChecked();
   assert.equal(await page.evaluate(() => globalThis.authActions.length), 0);
   await page.getByRole("button", {name:"Continue",exact:true}).click();
@@ -222,18 +224,6 @@ try {
   await expect(email).toHaveValue("patient@example.test");
   assert.equal(await page.evaluate(() => globalThis.authActions.length), 0);
   await page.getByRole("button", {name:"Forgot password?",exact:true}).click();
-  await googleOption.check();
-  await page.evaluate(() => {globalThis.googleThrows=true;});
-  await page.getByRole("button", {name:"Continue with Google",exact:true}).click();
-  await expect(page.getByRole("alert")).toHaveText("Google could not be reached.");
-  await expect(emailOption).toBeEnabled();
-  await page.evaluate(() => {globalThis.googleThrows=false;globalThis.googleError={message:"Google sign-in unavailable."};});
-  await page.getByRole("button", {name:"Continue with Google",exact:true}).click();
-  await expect(page.getByRole("alert")).toHaveText("Google sign-in unavailable.");
-  const googleInput = await page.evaluate(() => globalThis.authActions.filter(action=>action.type==="google").at(-1).input);
-  assert.equal(googleInput.provider, "google");
-  assert.equal(googleInput.options.redirectTo, new URL("/auth/complete?mode=sign-in",url).href);
-  assert.equal(googleInput.options.queryParams.prompt, "select_account");
   await emailOption.check();
   await page.evaluate(() => {globalThis.resetThrows=true;});
   await page.getByRole("button", {name:"Continue",exact:true}).click();
@@ -246,7 +236,7 @@ try {
     form.requestSubmit();form.requestSubmit();
   });
   await expect(page.getByRole("button", {name:"Sending...",exact:true})).toBeDisabled();
-  await expect(googleOption).toBeDisabled();
+  await expect(passwordOption).toBeDisabled();
   await expect(email).toBeDisabled();
   await expect.poll(() => page.evaluate(() => typeof globalThis.releaseReset)).toBe("function");
   await page.evaluate(() => {globalThis.holdReset=false;globalThis.releaseReset();});
@@ -269,7 +259,7 @@ try {
   await expect(page.getByRole("button", {name:/Resend link in/})).toBeDisabled();
   assert.equal((await page.locator("body").innerText()).includes("WhatsApp"), false);
   assert.deepEqual(errors, []);
-  console.log("Password login/recovery checks passed: server cooldown, recovery choices, email privacy and validation, send/resend, busy guards, Google retry, password return, mobile layouts and existing patient access.");
+  console.log("Password login/recovery checks passed: server cooldown, email/password recovery choices, no Google recovery, email privacy and validation, send/resend, busy guards, password return, mobile layouts and existing patient access.");
 } finally {
   await browser?.close();
   await server.close();

@@ -3,7 +3,7 @@ import { supabase } from "../../config/supabase.js";
 import { rememberAuthMode } from "../../contexts/AuthContext.jsx";
 import { startPatientSignupOAuth } from "../../utils/patientSignupDraft.js";
 
-export function GoogleAuthButton({ mode = "sign-in", termsAccepted = false, disabled = false, onError, onBusyChange }) {
+export function GoogleAuthButton({ mode = "sign-in", termsAccepted = false, disabled = false, onError }) {
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
 
@@ -11,7 +11,6 @@ export function GoogleAuthButton({ mode = "sign-in", termsAccepted = false, disa
     if (!supabase || disabled || inFlight.current) return;
     inFlight.current = true;
     setBusy(true);
-    onBusyChange?.(true);
     onError?.("");
     try {
       if (mode === "sign-up") startPatientSignupOAuth();
@@ -26,7 +25,6 @@ export function GoogleAuthButton({ mode = "sign-in", termsAccepted = false, disa
     } catch (error) {
       inFlight.current = false;
       setBusy(false);
-      onBusyChange?.(false);
       onError?.(error.message || "Google sign-in could not be opened. Please try again.");
     }
   }

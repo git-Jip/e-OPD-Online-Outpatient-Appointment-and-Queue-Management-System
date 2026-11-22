@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { FormField } from "../../components/common/FormField.jsx";
-import { GoogleAuthButton } from "../../components/common/GoogleAuthButton.jsx";
 import { LineIcon } from "../../components/navigation/LineIcon.jsx";
 import { supabase } from "../../config/supabase.js";
 
@@ -11,10 +10,6 @@ const recoveryMethods = [
   {
     id: "email", icon: "mailbox", title: "Send a reset link by email",
     description: "Choose a new password using a link sent to your email.",
-  },
-  {
-    id: "google", icon: "shield", title: "Continue with Google",
-    description: "Use the Google account already connected to e-OPD.",
   },
   {
     id: "password", icon: "lock", title: "Continue with password",
@@ -112,7 +107,7 @@ export function ForgotPasswordPage() {
     </> : <>
       <div>
         <h2 className="text-2xl font-semibold tracking-tight text-ink">Choose a way to continue</h2>
-        <p className="mt-2 text-sm leading-6 text-ink-soft">Reset your password or use a connected account to sign in.</p>
+        <p className="mt-2 text-sm leading-6 text-ink-soft">Request a password reset link or return to password sign-in.</p>
       </div>
       <fieldset disabled={busy} className="space-y-3">
         <legend className="sr-only">Account recovery options</legend>
@@ -144,13 +139,11 @@ export function ForgotPasswordPage() {
           </> : "Continue"}
         </button>
         <p className="text-xs leading-5 text-ink-soft">For your privacy, we won&apos;t reveal whether an account exists.</p>
-      </form> : method === "google" ? <GoogleAuthButton mode="sign-in" onError={setError} onBusyChange={setBusy} />
-        : <button type="button" onClick={() => navigate("/login", { state: { email: returningEmail } })}
+      </form> : <button type="button" onClick={() => navigate("/login", { state: { email: returningEmail } })}
           className="primary-action w-full">Continue</button>}
       <details className="border-t border-hairline pt-4 text-sm text-ink-soft">
         <summary className="cursor-pointer font-semibold text-brand-700">Can&apos;t access your email?</summary>
-        <p className="mt-2 leading-6">Try your connected Google account. You can also recover access through your email
-          provider or contact hospital administration for guidance.</p>
+        <p className="mt-2 leading-6">Recover access through your email provider or contact hospital administration for guidance.</p>
       </details>
     </>}
   </div>;

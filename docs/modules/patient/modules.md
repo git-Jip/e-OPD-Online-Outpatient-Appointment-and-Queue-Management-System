@@ -293,7 +293,7 @@ The Active Sessions submodule identifies the current device and other locally tr
 
 The Verified-Email Password Reset submodule sends a Supabase recovery link to the verified email. After the user sets a replacement password, e-OPD revokes locally tracked sessions and Supabase signs out its sessions.
 
-From sign-in, Forgot password opens a choice of an email reset link, Google sign-in using an already-connected account, or returning to password sign-in. The email address entered on sign-in carries into recovery without appearing in the URL. No email is sent until Continue is pressed. A successful request uses the same private response for every address and offers a 60-second resend countdown, inbox guidance, and a way to choose another method. The screen does not reveal saved account details or offer SMS or WhatsApp recovery.
+From sign-in, Forgot password opens a choice of an email reset link or returning to password sign-in. Google sign-in is removed from this recovery screen. The email address entered on sign-in carries into recovery without appearing in the URL. No email is sent until Continue is pressed. A successful request uses the same private response for every address and offers a 60-second resend countdown, inbox guidance, and a way to choose another method. The screen does not reveal saved account details or offer SMS or WhatsApp recovery.
 
 ## 1.10 Hospital Record Link Module
 
