@@ -6,6 +6,8 @@ e-OPD uses the **e-opd-production** Supabase project (`khqovdlsgzjyfzmuckyy`) fo
 
 In the e-opd-production Supabase Dashboard, open Authentication > URL Configuration. Set the Site URL to the deployed client origin. Add redirect URLs for each client origin that will be used:
 
+- `https://e-opd-online-outpatient-appointment-and.onrender.com/auth/complete**`
+- `https://e-opd-online-outpatient-appointment-and.onrender.com/reset-password`
 - `https://eopd-bbhmc.com/auth/complete*`
 - `https://eopd-bbhmc.com/reset-password`
 - `http://localhost:4173/auth/complete*`
@@ -14,6 +16,10 @@ In the e-opd-production Supabase Dashboard, open Authentication > URL Configurat
 - `http://localhost:5173/reset-password`
 
 Add the defense-preview origin only if that environment is intentionally connected to this Auth project. Supabase silently falls back to the Site URL when an invitation redirect is not allow-listed, so test an invitation link before launch.
+
+The active Render client uses `https://e-opd-online-outpatient-appointment-and.onrender.com` as its Site URL. Its reset-password destination must be listed explicitly; allowing only `/auth/complete` does not allow `/reset-password`. After correcting a wrong destination, request a fresh reset email because older emails keep their original links.
+
+Forgot password opens recovery choices before requesting a reset link. Email requests use the current client origin's `/reset-password` route. Google uses the existing `/auth/complete?mode=sign-in` callback, and Continue with password returns to the login form. These choices do not enable email-code sign-in, SMS authentication, or WhatsApp recovery.
 
 Enable Google under Authentication > Providers and keep the Google Cloud OAuth redirect URI set to the Supabase callback shown in that provider screen. Keep Confirm Email enabled for password sign-up. Google users must have a verified email. Configure production SMTP and review email OTP expiration so confirmation, invitation, and reset links can be delivered reliably. Supabase invitation links use the Email OTP expiration setting; e-OPD does not set a seven-day invite lifetime.
 

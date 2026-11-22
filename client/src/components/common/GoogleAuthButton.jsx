@@ -1,26 +1,33 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { supabase } from "../../config/supabase.js";
 import { rememberAuthMode } from "../../contexts/AuthContext.jsx";
 import { startPatientSignupOAuth } from "../../utils/patientSignupDraft.js";
 
-export function GoogleAuthButton({ mode = "sign-in", termsAccepted = false, disabled = false, onError }) {
+export function GoogleAuthButton({ mode = "sign-in", termsAccepted = false, disabled = false, onError, onBusyChange }) {
   const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
 
   async function startGoogle() {
-    if (!supabase || busy) return;
+    if (!supabase || disabled || inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
+    onBusyChange?.(true);
     onError?.("");
-    if (mode === "sign-up") startPatientSignupOAuth();
-    rememberAuthMode(mode, termsAccepted);
-    const redirectTo = new URL("/auth/complete", window.location.origin);
-    redirectTo.searchParams.set("mode", mode);
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: { redirectTo: redirectTo.toString(), queryParams: { prompt: "select_account" } },
-    });
-    if (error) {
+    try {
+      if (mode === "sign-up") startPatientSignupOAuth();
+      rememberAuthMode(mode, termsAccepted);
+      const redirectTo = new URL("/auth/complete", window.location.origin);
+      redirectTo.searchParams.set("mode", mode);
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo: redirectTo.toString(), queryParams: { prompt: "select_account" } },
+      });
+      if (error) throw error;
+    } catch (error) {
+      inFlight.current = false;
       setBusy(false);
-      onError?.(error.message);
+      onBusyChange?.(false);
+      onError?.(error.message || "Google sign-in could not be opened. Please try again.");
     }
   }
 

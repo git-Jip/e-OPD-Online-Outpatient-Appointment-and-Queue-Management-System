@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { GoogleAuthButton } from "../../components/common/GoogleAuthButton.jsx";
 import { EyeIcon, EyeOffIcon } from "../../components/common/PasswordField.jsx";
 import { PwaInstallControl } from "../../components/common/PwaInstall.jsx";
@@ -12,16 +12,16 @@ import { signInWithPassword } from "../../services/passwordLoginService.js";
 
 export function LoginPage() {
   const navigate = useNavigate();
+  const { state } = useLocation();
   const { user, loading, authError, authErrorCode, authErrorStatus, authRetryAt = 0,
     supabaseSignedIn, completeSupabaseSession,
     retryAuthSync, logout, authenticationConfigured } = useAuth();
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(() => typeof state?.email === "string" ? state.email.slice(0, 254) : "");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [pendingAction, setPendingAction] = useState("");
   const busy = Boolean(pendingAction);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const [passwordFeedback, setPasswordFeedback] = useState({});
   const [now, setNow] = useState(Date.now);
   const normalizedEmail = email.trim().toLowerCase();
@@ -54,7 +54,7 @@ export function LoginPage() {
   async function signIn(event) {
     event.preventDefault();
     if (!supabase || busy || passwordBlocked) return;
-    setPendingAction("sign-in"); setError(""); setNotice("");
+    setPendingAction("sign-in"); setError("");
     rememberAuthMode("sign-in");
     try {
       const session = await signInWithPassword(normalizedEmail, password);
@@ -82,23 +82,6 @@ export function LoginPage() {
     } finally {
       setPendingAction("");
     }
-  }
-
-  async function forgotPassword() {
-    if (!email.trim()) {
-      setError("Enter your email address before requesting a password reset.");
-      return;
-    }
-    if (!supabase || busy) return;
-    setPendingAction("password-reset"); setError(""); setNotice("");
-    const { error: resetError } = await supabase.auth.resetPasswordForEmail(
-      email.trim(), {
-        redirectTo: new URL("/reset-password", window.location.origin).toString(),
-      },
-    );
-    setPendingAction("");
-    if (resetError) setError(resetError.message);
-    else setNotice("If this email has an account, a password reset link has been sent.");
   }
 
   if (!authenticationConfigured) {
@@ -138,15 +121,14 @@ export function LoginPage() {
         {passwordBlocked ? <p role="status" className="text-sm text-ink-soft">
           Password sign-in available in {Math.floor(secondsUntilRetry / 60)}:{String(secondsUntilRetry % 60).padStart(2, "0")}.
         </p> : null}
-        {notice ? <p role="status" className="rounded-xl border border-brand-200 bg-brand-50 p-3 text-sm text-brand-900">{notice}</p> : null}
         <form className="space-y-4" onSubmit={signIn}>
           <label className="block text-sm font-medium text-ink" htmlFor="login-email">Email address</label>
           <input id="login-email" className="aesthetic-input" type="email" autoComplete="username"
-            value={email} onChange={(event) => { setEmail(event.target.value); setError(""); setNotice(""); setNow(Date.now()); }} disabled={busy} required />
+            value={email} onChange={(event) => { setEmail(event.target.value); setError(""); setNow(Date.now()); }} disabled={busy} required />
           <div className="flex items-center justify-between gap-3">
             <label className="text-sm font-medium text-ink" htmlFor="login-password">Password</label>
             <button type="button" className="text-sm font-semibold text-accent-700"
-              onClick={forgotPassword} disabled={busy}>Forgot password?</button>
+              onClick={() => navigate("/forgot-password", { state: { email } })} disabled={busy}>Forgot password?</button>
           </div>
           <div className="relative">
             <input id="login-password" className="aesthetic-input pr-16"
