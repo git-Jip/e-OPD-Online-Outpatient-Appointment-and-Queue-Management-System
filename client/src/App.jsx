@@ -15,6 +15,7 @@ import { AdminPrivilegesPage } from "./pages/administrator/AdminPrivilegesPage.j
 import { SecretaryPriceRulesPage } from "./pages/doctor-secretary/SecretaryPriceRulesPage.jsx";
 import { AdminUsersPage } from "./pages/administrator/AdminUsersPage.jsx";
 import { LoginPage } from "./pages/auth/LoginPage.jsx";
+import { ForgotPasswordPage } from "./pages/auth/ForgotPasswordPage.jsx";
 import { ApplicationMfaPage } from "./pages/auth/ApplicationMfaPage.jsx";
 import { PersonnelPasswordSetupPage } from "./pages/auth/PersonnelPasswordSetupPage.jsx";
 import { PatientPasswordSetupPage } from "./pages/auth/PatientPasswordSetupPage.jsx";
@@ -86,7 +87,7 @@ export function App() {
         <Route path="/tasks/setup-mfa" element={<Navigate to="/account/mfa-enrollment" replace />} />
         <Route path="/tasks/reset-password" element={<Navigate to="/reset-password" replace />} />
         <Route path="/sso-callback" element={<Navigate to="/auth/complete" replace />} />
-        <Route path="/forgot-password" element={<Navigate to="/login" replace />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
       </Route>
 

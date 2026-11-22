@@ -24,6 +24,11 @@ const pageCopy = {
     description:
       "Complete the requested security step before continuing to your hospital workspace.",
   },
+  recovery: {
+    eyebrow: "Account recovery",
+    title: "Get back into your e-OPD account",
+    description: "Request a password reset link by email or return to password sign-in.",
+  },
   mfaSetup: {
     eyebrow: "Two-step verification setup",
     title: "Connect your authenticator app",
@@ -57,6 +62,7 @@ export function AuthLayout() {
   const isSignup = pathname.startsWith("/signup");
   let copy = pageCopy.security;
   if (isSignup) copy = pageCopy.signup;
+  else if (pathname.startsWith("/forgot-password")) copy = pageCopy.recovery;
   else if (pathname.startsWith("/personnel/setup-password")) copy = pageCopy.personnelSetup;
   else if (pathname.startsWith("/patient/setup-password")) copy = pageCopy.patientSetup;
   else if (pathname.startsWith("/login")) copy = pageCopy.login;

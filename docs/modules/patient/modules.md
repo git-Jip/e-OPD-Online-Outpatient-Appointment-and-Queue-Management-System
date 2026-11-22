@@ -293,6 +293,8 @@ The Active Sessions submodule identifies the current device and other locally tr
 
 The Verified-Email Password Reset submodule sends a Supabase recovery link to the verified email. After the user sets a replacement password, e-OPD revokes locally tracked sessions and Supabase signs out its sessions.
 
+From sign-in, Forgot password opens a choice of an email reset link or returning to password sign-in. Google sign-in and the editable email field are removed from this choice screen. The valid email address entered on sign-in appears under the email option and is reused without appearing in the URL. If the address is missing or invalid, Continue opens a separate email-entry step. No email is sent until Continue is pressed with a valid address. A successful request uses the same private response for every address and offers a 60-second resend countdown, inbox guidance, and a way to choose another method. The screen does not reveal saved account details or offer SMS or WhatsApp recovery.
+
 ## 1.10 Hospital Record Link Module
 
 The Hospital Record Link Module lets an eligible signed-in patient enter a five-minute code supplied at the OPD counter. A code for the record created in that same walk-in registration connects it immediately. A code for an older counter record waits for OPD staff to check physical ID and the exact receiving account before connecting its history.

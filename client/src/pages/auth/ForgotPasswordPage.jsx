@@ -1,153 +1,181 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { FormField } from "../../components/common/FormField.jsx";
-import { getApiError } from "../../services/api.js";
-import { requestPasswordReset } from "../../services/authService.js";
+import { LineIcon } from "../../components/navigation/LineIcon.jsx";
+import { supabase } from "../../config/supabase.js";
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-function maskEmail(email) {
-  const [name, domain] = email.split("@");
-
-  if (!name || !domain) {
-    return email;
-  }
-
-  const visibleName = name.length <= 2 ? name[0] : name.slice(0, 2);
-  return `${visibleName}${"*".repeat(Math.max(name.length - visibleName.length, 3))}@${domain}`;
-}
-
-function validateEmail(email) {
-  if (!email.trim()) {
-    return "Email address is required.";
-  }
-
-  if (!emailPattern.test(email.trim())) {
-    return "Enter a valid email address.";
-  }
-
-  return "";
-}
+const resendCooldownMs = 60_000;
+const recoveryMethods = [
+  {
+    id: "email", icon: "mailbox", title: "Send a reset link by email",
+    description: "Choose a new password using a link sent to your email.",
+  },
+  {
+    id: "password", icon: "lock", title: "Continue with password",
+    description: "Return to sign in if you remember your password.",
+  },
+];
 
 export function ForgotPasswordPage() {
-  const [email, setEmail] = useState("");
+  const { state } = useLocation();
+  const navigate = useNavigate();
+  const [email, setEmail] = useState(() => typeof state?.email === "string" ? state.email.slice(0, 254) : "");
+  const [method, setMethod] = useState("email");
+  const [enteringEmail, setEnteringEmail] = useState(false);
   const [emailError, setEmailError] = useState("");
-  const [message, setMessage] = useState("");
-  const [resetUrl, setResetUrl] = useState("");
   const [error, setError] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [step, setStep] = useState("find");
+  const [busy, setBusy] = useState(false);
+  const [sentEmail, setSentEmail] = useState("");
+  const [requestedAt, setRequestedAt] = useState(0);
+  const [now, setNow] = useState(Date.now);
+  const inFlight = useRef(false);
+  const secondsUntilResend = Math.max(0, Math.ceil((requestedAt + resendCooldownMs - now) / 1000));
+  const returningEmail = email.trim().toLowerCase();
+  const hasValidEmail = emailPattern.test(returningEmail) && returningEmail.length <= 254;
 
-  async function handleSubmit(event) {
-    event.preventDefault();
-    const nextEmailError = validateEmail(email);
-    setEmailError(nextEmailError);
-    setError("");
-    setMessage("");
-    setResetUrl("");
+  useEffect(() => {
+    if (!requestedAt) return undefined;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [requestedAt]);
 
-    if (nextEmailError) {
+  function continueWithEmail(event) {
+    if (!hasValidEmail) {
+      event.preventDefault();
+      setEmailError("");
+      setError("");
+      setEnteringEmail(true);
       return;
     }
+    void sendResetLink(event);
+  }
 
-    setSubmitting(true);
-
+  async function sendResetLink(event) {
+    event.preventDefault();
+    if (!supabase || inFlight.current || Date.now() < requestedAt + resendCooldownMs) return;
+    const address = email.trim().toLowerCase();
+    if (!emailPattern.test(address) || address.length > 254) {
+      setEmailError(address ? "Enter a valid email address." : "Enter your email address.");
+      return;
+    }
+    inFlight.current = true;
+    setBusy(true);
+    setError("");
+    setEmailError("");
     try {
-      const result = await requestPasswordReset(email.trim());
-      setMessage(result.message);
-      setStep("sent");
-
-      if (result.resetToken) {
-        setResetUrl(`/reset-password?token=${result.resetToken}`);
-      }
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(address, {
+        redirectTo: new URL("/reset-password", window.location.origin).toString(),
+      });
+      if (resetError) throw resetError;
+      const timestamp = Date.now();
+      setRequestedAt(timestamp);
+      setNow(timestamp);
+      setSentEmail(address);
+      setEnteringEmail(false);
     } catch (requestError) {
-      setError(getApiError(requestError));
+      setError(requestError.message || "The reset link could not be sent. Please try again.");
     } finally {
-      setSubmitting(false);
+      inFlight.current = false;
+      setBusy(false);
     }
   }
 
-  return (
-    <>
-      <p className="text-sm font-semibold text-accent-700">
-        Account recovery
-      </p>
-      <h1 className="mt-3 text-4xl font-semibold tracking-tight text-ink">
-        Find your account
-      </h1>
-      <p className="mt-3 leading-7 text-ink-soft">
-        Enter the email address connected to your e-OPD account. We will help
-        you create a new password.
-      </p>
+  if (!supabase) {
+    return <div role="alert" className="rounded-xl border border-pending-200 bg-pending-50 p-5">
+      Account recovery is unavailable until Supabase Auth is configured.
+    </div>;
+  }
 
-      <div className="mt-6 rounded-xl border border-hairline bg-white p-4">
-        <div className="flex items-start gap-3">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent-cta text-sm font-semibold text-white">
-            {step === "find" ? "1" : "OK"}
-          </span>
-          <div>
-            <p className="font-semibold text-ink">
-              {step === "find" ? "Search by email" : "Recovery request created"}
-            </p>
-            <p className="mt-1 text-sm leading-6 text-ink-soft">
-              {step === "find"
-                ? "We keep this private and do not reveal whether an account exists."
-                : `If ${maskEmail(email.trim())} is registered, reset instructions are ready.`}
-            </p>
-          </div>
-        </div>
+  return <div className="w-full space-y-6">
+    <Link to="/login" state={{ email: returningEmail }} aria-disabled={busy || undefined}
+      onClick={(event) => { if (busy) event.preventDefault(); }}
+      className="inline-flex min-h-10 items-center gap-1.5 text-sm font-semibold text-brand-700 hover:underline">
+      <LineIcon name="chevronLeft" className="h-4 w-4" />
+      Back to sign in
+    </Link>
+
+    {sentEmail ? <>
+      <div className="space-y-3 text-center">
+        <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-brand-50 text-brand-700">
+          <LineIcon name="mailbox" className="h-7 w-7" />
+        </span>
+        <h2 className="text-2xl font-semibold tracking-tight text-ink">Check your email</h2>
+        <p role="status" className="text-sm leading-6 text-ink-soft">
+          If an account uses <span className="break-all font-semibold text-ink">{sentEmail}</span>,
+          a password reset link has been sent.
+        </p>
+        <p className="text-sm leading-6 text-ink-soft">Check your inbox and spam folder. Open the newest link in this browser.</p>
       </div>
-
-      {message ? <div className="status-success">{message}</div> : null}
-      {error ? <div className="status-error">{error}</div> : null}
-
-      {step === "find" ? (
-        <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>
-          <FormField
-            label="Email address"
-            name="email"
-            type="email"
-            autoComplete="email"
-            error={emailError}
-            required
-            value={email}
-            onChange={(event) => {
-              setEmail(event.target.value);
-              setEmailError("");
-              setError("");
-            }}
-          />
-          <button disabled={submitting} className="primary-action w-full">
-            {submitting ? "Searching..." : "Continue"}
-          </button>
-        </form>
-      ) : (
-        <div className="mt-6 space-y-3">
-          {resetUrl ? (
-            <Link to={resetUrl} className="primary-action block w-full text-center">
-              Continue to reset password
-            </Link>
-          ) : null}
-          <button
-            type="button"
-            onClick={() => {
-              setStep("find");
-              setMessage("");
-              setResetUrl("");
-            }}
-            className="quiet-action w-full py-3"
-          >
-            Try another email
-          </button>
-        </div>
-      )}
-
-      <Link
-        to="/login"
-        className="mt-6 block text-center text-sm font-semibold text-accent-700 hover:text-accent-800 hover:underline"
-      >
-        Back to sign in
-      </Link>
-    </>
-  );
+      {error ? <p role="alert" className="rounded-xl border border-danger-200 bg-danger-50 p-3 text-sm text-danger-800">{error}</p> : null}
+      <form onSubmit={sendResetLink}>
+        <button type="submit" disabled={busy || secondsUntilResend > 0}
+          className="primary-action w-full disabled:cursor-not-allowed disabled:opacity-60">
+          {busy ? "Sending..." : secondsUntilResend > 0 ? <>
+            Resend link in {Math.floor(secondsUntilResend / 60)}:{String(secondsUntilResend % 60).padStart(2, "0")}
+          </> : "Resend link"}
+        </button>
+      </form>
+      <button type="button" disabled={busy} onClick={() => { setSentEmail(""); setError(""); }}
+        className="quiet-action w-full">Try another way</button>
+    </> : enteringEmail ? <>
+      <div>
+        <h2 className="text-2xl font-semibold tracking-tight text-ink">Enter your email</h2>
+        <p className="mt-2 text-sm leading-6 text-ink-soft">Use the email address connected to your e-OPD account.</p>
+      </div>
+      {error ? <p role="alert" className="rounded-xl border border-danger-200 bg-danger-50 p-3 text-sm text-danger-800">{error}</p> : null}
+      <form onSubmit={sendResetLink} className="space-y-4" noValidate>
+        <FormField label="Email address" aria-label="Email address" name="recovery-email" type="email" autoComplete="email" autoFocus required
+          maxLength={254} value={email} error={emailError} disabled={busy}
+          onChange={(event) => { setEmail(event.target.value); setEmailError(""); setError(""); }} />
+        <button type="submit" disabled={busy || secondsUntilResend > 0}
+          className="primary-action w-full disabled:cursor-not-allowed disabled:opacity-60">
+          {busy ? "Sending..." : "Continue"}
+        </button>
+      </form>
+      <button type="button" disabled={busy}
+        onClick={() => { setEnteringEmail(false); setEmailError(""); setError(""); }}
+        className="quiet-action w-full">Back to recovery options</button>
+    </> : <>
+      <div>
+        <h2 className="text-2xl font-semibold tracking-tight text-ink">Choose a way to continue</h2>
+        <p className="mt-2 text-sm leading-6 text-ink-soft">Request a password reset link or return to password sign-in.</p>
+      </div>
+      <fieldset disabled={busy} className="space-y-3">
+        <legend className="sr-only">Account recovery options</legend>
+        {recoveryMethods.map((option) => <label key={option.id}
+          className={"flex cursor-pointer items-center gap-3 rounded-2xl border p-4 transition focus-within:ring-2 focus-within:ring-brand-200 "
+            + (method === option.id ? "border-brand-600 bg-brand-50" : "border-hairline bg-white hover:border-brand-300")}>
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-hairline bg-white text-brand-700">
+            <LineIcon name={option.icon} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold text-ink">{option.title}</span>
+            <span className="mt-1 block break-all text-xs leading-5 text-ink-soft">
+              {option.id === "email" && hasValidEmail ? returningEmail : option.description}
+            </span>
+          </span>
+          <input type="radio" name="recoveryMethod" value={option.id}
+            aria-label={option.title} checked={method === option.id}
+            onChange={() => { setMethod(option.id); setError(""); setEmailError(""); }}
+            className="h-4 w-4 shrink-0 accent-[var(--color-brand-700)]" />
+        </label>)}
+      </fieldset>
+      {error ? <p role="alert" className="rounded-xl border border-danger-200 bg-danger-50 p-3 text-sm text-danger-800">{error}</p> : null}
+      {method === "email" ? <form onSubmit={continueWithEmail} className="space-y-4">
+        <button type="submit" disabled={busy || secondsUntilResend > 0}
+          className="primary-action w-full disabled:cursor-not-allowed disabled:opacity-60">
+          {busy ? "Sending..." : secondsUntilResend > 0 ? <>
+            Send again in {Math.floor(secondsUntilResend / 60)}:{String(secondsUntilResend % 60).padStart(2, "0")}
+          </> : "Continue"}
+        </button>
+        <p className="text-xs leading-5 text-ink-soft">For your privacy, we won&apos;t reveal whether an account exists.</p>
+      </form> : <button type="button" onClick={() => navigate("/login", { state: { email: returningEmail } })}
+          className="primary-action w-full">Continue</button>}
+      <details className="border-t border-hairline pt-4 text-sm text-ink-soft">
+        <summary className="cursor-pointer font-semibold text-brand-700">Can&apos;t access your email?</summary>
+        <p className="mt-2 leading-6">Recover access through your email provider or contact hospital administration for guidance.</p>
+      </details>
+    </>}
+  </div>;
 }
