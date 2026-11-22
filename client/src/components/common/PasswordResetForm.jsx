@@ -6,7 +6,7 @@ import { api } from "../../services/api.js";
 import { PasswordField } from "./PasswordField.jsx";
 import { PasswordRequirements } from "./PasswordRequirements.jsx";
 
-export function PasswordResetForm({ expectedUserId }) {
+export function PasswordResetForm({ expectedUserId, auth }) {
   const navigate = useNavigate();
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -20,7 +20,7 @@ export function PasswordResetForm({ expectedUserId }) {
 
   async function save(event) {
     event.preventDefault();
-    if (!supabase || inFlight.current) return;
+    if (!auth || inFlight.current) return;
     if (!passwordChanged) {
       const validationError = getPasswordValidationError(password);
       if (validationError) { setError(validationError); return; }
@@ -31,14 +31,12 @@ export function PasswordResetForm({ expectedUserId }) {
     setError("");
     let updated = passwordChanged;
     try {
-      if (expectedUserId) {
-        const { data, error: sessionError } = await supabase.auth.getSession();
-        if (sessionError || data.session?.user?.id !== expectedUserId) {
-          throw new Error("Your recovery session changed or expired. Request a new code.");
-        }
+      const { data, error: sessionError } = await auth.getSession();
+      if (sessionError || !data.session?.access_token || data.session.user?.id !== expectedUserId) {
+        throw new Error("Your recovery session changed or expired. Request a new code.");
       }
       if (!updated) {
-        const { error: updateError } = await supabase.auth.updateUser({ password });
+        const { error: updateError } = await auth.updateUser({ password });
         if (updateError) throw updateError;
         updated = true;
         setPasswordChanged(true);
@@ -46,11 +44,17 @@ export function PasswordResetForm({ expectedUserId }) {
         setConfirm("");
       }
       if (!localRevocationComplete.current) {
-        await api.post("/auth/sessions/revoke-all");
+        await api.post("/auth/sessions/revoke-all", undefined, {
+          headers: { Authorization: `Bearer ${data.session.access_token}` },
+        });
         localRevocationComplete.current = true;
       }
-      const { error: signOutError } = await supabase.auth.signOut({ scope: "global" });
+      const { error: signOutError } = await auth.signOut({ scope: "global" });
       if (signOutError) throw signOutError;
+      // Recovery has its own session. Also clear any cached ordinary sign-in
+      // after a completed password change, while preserving it on cancellation.
+      const { data: normal } = await supabase.auth.getSession();
+      if (normal.session) await supabase.auth.signOut({ scope: "local" });
       navigate("/login", { replace: true });
     } catch (requestError) {
       setError(updated

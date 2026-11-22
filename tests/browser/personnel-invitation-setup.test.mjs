@@ -12,7 +12,7 @@ const { default: react } = await import(pathToFileURL(path.join(root, "client/no
 const entry = `
   import React from 'react';
   import {createRoot} from 'react-dom/client';
-  import {BrowserRouter, Route, Routes} from 'react-router-dom';
+  import {BrowserRouter, Link, Route, Routes} from 'react-router-dom';
   import {AuthProvider,useAuth} from '/src/contexts/AuthContext.jsx';
   import {AuthCompletePage,ResetPasswordPage} from '/src/pages/auth/SupabaseSecurityPages.jsx';
   import {PersonnelPasswordSetupPage} from '/src/pages/auth/PersonnelPasswordSetupPage.jsx';
@@ -33,7 +33,8 @@ const entry = `
     return null;
   }
   createRoot(document.getElementById('root')).render(
-    <BrowserRouter><AuthProvider><AuthProbe/><Routes>
+    <BrowserRouter><AuthProvider><AuthProbe/><Link to="/">e-OPD home</Link><Routes>
+      <Route path="/" element={<h1>Landing page</h1>}/>
       <Route path="/auth/complete" element={<AuthCompletePage/>}/>
       <Route path="/personnel/setup-password" element={<PersonnelPasswordSetupPage/>}/>
       <Route path="/reset-password" element={<ResetPasswordPage/>}/>
@@ -57,6 +58,10 @@ const server = await createServer({
     },
     load(id) {
       if (id === "/__personnel-invitation-fixture.jsx") return entry;
+      if (id.replaceAll("\\", "/").endsWith("/utils/passwordRecoveryClient.js")) return `
+        import {createFixtureRecoveryClient} from '/src/config/supabase.js';
+        export const createPasswordRecoveryClient=createFixtureRecoveryClient;
+      `;
       if (id.replaceAll("\\", "/").endsWith("/config/supabase.js")) return `
         const listeners=new Set();
         let session=sessionStorage.getItem('fixtureSession')
@@ -64,6 +69,7 @@ const server = await createServer({
         const notify=(event,value)=>listeners.forEach(callback=>callback(event,value));
         window.fixtureExpireSession=()=>{session=null;sessionStorage.removeItem('fixtureSession')};
         window.fixtureRefreshSession=()=>{
+          if(!session) return;
           session={...session,access_token:'fresh-refresh-access'};
           notify('SIGNED_IN',session);
         };
@@ -97,13 +103,42 @@ const server = await createServer({
           },
           signOut:async()=>{session=null;sessionStorage.removeItem('fixtureSession');notify('SIGNED_OUT',null);return {error:null}},
         }};
+        export function createFixtureRecoveryClient(){
+          let recoverySession=null;
+          window.fixtureRefreshRecoverySession=()=>{
+            if(recoverySession) recoverySession={...recoverySession,access_token:'fresh-refresh-access'};
+          };
+          return {auth:{
+            getSession:async()=>({data:{session:recoverySession}}),
+            resetPasswordForEmail:supabase.auth.resetPasswordForEmail,
+            updateUser:supabase.auth.updateUser,
+            exchangeCodeForSession:async(code)=>{
+              window.fixtureAuth.push({type:'exchange',code});
+              recoverySession={access_token:'invited-access',refresh_token:'invited-refresh',user:{id:'staff-identity'}};
+              return {data:{session:recoverySession},error:null};
+            },
+            setSession:async(next)=>{recoverySession={...next,user:{id:'staff-identity'}};return {error:null}},
+            verifyOtp:async(input)=>{
+              window.fixtureAuth.push({type:'verify-recovery',input});
+              if(window.fixtureHoldRecoveryVerification) await new Promise(resolve=>{window.fixtureReleaseRecoveryVerification=resolve});
+              recoverySession={access_token:'recovered-access',refresh_token:'recovered-refresh',
+                user:{id:'staff-identity',email:input.email}};
+              return {data:{session:recoverySession,user:recoverySession.user},error:null};
+            },
+            signOut:async(options)=>{
+              window.fixtureAuth.push({type:'recovery-signout',scope:options.scope});
+              recoverySession=null;return {error:null};
+            },
+            dispose:async()=>{},
+          }};
+        }
       `;
     },
     configureServer(instance) {
       instance.middlewares.use(async (req, res, next) => {
         const pathname = new URL(req.url, "http://fixture.test").pathname;
         if (!["/auth/complete", "/personnel/setup-password", "/account/mfa-enrollment",
-          "/doctor/dashboard", "/login", "/reset-password", "/forgot-password"].includes(pathname)) return next();
+          "/doctor/dashboard", "/login", "/reset-password", "/forgot-password", "/"].includes(pathname)) return next();
         res.setHeader("Content-Type", "text/html");
         res.end(await instance.transformIndexHtml(req.url,
           '<!doctype html><html><body><div id="root"></div><script type="module" src="/personnel-invitation-fixture.jsx"></script></body></html>'));
@@ -371,7 +406,7 @@ try {
     await recovery.page.getByRole("button", {name:"Verify code",exact:true}).click();
     await expect(recovery.page.getByRole("heading", {name:"Choose a new password",exact:true})).toBeVisible();
     // Supabase can repeat SIGNED_IN when the user returns to this tab.
-    await recovery.page.evaluate(() => globalThis.fixtureRefreshSession());
+    await recovery.page.evaluate(() => {globalThis.fixtureRefreshSession();globalThis.fixtureRefreshRecoverySession();});
     await recovery.page.evaluate(() => new Promise(resolve=>globalThis.setTimeout(resolve,30)));
     assert.equal(recovery.calls.length, 0, "Recovery must not bootstrap signup or complete normal application sign-in.");
     await recovery.page.getByLabel("New password", {exact:true}).fill("Fixture-recovered-password1!");
@@ -384,6 +419,70 @@ try {
     assert.equal(recovery.page.context().pages().length, 1);
     assert.deepEqual(recovery.errors, []);
   } finally { await recovery.close(); }
+
+  const cancelledRecovery = await fixture({ route: "/forgot-password" });
+  try {
+    await cancelledRecovery.page.getByRole("button", {name:"Continue",exact:true}).click();
+    await cancelledRecovery.page.getByLabel("Email address", {exact:true}).fill("staff@example.test");
+    await cancelledRecovery.page.getByRole("button", {name:"Continue",exact:true}).click();
+    await cancelledRecovery.page.getByLabel("Verification code", {exact:true}).fill("00123456");
+    await cancelledRecovery.page.getByRole("button", {name:"Verify code",exact:true}).click();
+    await expect(cancelledRecovery.page.getByRole("heading", {name:"Choose a new password",exact:true})).toBeVisible();
+    await cancelledRecovery.page.getByRole("link", {name:"Back to sign in",exact:true}).click();
+    await cancelledRecovery.page.getByRole("link", {name:"e-OPD home",exact:true}).click();
+    await cancelledRecovery.page.evaluate(() => globalThis.fixtureRefreshSession());
+    await cancelledRecovery.page.evaluate(() => new Promise(resolve=>globalThis.setTimeout(resolve,100)));
+    assert.equal(cancelledRecovery.calls.length, 0, "Cancelled recovery must never become an application sign-in.");
+    assert.equal((await cancelledRecovery.page.evaluate(() => globalThis.fixtureAuth))
+      .filter(event=>event.type==="password-update").length, 0);
+    assert.equal((await cancelledRecovery.page.evaluate(() => globalThis.fixtureAuthSnapshots)).at(-1).supabaseSignedIn, false);
+    assert.deepEqual(cancelledRecovery.errors, []);
+  } finally { await cancelledRecovery.close(); }
+
+  for (const exit of ["home", "history", "reload"]) {
+    const abandoned = await fixture({ route: "/forgot-password" });
+    try {
+      await abandoned.page.getByRole("link", {name:"e-OPD home",exact:true}).click();
+      await abandoned.page.goto(baseUrl + "/forgot-password");
+      await abandoned.page.getByRole("button", {name:"Continue",exact:true}).click();
+      await abandoned.page.getByLabel("Email address", {exact:true}).fill("staff@example.test");
+      await abandoned.page.getByRole("button", {name:"Continue",exact:true}).click();
+      await abandoned.page.getByLabel("Verification code", {exact:true}).fill("00123456");
+      await abandoned.page.getByRole("button", {name:"Verify code",exact:true}).click();
+      await expect(abandoned.page.getByRole("heading", {name:"Choose a new password",exact:true})).toBeVisible();
+      if (exit === "history") await abandoned.page.goBack();
+      else if (exit === "reload") await abandoned.page.goto(baseUrl + "/");
+      else await abandoned.page.getByRole("link", {name:"e-OPD home",exact:true}).click();
+      await expect(abandoned.page.getByRole("heading", {name:"Landing page",exact:true})).toBeVisible();
+      await abandoned.page.evaluate(() => globalThis.fixtureRefreshSession());
+      await abandoned.page.evaluate(() => new Promise(resolve=>globalThis.setTimeout(resolve,100)));
+      assert.equal(abandoned.calls.length, 0, `${exit}: abandoned recovery must not sign in.`);
+      assert.equal((await abandoned.page.evaluate(() => globalThis.fixtureAuthSnapshots)).at(-1).supabaseSignedIn, false);
+      await abandoned.page.reload();
+      await expect(abandoned.page.getByRole("heading", {name:"Landing page",exact:true})).toBeVisible();
+      assert.equal((await abandoned.page.evaluate(() => globalThis.fixtureAuthSnapshots)).at(-1).supabaseSignedIn, false);
+      assert.deepEqual(abandoned.errors, []);
+    } finally { await abandoned.close(); }
+  }
+
+  const delayedRecovery = await fixture({ route: "/forgot-password" });
+  try {
+    await delayedRecovery.page.getByRole("button", {name:"Continue",exact:true}).click();
+    await delayedRecovery.page.getByLabel("Email address", {exact:true}).fill("staff@example.test");
+    await delayedRecovery.page.getByRole("button", {name:"Continue",exact:true}).click();
+    await delayedRecovery.page.getByLabel("Verification code", {exact:true}).fill("00123456");
+    await delayedRecovery.page.evaluate(() => {globalThis.fixtureHoldRecoveryVerification=true;});
+    await delayedRecovery.page.getByRole("button", {name:"Verify code",exact:true}).click();
+    await expect(delayedRecovery.page.getByRole("button", {name:"Verifying...",exact:true})).toBeDisabled();
+    await delayedRecovery.page.getByRole("link", {name:"e-OPD home",exact:true}).click();
+    await delayedRecovery.page.evaluate(() => globalThis.fixtureReleaseRecoveryVerification());
+    await expect.poll(async () => (await delayedRecovery.page.evaluate(() => globalThis.fixtureAuth))
+      .filter(event=>event.type==="recovery-signout" && event.scope==="local").length).toBe(1);
+    await delayedRecovery.page.evaluate(() => globalThis.fixtureRefreshSession());
+    assert.equal(delayedRecovery.calls.length, 0, "A late code-verification response must not sign in or save a password.");
+    assert.equal((await delayedRecovery.page.evaluate(() => globalThis.fixtureAuthSnapshots)).at(-1).supabaseSignedIn, false);
+    assert.deepEqual(delayedRecovery.errors, []);
+  } finally { await delayedRecovery.close(); }
 
   const existing = await fixture({ existing: true, route: "/personnel/setup-password" });
   try {

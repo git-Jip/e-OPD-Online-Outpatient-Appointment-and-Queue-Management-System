@@ -32,6 +32,8 @@ Forgot password first opens a recovery-choice screen. The user may request an em
 
 ### Password and Security Module
 
+Password recovery uses a separate, memory-only Supabase client. Verifying a recovery code or an older reset link never creates an ordinary application sign-in or replaces the browser's saved account. Leaving or cancelling recovery discards its temporary session, including a verification response that arrives after navigation. Reloading requires a new verification attempt. Password-save and session-revocation calls use the verified recovery identity explicitly; a successful reset still signs sessions out and returns to sign-in.
+
 New passwords created during signup, patient or personnel invitation setup, and password reset must contain at least eight characters, including an uppercase letter, a lowercase letter, a number, and a special character. The forms display the requirements and password-confirmation result. The same policy must be configured in Supabase Auth so requests made outside the application forms cannot bypass it. Existing passwords remain usable for ordinary sign-in; the policy applies when a password is created or reset.
 
 The password checklist appears directly below Confirm password. It uses a compact two-column layout with neutral unmet requirements and green checkmarks that update immediately as the patient types. Password confirmation has its own live match indicator. Signup password-policy errors appear in clear language within that checklist instead of exposing the authentication provider's raw character lists above the form. Password reset masks both password fields by default and provides a separate eye button to show or hide each value.

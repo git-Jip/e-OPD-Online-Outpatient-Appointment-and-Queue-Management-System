@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { FormField } from "../../components/common/FormField.jsx";
 import { PasswordResetForm } from "../../components/common/PasswordResetForm.jsx";
 import { LineIcon } from "../../components/navigation/LineIcon.jsx";
-import { supabase } from "../../config/supabase.js";
+import { usePasswordRecovery } from "../../hooks/usePasswordRecovery.js";
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const resendCooldownMs = 60_000;
@@ -20,6 +20,7 @@ const recoveryMethods = [
 ];
 
 export function ForgotPasswordPage() {
+  const { auth, active, discard } = usePasswordRecovery();
   const { state } = useLocation();
   const navigate = useNavigate();
   const [email, setEmail] = useState(() => typeof state?.email === "string" ? state.email.slice(0, 254) : "");
@@ -57,7 +58,7 @@ export function ForgotPasswordPage() {
 
   async function sendResetCode(event) {
     event.preventDefault();
-    if (!supabase || inFlight.current || Date.now() < requestedAt + resendCooldownMs) return;
+    if (!auth || inFlight.current || Date.now() < requestedAt + resendCooldownMs) return;
     const address = email.trim().toLowerCase();
     if (!emailPattern.test(address) || address.length > 254) {
       setEmailError(address ? "Enter a valid email address." : "Enter your email address.");
@@ -68,9 +69,10 @@ export function ForgotPasswordPage() {
     setError("");
     setEmailError("");
     try {
-      const { error: resetError } = await supabase.auth.resetPasswordForEmail(address, {
+      const { error: resetError } = await auth.resetPasswordForEmail(address, {
         redirectTo: new URL("/reset-password", window.location.origin).toString(),
       });
+      if (!active.current) return;
       if (resetError) throw resetError;
       const timestamp = Date.now();
       setRequestedAt(timestamp);
@@ -79,23 +81,24 @@ export function ForgotPasswordPage() {
       setVerificationCode("");
       setEnteringEmail(false);
     } catch (requestError) {
-      setError(requestError.message || "The recovery code could not be sent. Please try again.");
+      if (active.current) setError(requestError.message || "The recovery code could not be sent. Please try again.");
     } finally {
       inFlight.current = false;
-      setBusy(false);
+      if (active.current) setBusy(false);
     }
   }
 
   async function verifyRecoveryCode(event) {
     event.preventDefault();
-    if (!supabase || inFlight.current || !verificationCodePattern.test(verificationCode)) return;
+    if (!auth || inFlight.current || !verificationCodePattern.test(verificationCode)) return;
     inFlight.current = true;
     setBusy(true);
     setError("");
     try {
-      const { data, error: verifyError } = await supabase.auth.verifyOtp({
+      const { data, error: verifyError } = await auth.verifyOtp({
         email: sentEmail, token: verificationCode, type: "recovery",
       });
+      if (!active.current) { await discard(); return; }
       if (verifyError) throw verifyError;
       const identity = data?.session?.user;
       if (!identity?.id || identity.email?.trim().toLowerCase() !== sentEmail) {
@@ -104,17 +107,18 @@ export function ForgotPasswordPage() {
       setVerificationCode("");
       setVerifiedUserId(identity.id);
     } catch (requestError) {
+      if (!active.current) { await discard(); return; }
       setError(requestError.code === "otp_expired" || /invalid.*(?:code|token)|expired/i.test(requestError.message ?? "")
         ? "This code is invalid or expired. Use the newest email or request a new code."
         : requestError.status === 429 ? "Too many attempts. Wait a moment before trying again."
           : requestError.message || "The code could not be verified. Please try again.");
     } finally {
       inFlight.current = false;
-      setBusy(false);
+      if (active.current) setBusy(false);
     }
   }
 
-  if (!supabase) {
+  if (!auth) {
     return <div role="alert" className="rounded-xl border border-pending-200 bg-pending-50 p-5">
       Account recovery is unavailable until Supabase Auth is configured.
     </div>;
@@ -133,7 +137,7 @@ export function ForgotPasswordPage() {
         <h2 className="text-2xl font-semibold tracking-tight text-ink">Choose a new password</h2>
         <p className="mt-2 text-sm leading-6 text-ink-soft">Your email is verified. Finish resetting your password in this tab.</p>
       </div>
-      <PasswordResetForm expectedUserId={verifiedUserId} />
+      <PasswordResetForm expectedUserId={verifiedUserId} auth={auth} />
     </> : sentEmail ? <>
       <div className="space-y-3 text-center">
         <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-brand-50 text-brand-700">

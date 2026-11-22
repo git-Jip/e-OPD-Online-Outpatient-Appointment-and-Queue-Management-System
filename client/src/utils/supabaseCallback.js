@@ -1,4 +1,4 @@
-const pendingCodeExchanges = new Map();
+const pendingCodeExchanges = new WeakMap();
 
 function clearCallbackCredentials(browserWindow, clearFragment = false) {
   const { pathname, search, hash } = browserWindow.location;
@@ -12,12 +12,14 @@ function clearCallbackCredentials(browserWindow, clearFragment = false) {
 
 export async function acceptCodeSession(auth, browserWindow, code, flowId) {
   clearCallbackCredentials(browserWindow);
-  if (!pendingCodeExchanges.has(code)) {
+  if (!pendingCodeExchanges.has(auth)) pendingCodeExchanges.set(auth, new Map());
+  const exchanges = pendingCodeExchanges.get(auth);
+  if (!exchanges.has(code)) {
     const exchange = auth.exchangeCodeForSession(code, flowId ? { flowId } : undefined)
-      .finally(() => pendingCodeExchanges.delete(code));
-    pendingCodeExchanges.set(code, exchange);
+      .finally(() => exchanges.delete(code));
+    exchanges.set(code, exchange);
   }
-  const { error } = await pendingCodeExchanges.get(code);
+  const { error } = await exchanges.get(code);
   if (error?.code === "pkce_code_verifier_not_found") {
     throw new Error("This account link is incomplete or expired. Return to sign in and try again in this browser.");
   }
