@@ -3,12 +3,15 @@ import { useNavigate } from "react-router-dom";
 import { supabase } from "../../config/supabase.js";
 import { getPasswordValidationError, minPasswordLength, passwordPolicyErrorMessage } from "../../config/passwordPolicy.js";
 import { api } from "../../services/api.js";
+import { PasswordField } from "./PasswordField.jsx";
 import { PasswordRequirements } from "./PasswordRequirements.jsx";
 
 export function PasswordResetForm({ expectedUserId }) {
   const navigate = useNavigate();
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [passwordChanged, setPasswordChanged] = useState(false);
   const [error, setError] = useState("");
@@ -64,14 +67,14 @@ export function PasswordResetForm({ expectedUserId }) {
     {passwordChanged ? <p role="status" className="text-sm leading-6 text-ink-soft">
       Your password has been changed. Finish signing out your sessions to continue.
     </p> : <>
-      <label htmlFor="reset-new-password">New password</label>
-      <input id="reset-new-password" type="password" className="aesthetic-input" required disabled={busy}
-        minLength={minPasswordLength} aria-describedby="reset-password-requirements" autoComplete="new-password"
-        value={password} onChange={(event) => { setPassword(event.target.value); setError(""); }} />
-      <label htmlFor="reset-confirm-password">Confirm new password</label>
-      <input id="reset-confirm-password" type="password" className="aesthetic-input" required disabled={busy}
-        minLength={minPasswordLength} aria-describedby="reset-password-requirements" autoComplete="new-password"
-        value={confirm} onChange={(event) => { setConfirm(event.target.value); setError(""); }} />
+      <PasswordField id="reset-new-password" name="password" label="New password" required disabled={busy}
+        minLength={minPasswordLength} describedBy="reset-password-requirements" autoComplete="new-password"
+        value={password} onChange={(event) => { setPassword(event.target.value); setError(""); }}
+        visible={showPassword} onToggleVisibility={() => setShowPassword((value) => !value)} />
+      <PasswordField id="reset-confirm-password" name="confirmPassword" label="Confirm new password" required disabled={busy}
+        minLength={minPasswordLength} describedBy="reset-password-requirements" autoComplete="new-password"
+        value={confirm} onChange={(event) => { setConfirm(event.target.value); setError(""); }}
+        visible={showConfirm} onToggleVisibility={() => setShowConfirm((value) => !value)} />
       <PasswordRequirements id="reset-password-requirements" password={password} confirmPassword={confirm} />
     </>}
     <button type="submit" disabled={busy} className="primary-action w-full">
