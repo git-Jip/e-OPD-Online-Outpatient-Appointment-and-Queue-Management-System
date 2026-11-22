@@ -27,7 +27,7 @@ const pageCopy = {
   recovery: {
     eyebrow: "Account recovery",
     title: "Get back into your e-OPD account",
-    description: "Request a password reset link by email or return to password sign-in.",
+    description: "Verify your email and choose a new password without leaving this e-OPD tab.",
   },
   mfaSetup: {
     eyebrow: "Two-step verification setup",

@@ -32,6 +32,10 @@ function isPatientPasswordSetup() {
   return window.location.pathname === "/patient/setup-password";
 }
 
+function isPasswordRecoveryPage() {
+  return ["/forgot-password", "/reset-password"].includes(window.location.pathname);
+}
+
 function expiredSessionRedirect() {
   // External queue monitors must keep their number-only unavailable screen.
   return window.location.pathname === "/secretary/queue-display"
@@ -287,9 +291,9 @@ export function AuthProvider({ children }) {
       // session can be used. It owns the explicit completion on this route.
       if (window.location.pathname === "/auth/complete") return;
       setSignedIn(Boolean(data.session));
-      // Invited patients accept terms on the password page before an account
-      // is created. Session restoration must not bootstrap signup for them.
-      if (isPatientPasswordSetup()) { setLoading(false); return; }
+      // Invitation and recovery pages complete their own credential steps
+      // before ordinary application-session synchronization.
+      if (isPatientPasswordSetup() || isPasswordRecoveryPage()) { setLoading(false); return; }
       if (data.session && synchronizedAccessToken.current !== data.session.access_token) {
         void completeSupabaseSession().catch(() => {});
       } else if (!data.session) {
@@ -319,12 +323,12 @@ export function AuthProvider({ children }) {
         if (!isPwaConnectionAvailable()) return;
         if (window.location.pathname === "/auth/complete") return;
         setSignedIn(true);
-        if (isPatientPasswordSetup()) return;
+        if (isPatientPasswordSetup() || isPasswordRecoveryPage()) return;
         window.setTimeout(() => {
           // Supabase also emits SIGNED_IN when an unchanged tab regains focus.
           const coolingDown = syncCooldown.current?.accessToken === session.access_token &&
             syncCooldown.current.retryAt > Date.now();
-          if (active && window.location.pathname !== "/auth/complete" && !isPatientPasswordSetup() && !coolingDown &&
+          if (active && window.location.pathname !== "/auth/complete" && !isPatientPasswordSetup() && !isPasswordRecoveryPage() && !coolingDown &&
               synchronizedAccessToken.current !== session.access_token) {
             void completeSupabaseSession().catch(() => {});
           }

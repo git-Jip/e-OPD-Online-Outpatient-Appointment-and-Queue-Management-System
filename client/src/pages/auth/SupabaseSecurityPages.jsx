@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "../../config/supabase.js";
-import { PasswordRequirements } from "../../components/common/PasswordRequirements.jsx";
-import { getPasswordValidationError, minPasswordLength } from "../../config/passwordPolicy.js";
+import { PasswordResetForm } from "../../components/common/PasswordResetForm.jsx";
 import { rememberAuthMode, useAuth } from "../../contexts/AuthContext.jsx";
 import { getUserHomePath } from "../../utils/auth.js";
 import { api } from "../../services/api.js";
@@ -140,12 +139,8 @@ export function AuthCompletePage() {
 }
 
 export function ResetPasswordPage() {
-  const navigate = useNavigate();
   const [params] = useSearchParams();
   const [ready, setReady] = useState(false);
-  const [password, setPassword] = useState("");
-  const [confirm, setConfirm] = useState("");
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const started = useRef(false);
 
@@ -165,40 +160,10 @@ export function ResetPasswordPage() {
     })();
   }, [params]);
 
-  async function save(event) {
-    event.preventDefault();
-    const passwordError = getPasswordValidationError(password);
-    if (passwordError) { setError(passwordError); return; }
-    if (password !== confirm) { setError("Passwords do not match."); return; }
-    setBusy(true); setError("");
-    const { error: updateError } = await supabase.auth.updateUser({ password });
-    if (updateError) { setError(updateError.message); setBusy(false); return; }
-    try {
-      await api.post("/auth/sessions/revoke-all");
-      await supabase.auth.signOut({ scope: "global" });
-      navigate("/login", { replace: true });
-    } catch {
-      setError("Password changed, but session revocation could not be confirmed. Retry before leaving this page.");
-    } finally { setBusy(false); }
-  }
-
   return <div className="space-y-4">
     <h2 className="text-2xl font-semibold">Reset password</h2>
     {error ? <p role="alert" className="rounded-xl bg-danger-50 p-3 text-danger-800">{error}</p> : null}
-    {ready ? <form className="space-y-4" onSubmit={save}>
-      <label htmlFor="reset-new-password">New password</label>
-      <input id="reset-new-password" type="password" className="aesthetic-input" required
-        minLength={minPasswordLength} aria-describedby="reset-password-requirements"
-        value={password} onChange={(event) => setPassword(event.target.value)} />
-      <label htmlFor="reset-confirm-password">Confirm new password</label>
-      <input id="reset-confirm-password" type="password" className="aesthetic-input" required
-        minLength={minPasswordLength} aria-describedby="reset-password-requirements"
-        value={confirm} onChange={(event) => setConfirm(event.target.value)} />
-      <PasswordRequirements id="reset-password-requirements" password={password} confirmPassword={confirm} />
-      <button type="submit" disabled={busy} className="primary-action w-full">
-        {busy ? "Saving..." : "Save new password"}
-      </button>
-    </form> : !error ? <p role="status">Checking reset link...</p> : null}
+    {ready ? <PasswordResetForm /> : !error ? <p role="status">Checking reset link...</p> : null}
     <Link to="/login" className="font-semibold text-accent-700">Back to sign in</Link>
   </div>;
 }
@@ -221,16 +186,6 @@ export function AccountSecurityPage() {
 
   if (!user) return <Navigate to="/login" replace />;
 
-  async function sendPasswordReset() {
-    setBusy(true); setError(""); setMessage("");
-    const { error: resetError } = await supabase.auth.resetPasswordForEmail(user.email, {
-      redirectTo: new URL("/reset-password", window.location.origin).toString(),
-    });
-    setBusy(false);
-    if (resetError) setError(resetError.message);
-    else setMessage("A password reset link was sent to your verified email address.");
-  }
-
   async function revokeSession(id) {
     setBusy(true); setError(""); setMessage("");
     try {
@@ -249,10 +204,10 @@ export function AccountSecurityPage() {
     {message ? <p role="status" className="rounded-xl bg-brand-50 p-3 text-brand-900">{message}</p> : null}
     <section className="space-y-3 rounded-2xl border border-hairline bg-white p-5">
       <h2 className="text-lg font-semibold">Password</h2>
-      <p className="text-sm text-ink-soft">Use a secure email link to change your password.</p>
-      <button type="button" className="primary-action" disabled={busy} onClick={sendPasswordReset}>
-        Send password reset link
-      </button>
+      <p className="text-sm text-ink-soft">Verify an email code and choose a new password in this tab.</p>
+      <Link className="primary-action inline-block" to="/forgot-password" state={{ email: user.email }}>
+        Reset password
+      </Link>
     </section>
     {user.role !== "PATIENT" ? <section className="space-y-3 rounded-2xl border border-hairline bg-white p-5">
       <h2 className="text-lg font-semibold">Authenticator app</h2>

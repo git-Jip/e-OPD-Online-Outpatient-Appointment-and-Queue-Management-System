@@ -56,7 +56,7 @@ const server = await createServer({
       `;
       if (normalized.endsWith("/config/supabase.js")) return `
         export const supabase={auth:{
-          getSession:async()=>({data:{session:null}}),
+          getSession:async()=>({data:{session:window.recoverySession||null}}),
           signInWithPassword:async()=>{throw new Error('Password sign-in must use the server attempt check.');},
           setSession:async(session)=>{window.authActions.push({type:'setSession',session});return {error:null};},
           resetPasswordForEmail:async(email,options)=>{
@@ -64,6 +64,26 @@ const server = await createServer({
             if(window.holdReset) await new Promise(resolve=>{window.releaseReset=resolve;});
             if(window.resetThrows) throw new Error('Email service is temporarily unavailable.');
             return {error:window.resetError||null};
+          },
+          verifyOtp:async(input)=>{
+            window.authActions.push({type:'verifyRecovery',input});
+            if(window.holdVerify) await new Promise(resolve=>{window.releaseVerify=resolve;});
+            if(window.verifyError) return {data:{session:null},error:window.verifyError};
+            if(!['123456','00123456','1234567890'].includes(input.token))
+              return {data:{session:null},error:{code:'otp_expired',message:'Token has expired or is invalid.'}};
+            if(window.emptyRecovery) return {data:{session:null},error:null};
+            window.recoverySession={access_token:'fixture-recovery',refresh_token:'fixture-refresh',
+              user:{id:'fixture-recovery-user',email:input.email}};
+            return {data:{session:window.recoverySession,user:window.recoverySession.user},error:null};
+          },
+          updateUser:async(input)=>{
+            window.authActions.push({type:'passwordUpdate',input});
+            return {error:window.updateError||null};
+          },
+          signOut:async(options)=>{
+            window.authActions.push({type:'signOut',options});
+            if(window.signOutError) return {error:window.signOutError};
+            window.recoverySession=null;return {error:null};
           },
           signInWithOAuth:async(input)=>{
             window.authActions.push({type:'google',input});
@@ -98,9 +118,19 @@ try {
   let outcome = "invalid";
   let blockedUntil;
   page.on("pageerror", (error) => errors.push(error.message));
+  await page.addInitScript(() => {
+    globalThis.open=()=>{throw new Error("Password recovery must stay in the current tab.");};
+  });
   await page.route("https://fonts.googleapis.com/**", route => route.abort());
   await page.route("**/api/**", async (route) => {
     const request = route.request();
+    if (new URL(request.url()).pathname === "/api/auth/sessions/revoke-all") {
+      const fail = await page.evaluate(() => globalThis.failRevocation);
+      await page.evaluate(() => {globalThis.revocationCalls=(globalThis.revocationCalls||0)+1;});
+      return route.fulfill(fail
+        ? {status:503,json:{message:"Session revocation is temporarily unavailable."}}
+        : {json:{revoked:1}});
+    }
     assert.equal(new URL(request.url()).pathname, "/api/auth/password-login");
     assert.equal(request.method(), "POST");
     const input = request.postDataJSON();
@@ -194,7 +224,7 @@ try {
   await page.goto(url);
   await page.getByRole("button", {name:"Forgot password?",exact:true}).click();
   const choices = page.getByRole("group", {name:"Account recovery options",exact:true});
-  const emailOption = choices.getByRole("radio", {name:"Send a reset link by email",exact:true});
+  const emailOption = choices.getByRole("radio", {name:"Get a code by email",exact:true});
   const passwordOption = choices.getByRole("radio", {name:"Continue with password",exact:true});
   await expect(choices.getByRole("radio")).toHaveCount(2);
   await expect(page.getByRole("radio", {name:"Continue with Google",exact:true})).toHaveCount(0);
@@ -250,8 +280,8 @@ try {
   await page.evaluate(() => {globalThis.holdReset=false;globalThis.releaseReset();});
   await expect(page.getByRole("heading", {name:"Check your email",exact:true})).toBeVisible();
   assert.equal(await page.evaluate(() => globalThis.authActions.filter(action=>action.type==="reset").length), resetsBefore+1);
-  await expect(page.getByRole("status")).toContainText("If an account uses patient@example.test, a password reset link has been sent.");
-  await expect(page.getByRole("button", {name:/Resend link in/})).toBeDisabled();
+  await expect(page.getByRole("status")).toContainText("If an account uses patient@example.test, a password reset code has been sent.");
+  await expect(page.getByRole("button", {name:/Resend code in/})).toBeDisabled();
   await page.screenshot({path:path.join(previews,"sent.png"),animations:"disabled"});
   await page.getByRole("button", {name:"Try another way",exact:true}).click();
   await expect(page.getByRole("button", {name:/Send again in/})).toBeDisabled();
@@ -259,15 +289,92 @@ try {
   await page.getByRole("button", {name:"Continue",exact:true}).click();
   await page.clock.fastForward(60_001);
   await page.evaluate(() => {globalThis.resetError={status:429,message:"Please wait before requesting another email."};});
-  await page.getByRole("button", {name:"Resend link",exact:true}).click();
+  await page.getByRole("button", {name:"Resend code",exact:true}).click();
   await expect(page.getByRole("alert")).toHaveText("Please wait before requesting another email.");
   await page.evaluate(() => {globalThis.resetError=null;});
-  await page.getByRole("button", {name:"Resend link",exact:true}).click();
+  await page.getByRole("button", {name:"Resend code",exact:true}).click();
   await expect(page.getByRole("alert")).toHaveCount(0);
-  await expect(page.getByRole("button", {name:/Resend link in/})).toBeDisabled();
+  await expect(page.getByRole("button", {name:/Resend code in/})).toBeDisabled();
+  const code = page.getByLabel("Verification code", {exact:true});
+  const verifyCode = page.getByRole("button", {name:"Verify code",exact:true});
+  await code.fill("12345");
+  await expect(verifyCode).toBeDisabled();
+  for (const token of ["123456", "1234567890", "00123456"]) {
+    await code.fill(token);
+    await expect(code).toHaveValue(token);
+    await expect(verifyCode).toBeEnabled();
+  }
+  await code.fill("111111");
+  await verifyCode.click();
+  await expect(page.getByRole("alert")).toHaveText("This code is invalid or expired. Use the newest email or request a new code.");
+  await expect(page.getByLabel("New password", {exact:true})).toHaveCount(0);
+  await code.fill("00123456");
+  await page.evaluate(() => {globalThis.verifyError={status:429,message:"Too many requests."};});
+  await verifyCode.click();
+  await expect(page.getByRole("alert")).toHaveText("Too many attempts. Wait a moment before trying again.");
+  await page.evaluate(() => {globalThis.verifyError=null;globalThis.emptyRecovery=true;});
+  await verifyCode.click();
+  await expect(page.getByRole("alert")).toHaveText("Your email could not be verified. Request a new code.");
+  await expect(page.getByLabel("New password", {exact:true})).toHaveCount(0);
+  await page.evaluate(() => {globalThis.emptyRecovery=false;globalThis.holdVerify=true;});
+  const verifiesBefore = await page.evaluate(() => globalThis.authActions.filter(action=>action.type==="verifyRecovery").length);
+  await page.evaluate(() => {
+    const form=globalThis.document.querySelector("form");form.requestSubmit();form.requestSubmit();
+  });
+  await expect(page.getByRole("button", {name:"Verifying...",exact:true})).toBeDisabled();
+  await expect.poll(() => page.evaluate(() => typeof globalThis.releaseVerify)).toBe("function");
+  await page.evaluate(() => {globalThis.holdVerify=false;globalThis.releaseVerify();});
+  await expect(page.getByRole("heading", {name:"Choose a new password",exact:true})).toBeVisible();
+  const verificationActions = await page.evaluate(() => globalThis.authActions.filter(action=>action.type==="verifyRecovery"));
+  assert.equal(verificationActions.length, verifiesBefore+1);
+  assert.deepEqual(verificationActions.at(-1).input, {email:"patient@example.test",token:"00123456",type:"recovery"});
+  assert.equal(page.context().pages().length, 1);
+  await expect(code).toHaveCount(0);
+  const newPassword = page.getByLabel("New password", {exact:true});
+  const confirmPassword = page.getByLabel("Confirm new password", {exact:true});
+  const savePassword = page.getByRole("button", {name:"Save new password",exact:true});
+  await newPassword.fill("abcdef1!");
+  await confirmPassword.fill("abcdef1!");
+  await savePassword.click();
+  await expect(page.getByRole("alert")).toContainText("uppercase letter");
+  assert.equal(await page.evaluate(() => globalThis.authActions.filter(action=>action.type==="passwordUpdate").length), 0);
+  await newPassword.fill("Fixture-new-password1!");
+  await confirmPassword.fill("Fixture-new-password2!");
+  await savePassword.click();
+  await expect(page.getByRole("alert")).toHaveText("Passwords do not match.");
+  await confirmPassword.fill("Fixture-new-password1!");
+  await page.screenshot({path:path.join(previews,"new-password.png"),animations:"disabled"});
+  await page.evaluate(() => {globalThis.recoverySession.user.id="different-user";});
+  await savePassword.click();
+  await expect(page.getByRole("alert")).toHaveText("Your recovery session changed or expired. Request a new code.");
+  assert.equal(await page.evaluate(() => globalThis.authActions.filter(action=>action.type==="passwordUpdate").length), 0);
+  await page.evaluate(() => {globalThis.recoverySession.user.id="fixture-recovery-user";});
+  const persistedState = await page.evaluate(() => JSON.stringify({
+    local:{...globalThis.localStorage},session:{...globalThis.sessionStorage},history:globalThis.history.state,
+  }));
+  assert.equal(persistedState.includes("00123456"), false);
+  assert.equal(persistedState.includes("Fixture-new-password1!"), false);
+  await page.evaluate(() => {globalThis.failRevocation=true;});
+  await savePassword.click();
+  await expect(page.getByRole("alert")).toContainText("Password changed, but session revocation could not be confirmed.");
+  await expect(newPassword).toHaveCount(0);
+  await page.evaluate(() => {
+    globalThis.failRevocation=false;globalThis.signOutError={message:"Provider sign-out unavailable."};
+  });
+  await page.getByRole("button", {name:"Finish password reset",exact:true}).click();
+  await expect(page.getByRole("alert")).toContainText("Password changed, but session revocation could not be confirmed.");
+  await page.evaluate(() => {globalThis.signOutError=null;});
+  await page.getByRole("button", {name:"Finish password reset",exact:true}).click();
+  await expect(page.getByRole("heading", {name:"Sign in to e-OPD",exact:true})).toBeVisible();
+  assert.deepEqual(await page.evaluate(() => globalThis.authActions.filter(action=>action.type==="passwordUpdate")), [
+    {type:"passwordUpdate",input:{password:"Fixture-new-password1!"}},
+  ]);
+  assert.equal(await page.evaluate(() => globalThis.revocationCalls), 2);
+  assert.deepEqual(await page.evaluate(() => globalThis.authActions.find(action=>action.type==="signOut").options), {scope:"global"});
+  assert.equal(page.context().pages().length, 1);
   assert.equal((await page.locator("body").innerText()).includes("WhatsApp"), false);
   assert.deepEqual(errors, []);
-  console.log("Password login/recovery checks passed: server cooldown, email/password recovery choices, no Google recovery, email privacy and validation, send/resend, busy guards, password return, mobile layouts and existing patient access.");
+  console.log("Password login/recovery checks passed: current-tab recovery codes, privacy, resend and verification errors, identity protection, password validation, revocation retry without rewriting, single-tab behavior, and existing login controls.");
 } finally {
   await browser?.close();
   await server.close();
