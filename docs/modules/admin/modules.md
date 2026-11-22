@@ -52,6 +52,8 @@ Manage specializations appears beside Add personnel in the page header and opens
 
 ### 1.2.2 Personnel Account Creation
 
+Empty personnel fields do not show required-field errors when focused, left, or cleared before submission. Numbers and invalid symbols in names and malformed email addresses receive immediate inline feedback. Contact input is capped at 11 characters, rejects non-digits, and requires exactly 11 digits to submit. Incomplete names and digit-only contact input wait for submission before showing length errors, matching signup. Names retain accents and normal name punctuation; license and employee identifiers may be alphanumeric, and room labels may include letters and numbers. Create account validates required fields and field length limits before any account is saved; the role-assignment form uses the same rules and timing.
+
 The Personnel Account Creation submodule allows administrators to create Doctor, Doctor Secretary, OPD Staff, and Administrator accounts. The form collects the user's email address and role-specific profile information, including doctor license and specialization details, employee information for staff roles, and assigned doctor selection for doctor secretaries. Clerk sends a seven-day invitation so the user chooses their username and password and completes required authenticator enrollment; administrators do not choose or view a temporary password. Personnel workspace and protected API access remain blocked until the invited user verifies the second factor in the current session.
 
 ### 1.2.3 Existing Account Role Assignment

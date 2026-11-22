@@ -453,6 +453,43 @@ try {
   await expect(page.locator("body")).toHaveCSS("overflow", "hidden");
   await expect(createAccount).toHaveAttribute("form", "new-personnel-form");
   await expect(creationDialog.getByText("Patients create their own accounts from the registration page.", { exact: true })).toBeVisible();
+  await creationInput("firstName").focus();
+  await creationInput("lastName").focus();
+  await expect(creationDialog.getByRole("alert")).toHaveCount(0);
+  await expect(creationInput("firstName")).not.toHaveAttribute("aria-invalid", "true");
+  await creationInput("firstName").fill("F");
+  await expect(creationDialog.getByRole("alert")).toHaveCount(0);
+  await creationInput("firstName").fill("Fictional2");
+  await expect(creationInput("firstName")).toBeFocused();
+  await expect(creationInput("firstName")).toHaveAttribute("aria-invalid", "true");
+  await expect(creationDialog.getByText(/First name.*Numbers are not allowed\./)).toBeVisible();
+  await creationInput("firstName").clear();
+  await expect(creationInput("firstName")).not.toHaveAttribute("aria-invalid", "true");
+  await expect(creationDialog.getByRole("alert")).toHaveCount(0);
+  for (const name of ["middleName", "lastName", "suffix"]) {
+    await creationInput(name).fill("Test2");
+    await expect(creationInput(name)).toBeFocused();
+    await expect(creationInput(name)).toHaveAttribute("aria-invalid", "true");
+    await creationInput(name).clear();
+    await expect(creationInput(name)).not.toHaveAttribute("aria-invalid", "true");
+  }
+  await creationInput("email").fill("invalid-email");
+  await expect(creationInput("email")).toHaveAttribute("aria-invalid", "true");
+  await creationInput("email").clear();
+  await creationInput("contactNumber").fill("091712345678");
+  await expect(creationInput("contactNumber")).toHaveValue("09171234567");
+  await expect(creationInput("contactNumber")).not.toHaveAttribute("aria-invalid", "true");
+  await creationInput("contactNumber").fill("0917abc4567");
+  await expect(creationDialog.getByText("Use digits only in the contact number.", { exact: true })).toBeVisible();
+  await creationInput("contactNumber").fill("0917");
+  await expect(creationDialog.getByRole("alert")).toHaveCount(0);
+  const beforeEmptySubmit = writes.filter((write) => write.action === "create").length;
+  await createAccount.click();
+  await expect(creationDialog.getByText("First name is required.", { exact: true })).toBeVisible();
+  await expect(creationInput("firstName")).toHaveAttribute("aria-invalid", "true");
+  await expect(creationInput("contactNumber")).toHaveAttribute("aria-invalid", "true");
+  assert.equal(writes.filter((write) => write.action === "create").length, beforeEmptySubmit,
+    "An empty personnel form must remain blocked at submission.");
   await creationDialog.getByRole("button", { name: "Close", exact: true }).click();
   await expect(creationDialog).toHaveCount(0);
   await expect(addPersonnel).toBeFocused();
