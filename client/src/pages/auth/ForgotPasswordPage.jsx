@@ -169,13 +169,8 @@ export function ForgotPasswordPage() {
             Send again in {Math.floor(secondsUntilResend / 60)}:{String(secondsUntilResend % 60).padStart(2, "0")}
           </> : "Continue"}
         </button>
-        <p className="text-xs leading-5 text-ink-soft">For your privacy, we won&apos;t reveal whether an account exists.</p>
       </form> : <button type="button" onClick={() => navigate("/login", { state: { email: returningEmail } })}
           className="primary-action w-full">Continue</button>}
-      <details className="border-t border-hairline pt-4 text-sm text-ink-soft">
-        <summary className="cursor-pointer font-semibold text-brand-700">Can&apos;t access your email?</summary>
-        <p className="mt-2 leading-6">Recover access through your email provider or contact hospital administration for guidance.</p>
-      </details>
     </>}
   </div>;
 }
