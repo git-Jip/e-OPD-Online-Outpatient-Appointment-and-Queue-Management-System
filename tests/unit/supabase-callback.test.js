@@ -11,6 +11,18 @@ function callbackWindow(hash, search = "?mode=invitation") {
   };
 }
 
+test("overlapping callbacks never reuse another auth client's session exchange", async () => {
+  const calls = [];
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  const first = { async exchangeCodeForSession() { calls.push("first"); await pending; return { error: null }; } };
+  const second = { async exchangeCodeForSession() { calls.push("second"); return { error: null }; } };
+  const attempts = [acceptCodeSession(first, callbackWindow(""), "same-code"),
+    acceptCodeSession(second, callbackWindow(""), "same-code")];
+  try { assert.deepEqual(calls, ["first", "second"]); }
+  finally { release(); await Promise.all(attempts); }
+});
+
 test("Supabase invitation tokens are accepted and removed from browser history", async () => {
   const browserWindow = callbackWindow("#access_token=access&refresh_token=refresh&type=invite");
   let supplied;

@@ -44,6 +44,11 @@ const server = await createServer({
     load(id) {
       if (id === "/__password-login-fixture.jsx") return entry;
       const normalized = id.replaceAll("\\", "/");
+      if (normalized.endsWith("/utils/passwordRecoveryClient.js")) return `
+        import {supabase} from '/src/config/supabase.js';
+        export function createPasswordRecoveryClient(){return {auth:{...supabase.auth,
+          getSession:async()=>({data:{session:window.recoverySession||null}})}};}
+      `;
       if (normalized.endsWith("/contexts/AuthContext.jsx")) return `
         export function rememberAuthMode(mode) { window.authActions.push({type:'mode',mode}); }
         export function useAuth() { return {
@@ -56,7 +61,7 @@ const server = await createServer({
       `;
       if (normalized.endsWith("/config/supabase.js")) return `
         export const supabase={auth:{
-          getSession:async()=>({data:{session:window.recoverySession||null}}),
+          getSession:async()=>({data:{session:null}}),
           signInWithPassword:async()=>{throw new Error('Password sign-in must use the server attempt check.');},
           setSession:async(session)=>{window.authActions.push({type:'setSession',session});return {error:null};},
           resetPasswordForEmail:async(email,options)=>{

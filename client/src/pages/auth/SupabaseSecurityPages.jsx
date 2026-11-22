@@ -9,6 +9,7 @@ import { acceptCodeSession, acceptFragmentSession } from "../../utils/supabaseCa
 import { beginPatientInvitationSetup, clearPatientInvitationSetup,
   clearPatientInvitationSignupState } from "../../utils/patientInvitationSetup.js";
 import { getSensitiveActionError, useReverifiedAction } from "../../hooks/useReverifiedAction.js";
+import { usePasswordRecovery } from "../../hooks/usePasswordRecovery.js";
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -139,31 +140,39 @@ export function AuthCompletePage() {
 }
 
 export function ResetPasswordPage() {
+  const { auth, active, discard } = usePasswordRecovery({ legacyPkce: true });
   const [params] = useSearchParams();
-  const [ready, setReady] = useState(false);
+  const [verifiedUserId, setVerifiedUserId] = useState("");
   const [error, setError] = useState("");
   const started = useRef(false);
 
   useEffect(() => {
-    if (started.current || !supabase) return;
+    if (started.current || !auth) return;
     started.current = true;
     const code = params.get("code");
     void (async () => {
       try {
-        const fragmentAccepted = await acceptFragmentSession(supabase.auth, window);
+        const fragmentAccepted = await acceptFragmentSession(auth, window);
         if (!fragmentAccepted) {
           if (!code) throw new Error("This reset link is invalid or expired.");
-          await acceptCodeSession(supabase.auth, window, code, params.get("sb_flow_id"));
+          await acceptCodeSession(auth, window, code, params.get("sb_flow_id"));
         }
-        setReady(true);
-      } catch (requestError) { setError(requestError.message); }
+        if (!active.current) { await discard(); return; }
+        const { data, error: sessionError } = await auth.getSession();
+        if (sessionError || !data.session?.user?.id) throw new Error("This reset link is invalid or expired.");
+        if (active.current) setVerifiedUserId(data.session.user.id);
+        else await discard();
+      } catch (requestError) {
+        if (active.current) setError(requestError.message);
+        else await discard();
+      }
     })();
-  }, [params]);
+  }, [params, auth, active, discard]);
 
   return <div className="space-y-4">
     <h2 className="text-2xl font-semibold">Reset password</h2>
     {error ? <p role="alert" className="rounded-xl bg-danger-50 p-3 text-danger-800">{error}</p> : null}
-    {ready ? <PasswordResetForm /> : !error ? <p role="status">Checking reset link...</p> : null}
+    {verifiedUserId ? <PasswordResetForm expectedUserId={verifiedUserId} auth={auth} /> : !error ? <p role="status">Checking reset link...</p> : null}
     <Link to="/login" className="font-semibold text-accent-700">Back to sign in</Link>
   </div>;
 }
