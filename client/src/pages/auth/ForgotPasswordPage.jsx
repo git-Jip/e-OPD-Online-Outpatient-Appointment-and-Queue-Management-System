@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { FormField } from "../../components/common/FormField.jsx";
+import { PasswordResetForm } from "../../components/common/PasswordResetForm.jsx";
 import { LineIcon } from "../../components/navigation/LineIcon.jsx";
 import { supabase } from "../../config/supabase.js";
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const resendCooldownMs = 60_000;
+const verificationCodePattern = /^\d{6,10}$/;
 const recoveryMethods = [
   {
-    id: "email", icon: "mailbox", title: "Send a reset link by email",
-    description: "Choose a new password using a link sent to your email.",
+    id: "email", icon: "mailbox", title: "Get a code by email",
+    description: "Enter the emailed code here to choose a new password.",
   },
   {
     id: "password", icon: "lock", title: "Continue with password",
@@ -27,6 +29,8 @@ export function ForgotPasswordPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [sentEmail, setSentEmail] = useState("");
+  const [verificationCode, setVerificationCode] = useState("");
+  const [verifiedUserId, setVerifiedUserId] = useState("");
   const [requestedAt, setRequestedAt] = useState(0);
   const [now, setNow] = useState(Date.now);
   const inFlight = useRef(false);
@@ -48,10 +52,10 @@ export function ForgotPasswordPage() {
       setEnteringEmail(true);
       return;
     }
-    void sendResetLink(event);
+    void sendResetCode(event);
   }
 
-  async function sendResetLink(event) {
+  async function sendResetCode(event) {
     event.preventDefault();
     if (!supabase || inFlight.current || Date.now() < requestedAt + resendCooldownMs) return;
     const address = email.trim().toLowerCase();
@@ -72,9 +76,38 @@ export function ForgotPasswordPage() {
       setRequestedAt(timestamp);
       setNow(timestamp);
       setSentEmail(address);
+      setVerificationCode("");
       setEnteringEmail(false);
     } catch (requestError) {
-      setError(requestError.message || "The reset link could not be sent. Please try again.");
+      setError(requestError.message || "The recovery code could not be sent. Please try again.");
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function verifyRecoveryCode(event) {
+    event.preventDefault();
+    if (!supabase || inFlight.current || !verificationCodePattern.test(verificationCode)) return;
+    inFlight.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      const { data, error: verifyError } = await supabase.auth.verifyOtp({
+        email: sentEmail, token: verificationCode, type: "recovery",
+      });
+      if (verifyError) throw verifyError;
+      const identity = data?.session?.user;
+      if (!identity?.id || identity.email?.trim().toLowerCase() !== sentEmail) {
+        throw new Error("Your email could not be verified. Request a new code.");
+      }
+      setVerificationCode("");
+      setVerifiedUserId(identity.id);
+    } catch (requestError) {
+      setError(requestError.code === "otp_expired" || /invalid.*(?:code|token)|expired/i.test(requestError.message ?? "")
+        ? "This code is invalid or expired. Use the newest email or request a new code."
+        : requestError.status === 429 ? "Too many attempts. Wait a moment before trying again."
+          : requestError.message || "The code could not be verified. Please try again.");
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -95,7 +128,13 @@ export function ForgotPasswordPage() {
       Back to sign in
     </Link>
 
-    {sentEmail ? <>
+    {verifiedUserId ? <>
+      <div>
+        <h2 className="text-2xl font-semibold tracking-tight text-ink">Choose a new password</h2>
+        <p className="mt-2 text-sm leading-6 text-ink-soft">Your email is verified. Finish resetting your password in this tab.</p>
+      </div>
+      <PasswordResetForm expectedUserId={verifiedUserId} />
+    </> : sentEmail ? <>
       <div className="space-y-3 text-center">
         <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-brand-50 text-brand-700">
           <LineIcon name="mailbox" className="h-7 w-7" />
@@ -103,20 +142,31 @@ export function ForgotPasswordPage() {
         <h2 className="text-2xl font-semibold tracking-tight text-ink">Check your email</h2>
         <p role="status" className="text-sm leading-6 text-ink-soft">
           If an account uses <span className="break-all font-semibold text-ink">{sentEmail}</span>,
-          a password reset link has been sent.
+          a password reset code has been sent.
         </p>
-        <p className="text-sm leading-6 text-ink-soft">Check your inbox and spam folder. Open the newest link in this browser.</p>
+        <p className="text-sm leading-6 text-ink-soft">Read the code in your email, then enter it here. Keep this e-OPD tab open.</p>
       </div>
       {error ? <p role="alert" className="rounded-xl border border-danger-200 bg-danger-50 p-3 text-sm text-danger-800">{error}</p> : null}
-      <form onSubmit={sendResetLink}>
-        <button type="submit" disabled={busy || secondsUntilResend > 0}
+      <form onSubmit={verifyRecoveryCode} className="space-y-4">
+        <label htmlFor="recovery-code" className="block text-sm font-semibold text-ink">Verification code</label>
+        <input id="recovery-code" className="aesthetic-input text-center text-xl tracking-[0.35em]"
+          type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6,10}"
+          maxLength={10} value={verificationCode} required disabled={busy}
+          onChange={(event) => { setVerificationCode(event.target.value.replace(/\D/g, "").slice(0, 10)); setError(""); }} />
+        <button type="submit" disabled={busy || !verificationCodePattern.test(verificationCode)}
           className="primary-action w-full disabled:cursor-not-allowed disabled:opacity-60">
-          {busy ? "Sending..." : secondsUntilResend > 0 ? <>
-            Resend link in {Math.floor(secondsUntilResend / 60)}:{String(secondsUntilResend % 60).padStart(2, "0")}
-          </> : "Resend link"}
+          {busy ? "Verifying..." : "Verify code"}
         </button>
       </form>
-      <button type="button" disabled={busy} onClick={() => { setSentEmail(""); setError(""); }}
+      <form onSubmit={sendResetCode}>
+        <button type="submit" disabled={busy || secondsUntilResend > 0}
+          className="mx-auto block min-h-11 bg-transparent px-3 py-2 text-sm font-semibold text-brand-700 hover:underline disabled:cursor-not-allowed disabled:text-ink-soft">
+          {busy ? "Sending..." : secondsUntilResend > 0 ? <>
+            Resend code in {Math.floor(secondsUntilResend / 60)}:{String(secondsUntilResend % 60).padStart(2, "0")}
+          </> : "Resend code"}
+        </button>
+      </form>
+      <button type="button" disabled={busy} onClick={() => { setSentEmail(""); setVerificationCode(""); setError(""); }}
         className="quiet-action w-full">Try another way</button>
     </> : enteringEmail ? <>
       <div>
@@ -124,7 +174,7 @@ export function ForgotPasswordPage() {
         <p className="mt-2 text-sm leading-6 text-ink-soft">Use the email address connected to your e-OPD account.</p>
       </div>
       {error ? <p role="alert" className="rounded-xl border border-danger-200 bg-danger-50 p-3 text-sm text-danger-800">{error}</p> : null}
-      <form onSubmit={sendResetLink} className="space-y-4" noValidate>
+      <form onSubmit={sendResetCode} className="space-y-4" noValidate>
         <FormField label="Email address" aria-label="Email address" name="recovery-email" type="email" autoComplete="email" autoFocus required
           maxLength={254} value={email} error={emailError} disabled={busy}
           onChange={(event) => { setEmail(event.target.value); setEmailError(""); setError(""); }} />
@@ -139,7 +189,7 @@ export function ForgotPasswordPage() {
     </> : <>
       <div>
         <h2 className="text-2xl font-semibold tracking-tight text-ink">Choose a way to continue</h2>
-        <p className="mt-2 text-sm leading-6 text-ink-soft">Request a password reset link or return to password sign-in.</p>
+        <p className="mt-2 text-sm leading-6 text-ink-soft">Reset your password here with an email code, or return to password sign-in.</p>
       </div>
       <fieldset disabled={busy} className="space-y-3">
         <legend className="sr-only">Account recovery options</legend>

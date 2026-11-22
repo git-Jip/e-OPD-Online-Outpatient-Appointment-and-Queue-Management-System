@@ -16,6 +16,7 @@ const entry = `
   import {AuthProvider,useAuth} from '/src/contexts/AuthContext.jsx';
   import {AuthCompletePage,ResetPasswordPage} from '/src/pages/auth/SupabaseSecurityPages.jsx';
   import {PersonnelPasswordSetupPage} from '/src/pages/auth/PersonnelPasswordSetupPage.jsx';
+  import {ForgotPasswordPage} from '/src/pages/auth/ForgotPasswordPage.jsx';
   import {ApplicationMfaPage} from '/src/pages/auth/ApplicationMfaPage.jsx';
   import {ProtectedRoute} from '/src/routes/ProtectedRoute.jsx';
   import {api} from '/src/services/api.js';
@@ -36,6 +37,7 @@ const entry = `
       <Route path="/auth/complete" element={<AuthCompletePage/>}/>
       <Route path="/personnel/setup-password" element={<PersonnelPasswordSetupPage/>}/>
       <Route path="/reset-password" element={<ResetPasswordPage/>}/>
+      <Route path="/forgot-password" element={<ForgotPasswordPage/>}/>
       <Route path="/account/mfa-enrollment" element={<ApplicationMfaPage/>}/>
       <Route path="/login" element={<h1>Sign in</h1>}/>
       <Route path="/signup" element={<h1>Patient signup must not open</h1>}/>
@@ -84,6 +86,15 @@ const server = await createServer({
             return {data:{session},error:null};
           },
           updateUser:async(input)=>{window.fixtureAuth.push({type:'password-update',input});return {error:null}},
+          resetPasswordForEmail:async(email,options)=>{
+            window.fixtureAuth.push({type:'recovery-email',email,options});return {error:null};
+          },
+          verifyOtp:async(input)=>{
+            window.fixtureAuth.push({type:'verify-recovery',input});
+            session={access_token:'recovered-access',refresh_token:'recovered-refresh',
+              user:{id:'staff-identity',email:input.email}};
+            notify('PASSWORD_RECOVERY',session);return {data:{session,user:session.user},error:null};
+          },
           signOut:async()=>{session=null;sessionStorage.removeItem('fixtureSession');notify('SIGNED_OUT',null);return {error:null}},
         }};
       `;
@@ -92,7 +103,7 @@ const server = await createServer({
       instance.middlewares.use(async (req, res, next) => {
         const pathname = new URL(req.url, "http://fixture.test").pathname;
         if (!["/auth/complete", "/personnel/setup-password", "/account/mfa-enrollment",
-          "/doctor/dashboard", "/login", "/reset-password"].includes(pathname)) return next();
+          "/doctor/dashboard", "/login", "/reset-password", "/forgot-password"].includes(pathname)) return next();
         res.setHeader("Content-Type", "text/html");
         res.end(await instance.transformIndexHtml(req.url,
           '<!doctype html><html><body><div id="root"></div><script type="module" src="/personnel-invitation-fixture.jsx"></script></body></html>'));
@@ -132,7 +143,7 @@ try {
       globalThis.fixtureAuthSnapshots = [];
       globalThis.fixtureInvalidateOnComplete = expireAfterSetup;
       if (seedSession) globalThis.sessionStorage.setItem("fixtureSession", "true");
-    }, { seedSession: route !== "/auth/complete?mode=personnel-invitation&code=fixture-code",
+    }, { seedSession: !["/auth/complete?mode=personnel-invitation&code=fixture-code", "/forgot-password"].includes(route),
       expireAfterSetup: invalidateOnComplete });
     await context.route("**/*", async (routeRequest) => {
       const request = routeRequest.request();
@@ -349,6 +360,30 @@ try {
     [{ type: "password-update", input: { password: "Abcdef1!" } }]);
     assert.deepEqual(reset.errors, []);
   } finally { await reset.close(); }
+
+  const recovery = await fixture({ route: "/forgot-password" });
+  try {
+    await expect(recovery.page.getByRole("heading", {name:"Choose a way to continue",exact:true})).toBeVisible();
+    await recovery.page.getByRole("button", {name:"Continue",exact:true}).click();
+    await recovery.page.getByLabel("Email address", {exact:true}).fill("staff@example.test");
+    await recovery.page.getByRole("button", {name:"Continue",exact:true}).click();
+    await recovery.page.getByLabel("Verification code", {exact:true}).fill("00123456");
+    await recovery.page.getByRole("button", {name:"Verify code",exact:true}).click();
+    await expect(recovery.page.getByRole("heading", {name:"Choose a new password",exact:true})).toBeVisible();
+    // Supabase can repeat SIGNED_IN when the user returns to this tab.
+    await recovery.page.evaluate(() => globalThis.fixtureRefreshSession());
+    await recovery.page.evaluate(() => new Promise(resolve=>globalThis.setTimeout(resolve,30)));
+    assert.equal(recovery.calls.length, 0, "Recovery must not bootstrap signup or complete normal application sign-in.");
+    await recovery.page.getByLabel("New password", {exact:true}).fill("Fixture-recovered-password1!");
+    await recovery.page.getByLabel("Confirm new password", {exact:true}).fill("Fixture-recovered-password1!");
+    await recovery.page.getByRole("button", {name:"Save new password",exact:true}).click();
+    await expect(recovery.page).toHaveURL(baseUrl + "/login");
+    assert.deepEqual(recovery.calls.map(call=>({method:call.method,path:call.path,authorization:call.authorization})), [
+      {method:"POST",path:"/api/auth/sessions/revoke-all",authorization:"Bearer fresh-refresh-access"},
+    ]);
+    assert.equal(recovery.page.context().pages().length, 1);
+    assert.deepEqual(recovery.errors, []);
+  } finally { await recovery.close(); }
 
   const existing = await fixture({ existing: true, route: "/personnel/setup-password" });
   try {

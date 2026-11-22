@@ -272,7 +272,7 @@ New passwords entered during account setup or password reset require at least ei
 
 The compact two-column checklist sits below Confirm password. Each requirement receives a green check immediately when met and returns to neutral when the matching character is removed. Password confirmation updates separately. Signup password-policy errors are shown in plain language within the checklist.
 
-The Password and Security Module lets the patient request a verified-email password-reset link and review or revoke active application sessions. Patients sign in with verified email/password or Google and use their active session for authenticated actions. Patient accounts do not enroll or verify an e-OPD authenticator, including accounts with historical authenticator enrollment. Role, permission, ownership, document-release, and payment checks continue to apply.
+The Password and Security Module lets the patient request a verified-email password-reset code and review or revoke active application sessions. Patients sign in with verified email/password or Google and use their active session for authenticated actions. Patient accounts do not enroll or verify an e-OPD authenticator, including accounts with historical authenticator enrollment. Role, permission, ownership, document-release, and payment checks continue to apply.
 
 ### Figure 9: Hierarchical Diagram of Password and Security Module
 
@@ -291,9 +291,9 @@ The Active Sessions submodule identifies the current device and other locally tr
 
 ### 1.9.2 Verified-Email Password Reset
 
-The Verified-Email Password Reset submodule sends a Supabase recovery link to the verified email. After the user sets a replacement password, e-OPD revokes locally tracked sessions and Supabase signs out its sessions.
+The Verified-Email Password Reset submodule sends a Supabase recovery code to the verified email. The user enters its 6–10 digits in the original e-OPD tab, preserving leading zeros, and receives the new-password form only after Supabase verifies a matching recovery session. The recovery email contains no reset link. Resend code is a text-only action without a background, including during its countdown. Previously issued links remain supported by the compatibility route. After the user sets a replacement password, e-OPD revokes locally tracked sessions and Supabase signs out its sessions.
 
-From sign-in, Forgot password opens a choice of an email reset link or returning to password sign-in. Google sign-in and the editable email field are removed from this choice screen. The valid email address entered on sign-in appears under the email option and is reused without appearing in the URL. If the address is missing or invalid, Continue opens a separate email-entry step. No email is sent until Continue is pressed with a valid address. A successful request uses the same private response for every address and offers a 60-second resend countdown, inbox guidance, and a way to choose another method. The screen does not reveal saved account details or offer SMS or WhatsApp recovery.
+From sign-in, Forgot password opens a choice of an email recovery code or returning to password sign-in. Google sign-in and the editable email field are removed from this choice screen. The valid email address entered on sign-in appears under the email option and is reused without appearing in the URL. If the address is missing or invalid, Continue opens a separate email-entry step. No email is sent until Continue is pressed with a valid address. A successful request uses the same private response for every address and offers code entry, a 60-second resend countdown, inbox guidance, and a way to choose another method. The new password and verification code remain out of URLs and browser storage. Password saving and session-revocation retry remain in this tab. The screen does not reveal saved account details or offer SMS or WhatsApp recovery.
 
 ## 1.10 Hospital Record Link Module
 
