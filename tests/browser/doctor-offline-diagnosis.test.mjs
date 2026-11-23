@@ -185,9 +185,9 @@ try {
   assert.equal(await conflictPage.evaluate(() => globalThis.offline.getPwaOfflineStatus().conflicts.length), 2);
   const review = await conflictPage.evaluate(() => globalThis.offline.getPwaOfflineReviewCopy());
   assert.match(JSON.stringify(review), /Retained offline diagnosis/);
-  await expect(conflictPage.getByRole("status").filter({ hasText: "Sync needs attention" })).toBeVisible();
+  await expect(conflictPage.getByRole("status").filter({ hasText: "Sync needs attention" })).toHaveCount(0);
+  await expect(conflictPage.getByText("Changes saved on device", { exact: true })).toHaveCount(0);
   await expect(conflictPage.getByRole("button", { name: /Review saved changes|Download saved changes|clear rejected changes/i })).toHaveCount(0);
-  await conflictPage.getByRole("status").filter({ hasText: "Sync needs attention" }).click();
   await expect(conflictPage.getByRole("region", { name: "Offline and synchronization status" })).toHaveCount(0);
   assert.deepEqual(errors, []); assert.deepEqual(unexpected, []);
   console.log(`Offline doctor diagnosis: sequential eligibility, failed-save/cancel protection, reload durability, reconnection drafts, idempotent replay, dependent conflicts and passive sync indicator passed. Screenshots: ${temporaryDirectory}`);

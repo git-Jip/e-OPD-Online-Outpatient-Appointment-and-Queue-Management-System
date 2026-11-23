@@ -175,6 +175,26 @@ export async function enqueueThirdInLineSms(transaction, queueSessionId) {
   return result.count;
 }
 
+export async function enqueueQueueTurnSms(transaction, queue, doctor) {
+  const destination = doctor.roomNumber ? `room ${doctor.roomNumber}` : "the clinic";
+  const doctorName = formatDoctorName(doctor);
+  const isAppointment = queue.appointment?.bookingPath === "APPOINTMENT";
+  const message = cleanMessageText(isAppointment
+    ? `e-OPD: ${doctorName} is ready for your appointment. Please proceed to ${destination}.`
+    : `e-OPD: Queue #${queue.queueNumber}, it is your turn for ${doctorName}. Please proceed to ${destination}.`, 320);
+  const result = await enqueueSmsNotification(transaction, {
+    userId: await patientAccountUserId(queue.patient, transaction),
+    appointmentId: queue.appointmentId,
+    queueEntryId: queue.id,
+    type: "QUEUE_UPDATE",
+    title: isAppointment ? "Doctor ready" : "It is your turn",
+    message,
+    recipient: queue.patient.contactNumber,
+    deduplicationKey: `sms:queue-turn:${queue.id}`,
+  });
+  return result.count;
+}
+
 async function enqueueCurrentThirdInLine(queueSessionId) {
   return prisma.$transaction((transaction) => enqueueThirdInLineSms(transaction, queueSessionId));
 }

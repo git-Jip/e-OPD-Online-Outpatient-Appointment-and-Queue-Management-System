@@ -319,7 +319,7 @@ export async function notifySecretaryQueuePatient(queueId, noticeType) {
   const response = await api.post(`/doctor/queues/${queueId}/notify`, {
     noticeType,
   });
-  return response.data.queue;
+  return response.data;
 }
 
 export async function assignSecretaryAppointmentQueue(appointmentId) {

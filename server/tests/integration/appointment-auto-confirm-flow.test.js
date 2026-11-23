@@ -241,7 +241,7 @@ try {
     assert.equal((await getPatientQueues(patients[0].id))[0].currentlyServingBookingPath, "APPOINTMENT");
     await notifySecretaryQueueEntry(secretaries[0].id, arrived.queue.id, "TURN");
     assert.ok((await notices(booked.id, "Doctor ready")).every(notice => /room OPD-7/.test(notice.message) && !/queue number/i.test(notice.message)));
-    assert.equal(await prisma.notification.count({ where: { queueEntryId: arrived.queue.id, channel: "SMS" } }), 0);
+    assert.equal(await prisma.notification.count({ where: { queueEntryId: arrived.queue.id, channel: "SMS", deduplicationKey: `sms:queue-turn:${arrived.queue.id}` } }), 1);
     await updateSecretaryQueueEntryStatus(secretaries[0].id, arrived.queue.id, "SKIPPED");
     await prisma.doctor.update({ where: { id: doctors[0].doctor.id }, data: { roomNumber: null } });
     const staff = await user("OPD_STAFF", "staff", { opdStaff: { create: {

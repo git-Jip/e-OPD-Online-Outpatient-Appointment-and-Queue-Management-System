@@ -536,13 +536,16 @@ export async function notifyQueue(req, res) {
     id,
     noticeType,
   );
-  res.json({
-    message:
-      noticeType === "NEAR"
-        ? queue.smsStatus === "PENDING"
-          ? `Queue number ${queue.queueNumber} received an in-app notice, and the SMS was queued for delivery.`
-          : `Queue number ${queue.queueNumber} received an in-app notice, but the SMS could not be queued.`
-        : `Queue number ${queue.queueNumber} was notified that it is their turn.`,
+  const label = `queue #${queue.queueNumber}`;
+  const message = queue.smsStatus === "FAILED"
+    ? `SMS could not be sent for ${label}. Check the patient's contact number and SMS delivery status.`
+    : queue.smsStatus === "SENT"
+      ? `The SMS for ${label} has already been accepted by the SMS provider.`
+      : queue.smsStatus === "PROCESSING"
+        ? `The SMS for ${label} is being sent.`
+        : `SMS ${queue.smsAlreadyRequested ? "already " : ""}queued for ${label}.`;
+  res.status(queue.smsStatus === "FAILED" ? 422 : 200).json({
+    message,
     queue,
   });
 }

@@ -306,14 +306,14 @@ export function SecretaryQueuePage() {
   }
 
   async function notifyPatient(queueId, menu) {
-    if (date < getHospitalDateText() || notifyingQueueRef.current) return;
+    if (date !== getHospitalDateText() || notifyingQueueRef.current) return;
     notifyingQueueRef.current = true;
     setError("");
     setMessage("");
     setNotifyingQueueId(queueId);
     try {
-      const queue = await notifySecretaryQueuePatient(queueId, "TURN");
-      setMessage(`In-app notification sent for queue #${queue.queueNumber}.`);
+      const result = await notifySecretaryQueuePatient(queueId, "TURN");
+      setMessage(result.message);
       if (menu?.open) {
         const hadFocus = menu.contains(document.activeElement);
         menu.open = false;
@@ -415,7 +415,7 @@ export function SecretaryQueuePage() {
   function renderQueueRow(appointment) {
     const queueId = appointment.queue.id;
     const queueStatus = appointment.queue.status;
-    const canNotify = ["WAITING", "SKIPPED", "CALLED"].includes(queueStatus);
+    const canNotify = date === today && ["WAITING", "SKIPPED", "CALLED"].includes(queueStatus) && queueSession?.status !== "CLOSED";
     const priorityClaim = appointment.queue.priority;
     const isApprovedPriority = priorityClaim?.status === "APPROVED";
     const canAddPriority = !priorityClaim && ["WAITING", "CALLED"].includes(queueStatus);
@@ -466,7 +466,7 @@ export function SecretaryQueuePage() {
                   </button>
                 ) : null}
                 {canNotify ? (
-                  <button type="button" onClick={(event) => notifyPatient(queueId, event.currentTarget.closest("details"))} disabled={Boolean(notifyingQueueId)} className="mb-2 block w-full rounded-lg border border-hairline px-3 py-2 text-left text-sm font-semibold text-ink disabled:opacity-50">
+                  <button type="button" title="Send an SMS to the patient's contact number" onClick={(event) => notifyPatient(queueId, event.currentTarget.closest("details"))} disabled={Boolean(notifyingQueueId)} className="mb-2 block w-full rounded-lg border border-hairline px-3 py-2 text-left text-sm font-semibold text-ink disabled:opacity-50">
                     {notifyingQueueId === queueId ? "Notifying..." : "Notify patient"}
                   </button>
                 ) : null}
