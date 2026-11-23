@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { getPersonnelFieldError } from "../../../shared/personnelValidation.js";
 import { doctorProfileSchema, secretaryProfileSchema } from "../../src/common/validators/doctorModuleSchemas.js";
 import { staffProfileSchema } from "../../src/common/validators/staffSchemas.js";
@@ -90,12 +91,63 @@ test("doctor bio permits prose, punctuation, and line breaks up to 1000 characte
   expectFieldError(doctorProfileSchema, "bio", "A".repeat(1001));
 });
 
-test("staff and secretary positions require a short label while permitting punctuation and numbers", () => {
-  for (const schema of [staffProfileSchema, secretaryProfileSchema]) {
-    for (const position of ["OPD staff - Counter 2", "Reception / OPD", "A".repeat(100)]) {
-      assert.ok(schema.safeParse({ ...base, position }).success);
+test("all self-profile schemas ignore position and allow saves without it", () => {
+  for (const schema of [doctorProfileSchema, staffProfileSchema, secretaryProfileSchema]) {
+    for (const position of [undefined, "", "Changed position", "A".repeat(101), null, { role: "ADMIN" }]) {
+      const parsed = schema.parse({ ...base, position });
+      assert.equal(Object.hasOwn(parsed, "position"), false);
+      assert.equal(parsed.firstName, base.firstName);
     }
-    for (const position of [undefined, "", "A", "A".repeat(101)]) expectFieldError(schema, "position", position);
+  }
+});
+
+test("profile services preserve assigned positions even when a caller supplies a forged position", async () => {
+  process.env.DOTENV_CONFIG_PATH = fileURLToPath(new URL("./missing-test-environment", import.meta.url));
+  process.env.NODE_ENV = "test";
+  process.env.DATABASE_URL = "postgresql://placeholder:placeholder@127.0.0.1:1/placeholder";
+  process.env.JWT_SECRET = "test-only-jwt-secret-with-32-characters";
+  process.env.STORAGE_DRIVER = "local";
+  process.env.EOPD_OFFSITE_BACKUP_RELEASE = "disabled";
+  const [{ operationContext }, { updateDoctorModuleProfile }, { updateStaffProfile }] = await Promise.all([
+    import("../../src/config/operationContext.js"),
+    import("../../src/services/doctorModuleService.js"),
+    import("../../src/services/staffService.js"),
+  ]);
+  for (const [role, update, position] of [
+    ["DOCTOR_SECRETARY", updateDoctorModuleProfile, "Secretary"],
+    ["OPD_STAFF", updateStaffProfile, "OPD Staff"],
+  ]) {
+    let saved = { ...base, id: "profile", employeeNumber: "EMP-001", position, isActive: true,
+      assignedDoctor: { id: "doctor", firstName: "Elena", lastName: "Santos", specialization: "ENT", roomNumber: "201" } };
+    let email = base.email;
+    const writes = [];
+    const audits = [];
+    const delegate = {
+      async findUnique() { return structuredClone({ ...saved, user: { email } }); },
+      async update({ data }) {
+        writes.push(data);
+        saved = { ...saved, ...data };
+        return structuredClone(saved);
+      },
+    };
+    const database = {
+      user: {
+        async findUnique() { return structuredClone({ id: "user", email, role: { code: role },
+          doctorSecretary: { ...saved, user: { email } } }); },
+        async update({ data }) { email = data.email; return { id: "user", email }; },
+      },
+      doctorSecretary: delegate, oPDStaff: delegate,
+      auditTrail: { async create({ data }) { audits.push(data); return { id: "audit" }; } },
+    };
+    const result = await operationContext.run({ transaction: database }, () =>
+      update("user", { ...base, firstName: "Updated", position: "Forged administrator position" }));
+    assert.equal(saved.position, position, role);
+    assert.equal(result.position, position, role);
+    assert.equal(result.firstName, "Updated");
+    assert.equal(writes.length, 1);
+    assert.equal(Object.hasOwn(writes[0], "position"), false);
+    assert.equal(audits.length, 1);
+    assert.equal(audits[0].changedFields.includes("position"), false);
   }
 });
 

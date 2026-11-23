@@ -183,7 +183,7 @@ The Backup Register submodule displays five complete snapshots per page, with ca
 
 ### 1.6.3 Restore Tests
 
-The Restore Tests submodule tests a selected available local-drive or Backblaze B2 copy in an isolated temporary database and files. It reports document references, files, doctor photos, duration, and errors. Recent restore tests are paginated separately. Testing does not replace the production database.
+The Restore Tests submodule uses the Restore button to test a selected available local-drive or Backblaze B2 copy in an isolated temporary database and files. It reports document references, files, doctor photos, duration, and errors. Recent restore tests are paginated separately. Testing does not replace the production database. Execution requires the protected backup configuration and a local PostgreSQL connection on the hospital server; the hosted page cannot start these tests. The button is disabled when backup configuration is unavailable, the selected copy is unavailable or retired, or another backup or recovery operation is active.
 
 ### 1.6.4 Hospital Recovery
 

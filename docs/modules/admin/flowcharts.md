@@ -62,7 +62,7 @@ flowchart TD
     B --> C{"Choose action"}
     C -->|Create backup| D["Capture encrypted database and supported files"]
     D --> B
-    C -->|Test restore| E["Choose available local-drive or B2 copy"]
+    C -->|Restore| E["Choose available local-drive or B2 copy"]
     E --> F["Run isolated restore test"]
     F --> G{"Test passed for selected copy?"}
     G -->|Yes| H["Confirm hospital recovery"]

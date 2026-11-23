@@ -410,12 +410,11 @@ export async function updateDoctorModuleProfile(userId, input) {
             lastName: input.lastName,
             suffix: input.suffix || null,
             contactNumber: input.contactNumber,
-            position: input.position,
           },
         });
         await auditRecordChange({ database: transaction, actorUserId: userId, action: "SECRETARY_PROFILE_UPDATED", entityType: "DOCTOR_SECRETARY", entityId: user.doctorSecretary.id,
           before: { ...user.doctorSecretary, email: user.email }, after: { ...updatedSecretary, email: input.email },
-          fields: ["firstName", "middleName", "lastName", "suffix", "email", "contactNumber", "position"] });
+          fields: ["firstName", "middleName", "lastName", "suffix", "email", "contactNumber"] });
         return;
       }
 
