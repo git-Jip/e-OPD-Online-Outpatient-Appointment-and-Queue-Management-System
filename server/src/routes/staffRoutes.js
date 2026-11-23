@@ -52,6 +52,7 @@ import {
   resendInvitation,
   staffInvitationResendLimiter,
 } from "../controllers/patientInvitationResendController.js";
+import { getPatientDoctorConcerns as getWalkInDoctorConcerns } from "../controllers/doctorConcernController.js";
 
 export const staffRouter = Router();
 
@@ -63,6 +64,7 @@ staffRouter.use(
 staffRouter.get("/profile", getProfile);
 staffRouter.put("/profile", requireProfileReverification, updateProfile);
 staffRouter.get("/doctors", getDoctors);
+staffRouter.get("/doctors/:id/concerns", getWalkInDoctorConcerns);
 staffRouter.get("/schedules", getSchedules);
 staffRouter.get("/patients", findPatients);
 staffRouter.get("/patients/:id/attendance", reviewPatientAttendance);

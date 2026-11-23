@@ -1,9 +1,9 @@
 import { validatePatientDetails } from "../../../../shared/patientValidation.js";
 import { formatDoctorName } from "../../../../shared/doctorName.js";
-import { orderQueueBoard, placeApprovedPriority } from "../../../../shared/queueOrder.js";
+import { offlineDoctorCompletionTarget, orderQueueBoard, placeApprovedPriority } from "../../../../shared/queueOrder.js";
 import { isPaymentEligibleForBilling } from "../../utils/payments.js";
 import { offlineError, requestPath, requestParams, roleOf } from "./policy.js";
-import { normalizeConcernLabel } from "../../../../shared/patientConcerns.js";
+import { concernText, normalizeConcernLabel } from "../../../../shared/patientConcerns.js";
 
 const closed = new Set(["COMPLETED", "CANCELLED", "NO_SHOW", "REJECTED", "EXPIRED"]);
 const days = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
@@ -366,6 +366,32 @@ export function reconcilePwaReceipt(account, action, result, mapping = {}) {
   if (action.url === "/doctor/profile/signature" && !touchedLater("signature", account.grant.doctorId)) account.signature = data.signature ? { ...data.signature, revision: data.revision ?? 0 } : null;
 }
 
+function walkInConcern(account, doctorId, body) {
+  if (body.concernSelections === undefined && body.otherConcern === undefined) {
+    requireValue(body.reasonForVisit === undefined || typeof body.reasonForVisit === "string" && body.reasonForVisit.trim().length <= 500,
+      "Patient concern must fit within 500 characters.");
+    return body.reasonForVisit?.trim() ?? "";
+  }
+  const selected = body.concernSelections ?? [];
+  requireValue(Array.isArray(selected) && selected.length <= 100 && selected.every(option =>
+    option && typeof option.id === "string" && typeof option.updatedAt === "string") &&
+    new Set(selected.map(option => option.id)).size === selected.length, "Select each patient concern only once.");
+  const saved = roleOf(account.user) === "OPD_STAFF"
+    ? account.responses?.find(response => response.url === `/staff/doctors/${doctorId}/concerns`)?.data?.concerns ?? []
+    : Object.values(ensureEntities(account).concerns);
+  const options = selected.map(selection => saved.find(option => option.id === selection.id &&
+    option.isActive !== false && option.updatedAt === selection.updatedAt));
+  if (options.some(option => !option)) {
+    throw offlineError("The concern choices changed. Review the saved choices and try again.", "EOPD_OFFLINE_CONCERNS", 409,
+      { code: "CONCERN_OPTIONS_CHANGED" });
+  }
+  requireValue(body.otherConcern === undefined || typeof body.otherConcern === "string" && body.otherConcern.trim().length > 0,
+    "Describe your other concern.");
+  const text = concernText(options, body.otherConcern);
+  requireValue(text.length > 0 && text.length <= 500, "Patient concern must fit within 500 characters.");
+  return text;
+}
+
 export function projectCommand(account, config, kind, action) {
   const e = ensureEntities(account), b = config.data ?? {}, path = requestPath(config), id = path.split("/")[3], now = action.createdAt;
   const changed = [];
@@ -404,6 +430,7 @@ export function projectCommand(account, config, kind, action) {
     const doctorId = path === "/doctor/walk-ins" ? account.grant.doctorId : b.doctorId;
     const doctor = account.doctors.find(d => d.id === doctorId);
     requireValue(doctor, "Select a doctor saved on this device.");
+    const reasonForVisit = walkInConcern(account, doctorId, b);
     const a = clinicAvailability(account, doctor, b.appointmentDate), clock = hospitalClock();
     const bookingPath = b.bookingPath ?? "SCHEDULE";
     requireValue(b.appointmentDate >= clock.date, "Choose today or a future appointment date.");
@@ -450,7 +477,7 @@ export function projectCommand(account, config, kind, action) {
         .filter(q => q.status === "WAITING" && q.lane === "SCHEDULE").map(q => q.id), queueId];
     }
     const row = { id: appointmentId, createdAt: now, patient: { id: patient.id, name: patient.name, contactNumber: patient.contactNumber, email: patient.email }, doctor: { id: doctor.id, name: formatDoctorName(doctor), specialization: doctor.specialization, roomNumber: doctor.roomNumber }, appointmentDate: b.appointmentDate,
-      startTime: bookingPath === "SCHEDULE" ? clock.time : b.startTime, endTime: bookingPath === "SCHEDULE" ? a.scheduleWindows.map(w => w.endTime).sort().at(-1) : b.endTime, bookingPath, source: "WALK_IN", status: queue ? "IN_QUEUE" : "CONFIRMED", reasonForVisit: b.reasonForVisit ?? "", queue, offlinePending: true };
+      startTime: bookingPath === "SCHEDULE" ? clock.time : b.startTime, endTime: bookingPath === "SCHEDULE" ? a.scheduleWindows.map(w => w.endTime).sort().at(-1) : b.endTime, bookingPath, source: "WALK_IN", status: queue ? "IN_QUEUE" : "CONFIRMED", reasonForVisit, queue, offlinePending: true };
     e.appointments[row.id] = row;
     mark("appointment", row.id); mark("patient", patient.id);
     if (queue) { mark("queue", queue.id); mark("queueSession", session.id); }
@@ -517,7 +544,7 @@ export function projectCommand(account, config, kind, action) {
     if (b.status === "CLOSED") for (const row of Object.values(e.appointments).filter(a => a.queue?.session?.id === id && ["WAITING", "SKIPPED"].includes(a.queue.status))) { row.queue.status = "NO_SHOW"; row.status = "NO_SHOW"; mark("queue", row.queue.id); mark("appointment", row.id); }
     mark("queueSession", id); return output({ session });
   }
-  if (["call", "cancel", "diagnosis"].includes(kind)) {
+  if (["call", "cancel", "diagnosis", "offlineCompletion"].includes(kind)) {
     requireValue(appointment, "This appointment is not saved on this device.");
     if (kind === "call") {
       requireValue(appointment.appointmentDate === hospitalClock().date && appointment.bookingPath === "APPOINTMENT" && ["CONFIRMED", "CHECKED_IN", "IN_QUEUE"].includes(appointment.status), "Only today's booked patients can be called.");
@@ -553,12 +580,37 @@ export function projectCommand(account, config, kind, action) {
     }
     else {
       const updatesDiagnosis = b.diagnosis !== undefined;
-      if (!b.finishConsultation || updatesDiagnosis) {
+      const finishConsultation = kind === "offlineCompletion" || b.finishConsultation;
+      if (!finishConsultation || updatesDiagnosis) {
         requireValue(typeof b.diagnosis === "string" && b.diagnosis.trim().length >= 3 && b.diagnosis.trim().length <= 1000, "Enter a diagnosis between 3 and 1,000 characters.");
+      }
+      if (kind === "offlineCompletion") {
+        const doctorId = account.grant?.doctorId;
+        requireValue(roleOf(account.user) === "DOCTOR" && doctorId && appointment.doctor?.id === doctorId &&
+          appointment.appointmentDate === hospitalClock().date, "Only today's arrived patients in your own saved clinic can be completed.");
+        const session = e.sessions[appointment.queue?.session?.id];
+        requireValue(session?.doctorId === doctorId && date(session.queueDate) === appointment.appointmentDate,
+          "The saved queue does not match this doctor's current clinic date.");
+        const entries = Object.values(e.appointments).filter(row => row.doctor?.id === doctorId &&
+          row.appointmentDate === appointment.appointmentDate && row.queue?.session?.id === session?.id)
+          .map(row => ({ ...row.queue, appointment: row, priorityRequest: row.queue.priority }));
+        const target = offlineDoctorCompletionTarget(entries, session);
+        requireValue(target?.appointment.id === id, "Finish the current or next eligible patient before another consultation.");
+        if (appointment.queue.status !== "SERVING") {
+          if (appointment.queue.status === "WAITING") {
+            appointment.queue.calledAt = now;
+            if (appointment.bookingPath === "SCHEDULE") session.regularCallsSincePriority = appointment.queue.priority?.status === "APPROVED"
+              ? 0 : (session.regularCallsSincePriority ?? 0) + 1;
+          }
+          appointment.queue.serviceStartedAt = now;
+          appointment.status = "IN_CONSULTATION";
+          appointment.queue.status = "SERVING";
+          session.currentlyServingNumber = appointment.queue.queueNumber;
+        }
       }
       requireValue(appointment.status === "IN_CONSULTATION" && appointment.queue?.status === "SERVING", "Only the consultation currently in progress can be updated.");
       if (updatesDiagnosis) appointment.diagnosis = b.diagnosis.trim();
-      if (b.finishConsultation) {
+      if (finishConsultation) {
         appointment.status = "COMPLETED";
         appointment.completedAt = now;
         appointment.queue.status = "COMPLETED";

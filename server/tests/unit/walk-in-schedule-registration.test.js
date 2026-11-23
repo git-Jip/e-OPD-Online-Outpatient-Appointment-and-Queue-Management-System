@@ -30,6 +30,25 @@ const newPatient = {
 };
 const baseInput = { doctorId, existingPatientId: patientId, appointmentDate: clinicDate, bookingPath: "SCHEDULE" };
 
+test("both walk-in schemas accept concern revisions and Other while preserving optional legacy concerns", () => {
+  const selected = { id: "66666666-6666-4666-8666-666666666666", updatedAt: "2030-01-01T00:00:00.000Z" };
+  for (const schema of [walkInRegistrationSchema, secretaryWalkInRegistrationSchema]) {
+    const parsed = schema.parse({ ...baseInput, concernSelections: [selected], otherConcern: "  Dizziness  ",
+      reasonForVisit: "Client preview", label: "Untrusted extra label" });
+    assert.deepEqual(parsed.concernSelections, [selected]);
+    assert.equal(parsed.otherConcern, "Dizziness");
+    assert.equal(parsed.label, undefined);
+    assert.ok(schema.safeParse(baseInput).success, "walk-in concern remains optional");
+    assert.ok(schema.safeParse({ ...baseInput, reasonForVisit: "Existing free text" }).success);
+    for (const input of [
+      { concernSelections: [] }, { concernSelections: [selected, selected] },
+      { concernSelections: [{ ...selected, id: "invalid" }] },
+      { concernSelections: [{ ...selected, updatedAt: "invalid" }] },
+      { concernSelections: [selected], otherConcern: " " }, { otherConcern: "x".repeat(501) },
+    ]) assert.equal(schema.safeParse({ ...baseInput, ...input }).success, false, JSON.stringify(input));
+  }
+});
+
 test("walk-in registration enforces signup patient rules before accepting a request", (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: new Date("2030-01-07T00:01:00+08:00") });
   const invalidFields = {
@@ -143,7 +162,8 @@ function registrationFixture(t, options = {}) {
           return found;
         },
       },
-      archive: { findFirst: async () => null },
+      archive: { findMany: async () => [] },
+      auditTrail: { create: prisma.auditTrail.create },
       patientRecordAccess: { findFirst: async () => null, findMany: async () => [] },
       $queryRaw: async () => [],
       appointment: {

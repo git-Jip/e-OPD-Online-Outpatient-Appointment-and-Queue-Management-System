@@ -55,6 +55,14 @@ try {
   const doctorId = "11111111-1111-4111-8111-111111111111";
   const secondDoctorId = "22222222-2222-4222-8222-222222222222";
   const thirdDoctorId = "33333333-3333-4333-8333-333333333333";
+  const staffConcerns = [
+    { id: "44444444-4444-4444-8444-444444444444", label: "Follow-up visit", updatedAt: "2026-10-30T00:00:00.000Z" },
+    { id: "55555555-5555-4555-8555-555555555555", label: "Medication review", updatedAt: "2026-10-30T00:00:00.000Z" },
+  ];
+  let secretaryConcerns = [
+    { id: "66666666-6666-4666-8666-666666666666", label: "Headache", updatedAt: "2026-10-30T00:00:00.000Z" },
+  ];
+  let failSecretaryConcerns = false;
   const choose = async (label, value) => {
     const input = page.getByRole("combobox", { name: label, exact: true });
     await input.click();
@@ -121,6 +129,14 @@ try {
   };
   await page.route("**/api/**", async route => {
     const url = new URL(route.request().url());
+    if (url.pathname === "/api/doctor/managed-concerns") {
+      return failSecretaryConcerns
+        ? route.fulfill({ status: 503, json: { message: "Concern list unavailable." } })
+        : route.fulfill({ json: { concerns: secretaryConcerns } });
+    }
+    if (/^\/api\/staff\/doctors\/[^/]+\/concerns$/.test(url.pathname)) {
+      return route.fulfill({ json: { concerns: url.pathname.includes(secondDoctorId) ? staffConcerns : [] } });
+    }
     if (url.pathname === "/api/doctor/profile") return route.fulfill({ json: { profile: {
       assignedDoctor: { id: doctorId, name: "Dr. Mira Example", specialization: "Internal medicine", roomNumber: "101" },
     } } });
@@ -228,6 +244,23 @@ try {
   await page.getByRole("option", { name: /Dr\. Luis Example/u }).click();
   await expect(doctor).toHaveAttribute("data-value", secondDoctorId);
   await expect(search).toBeEnabled();
+  const initialConcerns = page.getByRole("group", { name: "Checkup concern", exact: true });
+  await initialConcerns.getByRole("checkbox", { name: "Follow-up visit", exact: true }).check();
+  await initialConcerns.getByRole("checkbox", { name: "Other concern", exact: true }).check();
+  await initialConcerns.getByRole("textbox", { name: "Describe your concern", exact: true }).fill("Previous doctor's concern");
+  await specialization.click();
+  await page.getByRole("option", { name: "Pediatrics", exact: true }).click();
+  await doctor.click();
+  await page.getByRole("option", { name: /Dr\. Nina Example/u }).click();
+  await expect(initialConcerns.getByRole("checkbox")).toHaveCount(1);
+  await expect(initialConcerns.getByRole("checkbox", { name: "Other concern", exact: true })).not.toBeChecked();
+  await specialization.click();
+  await page.getByRole("option", { name: "Family medicine", exact: true }).click();
+  await doctor.click();
+  await page.getByRole("option", { name: /Dr\. Luis Example/u }).click();
+  await expect(initialConcerns.getByRole("checkbox", { name: "Follow-up visit", exact: true })).not.toBeChecked();
+  await expect(initialConcerns.getByRole("checkbox", { name: "Other concern", exact: true })).not.toBeChecked();
+  await expect(initialConcerns.getByRole("textbox")).toHaveCount(0);
   await search.fill("Ana"); await search.press("Enter"); assert.equal(writes.length, 0);
   await expect(page.getByRole("option", { name: /Ana Rivera Example/u })).toBeVisible();
   await search.press("ArrowDown"); await search.press("Enter");
@@ -285,9 +318,18 @@ try {
   await expect(bookAppointment).toBeEnabled();
   await choose("Visit type", "SCHEDULE");
   await assertScheduleControls();
-  await page.getByLabel("Checkup concern", { exact: true }).fill("Follow-up consultation");
+  const concernFields = page.getByRole("group", { name: "Checkup concern", exact: true });
+  for (const checkbox of await concernFields.getByRole("checkbox").all()) await expect(checkbox).not.toBeChecked();
+  await concernFields.getByRole("checkbox", { name: "Follow-up visit", exact: true }).check();
+  await concernFields.getByRole("checkbox", { name: "Medication review", exact: true }).check();
+  await concernFields.getByRole("checkbox", { name: "Other concern", exact: true }).check();
+  await concernFields.getByRole("textbox", { name: "Describe your concern", exact: true }).fill("Follow-up consultation");
   await submit.click();
   await expect(page.getByRole("status").filter({ hasText: "Patient registered successfully. Queue number: 18." })).toBeVisible();
+  assert.equal(writes[0].reasonForVisit, "Follow-up visit; Medication review; Other concern: Follow-up consultation");
+  assert.deepEqual(writes[0].concernSelections, staffConcerns.map(({ id, updatedAt }) => ({ id, updatedAt })));
+  assert.equal(writes[0].otherConcern, "Follow-up consultation");
+  for (const checkbox of await concernFields.getByRole("checkbox").all()) await expect(checkbox).not.toBeChecked();
   await expect(page.getByRole("region", { name: "Choose clinic", exact: true })).toBeVisible();
   await expect(page.getByText("Queue number issued", { exact: true })).toHaveCount(0);
   assert.equal(writes[0].existingPatientId, patient.id);
@@ -592,7 +634,11 @@ try {
   await assertScheduleControls();
   await search.fill("Ana");
   await page.getByRole("option", { name: /Ana Rivera Example/u }).click();
-  await page.getByRole("textbox", { name: "Checkup concern", exact: true }).fill("Secretary calendar regression");
+  await expect(concernFields.getByRole("checkbox", { name: "Headache", exact: true })).toBeVisible();
+  for (const checkbox of await concernFields.getByRole("checkbox").all()) await expect(checkbox).not.toBeChecked();
+  await concernFields.getByRole("checkbox", { name: "Headache", exact: true }).check();
+  await concernFields.getByRole("checkbox", { name: "Other concern", exact: true }).check();
+  await concernFields.getByRole("textbox", { name: "Describe your concern", exact: true }).fill("Secretary calendar regression");
   await choose("Priority type", "PERSON_WITH_DISABILITY");
   await expect(page.getByText("Select a priority category only after checking the patient's ID or condition. Priority is granted when you register the visit.", { exact: true })).toBeVisible();
   await expect(page.getByText("Priority remains pending until the Secretary verifies the patient's supporting ID or condition.", { exact: true })).toHaveCount(0);
@@ -618,7 +664,7 @@ try {
   await expect(page.getByRole("combobox", { name: "Available appointment time", exact: true })).toHaveAttribute("data-value", "");
   await expect(bookAppointment).toBeDisabled();
   await expect(page.getByText(patient.name, { exact: true })).toBeVisible();
-  await expect(page.getByRole("textbox", { name: "Checkup concern", exact: true })).toHaveValue("Secretary calendar regression");
+  await expect(concernFields.getByRole("textbox", { name: "Describe your concern", exact: true })).toHaveValue("Secretary calendar regression");
   await page.setViewportSize({ width: 320, height: 844 });
   await page.getByRole("button", { name: "Visit date", exact: true }).click();
   const secretaryCalendarBounds = await calendar.boundingBox();
@@ -634,6 +680,23 @@ try {
   assert.equal(secretaryWrites[0].startTime, "14:00");
   assert.equal(secretaryWrites[0].endTime, "14:30");
   assert.equal(secretaryWrites[0].priorityCategory, "PERSON_WITH_DISABILITY");
+  assert.deepEqual(secretaryWrites[0].concernSelections, secretaryConcerns.map(({ id, updatedAt }) => ({ id, updatedAt })));
+  assert.equal(secretaryWrites[0].reasonForVisit, "Headache; Other concern: Secretary calendar regression");
+  for (const checkbox of await concernFields.getByRole("checkbox").all()) await expect(checkbox).not.toBeChecked();
+  // No configured choices and a failed list request both retain Other concern.
+  secretaryConcerns = [];
+  await page.reload();
+  await expect(concernFields.getByRole("checkbox")).toHaveCount(1);
+  await expect(concernFields.getByRole("checkbox", { name: "Other concern", exact: true })).not.toBeChecked();
+  failSecretaryConcerns = true;
+  await page.reload();
+  await expect(page.getByText("Concern choices could not load. You can describe your concern below.", { exact: true })).toBeVisible();
+  await concernFields.getByRole("checkbox", { name: "Other concern", exact: true }).check();
+  await concernFields.getByRole("textbox", { name: "Describe your concern", exact: true }).fill("Fallback concern");
+  failSecretaryConcerns = false;
+  await concernFields.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(page.getByText("Concern choices could not load. You can describe your concern below.", { exact: true })).toHaveCount(0);
+  await expect(concernFields.getByRole("textbox", { name: "Describe your concern", exact: true })).toHaveValue("Fallback concern");
   for (const field of ["verifyPriorityInPerson", "verifiedById", "status"]) assert.equal(secretaryWrites[0][field], undefined);
   assert.ok(monthlyRequests.slice(secretaryMonthStart).length > 0 && monthlyRequests.slice(secretaryMonthStart).every(url => url.includes(doctorId)), "Secretary calendar must request only the assigned doctor's dates.");
   await assertScheduleControls();

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { getBusinessDateText } from "../utils/date.js";
 import { getPatientFieldError } from "../../../../shared/patientValidation.js";
+import { concernSelectionsSchema } from "./patientSchemas.js";
 
 /* Walk-in validation shared by the OPD staff and doctor secretary routes.
  *
@@ -45,7 +46,11 @@ export const walkInVisitBaseSchema = z.object({
   bookingPath: z.enum(["SCHEDULE", "APPOINTMENT"]).default("SCHEDULE"),
   startTime: timeSchema.optional().or(z.literal("")),
   endTime: timeSchema.optional().or(z.literal("")),
+  // Legacy requests and offline previews carry text. When selections are also
+  // present, registration resolves their IDs and revisions instead of trusting it.
   reasonForVisit: optionalText(500),
+  concernSelections: concernSelectionsSchema,
+  otherConcern: z.string().trim().min(1, "Describe your other concern.").max(500).optional(),
   priorityCategory: z
     .enum(["SENIOR_CITIZEN", "PERSON_WITH_DISABILITY", "PREGNANT"])
     .optional()
@@ -85,5 +90,15 @@ export function withWalkInRefinements(schema) {
       path: ["confirmedNewPerson"],
       message:
         "A different-person confirmation only applies to a new patient entry.",
+    })
+    .superRefine((input, context) => {
+      const usesSelections = input.concernSelections !== undefined || input.otherConcern !== undefined;
+      if (usesSelections && !input.concernSelections?.length && !input.otherConcern) {
+        context.addIssue({ code: "custom", path: ["concernSelections"],
+          message: "Select a patient concern or describe another concern." });
+      }
+      if (input.concernSelections && new Set(input.concernSelections.map((selection) => selection.id)).size !== input.concernSelections.length) {
+        context.addIssue({ code: "custom", path: ["concernSelections"], message: "Select each concern only once." });
+      }
     });
 }

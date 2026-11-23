@@ -6,9 +6,13 @@ import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import { AppointmentPatientButton, AppointmentPatientDialog } from "../../components/patient/AppointmentPatientDialog.jsx";
 import { LineIcon } from "../../components/navigation/LineIcon.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
+import { usePwaOfflineStatus } from "../../hooks/usePwaOfflineStatus.js";
+import { isPwaOfflineMode } from "../../services/pwaOffline/index.js";
+import { offlineDoctorCompletionTarget } from "../../../../shared/queueOrder.js";
 import { getApiError } from "../../services/api.js";
 import {
   cancelDoctorAppointmentsByDate,
+  completeOfflineDoctorConsultation,
   finishDoctorAppointmentConsultation,
   getDoctorAppointments,
   saveDoctorAppointmentDiagnosis,
@@ -18,22 +22,22 @@ import { formatLongDate } from "../../utils/date.js";
 import { summarizeSecretaryQueue } from "../../utils/secretaryQueueSummary.js";
 const cancellableStatuses = new Set(["PENDING", "CONFIRMED", "CHECKED_IN", "IN_QUEUE"]);
 
-function QueuePatient({ appointment, nextQueueId, onDiagnosisSaved, onOpenPatient, readOnly }) {
+function QueuePatient({ appointment, nextQueueId, onDiagnosisSaved, onOpenPatient, readOnly, offline, offlineEligible, onEditingChange }) {
   const { queue, patient } = appointment;
   const [editing, setEditing] = useState(false);
   const [diagnosis, setDiagnosis] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const canRecordDiagnosis = !readOnly && appointment.status === "IN_CONSULTATION" && queue?.status === "SERVING";
+  const canRecordDiagnosis = !readOnly && (offline ? offlineEligible : appointment.status === "IN_CONSULTATION" && queue?.status === "SERVING");
   const savingRef = useRef(false);
 
   useEffect(() => {
-    if (!canRecordDiagnosis) {
+    if (!canRecordDiagnosis && !editing) {
       setEditing(false);
       setDiagnosis("");
       setError("");
     }
-  }, [canRecordDiagnosis]);
+  }, [canRecordDiagnosis, editing]);
 
   async function finishConsultation(diagnosisToSave) {
     if (!canRecordDiagnosis || appointment.appointmentDate.slice(0, 10) < getHospitalDateText() || savingRef.current) return;
@@ -42,12 +46,15 @@ function QueuePatient({ appointment, nextQueueId, onDiagnosisSaved, onOpenPatien
     setSaving(true);
     setError("");
     try {
-      if (diagnosisToSave === undefined) {
+      if (offline) {
+        await completeOfflineDoctorConsultation(appointment.id, diagnosisToSave);
+      } else if (diagnosisToSave === undefined) {
         await finishDoctorAppointmentConsultation(appointment.id);
       } else {
         await saveDoctorAppointmentDiagnosis(appointment.id, diagnosisToSave, { finishConsultation: true });
       }
       setEditing(false);
+      onEditingChange(appointment.id, false);
       await onDiagnosisSaved();
     } catch (requestError) {
       setError(getApiError(requestError));
@@ -84,7 +91,7 @@ function QueuePatient({ appointment, nextQueueId, onDiagnosisSaved, onOpenPatien
       </div>
       {canRecordDiagnosis && !editing ? (
         <div className="col-start-2 flex min-w-0 flex-wrap items-center gap-2 xl:col-start-auto xl:justify-end">
-          <button type="button" onClick={() => { setDiagnosis(appointment.diagnosis ?? ""); setEditing(true); setError(""); }} disabled={saving} className="primary-action px-4 py-2 text-sm disabled:opacity-60">
+          <button type="button" onClick={() => { setDiagnosis(appointment.diagnosis ?? ""); setEditing(true); onEditingChange(appointment.id, true); setError(""); }} disabled={saving} className="primary-action px-4 py-2 text-sm disabled:opacity-60">
             {appointment.diagnosis ? "Edit diagnosis" : "Record diagnosis"}
           </button>
           <button type="button" onClick={() => finishConsultation()} disabled={saving} aria-busy={saving} className="quiet-action px-4 py-2 text-sm disabled:opacity-60">
@@ -92,15 +99,16 @@ function QueuePatient({ appointment, nextQueueId, onDiagnosisSaved, onOpenPatien
           </button>
         </div>
       ) : null}
-      {canRecordDiagnosis && editing ? (
+      {editing ? (
           <form onSubmit={(event) => { event.preventDefault(); finishConsultation(diagnosis.trim()); }} className="col-start-2 min-w-0 rounded-xl border border-hairline bg-white p-4 xl:col-span-2">
             <p className="mb-3 text-sm text-ink-soft">Saving the diagnosis finishes this consultation and moves the visit to history.</p>
+            {!canRecordDiagnosis ? <p role="status" className="mb-3 text-sm text-pending-800">The queue or connection changed. Your entered diagnosis is kept here. Review the current queue status before saving.</p> : null}
             <DiagnosisInput value={diagnosis} onChange={(event) => setDiagnosis(event.target.value)} disabled={saving} />
             <div className="mt-3 flex flex-wrap gap-2">
-              <button type="submit" disabled={saving || diagnosis.trim().length < 3} className="primary-action px-4 py-2 text-sm disabled:opacity-60">
+              <button type="submit" disabled={!canRecordDiagnosis || saving || diagnosis.trim().length < 3} className="primary-action px-4 py-2 text-sm disabled:opacity-60">
                 {saving ? "Saving..." : "Save diagnosis and finish"}
               </button>
-              <button type="button" onClick={() => { setEditing(false); setError(""); }} disabled={saving} className="quiet-action px-4 py-2 text-sm disabled:opacity-60">Cancel</button>
+              <button type="button" onClick={() => { setEditing(false); onEditingChange(appointment.id, false); setError(""); }} disabled={saving} className="quiet-action px-4 py-2 text-sm disabled:opacity-60">Cancel</button>
             </div>
           </form>
       ) : null}
@@ -109,9 +117,13 @@ function QueuePatient({ appointment, nextQueueId, onDiagnosisSaved, onOpenPatien
 }
 
 export function DoctorQueuePage() {
+  usePwaOfflineStatus();
+  const offline = isPwaOfflineMode();
   const [date, setDate] = useState(getHospitalDateText);
   const [patientAppointment, setPatientAppointment] = useState(null);
   const [appointments, setAppointments] = useState([]);
+  const [editingId, setEditingId] = useState("");
+  const onEditingChange = useCallback((id, editing) => setEditingId(current => editing ? id : current === id ? "" : current), []);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -156,15 +168,21 @@ export function DoctorQueuePage() {
   useRealtimeRefresh(loadQueue);
 
   const scheduleAppointments = appointments.filter((appointment) => appointment.bookingPath === "SCHEDULE");
-  const { queued, nextWaiting } = summarizeSecretaryQueue(scheduleAppointments);
+  const queueAppointments = offline ? appointments : appointments.filter(appointment =>
+    appointment.bookingPath === "SCHEDULE" || appointment.id === editingId);
+  const { queued, nextWaiting } = summarizeSecretaryQueue(queueAppointments);
   const awaitingQueue = scheduleAppointments.filter((appointment) =>
     !appointment.queue && ["CONFIRMED", "CHECKED_IN"].includes(appointment.status),
   ).sort((left, right) => left.startTime.localeCompare(right.startTime));
   // Booked patients are monitored in Appointments, as on the secretary's board.
   const remainingCount = scheduleAppointments.filter((appointment) => cancellableStatuses.has(appointment.status)).length;
   const queueSession = queued.find((appointment) => appointment.queue.session)?.queue.session;
+  const offlineTarget = offline && date === today ? offlineDoctorCompletionTarget(
+    appointments.filter(appointment => appointment.queue && appointment.appointmentDate.slice(0, 10) === today)
+      .map(appointment => ({ ...appointment.queue, appointment, priorityRequest: appointment.queue.priority })), queueSession,
+  ) : null;
   const isPastDate = date < today;
-  const visibleQueue = queued.filter((appointment) => isPastDate ||
+  const visibleQueue = queued.filter((appointment) => isPastDate || appointment.id === editingId ||
     (appointment.status !== "COMPLETED" && appointment.queue.status !== "COMPLETED"));
   const hasQueueRecords = visibleQueue.length > 0 || awaitingQueue.length > 0;
 
@@ -214,6 +232,7 @@ export function DoctorQueuePage() {
             Queue date
             <input
               type="date"
+              disabled={Boolean(editingId)}
               value={date}
               onChange={(event) => {
                 if (!event.target.value) return;
@@ -259,8 +278,8 @@ export function DoctorQueuePage() {
           </div>
         ) : (
           <div className="divide-y divide-hairline">
-            {awaitingQueue.map((appointment) => <QueuePatient key={appointment.id} appointment={appointment} readOnly={isPastDate} onDiagnosisSaved={loadQueue} onOpenPatient={setPatientAppointment} />)}
-            {visibleQueue.map((appointment) => <QueuePatient key={appointment.id} appointment={appointment} readOnly={isPastDate} nextQueueId={nextWaiting?.queue.id} onDiagnosisSaved={loadQueue} onOpenPatient={setPatientAppointment} />)}
+            {awaitingQueue.map((appointment) => <QueuePatient key={appointment.id} appointment={appointment} readOnly={isPastDate} offline={offline} offlineEligible={false} onEditingChange={onEditingChange} onDiagnosisSaved={loadQueue} onOpenPatient={setPatientAppointment} />)}
+            {visibleQueue.map((appointment) => <QueuePatient key={appointment.id} appointment={appointment} readOnly={isPastDate} offline={offline} offlineEligible={offlineTarget?.appointment.id === appointment.id} onEditingChange={onEditingChange} nextQueueId={nextWaiting?.queue.id} onDiagnosisSaved={loadQueue} onOpenPatient={setPatientAppointment} />)}
           </div>
         )}
       </div>

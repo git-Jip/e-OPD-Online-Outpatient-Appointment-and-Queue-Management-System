@@ -40,9 +40,11 @@ const queue = { id: ids.queue, patient, appointment, lane: "SCHEDULE", queueNumb
 const session = { id: ids.session, doctorId: ids.doctor, doctor, queueDate: today, status: "OPEN", entries: [queue], currentPatient: null, waitingCount: 1 };
 const pageInfo = { page: 1, pageSize: 20, pageCount: 1, total: 1, hasNextPage: false, hasPreviousPage: false, nextCursor: null };
 const versions = { [`queue:${ids.queue}`]: "fixture-queue-version", [`appointment:${ids.appointment}`]: "fixture-appointment-version", [`queueSession:${ids.session}`]: "fixture-session-version" };
+const concern = { id: crypto.randomUUID(), label: "Follow-up checkup", updatedAt: new Date().toISOString() };
 const responses = [
   { url: "/staff/profile", params: {}, data: { profile: { ...user, isActive: true } } },
   { url: "/staff/doctors", params: {}, data: { doctors: [doctor] } },
+  { url: `/staff/doctors/${doctor.id}/concerns`, params: {}, data: { concerns: [concern] } },
   { url: "/staff/patients", params: {}, data: { patients: [patient], pageInfo } },
   { url: "/staff/appointments", params: { limit: "300" }, data: { appointments: [appointment], nextCursor: null, pageInfo } },
   { url: "/staff/visit-monitor/queues", params: { date: today }, data: { sessions: [session] } },
@@ -56,6 +58,7 @@ function roleResponses(role) {
   const visit = globalThis.structuredClone(appointment);
   if (role === "doctor") { visit.status = "IN_CONSULTATION"; visit.queue.status = "SERVING"; }
   return [
+    ...(role === "secretary" ? [{ url: "/doctor/managed-concerns", params: {}, data: { concerns: [concern] } }] : []),
     { url: "/doctor/profile", params: {}, data: { profile: { ...doctor, assignedDoctor: doctor } } },
     { url: "/doctor/schedules", params: {}, data: { schedules: doctor.schedules } },
     { url: "/doctor/unavailability", params: {}, data: { exceptions: [] } },
@@ -173,16 +176,24 @@ try {
     await expect(page.getByText("This information has not been saved on this device.", { exact: false })).toHaveCount(0);
   }
   await page.locator("aside a[href='/staff/walk-ins']").click();
-  await page.getByRole("combobox", { name: "Doctor", exact: true }).fill("Fictional");
+  await page.getByRole("combobox", { name: "Doctor", exact: true }).click();
   await page.getByRole("option", { name: /Fictional Doctor/ }).click();
   await page.getByRole("button", { name: "New patient", exact: true }).click();
   for (const [name, value] of [["firstName", "Offline"], ["middleName", "Fictional"], ["lastName", "Registration"], ["contactNumber", "09987654321"], ["dateOfBirth", "2001-01-02"], ["addressLine", "456 Fictional Street"]]) {
     await page.locator(`input[name="${name}"]`).fill(value);
   }
-  await page.getByRole("textbox", { name: "Checkup concern", exact: true }).fill("Fictional offline registration concern");
+  await expect(page.getByRole("checkbox", { name: "Follow-up checkup", exact: true })).not.toBeChecked();
+  await page.getByRole("checkbox", { name: "Follow-up checkup", exact: true }).check();
+  await page.getByRole("checkbox", { name: "Other concern", exact: true }).check();
+  await page.getByRole("textbox", { name: "Describe your concern", exact: true }).fill("Fictional offline registration concern");
   await page.getByRole("button", { name: "Register and issue queue number", exact: true }).click();
   await expect(page.getByText("Patient registered successfully. Queue number: 18.", { exact: true })).toBeVisible();
   await page.waitForFunction(() => globalThis.offlineEngine.getPwaOfflineStatus().pendingCount === 1);
+  const staffOfflineConcern = await page.evaluate(async () => {
+    const data = await globalThis.offlineEngine.getPwaCachedResponse({ url: "/staff/appointments", params: { limit: "300" } });
+    return data.appointments.find(visit => visit.patient.name === "Offline Fictional Registration")?.reasonForVisit;
+  });
+  assert.equal(staffOfflineConcern, "Follow-up checkup; Other concern: Fictional offline registration concern");
   assert(!requests.some(r => r.endpoint === "/staff/walk-ins"), "An offline registration must stay local until reconnecting");
   await page.locator("aside a[href='/staff/appointments']").click();
   await page.getByRole("button", { name: "Clinic queue", exact: true }).click();
@@ -235,7 +246,10 @@ try {
       await expect(rolePage.getByRole("option", { name: /Fictional Existing Walkin/ })).toBeVisible();
       await expect(rolePage.locator('#walk-in-patient-options [role="option"]')).toHaveCount(1);
       await rolePage.getByRole("option", { name: /Fictional Existing Walkin/ }).click();
-      await rolePage.getByRole("textbox", { name: "Checkup concern", exact: true }).fill("Fictional secretary offline walk-in");
+      await expect(rolePage.getByRole("checkbox", { name: "Follow-up checkup", exact: true })).not.toBeChecked();
+      await rolePage.getByRole("checkbox", { name: "Follow-up checkup", exact: true }).check();
+      await rolePage.getByRole("checkbox", { name: "Other concern", exact: true }).check();
+      await rolePage.getByRole("textbox", { name: "Describe your concern", exact: true }).fill("Fictional secretary offline walk-in");
       const visitType = rolePage.getByRole("combobox", { name: "Visit type", exact: true });
       await visitType.click();
       await rolePage.locator('[role="option"][data-value="APPOINTMENT"]').click();
@@ -265,11 +279,16 @@ try {
       await expect(rolePage.getByRole("button", { name: "Visit date", exact: true })).toHaveCount(0);
       await expect(appointmentTime).toHaveCount(0);
       await expect(rolePage.getByText(walkInPatient.name, { exact: true })).toBeVisible();
-      await expect(rolePage.getByRole("textbox", { name: "Checkup concern", exact: true })).toHaveValue("Fictional secretary offline walk-in");
+      await expect(rolePage.getByRole("textbox", { name: "Describe your concern", exact: true })).toHaveValue("Fictional secretary offline walk-in");
       assert.equal(await rolePage.evaluate(() => globalThis.offlineEngine.getPwaOfflineStatus().pendingCount), 2, "Choosing appointment details must not register a visit");
       await rolePage.getByRole("button", { name: "Register and issue queue number", exact: true }).click();
       await expect(rolePage.getByText("Patient registered successfully. Queue number: 18.", { exact: true })).toBeVisible();
       await rolePage.waitForFunction(() => globalThis.offlineEngine.getPwaOfflineStatus().pendingCount === 3);
+      const secretaryOfflineConcern = await rolePage.evaluate(async patientId => {
+        const data = await globalThis.offlineEngine.getPwaCachedResponse({ url: "/doctor/appointments" });
+        return data.appointments.find(visit => visit.patient.id === patientId)?.reasonForVisit;
+      }, walkInPatient.id);
+      assert.equal(secretaryOfflineConcern, "Follow-up checkup; Other concern: Fictional secretary offline walk-in");
       assert(!requests.some(r => r.endpoint === "/doctor/walk-ins"), "A secretary's offline registration must stay local until reconnecting");
       await rolePage.locator("aside a[href='/secretary/queue']").click();
       await expect(rolePage.getByText(walkInPatient.name, { exact: true })).toBeVisible();
@@ -279,7 +298,12 @@ try {
       await rolePage.getByRole("button", { name: "Save diagnosis and finish", exact: true }).click();
       await rolePage.waitForFunction(() => globalThis.offlineEngine.getPwaOfflineStatus().pendingCount === 1);
       await expect(rolePage.getByRole("textbox", { name: "Diagnosis", exact: true })).toHaveCount(0);
-      await expect(rolePage.getByText("Completed", { exact: false }).first()).toBeVisible();
+      await expect(rolePage.getByRole("heading", { name: "No patients in this queue", exact: true })).toBeVisible();
+      const completedStatus = await rolePage.evaluate(async appointmentId => {
+        const data = await globalThis.offlineEngine.getPwaCachedResponse({ url: "/doctor/appointments", params: { status: "COMPLETED" } });
+        return data.appointments.find(visit => visit.id === appointmentId)?.status;
+      }, ids.appointment);
+      assert.equal(completedStatus, "COMPLETED");
     }
     await rolePage.reload();
     await expect(rolePage.getByRole("heading", { name: "Clinic queue", exact: true })).toBeVisible();
@@ -290,9 +314,10 @@ try {
     const syncFixture = syncFixtures[role];
     if (role === "secretary") {
       await expect.poll(() => syncFixture.attempts.length, { timeout: 15000 }).toBe(1);
-      await rolePage.getByRole("button", { name: "Changes saved on device", exact: true }).click();
+      await expect(rolePage.getByRole("status").filter({ hasText: "Changes saved on device" })).toBeVisible();
+      await expect(rolePage.getByRole("button", { name: "Changes saved on device", exact: true })).toHaveCount(0);
       await expect(rolePage.getByRole("button", { name: "Try synchronization again", exact: true })).toHaveCount(0);
-      await expect(rolePage.getByText("Your saved changes will be sent automatically.", { exact: true })).toBeVisible();
+      await expect(rolePage.getByRole("region", { name: "Offline and synchronization status" })).toHaveCount(0);
       await expect.poll(() => rolePage.evaluate(() => globalThis.offlineEngine.getPwaOfflineStatus().pendingCount), { timeout: 35000 }).toBe(0);
       assert.equal(syncFixture.writes, 3, "Reconnection must automatically save each change exactly once");
       assert.equal(syncFixture.attempts.length, 6, "Transient failures and a lost receipt both retry without user input");
@@ -303,8 +328,11 @@ try {
       assert(syncFixture.attempts[2].at - syncFixture.attempts[1].at >= 9500, `Repeated failures must back off: ${syncFixture.attempts.map((attempt, index) => index ? attempt.at - syncFixture.attempts[index - 1].at : 0).join(", ")}`);
     } else {
       await rolePage.waitForFunction(() => globalThis.offlineEngine.getPwaOfflineStatus().conflicts.length === 1);
-      await rolePage.getByRole("button", { name: "Review saved changes", exact: true }).click();
-      await expect(rolePage.getByText("This visit was changed by another clinician.", { exact: true })).toBeVisible();
+      await expect(rolePage.getByRole("status").filter({ hasText: "Sync needs attention" })).toBeVisible();
+      await expect(rolePage.getByRole("button", { name: "Review saved changes", exact: true })).toHaveCount(0);
+      await expect(rolePage.getByRole("button", { name: "Download saved changes", exact: true })).toHaveCount(0);
+      const saved = await rolePage.evaluate(() => globalThis.offlineEngine.getPwaOfflineReviewCopy());
+      assert.match(JSON.stringify(saved), /This visit was changed by another clinician/);
       await expect(rolePage.getByRole("button", { name: "Try synchronization again", exact: true })).toHaveCount(0);
       assert.equal(syncFixture.writes, 0, "Automatic sync must not overwrite a conflicting clinical record");
       await rolePage.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("eopd:connection-restored")));

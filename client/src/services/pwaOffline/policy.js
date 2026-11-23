@@ -2,6 +2,7 @@ const personnelRoles = new Set(["OPD_STAFF", "DOCTOR_SECRETARY", "DOCTOR"]);
 const queueSessionStatusPath = /^\/doctor\/queue-sessions\/([^/]+)\/status$/;
 const readRoutes = [
   /^\/staff\/(profile|doctors|patients|appointments|visit-monitor\/queues|payments|reports)$/,
+  /^\/staff\/doctors\/[^/]+\/concerns$/,
   /^\/doctor\/(profile|profile\/signature|profile\/picture|schedules|unavailability|appointments|patients|walk-in-patients|medical-requests|payments|payments\/history|price-rules|managed-price-rules|managed-concerns|priority-requests|certificates|certificates\/patients)$/,
   /^\/doctor\/appointments\/[^/]+\/patient$/,
   /^\/doctor\/certificates\/[^/]+$/,
@@ -77,6 +78,7 @@ export function commandKind(config, user) {
     if (method === "patch" && /^\/doctor\/payments\/[^/]+\/verify$/.test(path)) return "paymentVerify";
   }
   if (role === "DOCTOR") {
+    if (method === "post" && /^\/doctor\/appointments\/[^/]+\/offline-completion$/.test(path)) return "offlineCompletion";
     if (method === "patch" && /^\/doctor\/appointments\/[^/]+\/cancel$/.test(path)) return "cancel";
     if (method === "patch" && /^\/doctor\/appointments\/[^/]+\/diagnosis$/.test(path)) return "diagnosis";
     if (method === "put" && path === "/doctor/profile/signature") return "signature";
@@ -92,7 +94,7 @@ export function commandKind(config, user) {
 export function commandEntity(config, kind) {
   const path = requestPath(config);
   const id = path.split("/")[3];
-  const entityKind = { concernUpdate: "concern", concernRemove: "concern", queue: "queue", session: "queueSession", call: "appointment", cancel: "appointment", diagnosis: "appointment", priority: "priorityRequest", paymentVerify: "payment", certificateSave: "certificate", certificateDelete: "certificate", certificateFinish: "certificate" }[kind];
+  const entityKind = { concernUpdate: "concern", concernRemove: "concern", queue: "queue", session: "queueSession", call: "appointment", cancel: "appointment", diagnosis: "appointment", offlineCompletion: "appointment", priority: "priorityRequest", paymentVerify: "payment", certificateSave: "certificate", certificateDelete: "certificate", certificateFinish: "certificate" }[kind];
   if (kind === "payment") return { kind: path.includes("medical-requests") ? "medicalRequest" : "appointment", id };
   return entityKind ? { kind: entityKind, id } : null;
 }

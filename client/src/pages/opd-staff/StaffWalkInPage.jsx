@@ -1,6 +1,7 @@
 import { WalkInRegistrationPage } from "../common/WalkInRegistrationPage.jsx";
 import {
   getStaffDoctors,
+  getStaffDoctorConcerns,
   registerWalkIn,
   searchStaffPatients,
 } from "../../services/staffService.js";
@@ -14,6 +15,7 @@ export function StaffWalkInPage() {
       registerWalkInVisit={registerWalkIn}
       searchPatients={searchStaffPatients}
       loadDoctors={getStaffDoctors}
+      loadConcernChoices={getStaffDoctorConcerns}
       queueLinkTo="/staff/appointments"
       allowPatientInvitation
       allowPatientConnection

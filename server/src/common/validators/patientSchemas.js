@@ -51,7 +51,7 @@ export const monthlyAvailabilityQuerySchema = z.object({
   month: z.string().regex(/^\d{4}-\d{2}$/, "Month must use YYYY-MM format."),
 });
 
-const concernSelectionsSchema = z.preprocess((value) => {
+export const concernSelectionsSchema = z.preprocess((value) => {
   if (typeof value !== "string") return value;
   try { return JSON.parse(value); } catch { return value; }
 }, z.array(z.object({ id: z.uuid(), updatedAt: z.iso.datetime() })).max(100).optional());

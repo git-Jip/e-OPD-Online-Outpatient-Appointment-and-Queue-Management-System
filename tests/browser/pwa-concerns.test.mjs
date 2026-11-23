@@ -37,6 +37,10 @@ try {
     const catalogPath = "/doctor/managed-concerns";
     const user = { id: globalThis.crypto.randomUUID(), role: "DOCTOR_SECRETARY", email: "fictional@example.invalid", mfa: { accessBlocked: false } };
     const doctorId = globalThis.crypto.randomUUID();
+    const patient = { id: globalThis.crypto.randomUUID(), name: "Offline Concern Patient" };
+    const doctor = { id: doctorId, name: "Offline Concern Doctor", isAcceptingAppointments: true,
+      schedules: ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"].map(dayOfWeek =>
+        ({ dayOfWeek, isActive: true, startTime: "00:00", endTime: "23:59", bookingMethod: "SCHEDULE" })), scheduleExceptions: [] };
     const original = { id: globalThis.crypto.randomUUID(), label: "Headache", updatedAt: new Date().toISOString() };
     const catalog = new Map([[original.id, original]]);
     const receipts = new Map();
@@ -68,15 +72,28 @@ try {
     offline.initializePwaOffline({
       transport: async (config) => {
         if (config.url === "/pwa/bootstrap") return { data: {
-          grant, snapshot: { doctors: [{ id: doctorId }], sessions: [],
+          grant, snapshot: { doctors: [doctor], sessions: [],
             versions: Object.fromEntries([...catalog.values()].map(row => [`concern:${row.id}`, row.updatedAt])),
-            responses: [{ url: catalogPath, params: {}, data: { concerns: [...catalog.values()] } }] },
+            responses: [{ url: catalogPath, params: {}, data: { concerns: [...catalog.values()] } },
+              { url: "/doctor/patients", params: {}, data: { patients: [patient] } }] },
         } };
         if (config.url !== "/pwa/actions") throw new Error("Unexpected transport call.");
         const action = config.data.action;
         calls.push(globalThis.structuredClone(action));
         if (holdReplay) await holdReplay(action);
         if (receipts.has(action.id)) return { data: receipts.get(action.id) };
+        if (action.url === "/doctor/walk-ins") {
+          const selection = action.data.concernSelections[0];
+          const option = catalog.get(selection.id);
+          if (!option || option.updatedAt !== selection.updatedAt || option.label !== "General consultation") {
+            throw new Error("A walk-in did not synchronize the created/edited concern's canonical ID and revision.");
+          }
+          const data = { status: "applied", actionId: action.id, mapping: {
+            [action.localIds.appointmentId]: globalThis.crypto.randomUUID(),
+          }, versions: {}, response: { data: { message: "Walk-in synchronized." } } };
+          receipts.set(action.id, data);
+          return { data };
+        }
         const id = action.url.split("/")[3];
         const existing = catalog.get(id);
         let concern, mapping = {}, message;
@@ -119,6 +136,14 @@ try {
     const created = await write("post", catalogPath, { label: "Follow-up" });
     const localId = created.data.concern.id;
     await write("put", `${catalogPath}/${localId}`, { label: "General consultation" });
+    const selected = (await read()).concerns.find(option => option.id === localId);
+    const hospitalDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    await write("post", "/doctor/walk-ins", { existingPatientId: patient.id, appointmentDate: hospitalDate, bookingPath: "SCHEDULE",
+      concernSelections: [{ id: selected.id, updatedAt: selected.updatedAt }], otherConcern: "Offline note", reasonForVisit: "Untrusted preview" });
+    const offlineVisits = await offline.getPwaCachedResponse({ url: "/doctor/appointments" });
+    if (offlineVisits.appointments[0].reasonForVisit !== "General consultation; Other concern: Offline note") {
+      throw new Error("The offline visit lost its selected concern text.");
+    }
     await write("delete", `${catalogPath}/${localId}`);
     const queuedCount = offline.getPwaOfflineStatus().pendingCount;
     const offlineLabels = (await read()).concerns.map(row => row.label);
@@ -218,14 +243,15 @@ try {
   });
   assert.deepEqual(result.initialLabels, ["Headache"]);
   assert.deepEqual(result.offlineLabels, ["Headache"]);
-  assert.equal(result.queuedCount, 3);
+  assert.equal(result.queuedCount, 4);
   assert.equal(result.synchronizedCount, 0);
   assert.deepEqual(result.serverLabels, ["Headache"]);
-  assert.deepEqual(result.chain.map(action => action.method), ["POST", "PUT", "DELETE"]);
+  assert.deepEqual(result.chain.map(action => action.method), ["POST", "PUT", "POST", "DELETE"]);
   assert.ok(!result.chain[1].url.includes(result.localId), "Dependent writes use the mapped server identity.");
-  assert.ok(result.chain[1].baseVersion && result.chain[2].baseVersion);
+  assert.ok(result.chain[1].baseVersion && result.chain[3].baseVersion);
   assert.equal(result.chain[1].dependsOn.length, 1);
   assert.equal(result.chain[2].dependsOn.length, 2);
+  assert.equal(result.chain[3].dependsOn.length, 2);
   assert.equal(result.onlineCreatedEdit.baseVersion, result.onlineVersion);
   assert.equal(result.editedLabel, "Edited offline");
   assert.equal(result.conflicts.length, 1);
