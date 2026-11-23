@@ -328,7 +328,8 @@ try {
       assert(syncFixture.attempts[2].at - syncFixture.attempts[1].at >= 9500, `Repeated failures must back off: ${syncFixture.attempts.map((attempt, index) => index ? attempt.at - syncFixture.attempts[index - 1].at : 0).join(", ")}`);
     } else {
       await rolePage.waitForFunction(() => globalThis.offlineEngine.getPwaOfflineStatus().conflicts.length === 1);
-      await expect(rolePage.getByRole("status").filter({ hasText: "Sync needs attention" })).toBeVisible();
+      await expect(rolePage.getByRole("status").filter({ hasText: "Sync needs attention" })).toHaveCount(0);
+      await expect(rolePage.getByText("Changes saved on device", { exact: true })).toHaveCount(0);
       await expect(rolePage.getByRole("button", { name: "Review saved changes", exact: true })).toHaveCount(0);
       await expect(rolePage.getByRole("button", { name: "Download saved changes", exact: true })).toHaveCount(0);
       const saved = await rolePage.evaluate(() => globalThis.offlineEngine.getPwaOfflineReviewCopy());

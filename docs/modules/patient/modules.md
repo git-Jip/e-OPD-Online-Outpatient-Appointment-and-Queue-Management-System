@@ -240,7 +240,7 @@ The Priority Declaration submodule allows the patient to declare a priority lane
 
 ## 1.8 Notifications Module
 
-The Notifications Module provides in-app notification access for appointment, queue, payment, and medical request updates for the patient. The assigned doctor secretary may request a PhilSMS alert when the patient is waiting in third place in the active queue; reaching that position alone does not send a text. Doctor cancellation also queues a PhilSMS alert. SMS delivery records do not appear in the in-app unread list.
+The Notifications Module provides in-app notification access for appointment, queue, payment, and medical request updates for the patient. The assigned doctor's secretary can use Notify patient to request a turn SMS to the recorded Philippine mobile number; that action creates no in-app notice. Repeated requests do not create another turn SMS for the same queue entry. The server also automatically queues one PhilSMS alert when the patient is waiting in third place in today's open active queue, using the shared combined queue order. Doctor cancellation queues a separate PhilSMS alert. Delivery depends on the configured sender, SMS credits, provider availability, and a valid contact number. SMS delivery records do not appear in the in-app unread list.
 
 ### Figure 8: Hierarchical Diagram of Notifications Module
 

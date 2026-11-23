@@ -6,7 +6,7 @@ export function PwaOfflineStatus() {
   const offline = !isPwaConnectionAvailable();
   const hasConflicts = (status.conflicts?.length ?? 0) > 0;
   const label = offline ? "Offline" : status.syncing ? "Syncing…" :
-    hasConflicts ? "Sync needs attention" : status.pendingCount ? "Changes saved on device" :
+    hasConflicts ? "" : status.pendingCount ? "Changes saved on device" :
       status.error ? "Offline access unavailable" : "";
   if (!label) return null;
   const description = hasConflicts

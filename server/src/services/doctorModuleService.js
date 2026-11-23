@@ -18,7 +18,7 @@ import {
   buildPatientSearchWhere,
   patientSearchTokens,
 } from "../common/utils/patientSearch.js";
-import { orderQueueBoard, priorityRotationForCall, queueLaneOf, saveApprovedPriorityPlacement } from "./queueOrderService.js";
+import { orderQueueBoard, priorityRotationForCall, saveApprovedPriorityPlacement } from "./queueOrderService.js";
 import {
   listArchivedPatientIds,
   listArchivedPatients,
@@ -49,6 +49,7 @@ import { syncCompletedPatientHistory } from "./patientHospitalHistoryService.js"
 import { excusePatientNoShow, recordPatientNoShow } from "./patientAttendanceService.js";
 import {
   enqueueDoctorCancellationSms,
+  enqueueQueueTurnSms,
   enqueueThirdInLineSms,
   isQueueThirdInLine,
   triggerSmsDispatch,
@@ -2139,41 +2140,30 @@ export async function verifySecretaryPriorityRequest(
 
 export async function notifySecretaryQueueEntry(userId, queueId, noticeType) {
   const doctor = await getDoctorForUser(userId);
-  const queue = await prisma.queue.findFirst({
-    where: {
-      id: queueId,
-      queueSession: { doctorId: doctor.id },
-    },
-    include: {
-      patient: true,
-      appointment: true,
-      queueSession: true,
-    },
-  });
+  const result = await prisma.$transaction(async (transaction) => {
+    const queue = await transaction.queue.findFirst({
+      where: {
+        id: queueId,
+        queueSession: { doctorId: doctor.id },
+      },
+      include: {
+        patient: true,
+        appointment: true,
+        queueSession: true,
+      },
+    });
 
-  if (!queue) {
-    throw new AppError("Queue entry not found.", 404);
-  }
+    if (!queue) {
+      throw new AppError("Queue entry not found.", 404);
+    }
 
-  if (["COMPLETED", "CANCELLED"].includes(queue.status)) {
-    throw new AppError("Completed or cancelled queue entries cannot be notified.", 409);
-  }
+    if (!["WAITING", "SKIPPED", "CALLED"].includes(queue.status) ||
+      queue.queueSession.status === "CLOSED" ||
+      getBusinessDateText() !== queue.queueSession.queueDate.toISOString().slice(0, 10)) {
+      throw new AppError("Only today's waiting, called, or skipped patients in an active clinic queue can be notified.", 409);
+    }
 
-  const isNearNotice = noticeType === "NEAR";
-  const isAppointment = queueLaneOf(queue.appointment) === "APPOINTMENT";
-  const destination = doctor.roomNumber ? `room ${doctor.roomNumber}` : "the clinic";
-  const { title, message } = isAppointment
-    ? isNearNotice
-      ? { title: "Your turn is near", message: `Your appointment is approaching. Please be ready near ${destination}.` }
-      : patientQueueStatusNotice(queue, "CALLED", doctor.roomNumber)
-    : {
-        title: isNearNotice ? "Your turn is near" : "It is your turn",
-        message: isNearNotice
-          ? `Queue number ${queue.queueNumber} is third in line. Please be ready near the clinic.`
-          : `Queue number ${queue.queueNumber} is being called. Please proceed to the clinic.`,
-      };
-
-  const smsStatus = await prisma.$transaction(async (transaction) => {
+    const isNearNotice = noticeType === "NEAR";
     if (
       isNearNotice &&
       !(await isQueueThirdInLine(
@@ -2188,9 +2178,9 @@ export async function notifySecretaryQueueEntry(userId, queueId, noticeType) {
       );
     }
 
-    let nearSmsStatus = null;
+    let enqueued;
     if (isNearNotice) {
-      const enqueued = await enqueueThirdInLineSms(
+      enqueued = await enqueueThirdInLineSms(
         transaction,
         queue.queueSessionId,
       );
@@ -2200,28 +2190,15 @@ export async function notifySecretaryQueueEntry(userId, queueId, noticeType) {
           409,
         );
       }
-      const sms = await transaction.notification.findUniqueOrThrow({
-        where: { deduplicationKey: `sms:queue-near:${queue.id}` },
-        select: { status: true },
-      });
-      nearSmsStatus = sms.status;
+    } else {
+      enqueued = await enqueueQueueTurnSms(transaction, queue, doctor);
     }
-
-    await transaction.notification.create({
-      data: {
-        userId: await patientAccountUserId(queue.patient, transaction),
-        appointmentId: queue.appointmentId,
-        queueEntryId: queue.id,
-        type: "QUEUE_UPDATE",
-        channel: "IN_APP",
-        status: "SENT",
-        title,
-        message,
-        sentAt: operationNow(),
-      },
+    const sms = await transaction.notification.findUniqueOrThrow({
+      where: { deduplicationKey: `sms:queue-${isNearNotice ? "near" : "turn"}:${queue.id}` },
+      select: { status: true },
     });
 
-    await transaction.auditTrail.create({
+    if (enqueued > 0) await transaction.auditTrail.create({
       data: {
         actorUserId: userId,
         action: isNearNotice ? "QUEUE_NEAR_NOTICE_SENT" : "QUEUE_TURN_NOTICE_SENT",
@@ -2231,23 +2208,20 @@ export async function notifySecretaryQueueEntry(userId, queueId, noticeType) {
           noticeType,
           queueNumber: queue.queueNumber,
           doctorId: doctor.id,
+          channel: "SMS",
+          smsStatus: sms.status,
         },
       },
     });
 
-    return nearSmsStatus;
+    return { id: queue.id, queueNumber: queue.queueNumber, status: queue.status, noticeType,
+      smsStatus: sms.status, smsAlreadyRequested: enqueued === 0 };
   });
-  if (isNearNotice && smsStatus === "PENDING") {
+  if (result.smsStatus === "PENDING") {
     void triggerSmsDispatch();
   }
 
-  return {
-    id: queue.id,
-    queueNumber: queue.queueNumber,
-    status: queue.status,
-    noticeType,
-    smsStatus,
-  };
+  return result;
 }
 
 function doctorPatientInclude(appointmentScope) {

@@ -63,6 +63,8 @@ try {
   const unexpected = [];
   const reads = [];
   const writes = [];
+  let refuseNotification = false;
+  const requestedSms = new Set();
   page.on("pageerror", (error) => errors.push(error.message));
   const today = "2026-10-30";
   const session = { id: "session-example", status: "OPEN" };
@@ -184,7 +186,12 @@ try {
     if (notification && request.method() === "POST") {
       const input = request.postDataJSON();
       writes.push({ action: "notification", id: notification[1], ...input });
-      return route.fulfill({ json: { queue: rows.find((item) => item.queue.id === notification[1]).queue } });
+      if (refuseNotification) return route.fulfill({ status: 422, json: { message: "SMS could not be sent. Check the patient contact number." } });
+      const queue = rows.find((item) => item.queue.id === notification[1]).queue;
+      const alreadyRequested = requestedSms.has(queue.id);
+      requestedSms.add(queue.id);
+      return route.fulfill({ json: { message: `SMS ${alreadyRequested ? "already " : ""}queued for queue #${queue.queueNumber}.`,
+        queue: { ...queue, smsStatus: "PENDING", smsAlreadyRequested: alreadyRequested } } });
     }
     const priority = url.pathname.match(/^\/api\/doctor\/priority-requests\/(priority-[a-z]+)\/verify$/u);
     if (priority && request.method() === "PATCH") {
@@ -278,9 +285,17 @@ try {
   const writesBeforeNotification = writes.length;
   await waitingRow.getByRole("button", { name: "Notify patient", exact: true })
     .evaluate((button) => { button.click(); button.click(); });
-  await expect(page.getByText(`In-app notification sent for queue #${waiting.queue.queueNumber}.`, { exact: true })).toBeVisible();
+  await expect(page.getByText(`SMS queued for queue #${waiting.queue.queueNumber}.`, { exact: true })).toBeVisible();
   await expect(waitingRow.locator("details")).not.toHaveAttribute("open", "");
   assert.deepEqual(writes.slice(writesBeforeNotification), [{ action: "notification", id: "queue-waiting", noticeType: "TURN" }]);
+  refuseNotification = true;
+  await waitingRow.locator("summary").click();
+  await waitingRow.getByRole("button", { name: "Notify patient", exact: true }).click();
+  await expect(page.getByText("SMS could not be sent. Check the patient contact number.", { exact: true })).toBeVisible();
+  await expect(page.getByText(`SMS queued for queue #${waiting.queue.queueNumber}.`, { exact: true })).toHaveCount(0);
+  refuseNotification = false;
+  await waitingRow.getByRole("button", { name: "Notify patient", exact: true }).click();
+  await expect(page.getByText(`SMS already queued for queue #${waiting.queue.queueNumber}.`, { exact: true })).toBeVisible();
   await waitingRow.locator("summary").click();
   const note = waitingRow.getByPlaceholder("ID or record checked");
   await expect(waitingRow.getByRole("button", { name: "Reject", exact: true })).toBeDisabled();
