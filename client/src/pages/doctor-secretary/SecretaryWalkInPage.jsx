@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { WalkInRegistrationPage } from "../common/WalkInRegistrationPage.jsx";
+import { getManagedConcerns } from "../../services/doctorConcernService.js";
 import {
   getDoctorModuleProfile,
   registerSecretaryWalkIn,
@@ -30,6 +31,7 @@ export function SecretaryWalkInPage() {
       doctorSelectable={false}
       fixedDoctorName={doctorLabel}
       fixedDoctorId={assignedDoctor?.id ?? ""}
+      loadConcernChoices={getManagedConcerns}
       headerVariant="compact"
       headerTitle="Existing patient walk-in"
       headerDescription="Add an existing patient to today's clinic queue or book an appointment with your assigned doctor."

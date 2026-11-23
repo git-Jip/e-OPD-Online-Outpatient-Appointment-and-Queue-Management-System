@@ -17,6 +17,7 @@ import { getDoctorSignature, saveDoctorSignature } from "./doctorSignatureServic
 import * as concerns from "../controllers/doctorConcernController.js";
 import { getOwnedDoctorPicture, pictureContents } from "./doctorPictureService.js";
 import { doctorPictureMetadata } from "./doctorPicturePresentation.js";
+import { completeSavedDoctorConsultation } from "./doctorOfflineCompletionService.js";
 
 const personnel = ["DOCTOR", "DOCTOR_SECRETARY", "OPD_STAFF"];
 const hours = 12 * 60 * 60 * 1000;
@@ -75,6 +76,9 @@ async function invoke(handler, request) {
 }
 
 const definitions = [
+  ["POST", /^\/doctor\/appointments\/([^/]+)\/offline-completion$/, ["DOCTOR"], async (req, res) => {
+    res.json({ appointment: await completeSavedDoctorConsultation(req.auth.userId, req.params.id, req.body) });
+  }, "appointment"],
   ["POST", /^\/doctor\/managed-concerns$/, ["DOCTOR_SECRETARY"], concerns.createManagedConcern, null],
   ["PUT", /^\/doctor\/managed-concerns\/([^/]+)$/, ["DOCTOR_SECRETARY"], concerns.updateManagedConcern, "concern"],
   ["DELETE", /^\/doctor\/managed-concerns\/([^/]+)$/, ["DOCTOR_SECRETARY"], concerns.removeManagedConcern, "concern"],
@@ -218,9 +222,19 @@ async function snapshotResponses(original, scope) {
     subSpecialization: true, roomNumber: true, isAcceptingAppointments: true,
     schedules: true, scheduleExceptions: true,
     profilePicture: true, profilePictureRevision: true,
+    ...(scope.role === "OPD_STAFF" ? { concernOptions: {
+      where: { isActive: true, doctor: { user: { status: "ACTIVE", deletedAt: null, role: { code: "DOCTOR", isActive: true } } } },
+      orderBy: [{ label: "asc" }, { id: "asc" }],
+      select: { id: true, label: true, updatedAt: true },
+    } } : {}),
   } });
   const preparedDoctors = [];
-  for (const doctor of doctors) {
+  for (const { concernOptions, ...doctor } of doctors) {
+    if (scope.role === "OPD_STAFF") {
+      responses.push({ url: `/staff/doctors/${doctor.id}/concerns`, params: {}, data: {
+        concerns: concernOptions.map(option => ({ ...option, updatedAt: option.updatedAt.toISOString() })),
+      } });
+    }
     if (scope.doctorId && doctor.profilePicture) {
       try {
         const data = await pictureContents(doctor);
@@ -363,7 +377,7 @@ export async function synchronizePwaAction(original, rawInput) {
       command = definitionFor(action, scope);
       await inspectCommandTarget(command, action, scope, grant, transaction);
       const beforeVersions = await allVersions(scope, transaction);
-      const response = await operationContext.run({ transaction, capturedAt, ...callbacks },
+      const response = await operationContext.run({ transaction, capturedAt, pwaReplay: true, ...callbacks },
         () => invoke(command.handler, requestFor(original, { data: action.data, params: command.id ? { id: command.id } : {} })));
       const mapping = await mappingsFor(action, response, transaction);
       // Only versions changed by this operation can authorize dependent work.

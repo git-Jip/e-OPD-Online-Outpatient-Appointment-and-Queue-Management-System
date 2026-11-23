@@ -2,6 +2,7 @@ import { useEffect, useId, useRef } from "react";
 import { concernText } from "../../../../shared/patientConcerns.js";
 
 export function PatientConcernFields({
+  label = "Patient concern",
   options,
   status,
   selections,
@@ -28,7 +29,7 @@ export function PatientConcernFields({
 
   return (
     <fieldset disabled={disabled} aria-describedby={`${fieldId}-hint${error ? ` ${fieldId}-error` : ""}`} className="min-w-0">
-      <legend className="text-sm font-semibold text-ink">Patient concern</legend>
+      <legend className="text-sm font-semibold text-ink">{label}</legend>
       <p id={`${fieldId}-hint`} className="mt-1 text-xs leading-5 text-ink-soft">Select all that apply.</p>
 
       {status === "loading" ? (

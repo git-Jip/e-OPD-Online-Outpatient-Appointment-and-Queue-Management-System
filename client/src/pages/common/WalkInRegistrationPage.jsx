@@ -3,6 +3,7 @@ import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { usePatientSearch } from "../../hooks/usePatientSearch.js";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { useWalkInClinicSelection } from "../../hooks/useWalkInClinicSelection.js";
+import { useWalkInConcerns } from "../../hooks/useWalkInConcerns.js";
 import { useHospitalDate } from "../../hooks/useHospitalDate.js";
 import { getApiError } from "../../services/api.js";
 import { getDoctorAvailability } from "../../services/patientService.js";
@@ -32,7 +33,6 @@ const emptyVisit = {
   bookingPath: "SCHEDULE",
   startTime: "",
   endTime: "",
-  reasonForVisit: "",
   priorityCategory: "",
   inviteEmail: "",
 };
@@ -43,7 +43,6 @@ function getWalkInFieldError(name, value, today) {
     return text && (text.length > 255 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text))
       ? "Enter a valid email address." : "";
   }
-  if (name === "reasonForVisit") return text.length > 500 ? "Use 500 characters or fewer." : "";
   return getPatientFieldError(name, value, today);
 }
 
@@ -51,6 +50,7 @@ export function WalkInRegistrationPage({
   registerWalkInVisit,
   searchPatients,
   loadDoctors: loadDoctorList = null,
+  loadConcernChoices = null,
   doctorSelectable = true,
   fixedDoctorName = "",
   fixedDoctorId = "",
@@ -105,6 +105,7 @@ export function WalkInRegistrationPage({
   useRealtimeRefresh(clinic.reload);
 
   const visitDoctorId = doctorSelectable ? visit.doctorId : fixedDoctorId;
+  const concerns = useWalkInConcerns(visitDoctorId, loadConcernChoices);
   useEffect(() => {
     if (clinicFirst || visit.bookingPath !== "APPOINTMENT" || !visitDoctorId) {
       setAppointmentTimes([]);
@@ -307,12 +308,13 @@ export function WalkInRegistrationPage({
       return;
     }
     const nextErrors = mode === "new" ? validatePatientDetails(newPatient, today) : {};
-    for (const name of ["reasonForVisit", ...(offerPatientInvitation ? ["inviteEmail"] : [])]) {
+    for (const name of offerPatientInvitation ? ["inviteEmail"] : []) {
       const message = getWalkInFieldError(name, visit[name], today);
       if (message) nextErrors[name] = message;
     }
     setFieldErrors(nextErrors);
-    if (Object.keys(nextErrors).length) {
+    const concernsValid = concerns.validate();
+    if (Object.keys(nextErrors).length || !concernsValid) {
       focusFirstFieldError(nextErrors);
       return;
     }
@@ -334,6 +336,7 @@ export function WalkInRegistrationPage({
       const invitationRequested = offerPatientInvitation && Boolean(agreedEmail);
       const result = await registerWalkInVisit({
         ...visitDetails,
+        ...concerns.payload,
         ...(visit.bookingPath === "APPOINTMENT" ? { startTime, endTime } : {}),
         existingPatientId: mode === "existing" ? selectedPatientId : "",
         ...(mode === "new" ? { newPatient, confirmedNewPerson } : {}),
@@ -371,6 +374,7 @@ export function WalkInRegistrationPage({
       submittedSearch.current = "";
       setNewPatient(emptyPatient);
       setFieldErrors({});
+      concerns.reset();
       setVisit((current) => ({
         ...emptyVisit,
         appointmentDate: today,
@@ -382,15 +386,25 @@ export function WalkInRegistrationPage({
          the entered details stay put either way. */
       const details = requestError.response?.data?.details;
 
+      if (details?.code === "CONCERN_OPTIONS_CHANGED") {
+        concerns.setError("Review the changed concern choices before registering.");
+        void concerns.reload();
+        return;
+      }
+
       if (details?.code === "WALK_IN_DUPLICATE_CANDIDATES") {
         setDuplicateCandidates(details.candidates);
         return;
       }
 
       const validationErrors = {};
+      let concernValidationFailed = false;
       for (const issue of requestError.response?.data?.errors ?? []) {
         const name = issue.field?.replace(/^newPatient\./, "");
-        if (Object.hasOwn(emptyPatient, name) || ["inviteEmail", "reasonForVisit"].includes(name)) {
+        if (["reasonForVisit", "otherConcern", "concernSelections"].some(field => name === field || name?.startsWith(`${field}.`))) {
+          concerns.setError(issue.message);
+          concernValidationFailed = true;
+        } else if (Object.hasOwn(emptyPatient, name) || name === "inviteEmail") {
           validationErrors[name] ??= issue.message;
         }
       }
@@ -399,6 +413,7 @@ export function WalkInRegistrationPage({
         focusFirstFieldError(validationErrors);
         return;
       }
+      if (concernValidationFailed) return;
       setError(getApiError(requestError));
     } finally {
       savingRef.current = false;
@@ -581,6 +596,7 @@ export function WalkInRegistrationPage({
         </fieldset>
 
         <WalkInVisitDetails
+          concerns={concerns}
           verifyPriorityOnRegistration={verifyPriorityOnRegistration}
           clinicFirst={clinicFirst}
           clinicReady={clinic.clinicReady}
@@ -599,8 +615,6 @@ export function WalkInRegistrationPage({
           saving={saving}
           mode={mode}
           selectedPatientId={selectedPatientId}
-          fieldErrors={fieldErrors}
-          validateField={validateField}
         />
       </form> : null}
     </section>

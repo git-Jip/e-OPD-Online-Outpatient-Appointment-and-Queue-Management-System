@@ -1,7 +1,9 @@
 import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 import { AppointmentDatePicker } from "../../components/appointments/AppointmentDatePicker.jsx";
+import { PatientConcernFields } from "../../components/appointments/PatientConcernFields.jsx";
 import { formatLongDate } from "../../utils/date.js";
 export function WalkInVisitDetails({
+  concerns,
   doctorSelectable,
   doctors,
   visit,
@@ -17,8 +19,6 @@ export function WalkInVisitDetails({
   saving,
   mode,
   selectedPatientId,
-  fieldErrors = {},
-  validateField,
   clinicFirst = false,
   clinicReady = true,
   verifyPriorityOnRegistration = false,
@@ -108,11 +108,14 @@ export function WalkInVisitDetails({
             </span>
           </label>
         ) : null}
-        <label className="text-sm font-medium text-ink sm:col-span-2">
-          Checkup concern
-          <textarea rows="3" name="reasonForVisit" maxLength={500} value={visit.reasonForVisit} onChange={updateVisit} onBlur={validateField} aria-invalid={fieldErrors.reasonForVisit ? "true" : undefined} aria-describedby={fieldErrors.reasonForVisit ? "walk-in-concern-error" : undefined} className={`aesthetic-input mt-2 resize-y ${fieldErrors.reasonForVisit ? "border-danger-300" : ""}`} placeholder="Reason for today's visit" />
-          {fieldErrors.reasonForVisit ? <span id="walk-in-concern-error" className="mt-1.5 block text-sm font-semibold text-danger-600">{fieldErrors.reasonForVisit}</span> : null}
-        </label>
+        <div className="sm:col-span-2">
+          <PatientConcernFields
+            {...concerns}
+            label="Checkup concern"
+            disabled={saving || !visitDoctorId || !clinicReady}
+            onRetry={concerns.reload}
+          />
+        </div>
       </div>
       {visit.priorityCategory ? (
         <p className={`mt-4 rounded-xl p-3 text-sm ${verifyPriorityOnRegistration ? "bg-canvas-soft text-ink-soft" : "bg-pending-50 text-pending-800"}`}>

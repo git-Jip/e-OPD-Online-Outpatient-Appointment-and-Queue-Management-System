@@ -25,6 +25,7 @@ import {
   isInvitationEligibleUser,
 } from "./patientInvitationService.js";
 import { getPatientInvitationStates } from "./patientInvitationResendService.js";
+import { resolveBookingConcern } from "./doctorConcernService.js";
 
 /* Shared walk-in visit registration.
  *
@@ -370,7 +371,7 @@ export async function registerWalkInVisit({
           doctorId: doctor.id,
           appointmentDate,
           ...visitTimes,
-          reasonForVisit: input.reasonForVisit || null,
+          reasonForVisit: (await resolveBookingConcern(transaction, input, doctor.id)) || null,
           patientInvitationEmail: input.invitePatient &&
             (!input.existingPatientId || isInvitationEligibleUser(patient.user))
             ? input.inviteEmail.trim().toLowerCase() : null,

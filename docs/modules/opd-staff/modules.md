@@ -106,7 +106,9 @@ Patients who open an OPD account invitation review the Terms and Conditions and 
 
 ### 1.3.3 Walk-in Visit Details
 
-The Walk-in Visit Details submodule captures the doctor, same-day appointment date, start and end time, visit reason, and optional priority category for the walk-in visit.
+The Walk-in Visit Details submodule captures the doctor, same-day appointment date, start and end time, optional visit concern, and optional priority category for the walk-in visit. Checkup concern uses the selected doctor's active concern choices as unchecked checkboxes, supports multiple selections, and includes Other concern for free text even when choices are unavailable. Changing the doctor or completing registration clears the concern selection. The server checks each selected choice and its revision, then saves the combined concern as a text snapshot of at most 500 characters; later catalog changes do not alter previous visits.
+
+Online device preparation saves each available doctor's concern choices for authorized offline use. Offline registration validates against those saved choices and retains the combined concern in local visit summaries. Reconnection synchronizes the visit once through the encrypted journal; outdated choices become retained conflicts. If a doctor's choices were not saved, Other concern remains available. The small, non-clickable header status reports offline and synchronization state, including Sync needs attention, without a saved-changes popup, download, or clear controls. Rejected changes remain encrypted on the device.
 
 ### 1.3.4 Immediate Queue Assignment
 

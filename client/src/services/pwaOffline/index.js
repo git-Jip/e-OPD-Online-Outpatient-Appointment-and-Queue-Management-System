@@ -313,6 +313,23 @@ export async function handlePwaOfflineRequest(config) {
     const bodyText = JSON.stringify(normalized.data);
     for (const prior of before.outbox.filter(a => a.state !== "APPLIED")) {
       if (Object.values(prior.localIds ?? {}).some(localId => bodyText.includes(localId) || normalized.url.includes(localId))) action.dependsOn.push(prior.id);
+      if (kind === "walkIn" && Array.isArray(normalized.data.concernSelections) && normalized.data.concernSelections.some(selected =>
+        prior.changed?.some(key => mapped(key, before.mappings) === `concern:${mapped(selected.id, before.mappings)}`))) {
+        action.dependsOn.push(prior.id);
+      }
+    }
+    if (roleOf(before.user) === "DOCTOR" && ["offlineCompletion", "diagnosis", "cancel"].includes(kind)) {
+      const appointment = before.entities?.appointments?.[normalized.url.split("/")[3]];
+      const sessionId = appointment?.queue?.session?.id;
+      if (sessionId) {
+        const clinicKeys = new Set([`queueSession:${sessionId}`]);
+        for (const row of Object.values(before.entities.appointments)) if (row.queue?.session?.id === sessionId) {
+          clinicKeys.add(`appointment:${row.id}`); clinicKeys.add(`queue:${row.queue.id}`);
+        }
+        const previousClinicAction = before.outbox.findLast(prior => prior.state !== "APPLIED" &&
+          prior.changed?.some(key => clinicKeys.has(mapped(key, before.mappings))));
+        if (previousClinicAction) action.dependsOn.push(previousClinicAction.id);
+      }
     }
     action.dependsOn = [...new Set(action.dependsOn)];
     if (kind === "certificateFinish") {
@@ -338,10 +355,21 @@ function mapped(value, mapping) {
 function wireAction(entry, account) {
   if (entry.wire) return entry.wire;
   const config = mapped({ method: entry.method, url: entry.url, data: entry.data }, account.mappings);
-  const entity = targetEntity(config, commandKind(config, account.user), account);
+  const kind = commandKind(config, account.user);
+  const entity = targetEntity(config, kind, account);
   // Dependency receipts may have replaced a provisional record with its real ID.
   const key = entity ? `${entity.kind}:${entity.id}` : null;
   const predecessors = account.outbox.filter(a => entry.dependsOn.includes(a.id) && a.state === "APPLIED");
+  if (kind === "walkIn" && Array.isArray(config.data.concernSelections)) {
+    config.data.concernSelections = config.data.concernSelections.map(selection => {
+      const concernKey = `concern:${selection.id}`;
+      // Only an applied predecessor from this journal can replace a provisional
+      // concern revision. Unrelated catalog edits must still become conflicts.
+      const changed = predecessors.some(action => mapped(action.changed ?? [], account.mappings).includes(concernKey));
+      return changed && account.versions[concernKey]
+        ? { ...selection, updatedAt: account.versions[concernKey] } : selection;
+    });
+  }
   const changedByDependency = predecessors.some(a => mapped(a.changed ?? [], account.mappings).includes(key));
   const baseVersion = changedByDependency ? account.versions[key] : entry.baseVersion;
   return { id: entry.id, ...config, createdAt: entry.createdAt, ...(baseVersion ? { baseVersion } : {}), ...(entry.localId ? { localId: entry.localId } : {}), localIds: entry.localIds, dependsOn: entry.dependsOn };

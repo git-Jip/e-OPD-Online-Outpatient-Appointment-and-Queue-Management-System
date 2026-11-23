@@ -1,12 +1,64 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { canCacheRequest, commandEntity, commandKind } from "../client/src/services/pwaOffline/policy.js";
-import { ingestResponse, localRead, projectCommand, reconcilePwaReceipt } from "../client/src/services/pwaOffline/projections.js";
+import { hospitalClock, ingestResponse, localRead, projectCommand, reconcilePwaReceipt } from "../client/src/services/pwaOffline/projections.js";
 
 const path = "/doctor/managed-concerns";
 const at = "2026-11-13T02:00:00.000Z";
 const concern = { id: "existing", label: "Headache", updatedAt: at };
 const secretary = { role: "DOCTOR_SECRETARY" };
+
+test("staff concern reads are cached only for staff and never authorize concern editing", () => {
+  const config = { method: "get", url: "/staff/doctors/doctor/concerns" };
+  assert.equal(canCacheRequest(config, { role: "OPD_STAFF" }), true);
+  for (const role of ["PATIENT", "DOCTOR", "DOCTOR_SECRETARY"]) assert.equal(canCacheRequest(config, { role }), false);
+  assert.equal(commandKind({ method: "post", url: path, data: { label: "Not permitted" } }, { role: "OPD_STAFF" }), null);
+});
+
+test("offline walk-ins validate the doctor's saved concern revisions and preserve text snapshots for both roles", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2030-01-07T01:15:00.000Z") });
+  const day = hospitalClock().date;
+  const choices = [concern, { id: "second", label: "Cough", updatedAt: at }];
+  const selections = choices.map(({ id, updatedAt }) => ({ id, updatedAt }));
+  const fresh = role => {
+    const account = { user: { role }, grant: { doctorId: role === "DOCTOR_SECRETARY" ? "doctor" : null },
+      outbox: [], mappings: {}, responses: [{ url: "/staff/doctors/doctor/concerns", params: {}, data: { concerns: choices } }],
+      doctors: [{ id: "doctor", name: "Fixture Doctor", isAcceptingAppointments: true,
+        schedules: [{ isActive: true, dayOfWeek: "MONDAY", startTime: "00:00", endTime: "23:59", bookingMethod: "SCHEDULE" }], scheduleExceptions: [] }] };
+    ingestResponse(account, { url: path }, { concerns: choices });
+    ingestResponse(account, { url: "/staff/patients" }, { patients: [{ id: "patient", name: "Fixture Patient" }] });
+    return account;
+  };
+  for (const role of ["OPD_STAFF", "DOCTOR_SECRETARY"]) {
+    const url = role === "OPD_STAFF" ? "/staff/walk-ins" : "/doctor/walk-ins";
+    const body = { doctorId: role === "OPD_STAFF" ? "doctor" : "forged-doctor", existingPatientId: "patient", appointmentDate: day,
+      bookingPath: "SCHEDULE", concernSelections: selections, otherConcern: "Dizziness", reasonForVisit: "Untrusted preview" };
+    const apply = (account, changes = {}) => projectCommand(account, { url, data: { ...body, ...changes } }, "walkIn",
+      { id: randomUUID(), createdAt: new Date().toISOString(), localIds: {} });
+    const account = fresh(role);
+    apply(account);
+    const visit = Object.values(account.entities.appointments)[0];
+    assert.equal(visit.doctor.id, "doctor");
+    assert.equal(visit.reasonForVisit, "Cough; Headache; Other concern: Dizziness");
+    ingestResponse(account, { url: path }, { concerns: [{ ...concern, label: "Updated wording", updatedAt: "2030-01-07T01:16:00.000Z" }] });
+    assert.equal(visit.reasonForVisit, "Cough; Headache; Other concern: Dizziness");
+    for (const invalid of [
+      { concernSelections: [{ ...selections[0], id: "other-doctor-choice" }] },
+      { concernSelections: [{ ...selections[0], updatedAt: "2030-01-07T01:16:00.000Z" }] },
+      { concernSelections: [selections[0], selections[0]] }, { otherConcern: " " }, { otherConcern: "x".repeat(500) },
+    ]) {
+      const untouched = fresh(role);
+      const before = JSON.stringify(untouched.entities);
+      assert.throws(() => apply(untouched, invalid));
+      assert.equal(JSON.stringify(untouched.entities), before, "Invalid concerns cannot create local patients, visits, or queues");
+    }
+    const otherOnly = fresh(role);
+    otherOnly.responses = [];
+    apply(otherOnly, { concernSelections: [], otherConcern: "Another concern" });
+    assert.equal(Object.values(otherOnly.entities.appointments)[0].reasonForVisit, "Other concern: Another concern");
+  }
+});
 function saved() {
   const account = { user: secretary, grant: { doctorId: "doctor" }, outbox: [], responses: [], mappings: {} };
   ingestResponse(account, { url: path }, { concerns: [concern] });

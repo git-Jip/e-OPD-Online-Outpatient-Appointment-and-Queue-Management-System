@@ -107,7 +107,7 @@ Cancel appointments appears for today and next to a selected date under Other da
 
 The Patient Concerns submodule opens from the Appointments header and lists the assigned doctor's booking choices alphabetically. The secretary can add a concern or select a row to edit its wording. Removal is available within the editor and requires confirmation. Other concern is always available to patients. Changes apply to future bookings while earlier visits retain their recorded concern text.
 
-An authorized prepared personnel device can add, edit, and remove these choices offline. Saved changes remain encrypted on that device and synchronize when connectivity returns. Concurrent edits, name conflicts, or changes to the secretary's assignment require review through the existing synchronization status.
+An authorized prepared personnel device can add, edit, and remove these choices offline. Saved changes remain encrypted on that device and synchronize when connectivity returns. Concurrent edits, name conflicts, or changes to the secretary's assignment leave the saved changes encrypted on the device and show Sync needs attention. The small header status is non-clickable and has no saved-changes popup, download, or clear controls.
 
 ## 1.4 Queue Module
 
@@ -398,7 +398,9 @@ The Existing Patient Lookup submodule searches registered hospital patient recor
 
 ### 1.12.2 Walk-in Visit Details
 
-The Walk-in Visit Details submodule records the same-day visit time, checkup concern, and optional priority category for the assigned doctor. The doctor assignment is fixed by the secretary's account.
+The Walk-in Visit Details submodule records the same-day visit time, optional checkup concern, and optional priority category for the assigned doctor. The doctor assignment is fixed by the secretary's account. Checkup concern uses that doctor's active concern choices as unchecked checkboxes, allows multiple selections, and includes Other concern for free text even when choices are unavailable. Completing registration clears the concern selection. The server validates the choices and revisions against the assigned doctor and saves their combined text, including Other concern when entered, in the existing visit-concern field with a 500-character limit. Earlier visits retain their saved wording after a choice is changed or removed.
+
+Prepared devices can use the assigned doctor's saved concern choices and Other concern while offline. The encrypted journal retains the visit concern and waits for earlier local concern additions or edits before synchronizing the walk-in with the confirmed concern ID and revision. Changes from another device produce a reviewable conflict instead of replacing the saved visit wording.
 
 ### 1.12.3 Immediate Queue Assignment
 

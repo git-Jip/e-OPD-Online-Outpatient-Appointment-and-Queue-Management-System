@@ -19,6 +19,17 @@ export const QUEUE_LANES = {
 const activeStatusRank = { SERVING: 0, CALLED: 1 };
 const WAITING = "WAITING";
 
+// Completing saved doctor work uses the same combined clinic order as the
+// board. An existing consultation/call stays ahead of waiting patients.
+export function offlineDoctorCompletionTarget(entries, session) {
+  if (!session || !["OPEN", "PAUSED"].includes(session.status)) return null;
+  const first = orderQueueBoard(entries, session).find(entry => ["SERVING", "CALLED", "WAITING"].includes(entry.status));
+  if (!first?.appointment) return null;
+  if (first.status === "SERVING") return first.appointment.status === "IN_CONSULTATION" ? first : null;
+  if (session.status !== "OPEN" || !["IN_QUEUE", "CHECKED_IN"].includes(first.appointment.status)) return null;
+  return first;
+}
+
 /* The booking path determines both the queue lane and consultation price.
  * Existing walk-ins are marked SCHEDULE by the walk-in routing migration. */
 export function queueLaneOf(appointment) {

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { hash } from "bcryptjs";
+import { randomUUID } from "node:crypto";
 import { mock } from "node:test";
 
 process.env.STORAGE_DRIVER = "local";
@@ -24,6 +25,9 @@ try {
       passwordHash, termsAcceptedAt: new Date(), termsVersion: "1.0", ...profile },
     include: { doctor: true, patient: true },
   });
+  const staff = await createUser("OPD_STAFF", "staff", { opdStaff: { create: {
+    firstName: "Concern", lastName: "Staff", employeeNumber: "CONCERN-STAFF", contactNumber: "09990000999", position: "OPD Staff",
+  } } });
   const doctors = [];
   const secretaries = [];
   for (let index = 0; index < 2; index++) {
@@ -71,6 +75,7 @@ try {
   const [secretaryA, secretaryB, doctorToken, ...patientTokens] = await Promise.all([
     ...secretaries.map(login), login(doctors[0]), ...patients.map(login),
   ]);
+  const staffToken = await login(staff);
   const managed = "/doctor/managed-concerns";
   const available = `/patient/doctors/${doctors[0].doctor.id}/concerns`;
   const create = (token, label, extra = {}) => request(managed, { token, method: "POST", body: { label, ...extra } });
@@ -145,7 +150,108 @@ try {
     "Cough; Pain; Other concern: Dizziness");
   const audits = await prisma.auditTrail.findMany({ where: { entityType: "DOCTOR_CONCERN", entityId: oldPain.id } });
   assert.deepEqual(audits.map(({ action }) => action).sort(), ["DOCTOR_CONCERN_CREATED", "DOCTOR_CONCERN_UPDATED"]);
-  console.log("Concern catalog scope, lifecycle, revisions, historical snapshots, legacy requests, both booking methods, and multipart priority upload passed.");
+
+  const staffChoices = `/staff/doctors/${doctors[0].doctor.id}/concerns`;
+  const choices = await request(staffChoices, { token: staffToken });
+  assert.equal(choices.status, 200, JSON.stringify(choices.body));
+  assert.deepEqual(choices.body.concerns.map(({ label }) => label), ["Ache", "Cough"]);
+  const otherDoctorChoices = await request(`/staff/doctors/${doctors[1].doctor.id}/concerns`, { token: staffToken });
+  assert.deepEqual(otherDoctorChoices.body.concerns.map(({ id }) => id), [foreign.id]);
+  for (const token of [patientTokens[0], secretaryA, doctorToken]) {
+    assert.equal((await request(staffChoices, { token })).status, 403);
+  }
+  assert.equal((await request(staffChoices)).status, 401);
+  assert.equal((await request("/staff/doctors/invalid/concerns", { token: staffToken })).status, 400);
+  assert.equal((await request("/staff/doctors/99999999-9999-4999-8999-999999999999/concerns", { token: staffToken })).status, 404);
+  assert.equal((await create(staffToken, "Unauthorized edit")).status, 403);
+
+  const walkInBase = { doctorId: doctors[0].doctor.id, existingPatientId: patients[2].patient.id,
+    appointmentDate: today, bookingPath: "SCHEDULE" };
+  const appointmentsBefore = await prisma.appointment.count();
+  const queuesBefore = await prisma.queue.count();
+  for (const [path, token] of [["/staff/walk-ins", staffToken], ["/doctor/walk-ins", secretaryA]]) {
+    for (const [body, expected] of [
+      [{ concernSelections: [] }, 400],
+      [{ concernSelections: selections([pain, pain]) }, 400],
+      [{ concernSelections: [{ id: "invalid", updatedAt: pain.updatedAt }] }, 400],
+      [{ concernSelections: selections([pain]), otherConcern: " " }, 400],
+      [{ concernSelections: selections([foreign]) }, 409],
+      [{ concernSelections: selections([oldPain]) }, 409],
+      [{ concernSelections: selections([cough]) }, 409],
+      [{ concernSelections: selections([pain]), otherConcern: "x".repeat(499) }, 400],
+    ]) {
+      const response = await request(path, { token, method: "POST", body: { ...walkInBase, ...body } });
+      assert.equal(response.status, expected, `${path}: ${JSON.stringify(response.body)}`);
+      assert.equal(await prisma.appointment.count(), appointmentsBefore, "Rejected concerns cannot create an appointment");
+      assert.equal(await prisma.queue.count(), queuesBefore, "Rejected concerns cannot issue a queue number");
+    }
+  }
+  const allChoices = selections(choices.body.concerns);
+  const staffWalkIn = await request("/staff/walk-ins", { token: staffToken, method: "POST", body: {
+    ...walkInBase, existingPatientId: patients[5].patient.id, concernSelections: allChoices,
+    otherConcern: "Dizziness", reasonForVisit: "Untrusted client preview",
+  } });
+  assert.equal(staffWalkIn.status, 201, JSON.stringify(staffWalkIn.body));
+  const staffVisit = await prisma.appointment.findFirstOrThrow({ where: { patientId: patients[5].patient.id } });
+  assert.equal(staffVisit.reasonForVisit, "Ache; Cough; Other concern: Dizziness");
+  const secretaryWalkIn = await request("/doctor/walk-ins", { token: secretaryA, method: "POST", body: {
+    ...walkInBase, doctorId: doctors[1].doctor.id, existingPatientId: patients[6].patient.id,
+    concernSelections: selections([pain]), otherConcern: "Review results",
+  } });
+  assert.equal(secretaryWalkIn.status, 201, JSON.stringify(secretaryWalkIn.body));
+  const secretaryVisit = await prisma.appointment.findFirstOrThrow({ where: { patientId: patients[6].patient.id } });
+  assert.equal(secretaryVisit.doctorId, doctors[0].doctor.id, "A posted doctor ID cannot replace the secretary's assigned doctor");
+  assert.equal(secretaryVisit.reasonForVisit, "Ache; Other concern: Review results");
+  assert.equal((await request(`${managed}/${pain.id}`, { token: secretaryA, method: "PUT", body: { label: "Follow-up ache" } })).status, 200);
+  for (const visit of [staffVisit, secretaryVisit]) {
+    assert.equal((await prisma.appointment.findUniqueOrThrow({ where: { id: visit.id } })).reasonForVisit, visit.reasonForVisit);
+  }
+  const prepare = async token => {
+    const response = await request("/pwa/bootstrap", { token, method: "POST", body: { deviceId: randomUUID() } });
+    assert.equal(response.status, 200, JSON.stringify(response.body));
+    return response.body;
+  };
+  const staffPrepared = await prepare(staffToken);
+  const cachedStaffChoices = staffPrepared.snapshot.responses.find(row => row.url === staffChoices)?.data.concerns;
+  assert.deepEqual(cachedStaffChoices.map(({ label }) => label), ["Cough", "Follow-up ache"]);
+  const secretaryPrepared = await prepare(secretaryA);
+  assert.ok(!secretaryPrepared.snapshot.responses.some(row => row.url.startsWith("/staff/")));
+  const action = (url, data, extra = {}) => ({ id: randomUUID(), method: "POST", url, data,
+    createdAt: new Date().toISOString(), dependsOn: [], ...extra });
+  const replay = async (token, prepared, saved) => {
+    const response = await request("/pwa/actions", { token, method: "POST", body: { grantToken: prepared.grant.token, action: saved } });
+    assert.equal(response.status, 200, JSON.stringify(response.body));
+    return response.body;
+  };
+  const staffSaved = action("/staff/walk-ins", { ...walkInBase, existingPatientId: patients[0].patient.id,
+    concernSelections: selections(cachedStaffChoices), otherConcern: "Saved staff note", reasonForVisit: "Untrusted preview" });
+  const staffReceipt = await replay(staffToken, staffPrepared, staffSaved);
+  assert.equal(staffReceipt.status, "applied", JSON.stringify(staffReceipt));
+  assert.deepEqual(await replay(staffToken, staffPrepared, staffSaved), staffReceipt);
+  const savedStaffVisit = await prisma.appointment.findFirstOrThrow({ where: { patientId: patients[0].patient.id, appointmentDate: new Date(today) } });
+  assert.equal(savedStaffVisit.reasonForVisit, "Cough; Follow-up ache; Other concern: Saved staff note");
+  assert.equal(await prisma.appointment.count({ where: { patientId: patients[0].patient.id, appointmentDate: new Date(today) } }), 1);
+
+  const provisionalConcern = randomUUID();
+  const createOfflineConcern = action(managed, { label: "Offline intake" }, { localId: provisionalConcern, localIds: { concernId: provisionalConcern } });
+  const createdOffline = await replay(secretaryA, secretaryPrepared, createOfflineConcern);
+  assert.equal(createdOffline.status, "applied", JSON.stringify(createdOffline));
+  const canonicalConcern = createdOffline.mapping[provisionalConcern];
+  const secretarySaved = action("/doctor/walk-ins", { ...walkInBase, existingPatientId: patients[1].patient.id,
+    concernSelections: [{ id: canonicalConcern, updatedAt: createdOffline.versions[`concern:${canonicalConcern}`] }],
+    otherConcern: "Saved secretary note" }, { dependsOn: [createOfflineConcern.id] });
+  const secretaryReceipt = await replay(secretaryA, secretaryPrepared, secretarySaved);
+  assert.equal(secretaryReceipt.status, "applied", JSON.stringify(secretaryReceipt));
+  assert.deepEqual(await replay(secretaryA, secretaryPrepared, secretarySaved), secretaryReceipt);
+  const savedSecretaryVisit = await prisma.appointment.findFirstOrThrow({ where: { patientId: patients[1].patient.id, appointmentDate: new Date(today) } });
+  assert.equal(savedSecretaryVisit.reasonForVisit, "Offline intake; Other concern: Saved secretary note");
+
+  const outdatedSaved = action("/staff/walk-ins", { ...walkInBase, concernSelections: selections(cachedStaffChoices) });
+  assert.equal((await request(`${managed}/${pain.id}`, { token: secretaryA, method: "PUT", body: { label: "Changed on another device" } })).status, 200);
+  const outdatedReceipt = await replay(staffToken, staffPrepared, outdatedSaved);
+  assert.equal(outdatedReceipt.status, "conflict", JSON.stringify(outdatedReceipt));
+  assert.equal(await prisma.appointment.count({ where: { patientId: patients[2].patient.id, appointmentDate: new Date(today) } }), 0);
+  console.log("Concern catalogs, staff/secretary walk-in snapshots, offline preparation, idempotent replay, concern dependencies, and retained stale-choice conflicts passed.");
 } finally {
   for (const file of files) await removePriorityDocument(file);
   if (server) await new Promise((resolve) => server.close(resolve));

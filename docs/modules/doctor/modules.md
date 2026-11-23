@@ -99,13 +99,17 @@ Today's appointments shows active bookings for the clinic date. The Other date c
 
 Selecting a patient name in Appointments or in the by-schedule Queue opens read-only patient information, including personal and hospital details and completed consultation history under the doctor. This is available for first visits as well as returning patients.
 
-On a prepared device, patient information opens offline from saved clinic records in both booking views. Finish also works offline with or without a diagnosis, survives a reload, and synchronizes when the connection returns.
+On a prepared device, patient information opens offline from saved clinic records in both booking views. Finish also works offline with or without a diagnosis, survives a reload, and synchronizes when the connection returns. During an authorized outage, Queue includes arrived patients from both booking paths so the combined clinic order can progress.
 
 ### 1.3.3 Diagnosis Entry
 
-The Diagnosis Entry submodule allows the doctor to save or update the diagnosis for a by-appointment visit only while the linked queue entry is `SERVING` and the patient is shown as Now serving. By-schedule visits provide the same action in the patient's Queue row, together with the saved diagnosis. Diagnosis entry is unavailable before the patient's turn and after the consultation is completed; completed diagnoses remain read-only in Patient Records.
+While connected, the Diagnosis Entry submodule allows the doctor to save or update the diagnosis for a by-appointment visit only while the linked queue entry is `SERVING` and the patient is shown as Now serving. By-schedule visits provide the same action in the patient's Queue row, together with the saved diagnosis. Completed diagnoses remain read-only in Patient Records.
 
 In Appointments and Queue, Finish appears beside Record diagnosis for the patient currently in consultation. The doctor can finish with or without a saved diagnosis.
+
+During authorized offline Queue work, Record diagnosis and Finish appear for only one eligible arrived patient on the current clinic date. An existing serving or called patient takes precedence; otherwise the next waiting patient follows the saved combined queue order and approved priority placement. No Start consultation button is required. Opening or cancelling the editor does not change the visit. Save diagnosis and finish saves the clinical text and completion; Finish preserves an existing diagnosis. The next patient's actions appear only after the encrypted local save succeeds. A failed save keeps the entered text and queue position. If the connection or eligibility changes while editing, entered text stays visible and saving is disabled until the current rules permit it. A paused session permits finishing an already-serving visit, while beginning the next patient requires an open session. Closed sessions and unarrived, historical, future, or other doctors' visits remain ineligible.
+
+Saved completions survive a reload and synchronize in dependency order. The server rechecks ownership, revisions, clinic date, session status, and the combined order before applying each completion atomically with normal billing, patient history, completion notification, and auditing. Duplicate receipts do not repeat these effects. A rejected completion and its dependent visits remain encrypted on the device. The header shows a small, non-clickable sync status, including Sync needs attention, without a saved-changes popup or download/clear controls. Other devices receive the completed visits after synchronization; they cannot share live queue updates during an outage.
 
 ### 1.3.4 Appointment Cancellation
 

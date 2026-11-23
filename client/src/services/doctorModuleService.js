@@ -350,6 +350,12 @@ export async function finishDoctorAppointmentConsultation(appointmentId) {
   return response.data.appointment;
 }
 
+export async function completeOfflineDoctorConsultation(appointmentId, diagnosis) {
+  const response = await api.post(`/doctor/appointments/${appointmentId}/offline-completion`,
+    diagnosis === undefined ? {} : { diagnosis });
+  return response.data.appointment;
+}
+
 export async function cancelDoctorAppointmentsByDate(details) {
   const response = await api.post("/doctor/appointment-cancellations", details);
   return response.data;
