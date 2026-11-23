@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { personnelFieldSchema, personnelProfileFields } from "./personnelSchemas.js";
+import { personnelProfileFields } from "./personnelSchemas.js";
 import {
   walkInVisitBaseSchema,
   withWalkInRefinements,
@@ -145,7 +145,6 @@ export const pendingClaimParamsSchema = z.object({
 
 export const staffProfileSchema = z.object({
   ...personnelProfileFields,
-  position: personnelFieldSchema("position", true),
 });
 
 export const recordClaimQuerySchema = z.object({

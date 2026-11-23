@@ -36,7 +36,7 @@ function ProfileDetails({ profile }) {
         </DetailSection>
         <DetailSection id="detail-work" icon="clipboard" title="Work">
           <Field label="Employee number" value={profile.employeeNumber} locked />
-          <Field label="Position" value={profile.position} />
+          <Field label="Position" value={profile.position} locked />
         </DetailSection>
         {profile.assignedDoctor ? (
           <DetailSection id="detail-assigned" icon="users" title="Assigned doctor">
@@ -110,10 +110,7 @@ function buildPayload(profile) {
     };
   }
 
-  return {
-    ...sharedFields,
-    position: profile.position ?? "",
-  };
+  return sharedFields;
 }
 
 export function PersonnelProfilePage({
@@ -207,7 +204,7 @@ export function PersonnelProfilePage({
     event.preventDefault();
     if (saving) return;
     const payload = buildPayload(profile);
-    const requiredFields = new Set(["firstName", "lastName", "email", "contactNumber", ...(profile.role === "DOCTOR" ? [] : ["position"])]);
+    const requiredFields = new Set(["firstName", "lastName", "email", "contactNumber"]);
     const fields = Object.keys(payload).filter((name) => personnelFieldRules[name]);
     const firstInvalid = fields.find((name) => getPersonnelFieldError(name, payload[name], requiredFields.has(name)));
     setTouched(Object.fromEntries(fields.map((name) => [name, true])));
@@ -417,14 +414,9 @@ export function PersonnelProfilePage({
                     </>
                   ) : (
                     <FormSection icon="clipboard" title="Work">
-                      <FormField
-                        label="Position"
-                        name="position"
-                        {...validationProps("position", true)}
-                        required
-                        value={profile.position ?? ""}
-                        onChange={updateField}
-                      />
+                      <dl className="sm:col-span-2">
+                        <Field label="Position" value={identityProfile.position} locked />
+                      </dl>
                     </FormSection>
                   )}
                 </div>

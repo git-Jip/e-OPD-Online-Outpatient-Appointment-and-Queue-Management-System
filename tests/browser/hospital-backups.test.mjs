@@ -191,7 +191,7 @@ try {
   await page.getByRole("button", { name: "Check protection" }).click();
   await expect(page.getByText(/Locked until/)).toBeVisible();
   await page.getByLabel("Backup copy").selectOption("b2");
-  await page.getByRole("button", { name: "Test restore", exact: true }).click();
+  await page.getByRole("button", { name: "Restore", exact: true }).click();
   await expect(page.getByText(/Restore test running/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Create backup", exact: true })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Create database backup", exact: true })).toHaveCount(0);
@@ -265,7 +265,7 @@ try {
   await page.getByRole("button", { name: "Details", exact: true }).first().click();
   await page.screenshot({ path: path.join(previews, "desktop.png"), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByRole("button", { name: "Test restore", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Restore", exact: true })).toBeVisible();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   await page.screenshot({ path: path.join(previews, "mobile.png"), fullPage: true });
   data.rehearsals = Array.from({ length: 7 }, (_value, index) => ({ ...report, rehearsalId: "report-" + index }));
@@ -299,7 +299,7 @@ try {
   await expect(page.getByText("B2 cleanup needs a separate retention key.", { exact: true })).toHaveCount(0);
   await expect(page.getByText(/Managed on hospital PC/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Create backup", exact: true })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Test restore", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Restore", exact: true })).toBeDisabled();
   await page.setViewportSize({ width: 1440, height: 1080 });
   await page.screenshot({ path: path.join(previews, "hosted.png"), fullPage: true });
   data.configured = true;

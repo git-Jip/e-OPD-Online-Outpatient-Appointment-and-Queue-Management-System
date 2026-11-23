@@ -116,7 +116,8 @@ try {
     await page.getByRole("button", { name: "Edit profile", exact: true }).click();
     const firstName = page.locator('input[name="firstName"]');
     await expect(firstName).toBeFocused();
-    await expect(page.locator('[name="licenseNumber"], [name="employeeNumber"], [name="assignedDoctorId"]')).toHaveCount(0);
+    await expect(page.locator('[name="licenseNumber"], [name="employeeNumber"], [name="assignedDoctorId"], [name="position"]')).toHaveCount(0);
+    if (route !== "doctor") await expect(page.getByRole("group", { name: "Work", exact: true })).toContainText("OPD personnel");
     await firstName.fill("Discarded");
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(details).toContainText("Camila Mae Reyes");
@@ -146,10 +147,10 @@ try {
     await expect(details).toContainText("Ana Mae Reyes");
     assert.equal(await page.evaluate(() => window.fixtureRefreshes), 1);
     const payload = await page.evaluate(() => window.fixtureWrites.at(-1));
-    for (const key of ["licenseNumber", "employeeNumber", "assignedDoctorId"]) assert.equal(Object.hasOwn(payload, key), false);
+    for (const key of ["licenseNumber", "employeeNumber", "assignedDoctorId", "position"]) assert.equal(Object.hasOwn(payload, key), false);
     assert.equal(payload.contactNumber, "09171234567");
     if (route === "doctor") assert.equal(payload.subSpecialization, "GASTRO");
-    else assert.equal(payload.position, "OPD personnel");
+    assert.equal(await page.evaluate(() => window.fixtureProfile.position), "OPD personnel");
 
     await page.setViewportSize({ width: 390, height: 844 });
     const mobileColumns = await details.locator("dl").evaluateAll(nodes => nodes.map(node => getComputedStyle(node).gridTemplateColumns.split(" ").length));

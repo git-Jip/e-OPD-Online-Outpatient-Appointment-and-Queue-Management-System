@@ -310,5 +310,4 @@ export const doctorProfileSchema = z.object({
 
 export const secretaryProfileSchema = z.object({
   ...personnelProfileFields,
-  position: personnelFieldSchema("position", true),
 });

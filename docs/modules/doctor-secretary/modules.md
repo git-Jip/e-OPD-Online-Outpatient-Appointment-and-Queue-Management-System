@@ -285,7 +285,7 @@ The Dynamic QR Payment submodule lets the assigned doctor's secretary generate a
 
 ## 1.9 Secretary Profile Module
 
-The Secretary Profile Module lets the secretary maintain personal and position information while showing the assigned doctor context.
+The Secretary Profile Module lets the secretary maintain personal information while viewing the assigned position and doctor context.
 
 ### Figure 9: Hierarchical Diagram of Secretary Profile Module
 
@@ -309,7 +309,7 @@ The Assigned Doctor Context submodule displays the doctor supported by the secre
 
 ### 1.9.3 Editable Profile Form
 
-The Editable Profile Form submodule allows the secretary to update personal contact information and position details, while locked identifiers remain controlled by the administrator.
+The Editable Profile Form submodule allows the secretary to update personal contact information. Position is displayed as a locked, read-only value and is omitted from profile updates. The profile API also ignores a submitted position and preserves its saved value. Employee and assigned-doctor identifiers remain controlled by the administrator.
 
 ## 1.10 Notifications Module
 

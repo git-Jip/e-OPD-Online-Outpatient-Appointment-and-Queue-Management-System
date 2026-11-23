@@ -301,7 +301,7 @@ export function HospitalBackupPanel({ disabled = false, onBusyChange }) {
                         <option value="b2" disabled={!snapshot.offsiteVerifiedAt || Boolean(snapshot.offsitePrunedAt)}>Backblaze B2</option>
                       </select>
                       <button type="button" onClick={() => void start("rehearse", snapshot)} disabled={busy || !canTest}
-                        className="primary-action px-4 py-2.5 text-sm disabled:opacity-50">Test restore</button>
+                        className="primary-action px-4 py-2.5 text-sm disabled:opacity-50">Restore</button>
                     </div>
                     <p className="mt-2 text-xs leading-5 text-ink-soft">Tests use a temporary database and files, with new photo keys in the configured R2 bucket. Test data is removed after verification.</p>
                     {test ? <div className="mt-3 text-sm text-ink-soft">

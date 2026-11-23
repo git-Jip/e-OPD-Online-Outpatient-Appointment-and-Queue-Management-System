@@ -227,12 +227,11 @@ export async function updateStaffProfile(userId, input) {
           lastName: input.lastName,
           suffix: input.suffix || null,
           contactNumber: input.contactNumber,
-          position: input.position,
         },
       });
       await auditRecordChange({ database: transaction, actorUserId: userId, action: "STAFF_PROFILE_UPDATED", entityType: "OPD_STAFF", entityId: staff.id,
         before: { ...staff, email: staff.user?.email }, after: { ...updatedStaff, email: input.email },
-        fields: ["firstName", "middleName", "lastName", "suffix", "email", "contactNumber", "position"] });
+        fields: ["firstName", "middleName", "lastName", "suffix", "email", "contactNumber"] });
     });
   } catch (error) {
     if (error.code === "P2002") {

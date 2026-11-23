@@ -203,7 +203,7 @@ The Report Download submodule allows staff to download ready XLSX or PDF files. 
 
 ## 1.7 Staff Profile Module
 
-The Staff Profile Module lets OPD staff maintain personal and position information used by hospital personnel.
+The Staff Profile Module lets OPD staff maintain personal information and view their assigned position.
 
 ### Figure 7: Hierarchical Diagram of Staff Profile Module
 
@@ -222,7 +222,7 @@ The Profile Summary submodule uses a centered layout with a name-and-initials id
 
 ### 1.7.2 Editable Profile Form
 
-The Editable Profile Form submodule allows staff to update personal contact information and position details, while locked identifiers remain controlled by the administrator.
+The Editable Profile Form submodule allows staff to update personal contact information. Position is displayed as a locked, read-only value and is omitted from profile updates. The profile API also ignores a submitted position and preserves its saved value. Employee identifiers remain controlled by the administrator.
 
 ## 1.8 Notifications Module
 
