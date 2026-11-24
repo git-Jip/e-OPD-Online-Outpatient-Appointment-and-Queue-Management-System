@@ -6,6 +6,7 @@ import { useAuth } from "../../contexts/AuthContext.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import {
   getDoctorAppointments,
+  getDoctorPatientSummary,
   getSecretaryMedicalRequests,
   getSecretaryPayments,
   getSecretaryPriorityRequests,
@@ -39,7 +40,7 @@ function clockTime(value) {
   return `${hours % 12 || 12}:${String(minutes).padStart(2, "0")} ${hours < 12 ? "AM" : "PM"}`;
 }
 
-function Metric({ label, value, icon, loading }) {
+function Metric({ label, value, icon, detail, loading }) {
   return (
     <div className="min-w-0 rounded-2xl border border-hairline bg-white p-4 sm:p-5">
       <dt className="flex items-start justify-between gap-2 text-sm text-ink-soft">
@@ -54,6 +55,7 @@ function Metric({ label, value, icon, loading }) {
           </>
         ) : value ?? "—"}
       </dd>
+      {detail ? <p className="mt-2 text-xs leading-5 text-ink-soft">{detail}</p> : null}
     </div>
   );
 }
@@ -218,14 +220,15 @@ export function SecretaryDashboard() {
       const today = getHospitalDateText();
       const results = await Promise.allSettled([
         getDoctorAppointments({ scope: "ACTIVE" }),
-        // All outcomes are needed to count completed visits as well as active bookings.
+        // Keep all outcomes for the daily appointment and clinic worklists.
         getDoctorAppointments({ view: "TODAY" }),
         getSecretaryMedicalRequests(),
         getSecretaryPriorityRequests({ status: "PENDING", date: today }),
         getSecretaryPayments(),
+        getDoctorPatientSummary(),
       ]);
-      const [upcoming, todayView, medical, priority, payments] = results.map(settled);
-      setData({ upcoming, todayView, medical, priority, payments, now: new Date() });
+      const [upcoming, todayView, medical, priority, payments, patients] = results.map(settled);
+      setData({ upcoming, todayView, medical, priority, payments, patients, now: new Date() });
     } finally {
       loadingRef.current = false;
       setLoading(false);
@@ -260,7 +263,8 @@ export function SecretaryDashboard() {
     ? data.upcoming.value.appointments.filter((visit) => visit.bookingPath === "APPOINTMENT" && activeVisitStatuses.has(visit.status) && visit.appointmentDate > today).length
     : null;
   const waitingCount = clinicVisits?.filter((visit) => visit.queue.status === "WAITING").length ?? null;
-  const completedCount = todayVisits?.filter((visit) => visit.status === "COMPLETED").length ?? null;
+  const totalPatients = data?.patients.failed === false && Number.isSafeInteger(data.patients.value.totalPatients)
+    ? data.patients.value.totalPatients : null;
   const medicalCount = data?.medical.failed === false
     ? data.medical.value.requests.filter((request) => medicalRequestStatuses.has(request.status)).length
     : null;
@@ -269,7 +273,7 @@ export function SecretaryDashboard() {
     ? data.priority.value.filter((request) => request.status === "PENDING" && request.canReview && request.queue?.queueDate === today).length
     : null;
   const paymentCount = data?.payments.failed === false ? data.payments.value.filter(isPaymentForReview).length : null;
-  const hasFailure = data && [data.upcoming, data.todayView, data.medical, data.priority, data.payments].some((source) => source.failed);
+  const hasFailure = data && [data.upcoming, data.todayView, data.medical, data.priority, data.payments, data.patients].some((source) => source.failed);
   const firstName = user?.firstName || user?.displayName?.split(/\s+/)[0];
   const hour = Number(hourFormatter.format(now));
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
@@ -300,7 +304,7 @@ export function SecretaryDashboard() {
       <dl aria-label="Secretary clinic overview" className="grid grid-cols-2 gap-3 xl:grid-cols-4 xl:gap-4">
         <Metric label="Appointments today" value={bookedToday?.length} icon="calendar" loading={loading} />
         <Metric label="Waiting in clinic" value={waitingCount} icon="queue" loading={loading} />
-        <Metric label="Completed today" value={completedCount} icon="clipboard" loading={loading} />
+        <Metric label="Total patients" value={totalPatients} icon="user" detail="Assigned doctor, all dates" loading={loading} />
         <Metric label="Upcoming appointments" value={upcomingCount} icon="calendar" loading={loading} />
       </dl>
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] xl:gap-6">

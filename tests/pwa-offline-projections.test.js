@@ -8,6 +8,18 @@ const doctor = { id: "doctor", name: "Fictional doctor" };
 const visit = { id: "visit", patient, doctor, appointmentDate: "2026-11-03", startTime: "08:00", status: "CONFIRMED", bookingPath: "APPOINTMENT" };
 const account = () => ({ user: { role: "OPD_STAFF" }, grant: {}, doctors: [doctor], responses: [], mappings: {}, outbox: [] });
 
+test("offline patient totals use the exact saved aggregate instead of a bounded patient list", () => {
+  for (const [url, params] of [["/staff/patients", { summary: "true" }], ["/doctor/patients", { records: "COMPLETED", summary: "true" }]]) {
+    const saved = account();
+    saved.responses.push({ url, params, data: { totalPatients: 407 } });
+    ingestResponse(saved, { url }, { patients: [{ id: "only-saved-patient", name: "Fictional patient" }] });
+    assert.deepEqual(localRead(saved, { url, params }), { totalPatients: 407, offlineSnapshot: true });
+    assert.throws(() => localRead(saved, { url, params: { ...params, search: "different scope" } }), /not been saved/);
+    saved.responses = [];
+    assert.throws(() => localRead(saved, { url, params }), /not been saved/);
+  }
+});
+
 test("profile pictures use their protected cached response and photo edits require a connection", () => {
   const saved = { ...account(), user: { role: "DOCTOR" }, grant: { doctorId: doctor.id } };
   const config = { url: "/doctors/doctor/picture", params: { revision: 1 } };

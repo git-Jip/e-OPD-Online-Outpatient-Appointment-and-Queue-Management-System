@@ -40,6 +40,11 @@ export async function getStaffPatients(filters = {}) {
   return filters.pageSize ? response.data : response.data.patients;
 }
 
+export async function getStaffPatientSummary() {
+  const response = await api.get("/staff/patients", { params: { summary: "true" } });
+  return response.data;
+}
+
 export async function getStaffPatientAttendance(patientId, { signal } = {}) {
   const response = await api.get(`/staff/patients/${patientId}/attendance`, { signal });
   return response.data;

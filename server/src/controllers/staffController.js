@@ -105,8 +105,9 @@ export async function getSchedules(req, res) {
 }
 
 export async function findPatients(req, res) {
-  const { search, doctorId, view, pageSize, cursor } = patientSearchSchema.parse(req.query);
-  const result = await searchPatients(search, view, { doctorId, pageSize, cursor });
+  const { search, doctorId, view, pageSize, cursor, summary } = patientSearchSchema.parse(req.query);
+  const result = await searchPatients(search, view, { doctorId, pageSize, cursor, summary });
+  if (summary === "true") return res.json(result);
   await auditSensitiveAccess(req, "PATIENT", (pageSize ? result.patients : result).map(patient => patient.id));
   res.json(pageSize ? result : { patients: result });
 }

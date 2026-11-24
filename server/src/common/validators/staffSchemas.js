@@ -21,6 +21,7 @@ export const staffDoctorQuerySchema = z.object({
 });
 
 export const patientSearchSchema = z.object({
+  summary: z.enum(["true", "false"]).optional(),
   search: z.string().trim().max(100).optional().or(z.literal("")),
   doctorId: z.string().uuid().optional().or(z.literal("")),
   view: z.enum(["ACTIVE", "ARCHIVED"]).optional(),

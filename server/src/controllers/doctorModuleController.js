@@ -213,6 +213,7 @@ export async function getQueueDisplay(req, res) {
 export async function getPatients(req, res) {
   const query = doctorPatientQuerySchema.parse(req.query);
   const result = await listDoctorPatients(req.auth.userId, query);
+  if (query.summary === "true") return res.json(result);
   await auditSensitiveAccess(req, "PATIENT", (query.pageSize ? result.patients : result).map(patient => patient.id));
   res.json(query.pageSize ? result : { patients: result });
 }

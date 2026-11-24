@@ -2,7 +2,7 @@ import { validatePatientDetails } from "../../../../shared/patientValidation.js"
 import { formatDoctorName } from "../../../../shared/doctorName.js";
 import { offlineDoctorCompletionTarget, orderQueueBoard, placeApprovedPriority } from "../../../../shared/queueOrder.js";
 import { isPaymentEligibleForBilling } from "../../utils/payments.js";
-import { offlineError, requestPath, requestParams, roleOf } from "./policy.js";
+import { offlineError, requestPath, requestParams, responseKey, roleOf } from "./policy.js";
 import { concernText, normalizeConcernLabel } from "../../../../shared/patientConcerns.js";
 
 const closed = new Set(["COMPLETED", "CANCELLED", "NO_SHOW", "REJECTED", "EXPIRED"]);
@@ -177,6 +177,11 @@ function patientDirectoryRows(account, path, params, visitPatientId) {
 }
 
 export function localRead(account, config) {
+  if (["/staff/patients", "/doctor/patients"].includes(requestPath(config)) && requestParams(config).summary === "true") {
+    const saved = account.responses?.find(response => responseKey(response) === responseKey(config));
+    requireValue(Number.isSafeInteger(saved?.data?.totalPatients), "The patient total has not been saved on this device. Reconnect to load it.");
+    return { totalPatients: saved.data.totalPatients, offlineSnapshot: true };
+  }
   const path = requestPath(config), p = requestParams(config), e = ensureEntities(account);
   const doctors = account.doctors ?? [];
   const patientVisitId = path.match(/^\/doctor\/appointments\/([^/]+)\/patient$/)?.[1];

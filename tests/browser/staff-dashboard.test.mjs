@@ -103,7 +103,7 @@ try {
     report("report-failed", "PAYMENTS", "PDF", "FAILED", "2026-10-27T04:00:00.000Z"),
     report("report-oldest", "DOCTOR_SCHEDULES", "CSV", "READY", "2026-10-26T04:00:00.000Z"),
   ];
-  const baseline = { appointmentPages: { [today]: todayPage, [tomorrow]: tomorrowPage },
+  const baseline = { appointmentPages: { [today]: todayPage, [tomorrow]: tomorrowPage }, patients: { totalPatients: 407 },
     reports: { reports: [reportRows[2], reportRows[0], reportRows[3], reportRows[1]], nextCursor: "older-reports", summary: { readyCount: 24 } } };
   let state = baseline;
   const failures = new Map();
@@ -114,7 +114,8 @@ try {
     plans.push(plan);
     return plan;
   };
-  const sourceKey = url => ({ "/api/staff/appointments": "visits", "/api/staff/reports": "reports" })[url.pathname] ?? null;
+  const sources = ["visits", "reports", "patients"];
+  const sourceKey = url => ({ "/api/staff/appointments": "visits", "/api/staff/reports": "reports", "/api/staff/patients": "patients" })[url.pathname] ?? null;
   await page.route("**/api/**", async route => {
     const request = route.request();
     const url = new URL(request.url());
@@ -123,21 +124,21 @@ try {
       return route.fulfill({ status: 405, json: { message: "Dashboard must not change records." } });
     }
     const source = sourceKey(url);
-    assert.ok(source, "Staff dashboard must use only its two existing summary endpoints, without writes or downloads.");
+    assert.ok(source, "Staff dashboard must use authorized summary endpoints, without writes or downloads.");
     assert.equal(url.searchParams.get("summary"), "true");
-    assert.equal(url.searchParams.get("limit"), source === "visits" ? "1" : "3");
-    assert.deepEqual([...url.searchParams.keys()].sort(), source === "visits" ? ["date", "limit", "summary"] : ["limit", "summary"]);
+    assert.equal(url.searchParams.get("limit"), source === "visits" ? "1" : source === "reports" ? "3" : null);
+    assert.deepEqual([...url.searchParams.keys()].sort(), source === "visits" ? ["date", "limit", "summary"] : source === "reports" ? ["limit", "summary"] : ["summary"]);
     const date = source === "visits" ? url.searchParams.get("date") : null;
     if (source === "visits") assert.match(date, /^\d{4}-\d{2}-\d{2}$/, "The date query must never become blank or invalid.");
     reads.push({ source, date });
     const status = failures.get(source) ?? 200;
-    const json = status === 200 ? source === "visits" ? state.appointmentPages[date] : state.reports : { message: "Isolated dashboard source unavailable." };
+    const json = status === 200 ? source === "visits" ? state.appointmentPages[date] : source === "patients" ? state.patients : state.reports : { message: "Isolated dashboard source unavailable." };
     assert.ok(json, `Fixture must define the requested clinic date ${date}.`);
     const plan = source === "visits" ? plans.find(candidate => !candidate.claimed && candidate.date === date) : null;
     if (plan) { plan.claimed = true; await plan.promise; }
     return route.fulfill({ status, json, ...(plan ? { headers: { "x-fixture-plan": plan.id } } : {}) });
   });
-  const nextResponses = date => Promise.all(["visits", "reports"].map(source =>
+  const nextResponses = date => Promise.all(sources.map(source =>
     page.waitForResponse(response => sourceKey(new URL(response.url())) === source && (source !== "visits" || new URL(response.url()).searchParams.get("date") === date)).then(response => response.finished()),
   ));
   const update = async (date = today) => {
@@ -160,9 +161,10 @@ try {
   };
   await expect(page.getByRole("heading", { level: 1, name: /Felix/ })).toBeVisible();
   await expect(clinicDate).toHaveValue(today);
-  const expectedMetrics = { Visits: "120", "In queue": "40", "Completed visits": "35", "Reports ready": "24" };
+  const expectedMetrics = { Visits: "120", "In queue": "40", "Total patients in OPD": "407", "Reports ready": "24" };
   for (const [label, value] of Object.entries(expectedMetrics)) await expect(metric(label)).toHaveText(value);
   await expect(overview).toContainText("All dates, your reports");
+  await expect(overview.getByText("Completed visits", { exact: true })).toHaveCount(0);
   await expect(intake.getByRole("listitem")).toHaveCount(5);
   assert.deepEqual(await intake.getByRole("heading", { level: 3 }).allTextContents(), intakeVisits.slice(0, 5).map(appointment => appointment.patient.name));
   await expect(intake).toContainText("8:30 AM – 8:45 AM");
@@ -200,19 +202,23 @@ try {
   console.log(`SCREENSHOTS: ${screenshots}`);
   await page.setViewportSize({ width: 1440, height: 1000 });
 
-  for (const source of ["visits", "reports"]) {
+  for (const source of sources) {
     failures.clear();
     failures.set(source, source === "reports" ? 403 : 503);
     await update();
-    for (const [label, value] of Object.entries(expectedMetrics)) await expect(metric(label)).toHaveText((source === "reports") === (label === "Reports ready") ? "—" : value);
-    await expect(source === "visits" ? intake.getByText("Visit information unavailable", { exact: true }) : reports.getByText("Report information unavailable", { exact: true })).toBeVisible();
+    for (const [label, value] of Object.entries(expectedMetrics)) {
+      const affected = source === "patients" ? label === "Total patients in OPD"
+        : source === "reports" ? label === "Reports ready" : ["Visits", "In queue"].includes(label);
+      await expect(metric(label)).toHaveText(affected ? "—" : value);
+    }
+    if (source !== "patients") await expect(source === "visits" ? intake.getByText("Visit information unavailable", { exact: true }) : reports.getByText("Report information unavailable", { exact: true })).toBeVisible();
     await expect(source === "visits" ? reports.getByText("Ready", { exact: true }) : intake.getByRole("heading", { name: "Ana Reyes", exact: true })).toBeVisible();
     await expect(source === "visits" ? intake.getByText("No visits awaiting intake", { exact: true }) : reports.getByText("No reports generated", { exact: true })).toHaveCount(0);
     await expect(page.getByRole("alert")).toContainText(/unavailable/i);
     await page.screenshot({ path: path.join(screenshots, `${source}-unavailable.png`), fullPage: true, animations: "disabled" });
   }
   failures.clear();
-  state = { appointmentPages: { [today]: { appointments: [], nextCursor: null, summary: { total: 0, counts: {}, worklist: [] } } }, reports: { reports: [], nextCursor: null, summary: { readyCount: 0 } } };
+  state = { appointmentPages: { [today]: { appointments: [], nextCursor: null, summary: { total: 0, counts: {}, worklist: [] } } }, reports: { reports: [], nextCursor: null, summary: { readyCount: 0 } }, patients: { totalPatients: 0 } };
   await update();
   for (const label of Object.keys(expectedMetrics)) await expect(metric(label)).toHaveText("0");
   await expect(intake.getByText("No visits awaiting intake", { exact: true })).toBeVisible();
@@ -226,7 +232,7 @@ try {
   await changeDate(tomorrow);
   await expect(metric("Visits")).toHaveText("8");
   await expect(metric("In queue")).toHaveText("2");
-  await expect(metric("Completed visits")).toHaveText("1");
+  await expect(metric("Total patients in OPD")).toHaveText("407");
   await expect(metric("Reports ready")).toHaveText("24");
   await expect(intake.getByRole("heading", { name: "Tomorrow booked patient", exact: true })).toBeVisible();
   await expect(intake.getByRole("heading", { name: "Ana Reyes", exact: true })).toHaveCount(0);
@@ -281,7 +287,7 @@ try {
   const coalescedResponse = releasedResponse(coalescing);
   const beforeCoalescing = reads.length;
   await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("clinic:refresh")));
-  await expect.poll(() => reads.length).toBe(beforeCoalescing + 2);
+  await expect.poll(() => reads.length).toBe(beforeCoalescing + sources.length);
   await page.evaluate(() => {
     globalThis.dispatchEvent(new globalThis.Event("clinic:refresh"));
     globalThis.dispatchEvent(new globalThis.Event("clinic:refresh"));
@@ -290,7 +296,7 @@ try {
   coalescing.release();
   await coalescedResponse;
   await expect(metric("Visits")).toHaveText("123");
-  assert.equal(reads.length, beforeCoalescing + 2);
+  assert.equal(reads.length, beforeCoalescing + sources.length);
 
   state = { ...state, appointmentPages: { ...state.appointmentPages, [today]: appointmentPage(today, { ...counts, CONFIRMED: 34 }, freshWorklist) } };
   await page.evaluate(() => Object.defineProperty(globalThis.document, "visibilityState", { configurable: true, get: () => "hidden" }));
@@ -305,10 +311,10 @@ try {
   });
   await visible;
   await expect(metric("Visits")).toHaveText("124");
-  assert.equal(reads.length, beforeHidden + 2);
+  assert.equal(reads.length, beforeHidden + sources.length);
   state = { ...state, appointmentPages: { ...state.appointmentPages, [today]: appointmentPage(today, { ...counts, CONFIRMED: 35 }, freshWorklist) } };
   await page.clock.fastForward(15_000);
-  await expect.poll(() => reads.length).toBe(beforeHidden + 4);
+  await expect.poll(() => reads.length).toBe(beforeHidden + 2 * sources.length);
   await expect(metric("Visits")).toHaveText("125");
   assert.deepEqual(writes, []);
   assert.deepEqual(errors, []);
