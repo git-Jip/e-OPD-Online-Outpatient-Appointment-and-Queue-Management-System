@@ -160,6 +160,31 @@ try {
   const queuePath = `/staff/visit-monitor/queues?date=${date}`;
   const get = (path) => request(path, { token: staffToken });
 
+  const datesPath = "/staff/visit-monitor/dates";
+  await check("visit calendar dates cover all matching visits independently of list paging and selected date", async () => {
+    const scoped = `${datesPath}?doctorId=${listDoctor.doctor.id}`;
+    assert.deepEqual(await get(`${scoped}&view=APPOINTMENTS&limit=1&date=${date}`), { dates: [date, nextDate] });
+    assert.deepEqual(await get(`${scoped}&view=APPOINTMENTS&patient=list-6`), { dates: [nextDate] });
+    assert.deepEqual(await get(`${scoped}&view=APPOINTMENTS&patient=list-3`), { dates: [] });
+    assert.deepEqual(await get(`${scoped}&view=APPOINTMENTS&source=ONLINE&status=PENDING`), { dates: [date] });
+    assert.deepEqual(await get(`${scoped}&view=APPOINTMENTS&specialization=Pediatrics`), { dates: [] });
+    assert.deepEqual(await get(`${scoped}&view=APPOINTMENTS&status=COMPLETED`), { dates: [] });
+    assert.deepEqual(await get(`${scoped}&view=HISTORY`), { dates: [date, nextDate] });
+    assert.deepEqual(await get(`${scoped}&view=HISTORY&bookingPath=APPOINTMENT&source=WALK_IN`), { dates: [date] });
+    assert.deepEqual(await get(`${scoped}&view=HISTORY&status=EXPIRED`), { dates: [nextDate] });
+    assert.deepEqual(await get(`${scoped}&view=HISTORY&status=CONFIRMED`), { dates: [] });
+  });
+
+  await check("clinic calendar excludes empty sessions and hidden patients while retaining a booked patient being served", async () => {
+    const scoped = `${datesPath}?view=QUEUE&doctorId=${queueDoctor.doctor.id}`;
+    assert.deepEqual(await get(scoped), { dates: [date] });
+    assert.deepEqual(await get(`${scoped}&patient=queue-1`), { dates: [date] });
+    assert.deepEqual(await get(`${scoped}&patient=queue-6`), { dates: [date] });
+    for (const patient of ["queue-7", "queue-8", "missing"]) assert.deepEqual(await get(`${scoped}&patient=${patient}`), { dates: [] });
+    assert.deepEqual(await get(`${datesPath}?view=QUEUE&specialization=Pediatrics`), { dates: [] });
+    assert.deepEqual(await get(`${datesPath}?view=QUEUE&doctorId=${otherDoctor.doctor.id}`), { dates: [] });
+  });
+
   await check("active visits paginate by visit date/time with stable equal-time ties", async () => {
     const found = [];
     let cursor;
@@ -206,7 +231,7 @@ try {
     assert.equal(board.currentPatient.appointment.bookingPath, "APPOINTMENT");
     assert.equal(board.currentPatient.queueNumber, null, "Booked consultations must not expose a queue number");
     assert.equal(board.currentPatient.status, "SERVING");
-    assert.deepEqual(board.doctor, { id: queueDoctor.doctor.id, name: "Monitor Queue", specialization: "General Medicine", roomNumber: "Room Queue" });
+    assert.deepEqual(board.doctor, { id: queueDoctor.doctor.id, name: "Monitor Queue, MD", specialization: "General Medicine", roomNumber: "Room Queue" });
     assert.deepEqual(board.entries.map((row) => row.queueNumber), [1, 2, 3, 4, 5, 8]);
     assert.deepEqual(board.entries.map((row) => row.boardPosition), [3, 4, 5, 6, 7, null]);
     assert.ok(board.entries.every((row) => row.lane === "SCHEDULE" && row.appointment.bookingPath === "SCHEDULE"));
@@ -234,8 +259,9 @@ try {
 
   await check("monitoring retains authentication, role and permission gates", async () => {
     await request(queuePath, { expected: 401 });
+    await request(`${datesPath}?view=APPOINTMENTS`, { expected: 401 });
     for (const [user, role] of [[visits[0].patientUser, "PATIENT"], [queueDoctor, "DOCTOR"], [secretary, "DOCTOR_SECRETARY"], [admin, "ADMIN"]]) {
-      for (const path of [queuePath, `${listPath}&view=ACTIVE`]) {
+      for (const path of [queuePath, `${listPath}&view=ACTIVE`, `${datesPath}?view=APPOINTMENTS`]) {
         await request(path, { token: tokenFor(user, role), expected: 403 });
       }
     }
@@ -245,6 +271,7 @@ try {
     try {
       await request(queuePath, { token: staffToken, expected: 403 });
       await request(`${listPath}&view=ACTIVE`, { token: staffToken, expected: 403 });
+      await request(`${datesPath}?view=APPOINTMENTS`, { token: staffToken, expected: 403 });
     } finally {
       await prisma.rolePermission.create({ data: grant.roleId_permissionId });
     }
@@ -255,7 +282,8 @@ try {
       appointments: await prisma.appointment.findMany({ orderBy: { id: "asc" } }),
       queues: await prisma.queue.findMany({ orderBy: { id: "asc" } }),
       sessions: await prisma.queueSession.findMany({ orderBy: { id: "asc" } }),
-      auditCount: await prisma.auditTrail.count(), notificationCount: await prisma.notification.count(),
+      // Denied requests retain failure audits; no successful clinical action may be recorded.
+      auditCount: await prisma.auditTrail.count({ where: { outcome: "SUCCESS" } }), notificationCount: await prisma.notification.count(),
     });
     const before = await snapshot();
     const appointmentId = queueRows[0].appointment.id;
@@ -274,6 +302,8 @@ try {
     await request(`${listPath}&bookingPath=ONLINE`, { token: staffToken, expected: 400 });
     await request("/staff/visit-monitor/queues?doctorId=invalid", { token: staffToken, expected: 400 });
     await request("/staff/visit-monitor/queues?date=invalid", { token: staffToken, expected: 400 });
+    await request(`${datesPath}?view=UNKNOWN`, { token: staffToken, expected: 400 });
+    await request(`${datesPath}?view=APPOINTMENTS&doctorId=invalid`, { token: staffToken, expected: 400 });
   });
   console.log(`${checks} staff visit monitoring checks passed.`);
 } finally {

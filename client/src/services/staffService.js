@@ -99,6 +99,11 @@ export async function getStaffQueueMonitor(filters = {}) {
   return response.data;
 }
 
+export async function getStaffVisitDates(filters = {}) {
+  const response = await api.get("/staff/visit-monitor/dates", { params: filters });
+  return response.data.dates;
+}
+
 export async function getStaffPayments(filters = {}) {
   const response = await api.get("/staff/payments", { params: filters });
   return response.data.payments;

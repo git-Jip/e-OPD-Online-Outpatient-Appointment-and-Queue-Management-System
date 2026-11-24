@@ -18,6 +18,7 @@ import {
   reviewPatientAttendance,
   getAppointments,
   getVisitMonitorQueues,
+  getVisitDates,
   getDoctors,
   getSchedules,
   getProfile,
@@ -128,6 +129,7 @@ staffRouter.post(
 );
 staffRouter.get("/appointments", getAppointments);
 staffRouter.get("/visit-monitor/queues", getVisitMonitorQueues);
+staffRouter.get("/visit-monitor/dates", getVisitDates);
 staffRouter.patch("/appointments/:id", processAppointment);
 staffRouter.get("/payments", getPayments);
 staffRouter.get("/reports", getReports);

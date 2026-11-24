@@ -1,15 +1,15 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { getDoctorMonthlyAvailability } from "../../services/patientService.js";
 import { getApiError } from "../../services/api.js";
-import { formatLongDate } from "../../utils/date.js";
+import { formatLongDate, getHospitalDateText } from "../../utils/date.js";
 
 const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-export function AppointmentDatePicker({ doctorId, value, minDate, onChange, disabled, bookedDates, isDateSelectable, dateLabel, dateHint }) {
+export function AppointmentDatePicker({ doctorId, value, minDate = "", onChange, disabled, bookedDates, isDateSelectable, dateLabel, dateHint }) {
   const isBookedDateFilter = bookedDates !== undefined;
   const usesLocalDates = isBookedDateFilter || Boolean(isDateSelectable);
   const [open, setOpen] = useState(false);
-  const [month, setMonth] = useState(() => (value || minDate).slice(0, 7));
+  const [month, setMonth] = useState(() => (value || minDate || getHospitalDateText()).slice(0, 7));
   const [snapshot, setSnapshot] = useState({ key: "", dates: [], error: "" });
   const [revision, setRevision] = useState(0);
   const wrapperRef = useRef(null);
@@ -18,9 +18,9 @@ export function AppointmentDatePicker({ doctorId, value, minDate, onChange, disa
   const dialogId = useId();
   const requestKey = `${doctorId}:${month}:${revision}`;
   const loading = !usesLocalDates && snapshot.key !== requestKey;
-  const bookedDateHint = isBookedDateFilter && [...bookedDates].some((date) => date.startsWith(month))
+  const bookedDateHint = dateHint ?? (isBookedDateFilter && [...bookedDates].some((date) => date.startsWith(month))
     ? "Only dates with booked appointments can be selected."
-    : "No booked appointments this month.";
+    : "No booked appointments this month.");
   const [year, monthNumber] = month.split("-").map(Number);
   const firstWeekday = new Date(year, monthNumber - 1, 1).getDay();
   const daysInMonth = new Date(year, monthNumber, 0).getDate();
@@ -63,10 +63,11 @@ export function AppointmentDatePicker({ doctorId, value, minDate, onChange, disa
     <div ref={wrapperRef} className={`relative ${isBookedDateFilter ? "mt-1.5" : "mt-2"}`}>
       <button
         ref={triggerRef} type="button" disabled={disabled} aria-label={dateLabel ?? (isBookedDateFilter ? "Appointment date" : "Visit date")}
+        data-value={value}
         aria-haspopup="dialog" aria-expanded={open && !disabled} aria-controls={open && !disabled ? dialogId : undefined}
         className={`aesthetic-input flex items-center justify-between gap-2 text-left disabled:opacity-60 ${isBookedDateFilter ? "py-2 text-sm font-medium" : ""}`}
         onClick={() => {
-          setMonth((value || minDate).slice(0, 7));
+          setMonth((value || minDate || getHospitalDateText()).slice(0, 7));
           if (!usesLocalDates) setRevision((current) => current + 1);
           setOpen((current) => !current);
         }}

@@ -256,9 +256,10 @@ export function localRead(account, config) {
     };
   }
   if (/\/(appointments)$/.test(path)) {
-    let rows = Object.values(e.appointments).filter(a => (!p.date || a.appointmentDate === p.date) && (!p.doctorId || a.doctor?.id === p.doctorId) && (!p.specialization || a.doctor?.specialization === p.specialization) && (!p.bookingPath || a.bookingPath === p.bookingPath) && (!p.status || a.status === p.status) && matches(a.patient, p.search));
+    let rows = Object.values(e.appointments).filter(a => (!p.date || a.appointmentDate === p.date) && (!p.doctorId || a.doctor?.id === p.doctorId) && (!p.specialization || a.doctor?.specialization === p.specialization) && (!p.bookingPath || a.bookingPath === p.bookingPath) && (!p.status || a.status === p.status) && matches(a.patient, path === "/staff/appointments" ? p.patient : p.search));
+    if (path === "/staff/appointments" && p.source) rows = rows.filter(a => a.source === p.source);
     if (p.view === "TODAY") rows = rows.filter(a => a.appointmentDate === hospitalClock().date);
-    if (p.view === "HISTORY") rows = rows.filter(a => a.appointmentDate < hospitalClock().date || closed.has(a.status));
+    if (p.view === "HISTORY") rows = rows.filter(a => closed.has(a.status) || path !== "/staff/appointments" && a.appointmentDate < hospitalClock().date);
     if (p.scope === "ACTIVE" || p.view === "ACTIVE") rows = rows.filter(a => !closed.has(a.status));
     if (p.scope === "CLOSED") rows = rows.filter(a => closed.has(a.status));
     rows = rows.map(a => ({ ...a, queue: a.queue ? { ...a.queue, session: { ...a.queue.session, ...e.sessions[a.queue.session?.id] } } : null }));
@@ -314,6 +315,21 @@ export function localRead(account, config) {
   }
   if (path.endsWith("/priority-requests")) return { requests: latest(Object.values(e.priorities).filter(r => (!p.date || (r.appointment?.appointmentDate ?? r.queue?.queueDate) === p.date) && (!p.status || r.status === p.status))) };
   if (path.endsWith("/medical-requests")) return { requests: latest(Object.values(e.requests)) };
+  if (path === "/staff/visit-monitor/dates") {
+    if (p.view === "QUEUE") {
+      const { sessions } = localRead(account, { url: "/staff/visit-monitor/queues", params: { doctorId: p.doctorId, specialization: p.specialization } });
+      return { dates: [...new Set(sessions.filter(session =>
+        (session.currentPatient && matches(session.currentPatient.patient, p.patient)) ||
+        session.entries.some(entry => ["WAITING", "CALLED", "SERVING", "SKIPPED"].includes(entry.status) && matches(entry.patient, p.patient)))
+        .map(session => date(session.queueDate)))].sort() };
+    }
+    const rows = Object.values(e.appointments).filter(a =>
+      (p.view === "HISTORY" ? closed.has(a.status) : ["PENDING", "CONFIRMED", "CHECKED_IN", "IN_QUEUE", "IN_CONSULTATION"].includes(a.status)) &&
+      (p.view === "APPOINTMENTS" ? a.bookingPath === "APPOINTMENT" : !p.bookingPath || a.bookingPath === p.bookingPath) &&
+      (!p.doctorId || a.doctor?.id === p.doctorId) && (!p.specialization || a.doctor?.specialization === p.specialization) &&
+      (!p.status || a.status === p.status) && (!p.source || a.source === p.source) && matches(a.patient, p.patient));
+    return { dates: [...new Set(rows.map(a => date(a.appointmentDate)))].sort() };
+  }
   if (path.endsWith("/visit-monitor/queues")) {
     return { sessions: Object.values(e.sessions).filter(s => (!p.date || date(s.queueDate) === p.date) && (!p.doctorId || (s.doctorId ?? s.doctor?.id) === p.doctorId) && (!p.specialization || (s.doctor ?? doctors.find(d => d.id === s.doctorId))?.specialization === p.specialization)).map(s => {
       const ordered = orderQueueBoard(Object.values(e.appointments).filter(a => a.queue?.session?.id === s.id).map(a => ({ ...a.queue, priorityRequest: a.queue.priority, patient: a.patient, appointment: { ...a, queue: undefined } })), s);

@@ -508,10 +508,9 @@ export async function registerWalkIn(userId, input, clientOrigin) {
   });
 }
 
-export async function listStaffAppointments(query) {
-  await expirePastAppointments({ doctorId: query.doctorId });
+function staffAppointmentWhere(query) {
   const viewStatuses = appointmentViewStatuses[query.view];
-  const where = {
+  return {
     appointmentDate: query.date ? toDatabaseDate(query.date) : undefined,
     doctorId: query.doctorId,
     doctor: query.specialization
@@ -524,6 +523,40 @@ export async function listStaffAppointments(query) {
       ? { in: query.status ? viewStatuses.filter((status) => status === query.status) : viewStatuses }
       : query.status,
   };
+}
+
+export async function listStaffVisitDates(query) {
+  if (query.view === "QUEUE") {
+    const patient = query.patient ? buildPatientSearchWhere(query.patient) : undefined;
+    const sessions = await prisma.queueSession.groupBy({
+      by: ["queueDate"],
+      where: {
+        doctorId: query.doctorId,
+        doctor: query.specialization ? { specialization: query.specialization } : undefined,
+        queues: { some: { patient, OR: [
+          { status: { in: ["WAITING", "CALLED", "SERVING", "SKIPPED"] }, appointment: { bookingPath: "SCHEDULE" } },
+          { status: { in: ["CALLED", "SERVING"] } },
+        ] } },
+      },
+      orderBy: { queueDate: "asc" },
+    });
+    return sessions.map((session) => dateText(session.queueDate));
+  }
+  await expirePastAppointments({ doctorId: query.doctorId });
+  const dates = await prisma.appointment.groupBy({
+    by: ["appointmentDate"],
+    where: staffAppointmentWhere({ ...query, date: undefined,
+      view: query.view === "APPOINTMENTS" ? "ACTIVE" : "HISTORY",
+      ...(query.view === "APPOINTMENTS" ? { bookingPath: "APPOINTMENT" } : {}),
+    }),
+    orderBy: { appointmentDate: "asc" },
+  });
+  return dates.map((row) => dateText(row.appointmentDate));
+}
+
+export async function listStaffAppointments(query) {
+  await expirePastAppointments({ doctorId: query.doctorId });
+  const where = staffAppointmentWhere(query);
   const include = {
     patient: true,
     doctor: true,
