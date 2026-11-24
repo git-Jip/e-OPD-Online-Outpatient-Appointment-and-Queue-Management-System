@@ -5,7 +5,7 @@ import { LineIcon } from "../../components/navigation/LineIcon.jsx";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getReportsPage } from "../../services/operationsService.js";
-import { getStaffAppointmentsPage } from "../../services/staffService.js";
+import { getStaffAppointmentsPage, getStaffPatientSummary } from "../../services/staffService.js";
 import { getHospitalDateText } from "../../utils/appointmentCheckInWindow.js";
 
 const visitStatuses = ["PENDING", "CONFIRMED", "CHECKED_IN", "IN_QUEUE", "IN_CONSULTATION", "COMPLETED"];
@@ -150,12 +150,13 @@ export function StaffDashboard() {
       if (!active || inFlight) return;
       inFlight = true;
       try {
-        const [visits, reports] = await Promise.allSettled([
+        const [visits, reports, patients] = await Promise.allSettled([
           getStaffAppointmentsPage({ date: dashboardDate, limit: 1, summary: "true" }),
           getReportsPage({ limit: 3, summary: "true" }),
+          getStaffPatientSummary(),
         ]);
         // A superseded date must never replace the currently selected date.
-        if (active) setData({ date: dashboardDate, visits, reports, now: new Date() });
+        if (active) setData({ date: dashboardDate, visits, reports, patients, now: new Date() });
       } finally {
         inFlight = false;
       }
@@ -182,12 +183,13 @@ export function StaffDashboard() {
   const counts = visitSummary?.counts ?? null;
   const visits = counts ? visitStatuses.reduce((sum, status) => sum + (counts[status] ?? 0), 0) : null;
   const inQueue = counts ? counts.IN_QUEUE ?? 0 : null;
-  const completed = counts ? counts.COMPLETED ?? 0 : null;
+  const totalPatients = current?.patients.status === "fulfilled" && Number.isSafeInteger(current.patients.value.totalPatients)
+    ? current.patients.value.totalPatients : null;
   const worklist = visitSummary?.worklist?.filter((visit) => visit.appointmentDate === dashboardDate && intakeStatuses.has(visit.status)).sort((left, right) => (left.startTime ?? "").localeCompare(right.startTime ?? "") || left.id.localeCompare(right.id)) ?? null;
   const reportPage = current?.reports.status === "fulfilled" ? current.reports.value : null;
   const readyReports = Number.isSafeInteger(reportPage?.summary?.readyCount) ? reportPage.summary.readyCount : null;
   const reports = reportPage?.reports ? [...reportPage.reports].sort((left, right) => right.createdAt.localeCompare(left.createdAt) || right.id.localeCompare(left.id)) : null;
-  const failed = current && (current.visits.status === "rejected" || current.reports.status === "rejected");
+  const failed = current && [current.visits, current.reports, current.patients].some(source => source.status === "rejected");
   const now = data?.now ?? new Date();
   const hour = Number(hourFormatter.format(now));
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
@@ -227,7 +229,7 @@ export function StaffDashboard() {
       <dl aria-label="OPD activity overview" className="grid grid-cols-2 gap-3 xl:grid-cols-4 xl:gap-4">
         <Metric label="Visits" value={visits} icon="calendar" loading={loading} />
         <Metric label="In queue" value={inQueue} icon="queue" loading={loading} />
-        <Metric label="Completed visits" value={completed} icon="clipboard" loading={loading} />
+        <Metric label="Total patients in OPD" value={totalPatients} icon="user" detail="All dates, unique patients" loading={loading} />
         <Metric label="Reports ready" value={readyReports} icon="chart" detail="All dates, your reports" loading={loading} />
       </dl>
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] xl:gap-6">

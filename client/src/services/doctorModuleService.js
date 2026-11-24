@@ -80,6 +80,11 @@ export async function getDoctorPatients(filters = {}) {
   return filters.pageSize ? response.data : response.data.patients;
 }
 
+export async function getDoctorPatientSummary() {
+  const response = await api.get("/doctor/patients", { params: { records: "COMPLETED", summary: "true" } });
+  return response.data;
+}
+
 export async function archiveDoctorPatient(patientId, reason) {
   const response = await api.post(`/doctor/patients/${patientId}/archive`, {
     reason,

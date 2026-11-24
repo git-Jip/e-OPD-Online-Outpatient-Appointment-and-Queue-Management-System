@@ -193,6 +193,7 @@ export const doctorAppointmentQuerySchema = z.object({
 });
 
 export const doctorPatientQuerySchema = z.object({
+  summary: z.enum(["true", "false"]).optional(),
   search: z.string().trim().max(100).optional().or(z.literal("")),
   records: z.enum(["ALL", "COMPLETED"]).optional(),
   view: z.enum(["ACTIVE", "ARCHIVED"]).optional(),

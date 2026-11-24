@@ -189,6 +189,7 @@ async function snapshotResponses(original, scope) {
   const entries = scope.role === "OPD_STAFF" ? [
     ["/staff/profile", {}, staff.getProfile], ["/staff/doctors", {}, staff.getDoctors],
     ["/staff/patients", {}, staff.findPatients], ["/staff/appointments", { limit: "300" }, staff.getAppointments],
+    ["/staff/patients", { summary: "true" }, staff.findPatients],
     ["/staff/visit-monitor/queues", { date: today }, staff.getVisitMonitorQueues],
     ["/staff/payments", { page: "1", pageSize: "50" }, staffOperations.getPayments],
     ["/staff/reports", { page: "1", pageSize: "50" }, staffOperations.getReports],
@@ -196,6 +197,7 @@ async function snapshotResponses(original, scope) {
     ["/doctor/profile", {}, clinic.getProfile], ["/doctor/schedules", {}, clinic.getSchedules],
     ["/doctor/unavailability", {}, clinic.getUnavailability], ["/doctor/appointments", {}, clinic.getAppointments],
     ["/doctor/patients", {}, clinic.getPatients], ["/doctor/medical-requests", {}, clinic.getMedicalRequests],
+    ["/doctor/patients", { records: "COMPLETED", summary: "true" }, clinic.getPatients],
     ...(scope.role === "DOCTOR_SECRETARY" ? [
       ["/doctor/price-rules", {}, clinic.getActivePriceRules], ["/doctor/payments", {}, clinic.getPayments],
       ["/doctor/managed-price-rules", {}, clinic.getManagedPriceRules],

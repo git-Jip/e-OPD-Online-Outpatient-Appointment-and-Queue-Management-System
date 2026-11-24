@@ -122,15 +122,15 @@ try {
       ...["PENDING", "IN_REVIEW", "READY_FOR_RELEASE", "PENDING", "IN_REVIEW", "READY_FOR_RELEASE", "PENDING"].map((status, index) => ({ id: `medical-${index}`, status })),
       { id: "medical-released", status: "RELEASED" },
     ], summary: { total: 8 } },
-    priority: baselinePriority, payments: baselinePayments,
+    priority: baselinePriority, payments: baselinePayments, patients: { totalPatients: 205 },
   };
   let state = baseline;
   const failures = new Set();
-  const sources = ["active", "today", "medical", "priority", "payments"];
+  const sources = ["active", "today", "medical", "priority", "payments", "patients"];
   let gate = null;
   const sourceKey = url => {
     if (url.pathname === "/api/doctor/appointments") return url.searchParams.get("scope") === "ACTIVE" ? "active" : url.searchParams.get("view") === "TODAY" ? "today" : null;
-    return ({ "/api/doctor/medical-requests": "medical", "/api/doctor/priority-requests": "priority", "/api/doctor/payments": "payments" })[url.pathname] ?? null;
+    return ({ "/api/doctor/medical-requests": "medical", "/api/doctor/priority-requests": "priority", "/api/doctor/payments": "payments", "/api/doctor/patients": "patients" })[url.pathname] ?? null;
   };
   await page.route("**/api/**", async route => {
     const request = route.request();
@@ -140,7 +140,10 @@ try {
       return route.fulfill({ status: 405, json: { message: "Dashboard must not change records." } });
     }
     const source = sourceKey(url);
-    assert.ok(sources.includes(source), "Secretary dashboard should use only its five existing data sources.");
+    assert.ok(sources.includes(source), "Secretary dashboard should use only its authorized data sources.");
+    if (source === "patients") {
+      assert.deepEqual(Object.fromEntries(url.searchParams), { records: "COMPLETED", summary: "true" });
+    }
     if (source === "active") assert.equal(url.searchParams.has("view"), false);
     if (source === "today") assert.equal(url.searchParams.has("scope"), false);
     if (source === "priority") assert.equal(url.searchParams.get("status"), "PENDING");
@@ -153,7 +156,7 @@ try {
     const json = source === "active" || source === "today"
       ? { appointments: state[source], summary: { total: state[source].length } }
       : source === "medical" ? state.medical
-        : source === "priority" ? { requests: state.priority } : { payments: state.payments };
+        : source === "priority" ? { requests: state.priority } : source === "patients" ? state.patients : { payments: state.payments };
     return route.fulfill({ json });
   });
   const nextResponses = () => Promise.all(sources.map(source =>
@@ -181,7 +184,8 @@ try {
     payments: attention.getByRole("link", { name: "Billing and payments", exact: true }),
   };
   await expect(page.getByRole("heading", { level: 1, name: /Emmanuel/ })).toBeVisible();
-  for (const [label, value] of [["Appointments today", "5"], ["Waiting in clinic", "4"], ["Completed today", "2"], ["Upcoming appointments", "2"]]) await expect(metric(label)).toHaveText(value);
+  for (const [label, value] of [["Appointments today", "5"], ["Waiting in clinic", "4"], ["Total patients", "205"], ["Upcoming appointments", "2"]]) await expect(metric(label)).toHaveText(value);
+  await expect(overview.getByText("Completed today", { exact: true })).toHaveCount(0);
   for (const [source, value] of [["priority", "2"], ["medical", "7"], ["payments", "2"]]) await expect(taskCounts[source]).toHaveText(value);
   await expect(taskLinks.priority).toHaveAttribute("href", "/secretary/priorities");
   await expect(taskLinks.medical).toHaveAttribute("href", "/secretary/medical-requests");
@@ -221,13 +225,14 @@ try {
   await page.setViewportSize({ width: 1440, height: 1000 });
 
   // Each failed source disables only the counts and panels that depend on it.
-  const baselineMetrics = { "Appointments today": "5", "Waiting in clinic": "4", "Completed today": "2", "Upcoming appointments": "2" };
+  const baselineMetrics = { "Appointments today": "5", "Waiting in clinic": "4", "Total patients": "205", "Upcoming appointments": "2" };
   for (const source of sources) {
     failures.clear();
     failures.add(source);
     await update();
     for (const [label, value] of Object.entries(baselineMetrics)) {
-      const affected = source === "today" ? label !== "Upcoming appointments" : source === "active" && label === "Upcoming appointments";
+      const affected = source === "today" ? ["Appointments today", "Waiting in clinic"].includes(label)
+        : source === "patients" ? label === "Total patients" : source === "active" && label === "Upcoming appointments";
       await expect(metric(label)).toHaveText(affected ? "—" : value);
     }
     for (const [task, value] of [["priority", "2"], ["medical", "7"], ["payments", "2"]]) {
@@ -247,7 +252,7 @@ try {
   }
 
   failures.clear();
-  state = { active: [], today: [], medical: emptyMedical, priority: [], payments: [] };
+  state = { active: [], today: [], medical: emptyMedical, priority: [], payments: [], patients: { totalPatients: 0 } };
   await update();
   for (const label of Object.keys(baselineMetrics)) await expect(metric(label)).toHaveText("0");
   for (const counter of Object.values(taskCounts)) await expect(counter).toHaveText("0");
@@ -257,7 +262,7 @@ try {
   await expect(page.getByRole("alert")).toHaveCount(0);
   await page.screenshot({ path: path.join(screenshots, "empty-dashboard.png"), fullPage: true, animations: "disabled" });
 
-  // Automatic events share one in-flight five-source update and apply a called clinic patient.
+  // Automatic events share one in-flight update and apply a called clinic patient.
   state = { ...state, today: [
     visit("called-clinic", "Yara Perez", "SCHEDULE", "IN_QUEUE", "CALLED", 18, 1),
     visit("waiting-booking", "Waiting appointment", "APPOINTMENT", "IN_QUEUE", "WAITING", 983, 4, today, "10:00"),
@@ -270,7 +275,7 @@ try {
   const beforeCoalescing = reads.length;
   const coalesced = nextResponses();
   await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("clinic:refresh")));
-  await expect.poll(() => reads.length).toBe(beforeCoalescing + 5);
+  await expect.poll(() => reads.length).toBe(beforeCoalescing + sources.length);
   await page.evaluate(() => {
     globalThis.dispatchEvent(new globalThis.Event("clinic:refresh"));
     globalThis.dispatchEvent(new globalThis.Event("clinic:refresh"));
@@ -287,7 +292,7 @@ try {
   assert.ok(liveAppointments.indexOf("Serving appointment") < liveAppointments.indexOf("Called appointment") && liveAppointments.indexOf("Called appointment") < liveAppointments.indexOf("Waiting appointment"), "Appointment preview must prioritize serving, called and waiting patients ahead of earlier unarrived reservations.");
   await expect(appointments.getByText("Unarrived appointment", { exact: true })).toHaveCount(0);
   for (const internalNumber of ["983", "984", "985"]) await expect(appointments.getByText(internalNumber, { exact: true })).toHaveCount(0);
-  assert.equal(reads.length, beforeCoalescing + 5);
+  assert.equal(reads.length, beforeCoalescing + sources.length);
 
   // Hidden tabs do not poll; visibility return and the next visible interval refresh immediately.
   state = { ...state, active: [future], today: [visit("serving-appointment", "Zara Castillo", "APPOINTMENT", "IN_CONSULTATION", "SERVING", 982, 1)] };
@@ -307,10 +312,10 @@ try {
   await expect(clinic.getByText("No clinic consultation in progress", { exact: true })).toBeVisible();
   await expect(metric("Appointments today")).toHaveText("1");
   await expect(metric("Upcoming appointments")).toHaveText("1");
-  assert.equal(reads.length, beforeHidden + 5);
+  assert.equal(reads.length, beforeHidden + sources.length);
   state = { ...state, active: [future, baselineActive[1]] };
   await page.clock.fastForward(30_000);
-  await expect.poll(() => reads.length).toBe(beforeHidden + 10);
+  await expect.poll(() => reads.length).toBe(beforeHidden + 2 * sources.length);
   await expect(metric("Upcoming appointments")).toHaveText("2");
   assert.deepEqual(writes, []);
   assert.deepEqual(errors, []);

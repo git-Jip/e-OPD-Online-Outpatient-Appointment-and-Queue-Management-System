@@ -25,7 +25,7 @@ The Dashboard Date Control submodule lets staff select the operational date used
 
 ### 1.1.2 Operational Metrics
 
-The Operational Metrics submodule summarizes appointments, active queue entries, pending priority reviews, payment work, and report readiness for the selected date.
+The Operational Metrics submodule shows Visits and In queue for the selected clinic date, Total patients in OPD across all dates and OPD doctors, and the signed-in staff member's Reports ready across all dates. Total patients in OPD replaces Completed visits and counts unique, unarchived patient records from the OPD patient directory, including registered patients who have not yet completed a visit. A returning patient or a patient seen by multiple doctors counts once. Only verified record connections consolidate linked records; matching names or shared phone numbers alone do not combine different patients. The server calculates the full total independently of list pagination. Failed counts display an unavailable value instead of zero. Prepared offline devices show the most recently saved total.
 
 ### 1.1.3 Action Items
 

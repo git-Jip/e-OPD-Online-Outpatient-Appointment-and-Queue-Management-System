@@ -2270,6 +2270,7 @@ export async function listDoctorPatients(userId, query) {
     if (query.cursor) {
       throw new AppError("Patient page cursor is invalid. Start at the first page.", 400);
     }
+    if (query.summary === "true") return { totalPatients: 0 };
     return query.pageSize
       ? { patients: [], pageInfo: { nextCursor: null } }
       : [];
@@ -2297,6 +2298,9 @@ export async function listDoctorPatients(userId, query) {
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: search ? 50 : 200,
   };
+  if (query.summary === "true") {
+    return { totalPatients: await prisma.patient.count({ where: patientQuery.where }) };
+  }
   const page = query.pageSize
     ? await findPatientDirectoryPage(prisma, {
         where: patientQuery.where,

@@ -2701,7 +2701,7 @@ export function PaymentWorkspacePage({
                     <div className="flex items-center justify-between gap-3">
                       <div>
                         <p className="text-xs uppercase tracking-wide text-ink-soft">
-                          Additional services
+                          Additional
                         </p>
                         <p className="mt-1 text-sm text-ink-soft">
                           Enter the service name, unit price, and quantity.
@@ -2784,26 +2784,13 @@ export function PaymentWorkspacePage({
                   </div>
 
                   <div className="rounded-lg bg-canvas-soft p-3">
-                    <div className="flex items-center justify-between gap-4 text-sm">
-                      <span className="text-ink-soft">Subtotal</span>
-                      <span className="tabular-nums text-ink">
-                        {money(computedSubtotal)}
-                      </span>
-                    </div>
-                    <div className="mt-2 flex items-center justify-between gap-4">
+                    <div className="flex items-center justify-between gap-4">
                       <span className="text-sm text-ink-soft">Amount due</span>
                       <span className="tabular-nums text-lg font-semibold text-ink">
                         {money(computedDue)}
                       </span>
                     </div>
                   </div>
-
-                  {!selectedPaymentIsPosted ? (
-                    <p className="rounded-lg border border-brand-100 bg-brand-50 px-3 py-2 text-sm font-semibold text-brand-800">
-                      Save charges once to make the final bill available in the
-                      patient&apos;s Payments page. Payment is recorded separately.
-                    </p>
-                  ) : null}
 
                   <div className="flex justify-end gap-2">
                     <button

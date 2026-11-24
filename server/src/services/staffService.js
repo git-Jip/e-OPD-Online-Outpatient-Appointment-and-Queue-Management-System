@@ -348,6 +348,7 @@ export async function searchPatients(search, view = "ACTIVE", paging = {}) {
     if (paging.cursor) {
       throw new AppError("Patient page cursor is invalid. Start at the first page.", 400);
     }
+    if (paging.summary === "true") return { totalPatients: 0 };
     return paging.pageSize
       ? { patients: [], pageInfo: { nextCursor: null } }
       : [];
@@ -380,6 +381,9 @@ export async function searchPatients(search, view = "ACTIVE", paging = {}) {
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: trimmedSearch ? 20 : 200,
   };
+  if (paging.summary === "true") {
+    return { totalPatients: await prisma.patient.count({ where: patientQuery.where }) };
+  }
   const page = paging.pageSize
     ? await findPatientDirectoryPage(prisma, {
         where: patientQuery.where,
