@@ -157,8 +157,8 @@ try {
   await updateSecretaryQueueEntryStatus(secretary.id, rows[6].queue.id, "SKIPPED");
   assert.equal(await rotation(), 0, "Skipping an uncalled entry must not consume a turn.");
 
-  // Real OPD walk-in registration: claims are pending, each entry appends, and
-  // only the selected doctor's secretary approval changes placement.
+  // Counter arrivals without a selected priority append normally. Add legacy
+  // pending claims explicitly to exercise deferred secretary review and races.
   const forwardDate = "2098-04-15";
   mock.timers.setTime(new Date(`${forwardDate}T09:45:00+08:00`).getTime());
   await prisma.doctorSchedule.create({ data: {
@@ -171,12 +171,17 @@ try {
   async function registerForward(number) {
     const registration = await registerWalkIn(staff.id, {
       doctorId: doctor.id, existingPatientId: rows[number - 1].user.patient.id,
-      appointmentDate: forwardDate, bookingPath: "SCHEDULE", priorityCategory: "PERSON_WITH_DISABILITY",
+      appointmentDate: forwardDate, bookingPath: "SCHEDULE",
       checkupConcern: "Test concern",
     });
     assert.equal(registration.queueNumber, number);
     const queue = await prisma.queue.findUniqueOrThrow({ where: { appointmentId: registration.appointmentId }, include: { priorityRequest: true } });
     assert.equal(queue.status, "WAITING");
+    assert.equal(queue.priorityRequest, null);
+    queue.priorityRequest = await prisma.priorityRequest.create({ data: {
+      patientId: rows[number - 1].user.patient.id, appointmentId: registration.appointmentId,
+      queueEntryId: queue.id, category: "PERSON_WITH_DISABILITY",
+    } });
     assert.equal(queue.priorityRequest.status, "PENDING");
     forwardRows.push({ queue, appointmentId: registration.appointmentId, user: rows[number - 1].user });
   }
@@ -198,7 +203,7 @@ try {
   const approveForward = number => verifySecretaryPriorityRequest(secretary.id, forwardRows[number - 1].queue.priorityRequest.id, { status: "APPROVED" });
   for (let number = 1; number <= 8; number++) await registerForward(number);
   const pendingWalkIns = await listSecretaryPriorityRequests(secretary.id, { status: "PENDING" });
-  assert.deepEqual(new Set(pendingWalkIns.map(request => request.id)), new Set(forwardRows.map(row => row.queue.priorityRequest.id)), "Staff-created claims must be visible to the assigned doctor's secretary.");
+  assert.deepEqual(new Set(pendingWalkIns.map(request => request.id)), new Set(forwardRows.map(row => row.queue.priorityRequest.id)), "Legacy pending claims must remain visible to the assigned doctor's secretary.");
   await expectForwardOrder([1, 2, 3, 4, 5, 6, 7, 8]);
   // Simultaneous near-front approvals must preserve both positions.
   await Promise.all([approveForward(2), approveForward(3)]);

@@ -393,9 +393,9 @@ export async function registerWalkInVisit({
       throw error;
     }
 
-    // Only the secretary registration service enables this trusted option.
-    // Its explicit category selection records the in-person verification;
-    // other registration paths still create a pending claim.
+    // The OPD staff and secretary services enable this trusted option.
+    // Their explicit category selection records the in-person verification;
+    // this decision is never taken from the request payload.
     const verifiedPriority = verifyPriorityInPerson && input.priorityCategory
       ? await transaction.priorityRequest.create({
           data: {

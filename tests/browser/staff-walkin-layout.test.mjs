@@ -290,8 +290,8 @@ try {
   await expect(page.getByRole("heading", { name: "Connect an online account", exact: true })).toBeVisible();
   assert.equal(writes.length, 0, "Selecting a patient must not register a visit.");
   await choose("Priority type", "PERSON_WITH_DISABILITY");
-  await expect(page.getByText("Priority remains pending until the Secretary verifies the patient's supporting ID or condition.", { exact: true })).toBeVisible();
-  await expect(page.getByText(/Priority is granted when you register the visit/u)).toHaveCount(0);
+  await expect(page.getByText("Select a priority category only after checking the patient's ID or condition. Priority is granted when you register the visit.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Priority remains pending until the Secretary verifies the patient's supporting ID or condition.", { exact: true })).toHaveCount(0);
   await choose("Priority type", "");
   await choose("Visit type", "APPOINTMENT");
   const bookAppointment = page.getByRole("button", { name: "Book appointment", exact: true });
@@ -324,6 +324,7 @@ try {
   await concernFields.getByRole("checkbox", { name: "Medication review", exact: true }).check();
   await concernFields.getByRole("checkbox", { name: "Other concern", exact: true }).check();
   await concernFields.getByRole("textbox", { name: "Describe your concern", exact: true }).fill("Follow-up consultation");
+  await choose("Priority type", "PERSON_WITH_DISABILITY");
   await submit.click();
   await expect(page.getByRole("status").filter({ hasText: "Patient registered successfully. Queue number: 18." })).toBeVisible();
   assert.equal(writes[0].reasonForVisit, "Follow-up visit; Medication review; Other concern: Follow-up consultation");
@@ -333,6 +334,8 @@ try {
   await expect(page.getByRole("region", { name: "Choose clinic", exact: true })).toBeVisible();
   await expect(page.getByText("Queue number issued", { exact: true })).toHaveCount(0);
   assert.equal(writes[0].existingPatientId, patient.id);
+  assert.equal(writes[0].priorityCategory, "PERSON_WITH_DISABILITY");
+  for (const field of ["verifyPriorityInPerson", "verifiedById", "status"]) assert.equal(writes[0][field], undefined);
   assert.equal(writes[0].invitePatient, false); assertSchedulePayload(writes[0]);
   await expect(page.getByRole("heading", { name: "Patient information", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Register another walk-in", exact: true })).toHaveCount(0);
@@ -488,6 +491,7 @@ try {
   assert.ok(await page.evaluate(() => window.document.documentElement.scrollWidth <= window.innerWidth), "New-patient fields and appointment controls must fit 320px.");
   await page.screenshot({ path: path.join(temporaryDirectory, "walkin-mobile.png"), fullPage: true });
   await page.setViewportSize({ width: 1440, height: 1000 });
+  await choose("Priority type", "PERSON_WITH_DISABILITY");
   await bookAppointment.click();
   await expect(page.getByRole("heading", { name: "This patient may already be registered", exact: true })).toBeVisible();
   await expect(firstName).toHaveValue("Dana");
@@ -501,6 +505,7 @@ try {
   assert.equal(writes[2].confirmedNewPerson, true); assert.equal(writes[2].inviteEmail, "dana@example.test");
   assert.equal(writes[1].newPatient.middleName, "Rivera"); assert.equal(writes[2].newPatient.middleName, "Rivera");
   assert.equal(writes[2].doctorId, secondDoctorId); assert.equal(writes[2].invitePatient, true);
+  assert.equal(writes[2].priorityCategory, "PERSON_WITH_DISABILITY");
   assert.equal(writes[2].appointmentDate, appointmentDate);
   assert.equal(writes[2].bookingPath, "APPOINTMENT"); assert.equal(writes[2].startTime, "14:00"); assert.equal(writes[2].endTime, "14:30");
   await expect(page.getByText("Ask the patient to open their email invitation and create a password. Their hospital record will be connected when account setup is finished.", { exact: true })).toBeVisible();

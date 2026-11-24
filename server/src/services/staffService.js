@@ -504,6 +504,7 @@ export async function registerWalkIn(userId, input, clientOrigin) {
     auditAction: "WALK_IN_REGISTERED",
     input,
     clientOrigin,
+    verifyPriorityInPerson: true,
   });
 }
 

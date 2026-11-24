@@ -19,6 +19,7 @@ export function StaffWalkInPage() {
       queueLinkTo="/staff/appointments"
       allowPatientInvitation
       allowPatientConnection
+      verifyPriorityOnRegistration
     />
   );
 }
