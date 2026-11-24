@@ -56,6 +56,9 @@ try {
   const errors = [], unexpected = [], reads = [], queueReads = [], writes = [];
   page.on("pageerror", (error) => errors.push(error.message));
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const addDays = (date, count) => new Date(Date.parse(`${date}T00:00:00Z`) + count * 86400000).toISOString().slice(0, 10);
+  const futureDate = addDays(today, 5);
+  const pastDate = addDays(today, -3);
   const doctors = [
     { id: "10000000-0000-4000-8000-000000000001", name: "Dr. Mira Example", specialization: "Internal medicine", roomNumber: "101" },
     { id: "10000000-0000-4000-8000-000000000002", name: "Dr. Paolo Sample", specialization: "Pediatrics", roomNumber: "102" },
@@ -75,6 +78,7 @@ try {
   }));
   activeAppointments.push(appointment(50, { bookingPath: "SCHEDULE", patient: { id: "schedule-only", name: "Schedule Only Patient", contactNumber: "09170000050" } }));
   activeAppointments[0].priority = { category: "SENIOR_CITIZEN", status: "APPROVED" };
+  activeAppointments.push(appointment(60, { appointmentDate: futureDate }));
   const closedStatuses = ["COMPLETED", "CANCELLED", "REJECTED", "NO_SHOW", "EXPIRED"];
   const historyAppointments = Array.from({ length: 12 }, (_, index) => appointment(index + 101, {
     status: closedStatuses[index % closedStatuses.length], bookingPath: index % 2 ? "SCHEDULE" : "APPOINTMENT",
@@ -82,6 +86,7 @@ try {
     reasonForVisit: `Historical concern ${index}`, diagnosis: index % 5 === 0 ? `Recorded diagnosis ${index}` : null,
     cancellationReason: index % 5 === 1 ? "Patient requested cancellation" : null,
   }));
+  historyAppointments.push(appointment(130, { appointmentDate: pastDate, status: "COMPLETED", bookingPath: "SCHEDULE" }));
   const queueEntry = (index, name, queueNumber, status, changes = {}) => ({
     id: `entry-${index}`, queueNumber, status, boardPosition: index,
     patient: { id: `queue-patient-${index}`, name, contactNumber: `0917111${String(index).padStart(4, "0")}` },
@@ -103,7 +108,7 @@ try {
     ] },
   ];
 
-  let holdNextRead = false, releaseRead, notifyHeld;
+  let holdNextRead = false, releaseRead, notifyHeld, failVisitDates = false;
   let heldStarted, readHold;
   const prepareHeldRead = () => {
     heldStarted = new Promise((resolve) => { notifyHeld = resolve; });
@@ -118,6 +123,27 @@ try {
       return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ message: "The monitor must be read-only" }) });
     }
     if (url.pathname === "/api/staff/doctors") return reply({ doctors });
+    if (url.pathname === "/api/staff/visit-monitor/dates") {
+      if (failVisitDates) return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ message: "Visit date lookup unavailable" }) });
+      const query = Object.fromEntries(url.searchParams);
+      assert.equal(query.date, undefined); assert.equal(query.cursor, undefined);
+      if (query.view === "QUEUE") return reply({ dates: [...new Set(sessions.filter(session =>
+        (!query.doctorId || session.doctor.id === query.doctorId) &&
+        (!query.specialization || session.doctor.specialization === query.specialization) &&
+        [...session.entries, ...(session.currentPatient ? [session.currentPatient] : [])].some(entry =>
+          (entry.appointment.bookingPath === "SCHEDULE" && ["WAITING", "CALLED", "SERVING", "SKIPPED"].includes(entry.status) || ["CALLED", "SERVING"].includes(entry.status)) &&
+          `${entry.patient.name} ${entry.patient.contactNumber}`.toLowerCase().includes((query.patient ?? "").toLowerCase())))
+        .map(session => session.queueDate))] });
+      const source = query.view === "HISTORY" ? historyAppointments : activeAppointments;
+      return reply({ dates: [...new Set(source.filter(visit =>
+        (query.view !== "APPOINTMENTS" || visit.bookingPath === "APPOINTMENT") &&
+        (!query.bookingPath || visit.bookingPath === query.bookingPath) &&
+        (!query.doctorId || visit.doctor.id === query.doctorId) &&
+        (!query.specialization || visit.doctor.specialization === query.specialization) &&
+        (!query.status || visit.status === query.status) && (!query.source || visit.source === query.source) &&
+        `${visit.patient.name} ${visit.patient.contactNumber}`.toLowerCase().includes((query.patient ?? "").toLowerCase()))
+        .map(visit => visit.appointmentDate))] });
+    }
     if (url.pathname === "/api/staff/appointments") {
       const query = Object.fromEntries(url.searchParams); reads.push(query);
       if (holdNextRead) { holdNextRead = false; notifyHeld(); await readHold; }
@@ -165,6 +191,18 @@ try {
   };
   const chooseDoctor = (text, value) => choose(doctorFilter, text, value);
   const closeDialog = async () => page.getByRole("dialog").getByRole("button", { name: /^Close/iu }).click();
+  const selectVisitDate = async (date, target = page) => {
+    await target.getByRole("button", { name: "Visit date", exact: true }).click();
+    const calendar = target.getByRole("dialog", { name: "Choose visit date", exact: true });
+    for (let count = 0; count < 24; count++) {
+      const month = (await calendar.locator("[data-date]").first().getAttribute("data-date")).slice(0, 7);
+      if (month === date.slice(0, 7)) break;
+      await calendar.getByRole("button", { name: month < date.slice(0, 7) ? "Next month" : "Previous month", exact: true }).click();
+    }
+    await expect(calendar.locator(`[data-date="${date}"]`)).toBeEnabled();
+    await calendar.locator(`[data-date="${date}"]`).click();
+    await expect(calendar).toHaveCount(0);
+  };
 
   await expect(page.getByRole("heading", { name: "Visits & Queue", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Appointments", exact: true })).toBeVisible();
@@ -217,11 +255,35 @@ try {
   await expect(page.getByText("No booked appointments found", { exact: true })).toBeVisible();
   assert.equal(reads.at(-1).source, "WALK_IN"); assert.equal(reads.at(-1).bookingPath, "APPOINTMENT");
   await choose(sourceFilter, "All sources", ""); await expect(row("Booked Patient 01")).toBeVisible();
-  const visitDate = page.getByLabel("Visit date", { exact: true });
-  await visitDate.fill("2020-01-01");
-  await expect(page.getByText("No booked appointments found", { exact: true })).toBeVisible();
-  assert.equal(reads.at(-1).date, "2020-01-01");
-  await visitDate.fill(today); await expect(row("Booked Patient 01")).toBeVisible();
+  const visitDate = page.getByRole("button", { name: "Visit date", exact: true });
+  await expect(page.locator('input[type="date"]')).toHaveCount(0);
+  await visitDate.click();
+  const calendar = page.getByRole("dialog", { name: "Choose visit date", exact: true });
+  await expect(calendar.locator(`[data-date="${today}"]`)).toBeEnabled();
+  const disabledDate = calendar.locator("[data-date]:disabled").first();
+  await disabledDate.click({ force: true });
+  await expect(calendar).toBeVisible();
+  await expect(visitDate).toHaveAttribute("data-value", today);
+  await calendar.getByRole("button", { name: "Next month", exact: true }).click();
+  await calendar.getByRole("button", { name: "Next month", exact: true }).click();
+  assert.equal(await calendar.locator("[data-date]:enabled").count(), 0, "Empty months remain browsable with every date disabled.");
+  await calendar.press("Escape");
+  await expect(visitDate).toBeFocused();
+  await selectVisitDate(futureDate);
+  await expect(row("Booked Patient 60")).toBeVisible();
+  assert.equal(reads.at(-1).date, futureDate);
+  await selectVisitDate(today); await expect(row("Booked Patient 01")).toBeVisible();
+  prepareHeldRead();
+  await search.fill("Booked Patient 03"); await heldStarted;
+  await visitDate.click();
+  assert.equal(await calendar.locator("[data-date]:enabled").count(), 0, "A changed filter cannot reuse dates from the previous result while loading.");
+  await expect(calendar.getByText("Checking visit dates...", { exact: true })).toBeVisible();
+  await calendar.press("Escape"); releaseRead();
+  await expect(row("Booked Patient 03")).toBeVisible();
+  await visitDate.click();
+  await expect(calendar.locator(`[data-date="${today}"]`)).toBeEnabled();
+  if (futureDate.startsWith(today.slice(0, 7))) await expect(calendar.locator(`[data-date="${futureDate}"]`)).toBeDisabled();
+  await calendar.press("Escape"); await search.fill(""); await expect(row("Booked Patient 01")).toBeVisible();
 
   // A background refresh keeps the last successful appointment rows visible.
   prepareHeldRead();
@@ -307,6 +369,11 @@ try {
   await page.getByRole("button", { name: "History", exact: true }).click();
   await expect(row("History Patient 01")).toBeVisible();
   assert.equal(reads.at(-1).view, "HISTORY"); assert.equal(reads.at(-1).bookingPath, undefined);
+  await selectVisitDate(pastDate);
+  await expect(row("Booked Patient 130")).toBeVisible();
+  await page.getByRole("button", { name: "Clear date", exact: true }).click();
+  await expect(row("History Patient 01")).toBeVisible();
+  assert.equal(reads.at(-1).date, undefined);
   for (const label of ["COMPLETED", "CANCELLED", "REJECTED", "NO SHOW", "EXPIRED"]) await expect(table()).toContainText(label);
   await row("History Patient 01").getByRole("button").click();
   await expect(page.getByRole("dialog")).toContainText("Recorded diagnosis 0");
@@ -335,7 +402,29 @@ try {
   await expect(page.getByRole("dialog")).toBeVisible();
   assert.equal(await page.evaluate(() => window.document.documentElement.scrollWidth <= window.innerWidth), true, "Visit details must fit 320px.");
   await closeDialog();
+  await visitDate.click();
+  await expect(calendar.locator(`[data-date="${today}"]`)).toBeEnabled();
+  assert.equal(await page.evaluate(() => window.document.documentElement.scrollWidth <= window.innerWidth), true, "The visit calendar must fit a 320px viewport.");
+  await page.screenshot({ path: path.join(temporaryDirectory, "staff-visit-calendar-mobile.png"), fullPage: true });
+  await calendar.press("Escape");
   await page.screenshot({ path: path.join(temporaryDirectory, "staff-visits-mobile.png"), fullPage: true });
+
+  // A failed initial lookup leaves dates disabled and can be retried safely.
+  failVisitDates = true;
+  const retryPage = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "Asia/Manila" });
+  await retryPage.route("**/api/**", routeApi);
+  await retryPage.goto(`${origin}/staff/appointments`);
+  await expect(retryPage.getByRole("alert")).toContainText("Visit date lookup unavailable");
+  await retryPage.getByRole("button", { name: "Visit date", exact: true }).click();
+  const retryCalendar = retryPage.getByRole("dialog", { name: "Choose visit date", exact: true });
+  assert.equal(await retryCalendar.locator("[data-date]:enabled").count(), 0);
+  await expect(retryCalendar.getByText("Visit dates unavailable. Use Try again to reload.", { exact: true })).toBeVisible();
+  failVisitDates = false;
+  await retryPage.getByRole("button", { name: "Try again", exact: true }).click();
+  await expect(retryPage.getByRole("table")).toContainText("Booked Patient 01");
+  await retryPage.getByRole("button", { name: "Visit date", exact: true }).click();
+  await expect(retryCalendar.locator(`[data-date="${today}"]`)).toBeEnabled();
+  await retryPage.close();
 
   // An open page follows the hospital day only while the user is viewing today's date.
   const midnightPage = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "Asia/Manila" });
@@ -343,24 +432,23 @@ try {
   await midnightPage.route("**/api/**", routeApi);
   await midnightPage.clock.install({ time: new Date(`${today}T15:59:45Z`) });
   await midnightPage.goto(`${origin}/staff/appointments`);
-  const midnightDate = midnightPage.getByLabel("Visit date", { exact: true });
-  await expect(midnightDate).toHaveValue(today);
-  const addDays = (date, count) => new Date(Date.parse(`${date}T00:00:00Z`) + count * 86400000).toISOString().slice(0, 10);
+  const midnightDate = midnightPage.getByRole("button", { name: "Visit date", exact: true });
+  await expect(midnightDate).toHaveAttribute("data-value", today);
   await midnightPage.clock.runFor(31000);
-  await expect(midnightDate).toHaveValue(addDays(today, 1));
+  await expect(midnightDate).toHaveAttribute("data-value", addDays(today, 1));
   await expect.poll(() => reads.at(-1).date).toBe(addDays(today, 1));
   const chosenDate = addDays(today, 5);
-  await midnightDate.fill(chosenDate);
+  await selectVisitDate(chosenDate, midnightPage);
   await expect.poll(() => reads.at(-1).date).toBe(chosenDate);
   await midnightPage.clock.setSystemTime(new Date(`${addDays(today, 1)}T15:59:45Z`));
   await midnightPage.clock.runFor(31000);
-  await expect(midnightDate).toHaveValue(chosenDate);
+  await expect(midnightDate).toHaveAttribute("data-value", chosenDate);
   await expect.poll(() => reads.at(-1).date).toBe(chosenDate);
   await midnightPage.getByRole("button", { name: "History", exact: true }).click();
-  await expect(midnightDate).toHaveValue("");
+  await expect(midnightDate).toHaveAttribute("data-value", "");
   await midnightPage.clock.setSystemTime(new Date(`${addDays(today, 2)}T15:59:45Z`));
   await midnightPage.clock.runFor(31000);
-  await expect(midnightDate).toHaveValue("");
+  await expect(midnightDate).toHaveAttribute("data-value", "");
   assert.equal(reads.at(-1).date, undefined, "Unfiltered history must not acquire a date at midnight.");
   await midnightPage.close();
   assert.deepEqual(errors, []); assert.deepEqual(unexpected, []); assert.deepEqual(writes, []);

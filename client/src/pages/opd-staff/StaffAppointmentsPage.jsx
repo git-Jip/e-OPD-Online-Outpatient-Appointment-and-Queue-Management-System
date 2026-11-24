@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FormDialog } from "../../components/common/FormDialog.jsx";
+import { AppointmentDatePicker } from "../../components/appointments/AppointmentDatePicker.jsx";
 import { Pager } from "../../components/common/Pager.jsx";
 import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import { LineIcon } from "../../components/navigation/LineIcon.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
-import { getStaffAppointmentsPage, getStaffDoctors, getStaffQueueMonitor } from "../../services/staffService.js";
+import { getStaffAppointmentsPage, getStaffDoctors, getStaffQueueMonitor, getStaffVisitDates } from "../../services/staffService.js";
 import { formatLongDate, getHospitalDateText } from "../../utils/date.js";
 import { formatStatusLabel } from "../../utils/statusTone.js";
 import { StaffClinicQueue } from "./StaffClinicQueue.jsx";
@@ -46,7 +47,7 @@ export function StaffAppointmentsPage() {
   }));
   const [search, setSearch] = useState("");
   const [moreFilters, setMoreFilters] = useState(false);
-  const [data, setData] = useState({ key: "", appointments: [], sessions: [], nextCursor: null });
+  const [data, setData] = useState({ key: "", appointments: [], sessions: [], dates: [], nextCursor: null });
   const [doctors, setDoctors] = useState([]);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState(null);
@@ -65,7 +66,7 @@ export function StaffAppointmentsPage() {
         ...(query.doctorId ? { doctorId: query.doctorId } : {}),
         ...(query.specialization ? { specialization: query.specialization } : {}),
       };
-      const [result, availableDoctors] = await Promise.all([
+      const [result, availableDoctors, dates] = await Promise.all([
         query.view === "QUEUE" ? getStaffQueueMonitor(common) : getStaffAppointmentsPage({
           ...common, view: query.view === "HISTORY" ? "HISTORY" : "ACTIVE",
           ...(query.view === "APPOINTMENTS" ? { bookingPath: "APPOINTMENT" } : query.bookingPath ? { bookingPath: query.bookingPath } : {}),
@@ -73,9 +74,18 @@ export function StaffAppointmentsPage() {
           ...(query.status ? { status: query.status } : {}), ...(query.cursor ? { cursor: query.cursor } : {}), limit: pageSize,
         }),
         getStaffDoctors(),
+        getStaffVisitDates({
+          view: query.view, ...(query.doctorId ? { doctorId: query.doctorId } : {}),
+          ...(query.specialization ? { specialization: query.specialization } : {}),
+          ...(query.patient ? { patient: query.patient } : {}),
+          ...(query.view !== "QUEUE" ? {
+            ...(query.source ? { source: query.source } : {}), ...(query.status ? { status: query.status } : {}),
+            ...(query.bookingPath ? { bookingPath: query.bookingPath } : {}),
+          } : {}),
+        }),
       ]);
       if (request.id !== requestId.current) return;
-      setData({ key: dataKey, appointments: result.appointments ?? [], sessions: result.sessions ?? [], nextCursor: result.nextCursor ?? null });
+      setData({ key: dataKey, appointments: result.appointments ?? [], sessions: result.sessions ?? [], dates, nextCursor: result.nextCursor ?? null });
       setSelected((current) => {
         if (!current) return null;
         const stillVisible = current.type === "queue"
@@ -129,6 +139,7 @@ export function StaffAppointmentsPage() {
 
   const specializations = useMemo(() => [...new Set(doctors.map((doctor) => doctor.specialization).filter(Boolean))].sort(), [doctors]);
   const matchingDoctors = doctors.filter((doctor) => !query.specialization || doctor.specialization === query.specialization);
+  const visitDates = new Set(initialLoading ? [] : data.dates.filter((date) => query.view !== "HISTORY" || date <= today));
 
   function updateFilter(name, value) {
     setSelected(null);
@@ -176,9 +187,13 @@ export function StaffAppointmentsPage() {
               <input aria-label="Search patients" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search name" className="w-full min-w-0 rounded-lg border border-hairline py-2.5 pl-9 pr-3 text-sm font-normal text-ink" />
             </span>
           </label>
-          <label className="min-w-0 text-xs font-medium text-ink-soft">{query.view === "HISTORY" ? "Visit date (optional)" : "Visit date"}
-            <input aria-label="Visit date" type="date" value={query.date} max={query.view === "HISTORY" ? today : undefined} onChange={(event) => updateFilter("date", event.target.value || (query.view === "HISTORY" ? "" : today))} className={fieldClass} />
-          </label>
+          <div className="min-w-0 text-xs font-medium text-ink-soft">
+            <p>{query.view === "HISTORY" ? "Visit date (optional)" : "Visit date"}</p>
+            <AppointmentDatePicker value={query.date} bookedDates={visitDates} dateLabel="Visit date"
+              dateHint={initialLoading ? error ? "Visit dates unavailable. Use Try again to reload." : "Checking visit dates..." : "Only dates with matching visits can be selected."}
+              onChange={(event) => updateFilter("date", event.target.value)} />
+            {query.view === "HISTORY" && query.date ? <button type="button" onClick={() => updateFilter("date", "")} className="mt-1 text-xs font-medium text-brand-800 underline">Clear date</button> : null}
+          </div>
           {query.view === "HISTORY" ? <label className="min-w-0 text-xs font-medium text-ink-soft">Visit type
             <SearchableSelect value={query.bookingPath} onChange={(event) => updateFilter("bookingPath", event.target.value)} className={fieldClass}><option value="">All visits</option><option value="APPOINTMENT">By appointment</option><option value="SCHEDULE">By schedule</option></SearchableSelect>
           </label> : null}

@@ -8,6 +8,43 @@ const doctor = { id: "doctor", name: "Fictional doctor" };
 const visit = { id: "visit", patient, doctor, appointmentDate: "2026-11-03", startTime: "08:00", status: "CONFIRMED", bookingPath: "APPOINTMENT" };
 const account = () => ({ user: { role: "OPD_STAFF" }, grant: {}, doctors: [doctor], responses: [], mappings: {}, outbox: [] });
 
+test("saved staff visit dates follow the view and filters without selected-date or page limits", () => {
+  const saved = account();
+  const url = "/staff/visit-monitor/dates";
+  assert.equal(canCacheRequest({ url }, saved.user), true);
+  assert.equal(canCacheRequest({ url }, { role: "PATIENT" }), false);
+  ingestResponse(saved, { url: "/staff/appointments" }, { appointments: [
+    { ...visit, id: "one", source: "ONLINE", appointmentDate: "2026-11-04" },
+    { ...visit, id: "two", source: "WALK_IN", appointmentDate: "2026-11-05" },
+    { ...visit, id: "schedule", source: "WALK_IN", bookingPath: "SCHEDULE", appointmentDate: "2026-11-06" },
+    { ...visit, id: "history", source: "WALK_IN", status: "COMPLETED", appointmentDate: "2026-11-07" },
+  ] });
+  const dates = params => localRead(saved, { url, params }).dates;
+  assert.deepEqual(dates({ view: "APPOINTMENTS", date: "2026-11-04", limit: 1 }), ["2026-11-04", "2026-11-05"]);
+  assert.deepEqual(dates({ view: "APPOINTMENTS", source: "WALK_IN" }), ["2026-11-05"]);
+  assert.deepEqual(dates({ view: "APPOINTMENTS", patient: "missing" }), []);
+  assert.deepEqual(dates({ view: "APPOINTMENTS", doctorId: "other" }), []);
+  assert.deepEqual(dates({ view: "HISTORY" }), ["2026-11-07"]);
+  assert.deepEqual(dates({ view: "HISTORY", bookingPath: "SCHEDULE" }), []);
+  const rows = localRead(saved, { url: "/staff/appointments", params: { view: "ACTIVE", bookingPath: "APPOINTMENT", source: "WALK_IN", patient: patient.name } }).appointments;
+  assert.deepEqual(rows.map(a => a.id), ["two"]);
+  assert.deepEqual(localRead(saved, { url: "/staff/appointments", params: { view: "HISTORY" } }).appointments.map(a => a.id), ["history"]);
+});
+
+test("saved clinic calendar dates exclude empty queues and completed rows while including the serving booked visit", () => {
+  const saved = account();
+  const entry = (id, bookingPath, status, name) => ({ id, status, queueNumber: 1, patient: { id, name }, appointment: { ...visit, id: `visit-${id}`, bookingPath } });
+  ingestResponse(saved, { url: "/staff/visit-monitor/queues" }, { sessions: [
+    { id: "current", doctor, queueDate: "2026-11-04", entries: [entry("waiting", "SCHEDULE", "WAITING", "Waiting patient")], currentPatient: entry("serving", "APPOINTMENT", "SERVING", "Serving patient") },
+    { id: "completed", doctor, queueDate: "2026-11-05", entries: [entry("done", "SCHEDULE", "COMPLETED", "Finished patient")] },
+    { id: "empty", doctor, queueDate: "2026-11-06", entries: [] },
+  ] });
+  const dates = patient => localRead(saved, { url: "/staff/visit-monitor/dates", params: { view: "QUEUE", patient } }).dates;
+  assert.deepEqual(dates(), ["2026-11-04"]);
+  assert.deepEqual(dates("Serving"), ["2026-11-04"]);
+  assert.deepEqual(dates("Finished"), []);
+});
+
 test("offline patient totals use the exact saved aggregate instead of a bounded patient list", () => {
   for (const [url, params] of [["/staff/patients", { summary: "true" }], ["/doctor/patients", { records: "COMPLETED", summary: "true" }]]) {
     const saved = account();

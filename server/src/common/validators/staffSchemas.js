@@ -85,6 +85,10 @@ export const queueQuerySchema = z.object({
   doctorId: z.string().uuid().optional(),
 });
 
+export const staffVisitDateQuerySchema = staffAppointmentQuerySchema
+  .omit({ date: true, cursor: true, limit: true, summary: true })
+  .extend({ view: z.enum(["APPOINTMENTS", "QUEUE", "HISTORY"]) });
+
 export const staffVisitMonitorQueueQuerySchema = queueQuerySchema.extend({
   specialization: optionalText(100),
 });

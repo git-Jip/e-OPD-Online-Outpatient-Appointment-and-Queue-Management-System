@@ -138,6 +138,8 @@ This figure illustrates the Appointments Module, which consists of Appointment F
 
 The Appointment Filters submodule allows staff to filter appointments by date, doctor, and appointment status, including expired records that have passed their appointment date.
 
+The Visits & Queue date filter uses the shared calendar. Only dates with visits matching the selected tab, doctor, specialization, patient search, and applicable visit-type, source, and status filters are selectable. Enabled dates cover all matching records independently of list pagination. Months without matching visits remain browsable with their dates disabled. History retains an optional date filter and Clear date action. Prepared offline devices enable dates from their saved visits.
+
 ### 1.4.2 Appointment List
 
 The Appointment List submodule displays appointment records with patient, doctor, appointment time, source, status, checkup concern, queue details, and priority information when present.
