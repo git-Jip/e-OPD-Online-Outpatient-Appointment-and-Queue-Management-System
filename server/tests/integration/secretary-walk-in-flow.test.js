@@ -419,8 +419,9 @@ async function main() {
       bookingPath: "SCHEDULE",
       appointmentDate: today,
       priorityCategory: "PERSON_WITH_DISABILITY",
-      verifyPriorityInPerson: true,
-      status: "APPROVED",
+      verifyPriorityInPerson: false,
+      status: "PENDING",
+      verifiedById: secretaryUserId,
     }),
   });
   const allowedStaffAppointment = await prisma.appointment.findUniqueOrThrow({
@@ -436,13 +437,24 @@ async function main() {
   assert.equal(allowedStaffAppointment.endTime, "23:59");
   const staffPriority = allowedStaffAppointment.queue.priorityRequest;
   assert.equal(staffPriority.category, "PERSON_WITH_DISABILITY");
-  assert.equal(staffPriority.status, "PENDING", "posted verification fields cannot approve a staff claim");
-  assert.equal(staffPriority.verifiedById, null);
-  assert.equal(staffPriority.verifiedAt, null);
-  assert.equal(staffPriority.verificationNote, null);
+  assert.equal(staffPriority.status, "APPROVED", "staff registration verifies priority regardless of posted verification fields");
+  assert.equal(staffPriority.verifiedById, staffUser.id);
+  assert.ok(Number.isFinite(staffPriority.verifiedAt?.getTime()));
+  assert.equal(staffPriority.verificationNote, "Verified in person during walk-in registration.");
+  const staffPriorityAudit = await prisma.auditTrail.findFirst({
+    where: { action: "PRIORITY_REQUEST_VERIFIED", entityId: staffPriority.id },
+  });
+  assert.equal(staffPriorityAudit.actorUserId, staffUser.id);
+  assert.equal(staffPriorityAudit.newValues.doctorId, doctorId);
+  assert.equal(await prisma.notification.count({
+    where: { appointmentId: allowedStaffWalkIn.appointmentId, title: "Priority approved" },
+  }), 1);
+  assert.equal(await prisma.notification.count({
+    where: { appointmentId: allowedStaffWalkIn.appointmentId, title: "New priority request" },
+  }), 0, "already verified staff priority must not request a secretary review");
 
-  // The approved first ticket anchors the next priority position at fourth.
-  // A newly approved fifth ticket advances there without crossing that anchor.
+  // The staff-verified fourth ticket anchors that priority position.
+  // A newly approved fifth ticket must not cross the existing anchor.
   const priorityWalkIn = await request("/doctor/walk-ins", {
     method: "POST",
     headers: secretaryHeaders,
@@ -463,11 +475,11 @@ async function main() {
     include: { queues: true },
   });
   const queueNumbers = new Map(prioritySession.queues.map((queue) => [queue.id, queue.queueNumber]));
-  assert.deepEqual(prioritySession.scheduleQueueOrder.map((id) => queueNumbers.get(id)), [1, 2, 3, 5, 4],
+  assert.deepEqual(prioritySession.scheduleQueueOrder.map((id) => queueNumbers.get(id)), [1, 2, 3, 4, 5],
     "registration must persist the approved priority placement in the same transaction");
 
   // Future appointments are confirmed outside the queue until check-in.
-  // In-person secretary priority is approved; staff priority awaits review.
+  // Both personnel roles verify priority during registration.
   const dayNames = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
   await prisma.doctorSchedule.createMany({
     data: [doctorId, otherDoctorId].map((scheduledDoctorId) => ({
@@ -491,12 +503,12 @@ async function main() {
     assert.ok(availability.appointmentTimes.some((slot) =>
       slot.startTime === "11:00" && slot.endTime === "11:10"));
   }
-  for (const [path, headers, extra, expectedPriorityStatus] of [
-    ["/doctor/walk-ins", secretaryHeaders, { existingPatientId: patientUser.patient.id }, "APPROVED"],
+  for (const [path, headers, extra, verifierId] of [
+    ["/doctor/walk-ins", secretaryHeaders, { existingPatientId: patientUser.patient.id }, secretaryUserId],
     ["/staff/walk-ins", staffHeaders, {
       doctorId: otherDoctorId,
       existingPatientId: outsidePatientUser.patient.id,
-    }, "PENDING"],
+    }, staffUser.id],
   ]) {
     const result = await request(path, {
       method: "POST",
@@ -522,17 +534,11 @@ async function main() {
       where: { appointmentId: appointment.id },
     });
     assert.equal(claim.category, "SENIOR_CITIZEN");
-    assert.equal(claim.status, expectedPriorityStatus);
+    assert.equal(claim.status, "APPROVED");
     assert.equal(claim.queueEntryId, null, "priority approval must not check in a future appointment");
-    if (expectedPriorityStatus === "APPROVED") {
-      assert.equal(claim.verifiedById, secretaryUserId);
-      assert.ok(Number.isFinite(claim.verifiedAt?.getTime()));
-      assert.equal(claim.verificationNote, "Verified in person during walk-in registration.");
-    } else {
-      assert.equal(claim.verifiedById, null);
-      assert.equal(claim.verifiedAt, null);
-      assert.equal(claim.verificationNote, null);
-    }
+    assert.equal(claim.verifiedById, verifierId);
+    assert.ok(Number.isFinite(claim.verifiedAt?.getTime()));
+    assert.equal(claim.verificationNote, "Verified in person during walk-in registration.");
   }
 
   // Both counter forms can submit a future, complete appointment slot for

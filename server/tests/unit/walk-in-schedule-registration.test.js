@@ -122,7 +122,7 @@ function registrationFixture(t, options = {}) {
   const exceptions = (options.exceptions ?? []).map((exception) => ({
     doctorId, exceptionDate: new Date(`${clinicDate}T00:00:00.000Z`), ...exception,
   }));
-  let committed = { patients: [patient], users: [], appointments: options.appointments ?? [], queues: [], notifications: [], lastIssuedNumber: 17 };
+  let committed = { patients: [patient], users: [], appointments: options.appointments ?? [], queues: [], priorityRequests: [], notifications: [], lastIssuedNumber: 17 };
   const calls = { patientWrites: 0, appointmentWrites: 0, priorityWrites: 0, rolledBack: 0, appointmentCounts: [], dailyChecks: [], sessions: [], audits: [], transactionOptions: [] };
   replace(t, prisma.oPDStaff, "findUnique", async () => ({ userId: actorUserId, isActive: true }));
   replace(t, prisma.doctor, "findFirst", async ({ where }) => {
@@ -192,6 +192,7 @@ function registrationFixture(t, options = {}) {
         },
       },
       queueSession: {
+        findUniqueOrThrow: async () => ({ id: "selected-doctor-session", scheduleQueueOrder: state.scheduleQueueOrder, regularCallsSincePriority: 0 }),
         upsert: async ({ where, create }) => {
           calls.sessions.push(where);
           assert.equal(where.doctorId_queueDate.doctorId, doctorId);
@@ -203,17 +204,31 @@ function registrationFixture(t, options = {}) {
           assert.equal(where.id, "selected-doctor-session");
           if (data.lastIssuedNumber) state.lastIssuedNumber += data.lastIssuedNumber.increment;
           if (data.scheduleQueueOrder?.push) state.scheduleQueueOrder = [...(state.scheduleQueueOrder ?? []), data.scheduleQueueOrder.push];
+          if (Array.isArray(data.scheduleQueueOrder)) state.scheduleQueueOrder = data.scheduleQueueOrder;
           return { id: where.id, lastIssuedNumber: state.lastIssuedNumber };
         },
       },
-      queue: { create: async ({ data }) => {
+      queue: { findMany: async () => state.queues.map((row) => ({ ...row,
+        appointment: state.appointments.find((item) => item.id === row.appointmentId),
+        priorityRequest: state.priorityRequests.find((item) => item.queueEntryId === row.id),
+      })), create: async ({ data }) => {
         const row = { id: "new-queue-entry", status: "WAITING", ...data };
         state.queues.push(row);
         return row;
       } },
       priorityRequest: {
-        findUnique: async () => null,
-        create: async () => { calls.priorityWrites += 1; return {}; },
+        findUnique: async ({ where }) => state.priorityRequests.find((row) => matchesQuery(row, where)) ?? null,
+        create: async ({ data }) => {
+          calls.priorityWrites += 1;
+          const row = { id: "new-priority-request", status: "PENDING", ...data };
+          state.priorityRequests.push(row);
+          return row;
+        },
+        update: async ({ where, data }) => {
+          const row = state.priorityRequests.find((item) => item.id === where.id);
+          Object.assign(row, data);
+          return row;
+        },
       },
       doctorSecretary: { findMany: async () => [{ userId: "secretary-user" }] },
       notification: {
@@ -235,6 +250,39 @@ function registrationFixture(t, options = {}) {
 
 function register(input = {}) {
   return registerWalkIn(actorUserId, walkInRegistrationSchema.parse({ ...baseInput, ...input }), "http://localhost:5173");
+}
+
+for (const bookingPath of ["SCHEDULE", "APPOINTMENT"]) {
+  for (const patientSource of ["EXISTING", "NEW"]) {
+    for (const priorityCategory of ["SENIOR_CITIZEN", "PERSON_WITH_DISABILITY", "PREGNANT", ""]) {
+      test(`OPD staff ${bookingPath} registration for a ${patientSource} patient verifies ${priorityCategory || "no priority"} at the counter`, async (t) => {
+        const fixture = registrationFixture(t, { bookingMethod: bookingPath });
+        const result = await register({ bookingPath, priorityCategory,
+          ...(patientSource === "NEW" ? { existingPatientId: "", newPatient } : {}),
+          ...(bookingPath === "APPOINTMENT" ? { startTime: "14:00", endTime: "14:30" } : {}),
+          verifiedById: "untrusted-user", status: "PENDING", verifyPriorityInPerson: false,
+        });
+        const state = fixture.state();
+        assert.equal(state.appointments[0].status, bookingPath === "SCHEDULE" ? "IN_QUEUE" : "CONFIRMED");
+        assert.equal(state.queues.length, bookingPath === "SCHEDULE" ? 1 : 0);
+        assert.equal(state.priorityRequests.length, priorityCategory ? 1 : 0);
+        if (!priorityCategory) return;
+        const claim = state.priorityRequests[0];
+        assert.equal(claim.status, "APPROVED");
+        assert.equal(claim.category, priorityCategory);
+        assert.equal(claim.appointmentId, result.appointmentId);
+        assert.equal(claim.queueEntryId ?? null, state.queues[0]?.id ?? null);
+        assert.equal(claim.verifiedById, actorUserId);
+        assert.equal(claim.verifiedAt.toISOString(), new Date().toISOString());
+        assert.equal(claim.verificationNote, "Verified in person during walk-in registration.");
+        const audit = fixture.calls.audits.find((row) => row.action === "PRIORITY_REQUEST_VERIFIED");
+        assert.equal(audit.actorUserId, actorUserId);
+        assert.equal(audit.entityId, claim.id);
+        assert.equal(audit.newValues.doctorId, doctorId);
+        assert.equal(state.notifications.filter((row) => row.title === "Priority approved").length, 1);
+      });
+    }
+  }
 }
 
 test("walk-in validation allows optional middle name and schedule times, but appointments require ordered times", () => {

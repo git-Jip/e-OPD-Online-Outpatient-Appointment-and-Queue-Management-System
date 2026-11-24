@@ -274,7 +274,7 @@ test("offline walk-ins enforce the daily limit across doctors and booking method
   }
 });
 
-test("offline walk-in priority is verified only for secretary registration, for every priority category", () => {
+test("offline walk-in priority is verified for staff and secretary registration, for every priority category", () => {
   const today = hospitalClock().date;
   const tomorrow = new Date(`${today}T00:00:00Z`);
   tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
@@ -288,8 +288,8 @@ test("offline walk-in priority is verified only for secretary registration, for 
           doctorId: doctor.id, existingPatientId: patient.id, bookingPath, priorityCategory,
           appointmentDate: bookingPath === "SCHEDULE" ? today : tomorrow.toISOString().slice(0, 10),
           startTime: "11:00", endTime: "11:30",
-          // A form payload must not grant staff the secretary's trusted behavior.
-          verifyPriorityInPerson: true, status: "APPROVED", verifiedById: "spoofed-user",
+          // Verification is derived from the registering role, never posted fields.
+          verifyPriorityInPerson: false, status: "PENDING", verifiedById: "spoofed-user",
         } }, "walkIn", action);
         const registered = saved.entities.appointments[result.data.appointmentId];
         const claims = Object.values(saved.entities.priorities);
@@ -302,23 +302,23 @@ test("offline walk-in priority is verified only for secretary registration, for 
         const claim = claims[0];
         assert.equal(action.localIds.priorityRequestId, claim.id);
         assert.equal(claim.category, priorityCategory);
-        assert.equal(claim.status, secretary ? "APPROVED" : "PENDING");
-        assert.equal(claim.canReview, !secretary);
-        assert.equal(claim.verifiedById, secretary ? saved.user.id : undefined);
-        assert.equal(claim.verifiedAt, secretary ? action.createdAt : undefined);
-        assert.equal(claim.verificationNote, secretary ? "Verified in person during walk-in registration." : undefined);
+        assert.equal(claim.status, "APPROVED");
+        assert.equal(claim.canReview, false);
+        assert.equal(claim.verifiedById, saved.user.id);
+        assert.equal(claim.verifiedAt, action.createdAt);
+        assert.equal(claim.verificationNote, "Verified in person during walk-in registration.");
         assert.equal((registered.queue?.priority ?? registered.priority).id, claim.id);
         assert.equal(claim.queue?.id ?? null, registered.queue?.id ?? null);
-        assert.equal(localRead(saved, { url: "/doctor/priority-requests", params: { status: "PENDING" } }).requests.length, secretary ? 0 : 1);
-        assert.equal(localRead(saved, { url: "/doctor/priority-requests", params: { status: "APPROVED" } }).requests.length, secretary ? 1 : 0);
+        assert.equal(localRead(saved, { url: "/doctor/priority-requests", params: { status: "PENDING" } }).requests.length, 0);
+        assert.equal(localRead(saved, { url: "/doctor/priority-requests", params: { status: "APPROVED" } }).requests.length, 1);
         assert.ok(result.changed.includes(`priorityRequest:${claim.id}`));
       }
     }
   }
 });
 
-test("verified secretary walk-in priority uses the existing forward queue placement offline", () => {
-  const saved = priorityWalkInAccount("DOCTOR_SECRETARY");
+for (const role of ["DOCTOR_SECRETARY", "OPD_STAFF"]) test(`verified ${role} walk-in priority uses the existing forward queue placement offline`, () => {
+  const saved = priorityWalkInAccount(role);
   const today = hospitalClock().date;
   const entries = [1, 2, 3, 4].map(queueNumber => ({
     id: `queue-${queueNumber}`, queueNumber, status: "WAITING", lane: "SCHEDULE",
@@ -329,8 +329,8 @@ test("verified secretary walk-in priority uses the existing forward queue placem
     id: "session", doctor, doctorId: doctor.id, queueDate: today, status: "OPEN", lastIssuedNumber: 4,
     scheduleQueueOrder: entries.map(q => q.id), entries,
   }] });
-  projectCommand(saved, { url: "/doctor/walk-ins", data: {
-    existingPatientId: patient.id, appointmentDate: today, bookingPath: "SCHEDULE", priorityCategory: "PERSON_WITH_DISABILITY",
+  projectCommand(saved, { url: role === "DOCTOR_SECRETARY" ? "/doctor/walk-ins" : "/staff/walk-ins", data: {
+    doctorId: doctor.id, existingPatientId: patient.id, appointmentDate: today, bookingPath: "SCHEDULE", priorityCategory: "PERSON_WITH_DISABILITY",
   } }, "walkIn", { localIds: {}, createdAt: new Date().toISOString() });
   const board = localRead(saved, { url: "/doctor/visit-monitor/queues", params: { date: today } });
   assert.deepEqual(board.sessions[0].entries.map(q => q.queueNumber), [1, 2, 5, 3, 4]);

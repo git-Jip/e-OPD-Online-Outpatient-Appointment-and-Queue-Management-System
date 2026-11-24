@@ -488,7 +488,8 @@ export function projectCommand(account, config, kind, action) {
     if (queue) { mark("queue", queue.id); mark("queueSession", session.id); }
     if (b.priorityCategory) {
       const priorityId = crypto.randomUUID(); action.localIds.priorityRequestId = priorityId;
-      const verifiedInPerson = path === "/doctor/walk-ins" && roleOf(account.user) === "DOCTOR_SECRETARY";
+      const verifiedInPerson = path === "/doctor/walk-ins" && roleOf(account.user) === "DOCTOR_SECRETARY" ||
+        path === "/staff/walk-ins" && roleOf(account.user) === "OPD_STAFF";
       const request = { id: priorityId, category: b.priorityCategory, status: verifiedInPerson ? "APPROVED" : "PENDING", patient: row.patient, appointment: { ...row, queue: undefined }, queue: queue ? { ...queue, queueDate: b.appointmentDate, doctor: row.doctor } : null, requestedAt: now, canReview: !verifiedInPerson,
         ...(verifiedInPerson ? { verifiedById: account.user.id, verifiedAt: now, verificationNote: "Verified in person during walk-in registration." } : {}) };
       e.priorities[priorityId] = request;

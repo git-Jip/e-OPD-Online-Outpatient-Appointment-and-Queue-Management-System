@@ -285,7 +285,9 @@ try {
   walkInUserId = walkInAppointment.patient.userId;
   queueSessionId = walkInAppointment.queue.queueSessionId;
   assert.equal(walkInAppointment.status, "IN_QUEUE");
-  assert.equal(walkInAppointment.priorityRequest.status, "PENDING");
+  assert.equal(walkInAppointment.priorityRequest.status, "APPROVED");
+  assert.equal(walkInAppointment.priorityRequest.verifiedById, staffUserId);
+  assert.ok(walkInAppointment.priorityRequest.verifiedAt);
 
   const patientSearch = await request(
     "/staff/patients?search=Walkin",
@@ -324,12 +326,11 @@ try {
     "/doctor/priority-requests?status=PENDING",
     { headers: secretaryHeaders },
   );
-  const pendingClaim = pendingPriority.requests.find(
+  assert.equal(pendingPriority.requests.some(
     (item) => item.patient.id === walkInAppointment.patientId,
-  );
-  assert.equal(pendingClaim.canReview, true);
-  const priorityId = pendingClaim.id;
-  const verified = await request(
+  ), false, "staff-verified walk-in priority does not need secretary review");
+  const priorityId = walkInAppointment.priorityRequest.id;
+  await assert.rejects(request(
     `/doctor/priority-requests/${priorityId}/verify`,
     {
       method: "PATCH",
@@ -339,12 +340,11 @@ try {
         verificationNote: "Senior citizen ID verified",
       }),
     },
-  );
-  assert.equal(verified.request.status, "APPROVED");
+  ), /409:.*already been reviewed/);
   const priorityDecisionNotice = await prisma.notification.findFirst({
     where: { userId: walkInUserId, title: "Priority approved" },
   });
-  assert.match(priorityDecisionNotice.message, /senior citizen priority was verified/);
+  assert.match(priorityDecisionNotice.message, /Your priority was verified for this visit/);
 
   const queueBoard = await request(`/doctor/appointments?date=${dateText}`, {
     headers: secretaryHeaders,

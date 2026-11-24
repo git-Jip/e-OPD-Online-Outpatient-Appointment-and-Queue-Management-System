@@ -162,7 +162,7 @@ The Automatic Session Closure submodule lets the system close an open or paused 
 
 ## 1.5 Priority Module
 
-The Priority Module allows the secretary to verify senior citizen, person with disability, and pregnancy priority claims for the assigned doctor's queue. Claims arrive automatically when a patient with a declared priority lane joins the queue or when OPD staff or the assigned doctor's secretary record a priority category during walk-in registration, and the secretary can also add a claim for a waiting or called entry from the Queue Board.
+The Priority Module allows the secretary to verify senior citizen, person with disability, and pregnancy priority claims for the assigned doctor's queue. Patient declarations create pending claims, and the secretary can also add a claim for a waiting or called entry from the Queue Board. A category explicitly selected by OPD staff or the assigned secretary after checking the patient's ID or condition during walk-in registration is approved immediately and appears in Reviewed without another verification step.
 
 ### Figure 5: Hierarchical Diagram of Priority Module
 
