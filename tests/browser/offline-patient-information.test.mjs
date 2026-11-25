@@ -215,7 +215,10 @@ try {
       await expect(page.getByRole("heading", { name: "Profile picture", exact: true })).toBeVisible();
       await expect(page.getByRole("img", { name: /^Profile picture of Fictional doctor/ })).toHaveCount(2);
       await expect(page.getByLabel("Choose profile picture", { exact: true })).toBeDisabled();
-      await expect(page.getByRole("button", { name: "Remove picture", exact: true })).toBeDisabled();
+      await page.getByRole("button", { name: "Profile photo options", exact: true }).click();
+      await expect(page.getByRole("menuitem", { name: "Edit photo", exact: true })).toBeDisabled();
+      await expect(page.getByRole("menuitem", { name: "Remove photo", exact: true })).toBeDisabled();
+      await page.keyboard.press("Escape");
       const cacheUrls = await page.evaluate(async () => (await Promise.all((await globalThis.caches.keys()).map(async key =>
         (await (await globalThis.caches.open(key)).keys()).map(request => request.url)))).flat());
       assert(!cacheUrls.some(url => url.includes("/api/")), "Private images must stay out of the public service-worker cache.");
