@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { mock } from "node:test";
 import { hash } from "bcryptjs";
 import { app } from "../../src/app.js";
 import { getBusinessDateText } from "../../src/common/utils/date.js";
@@ -384,8 +385,71 @@ try {
   assert.deepEqual(await getDoctorAppointmentWindows(doctorId, clinicDate), []);
   assert.deepEqual(await getDoctorScheduleWindows(doctorId, clinicDate), []);
 
-  console.log("Weekly planner and full clinic-day cancellation passed, including both booking paths, active consultation preservation, notifications and duplicate requests.");
+  // Reproduce changing today's window to By schedule, then reopening a prior closure.
+  mock.timers.enable({ apis: ["Date"], now: new Date(`${today}T09:00:00+08:00`) });
+  await prisma.doctorSchedule.deleteMany({ where: { doctorId } });
+  await prisma.scheduleException.deleteMany({ where: { doctorId, exceptionDate: new Date(`${today}T00:00:00Z`) } });
+  const joiner = await prisma.user.create({ data: {
+    email: `clinic-joiner-${stamp}@eopd.test`, passwordHash, roleId: patientRole.id,
+    termsAcceptedAt: new Date(), termsVersion: "1.0",
+    patient: { create: { firstName: "Clinic", lastName: "Joiner", contactNumber: `084${stamp}`,
+      addressLine: "Balayan", dateOfBirth: new Date("1990-01-01T00:00:00Z") } },
+  } });
+  userIds.push(joiner.id);
+  const joinerToken = (await request("/auth/login", null, { email: joiner.email, password }, "POST", 200)).accessToken;
+  const currentSecretaryToken = (await request("/auth/login", null, { email: secretary.email, password }, "POST", 200)).accessToken;
+  const weekday = days[(new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7];
+  const windowInput = { ...session(weekday, "08:00", "23:59", "APPOINTMENT"), patientBookingOpensAt: "00:00" };
+  const currentWindow = (await request("/doctor/schedules", currentSecretaryToken, windowInput)).schedule;
+  await request(`/doctor/schedules/${currentWindow.id}`, currentSecretaryToken,
+    { ...windowInput, bookingMethod: "SCHEDULE" }, "PUT", 200);
+  const openDay = await request(`/doctors/${doctorId}/availability?date=${today}`, joinerToken, null, "GET", 200);
+  assert.equal(openDay.hasClinicSchedule, true);
+  assert.equal(openDay.bookingStatus, "OPEN");
+  const joinInput = { doctorId, appointmentDate: today, bookingPath: "SCHEDULE", otherConcern: "Follow-up visit" };
+  const firstJoin = (await request("/patient/appointments", joinerToken, joinInput)).appointment;
+  assert.equal(firstJoin.status, "IN_QUEUE");
+  const firstEntry = await prisma.queue.findUniqueOrThrow({ where: { appointmentId: firstJoin.id } });
+  await request("/doctor/appointment-cancellations", currentSecretaryToken,
+    { scheduleId: currentWindow.id, appointmentDate: today, reason: "Clinic temporarily unavailable." }, "POST", 200);
+  await request(`/doctor/schedules/${currentWindow.id}`, currentSecretaryToken, windowInput, "PUT", 200);
+  await request(`/doctor/schedules/${currentWindow.id}`, currentSecretaryToken,
+    { ...windowInput, bookingMethod: "SCHEDULE" }, "PUT", 200);
+  const closedDay = await getDoctorAvailability(doctorId, today);
+  assert.equal(closedDay.bookingStatus, "CLINIC_CLOSED", "Changing a method must preserve a clinic-date closure");
+  await request("/patient/appointments", joinerToken, joinInput, "POST", 409);
+  await prisma.queueSession.update({ where: { id: firstEntry.queueSessionId },
+    data: { status: "CLOSED", closedById: secretary.id, closedAt: new Date() } });
+  const closedDate = await prisma.scheduleException.findFirstOrThrow({ where: {
+    doctorId, exceptionDate: new Date(`${today}T00:00:00Z`), type: "UNAVAILABLE",
+  } });
+  await request(`/doctor/unavailability/${closedDate.id}`, currentSecretaryToken, null, "DELETE", 200);
+  assert.equal((await prisma.queueSession.findUniqueOrThrow({ where: { id: firstEntry.queueSessionId } })).status, "OPEN");
+  assert.equal((await prisma.appointment.findUniqueOrThrow({ where: { id: firstJoin.id } })).status, "CANCELLED");
+  const nextJoin = (await request("/patient/appointments", joinerToken, joinInput)).appointment;
+  assert.equal(nextJoin.status, "IN_QUEUE");
+  const nextEntry = await prisma.queue.findUniqueOrThrow({ where: { appointmentId: nextJoin.id } });
+  assert.equal(nextEntry.queueNumber, firstEntry.queueNumber + 1, "Reopening must preserve issued queue numbers");
+  assert.equal((await getDoctorAvailability(doctorId, today)).bookingStatus, "OPEN");
+
+  const closureData = { doctorId, exceptionDate: new Date(`${today}T00:00:00Z`), type: "UNAVAILABLE", reason: "Closure guard check.", createdById: secretary.id };
+  const remainingClosure = await prisma.scheduleException.create({ data: closureData });
+  const duplicateClosure = await prisma.scheduleException.create({ data: closureData });
+  await prisma.queueSession.update({ where: { id: firstEntry.queueSessionId }, data: { status: "CLOSED" } });
+  await request(`/doctor/unavailability/${duplicateClosure.id}`, currentSecretaryToken, null, "DELETE", 200);
+  assert.equal((await prisma.queueSession.findUniqueOrThrow({ where: { id: firstEntry.queueSessionId } })).status, "CLOSED", "Another full-day closure must keep the queue closed");
+  await prisma.queueSession.update({ where: { id: firstEntry.queueSessionId }, data: { status: "PAUSED" } });
+  await request(`/doctor/unavailability/${remainingClosure.id}`, currentSecretaryToken, null, "DELETE", 200);
+  assert.equal((await prisma.queueSession.findUniqueOrThrow({ where: { id: firstEntry.queueSessionId } })).status, "PAUSED", "Removing a closure must preserve a manually paused queue");
+  const endedClosure = await prisma.scheduleException.create({ data: closureData });
+  await prisma.queueSession.update({ where: { id: firstEntry.queueSessionId }, data: { status: "CLOSED" } });
+  mock.timers.setTime(new Date(`${today}T23:59:00+08:00`).getTime());
+  const closingSecretaryToken = (await request("/auth/login", null, { email: secretary.email, password }, "POST", 200)).accessToken;
+  await request(`/doctor/unavailability/${endedClosure.id}`, closingSecretaryToken, null, "DELETE", 200);
+  assert.equal((await prisma.queueSession.findUniqueOrThrow({ where: { id: firstEntry.queueSessionId } })).status, "CLOSED", "Ended clinic hours must not reopen a queue");
+  console.log("Weekly planner, method switching, clinic cancellation and confirmed reopening passed, including patient queue admission and preserved cancellation history.");
 } finally {
+  mock.timers.reset();
   if (server) await new Promise((resolve) => server.close(resolve));
   if (doctorId) {
     await prisma.queueSession.deleteMany({ where: { doctorId } });

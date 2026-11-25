@@ -10,7 +10,7 @@ import { CancellationReasonField } from "../../components/appointments/Cancellat
 import { getApiError } from "../../services/api.js";
 import {
   cancelDoctorAppointmentsByDate, createDoctorSchedulesBatch, deleteDoctorSchedule,
-  getDoctorSchedules, getDoctorUnavailability, updateDoctorSchedule,
+  getDoctorSchedules, getDoctorUnavailability, removeDoctorUnavailability, updateDoctorSchedule,
 } from "../../services/doctorModuleService.js";
 import { getHospitalDateText } from "../../utils/appointmentCheckInWindow.js";
 import { formatLongDate } from "../../utils/date.js";
@@ -57,6 +57,9 @@ export function DoctorSchedulePage({
   const [deleting, setDeleting] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const cancellingRef = useRef(false);
+  const [reopeningDate, setReopeningDate] = useState(null);
+  const [reopening, setReopening] = useState(false);
+  const reopeningRef = useRef(false);
 
   async function loadData() {
     try {
@@ -73,11 +76,10 @@ export function DoctorSchedulePage({
   useEffect(() => { loadData(); }, []);
   useRealtimeRefresh(() => {
     void loadData();
-    if (cancellationSchedule) setCancellationDatesRevision(current => current + 1);
+    setCancellationDatesRevision(current => current + 1);
   });
 
   useEffect(() => {
-    if (!cancellationSchedule) return undefined;
     let active = true;
     setLoadingCancellationDates(true);
     setCancellationDatesError("");
@@ -101,6 +103,29 @@ export function DoctorSchedulePage({
   }
 
   const selectedCancellationDate = isCancellationDateSelectable(cancellationDate) ? cancellationDate : "";
+  const closedClinicDates = (cancellationExceptions ?? [])
+    .filter(exception => !exception.startTime && !exception.endTime && exception.exceptionDate >= today)
+    .sort((left, right) => left.exceptionDate.localeCompare(right.exceptionDate));
+  const todayWeekday = clinicDays[(new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7];
+
+  async function reopenClinicDate() {
+    if (!reopeningDate || reopeningRef.current) return;
+    reopeningRef.current = true;
+    setReopening(true);
+    setActionError("");
+    try {
+      await removeDoctorUnavailability(reopeningDate.id);
+      setReopeningDate(null);
+      setMessage("Clinic date reopened. Previously cancelled visits remain cancelled.");
+      setCancellationDatesRevision(current => current + 1);
+      await loadData();
+    } catch (requestError) {
+      setActionError(getApiError(requestError));
+    } finally {
+      reopeningRef.current = false;
+      setReopening(false);
+    }
+  }
 
   function openEditor(schedule = null) {
     setManagedSchedule(null);
@@ -213,7 +238,12 @@ export function DoctorSchedulePage({
                 </div>
                 {entries.length === 0 ? <p className="self-center px-2 text-sm text-ink-soft">No clinic hours</p> : <div className="min-w-0 divide-y divide-hairline">
                   {entries.map((schedule) => {
-                    const availability = scheduleAvailability(schedule, today);
+                    const recurringAvailability = scheduleAvailability(schedule, today);
+                    const availability = day === todayWeekday && recurringAvailability === "Open"
+                      ? loadingCancellationDates || !cancellationExceptions ? "Checking today"
+                        : cancellationDatesError ? "Unable to check today"
+                          : cancelledDates.has(today) ? "Cancelled today" : recurringAvailability
+                      : recurringAvailability;
                     return (
                       <div key={schedule.id} className="py-1 first:pt-0 last:pb-0">
                         <button
@@ -246,6 +276,19 @@ export function DoctorSchedulePage({
           </div>
         )}
       </div>
+
+      <section aria-labelledby="closed-clinic-dates-heading" className="mt-6 rounded-2xl border border-hairline bg-white p-5 sm:p-6">
+        <h2 id="closed-clinic-dates-heading" className="text-lg font-semibold text-ink">Closed clinic dates</h2>
+        <p className="mt-1 text-sm leading-6 text-ink-soft">Date cancellations override weekly hours. Reopen a date to accept new registrations using the current schedule.</p>
+        {loadingCancellationDates ? <p role="status" className="mt-4 text-sm text-ink-soft">Checking clinic dates...</p>
+          : cancellationDatesError ? <div className="mt-4 space-y-2"><p role="alert" className="text-sm text-danger-700">{cancellationDatesError}</p><button type="button" onClick={() => setCancellationDatesRevision(current => current + 1)} className="quiet-action text-sm">Retry clinic dates</button></div>
+            : closedClinicDates.length ? <ul className="mt-4 divide-y divide-hairline">{closedClinicDates.map(exception => (
+              <li key={exception.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
+                <div className="min-w-0"><p className="text-sm font-semibold text-ink">{formatLongDate(exception.exceptionDate)}{exception.exceptionDate === today ? " · Today" : ""}</p><p className="mt-1 break-words text-sm text-ink-soft">{exception.reason || "Clinic date cancelled."}</p></div>
+                <button type="button" onClick={() => { setActionError(""); setReopeningDate(exception); }} className="quiet-action text-sm">Reopen clinic date<span className="sr-only"> {formatLongDate(exception.exceptionDate)}</span></button>
+              </li>
+            ))}</ul> : <p className="mt-4 text-sm text-ink-soft">No upcoming clinic dates are cancelled.</p>}
+      </section>
 
       {editorOpen ? <ScheduleEditorDialog schedule={editingSchedule} schedules={schedules} onClose={() => setEditorOpen(false)} onSave={saveSchedules} /> : null}
 
@@ -283,6 +326,7 @@ export function DoctorSchedulePage({
       </FormDialog>
 
       <ConfirmDialog open={Boolean(schedulePendingDelete)} onCancel={() => { if (!deleting) setSchedulePendingDelete(null); }} onConfirm={confirmDeleteSchedule} busy={deleting} error={actionError} tone="danger" title="Remove this recurring schedule?" description={schedulePendingDelete ? `New bookings for ${formatClinicDay(schedulePendingDelete.dayOfWeek)} ${formatClinicTime(schedulePendingDelete.startTime)}–${formatClinicTime(schedulePendingDelete.endTime)} will stop. Existing patient bookings are kept.` : ""} confirmLabel="Remove schedule" cancelLabel="Keep schedule" />
+      <ConfirmDialog open={Boolean(reopeningDate)} onCancel={() => { if (!reopeningRef.current) setReopeningDate(null); }} onConfirm={reopenClinicDate} busy={reopening} error={actionError} title="Reopen clinic date?" description={reopeningDate ? `${formatLongDate(reopeningDate.exceptionDate)} will accept new registrations within the current clinic hours. Previously cancelled visits remain cancelled. Any other unavailable periods still apply.` : ""} confirmLabel="Reopen clinic date" cancelLabel="Keep date closed" />
     </section>
   );
 }

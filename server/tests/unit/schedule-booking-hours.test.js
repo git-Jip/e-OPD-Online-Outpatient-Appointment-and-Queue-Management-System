@@ -82,6 +82,15 @@ try {
     assert.deepEqual(day.appointmentTimes, daily.appointmentTimes);
     assert.equal((await getDoctorAvailability(doctorId, "2026-10-25")).slots.length, 0);
   });
+  await check("a cancelled clinic date is distinguished from missing weekly hours", async () => {
+    exceptions = [{ type: "UNAVAILABLE", startTime: null, endTime: null }];
+    const result = await availability();
+    assert.equal(result.bookingStatus, "CLINIC_CLOSED");
+    assert.equal(result.hasClinicSchedule, false);
+    assert.deepEqual(result.slots, []);
+    assert.deepEqual(result.methods, []);
+    exceptions = [];
+  });
   console.log(`${checks} schedule booking-hours checks passed.`);
 } finally {
   for (const restore of restoreQueries) restore();

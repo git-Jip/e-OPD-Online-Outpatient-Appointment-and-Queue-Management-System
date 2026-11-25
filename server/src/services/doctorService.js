@@ -437,7 +437,7 @@ function computeDayAvailability({
 
   const dayWindows = buildDayWindows(schedules, exceptions, date);
   if (!dayWindows) {
-    return empty;
+    return { ...empty, bookingStatus: "CLINIC_CLOSED" };
   }
 
   // Clinic slots come only from windows that serve the by-schedule path.

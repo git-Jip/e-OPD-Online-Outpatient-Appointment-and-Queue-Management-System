@@ -72,6 +72,8 @@ The Clinic Day Cancellation submodule allows the doctor to select a weekly sched
 
 The clinic date picker uses the Walk-ins calendar. It enables upcoming dates matching the selected schedule's weekday and effective coverage, with full-day cancellations disabled.
 
+Closed clinic dates lists current and upcoming date cancellations and their reasons. Today's affected weekly row displays Cancelled today. The doctor can confirm Reopen clinic date to allow new registrations under the current weekly hours and booking method. Cancelled visits remain cancelled, issued queue numbers are preserved, and other unavailable periods continue to apply. A closed queue session reopens only while the restored clinic has remaining hours.
+
 ## 1.3 Appointments Module
 
 The Appointments Module allows the doctor to review today's by-appointment records by default, filter appointment history or another date when needed, record visit diagnoses, and cancel eligible appointments. By-schedule visits appear in Queue.

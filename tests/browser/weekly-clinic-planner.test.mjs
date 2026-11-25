@@ -61,7 +61,8 @@ try {
   let records = [];
   let failNextBatch = false;
   let failNextRead = true;
-  let failNextUnavailabilityRead = true;
+  let failNextUnavailabilityRead = false;
+  let failNextReopen = true;
   const unavailability = [];
   let replacementToken = "a".repeat(64);
   let staleNextReplacement = false;
@@ -74,10 +75,21 @@ try {
     }
     return route.fulfill({ json: { unavailability } });
   });
+  await page.route("**/api/doctor/unavailability/*", route => {
+    const id = new URL(route.request().url()).pathname.split("/").at(-1);
+    writes.push({ path: new URL(route.request().url()).pathname, method: route.request().method() });
+    if (failNextReopen) {
+      failNextReopen = false;
+      return route.fulfill({ status: 503, json: { message: "Clinic date could not be reopened." } });
+    }
+    const index = unavailability.findIndex(item => item.id === id);
+    if (index >= 0) unavailability.splice(index, 1);
+    return route.fulfill({ json: { message: "Unavailable period removed." } });
+  });
   await page.route("**/api/doctor/appointment-cancellations", route => {
     const data = route.request().postDataJSON();
     writes.push({ path: new URL(route.request().url()).pathname, method: "POST", data });
-    unavailability.push({ exceptionDate: data.appointmentDate, startTime: null, endTime: null });
+    unavailability.push({ id: "cancelled-clinic-date", exceptionDate: data.appointmentDate, startTime: null, endTime: null, reason: data.reason });
     return route.fulfill({ json: { message: "Clinic date cancelled.", cancelledAppointments: 1 } });
   });
   await page.route("**/api/doctor/schedules**", async route => {
@@ -357,9 +369,10 @@ try {
   const closedDate = addDays(clinicDate, 7);
   const finalDate = addDays(clinicDate, 28);
   records[0].effectiveUntil = finalDate;
-  unavailability.push({ exceptionDate: closedDate, startTime: null, endTime: null });
+  unavailability.push({ id: "existing-closure", exceptionDate: closedDate, startTime: null, endTime: null });
   await page.evaluate(() => window.dispatchEvent(new window.Event("clinic:refresh")));
   await mondaySchedule.click();
+  failNextUnavailabilityRead = true;
   await scheduleActions.getByRole("button", { name: /^Cancel a clinic date/ }).click();
   dialog = page.getByRole("dialog", { name: "Cancel a clinic date", exact: true });
   await expect(dialog).toContainText("both By schedule and By appointment");
@@ -432,6 +445,23 @@ try {
   await cancellationCalendar.press("Escape");
   await dialog.getByRole("button", { name: "Keep clinic date", exact: true }).click();
 
+  const closures = page.getByRole("region", { name: "Closed clinic dates", exact: true });
+  await expect(closures).toContainText("The clinic is closed for maintenance.");
+  const reopen = closures.getByRole("button", { name: /^Reopen clinic date/ }).first();
+  const beforeReopen = writes.length;
+  await reopen.click();
+  const reopenDialog = page.getByRole("alertdialog", { name: "Reopen clinic date?", exact: true });
+  await expect(reopenDialog).toContainText("Previously cancelled visits remain cancelled.");
+  await reopenDialog.getByRole("button", { name: "Keep date closed", exact: true }).click();
+  assert.equal(writes.length, beforeReopen, "Dismissing reopening must preserve the closure.");
+  await reopen.click();
+  await reopenDialog.getByRole("button", { name: "Reopen clinic date", exact: true }).click();
+  await expect(reopenDialog.getByRole("alert")).toContainText("Clinic date could not be reopened.");
+  await reopenDialog.getByRole("button", { name: "Reopen clinic date", exact: true }).click();
+  await expect(reopenDialog).toHaveCount(0);
+  await expect(closures).not.toContainText("The clinic is closed for maintenance.");
+  assert.equal(writes.at(-1).method, "DELETE");
+
   await mondaySchedule.click();
   await scheduleActions.getByRole("button", { name: /^Remove schedule/ }).click();
   dialog = page.getByRole("alertdialog", { name: "Remove this recurring schedule?", exact: true });
@@ -442,10 +472,25 @@ try {
   assert.ok(writes.at(-1).path.endsWith("/schedules/legacy-schedule"));
   assert.equal(records.length, 0);
 
+  const todayDay = days[(new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7];
+  records.push({ id: "today-schedule", dayOfWeek: todayDay, startTime: "08:00", endTime: "23:59",
+    bookingMethod: "SCHEDULE", patientBookingOpensAt: "06:00", slotDurationMinutes: 30,
+    maxPatients: 1, effectiveFrom: today, effectiveUntil: "", isActive: true });
+  unavailability.push({ id: "today-closure", exceptionDate: today, startTime: null, endTime: null, reason: "Today's clinic is cancelled." });
+  await page.evaluate(() => window.dispatchEvent(new window.Event("clinic:refresh")));
+  const todaySection = page.getByRole("region", { name: `${todayDay[0] + todayDay.slice(1).toLowerCase()} schedules`, exact: true });
+  await expect(todaySection).toContainText("Cancelled today");
+  await expect(todaySection.getByRole("button", { name: /^Manage/ })).not.toHaveAccessibleName(/ Open$/);
+  await closures.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: path.join(output, "closed-clinic-dates.png"), fullPage: true });
+  await closures.getByRole("listitem").filter({ hasText: "Today's clinic is cancelled." }).getByRole("button", { name: /^Reopen clinic date/ }).click();
+  await reopenDialog.getByRole("button", { name: "Reopen clinic date", exact: true }).click();
+  await expect(todaySection.getByRole("button", { name: /^Manage/ })).toHaveAccessibleName(/ Open$/);
+
   assert.deepEqual(browserErrors, []);
   assert.ok(records.every(schedule => schedule.bookingMethod !== "BOTH"));
   assert.ok(writes.filter(write => write.path.endsWith("/batch")).every(write => write.data.schedules.every(schedule => schedule.bookingMethod !== "BOTH")));
-  console.log("Weekly clinic planner loading recovery, full-week, split-session, replacement confirmation, stale preview, legacy edit, cancellation, removal, keyboard, and mobile checks passed.");
+  console.log("Weekly clinic planner loading recovery, full-week, split-session, replacement confirmation, stale preview, legacy edit, cancellation, confirmed reopening, today's status, removal, keyboard, and mobile checks passed.");
 } finally {
   await browser.close();
   await server.close();

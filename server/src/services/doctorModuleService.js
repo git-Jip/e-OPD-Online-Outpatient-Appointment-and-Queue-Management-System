@@ -980,22 +980,28 @@ export async function cancelDoctorAppointmentsByDate(userId, input) {
 
 export async function removeDoctorUnavailability(userId, exceptionId) {
   const doctor = await getDoctorForUser(userId);
-  const exception = await prisma.scheduleException.findFirst({
-    where: {
-      id: exceptionId,
-      doctorId: doctor.id,
-      type: "UNAVAILABLE",
-    },
-  });
-
-  if (!exception) {
-    throw new AppError("Unavailable period not found.", 404);
-  }
-
-  await prisma.$transaction(async transaction => {
+  await runSerializableTransaction(prisma, async transaction => {
+    const exception = await transaction.scheduleException.findFirst({
+      where: { id: exceptionId, doctorId: doctor.id, type: "UNAVAILABLE" },
+    });
+    if (!exception) throw new AppError("Unavailable period not found.", 404);
     await transaction.scheduleException.delete({ where: { id: exceptionId } });
+    const dateText = exception.exceptionDate.toISOString().slice(0, 10);
+    if (!exception.startTime && !exception.endTime && dateText >= getBusinessDateText()) {
+      const remainingClosure = await transaction.scheduleException.findFirst({ where: {
+        doctorId: doctor.id, exceptionDate: exception.exceptionDate,
+        type: "UNAVAILABLE", startTime: null, endTime: null,
+      } });
+      const endTime = await resolveClinicEndTime({ doctorId: doctor.id, clinicDate: exception.exceptionDate }, transaction);
+      if (!remainingClosure && endTime && (dateText > getBusinessDateText() || endTime > getBusinessTimeText())) {
+        await transaction.queueSession.updateMany({
+          where: { doctorId: doctor.id, queueDate: exception.exceptionDate, status: "CLOSED" },
+          data: { status: "OPEN", closedById: null, closedAt: null },
+        });
+      }
+    }
     await writeAuditTrail({ database: transaction, actorUserId: userId, action: "DOCTOR_UNAVAILABILITY_REMOVED", entityType: "SCHEDULE_EXCEPTION", entityId: exceptionId,
-      oldValues: { doctorId: doctor.id, exceptionDate: exception.exceptionDate, startTime: exception.startTime, endTime: exception.endTime } });
+      oldValues: { doctorId: doctor.id, exceptionDate: exception.exceptionDate, startTime: exception.startTime, endTime: exception.endTime, reason: exception.reason } });
   });
 }
 

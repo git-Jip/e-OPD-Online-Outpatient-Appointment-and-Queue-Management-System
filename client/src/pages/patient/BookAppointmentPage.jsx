@@ -458,7 +458,7 @@ export function BookAppointmentPage({ directoryMode = false }) {
     getDoctorAvailability(doctorId, today)
       .then((result) => {
         if (isActive) {
-          setTodayClinicAvailability({ doctorId, hasClinicSchedule: result.hasClinicSchedule === true });
+          setTodayClinicAvailability({ doctorId, hasClinicSchedule: result.hasClinicSchedule === true, bookingStatus: result.bookingStatus });
         }
       })
       .catch(() => {
@@ -874,7 +874,9 @@ export function BookAppointmentPage({ directoryMode = false }) {
                               ? "Checking today's clinic schedule..."
                               : todayClinic.failed
                                 ? "Unable to check today's clinic schedule. Refresh to try again."
-                                : todayClinic.hasClinicSchedule
+                                : todayClinic.bookingStatus === "CLINIC_CLOSED"
+                                  ? "Today's clinic has been cancelled. Please check the next clinic date."
+                                  : todayClinic.hasClinicSchedule
                                   ? "Today's clinic hours have ended."
                                   : "No clinic schedule today."}
                           </p>

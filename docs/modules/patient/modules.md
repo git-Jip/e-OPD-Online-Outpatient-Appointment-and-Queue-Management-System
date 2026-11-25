@@ -66,7 +66,7 @@ The Doctor Profile submodule presents the selected doctor's name, specialization
 
 ### 1.2.3 Clinic and Booking Availability
 
-The Clinic and Booking Availability submodule shows the selected doctor's clinic-day information and booking methods. For by-appointment requests, a responsive scheduler card provides month navigation, disables past dates and elapsed times, and presents only complete visit times aligned to the doctor's schedule. Booked times and times affected by a partial absence are unavailable; the secretary must still approve a request. By-schedule booking remains limited to the current clinic day and configured opening time. The doctor profile disables joining today's clinic list until today's schedule is verified and when the doctor has no by-schedule clinic today, using the hospital's date.
+The Clinic and Booking Availability submodule shows the selected doctor's clinic-day information and booking methods. For by-appointment requests, a responsive scheduler card provides month navigation, disables past dates and elapsed times, and presents only complete visit times aligned to the doctor's schedule. Booked times and times affected by a partial absence are unavailable; the secretary must still approve a request. By-schedule booking remains limited to the current clinic day and configured opening time. The doctor profile disables joining today's clinic list until today's schedule is verified and when the doctor has no by-schedule clinic today, using the hospital's date. A full-day cancellation displays a clinic-cancelled message and keeps joining disabled until the doctor or assigned secretary reopens that date; changing weekly booking methods does not remove the cancellation.
 
 ### 1.2.4 Appointment Booking
 

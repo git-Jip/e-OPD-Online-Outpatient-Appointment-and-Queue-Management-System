@@ -116,7 +116,9 @@ try {
       assert.equal(requestUrl.searchParams.get("date"), today, "Clinic availability must use today's hospital date.");
       if (clinicAvailability === "PENDING") await new Promise(resolve => { releaseClinicAvailability = resolve; });
       if (clinicAvailability === "FAILED") return route.fulfill({ status: 500, json: { message: "Clinic availability is temporarily unavailable." } });
-      return route.fulfill({ json: clinicAvailability === "NONE"
+      return route.fulfill({ json: clinicAvailability === "CLOSED"
+        ? { hasClinicSchedule: false, bookingStatus: "CLINIC_CLOSED", slots: [] }
+        : clinicAvailability === "NONE"
         ? { hasClinicSchedule: false, bookingStatus: "NO_SLOTS", slots: [] }
         : { hasClinicSchedule: true, bookingStatus: "OPEN", slots: [{ startTime: "08:00", endTime: "16:00" }] } });
     }
@@ -301,7 +303,16 @@ try {
   assert.equal(requests.filter(request => request.path === "/api/patient/appointments").length, 0,
     "Unavailable clinic checks must not begin a patient booking.");
 
-  // A visit with another doctor blocks both booking methods on the same date.
+  // A closed clinic date must not be reported as missing weekly hours.
+  clinicAvailability = "CLOSED";
+  await search.fill("amelia");
+  await cards.getByRole("button").click();
+  await expect(page.getByText("Today's clinic has been cancelled. Please check the next clinic date.", { exact: true })).toBeVisible();
+  await expect(joinClinic).toBeDisabled();
+  await expect(page.getByText("No clinic schedule today.", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Back to doctors", exact: true }).click();
+
+  // Reopening restores joining; another doctor's visit still enforces the daily limit.
   clinicAvailability = "OPEN";
   await search.fill("amelia");
   await cards.getByRole("button").click();
