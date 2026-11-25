@@ -3,10 +3,11 @@ import { test } from "node:test";
 import { certificateAge, certificatePatientAddress, predefinedCertificateIntroduction, predefinedCertificateRequest } from "../../shared/certificatePatient.js";
 import { certificateDraftError, createCertificateDraft } from "../../client/src/components/medical/medicalCertificateUtils.js";
 
-test("manual recipient birthdates survive reopening and are validated against issuance", () => {
-  const saved = { template: "PATIENT_SCOPE_V1", recipientDateOfBirth: "2000-11-15", issueDate: "2026-11-14" };
+test("manual recipient demographics survive reopening and are validated", () => {
+  const saved = { template: "PATIENT_SCOPE_V1", recipientDateOfBirth: "2000-11-15", recipientAddress: "10 Sample Street, Balayan", issueDate: "2026-11-14" };
   const draft = createCertificateDraft(saved, { preserveIssueDate: true });
   assert.equal(draft.recipientDateOfBirth, saved.recipientDateOfBirth);
+  assert.equal(draft.recipientAddress, saved.recipientAddress);
   assert.equal(certificateAge(draft.recipientDateOfBirth, draft.issueDate), 25);
   assert.equal(certificateDraftError(draft, { requireStatement: false }), "");
   for (const recipientDateOfBirth of ["2000-02-30", "2026-11-15", "invalid"]) {
@@ -14,7 +15,11 @@ test("manual recipient birthdates survive reopening and are validated against is
       "Enter a valid birthdate on or before the issue date.");
   }
   assert.equal(certificateDraftError({ ...draft, recipientDateOfBirth: "" }, { requireStatement: false }), "");
+  assert.equal(certificateDraftError({ ...draft, recipientAddress: "a".repeat(501) }, { requireStatement: false }), "Address must be 500 characters or fewer.");
+  assert.equal(certificateDraftError({ ...draft, recipientAddress: "a".repeat(500) }, { requireStatement: false }), "");
+  assert.equal(certificateDraftError({ ...draft, recipientAddress: "" }, { requireStatement: false }), "");
   assert.equal(Object.hasOwn(createCertificateDraft(null), "recipientDateOfBirth"), false);
+  assert.equal(Object.hasOwn(createCertificateDraft(null), "recipientAddress"), false);
 });
 
 test("certificate age uses the full birth date at issuance", () => {

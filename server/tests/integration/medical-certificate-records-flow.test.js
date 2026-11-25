@@ -279,41 +279,52 @@ try {
     const preview = await api(`/doctor/certificates/${id}/preview`, { headers: doctorHeaders, method: "POST", body: { draft: { ...draft, template: "PATIENT_SCOPE_V1" } } });
     assert.equal(preview.status, 200, JSON.stringify(preview.body));
     assert.match(pdfText(preview.body), /age not recorded/u);
-    const recipientDraft = { ...draft, template: PREDEFINED_CERTIFICATE_TEMPLATE, recipientDateOfBirth: "1990-10-31" };
+    const recipientDraft = { ...draft, template: PREDEFINED_CERTIFICATE_TEMPLATE, recipientDateOfBirth: "1990-10-31", recipientAddress: "10 Sample Street, Balayan, Batangas" };
     const unsaved = await api("/doctor/certificates/preview", { headers: doctorHeaders, method: "POST",
       body: { recipientName: "Unsaved Recipient", purpose: "Medical certificate", deliveryMethod: "HOSPITAL_PICKUP", draft: recipientDraft } });
     assert.equal(unsaved.status, 200, JSON.stringify(unsaved.body));
     assert.match(pdfText(unsaved.body), /Unsaved Recipient, 35 years old/u);
+    assert.match(pdfText(unsaved.body), /presently residing at 10 Sample Street, Balayan, Batangas/u);
     let saved = await api(`/doctor/certificates/${id}`, { headers: doctorHeaders, method: "PUT",
       body: { draft: recipientDraft, revision: editor.body.revision } });
     assert.equal(saved.status, 200, JSON.stringify(saved.body));
     assert.equal(saved.body.context.dateOfBirth, recipientDraft.recipientDateOfBirth);
+    assert.equal(saved.body.context.patientAddress, recipientDraft.recipientAddress);
     const reopened = await api(`/doctor/certificates/${id}`, { headers: doctorHeaders });
     assert.equal(reopened.body.draft.recipientDateOfBirth, recipientDraft.recipientDateOfBirth);
     assert.equal(reopened.body.context.dateOfBirth, recipientDraft.recipientDateOfBirth);
+    assert.equal(reopened.body.draft.recipientAddress, recipientDraft.recipientAddress);
+    assert.equal(reopened.body.context.patientAddress, recipientDraft.recipientAddress);
     for (const recipientDateOfBirth of ["2026-10-31", "2000-02-30"]) {
       const rejected = await api(`/doctor/certificates/${id}`, { headers: doctorHeaders, method: "PUT",
         body: { draft: { ...recipientDraft, recipientDateOfBirth }, revision: saved.body.revision } });
       assert.equal(rejected.status, 400, JSON.stringify(rejected.body));
     }
+    const rejectedAddress = await api(`/doctor/certificates/${id}`, { headers: doctorHeaders, method: "PUT",
+      body: { draft: { ...recipientDraft, recipientAddress: "a".repeat(501) }, revision: saved.body.revision } });
+    assert.equal(rejectedAddress.status, 400, JSON.stringify(rejectedAddress.body));
     const correctedPreview = await api(`/doctor/certificates/${id}/preview`, { headers: doctorHeaders, method: "POST",
-      body: { draft: { ...recipientDraft, recipientDateOfBirth: "1990-10-30" } } });
+      body: { draft: { ...recipientDraft, recipientDateOfBirth: "1990-10-30", recipientAddress: "20 New Street, Balayan, Batangas" } } });
     assert.equal(correctedPreview.status, 200, JSON.stringify(correctedPreview.body));
     assert.match(pdfText(correctedPreview.body), /36 years old/u);
+    assert.match(pdfText(correctedPreview.body), /presently residing at 20 New Street, Balayan, Batangas/u);
     saved = await api(`/doctor/certificates/${id}`, { headers: doctorHeaders, method: "PUT",
       body: { draft: { ...draft, template: PREDEFINED_CERTIFICATE_TEMPLATE }, revision: saved.body.revision } });
     assert.equal(saved.status, 200, JSON.stringify(saved.body));
     assert.equal(saved.body.draft.recipientDateOfBirth, recipientDraft.recipientDateOfBirth, "Older clients must preserve the saved birthdate.");
+    assert.equal(saved.body.draft.recipientAddress, recipientDraft.recipientAddress, "Older clients must preserve the saved address.");
     for (const template of [CUSTOM_CERTIFICATE_TEMPLATE, PREDEFINED_CERTIFICATE_TEMPLATE]) {
       saved = await api(`/doctor/certificates/${id}/layout`, { headers: doctorHeaders, method: "PATCH",
         body: { template, revision: saved.body.revision } });
       assert.equal(saved.status, 200, JSON.stringify(saved.body));
       assert.equal(saved.body.draft.recipientDateOfBirth, recipientDraft.recipientDateOfBirth);
+      assert.equal(saved.body.draft.recipientAddress, recipientDraft.recipientAddress);
     }
     saved = await api(`/doctor/certificates/${id}`, { headers: doctorHeaders, method: "PUT",
-      body: { draft: { ...recipientDraft, recipientDateOfBirth: "" }, revision: saved.body.revision } });
+      body: { draft: { ...recipientDraft, recipientDateOfBirth: "", recipientAddress: "" }, revision: saved.body.revision } });
     assert.equal(saved.status, 200, JSON.stringify(saved.body));
     assert.equal(saved.body.context.dateOfBirth, "", "Explicitly clearing the birthdate must clear the calculated age.");
+    assert.equal(saved.body.context.patientAddress, "", "Explicitly clearing the address must remove it from the certificate context.");
     assert.equal(await prisma.patient.count(), patientsBefore);
     const removed = await api(`/doctor/certificates/${id}`, { headers: doctorHeaders, method: "DELETE", body: { revision: saved.body.revision } });
     assert.equal(removed.status, 200, JSON.stringify(removed.body));
@@ -609,7 +620,7 @@ try {
     assert.deepEqual(await sideEffectCounts(), before);
     await prisma.doctor.update({ where: { id: doctor.doctor.id }, data: { specialization: "Internal Medicine" } });
     const result = await api(`/doctor/certificates/${ownCertificateId}/finalize`, { headers: doctorHeaders, method: "POST",
-      body: { draft: { ...draft, template: "PATIENT_SCOPE_V1", issueDate: "2026-10-01", patientName: "Spoofed identity", patientAddress: "Spoofed address", dateOfBirth: "2000-01-01", recipientDateOfBirth: "2000-01-01", doctorName: "Spoofed doctor", doctorSpecialization: "Spoofed specialty", doctorSubSpecialization: "Spoofed subspecialty" }, revision: ownRevision, confirmed: true } });
+      body: { draft: { ...draft, template: "PATIENT_SCOPE_V1", issueDate: "2026-10-01", patientName: "Spoofed identity", patientAddress: "Spoofed address", dateOfBirth: "2000-01-01", recipientDateOfBirth: "2000-01-01", recipientAddress: "Spoofed recipient address", doctorName: "Spoofed doctor", doctorSpecialization: "Spoofed specialty", doctorSubSpecialization: "Spoofed subspecialty" }, revision: ownRevision, confirmed: true } });
     assert.equal(result.status, 201, JSON.stringify(result.body));
     finished = result.body;
     const editor = await api(`/doctor/certificates/${ownCertificateId}`, { headers: doctorHeaders });

@@ -187,6 +187,7 @@ try {
   await expect(page.getByRole("textbox", { name: "Doctor's specialization", exact: true })).toHaveCount(0);
   await expect(workspace.getByLabel("Birthdate", { exact: true })).toHaveCount(0);
   await expect(workspace.getByRole("textbox", { name: "Age (years)", exact: true })).toHaveCount(0);
+  await expect(workspace.getByRole("textbox", { name: "Address", exact: true })).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "Date issued", exact: true })).toHaveAttribute("readonly", "");
   const layout = workspace.getByRole("group", { name: "Certificate layout", exact: true });
   assert.ok((await layout.boundingBox()).y < (await patient.boundingBox()).y, "Layout precedes patient details.");
@@ -288,23 +289,21 @@ try {
   const recipient = workspace.getByRole("textbox", { name: "Patient name", exact: true });
   await recipient.fill("  Lina Test Recipient  ");
   const birthdate = workspace.getByLabel("Birthdate", { exact: true });
-  const age = workspace.getByRole("textbox", { name: "Age (years)", exact: true });
+  const address = workspace.getByRole("textbox", { name: "Address", exact: true });
   await expect(birthdate).toBeEditable();
   await expect(birthdate).toHaveAttribute("max", "2026-11-12");
-  await expect(age).toHaveAttribute("readonly", "");
-  await expect(age).toHaveValue("");
-  await birthdate.fill("2000-11-13");
-  await expect(age).toHaveValue("25");
-  await birthdate.fill("2000-11-12");
-  await expect(age).toHaveValue("26");
-  await birthdate.fill("");
-  await expect(age).toHaveValue("");
+  await expect(workspace.getByRole("textbox", { name: "Age (years)", exact: true })).toHaveCount(0);
+  await expect(address).toBeEditable();
+  await expect(address).toHaveAttribute("maxlength", "500");
+  await expect(address).toHaveValue("");
+  await address.fill("10 Sample Street, Balayan, Batangas");
   await birthdate.fill("2000-11-13");
   await layout.getByRole("radio", { name: "Blank", exact: true }).check();
   await expect(birthdate).toHaveValue("2000-11-13");
-  await expect(age).toHaveValue("25");
+  await expect(address).toHaveValue("10 Sample Street, Balayan, Batangas");
   await layout.getByRole("radio", { name: "Predefined", exact: true }).check();
   await expect(birthdate).toHaveValue("2000-11-13");
+  await expect(address).toHaveValue("10 Sample Street, Balayan, Batangas");
   await expect(workspace.getByText("Pick it up at the hospital", { exact: true })).toBeVisible();
   await expect(workspace.getByRole("radio", { name: "Send it online" })).toHaveCount(0);
   await scopeRemarks.fill("Sample outpatient assessment.");
@@ -316,7 +315,7 @@ try {
   for (const width of [320, 390, 1280]) {
     await page.setViewportSize({ width, height: 960 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), false);
-    await workspace.getByRole("region", { name: "Patient details", exact: true }).screenshot({ path: path.join(screenshots, `certificate-recipient-age-${width}.png`) });
+    await workspace.getByRole("region", { name: "Patient details", exact: true }).screenshot({ path: path.join(screenshots, `certificate-recipient-details-${width}.png`) });
   }
   await preview.click();
   await expect(page.getByRole("dialog", { name: "Certificate PDF preview" })).toBeVisible();
@@ -324,9 +323,10 @@ try {
   assert.equal(guestPreview.recipientName, "Lina Test Recipient");
   assert.equal(guestPreview.deliveryMethod, "HOSPITAL_PICKUP");
   assert.equal(guestPreview.draft.recipientDateOfBirth, "2000-11-13");
+  assert.equal(guestPreview.draft.recipientAddress, "10 Sample Street, Balayan, Batangas");
   assert.equal(Object.hasOwn(guestPreview, "patientId"), false);
   assert.deepEqual(errors, []);
-  console.log("PASS profile layouts, certificate validation, mobile rest controls and bullets, and birthdate, calculated age and preview for a recipient without a hospital record.");
+  console.log("PASS profile layouts, certificate validation, mobile rest controls and bullets, and birthdate, address and preview for a recipient without a hospital record.");
 } finally {
   await browser.close();
 }

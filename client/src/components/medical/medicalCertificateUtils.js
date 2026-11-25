@@ -28,6 +28,7 @@ export function createCertificateDraft(savedDraft, { preserveIssueDate = false }
     issueDate: template && !preserveIssueDate ? hospitalToday() : savedDraft?.issueDate ?? hospitalToday(),
     validUntil: savedDraft?.validUntil ?? "",
     ...(Object.hasOwn(savedDraft ?? {}, "recipientDateOfBirth") ? { recipientDateOfBirth: savedDraft.recipientDateOfBirth } : {}),
+    ...(Object.hasOwn(savedDraft ?? {}, "recipientAddress") ? { recipientAddress: savedDraft.recipientAddress } : {}),
     ...(Object.hasOwn(savedDraft ?? {}, "restPeriod") ? {
       restPeriod: savedDraft.restPeriod ? { ...savedDraft.restPeriod } : savedDraft.restPeriod,
     } : {}),
@@ -53,6 +54,7 @@ export function certificateDraftError(draft, { requireStatement = true, requireS
   if (draft.recipientDateOfBirth && certificateAge(draft.recipientDateOfBirth, draft.issueDate) === null) {
     return "Enter a valid birthdate on or before the issue date.";
   }
+  if (draft.recipientAddress?.length > 500) return "Address must be 500 characters or fewer.";
   if (draft.validUntil && draft.validUntil < draft.issueDate) return "The valid-until date cannot be before the issue date.";
   if (requireSignature && !draft.signature.some((stroke) => stroke.some(([x, y]) => Math.hypot(x - stroke[0][0], y - stroke[0][1]) >= 3))) {
     return "Add your signature before finishing the certificate.";

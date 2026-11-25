@@ -15,7 +15,6 @@ import {
 import { medicalRequestDeliveryOptions } from "../../utils/medicalRequestDelivery.js";
 import { certificateDraftError, createCertificateDraft, displayCertificateDate, hospitalToday } from "./medicalCertificateUtils.js";
 import { CUSTOM_CERTIFICATE_TEMPLATE, PREDEFINED_CERTIFICATE_TEMPLATE, certificateBodyText } from "../../../../shared/certificateBody.js";
-import { certificateAge } from "../../../../shared/certificatePatient.js";
 
 const CertificateBodyEditor = lazy(() => import("./CertificateBodyEditor.jsx"));
 
@@ -132,8 +131,9 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
     if (target.layout) {
       setDraft(createCertificateDraft({ template: target.layout,
         ...(Object.hasOwn(draft, "recipientDateOfBirth") ? { recipientDateOfBirth: draft.recipientDateOfBirth } : {}),
+        ...(Object.hasOwn(draft, "recipientAddress") ? { recipientAddress: draft.recipientAddress } : {}),
       }));
-      setDirty(Boolean(recipientName?.trim() || draft.recipientDateOfBirth));
+      setDirty(Boolean(recipientName?.trim() || draft.recipientDateOfBirth || draft.recipientAddress));
       return;
     }
     const keepUnassigned = Boolean(target.patient && !patient && !certificateId);
@@ -166,6 +166,7 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
   const selectedVisit = patient?.visits?.find((visit) => visit.id === appointmentId);
   const manualRecipient = recipientName !== null;
   const recipientDateOfBirth = draft.recipientDateOfBirth ?? data?.context?.dateOfBirth ?? "";
+  const recipientAddress = draft.recipientAddress ?? data?.context?.patientAddress ?? "";
   const context = data?.context ?? {
     patientName: recipientName ?? patient?.name ?? "", dateOfBirth: patient?.dateOfBirth ?? "", patientAddress: patient?.patientAddress ?? "",
     consultationDate: selectedVisit?.appointmentDate ?? "", doctorName: formatDoctorName(doctor),
@@ -237,6 +238,7 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
     setDraft((current) => {
       const next = { ...current };
       delete next.recipientDateOfBirth;
+      delete next.recipientAddress;
       return next;
     });
     setPatient(null);
@@ -423,9 +425,10 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
               onChange={(event) => updateDraft("recipientDateOfBirth", event.target.value)}
               className="aesthetic-input mt-1.5 w-full min-w-0 rounded-lg text-sm read-only:bg-canvas-soft/60" />
           </label>
-          <label className="block min-w-0 text-sm font-medium text-ink">Age (years)
-            <input type="text" readOnly value={certificateAge(recipientDateOfBirth, draft.issueDate) ?? ""}
-              placeholder="Calculated from birthdate" className={`${automaticField} w-full min-w-0`} />
+          <label className="block min-w-0 text-sm font-medium text-ink">Address
+            <input type="text" value={recipientAddress} maxLength={500} disabled={Boolean(busy)} readOnly={!canEdit}
+              placeholder="Enter the patient’s address" onChange={(event) => updateDraft("recipientAddress", event.target.value)}
+              className="aesthetic-input mt-1.5 w-full min-w-0 rounded-lg text-sm read-only:bg-canvas-soft/60" />
           </label>
         </div> : null}
         {!certificateId && !manualRecipient ? <fieldset disabled={Boolean(busy) || creationStarted || !patient} className="space-y-2">

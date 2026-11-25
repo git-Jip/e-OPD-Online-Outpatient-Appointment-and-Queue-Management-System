@@ -27,6 +27,7 @@ const draftSchema = z.object({
   statement: z.string().trim().max(MAX_CERTIFICATE_BODY_LENGTH).default(""), recommendations: z.string().trim().max(1000).default(""),
   issueDate: z.string().date().optional().or(z.literal("")), validUntil: z.string().date().optional().or(z.literal("")),
   recipientDateOfBirth: z.string().date().optional().or(z.literal("")),
+  recipientAddress: z.string().trim().max(500).optional(),
   restPeriod: z.unknown().optional(),
   signature: z.array(z.array(point).min(2).max(1000)).max(80).default([]),
 }).refine(d => d.signature.reduce((n, s) => n + s.length, 0) <= 5000, { message: "Clear the signature and try again." });
@@ -73,7 +74,7 @@ async function patientFor(doctorId, input, db = prisma) {
   return { patient, appointment };
 }
 function contextOf(c) {
-  return { patientId: c.patientId ?? null, appointmentId: c.appointmentId, patientName: c.patient ? nameOf(c.patient) : c.recipientName, dateOfBirth: c.patient ? dateOf(c.patient.dateOfBirth) : c.draft?.recipientDateOfBirth ?? "", patientAddress: certificatePatientAddress(c.patient),
+  return { patientId: c.patientId ?? null, appointmentId: c.appointmentId, patientName: c.patient ? nameOf(c.patient) : c.recipientName, dateOfBirth: c.patient ? dateOf(c.patient.dateOfBirth) : c.draft?.recipientDateOfBirth ?? "", patientAddress: c.patient ? certificatePatientAddress(c.patient) : c.draft?.recipientAddress ?? "",
     hasOnlineAccount: hasMedicalRequestOnlineAccount(c.patient), consultationDate: dateOf(c.appointment?.appointmentDate),
     doctorName: formatDoctorName(c.doctor), licenseNumber: c.doctor.licenseNumber,
     specialization: c.doctor.specialization, subSpecialization: c.doctor.subSpecialization,
@@ -82,7 +83,8 @@ function contextOf(c) {
 }
 function snapshotOf(context, draft, signature) {
   const dateOfBirth = context.patientId ? context.dateOfBirth : draft.recipientDateOfBirth ?? context.dateOfBirth;
-  return { patientName: context.patientName, dateOfBirth, patientAddress: context.patientAddress, consultationDate: context.consultationDate || null,
+  const patientAddress = context.patientId ? context.patientAddress : draft.recipientAddress ?? context.patientAddress;
+  return { patientName: context.patientName, dateOfBirth, patientAddress, consultationDate: context.consultationDate || null,
     doctorName: context.doctorName, licenseNumber: context.licenseNumber, purpose: context.purpose,
     ...draft,
     ...(draft.template ? { doctorSpecialization: context.specialization, doctorSubSpecialization: context.subSpecialization || null } : {}),
@@ -109,6 +111,9 @@ function parseDraft(input, { action = "save", storedDraft } = {}) {
   if (!Object.hasOwn(input, "restPeriod") && Object.hasOwn(storedDraft ?? {}, "restPeriod")) draft.restPeriod = storedDraft.restPeriod;
   if (!Object.hasOwn(input, "recipientDateOfBirth") && Object.hasOwn(storedDraft ?? {}, "recipientDateOfBirth")) {
     draft.recipientDateOfBirth = storedDraft.recipientDateOfBirth;
+  }
+  if (!Object.hasOwn(input, "recipientAddress") && Object.hasOwn(storedDraft ?? {}, "recipientAddress")) {
+    draft.recipientAddress = storedDraft.recipientAddress;
   }
   if (custom) {
     const error = certificateBodyError(draft.body);
@@ -282,6 +287,7 @@ export async function changeMedicalCertificateLayout(userId, id, input, metadata
       ...emptyCertificateDraft(template),
       validUntil: c.draft?.validUntil ?? "",
       ...(Object.hasOwn(c.draft ?? {}, "recipientDateOfBirth") ? { recipientDateOfBirth: c.draft.recipientDateOfBirth } : {}),
+      ...(Object.hasOwn(c.draft ?? {}, "recipientAddress") ? { recipientAddress: c.draft.recipientAddress } : {}),
       signature: c.draft?.signature ?? [],
     };
     if (draft.validUntil && draft.validUntil < draft.issueDate) {
