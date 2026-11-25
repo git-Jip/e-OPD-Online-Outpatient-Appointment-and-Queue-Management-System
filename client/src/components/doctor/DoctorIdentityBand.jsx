@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Menu } from "@ark-ui/react/menu";
 import { Portal } from "@ark-ui/react/portal";
 import { DoctorAvatar } from "./DoctorAvatar.jsx";
-import { LineIcon } from "../navigation/LineIcon.jsx";
 import { formatDoctorName } from "../../../../shared/doctorName.js";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
@@ -122,22 +121,26 @@ export function DoctorIdentityBand({ profile }) {
       <div className="grid gap-6 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start sm:gap-6">
         <section aria-labelledby="doctor-picture-heading" className="flex min-w-0 flex-col items-start gap-4 sm:w-36">
           <h3 id="doctor-picture-heading" className="text-xs font-semibold uppercase tracking-[0.12em] text-brand-700">Profile picture</h3>
-          <div className="flex w-24 flex-col items-center gap-2 sm:w-28">
+          <div className="relative h-24 w-24 sm:h-28 sm:w-28">
             {/* Alt text keeps the signed-in display name, as the former picture editor did. */}
             <DoctorAvatar name={user?.displayName || name} picture={saved ? saved.picture : user?.profilePicture} previewUrl={preview}
               className="h-24 w-24 bg-brand-100 text-2xl font-semibold text-brand-800 ring-4 ring-canvas sm:h-28 sm:w-28" />
             {!file ? (
               <Menu.Root lazyMount unmountOnExit positioning={{ placement: "bottom-start", gutter: 6 }}>
                 <Menu.Trigger type="button" aria-label="Profile photo options" title="Photo options" disabled={busy} aria-busy={busy}
-                  className="grid h-9 w-11 place-items-center rounded-full text-brand-800 transition hover:bg-white/80 focus-visible:bg-white disabled:opacity-50">
-                  <LineIcon name="more" />
+                  className="absolute -bottom-1 -right-1 z-10 grid h-11 w-11 place-items-center rounded-full border border-brand-300 bg-white text-brand-950 shadow-md ring-2 ring-brand-50 transition hover:border-brand-500 hover:bg-brand-50 disabled:opacity-50">
+                  <svg aria-hidden="true" className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor">
+                    <circle cx="5" cy="12" r="2" />
+                    <circle cx="12" cy="12" r="2" />
+                    <circle cx="19" cy="12" r="2" />
+                  </svg>
                 </Menu.Trigger>
                 <Portal>
                   <Menu.Positioner className="z-50">
                     <Menu.Content aria-label="Profile photo options" className="min-w-40 rounded-xl border border-hairline bg-white p-1.5 shadow-lg outline-none">
                       <Menu.Item value="edit" disabled={!editable} onSelect={() => fileRef.current?.click()}
                         className="cursor-pointer rounded-lg px-3 py-2.5 text-sm font-medium text-ink outline-none data-highlighted:bg-brand-50 data-disabled:cursor-default data-disabled:opacity-50">
-                        Edit photo
+                        Change photo
                       </Menu.Item>
                       {saved?.picture ? (
                         <Menu.Item value="remove" disabled={!removable} onSelect={() => changePicture(true)}

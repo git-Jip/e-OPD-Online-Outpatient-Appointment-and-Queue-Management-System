@@ -129,10 +129,23 @@ try {
   const input = section.getByLabel("Choose profile picture", { exact: true });
   const photoOptions = section.getByRole("button", { name: "Profile photo options", exact: true });
   const photoMenu = page.getByRole("menu", { name: "Profile photo options", exact: true });
+  async function expectPhotoOverlay() {
+    const photoBounds = await section.getByRole("img").boundingBox();
+    const optionsBounds = await photoOptions.boundingBox();
+    const right = photoBounds.x + photoBounds.width;
+    const bottom = photoBounds.y + photoBounds.height;
+    assert.ok(optionsBounds.x > photoBounds.x + photoBounds.width / 2 && optionsBounds.x < right,
+      "Photo options overlap the right side of the portrait.");
+    assert.ok(optionsBounds.y > photoBounds.y + photoBounds.height / 2 && optionsBounds.y < bottom,
+      "Photo options overlap the bottom of the portrait.");
+    assert.ok(optionsBounds.x + optionsBounds.width >= right && optionsBounds.y + optionsBounds.height >= bottom,
+      "Photo options reach the portrait's bottom-right edge.");
+    assert.ok(optionsBounds.width >= 44 && optionsBounds.height >= 44, "Photo options provide a usable touch target.");
+  }
   await expect(input).toBeEnabled();
   await expect(section.getByRole("button", { name: "Change photo", exact: true })).toHaveCount(0);
   await photoOptions.press("ArrowDown");
-  await expect(photoMenu.getByRole("menuitem", { name: "Edit photo", exact: true })).toBeVisible();
+  await expect(photoMenu.getByRole("menuitem", { name: "Change photo", exact: true })).toBeVisible();
   await expect(photoMenu.getByRole("menuitem", { name: "Remove photo", exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(photoMenu).toBeHidden();
@@ -142,7 +155,7 @@ try {
   const file = { name: "portrait.webp", mimeType: "image/webp", buffer: bytes };
   await photoOptions.click();
   const fileChooser = page.waitForEvent("filechooser");
-  await photoMenu.getByRole("menuitem", { name: "Edit photo", exact: true }).click();
+  await photoMenu.getByRole("menuitem", { name: "Change photo", exact: true }).click();
   await (await fileChooser).setFiles(file);
   await expect(photoMenu).toBeHidden();
   await expect(section.getByRole("img")).toHaveAttribute("src", /^blob:/);
@@ -171,11 +184,7 @@ try {
   await expect(section.getByRole("img")).toHaveAttribute("src", /^blob:/);
   await section.getByRole("button", { name: "Save picture", exact: true }).click();
   await expect(photoOptions).toBeVisible();
-  const photoBounds = await section.getByRole("img").boundingBox();
-  const optionsBounds = await photoOptions.boundingBox();
-  assert.ok(optionsBounds.y >= photoBounds.y + photoBounds.height, "Photo options sit beneath the portrait.");
-  assert.ok(Math.abs(optionsBounds.x + optionsBounds.width / 2 - photoBounds.x - photoBounds.width / 2) < 1,
-    "Photo options are centered under the portrait.");
+  await expectPhotoOverlay();
   await photoOptions.click();
   await expect(photoMenu.getByRole("menuitem", { name: "Remove photo", exact: true })).toBeVisible();
   const screenshots = path.join(root, "node_modules/.cache/eopd-profile-photo-menu");
@@ -183,6 +192,7 @@ try {
   await page.screenshot({ path: path.join(screenshots, "desktop.png") });
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 900 });
+    await expectPhotoOverlay();
     await expect(photoMenu).toBeInViewport();
     assert.equal(await page.evaluate(() => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth), true);
   }
@@ -193,8 +203,10 @@ try {
   await expect(photoMenu).toBeHidden();
   await page.setViewportSize({ width: 1440, height: 1000 });
   await photoOptions.press("ArrowDown");
-  await page.keyboard.press("End");
-  await page.keyboard.press("Enter");
+  await expect(photoMenu).toBeFocused();
+  await photoMenu.press("End");
+  await expect(photoMenu.getByRole("menuitem", { name: "Remove photo", exact: true })).toHaveAttribute("data-highlighted", "");
+  await photoMenu.press("Enter");
   await expect(section.getByRole("alert")).toHaveText("Picture removal unavailable.");
   await expect(section.getByRole("img")).toHaveAttribute("src", dataUrl);
   failRemove = false;
@@ -221,7 +233,7 @@ try {
   await expect(page.getByRole("heading", { name: "Ana Reyes, MD", exact: true })).toBeVisible();
   await expect(page.getByRole("img", { name: /^Profile picture of/ })).toHaveCount(0);
   assert.deepEqual(errors, []);
-  console.log("Doctor picture browser checks passed: compact photo menu, keyboard and outside-click dismissal, file picker, preview/cancel, upload retry, conflict retry, removal, header refresh, preserved profile edits, patient views, fallback and mobile layouts.");
+  console.log("Doctor picture browser checks passed: bottom-right photo overlay on desktop and mobile, touch target, keyboard and outside-click dismissal, file picker, preview/cancel, upload retry, conflict retry, removal, header refresh, preserved profile edits, patient views and fallback.");
 } finally {
   await browser?.close();
   await server.close();
