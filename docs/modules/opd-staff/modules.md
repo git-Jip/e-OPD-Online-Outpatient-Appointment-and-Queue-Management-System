@@ -138,11 +138,11 @@ This figure illustrates the Appointments Module, which consists of Appointment F
 
 The Appointment Filters submodule allows staff to filter appointments by date, doctor, and appointment status, including expired records that have passed their appointment date.
 
-The Visits & Queue date filter uses the shared calendar. Only dates with visits matching the selected tab, doctor, specialization, patient search, and applicable visit-type, source, and status filters are selectable. Enabled dates cover all matching records independently of list pagination. Months without matching visits remain browsable with their dates disabled. History retains an optional date filter and Clear date action. Prepared offline devices enable dates from their saved visits.
+The Visits & Queue date filter uses the shared calendar. Appointments opens across all dates, including when returning from another tab. Appointments and History offer an optional date filter and a Clear date action that restores all dates. Clinic queue uses the selected date or the current hospital date when no date is selected. Only dates with visits matching the selected tab, doctor, specialization, patient search, and applicable visit-type, source, and status filters are selectable. Enabled dates cover all matching records independently of list pagination. Months without matching visits remain browsable with their dates disabled. Prepared offline devices enable dates from their saved visits.
 
 ### 1.4.2 Appointment List
 
-The Appointment List submodule displays appointment records with patient, doctor, appointment time, source, status, checkup concern, queue details, and priority information when present.
+The Appointment List submodule displays active by-appointment records across all dates, ordered by visit date and booked time, with ten records per page and Previous and Next page controls. Changing a filter returns the list to the first page. The table shows the booked time, visit date, patient, doctor, and status. Selecting a patient opens read-only visit details, including source, checkup concern, queue details, and priority information when present. Completed and other closed visits remain in History.
 
 ### 1.4.3 Appointment Processing
 

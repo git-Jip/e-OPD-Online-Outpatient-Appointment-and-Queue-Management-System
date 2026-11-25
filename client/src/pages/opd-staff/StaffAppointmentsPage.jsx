@@ -42,7 +42,7 @@ export function StaffAppointmentsPage() {
   const [today, setToday] = useState(getHospitalDateText);
   const todayRef = useRef(today);
   const [query, setQuery] = useState(() => ({
-    view: "APPOINTMENTS", date: getHospitalDateText(), doctorId: "", specialization: "",
+    view: "APPOINTMENTS", date: "", doctorId: "", specialization: "",
     patient: "", source: "", status: "", bookingPath: "", cursor: null, cursors: [],
   }));
   const [search, setSearch] = useState("");
@@ -149,7 +149,7 @@ export function StaffAppointmentsPage() {
   function changeView(view) {
     if (view === query.view) return;
     setSelected(null);
-    setQuery((current) => ({ ...current, view, date: view === "HISTORY" ? "" : current.view === "HISTORY" ? today : current.date,
+    setQuery((current) => ({ ...current, view, date: view === "QUEUE" ? current.date || today : "",
       status: "", source: "", bookingPath: "", cursor: null, cursors: [] }));
   }
 
@@ -188,11 +188,11 @@ export function StaffAppointmentsPage() {
             </span>
           </label>
           <div className="min-w-0 text-xs font-medium text-ink-soft">
-            <p>{query.view === "HISTORY" ? "Visit date (optional)" : "Visit date"}</p>
+            <p>{query.view === "QUEUE" ? "Visit date" : "Visit date (optional)"}</p>
             <AppointmentDatePicker value={query.date} bookedDates={visitDates} dateLabel="Visit date"
               dateHint={initialLoading ? error ? "Visit dates unavailable. Use Try again to reload." : "Checking visit dates..." : "Only dates with matching visits can be selected."}
               onChange={(event) => updateFilter("date", event.target.value)} />
-            {query.view === "HISTORY" && query.date ? <button type="button" onClick={() => updateFilter("date", "")} className="mt-1 text-xs font-medium text-brand-800 underline">Clear date</button> : null}
+            {query.view !== "QUEUE" && query.date ? <button type="button" onClick={() => updateFilter("date", "")} className="mt-1 text-xs font-medium text-brand-800 underline">Clear date</button> : null}
           </div>
           {query.view === "HISTORY" ? <label className="min-w-0 text-xs font-medium text-ink-soft">Visit type
             <SearchableSelect value={query.bookingPath} onChange={(event) => updateFilter("bookingPath", event.target.value)} className={fieldClass}><option value="">All visits</option><option value="APPOINTMENT">By appointment</option><option value="SCHEDULE">By schedule</option></SearchableSelect>

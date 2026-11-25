@@ -79,6 +79,7 @@ try {
   activeAppointments.push(appointment(50, { bookingPath: "SCHEDULE", patient: { id: "schedule-only", name: "Schedule Only Patient", contactNumber: "09170000050" } }));
   activeAppointments[0].priority = { category: "SENIOR_CITIZEN", status: "APPROVED" };
   activeAppointments.push(appointment(60, { appointmentDate: futureDate }));
+  activeAppointments.push(...Array.from({ length: 10 }, (_, index) => appointment(index + 61, { appointmentDate: addDays(today, 10) })));
   const closedStatuses = ["COMPLETED", "CANCELLED", "REJECTED", "NO_SHOW", "EXPIRED"];
   const historyAppointments = Array.from({ length: 12 }, (_, index) => appointment(index + 101, {
     status: closedStatuses[index % closedStatuses.length], bookingPath: index % 2 ? "SCHEDULE" : "APPOINTMENT",
@@ -146,6 +147,7 @@ try {
     }
     if (url.pathname === "/api/staff/appointments") {
       const query = Object.fromEntries(url.searchParams); reads.push(query);
+      assert.equal(query.limit, "10", "Staff appointments must request ten records per page.");
       if (holdNextRead) { holdNextRead = false; notifyHeld(); await readHold; }
       const source = query.view === "HISTORY" ? historyAppointments : activeAppointments;
       const filtered = source.filter((visit) =>
@@ -181,6 +183,7 @@ try {
   const row = (name) => table().getByRole("row").filter({ hasText: name });
   const search = page.getByRole("searchbox", { name: "Search patients", exact: true });
   const doctorFilter = page.getByRole("combobox", { name: "Doctor", exact: true });
+  const visitDate = page.getByRole("button", { name: "Visit date", exact: true });
   const choose = async (control, text, value) => {
     if (await control.evaluate((element) => element.tagName === "SELECT")) await control.selectOption(value);
     else {
@@ -212,6 +215,8 @@ try {
   await expect(search).toHaveAttribute("placeholder", "Search name");
   await expect(row("Booked Patient 01")).toBeVisible();
   assert.equal(reads.at(-1).view, "ACTIVE"); assert.equal(reads.at(-1).bookingPath, "APPOINTMENT");
+  assert.equal(reads.at(-1).date, undefined, "Appointments must open across all dates.");
+  await expect(visitDate).toHaveAttribute("data-value", "");
   await expect(table().getByRole("row")).toHaveCount(11);
   await expect(table()).not.toContainText(/Schedule Only Patient|Queue 90[0-9]|900|901|902/u);
   await expect(table().getByRole("columnheader", { name: /queue/iu })).toHaveCount(0);
@@ -237,10 +242,28 @@ try {
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
   // Cursor paging is preserved for the appointment worklist and resets on filters.
+  const pageNames = () => table().locator("tbody tr td:nth-child(2) button span:first-child").allTextContents();
+  const visiblePatients = await pageNames();
+  await expect(page.getByRole("button", { name: /Previous page/iu })).toBeDisabled();
   await page.getByRole("button", { name: /Next page/iu }).click();
   await expect(row("Booked Patient 12")).toBeVisible(); assert.equal(reads.at(-1).cursor, "offset-10");
+  await expect(table().getByRole("row")).toHaveCount(11);
+  await expect(row("Booked Patient 60")).toBeVisible();
+  visiblePatients.push(...await pageNames());
+  await page.getByRole("button", { name: /Next page/iu }).click();
+  await expect(row("Booked Patient 70")).toBeVisible();
+  await expect(table().getByRole("row")).toHaveCount(4);
+  await expect(page.getByText("Page 3", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Next page/iu })).toBeDisabled();
+  assert.equal(reads.at(-1).cursor, "offset-20");
+  visiblePatients.push(...await pageNames());
+  assert.deepEqual(visiblePatients, activeAppointments.filter(visit => visit.bookingPath === "APPOINTMENT").map(visit => visit.patient.name), "Every appointment across dates must appear once over the three pages.");
+  await page.getByRole("button", { name: /Previous page/iu }).click();
+  await expect(row("Booked Patient 12")).toBeVisible();
   await page.getByRole("button", { name: /Previous page/iu }).click();
   await expect(row("Booked Patient 01")).toBeVisible();
+  await page.getByRole("button", { name: /Next page/iu }).click();
+  await expect(row("Booked Patient 12")).toBeVisible();
   await search.fill("Booked Patient 03");
   await expect(table().getByRole("row")).toHaveCount(2); await expect(row("Booked Patient 03")).toBeVisible();
   await expect.poll(() => reads.at(-1).patient).toBe("Booked Patient 03");
@@ -255,7 +278,6 @@ try {
   await expect(page.getByText("No booked appointments found", { exact: true })).toBeVisible();
   assert.equal(reads.at(-1).source, "WALK_IN"); assert.equal(reads.at(-1).bookingPath, "APPOINTMENT");
   await choose(sourceFilter, "All sources", ""); await expect(row("Booked Patient 01")).toBeVisible();
-  const visitDate = page.getByRole("button", { name: "Visit date", exact: true });
   await expect(page.locator('input[type="date"]')).toHaveCount(0);
   await visitDate.click();
   const calendar = page.getByRole("dialog", { name: "Choose visit date", exact: true });
@@ -263,7 +285,7 @@ try {
   const disabledDate = calendar.locator("[data-date]:disabled").first();
   await disabledDate.click({ force: true });
   await expect(calendar).toBeVisible();
-  await expect(visitDate).toHaveAttribute("data-value", today);
+  await expect(visitDate).toHaveAttribute("data-value", "");
   await calendar.getByRole("button", { name: "Next month", exact: true }).click();
   await calendar.getByRole("button", { name: "Next month", exact: true }).click();
   assert.equal(await calendar.locator("[data-date]:enabled").count(), 0, "Empty months remain browsable with every date disabled.");
@@ -272,6 +294,12 @@ try {
   await selectVisitDate(futureDate);
   await expect(row("Booked Patient 60")).toBeVisible();
   assert.equal(reads.at(-1).date, futureDate);
+  assert.equal(reads.at(-1).cursor, undefined);
+  await page.getByRole("button", { name: "Clear date", exact: true }).click();
+  await expect(row("Booked Patient 01")).toBeVisible();
+  await expect(visitDate).toHaveAttribute("data-value", "");
+  assert.equal(reads.at(-1).date, undefined);
+  assert.equal(reads.at(-1).cursor, undefined);
   await selectVisitDate(today); await expect(row("Booked Patient 01")).toBeVisible();
   prepareHeldRead();
   await search.fill("Booked Patient 03"); await heldStarted;
@@ -426,34 +454,46 @@ try {
   await expect(retryCalendar.locator(`[data-date="${today}"]`)).toBeEnabled();
   await retryPage.close();
 
-  // An open page follows the hospital day only while the user is viewing today's date.
+  // All-date appointments stay unfiltered at midnight; the daily queue follows the hospital day.
   const midnightPage = await browser.newPage({ viewport: { width: 1440, height: 1000 }, timezoneId: "Asia/Manila" });
   midnightPage.on("pageerror", (error) => errors.push(error.message));
   await midnightPage.route("**/api/**", routeApi);
   await midnightPage.clock.install({ time: new Date(`${today}T15:59:45Z`) });
   await midnightPage.goto(`${origin}/staff/appointments`);
   const midnightDate = midnightPage.getByRole("button", { name: "Visit date", exact: true });
-  await expect(midnightDate).toHaveAttribute("data-value", today);
+  await expect(midnightDate).toHaveAttribute("data-value", "");
   await midnightPage.clock.runFor(31000);
+  await expect(midnightDate).toHaveAttribute("data-value", "");
+  assert.equal(reads.at(-1).date, undefined, "Unfiltered appointments must not acquire a date at midnight.");
+  await midnightPage.getByRole("button", { name: "Clinic queue", exact: true }).click();
   await expect(midnightDate).toHaveAttribute("data-value", addDays(today, 1));
-  await expect.poll(() => reads.at(-1).date).toBe(addDays(today, 1));
+  await expect.poll(() => queueReads.at(-1).date).toBe(addDays(today, 1));
+  await midnightPage.clock.setSystemTime(new Date(`${addDays(today, 1)}T15:59:45Z`));
+  await midnightPage.clock.runFor(31000);
+  await expect(midnightDate).toHaveAttribute("data-value", addDays(today, 2));
+  await expect.poll(() => queueReads.at(-1).date).toBe(addDays(today, 2));
+  await midnightPage.getByRole("button", { name: "Appointments", exact: true }).click();
+  await expect(midnightDate).toHaveAttribute("data-value", "");
+  await expect(midnightPage.getByRole("table")).toContainText("Booked Patient 01");
+  assert.equal(reads.at(-1).date, undefined, "Returning from the daily queue must restore all-date appointments.");
+  assert.equal(reads.at(-1).cursor, undefined);
   const chosenDate = addDays(today, 5);
   await selectVisitDate(chosenDate, midnightPage);
   await expect.poll(() => reads.at(-1).date).toBe(chosenDate);
-  await midnightPage.clock.setSystemTime(new Date(`${addDays(today, 1)}T15:59:45Z`));
+  await midnightPage.clock.setSystemTime(new Date(`${addDays(today, 2)}T15:59:45Z`));
   await midnightPage.clock.runFor(31000);
   await expect(midnightDate).toHaveAttribute("data-value", chosenDate);
   await expect.poll(() => reads.at(-1).date).toBe(chosenDate);
   await midnightPage.getByRole("button", { name: "History", exact: true }).click();
   await expect(midnightDate).toHaveAttribute("data-value", "");
-  await midnightPage.clock.setSystemTime(new Date(`${addDays(today, 2)}T15:59:45Z`));
+  await midnightPage.clock.setSystemTime(new Date(`${addDays(today, 3)}T15:59:45Z`));
   await midnightPage.clock.runFor(31000);
   await expect(midnightDate).toHaveAttribute("data-value", "");
   assert.equal(reads.at(-1).date, undefined, "Unfiltered history must not acquire a date at midnight.");
   await midnightPage.close();
   assert.deepEqual(errors, []); assert.deepEqual(unexpected, []); assert.deepEqual(writes, []);
   assert.ok(queueReads.length > 0);
-  process.stdout.write(`Staff visit monitor passed: booked visits, full queue order, clinic summaries, read-only details, closed history, paging, filters, background refresh, hospital midnight, chosen-date preservation and 320px layout. Screenshots: ${temporaryDirectory}\n`);
+  process.stdout.write(`Staff visit monitor passed: all-date booked visits, ten-row pagination across three pages, full queue order, clinic summaries, read-only details, closed history, filters, background refresh, hospital midnight, chosen-date preservation and 320px layout. Screenshots: ${temporaryDirectory}\n`);
 } finally {
   await browser?.close();
   await server.close();
