@@ -435,6 +435,26 @@ try {
     request("/doctor/payments/history", { headers: staffHeaders }),
     /403:/,
   );
+  const paidSchedule = historyPayments.find((payment) => payment.appointment?.id === scheduleAppointmentId);
+  for (const method of ["ONLINE", "CARD", "E_WALLET"]) {
+    await prisma.paymentRecord.update({ where: { id: paidSchedule.id }, data: {
+      method, paymongoPaymentId: method === "ONLINE" ? null : `pay_history_${stamp}`,
+    } });
+    const onlineHistory = await request("/doctor/payments/history?channel=ONLINE&pageSize=1", { headers: secretaryHeaders });
+    assert.equal(onlineHistory.pageInfo.total, 1);
+    assert.equal(onlineHistory.pageInfo.pageCount, 1);
+    assert.deepEqual(onlineHistory.payments.map((payment) => payment.id), [paidSchedule.id]);
+    const cashHistory = await request("/doctor/payments/history?channel=CASH&pageSize=1", { headers: secretaryHeaders });
+    assert.equal(cashHistory.pageInfo.total, 1);
+    assert.deepEqual(cashHistory.payments.map((payment) => payment.id), [recordedPayment.payment.id]);
+  }
+  const combinedHistory = await request("/doctor/payments/history?channel=ONLINE&type=SCHEDULE&search=Operations%20Patient", { headers: secretaryHeaders });
+  assert.deepEqual(combinedHistory.payments.map((payment) => payment.id), [paidSchedule.id]);
+  await prisma.paymentRecord.update({ where: { id: paidSchedule.id }, data: { method: "CARD", paymongoPaymentId: null } });
+  const onsiteCardHistory = await request("/doctor/payments/history?channel=ONLINE", { headers: secretaryHeaders });
+  assert.equal(onsiteCardHistory.pageInfo.total, 0, "A manually recorded card payment must not be classified as online");
+  await assert.rejects(request("/doctor/payments/history?channel=OTHER", { headers: secretaryHeaders }), /400:/);
+  await prisma.paymentRecord.update({ where: { id: paidSchedule.id }, data: { method: "CASH" } });
   const staffPayments = await request(
     "/staff/payments?status=VERIFIED",
     { headers: staffHeaders },

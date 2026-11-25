@@ -69,7 +69,7 @@ try {
   const today = "2026-10-30";
   const session = { id: "session-example", status: "OPEN" };
   const visit = (id, name, status, number, boardPosition, lane = "SCHEDULE") => ({
-    id, bookingPath: lane, source: "WALK_IN", status: status === "SERVING" ? "IN_CONSULTATION" : status === "COMPLETED" ? "COMPLETED" : "IN_QUEUE",
+    id, bookingPath: lane, source: "WALK_IN", status: status === "SERVING" ? "IN_CONSULTATION" : status === "COMPLETED" ? "COMPLETED" : status === "SKIPPED" ? "NO_SHOW" : "IN_QUEUE",
     appointmentDate: today, startTime: "09:00", endTime: "09:30", reasonForVisit: "Routine checkup", diagnosis: "",
     patient: { id: `patient-${id}`, name, contactNumber: "09171234567", email: `${id}@eopd.test` },
     queue: { id: `queue-${id}`, queueNumber: number, status, boardPosition, lane, session, priority: null },
@@ -177,7 +177,10 @@ try {
       assert.equal(record.queue.lane, "SCHEDULE");
       if (input.status === "CALLED" && rows.some((item) => item.queue?.status === "SERVING")) return route.fulfill({ status: 409, json: { message: "Finish the current consultation first." } });
       record.queue.status = input.status;
-      if (input.status === "SKIPPED") record.status = "NO_SHOW";
+      if (input.status === "SKIPPED") {
+        record.status = "NO_SHOW";
+        historyRows.push({ ...record, createdAt: `${today}T02:00:00.000Z` });
+      }
       if (input.status === "SERVING") record.status = "IN_CONSULTATION";
       if (input.status === "COMPLETED") record.status = "COMPLETED";
       return route.fulfill({ json: { queue: record.queue } });
@@ -256,7 +259,7 @@ try {
   await expect(page.getByRole("heading", { name: serving.patient.name, exact: true })).toHaveCount(1);
   await expect(page.getByText(serving.patient.name, { exact: true })).toHaveCount(1);
   await expect(page.getByText(appointment.patient.name, { exact: true })).toHaveCount(0);
-  assert.deepEqual(await page.getByRole("article").getByRole("heading").allTextContents(), [serving.patient.name, waiting.patient.name, called.patient.name, regular.patient.name, skipped.patient.name], "Active schedule rows follow server positions while skipped visits keep their recall action.");
+  assert.deepEqual(await page.getByRole("article").getByRole("heading").allTextContents(), [serving.patient.name, waiting.patient.name, called.patient.name, regular.patient.name], "The active board follows server positions and excludes no-show queue records.");
   await expect(page.getByText(finished.patient.name, { exact: true })).toHaveCount(0);
   await expect(waitingRow.getByText("Next up", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("article").getByText("WAITING", { exact: true })).toHaveCount(0);
@@ -273,7 +276,7 @@ try {
   await expect(waitingRow.locator("summary")).toBeVisible();
   await expect(waitingRow.getByRole("button", { name: "No show", exact: true })).toBeHidden();
   await expect(waitingRow.getByRole("button", { name: "Cancel visit", exact: true })).toBeHidden();
-  await expect(row(skipped.patient.name).getByRole("button", { name: "Recall patient", exact: true })).toBeHidden();
+  await expect(row(skipped.patient.name)).toHaveCount(0);
   await expect(servingRow.getByRole("button", { name: "Complete", exact: true })).toHaveCount(0);
   await expect(servingRow.getByRole("button", { name: "Finish", exact: true })).toBeVisible();
   await expect(row(called.patient.name).getByRole("button", { name: "Serve now", exact: true })).toBeVisible();
@@ -307,11 +310,7 @@ try {
   await waitingRow.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(waitingRow.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
   assert.deepEqual(writes.at(-1), { action: "priority-verify", id: "priority-waiting", status: "APPROVED", verificationNote: "Physical ID checked" });
-  await row(skipped.patient.name).locator("summary").click();
-  await expect(row(skipped.patient.name).getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
-  await expect(row(skipped.patient.name).getByRole("button", { name: "Recall patient", exact: true })).toBeVisible();
-  await expect(row(skipped.patient.name).getByRole("button", { name: "Recall patient", exact: true })).toBeDisabled();
-  await row(skipped.patient.name).locator("summary").click();
+  await expect(row(skipped.patient.name)).toHaveCount(0);
 
   // One call control follows the global next patient while every row keeps a quiet exception action.
   rows = fixtures.filter((item) => item.id !== appointment.id);
@@ -349,9 +348,7 @@ try {
   await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("queue-fixture-refresh")));
   await expect(waitingRow).toHaveCount(0);
   await expect(callNext).toHaveCount(0);
-  await row(skipped.patient.name).locator("summary").click();
-  await expect(row(skipped.patient.name).getByRole("button", { name: "Recall patient", exact: true })).toBeEnabled();
-  await row(skipped.patient.name).locator("summary").click();
+  await expect(page.getByRole("article")).toHaveCount(0);
 
   rows = availableRows;
   await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("queue-fixture-refresh")));
@@ -378,9 +375,7 @@ try {
   await row(regular.patient.name).locator("summary").click();
   await expect(row(regular.patient.name).getByRole("button", { name: "Call patient", exact: true })).toHaveCount(0);
   await row(regular.patient.name).locator("summary").click();
-  await row(skipped.patient.name).locator("summary").click();
-  await expect(row(skipped.patient.name).getByRole("button", { name: "Recall patient", exact: true })).toBeDisabled();
-  await row(skipped.patient.name).locator("summary").click();
+  await expect(row(skipped.patient.name)).toHaveCount(0);
   assert.equal(writes.filter((item) => item.action === "queue-status").length, callsBeforePending + 1, "Repeated call clicks must issue one write while the first call is pending.");
   releaseQueueStatus();
   queueStatusGate = null;
@@ -565,7 +560,7 @@ try {
   assert.equal(await callNext.evaluateAll((buttons) => buttons.every((button) => button.disabled)), true, "A date change must not leave an enabled call action for stale records.");
   releasePastRead();
   await expect(row(pastVisit.patient.name)).toBeVisible();
-  await expect(page.getByRole("article")).toHaveCount(pastRows.length - 1);
+  await expect(page.getByRole("article")).toHaveCount(pastRows.filter((item) => !["SKIPPED", "COMPLETED"].includes(item.queue?.status)).length);
   await expect(page.getByText("Past queue · View only", { exact: true })).toBeVisible();
   await expect(page.getByRole("button").and(page.locator(':not([aria-haspopup="dialog"])'))).toHaveCount(0);
   await expect(page.locator("summary")).toHaveCount(0);
@@ -612,7 +607,17 @@ try {
   await regularRow.getByRole("button", { name: "No show", exact: true }).click();
   await expect(page.getByText(`Queue number ${regular.queue.queueNumber} marked as no show.`, { exact: true })).toBeVisible();
   assert.deepEqual(writes.at(-1), { action: "queue-status", id: "queue-regular", status: "SKIPPED" });
-  await expect(regularRow.getByRole("button", { name: "Recall patient", exact: true })).toBeEnabled();
+  await expect(regularRow).toHaveCount(0);
+  await historyTab.click();
+  await page.clock.runFor(300);
+  const noShowHistoryRow = historyTable.getByRole("row").filter({ hasText: regular.patient.name });
+  await expect(noShowHistoryRow).toBeVisible();
+  await expect(noShowHistoryRow.getByText(/^no show$/iu)).toBeVisible();
+  await expect(noShowHistoryRow.getByText("SKIPPED", { exact: true })).toHaveCount(0);
+  await expect(noShowHistoryRow.getByRole("button", { name: "Recall patient", exact: true })).toHaveCount(0);
+  await page.screenshot({ path: path.join(temporaryDirectory, "secretary-queue-no-show-history.png"), fullPage: true });
+  await queueTab.click();
+  await expect(regularRow).toHaveCount(0);
 
   rows = [called, regular];
   await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("queue-fixture-refresh")));
@@ -629,7 +634,7 @@ try {
   await absenceDialog.getByRole("button", { name: "Confirm no-show", exact: true }).click();
   await expect(absenceDialog).toHaveCount(0);
   assert.deepEqual(writes.at(-1), { action: "queue-status", id: "queue-called", status: "SKIPPED", confirmAbsence: true });
-  await expect(calledRow.getByRole("button", { name: "Recall patient", exact: true })).toBeEnabled();
+  await expect(calledRow).toHaveCount(0);
 
   rows = [serving, skipped, appointment, regular];
   await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("queue-fixture-refresh")));

@@ -28,7 +28,7 @@ import { formatLongDate } from "../../utils/date.js";
 
 const queueReadyStatuses = ["CONFIRMED", "CHECKED_IN"];
 const legacyAutoAssignStatuses = ["CHECKED_IN"];
-const closedQueueStatuses = ["COMPLETED", "CANCELLED", "NO_SHOW", "EXPIRED"];
+const closedQueueStatuses = ["COMPLETED", "CANCELLED", "SKIPPED", "NO_SHOW", "EXPIRED"];
 const emptyAppointments = [];
 
 function formatStatus(status) {

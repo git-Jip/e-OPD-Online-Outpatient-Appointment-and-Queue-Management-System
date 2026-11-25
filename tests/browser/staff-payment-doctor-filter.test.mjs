@@ -18,12 +18,14 @@ const entry = `
   import React from 'react';
   import {createRoot} from 'react-dom/client';
   import {StaffPaymentsPage} from '/src/pages/opd-staff/StaffPaymentsPage.jsx';
+  import {SecretaryPaymentsPage} from '/src/pages/doctor-secretary/SecretaryPaymentsPage.jsx';
   import {PaymentWorkspacePage} from '/src/pages/common/PaymentWorkspacePage.jsx';
   import {getStaffPayments} from '/src/services/staffService.js';
   import {api} from '/src/services/api.js';
   import '/src/styles.css';
   api.defaults.baseURL=location.origin+'/api';
   createRoot(document.getElementById('root')).render(<main className="p-4">{
+    location.pathname === '/secretary/payments' ? <SecretaryPaymentsPage/> :
     location.pathname === '/staff/payments' ? <StaffPaymentsPage/> :
     <PaymentWorkspacePage getPaymentRecords={getStaffPayments} canRecordPayments={false} filterPaymentsByDate={false}/>
   }</main>);
@@ -313,6 +315,73 @@ try {
   await page.getByRole("button", { name: "History (1)", exact: true }).click();
   await expect(page.getByText("Namesake appointment", { exact: true })).toBeVisible();
   await expect(page.getByText("Alpha appointment", { exact: true })).toHaveCount(0);
+
+  // Secretary history filters all matching payments before pagination.
+  const secretaryPayments = [
+    ...Array.from({ length: 12 }, (_, index) => ({ ...payment(`Cash patient ${index + 1}`, doctors[0], "VERIFIED"), channel: "CASH" })),
+    { ...payment("Online checkout patient", doctors[0], "VERIFIED"), method: "ONLINE", channel: "ONLINE" },
+    { ...payment("Online QR patient", doctors[0], "VERIFIED"), method: "E_WALLET", paymongoPaymentIntentId: "pi_fixture", channel: "ONLINE" },
+    { ...payment("Online document patient", doctors[0], "VERIFIED", "MEDICAL_REQUEST"), method: "CARD", paymongoPaymentId: "pay_fixture", channel: "ONLINE" },
+    { ...payment("Fully discounted patient", doctors[0], "VERIFIED"), method: "FULL_DISCOUNT", channel: "OTHER" },
+  ];
+  const secretaryQueries = [];
+  await context.route("**/api/doctor/**", route => {
+    assert.equal(route.request().method(), "GET", "Filtering must not change a payment record.");
+    const url = new URL(route.request().url());
+    if (url.pathname === "/api/doctor/payments/history") {
+      const query = Object.fromEntries(url.searchParams);
+      secretaryQueries.push(query);
+      const matched = secretaryPayments.filter(record => (!query.channel || record.channel === query.channel)
+        && (!query.type || query.type === "ALL" || (record.medicalRequest ? "MEDICAL_REQUEST" : record.appointment.bookingPath) === query.type)
+        && (!query.search || (record.appointment?.patient ?? record.medicalRequest.patient).name.toLowerCase().includes(query.search.toLowerCase())));
+      const pageNumber = Number(query.page);
+      const pageSize = Number(query.pageSize);
+      return route.fulfill({ json: { payments: matched.slice((pageNumber - 1) * pageSize, pageNumber * pageSize),
+        pageInfo: { page: pageNumber, pageSize, total: matched.length, pageCount: Math.max(1, Math.ceil(matched.length / pageSize)) } } });
+    }
+    return route.fulfill({ json: { appointments: [], payments: [], priceRules: [], discountRules: [], exceptions: [], nextCursor: null } });
+  });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(`${baseUrl}/secretary/payments`);
+  await page.addStyleTag({ content: css });
+  const secretaryMethod = page.getByRole("combobox", { name: "Payment method", exact: true });
+  const secretaryHistory = page.getByRole("button", { name: /^History \(/ });
+  await expect(secretaryMethod).toHaveCount(0);
+  await expect(secretaryHistory).toHaveText("History (16)");
+  await secretaryHistory.click();
+  await expect(secretaryMethod).toBeVisible();
+  await expect(nativeSelect(secretaryMethod).locator("option")).toHaveText(["All payment methods", "Cash", "Online payment"]);
+  await page.getByRole("button", { name: /^Next page/ }).click();
+  await expect.poll(() => secretaryQueries.at(-1)?.page).toBe("2");
+  await expect(page.getByText("Online checkout patient", { exact: true })).toBeVisible();
+  await selectDropdown(secretaryMethod, "ONLINE");
+  await expect.poll(() => [secretaryQueries.at(-1)?.channel, secretaryQueries.at(-1)?.page]).toEqual(["ONLINE", "1"]);
+  await expect(secretaryHistory).toHaveText("History (3)");
+  await expect(page.getByText("Online checkout patient", { exact: true })).toBeVisible();
+  await expect(page.getByText("Online QR patient", { exact: true })).toBeVisible();
+  await expect(page.getByText("Cash patient 1", { exact: true })).toHaveCount(0);
+  await selectDropdown(typeFilter, "MEDICAL_REQUEST");
+  await expect(secretaryHistory).toHaveText("History (1)");
+  await expect(page.getByText("Online document patient", { exact: true })).toBeVisible();
+  await selectDropdown(typeFilter, "ALL");
+  await selectDropdown(secretaryMethod, "CASH");
+  await expect(secretaryHistory).toHaveText("History (12)");
+  await expect(page.getByText("Cash patient 1", { exact: true })).toBeVisible();
+  await expect(page.getByText("Online QR patient", { exact: true })).toHaveCount(0);
+  await page.getByRole("searchbox").fill("Cash patient 12");
+  await expect(secretaryHistory).toHaveText("History (1)");
+  await expect(page.getByText("Cash patient 12", { exact: true })).toBeVisible();
+  await page.getByRole("searchbox").fill("");
+  await selectDropdown(secretaryMethod, "ALL");
+  await expect(secretaryHistory).toHaveText("History (16)");
+  await page.screenshot({ path: path.join(output, "secretary-payment-methods.png"), fullPage: true });
+  await page.setViewportSize({ width: 320, height: 844 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "Secretary payment filters must fit a narrow screen.");
+  await page.screenshot({ path: path.join(output, "secretary-payment-methods-320.png"), fullPage: true });
+  await selectDropdown(secretaryMethod, "ONLINE");
+  await secretaryHistory.click();
+  await expect(secretaryMethod).toHaveCount(0);
+  await expect.poll(() => secretaryQueries.at(-1)?.channel).toBe(undefined);
   assert.deepEqual(errors, []);
   console.log(`Staff payment checks passed: read-only records and receipts, combined filters, hospital dates, custom ranges, pagination, mobile layout, and default patient search. Screenshots: ${output}`);
 } finally {

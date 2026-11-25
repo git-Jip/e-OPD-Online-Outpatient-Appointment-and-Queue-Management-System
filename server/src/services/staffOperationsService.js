@@ -598,6 +598,7 @@ export async function listSecretaryUnbilledAppointments(userId, query) {
 
 export async function listSecretaryPaymentHistory(userId, query) {
   const secretary = await getActiveSecretaryForUser(userId);
+  const channelFilter = paymentChannelFilter(query.channel);
   const tokens = query.search
     .split(/\s+/)
     .map((token) => token.replace(/[.,]/g, ""))
@@ -613,6 +614,7 @@ export async function listSecretaryPaymentHistory(userId, query) {
     AND: [
       { status: "VERIFIED" },
       secretaryPaymentSourceFilter(secretary.assignedDoctorId, query),
+      ...(channelFilter ? [channelFilter] : []),
       ...(patientName ? [{
         OR: [
           { appointment: { patient: patientName } },

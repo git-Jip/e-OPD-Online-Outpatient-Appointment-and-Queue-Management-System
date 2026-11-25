@@ -884,6 +884,7 @@ export function PaymentWorkspacePage({
   const [paymentView, setPaymentView] = useState(
     isReadOnlyPaymentView ? (combinePaymentViews ? "ALL" : "HISTORY") : "WORKLIST",
   );
+  const paymentMethodFilterVisible = showPaymentMethodFilter && (!isSecretaryWorkspace || paymentView === "HISTORY");
   const [selectedPaymentId, setSelectedPaymentId] = useState("");
   const [chargeEditorOpen, setChargeEditorOpen] = useState(false);
   const [onsitePaymentOpen, setOnsitePaymentOpen] = useState(false);
@@ -928,7 +929,7 @@ export function PaymentWorkspacePage({
         pageSize: isPagedList ? historyPageSize : 1,
         type: activePaymentType,
         search: historySearchTerm,
-        ...(showPaymentMethodFilter && paymentChannel !== "ALL" ? { channel: paymentChannel } : {}),
+        ...(paymentMethodFilterVisible && paymentChannel !== "ALL" ? { channel: paymentChannel } : {}),
       };
       const [appointmentsForDate, paymentsForDate, activePriceRules, historyResult, availableDoctors] =
         await Promise.all([
@@ -941,7 +942,7 @@ export function PaymentWorkspacePage({
                 ...(filterPaymentsByDate && date ? { date } : {}),
                 ...(activePaymentType === "ALL" ? {} : { type: activePaymentType }),
                 ...(getDoctors && doctorId ? { doctorId } : {}),
-                ...(showPaymentMethodFilter && paymentChannel !== "ALL" ? { channel: paymentChannel } : {}),
+                ...(paymentMethodFilterVisible && paymentChannel !== "ALL" ? { channel: paymentChannel } : {}),
               }),
           canRecordPayments ? getPriceRules() : emptyListLoader(),
           getPaymentPage
@@ -1025,7 +1026,7 @@ export function PaymentWorkspacePage({
     activePaymentType,
     paymentChannel,
     paymentDateFilter,
-    showPaymentMethodFilter,
+    paymentMethodFilterVisible,
     canRecordPayments,
     date,
     doctorId,
@@ -1975,7 +1976,7 @@ export function PaymentWorkspacePage({
                       </option>
                     ))}
                   </SearchableSelect>
-                  {showPaymentMethodFilter ? (
+                  {paymentMethodFilterVisible ? (
                     <SearchableSelect
                       aria-label="Payment method"
                       value={paymentChannel}
@@ -1987,7 +1988,7 @@ export function PaymentWorkspacePage({
                     >
                       <option value="ALL">All payment methods</option>
                       <option value="CASH">Cash</option>
-                      <option value="ONLINE">Online</option>
+                      <option value="ONLINE">{isSecretaryWorkspace ? "Online payment" : "Online"}</option>
                     </SearchableSelect>
                   ) : null}
                   {showPaymentDateFilter ? (

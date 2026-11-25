@@ -289,6 +289,7 @@ export function SecretaryPaymentsPage() {
       getAppointmentsForBilling={getBillableAppointments}
       getPaymentRecords={getSecretaryPayments}
       getHistoryPage={getSecretaryPaymentHistory}
+      showPaymentMethodFilter
       generatePaymentQr={generateSecretaryPaymentQr}
       getPaymentQrStatus={getSecretaryPaymentQrStatus}
       getPriceRules={getDoctorPriceRules}
