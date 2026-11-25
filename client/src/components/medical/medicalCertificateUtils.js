@@ -1,5 +1,6 @@
 import { certificateRestPeriodError } from "../../../../shared/certificateRestPeriod.js";
 import { CUSTOM_CERTIFICATE_TEMPLATE, PREDEFINED_CERTIFICATE_TEMPLATE, certificateBodyError, certificateBodyText, createEmptyCertificateBody } from "../../../../shared/certificateBody.js";
+import { certificateAge } from "../../../../shared/certificatePatient.js";
 
 export function hospitalToday() {
   return new Intl.DateTimeFormat("en-CA", {
@@ -26,6 +27,7 @@ export function createCertificateDraft(savedDraft, { preserveIssueDate = false }
     recommendations: savedDraft?.recommendations ?? "",
     issueDate: template && !preserveIssueDate ? hospitalToday() : savedDraft?.issueDate ?? hospitalToday(),
     validUntil: savedDraft?.validUntil ?? "",
+    ...(Object.hasOwn(savedDraft ?? {}, "recipientDateOfBirth") ? { recipientDateOfBirth: savedDraft.recipientDateOfBirth } : {}),
     ...(Object.hasOwn(savedDraft ?? {}, "restPeriod") ? {
       restPeriod: savedDraft.restPeriod ? { ...savedDraft.restPeriod } : savedDraft.restPeriod,
     } : {}),
@@ -48,6 +50,9 @@ export function certificateDraftError(draft, { requireStatement = true, requireS
     if (restError) return restError;
   }
   if (!draft.issueDate || draft.issueDate > hospitalToday()) return "Choose an issue date on or before today.";
+  if (draft.recipientDateOfBirth && certificateAge(draft.recipientDateOfBirth, draft.issueDate) === null) {
+    return "Enter a valid birthdate on or before the issue date.";
+  }
   if (draft.validUntil && draft.validUntil < draft.issueDate) return "The valid-until date cannot be before the issue date.";
   if (requireSignature && !draft.signature.some((stroke) => stroke.some(([x, y]) => Math.hypot(x - stroke[0][0], y - stroke[0][1]) >= 3))) {
     return "Add your signature before finishing the certificate.";

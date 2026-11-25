@@ -15,6 +15,7 @@ import {
 import { medicalRequestDeliveryOptions } from "../../utils/medicalRequestDelivery.js";
 import { certificateDraftError, createCertificateDraft, displayCertificateDate, hospitalToday } from "./medicalCertificateUtils.js";
 import { CUSTOM_CERTIFICATE_TEMPLATE, PREDEFINED_CERTIFICATE_TEMPLATE, certificateBodyText } from "../../../../shared/certificateBody.js";
+import { certificateAge } from "../../../../shared/certificatePatient.js";
 
 const CertificateBodyEditor = lazy(() => import("./CertificateBodyEditor.jsx"));
 
@@ -129,8 +130,10 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
     if (target.layout && (certificateId || creationStarted || busyRef.current)) return;
     setPendingSelection(null); setRecoveredDraft(null); clearPreview(); setMessage(""); setError(""); setConfirmed(false);
     if (target.layout) {
-      setDraft(createCertificateDraft({ template: target.layout }));
-      setDirty(Boolean(recipientName?.trim()));
+      setDraft(createCertificateDraft({ template: target.layout,
+        ...(Object.hasOwn(draft, "recipientDateOfBirth") ? { recipientDateOfBirth: draft.recipientDateOfBirth } : {}),
+      }));
+      setDirty(Boolean(recipientName?.trim() || draft.recipientDateOfBirth));
       return;
     }
     const keepUnassigned = Boolean(target.patient && !patient && !certificateId);
@@ -145,7 +148,7 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
     }
     if (target.patient?.hasOnlineAccount === false) setDeliveryMethod("HOSPITAL_PICKUP");
     if (target.reset) { setSearch(""); setPage(1); }
-  }, [certificateId, clearPreview, creationStarted, draft.template, loadExisting, patient, recipientName]);
+  }, [certificateId, clearPreview, creationStarted, draft, loadExisting, patient, recipientName]);
 
   const selectSource = useCallback((target) => {
     if (busyRef.current || (target.id && target.id === certificateId && (!target.status || target.status === data?.status)) || (target.patient?.id && target.patient.id === patient?.id)) return;
@@ -162,6 +165,7 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
 
   const selectedVisit = patient?.visits?.find((visit) => visit.id === appointmentId);
   const manualRecipient = recipientName !== null;
+  const recipientDateOfBirth = draft.recipientDateOfBirth ?? data?.context?.dateOfBirth ?? "";
   const context = data?.context ?? {
     patientName: recipientName ?? patient?.name ?? "", dateOfBirth: patient?.dateOfBirth ?? "", patientAddress: patient?.patientAddress ?? "",
     consultationDate: selectedVisit?.appointmentDate ?? "", doctorName: formatDoctorName(doctor),
@@ -230,6 +234,11 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
 
   function changeRecipientMode(useManualName) {
     setRecipientName(useManualName ? "" : null);
+    setDraft((current) => {
+      const next = { ...current };
+      delete next.recipientDateOfBirth;
+      return next;
+    });
     setPatient(null);
     setAppointmentId("");
     setIdempotencyKey(crypto.randomUUID());
@@ -408,6 +417,17 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
           )}
           <label className="block text-sm font-medium text-ink">Date issued<input aria-label="Date issued" readOnly value={displayCertificateDate(draft.issueDate)} className={automaticField} /></label>
         </div>
+        {manualRecipient ? <div className="grid gap-5 sm:grid-cols-2">
+          <label className="block min-w-0 text-sm font-medium text-ink">Birthdate
+            <input type="date" value={recipientDateOfBirth} max={draft.issueDate} disabled={Boolean(busy)} readOnly={!canEdit}
+              onChange={(event) => updateDraft("recipientDateOfBirth", event.target.value)}
+              className="aesthetic-input mt-1.5 w-full min-w-0 rounded-lg text-sm read-only:bg-canvas-soft/60" />
+          </label>
+          <label className="block min-w-0 text-sm font-medium text-ink">Age (years)
+            <input type="text" readOnly value={certificateAge(recipientDateOfBirth, draft.issueDate) ?? ""}
+              placeholder="Calculated from birthdate" className={`${automaticField} w-full min-w-0`} />
+          </label>
+        </div> : null}
         {!certificateId && !manualRecipient ? <fieldset disabled={Boolean(busy) || creationStarted || !patient} className="space-y-2">
           <legend className="text-sm font-medium text-ink">How will the patient receive it?</legend>
           <div className="grid gap-3 sm:grid-cols-2">{medicalRequestDeliveryOptions.map((option) => <label key={option.value} className={`flex items-start gap-3 rounded-xl border p-3 text-sm ${actualDelivery === option.value ? "border-brand-500 bg-brand-50" : "border-hairline bg-white"} ${pickupRequired && option.value === "ONLINE" ? "opacity-50" : ""}`}>

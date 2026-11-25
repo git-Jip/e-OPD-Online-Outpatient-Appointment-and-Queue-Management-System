@@ -2715,7 +2715,7 @@ export function PaymentWorkspacePage({
                         className="quiet-action inline-flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-sm"
                       >
                         <LineIcon name="plus" className="h-4 w-4" />
-                        Add service
+                        Add
                       </button>
                     </div>
 

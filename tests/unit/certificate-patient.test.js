@@ -1,6 +1,21 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { certificateAge, certificatePatientAddress, predefinedCertificateIntroduction, predefinedCertificateRequest } from "../../shared/certificatePatient.js";
+import { certificateDraftError, createCertificateDraft } from "../../client/src/components/medical/medicalCertificateUtils.js";
+
+test("manual recipient birthdates survive reopening and are validated against issuance", () => {
+  const saved = { template: "PATIENT_SCOPE_V1", recipientDateOfBirth: "2000-11-15", issueDate: "2026-11-14" };
+  const draft = createCertificateDraft(saved, { preserveIssueDate: true });
+  assert.equal(draft.recipientDateOfBirth, saved.recipientDateOfBirth);
+  assert.equal(certificateAge(draft.recipientDateOfBirth, draft.issueDate), 25);
+  assert.equal(certificateDraftError(draft, { requireStatement: false }), "");
+  for (const recipientDateOfBirth of ["2000-02-30", "2026-11-15", "invalid"]) {
+    assert.equal(certificateDraftError({ ...draft, recipientDateOfBirth }, { requireStatement: false }),
+      "Enter a valid birthdate on or before the issue date.");
+  }
+  assert.equal(certificateDraftError({ ...draft, recipientDateOfBirth: "" }, { requireStatement: false }), "");
+  assert.equal(Object.hasOwn(createCertificateDraft(null), "recipientDateOfBirth"), false);
+});
 
 test("certificate age uses the full birth date at issuance", () => {
   assert.equal(certificateAge("2000-11-15", "2026-11-14"), 25);

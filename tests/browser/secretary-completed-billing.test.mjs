@@ -175,7 +175,7 @@ try {
   await expect(amount).toHaveValue("200");
   await expect(amount).toHaveAttribute("readonly", "");
   await expect(dialog.getByRole("combobox", { name: "Base consultation fee", exact: true })).toBeDisabled();
-  await dialog.getByRole("button", { name: "Add service", exact: true }).click();
+  await dialog.getByRole("button", { name: "Add", exact: true }).click();
   await dialog.getByRole("textbox", { name: "Service name 1", exact: true }).fill("Dressing");
   await dialog.getByRole("spinbutton", { name: "Service unit price 1", exact: true }).fill("50");
   await dialog.getByRole("button", { name: "Save charges", exact: true }).click();

@@ -1,6 +1,6 @@
 import { operationNow, afterOperationRollback } from "../config/operationContext.js";
 import { formatDoctorName } from "../../../shared/doctorName.js";
-import { certificatePatientAddress } from "../../../shared/certificatePatient.js";
+import { certificateAge, certificatePatientAddress } from "../../../shared/certificatePatient.js";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -26,6 +26,7 @@ const draftSchema = z.object({
   body: z.unknown().optional(),
   statement: z.string().trim().max(MAX_CERTIFICATE_BODY_LENGTH).default(""), recommendations: z.string().trim().max(1000).default(""),
   issueDate: z.string().date().optional().or(z.literal("")), validUntil: z.string().date().optional().or(z.literal("")),
+  recipientDateOfBirth: z.string().date().optional().or(z.literal("")),
   restPeriod: z.unknown().optional(),
   signature: z.array(z.array(point).min(2).max(1000)).max(80).default([]),
 }).refine(d => d.signature.reduce((n, s) => n + s.length, 0) <= 5000, { message: "Clear the signature and try again." });
@@ -72,7 +73,7 @@ async function patientFor(doctorId, input, db = prisma) {
   return { patient, appointment };
 }
 function contextOf(c) {
-  return { patientId: c.patientId ?? null, appointmentId: c.appointmentId, patientName: c.patient ? nameOf(c.patient) : c.recipientName, dateOfBirth: dateOf(c.patient?.dateOfBirth), patientAddress: certificatePatientAddress(c.patient),
+  return { patientId: c.patientId ?? null, appointmentId: c.appointmentId, patientName: c.patient ? nameOf(c.patient) : c.recipientName, dateOfBirth: c.patient ? dateOf(c.patient.dateOfBirth) : c.draft?.recipientDateOfBirth ?? "", patientAddress: certificatePatientAddress(c.patient),
     hasOnlineAccount: hasMedicalRequestOnlineAccount(c.patient), consultationDate: dateOf(c.appointment?.appointmentDate),
     doctorName: formatDoctorName(c.doctor), licenseNumber: c.doctor.licenseNumber,
     specialization: c.doctor.specialization, subSpecialization: c.doctor.subSpecialization,
@@ -80,7 +81,8 @@ function contextOf(c) {
     diagnosis: c.appointment?.diagnosis ?? "", canEdit: c.status !== "ISSUED" && !["REJECTED", "CANCELLED", "RELEASED"].includes(c.request?.status) };
 }
 function snapshotOf(context, draft, signature) {
-  return { patientName: context.patientName, dateOfBirth: context.dateOfBirth, patientAddress: context.patientAddress, consultationDate: context.consultationDate || null,
+  const dateOfBirth = context.patientId ? context.dateOfBirth : draft.recipientDateOfBirth ?? context.dateOfBirth;
+  return { patientName: context.patientName, dateOfBirth, patientAddress: context.patientAddress, consultationDate: context.consultationDate || null,
     doctorName: context.doctorName, licenseNumber: context.licenseNumber, purpose: context.purpose,
     ...draft,
     ...(draft.template ? { doctorSpecialization: context.specialization, doctorSubSpecialization: context.subSpecialization || null } : {}),
@@ -105,6 +107,9 @@ function parseDraft(input, { action = "save", storedDraft } = {}) {
     throw new AppError("Use the Certificate layout selector to switch an unprepared draft to Blank.", 409);
   }
   if (!Object.hasOwn(input, "restPeriod") && Object.hasOwn(storedDraft ?? {}, "restPeriod")) draft.restPeriod = storedDraft.restPeriod;
+  if (!Object.hasOwn(input, "recipientDateOfBirth") && Object.hasOwn(storedDraft ?? {}, "recipientDateOfBirth")) {
+    draft.recipientDateOfBirth = storedDraft.recipientDateOfBirth;
+  }
   if (custom) {
     const error = certificateBodyError(draft.body);
     if (error) throw new AppError(error, 400);
@@ -122,6 +127,9 @@ function parseDraft(input, { action = "save", storedDraft } = {}) {
   if (draft.template) draft.issueDate = today;
   draft.issueDate ||= today; draft.validUntil ||= "";
   if (draft.issueDate > today) throw new AppError("The issue date cannot be in the future.", 400);
+  if (draft.recipientDateOfBirth && certificateAge(draft.recipientDateOfBirth, draft.issueDate) === null) {
+    throw new AppError("Enter a valid birthdate on or before the issue date.", 400);
+  }
   if (draft.validUntil && draft.validUntil < draft.issueDate) throw new AppError("The valid-until date cannot be before the issue date.", 400);
   if ((action === "finish" || (action === "preview" && !custom)) && draft.statement.trim().length < 10) {
     const field = custom ? "a certificate body" : draft.template === "PATIENT_SCOPE_V1" ? "findings and diagnosis" : "a certificate statement";
@@ -273,6 +281,7 @@ export async function changeMedicalCertificateLayout(userId, id, input, metadata
     const draft = {
       ...emptyCertificateDraft(template),
       validUntil: c.draft?.validUntil ?? "",
+      ...(Object.hasOwn(c.draft ?? {}, "recipientDateOfBirth") ? { recipientDateOfBirth: c.draft.recipientDateOfBirth } : {}),
       signature: c.draft?.signature ?? [],
     };
     if (draft.validUntil && draft.validUntil < draft.issueDate) {

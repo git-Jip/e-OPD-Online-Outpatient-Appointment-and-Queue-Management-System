@@ -160,7 +160,7 @@ try {
   failDiscountRules = false;
   await dialog.getByRole("button", { name: "Retry", exact: true }).click();
   await expect(dialog.getByText("Discount options could not load.", { exact: true })).toHaveCount(0);
-  await dialog.getByRole("button", { name: "Add service", exact: true }).click();
+  await dialog.getByRole("button", { name: "Add", exact: true }).click();
   await expect(dialog.getByRole("combobox", { name: "Additional service 1", exact: true })).toHaveCount(0);
   await expect(dialog.locator('select[name="servicePriceRuleId"]')).toHaveCount(1);
   await dialog.getByRole("textbox", { name: "Service name 1", exact: true }).fill("Wound dressing");
@@ -189,7 +189,7 @@ try {
   holdSave = true;
   await dialog.getByRole("button", { name: "Save charges", exact: true }).click();
   await expect(dialog.getByRole("button", { name: "Saving...", exact: true })).toBeDisabled();
-  await expect(dialog.getByRole("button", { name: "Add service", exact: true })).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "Add", exact: true })).toBeDisabled();
   await expect(dialog.getByRole("spinbutton", { name: "Service quantity 1", exact: true })).toBeDisabled();
   await expect.poll(() => Boolean(releaseSave)).toBe(true);
   releaseSave();
@@ -230,7 +230,7 @@ try {
   await page.reload();
   await page.getByRole("button", { name: /^History \(1\)$/ }).click();
   await row("Fictional Ana Cruz").click();
-  await expect(page.getByRole("button", { name: /Save charges|Prepare charges|Edit charges|Add service/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^(?:Save charges|Prepare charges|Edit charges|Add)$/ })).toHaveCount(0);
   await patientPage.reload();
   await patientPage.getByRole("button", { name: "Payment history", exact: true }).click();
   await patientPage.getByRole("button", { name: /View receipt for/ }).click();

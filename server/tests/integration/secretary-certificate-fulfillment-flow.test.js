@@ -113,7 +113,7 @@ try {
   await new Promise((resolve) => server.once("listening", resolve));
   baseUrl = `http://127.0.0.1:${server.address().port}/api`;
 
-  async function prepare(patient = online, deliveryMethod = "HOSPITAL_PICKUP", finalize = true) {
+  async function prepare(patient = online, deliveryMethod = "HOSPITAL_PICKUP", finalize = true, certificateDraft = draft) {
     const created = await api("/doctor/certificates", { headers: doctorHeaders, method: "POST", body: {
       ...(typeof patient === "string" ? { recipientName: patient } : { patientId: patient.patient.id }),
       appointmentId: null, purpose: "Employment requirement",
@@ -124,7 +124,7 @@ try {
     certificateIds.add(id);
     if (!finalize) return { id };
     const finished = await api(`/doctor/certificates/${id}/finalize`, {
-      headers: doctorHeaders, method: "POST", body: { draft, revision: 0, confirmed: true },
+      headers: doctorHeaders, method: "POST", body: { draft: certificateDraft, revision: 0, confirmed: true },
     });
     assert.equal(finished.status, 201, JSON.stringify(finished.body));
     const certificate = await prisma.medicalCertificate.findUniqueOrThrow({ where: { id }, include: {
@@ -391,10 +391,11 @@ try {
 
   await check("an unregistered recipient can preview, sign, pay and collect a verifiable certificate", async () => {
     const recipientName = "María Test Recipient";
+    const recipientDraft = { ...draft, recipientDateOfBirth: "1990-10-31" };
     const payload = { recipientName, purpose: "Employment requirement", deliveryMethod: "HOSPITAL_PICKUP" };
     const before = await prisma.patient.count();
     const preview = await api("/doctor/certificates/preview", {
-      headers: doctorHeaders, method: "POST", body: { ...payload, draft },
+      headers: doctorHeaders, method: "POST", body: { ...payload, draft: recipientDraft },
     });
     assert.equal(preview.status, 200, JSON.stringify(preview.body));
     assert.equal(preview.body.subarray(0, 5).toString(), "%PDF-");
@@ -409,18 +410,21 @@ try {
       });
       assert.equal(result.status, 400, JSON.stringify(result.body));
     }
-    const record = await prepare(recipientName);
+    const record = await prepare(recipientName, "HOSPITAL_PICKUP", true, recipientDraft);
     assert.equal(await prisma.patient.count(), before);
     const version = await prisma.medicalCertificateVersion.findFirstOrThrow({ where: { certificateId: record.id } });
     assert.equal(version.snapshot.patientName, recipientName);
+    assert.equal(version.snapshot.dateOfBirth, recipientDraft.recipientDateOfBirth);
     const list = await api("/doctor/certificates?search=Recipient", { headers: doctorHeaders });
     assert.equal(list.body.certificates.find((item) => item.id === record.id)?.patient.name, recipientName);
     const editor = await api(`/doctor/certificates/${record.id}`, { headers: doctorHeaders });
     assert.equal(editor.body.context.patientId, null);
     assert.equal(editor.body.context.patientName, recipientName);
+    assert.equal(editor.body.context.dateOfBirth, recipientDraft.recipientDateOfBirth);
     const request = await prisma.medicalRequest.findUniqueOrThrow({ where: { id: record.requestId } });
     assert.equal(request.patientId, null);
     assert.equal(request.recipientName, recipientName);
+    assert.equal(request.certificateDraft.recipientDateOfBirth, recipientDraft.recipientDateOfBirth);
     const listed = await api("/doctor/medical-requests", { headers: secretaryHeaders });
     assert.deepEqual(listed.body.requests.find((item) => item.id === request.id)?.patient, {
       id: null, name: recipientName, contactNumber: null, email: "", hasOnlineAccount: false,
@@ -437,6 +441,10 @@ try {
     await receiveCash(record);
     assert.equal((await print(record)).status, 200);
     assert.equal((await fulfill(record, "COMPLETE_PICKUP")).status, 200);
+    const issued = await api(`/doctor/certificates/${record.id}`, { headers: doctorHeaders });
+    assert.equal(issued.body.context.canEdit, false);
+    assert.equal(issued.body.context.dateOfBirth, recipientDraft.recipientDateOfBirth);
+    assert.equal(issued.body.draft.dateOfBirth, recipientDraft.recipientDateOfBirth);
     assert.equal((await api(`/certificates/verify/${record.token}`)).status, 200);
     assert.equal((await api(`/patient/medical-requests/${record.requestId}/document`, { headers: patientHeaders })).status, 404);
     assert.equal(await prisma.notification.count({ where: { medicalRequestId: record.requestId, userId: { not: secretary.id } } }), 0);
