@@ -116,7 +116,14 @@ try {
     await page.getByRole("button", { name: "Edit profile", exact: true }).click();
     const firstName = page.locator('input[name="firstName"]');
     await expect(firstName).toBeFocused();
-    await expect(page.locator('[name="licenseNumber"], [name="employeeNumber"], [name="assignedDoctorId"], [name="position"]')).toHaveCount(0);
+    await expect(page.locator('[name="licenseNumber"], [name="employeeNumber"], [name="assignedDoctorId"], [name="position"], [name="specialization"], [name="subSpecialization"]')).toHaveCount(0);
+    if (route === "doctor") {
+      const professional = page.getByRole("group", { name: "Professional", exact: true });
+      await expect(professional).toContainText("INTERNAL MEDICINE");
+      await expect(professional).toContainText("GASTRO");
+      await expect(professional.getByText("Locked", { exact: true })).toHaveCount(2);
+      await expect(professional).toContainText("Only an administrator can change your specialization and sub-specialization.");
+    }
     if (route !== "doctor") await expect(page.getByRole("group", { name: "Work", exact: true })).toContainText("OPD personnel");
     await firstName.fill("Discarded");
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -147,9 +154,12 @@ try {
     await expect(details).toContainText("Ana Mae Reyes");
     assert.equal(await page.evaluate(() => window.fixtureRefreshes), 1);
     const payload = await page.evaluate(() => window.fixtureWrites.at(-1));
-    for (const key of ["licenseNumber", "employeeNumber", "assignedDoctorId", "position"]) assert.equal(Object.hasOwn(payload, key), false);
+    for (const key of ["licenseNumber", "employeeNumber", "assignedDoctorId", "position", "specialization", "subSpecialization"]) assert.equal(Object.hasOwn(payload, key), false);
     assert.equal(payload.contactNumber, "09171234567");
-    if (route === "doctor") assert.equal(payload.subSpecialization, "GASTRO");
+    if (route === "doctor") {
+      assert.equal(await page.evaluate(() => window.fixtureProfile.specialization), "INTERNAL MEDICINE");
+      assert.equal(await page.evaluate(() => window.fixtureProfile.subSpecialization), "GASTRO");
+    }
     assert.equal(await page.evaluate(() => window.fixtureProfile.position), "OPD personnel");
 
     await page.setViewportSize({ width: 390, height: 844 });

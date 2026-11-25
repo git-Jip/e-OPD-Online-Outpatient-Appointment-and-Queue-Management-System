@@ -72,7 +72,7 @@ test("specializations persist, enforce permissions, and preserve existing doctor
     await prisma.rolePermission.delete({ where: { roleId_permissionId: { roleId: role("ADMIN"), permissionId: managePermission.id } } });
     assert.equal((await request("/admin/specializations", "POST", { name: "Cardiology" }, adminToken)).status, 403);
     assert.equal((await request(childrenPath, "POST", { name: "RENAL" }, adminToken)).status, 403);
-    await ensureSystemRoles();
+    await prisma.rolePermission.create({ data: { roleId: role("ADMIN"), permissionId: managePermission.id } });
     const added = await request("/admin/specializations", "POST", { name: "  Cardiology  " }, adminToken);
     assert.equal(added.status, 201);
     assert.ok(added.body.specializations.includes("CARDIOLOGY"));
@@ -106,9 +106,25 @@ test("specializations persist, enforce permissions, and preserve existing doctor
     assert.equal(unchangedAssignment.status, 200);
     assert.equal(unchangedAssignment.body.user.specialization, "SURGEON");
     const profile = { email: doctor.email, firstName: "Catalog", lastName: "Updated", contactNumber: "09170000001",
-      specialization: "SURGEON", isAcceptingAppointments: true };
+      isAcceptingAppointments: true };
     await updateDoctorModuleProfile(doctor.id, profile);
-    await assert.rejects(updateDoctorModuleProfile(doctor.id, { ...profile, specialization: "REMOVED OPTION" }), { statusCode: 400 });
+    const forgedServiceProfile = await updateDoctorModuleProfile(doctor.id, { ...profile,
+      specialization: "REMOVED OPTION", subSpecialization: "FORGED" });
+    assert.equal(forgedServiceProfile.specialization, "SURGEON");
+    assert.equal(forgedServiceProfile.subSpecialization, null);
+    const forgedHttpProfile = await request("/doctor/profile", "PUT", { ...profile,
+      specialization: "CARDIOLOGY", subSpecialization: "FORGED", roomNumber: "OPD-4" }, doctorToken);
+    assert.equal(forgedHttpProfile.status, 200);
+    assert.equal(forgedHttpProfile.body.profile.specialization, "SURGEON");
+    assert.equal(forgedHttpProfile.body.profile.subSpecialization, null);
+    assert.equal(forgedHttpProfile.body.profile.roomNumber, "OPD-4", "Ordinary profile edits still save");
+    assert.equal((await request(`/admin/users/${doctor.id}/role`, "PATCH",
+      { role: "DOCTOR", specialization: "CARDIOLOGY" }, doctorToken)).status, 403);
+    const profileAudit = await prisma.auditTrail.findFirstOrThrow({
+      where: { action: "DOCTOR_PROFILE_UPDATED", entityId: doctor.doctor.id }, orderBy: { createdAt: "desc" },
+    });
+    assert.equal(profileAudit.changedFields.includes("specialization"), false);
+    assert.equal(profileAudit.changedFields.includes("subSpecialization"), false);
     const rejected = await request("/admin/users", "POST", { role: "DOCTOR", email: "removed-doctor@test.invalid", password,
       firstName: "New", lastName: "Doctor", contactNumber: "09170000002", licenseNumber: "REMOVED-TEST", specialization: "SURGEON" }, adminToken);
     assert.equal(rejected.status, 400);
@@ -140,15 +156,22 @@ test("specializations persist, enforce permissions, and preserve existing doctor
     assert.equal(optionalParent.body.user.specialization, "INTERNAL MEDICINE", "A blank optional parent cannot erase the saved parent when clearing a child");
     assert.equal((await assigned({ subSpecialization: "PULMO" })).body.user.subSpecialization, "PULMO");
     const childProfile = { email: personnelInput.email, firstName: "New", lastName: "Doctor", contactNumber: "09170000002",
-      specialization: "INTERNAL MEDICINE", isAcceptingAppointments: true };
+      isAcceptingAppointments: true };
     const savedProfile = await updateDoctorModuleProfile(doctorUserId, childProfile);
     assert.equal(savedProfile.subSpecialization, "PULMO", "Omitted child survives unrelated profile edits");
-    await assert.rejects(updateDoctorModuleProfile(doctorUserId, { ...childProfile, specialization: "CARDIOLOGY", subSpecialization: "PULMO" }), { statusCode: 400 });
-    assert.equal((await prisma.doctor.findUniqueOrThrow({ where: { id: doctorId } })).specialization, "INTERNAL MEDICINE", "Invalid child rolls back all changes");
+    for (const supplied of [
+      { specialization: "CARDIOLOGY", subSpecialization: "PULMO" },
+      { subSpecialization: "GASTRO" }, { subSpecialization: "" }, { subSpecialization: null },
+    ]) {
+      const unchanged = await updateDoctorModuleProfile(doctorUserId, { ...childProfile, ...supplied });
+      assert.equal(unchanged.specialization, "INTERNAL MEDICINE");
+      assert.equal(unchanged.subSpecialization, "PULMO", "Self-profile calls cannot replace or clear the assigned child");
+    }
     assert.equal((await assigned({ specialization: "CARDIOLOGY" })).body.user.subSpecialization, null, "Switching parent clears an omitted child");
     assert.equal((await assigned({ specialization: "INTERNAL MEDICINE", subSpecialization: "GASTRO" })).body.user.subSpecialization, "GASTRO");
     const changedProfile = await updateDoctorModuleProfile(doctorUserId, { ...childProfile, specialization: "CARDIOLOGY" });
-    assert.equal(changedProfile.subSpecialization, null, "Doctor parent switch also clears the previous child");
+    assert.equal(changedProfile.specialization, "INTERNAL MEDICINE", "A stale self-profile cannot overwrite the administrator's latest assignment");
+    assert.equal(changedProfile.subSpecialization, "GASTRO");
     assert.equal((await updateDoctorModuleProfile(doctorUserId, { ...childProfile, subSpecialization: "gastro" })).subSpecialization, "GASTRO");
     const patient = await prisma.user.create({ data: account("catalog-promote@test.invalid", "PATIENT") });
     const patientToken = (await request("/auth/login", "POST", { email: patient.email, password })).body.accessToken;
@@ -190,7 +213,8 @@ test("specializations persist, enforce permissions, and preserve existing doctor
     const audit = await prisma.auditTrail.findFirstOrThrow({ where: { entityId: patient.id, action: "USER_ROLE_ASSIGNED" }, orderBy: { createdAt: "desc" } });
     assert.equal(audit.oldValues.subSpecialization, null);
     assert.equal(audit.newValues.subSpecialization, "NEURO");
-    await updateDoctorModuleProfile(doctor.id, { ...profile, specialization: "CARDIOLOGY" });
+    assert.equal((await request(`/admin/users/${doctor.id}/role`, "PATCH",
+      { role: "DOCTOR", specialization: "CARDIOLOGY" }, adminToken)).status, 200);
     assert.equal((await prisma.doctor.findUniqueOrThrow({ where: { id: doctor.doctor.id } })).specialization, "CARDIOLOGY");
     const before = await prisma.systemConfig.findUniqueOrThrow({ where: { key: "doctor_specializations" } });
     await assert.rejects(changeDoctorSpecialization({ actorUserId: randomUUID() }, "ROLLBACK TEST", "add"));

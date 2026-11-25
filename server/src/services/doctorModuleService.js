@@ -5,7 +5,6 @@ import { notifyPriorityRequestSubmitted } from "./staffNotificationService.js";
 import { patientAccountUserId } from "./patientRecordAccessService.js";
 import { createHash } from "node:crypto";
 import { prisma } from "../config/prisma.js";
-import { resolveDoctorSpecialization, resolveDoctorSubSpecialization } from "./doctorSpecializationService.js";
 import { priorityDocumentMetadata, readPriorityDocument } from "./priorityDocumentStorageService.js";
 import { AppError } from "../common/utils/AppError.js";
 import { cancellationReasonSchema } from "../common/validators/doctorModuleSchemas.js";
@@ -370,9 +369,6 @@ export async function updateDoctorModuleProfile(userId, input) {
 
   try {
     await prisma.$transaction(async (transaction) => {
-      const specialization = user.role.code === "DOCTOR" && user.doctor
-        ? await resolveDoctorSpecialization(input.specialization, user.doctor.specialization, transaction)
-        : input.specialization;
       await transaction.user.update({
         where: { id: userId },
         data: { email: input.email },
@@ -387,8 +383,6 @@ export async function updateDoctorModuleProfile(userId, input) {
             lastName: input.lastName,
             suffix: input.suffix || null,
             contactNumber: input.contactNumber,
-            specialization,
-            subSpecialization: await resolveDoctorSubSpecialization(specialization, input.subSpecialization, user.doctor, transaction),
             roomNumber: input.roomNumber || null,
             secretaryName: input.secretaryName || null,
             secretaryContactNumber: input.secretaryContactNumber || null,
@@ -398,7 +392,7 @@ export async function updateDoctorModuleProfile(userId, input) {
         });
         await auditRecordChange({ database: transaction, actorUserId: userId, action: "DOCTOR_PROFILE_UPDATED", entityType: "DOCTOR", entityId: user.doctor.id,
           before: { ...user.doctor, email: user.email }, after: { ...updatedDoctor, email: input.email },
-          fields: ["firstName", "middleName", "lastName", "suffix", "email", "contactNumber", "specialization", "subSpecialization", "roomNumber", "secretaryName", "secretaryContactNumber", "bio", "isAcceptingAppointments"] });
+          fields: ["firstName", "middleName", "lastName", "suffix", "email", "contactNumber", "roomNumber", "secretaryName", "secretaryContactNumber", "bio", "isAcceptingAppointments"] });
         return;
       }
 

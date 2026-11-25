@@ -60,6 +60,8 @@ The Personnel Account Creation submodule allows administrators to create Doctor,
 
 The Existing Account Role Assignment submodule allows administrators to search an existing account by email and assign a Doctor, Doctor Secretary, or OPD Staff role. The workflow shows the current account, current role, status, and existing linked profiles before requiring the profile details needed for the selected staff role. Once a personnel role is assigned, the account must enroll an authenticator and verify the second factor before personnel workspace or protected API access.
 
+Administrators with user-management permission can change an existing doctor's specialization and sub-specialization through this workflow. These assignments remain read-only in the doctor's own profile, and ordinary doctor profile saves preserve the administrator's current selections.
+
 ### 1.2.4 Account Status Control
 
 The Account Status Control submodule allows administrators to change eligible accounts between Active, Inactive, and Suspended states. The current administrator cannot change the status of their own account, archived accounts are directed to Archive Management, and the system prevents changes that would leave no active administrator account.

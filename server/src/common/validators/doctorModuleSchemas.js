@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { normalizeDoctorSpecialization } from "../utils/doctorSpecialization.js";
 import { personnelFieldSchema, personnelProfileFields } from "./personnelSchemas.js";
 import {
   walkInVisitBaseSchema,
@@ -300,8 +299,6 @@ export const doctorModuleIdSchema = z.object({
 
 export const doctorProfileSchema = z.object({
   ...personnelProfileFields,
-  specialization: z.string().trim().min(2).max(150).transform(normalizeDoctorSpecialization),
-  subSpecialization: z.string().trim().max(150).nullable().optional(),
   roomNumber: personnelFieldSchema("roomNumber"),
   secretaryName: personnelFieldSchema("secretaryName"),
   secretaryContactNumber: personnelFieldSchema("secretaryContactNumber"),

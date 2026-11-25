@@ -57,7 +57,7 @@ test("photo row alignment, noon, afternoon, half-hour, and explicit ranges are p
     [{ dayOfWeek: "WEDNESDAY", startTime: "13:00", endTime: "14:00" }]);
 });
 
-test("admin creation, assignment, and doctor profile saves normalize old pediatric labels", () => {
+test("admin creation and assignment normalize pediatric labels while doctor profile saves ignore specialization", () => {
   const profile = {
     firstName: "Demo", lastName: "Doctor", email: "demo@eopd.test",
     contactNumber: "00000000001", isAcceptingAppointments: true,
@@ -67,10 +67,10 @@ test("admin creation, assignment, and doctor profile saves normalize old pediatr
       ...profile, role: "DOCTOR", licenseNumber: "DEMO", specialization,
     }).specialization, "PEDIATRICIAN");
     assert.equal(assignUserRoleSchema.parse({ role: "DOCTOR", specialization }).specialization, "PEDIATRICIAN");
-    assert.equal(doctorProfileSchema.parse({ ...profile, specialization }).specialization, "PEDIATRICIAN");
+    assert.equal(Object.hasOwn(doctorProfileSchema.parse({ ...profile, specialization }), "specialization"), false);
   }
   assert.equal(assignUserRoleSchema.parse({ role: "DOCTOR" }).specialization, undefined);
   for (const specialization of ["INTERNAL MEDICINE", "SURGEON", "OB-GYNECOLOGIST", "PEDIATRICIAN", "ENT", "General Medicine"]) {
-    assert.equal(doctorProfileSchema.parse({ ...profile, specialization }).specialization, specialization);
+    assert.equal(Object.hasOwn(doctorProfileSchema.parse({ ...profile, specialization }), "specialization"), false);
   }
 });

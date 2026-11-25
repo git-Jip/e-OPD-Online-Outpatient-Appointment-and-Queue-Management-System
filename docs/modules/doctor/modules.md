@@ -171,7 +171,7 @@ The Profile Summary submodule uses a centered layout with an identity band conta
 
 ### 1.5.2 Professional Information
 
-The Professional Information submodule allows the doctor to update editable personal, contact, department, specialization, room, secretary contact, and professional biography information.
+The Professional Information submodule allows the doctor to update editable personal, contact, room, secretary contact, and professional biography information. Specialization and sub-specialization remain visible with Locked indicators in the profile summary and editing form and can be changed only by administrators. Doctor profile saves omit both fields, and submitted values cannot replace or clear the current administrator-assigned values.
 
 ### 1.5.3 Booking Configuration
 

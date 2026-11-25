@@ -101,6 +101,17 @@ test("all self-profile schemas ignore position and allow saves without it", () =
   }
 });
 
+test("doctor self-profile saves omit administrator-managed specializations even when supplied by a caller", () => {
+  const { specialization: _specialization, subSpecialization: _subSpecialization, ...editable } = base;
+  assert.ok(doctorProfileSchema.safeParse(editable).success);
+  for (const value of ["CARDIOLOGY", "", null, { role: "ADMIN" }]) {
+    const parsed = doctorProfileSchema.parse({ ...editable, specialization: value, subSpecialization: value });
+    assert.equal(Object.hasOwn(parsed, "specialization"), false);
+    assert.equal(Object.hasOwn(parsed, "subSpecialization"), false);
+    assert.equal(parsed.firstName, base.firstName);
+  }
+});
+
 test("profile services preserve assigned positions even when a caller supplies a forged position", async () => {
   process.env.DOTENV_CONFIG_PATH = fileURLToPath(new URL("./missing-test-environment", import.meta.url));
   process.env.NODE_ENV = "test";

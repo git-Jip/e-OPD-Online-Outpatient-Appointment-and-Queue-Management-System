@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FormField } from "../../components/common/FormField.jsx";
 import { formatDoctorName } from "../../../../shared/doctorName.js";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
-import { DoctorSpecializationSelect } from "../../components/common/DoctorSpecializationSelect.jsx";
 import { LineIcon } from "../../components/navigation/LineIcon.jsx";
 import { ProfileDetailSection as DetailSection, ProfileField as Field, ProfileFormSection as FormSection, ProfileIdentityBand } from "../../components/profile/ProfileSections.jsx";
 import { useAuth } from "../../contexts/AuthContext.jsx";
@@ -58,8 +57,8 @@ function ProfileDetails({ profile }) {
       </DetailSection>
       <DetailSection id="detail-professional" icon="clipboard" title="Professional">
         <Field label="License number" value={profile.licenseNumber} locked />
-        <Field label="Specialization" value={profile.specialization} />
-        <Field label="Sub-specialization" value={profile.subSpecialization} />
+        <Field label="Specialization" value={profile.specialization} locked />
+        <Field label="Sub-specialization" value={profile.subSpecialization} locked />
         <Field label="Room number" value={profile.roomNumber} />
       </DetailSection>
       <DetailSection id="detail-secretary" icon="users" title="Secretary">
@@ -100,8 +99,6 @@ function buildPayload(profile) {
   if (profile.role === "DOCTOR") {
     return {
       ...sharedFields,
-      specialization: profile.specialization ?? "",
-      subSpecialization: profile.subSpecialization ?? "",
       roomNumber: profile.roomNumber ?? "",
       secretaryName: profile.secretaryName ?? "",
       secretaryContactNumber: profile.secretaryContactNumber ?? "",
@@ -335,13 +332,11 @@ export function PersonnelProfilePage({
                   {isDoctor ? (
                     <>
                       <FormSection icon="clipboard" title="Professional">
-                        <DoctorSpecializationSelect
-                          required
-                          value={profile.specialization ?? ""}
-                          subSpecialization={profile.subSpecialization ?? ""}
-                          onSubSpecializationChange={updateField}
-                          onChange={updateField}
-                        />
+                        <dl className="grid gap-4 sm:col-span-2 sm:grid-cols-2">
+                          <Field label="Specialization" value={profile.specialization} locked />
+                          <Field label="Sub-specialization" value={profile.subSpecialization} locked />
+                        </dl>
+                        <p className="text-xs text-ink-soft sm:col-span-2">Only an administrator can change your specialization and sub-specialization.</p>
                         <FormField
                           label="Room number"
                           name="roomNumber"
