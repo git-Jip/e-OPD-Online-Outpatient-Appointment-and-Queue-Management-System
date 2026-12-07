@@ -44,22 +44,19 @@ async function inspectPdf(blob) {
     return Array.from({ length: streams.size() }, (_, index) =>
       Buffer.from(decodePDFRawStream(pdf.context.lookup(streams.get(index))).decode()).toString("latin1")).join("\n");
   });
-  await assertCenteredHospitalHeader(pdf, pageContents);
+  await assertReferenceLetterhead(pdf, pageContents);
   const content = pageContents.join("\n");
   const text = Array.from(content.matchAll(/<([A-F\d]+)>\s*Tj/giu), (match) => Buffer.from(match[1], "hex").toString("latin1")).join("\n");
   return { pdf, content, text };
 }
 
-async function assertCenteredHospitalHeader(pdf, pageContents) {
-  const regular = await pdf.embedFont(StandardFonts.Helvetica);
-  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+async function assertReferenceLetterhead(pdf, pageContents) {
+  const title = await pdf.embedFont(StandardFonts.TimesRomanBold);
   const lines = [
-    ["BALAYAN BAYVIEW HOSPITAL AND MEDICAL CENTER", bold, 11.5],
-    ["Brgy. Langgangan, Balayan, Batangas, Philippines", regular, 10],
-    ["Email: balayanbayviewhospital@yahoo.com", regular, 10],
-    ["Tel. No.: (043) 407-3508", regular, 10],
+    ["MEDICAL CERTIFICATE", title, 24],
   ];
   for (const [index, content] of pageContents.entries()) {
+    assert.ok(content.includes(Buffer.from("OUTPATIENT DEPARTMENT").toString("hex").toUpperCase()), "each offline page retains the reference department letterhead");
     const runs = [...content.matchAll(/<([A-F\d]+)>\s*Tj/giu)].map(match => ({
       offset: match.index, text: Buffer.from(match[1], "hex").toString("latin1"),
     }));
@@ -106,9 +103,9 @@ assert.match(finished.text, /LOCAL-12345678-ABCD/u);
 assert.match(finished.text, /Test Doctor, MD/u);
 assert.match(finished.text, /OFFLINE COPY - PENDING SYNC/u);
 assert.match(finished.text, /FINDINGS AND DIAGNOSIS\nThe patient was examined/u);
-assert.match(finished.text.replace(/\s+/gu, " "), /upon the request of Test Patient for Employment, except for medico-legal purposes/u);
+assert.doesNotMatch(finished.text, /upon the request of|except for medico-legal purposes/u);
 assert.match(finished.text, /BBHMC/u, "The hospital watermark is retained on the working copy");
-assert.match(finished.text, /REMARKS AND RECOMMENDATIONS\nReturn if symptoms persist/u);
+assert.doesNotMatch(finished.text, /REMARKS AND RECOMMENDATIONS|Return if symptoms persist/u);
 assert.match(finished.text.replace(/\s+/gu, " "), /Online verification and release are unavailable/u);
 assert.doesNotMatch(finished.text, /https?:\/\/|verified: true/iu);
 assert.equal(finished.pdf.getPage(0).node.Resources().lookup(PDFName.of("XObject")).keys().length, 1, "Local copy contains its signature, without a verification QR");
@@ -117,7 +114,7 @@ assert.match(finished.content, /255 0 0 85 0 0 cm/u, "The cropped signature must
 const long = await inspectPdf(await renderOfflineCertificatePdf({ context, draft: { ...draft, statement: "A".repeat(2000), recommendations: "Advice. ".repeat(120) }, signature, certificateNumber: "LOCAL-12345678-ABCD", preview: false }));
 assert.ok(long.pdf.getPageCount() >= 2, "Long valid remarks should flow across pages");
 assert.equal((long.text.match(/A{5,}/gu) ?? []).reduce((length, line) => length + line.length, 0), 2000);
-assert.equal((long.text.match(/Advice\./gu) ?? []).length, 120);
+assert.equal((long.text.match(/Advice\./gu) ?? []).length, 0, "saved recommendations do not reappear in long predefined working copies");
 assert.equal((long.text.match(/OFFLINE COPY - Verification and release pending/gu) ?? []).length, long.pdf.getPageCount(), "Every page must identify its pending status");
 
 await assert.rejects(renderOfflineCertificatePdf({ context, draft, preview: false, certificateNumber: "MC-EXISTING", signature }), /device reference/u);

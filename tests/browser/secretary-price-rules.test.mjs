@@ -48,7 +48,13 @@ try {
     template("removed-appointment", "OPD_CONSULTATION", "OPD consultation", "APPOINTMENT"),
     template("removed-prescription", "REQUEST_PRESCRIPTION_COPY", "Prescription copy", "MEDICAL_REQUEST"),
   ];
-  let priceRules = [];
+  const catalog = {
+    OPD_CONSULTATION: ["OPD consultation", "APPOINTMENT"],
+    OPD_SCHEDULE_CONSULTATION: ["By schedule consultation", "APPOINTMENT"],
+    REQUEST_MEDICAL_CERTIFICATE: ["Medical certificate", "MEDICAL_REQUEST"],
+    REQUEST_PROOF_OF_VISIT: ["Proof of visit", "MEDICAL_REQUEST"],
+  };
+  let priceRules = [{ ...template("legacy-report", "REQUEST_LEGACY_REPORT", "Existing report", "MEDICAL_REQUEST"), amount: 125, isActive: true }];
   let failNextSave = false;
   let discountRules = [];
   let discountReads = 0;
@@ -91,14 +97,15 @@ try {
       return route.fulfill({ status: 409, json: { message: "The price could not be saved. Please try again." } });
     }
     assert.ok(["POST", "PUT"].includes(request.method()), "This test must not delete a service.");
-    if (payload.category === "APPOINTMENT") {
-      assert.ok(["OPD_CONSULTATION", "OPD_SCHEDULE_CONSULTATION"].includes(payload.code), "Consultation rates must retain their billing code.");
-    }
+    assert.deepEqual(Object.keys(payload).sort(), request.method() === "POST"
+      ? ["amount", "code", "isActive"] : ["amount", "isActive"], "Price writes must not include editable service definitions.");
     let row;
     if (request.method() === "POST") {
       assert.ok(!priceRules.some(rule => rule.code === payload.code), "Selecting an existing consultation must edit it rather than create a duplicate.");
       const removed = removedRules.find(rule => rule.code === payload.code);
-      row = { ...template(removed?.id ?? `price-${writes.length}`, payload.code, payload.name, payload.category), ...payload };
+      const definition = catalog[payload.code];
+      assert.ok(definition, "A first price must refer to an existing service.");
+      row = { ...template(removed?.id ?? `price-${writes.length}`, payload.code, definition[0], definition[1]), ...payload };
       removedRules = removedRules.filter(rule => rule.code !== payload.code);
       priceRules.push(row);
     } else {
@@ -112,107 +119,90 @@ try {
   });
   const base = `http://127.0.0.1:${server.httpServer.address().port}`;
   const open = () => page.goto(`${base}/secretary/price-rules`);
-  const form = page.locator("form");
-  const choose = async (name, value) => {
-    const select = form.locator(`select[name="${name}"]`);
-    await select.locator("..").getByRole("combobox").click();
-    await page.locator(`[role="option"][data-value="${value}"]`).click();
-  };
-  const selectTemplate = async name => {
-    await page.getByRole("button", { name: `View ${name} price details`, exact: true }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Set price", exact: true }).click();
-  };
-  const submit = () => form.getByRole("button", { name: /^(Add rate|Save changes)$/ });
+  const priceDialog = page.getByRole("dialog");
+  const form = priceDialog.locator("form");
+  const selectTemplate = name => page.getByRole("button", { name: `Edit ${name} price`, exact: true }).click();
+  const submit = () => priceDialog.getByRole("button", { name: "Save price", exact: true });
   await open();
-  const appointmentCard = page.getByRole("button", { name: "View By appointment consultation price details", exact: true });
-  const scheduleCard = page.getByRole("button", { name: "View By schedule consultation price details", exact: true });
+  const appointmentCard = page.getByRole("button", { name: "Edit By appointment consultation price", exact: true });
+  const scheduleCard = page.getByRole("button", { name: "Edit By schedule consultation price", exact: true });
   await expect(appointmentCard).toBeVisible();
   await expect(scheduleCard).toBeVisible();
-  await expect(page.getByRole("button", { name: "View Prescription copy price details", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Edit Prescription copy price", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Add rate", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Add service|Remove service/ })).toHaveCount(0);
   await selectTemplate("By appointment consultation");
-  await expect(form.locator('select[name="category"]')).toHaveValue("APPOINTMENT");
-  await expect(form.locator('select[name="code"]')).toHaveValue("OPD_CONSULTATION");
-  await form.getByLabel("Service name", { exact: true }).fill("Booked follow-up");
+  await expect(priceDialog).toHaveAccessibleName("Set price");
+  await expect(form.getByLabel("Service name", { exact: true })).toHaveCount(0);
+  await expect(form.locator('select[name="category"], input[name="code"], textarea[name="description"]')).toHaveCount(0);
   const countBeforeInvalid = writes.length;
+  for (const amount of ["", "-5", "0", "1000001"]) {
+    await form.getByLabel("Amount (PHP)", { exact: true }).fill(amount);
+    await submit().click();
+    assert.equal(writes.length, countBeforeInvalid, "An invalid amount cannot create a price.");
+  }
+  await form.getByLabel("Amount (PHP)", { exact: true }).fill("650");
   await submit().click();
-  assert.equal(writes.length, countBeforeInvalid, "An empty amount cannot create a price.");
-  await form.getByLabel("Amount", { exact: true }).fill("-5");
-  await submit().click();
-  assert.equal(writes.length, countBeforeInvalid, "A negative amount cannot create a price.");
-  await form.getByLabel("Amount", { exact: true }).fill("650");
-  await submit().click();
-  await expect(page.getByText("Price rule created.", { exact: true })).toBeVisible();
-  assert.equal(writes.at(-1).payload.code, "OPD_CONSULTATION");
-  assert.equal(writes.at(-1).payload.name, "Booked follow-up");
-  assert.equal(writes.at(-1).payload.amount, 650);
+  await expect(priceDialog).toHaveCount(0);
+  assert.deepEqual(writes.at(-1).payload, { code: "OPD_CONSULTATION", amount: 650, isActive: true });
   assert.equal(priceRules.find(rule => rule.code === "OPD_CONSULTATION").id, "removed-appointment");
   await expect(appointmentCard).toContainText("650");
 
-  // Both supported consultation types are also available from the Add rate form.
-  await choose("category", "APPOINTMENT");
-  await choose("code", "OPD_SCHEDULE_CONSULTATION");
-  await form.getByLabel("Service name", { exact: true }).fill("Clinic consultation");
-  await form.getByLabel("Amount", { exact: true }).fill("450");
+  await selectTemplate("By schedule consultation");
+  await form.getByLabel("Amount (PHP)", { exact: true }).fill("450");
   await submit().click();
   await expect(scheduleCard).toContainText("450");
   assert.equal(writes.at(-1).payload.code, "OPD_SCHEDULE_CONSULTATION");
-  assert.equal(writes.at(-1).payload.category, "APPOINTMENT");
   assert.equal(priceRules.filter(rule => rule.category === "APPOINTMENT").length, 2);
 
-  await choose("category", "APPOINTMENT");
-  await choose("code", "OPD_CONSULTATION");
-  await expect(form.getByRole("heading", { name: "Edit price rule", exact: true })).toBeVisible();
-  await expect(form.getByLabel("Service name", { exact: true })).toHaveValue("Booked follow-up");
-  await expect(form.locator('select[name="code"]')).toBeDisabled();
-  await form.getByLabel("Amount", { exact: true }).fill("700");
+  await selectTemplate("By appointment consultation");
+  await expect(priceDialog).toHaveAccessibleName("Edit price");
+  await form.getByLabel("Amount (PHP)", { exact: true }).fill("700");
   failNextSave = true;
   await submit().click();
-  await expect(page.getByText("The price could not be saved. Please try again.", { exact: true })).toBeVisible();
-  await expect(form.getByLabel("Amount", { exact: true })).toHaveValue("700");
-  await expect(form.getByLabel("Service name", { exact: true })).toHaveValue("Booked follow-up");
+  await expect(priceDialog.getByRole("alert")).toHaveText("The price could not be saved. Please try again.");
+  await expect(form.getByLabel("Amount (PHP)", { exact: true })).toHaveValue("700");
   await submit().click();
-  await expect(page.getByText("Price rule updated.", { exact: true })).toBeVisible();
+  await expect(priceDialog).toHaveCount(0);
   assert.equal(writes.at(-1).method, "PUT");
   assert.equal(writes.at(-1).pathname, "/api/doctor/managed-price-rules/removed-appointment");
-  assert.equal(writes.at(-1).payload.code, "OPD_CONSULTATION");
+  assert.deepEqual(writes.at(-1).payload, { amount: 700, isActive: true });
   assert.equal(priceRules.filter(rule => rule.code === "OPD_CONSULTATION").length, 1);
   await expect(appointmentCard).toContainText("700");
 
-  // Free-form appointment names cannot accidentally invent an unbillable OPD code.
-  await choose("category", "APPOINTMENT");
-  await form.getByLabel("Service name", { exact: true }).fill("Unsupported appointment service");
-  await form.getByLabel("Amount", { exact: true }).fill("200");
-  const countBeforeMissingType = writes.length;
+  await selectTemplate("Proof of visit");
+  await form.getByLabel("Amount (PHP)", { exact: true }).fill("75");
   await submit().click();
-  assert.equal(writes.length, countBeforeMissingType, "A consultation type is required for appointment rates.");
-  await open();
-
-  // Medical request names still support custom generated codes.
-  await choose("category", "MEDICAL_REQUEST");
-  await form.getByLabel("Service name", { exact: true }).fill("Referral letter");
-  await form.getByLabel("Amount", { exact: true }).fill("125");
+  await expect(page.getByRole("button", { name: "Edit Proof of visit price", exact: true })).toContainText("75");
+  assert.deepEqual(writes.at(-1).payload, { code: "REQUEST_PROOF_OF_VISIT", amount: 75, isActive: true });
+  await selectTemplate("Existing report");
+  await form.getByLabel("Amount (PHP)", { exact: true }).fill("140");
+  await form.getByLabel("Available for billing").uncheck();
   await submit().click();
-  await expect(page.getByText("Price rule created.", { exact: true })).toBeVisible();
-  assert.equal(writes.at(-1).payload.code, "REQUEST_REFERRAL_LETTER");
-  await expect(page.getByRole("button", { name: "View Referral letter price details", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Edit Existing report price", exact: true })).toContainText("Inactive");
+  assert.equal(priceRules.find(rule => rule.id === "legacy-report").name, "Existing report");
+  assert.deepEqual(writes.at(-1).payload, { amount: 140, isActive: false });
   await selectTemplate("Medical certificate");
-  await form.getByLabel("Service name", { exact: true }).fill("Travel medical certificate");
-  await form.getByLabel("Amount", { exact: true }).fill("150");
-  await submit().click();
-  await expect(page.getByText("Price rule created.", { exact: true })).toBeVisible();
-  assert.equal(writes.at(-1).payload.code, "REQUEST_MEDICAL_CERTIFICATE");
-  await expect(page.getByRole("button", { name: "View Prescription copy price details", exact: true })).toHaveCount(0);
-  assert.equal(removedRules.length, 1, "Restoring a consultation must leave separately removed medical services alone.");
+  await form.getByLabel("Amount (PHP)", { exact: true }).fill("150");
+  const beforeCancel = writes.length;
+  await priceDialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(priceDialog).toHaveCount(0);
+  assert.equal(writes.length, beforeCancel, "Cancelling must not save a price.");
+  assert.equal(removedRules.length, 1, "Restoring a consultation leaves previously hidden request services alone.");
   assert.deepEqual(errors, []);
   const screenshots = await fs.mkdtemp(path.join(os.tmpdir(), "eopd-secretary-prices-"));
   await page.screenshot({ path: path.join(screenshots, "desktop.png"), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
-  await expect(appointmentCard).toBeVisible();
   await page.screenshot({ path: path.join(screenshots, "mobile.png"), fullPage: true });
+  await selectTemplate("By appointment consultation");
+  await expect(form.getByLabel("Amount (PHP)", { exact: true })).toHaveValue("700");
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  await page.screenshot({ path: path.join(screenshots, "price-editor-mobile.png"), fullPage: true });
+  await priceDialog.press("Escape");
+  await expect(appointmentCard).toBeFocused();
 
-  // The view is lazy-loaded, keyboard accessible, and preserves an unsaved price when switching.
-  await form.getByLabel("Service name", { exact: true }).fill("Unsaved price");
+  // Discounts retain their independent editor and keyboard-accessible tabs.
   assert.equal(discountReads, 0);
   await page.getByRole("tab", { name: "Prices" }).press("ArrowRight");
   const discountTab = page.getByRole("tab", { name: "Discounts" });
@@ -287,9 +277,9 @@ try {
   await page.screenshot({ path: path.join(screenshots, "discounts-desktop.png"), fullPage: true });
   await discountTab.press("Home");
   await expect(page.getByRole("tab", { name: "Prices" })).toBeFocused();
-  await expect(form.getByLabel("Service name", { exact: true })).toHaveValue("Unsaved price");
+  await expect(appointmentCard).toContainText("700");
   assert.deepEqual(errors, []);
-  console.log(`PASS: price rules plus named fixed and percentage discounts, mobile layout, keyboard tabs, edits, removal, and failure recovery. Screenshots: ${screenshots}`);
+  console.log(`PASS: existing-service price management, no catalog editing, mobile dialogs, keyboard tabs, failure recovery, and unchanged discount management. Screenshots: ${screenshots}`);
 } finally {
   await browser?.close();
   await server.close();

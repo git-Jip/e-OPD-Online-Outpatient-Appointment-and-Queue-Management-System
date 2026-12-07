@@ -13,6 +13,7 @@ import {
   createPatientMedicalRequest,
   listPatientMedicalRequestVisits,
   releaseDoctorMedicalRequest,
+  processMedicalRequestPayment,
 } from "../../src/services/medicalRequestService.js";
 
 assert.equal(env.NODE_ENV, "test");
@@ -175,8 +176,12 @@ try {
     }
     assert.equal((await request("/patient/medical-requests", headers, input(latestAppointment.id, rateA.id))).status, 409);
   });
-  await check("new requests immediately notify only the doctor and active assigned secretaries once", async () => {
+  await check("requests notify the doctor and active assigned secretaries only after verified payment, once", async () => {
     const item = deliveryRequests.find((entry) => entry.doctor.id === doctorB.id);
+    await checkStaffNotifications();
+    assert.equal(await prisma.notification.count({ where: { medicalRequestId: item.id } }), 0);
+    await prisma.paymentRecord.update({ where: { id: item.bill.id }, data: { status: "VERIFIED", amountPaid: item.bill.amountDue, verifiedAt: new Date() } });
+    await prisma.$transaction(db => processMedicalRequestPayment(db, item.id));
     const notices = await prisma.notification.findMany({ where: { medicalRequestId: item.id, title: "New medical request" } });
     assert.deepEqual(notices.map((notice) => notice.userId).sort(), [doctorB.id, assignedSecretary.id, secondSecretary.id].sort());
     assert.ok(notices.every((notice) => notice.appointmentId === latestAppointment.id && notice.channel === "IN_APP" && notice.readAt === null));
@@ -199,22 +204,24 @@ try {
     await prisma.doctorSecretary.updateMany({ where: { userId: { in: [assignedSecretary.id, secondSecretary.id] } }, data: { isActive: false } });
     try {
       const created = await createPatientMedicalRequest(patient.id, input(latestAppointment.id));
+      await prisma.paymentRecord.update({ where: { medicalRequestId: created.id }, data: { status: "VERIFIED", amountPaid: 250, verifiedAt: new Date() } });
+      await prisma.$transaction(db => processMedicalRequestPayment(db, created.id));
       const notices = await prisma.notification.findMany({ where: { medicalRequestId: created.id } });
       assert.deepEqual(notices.map((notice) => notice.userId), [doctorB.id]);
     } finally {
       await prisma.doctorSecretary.updateMany({ where: { userId: { in: [assignedSecretary.id, secondSecretary.id] } }, data: { isActive: true } });
     }
   });
-  await check("notification failure rolls back the request and draft bill", async () => {
+  await check("audit failure rolls back the request and immediately posted bill", async () => {
     const before = await Promise.all([prisma.medicalRequest.count(), prisma.paymentRecord.count(), prisma.notification.count()]);
     const originalTransaction = prisma.$transaction;
     prisma.$transaction = function (operation, options) {
       return originalTransaction.call(prisma, (transaction) => operation(new Proxy(transaction, {
         get(target, property) {
-          if (property !== "notification") return Reflect.get(target, property);
-          return new Proxy(target.notification, {
+          if (property !== "auditTrail") return Reflect.get(target, property);
+          return new Proxy(target.auditTrail, {
             get(model, method) {
-              if (method === "createMany") return async () => { throw new Error("Simulated medical notification failure"); };
+              if (method === "create") return async () => { throw new Error("Simulated medical request audit failure"); };
               const value = Reflect.get(model, method);
               return typeof value === "function" ? value.bind(model) : value;
             },
@@ -223,7 +230,7 @@ try {
       })), options);
     };
     try {
-      await assert.rejects(createPatientMedicalRequest(patient.id, input(latestAppointment.id)), /Simulated medical notification failure/);
+      await assert.rejects(createPatientMedicalRequest(patient.id, input(latestAppointment.id)), /Simulated medical request audit failure/);
     } finally {
       prisma.$transaction = originalTransaction;
     }
@@ -243,6 +250,7 @@ try {
   });
   await check("delivery messages distinguish online release from completed hospital handover", async () => {
     for (const item of deliveryRequests) {
+      await prisma.paymentRecord.update({ where: { id: item.bill.id }, data: { status: "UNPAID", amountPaid: 0, verifiedAt: null } });
       await prisma.medicalRequest.update({ where: { id: item.id }, data: {
         status: "READY_FOR_RELEASE", documentFileName: "certificate.pdf", documentStoragePath: `fixture/${item.id}.pdf`,
       } });

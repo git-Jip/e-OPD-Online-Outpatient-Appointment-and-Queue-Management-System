@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { DoctorAvatar } from "../components/doctor/DoctorAvatar.jsx";
 import { PatientFeedbackProvider } from "../components/feedback/PatientFeedbackProvider.jsx";
 import { formatDoctorName } from "../../../shared/doctorName.js";
+import { isVisitProof, medicalRequestName } from "../../../shared/medicalRequestCertificates.js";
 import { maxPatientMailboxSelection } from "../../../shared/patientMailbox.js";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { HospitalLogo } from "../components/common/HospitalLogo.jsx";
@@ -514,7 +515,7 @@ function MailboxDocumentModal({
                 id="mailbox-document-title"
                 className="mt-1 text-xl font-semibold tracking-tight text-ink"
               >
-                {formatCompactLabel(request.requestType)}
+                {request.requestType === "MEDICAL_CERTIFICATE" ? medicalRequestName(request) : formatCompactLabel(request.requestType)}
               </h2>
             </div>
           </div>
@@ -567,7 +568,7 @@ function MailboxDocumentModal({
                 You can still download it, but the receiving organization may
                 require a newly issued certificate.
               </p>
-            ) : isMedicalCertificate && !request.document.validUntil ? (
+            ) : isVisitProof(request) ? <p className="mt-1 text-sm leading-6 text-success-800">Hospital-generated confirmation of a completed consultation. The attending doctor’s saved signature is applied automatically; this does not certify medical findings or fitness.</p> : isMedicalCertificate && !request.document.validUntil ? (
               <p className="mt-1 text-sm leading-6 text-success-800">
                 The doctor did not specify a validity date. The receiving
                 organization may still require a recently issued certificate.
@@ -589,7 +590,7 @@ function MailboxDocumentModal({
                 From
               </dt>
               <dd className="mt-1 text-sm font-semibold text-ink">
-                {doctorName}
+                {isVisitProof(request) ? "Balayan Bayview Hospital and Medical Center" : doctorName}
               </dd>
             </div>
             <div>
@@ -934,7 +935,7 @@ function PatientMailboxDropdown() {
                         <span
                           className={`block min-w-0 flex-1 truncate text-sm ${request.mailboxReadAt ? "font-semibold text-ink" : "font-semibold text-ink"}`}
                         >
-                          {formatCompactLabel(request.requestType)}
+                          {request.requestType === "MEDICAL_CERTIFICATE" ? medicalRequestName(request) : formatCompactLabel(request.requestType)}
                         </span>
                         {!request.mailboxReadAt ? (
                           <span className="h-2 w-2 shrink-0 rounded-full bg-success-600" aria-label="Unread" />

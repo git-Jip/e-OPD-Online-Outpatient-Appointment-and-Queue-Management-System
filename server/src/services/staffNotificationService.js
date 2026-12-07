@@ -114,6 +114,8 @@ export function recoverSecretaryPriorityNotifications(database, userId) {
 
 export async function notifyMedicalRequestSubmitted(database, request, { publish = false } = {}) {
   if (!request.appointment || request.isDoctorCreated) return 0;
+  if (request.certificateKind === "PROOF_OF_VISIT" ||
+    (request.requiresPaymentFirst && request.paymentRecord?.status !== "VERIFIED")) return 0;
   const doctorId = request.appointment.doctorId;
   const [doctor, secretaries] = await Promise.all([
     database.doctor.findFirst({
@@ -287,7 +289,8 @@ export async function checkStaffNotifications(
   await forEachRecent(database.medicalRequest, {
     createdAt: { gte: since, lte: now }, appointmentId: { not: null },
   }, {
-    id: true, createdAt: true, isDoctorCreated: true,
+    id: true, createdAt: true, isDoctorCreated: true, certificateKind: true, requiresPaymentFirst: true,
+    paymentRecord: { select: { status: true } },
     appointment: { select: { id: true, doctorId: true } },
   }, async (request) => {
     if (request.isDoctorCreated) return;

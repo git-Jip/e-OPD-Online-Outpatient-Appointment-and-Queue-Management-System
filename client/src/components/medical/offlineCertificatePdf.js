@@ -1,6 +1,6 @@
 import { PDFDocument, StandardFonts, degrees, rgb } from "pdf-lib";
 import { formatDoctorName } from "../../../../shared/doctorName.js";
-import { predefinedCertificateIntroduction, predefinedCertificateRequest } from "../../../../shared/certificatePatient.js";
+import { predefinedCertificateIntroduction } from "../../../../shared/certificatePatient.js";
 import { formatCertificateRestClause } from "../../../../shared/certificateRestPeriod.js";
 import { certificateDraftError } from "./medicalCertificateUtils.js";
 
@@ -13,6 +13,8 @@ const INK = rgb(0.09, 0.15, 0.13);
 const MUTED = rgb(0.34, 0.39, 0.37);
 const RULE = rgb(0.84, 0.88, 0.85);
 const IMAGE_PATTERN = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/u;
+const STRIP_COLORS = [rgb(23 / 255, 138 / 255, 145 / 255), rgb(19 / 255, 119 / 255, 124 / 255),
+  rgb(17 / 255, 98 / 255, 103 / 255), rgb(12 / 255, 69 / 255, 73 / 255)];
 
 function plainText(value) {
   return String(value ?? "").replace(/\r\n?/gu, "\n")
@@ -124,25 +126,17 @@ export async function renderOfflineCertificatePdf({ context, draft, signature = 
       }
     }
     if (logo) {
-      const dimensions = logo.scaleToFit(90, 54);
-      page.drawImage(logo, { x: MARGIN, y: PAGE[1] - 45 - dimensions.height, ...dimensions });
+      const dimensions = logo.scaleToFit(205, 57);
+      page.drawImage(logo, { x: MARGIN, y: PAGE[1] - 37 - dimensions.height, ...dimensions });
     }
-    const headingX = MARGIN;
-    const headingWidth = WIDTH;
-    const centered = (text, top, size, font = regular) => {
-      // drawText emits one unkerned text run; measure its actual glyph advances.
-      const textWidth = Array.from(text).reduce((sum, character) => sum + font.widthOfTextAtSize(character, size), 0);
-      page.drawText(text, { x: headingX + (headingWidth - textWidth) / 2, y: top, size, font, color: INK });
-    };
-    centered("BALAYAN BAYVIEW HOSPITAL AND MEDICAL CENTER", 785, 11.5, bold);
-    centered("Brgy. Langgangan, Balayan, Batangas, Philippines", 767, 10);
-    centered("Email: balayanbayviewhospital@yahoo.com", 751, 10);
-    centered("Tel. No.: (043) 407-3508", 735, 10);
+    STRIP_COLORS.forEach((color, index) => page.drawRectangle({ x: index * PAGE[0] / 4, y: PAGE[1] - 12, width: PAGE[0] / 4, height: 12, color }));
+    page.drawText("OUTPATIENT DEPARTMENT", { x: MARGIN, y: PAGE[1] - 109, size: 8, font: regular, color: MUTED });
+    page.drawLine({ start: { x: MARGIN, y: PAGE[1] - 118 }, end: { x: PAGE[0] - MARGIN, y: PAGE[1] - 118 }, color: INK, thickness: 1 });
     const heading = "MEDICAL CERTIFICATE";
+    const headingWidth = Array.from(heading).reduce((sum, character) => sum + title.widthOfTextAtSize(character, 24), 0);
     page.drawText(heading, {
-      x: (PAGE[0] - title.widthOfTextAtSize(heading, 24)) / 2, y: 691, size: 24, font: title, color: INK,
+      x: (PAGE[0] - headingWidth) / 2, y: 691, size: 24, font: title, color: INK,
     });
-    page.drawLine({ start: { x: MARGIN, y: 676 }, end: { x: PAGE[0] - MARGIN, y: 676 }, color: INK, thickness: 1 });
     const status = preview ? "OFFLINE DRAFT - NOT FOR USE" : "OFFLINE COPY - PENDING SYNC";
     page.drawText(status, { x: (PAGE[0] - bold.widthOfTextAtSize(status, 9)) / 2, y: 655, size: 9, font: bold, color: MUTED });
     y = CONTENT_TOP;
@@ -205,8 +199,6 @@ export async function renderOfflineCertificatePdf({ context, draft, signature = 
     const rest = formatCertificateRestClause(draft.restPeriod).replace(/^, who is /u, "The patient is ");
     await paragraph(`${rest}.`);
   }
-  await section("Remarks and recommendations", paragraphs[2], { ruled: true });
-  await paragraph(plainText(predefinedCertificateRequest(context)));
   if (draft.validUntil) await section("Valid until", dateText(draft.validUntil));
   const signatureWidth = 255;
   const signatureX = rightEdge - signatureWidth;
@@ -238,6 +230,7 @@ export async function renderOfflineCertificatePdf({ context, draft, signature = 
   }
   const pages = pdf.getPages();
   for (let index = 0; index < pages.length; index += 1) {
+    STRIP_COLORS.forEach((color, segment) => pages[index].drawRectangle({ x: segment * PAGE[0] / 4, y: 0, width: PAGE[0] / 4, height: 12, color }));
     pages[index].drawLine({ start: { x: MARGIN, y: 57 }, end: { x: PAGE[0] - MARGIN, y: 57 }, color: RULE, thickness: 0.7 });
     pages[index].drawText("OFFLINE COPY - Verification and release pending", { x: MARGIN, y: 40, size: 8, font: regular, color: MUTED });
     pages[index].drawText(`${index + 1} / ${pages.length}`, { x: PAGE[0] - MARGIN - 32, y: 40, size: 8, font: regular, color: MUTED });

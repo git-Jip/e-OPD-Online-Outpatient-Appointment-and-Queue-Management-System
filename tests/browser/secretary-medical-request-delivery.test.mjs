@@ -242,7 +242,7 @@ try {
   await workspace.getByRole("option", { name: /Ramon Account Walkin/u }).click();
   await expect(workspace.getByRole("radio", { name: "Send it online", exact: true })).toBeEnabled();
   await workspace.getByRole("radio", { name: "Pick it up at the hospital", exact: true }).check();
-  await workspace.getByRole("textbox", { name: /^Scope \/ remarks/u }).fill("This patient prefers a printed certificate at the hospital.");
+  await workspace.getByRole("textbox", { name: /^Findings and diagnosis/u }).fill("This patient prefers a printed certificate at the hospital.");
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(workspace.getByRole("status")).toContainText("Draft saved");
   assert.equal(createdCertificate.patientId, "online-walkin");

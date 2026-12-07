@@ -2,11 +2,13 @@ import { AppError } from "../common/utils/AppError.js";
 import { formatDoctorName } from "../../../shared/doctorName.js";
 import { prisma } from "../config/prisma.js";
 import { writeAuditTrail } from "./auditService.js";
+import { setSecretaryServicePriceSchema, updateSecretaryServicePriceSchema } from "../common/validators/secretaryPriceSchemas.js";
 
 const priceSetupTemplates = {
   OPD_CONSULTATION: "OPD consultation",
   OPD_SCHEDULE_CONSULTATION: "By schedule consultation",
   REQUEST_MEDICAL_CERTIFICATE: "Medical certificate",
+  REQUEST_PROOF_OF_VISIT: "Proof of visit",
   REQUEST_MEDICAL_ABSTRACT: "Medical abstract",
   REQUEST_PRESCRIPTION_COPY: "Prescription copy",
   REQUEST_LABORATORY_REQUEST: "Laboratory request",
@@ -17,23 +19,6 @@ function categoryForCode(code) {
   if (code.startsWith("REQUEST_") || code.startsWith("MEDICAL_REQUEST")) return "MEDICAL_REQUEST";
   if (code.startsWith("OPD_")) return "APPOINTMENT";
   return null;
-}
-
-const appointmentPriceCodes = new Set(["OPD_CONSULTATION", "OPD_SCHEDULE_CONSULTATION"]);
-
-function checkedCategory(code, requestedCategory, existingCategory = null) {
-  const inferredCategory = categoryForCode(code);
-  if (requestedCategory && inferredCategory && requestedCategory !== inferredCategory) {
-    throw new AppError("The selected rate type does not match this service code.", 400);
-  }
-  if (existingCategory && inferredCategory && existingCategory !== inferredCategory) {
-    throw new AppError("The service code cannot change the type of an existing rate.", 400);
-  }
-  const category = requestedCategory ?? existingCategory ?? inferredCategory;
-  if (category === "APPOINTMENT" && !appointmentPriceCodes.has(code)) {
-    throw new AppError("Only OPD and by-schedule consultation rates can be billed for appointments.", 400);
-  }
-  return category;
 }
 
 function serialize(rule) {
@@ -116,9 +101,15 @@ export async function listDoctorPriceRules(userId) {
   };
 }
 
-export async function createDoctorPriceRule(actor, input) {
+export async function createDoctorPriceRule(actor, rawInput) {
   const doctorId = await getAssignedDoctorForSecretary(actor.actorUserId);
-  const category = checkedCategory(input.code, input.category);
+  const input = setSecretaryServicePriceSchema.parse(rawInput);
+  const sharedService = await prisma.servicePriceRule.findUnique({ where: { code: input.code } });
+  const templateName = Object.hasOwn(priceSetupTemplates, input.code) ? priceSetupTemplates[input.code] : null;
+  if (!templateName && !sharedService?.isActive) {
+    throw new AppError("Secretaries can only set prices for existing services.", 403);
+  }
+  const category = categoryForCode(input.code);
   let rule;
   let restoredFrom = null;
   try {
@@ -127,8 +118,8 @@ export async function createDoctorPriceRule(actor, input) {
         doctorId,
         code: input.code,
         category,
-        name: input.name,
-        description: input.description || null,
+        name: sharedService?.name ?? templateName,
+        description: sharedService?.description ?? null,
         amount: input.amount,
         isActive: input.isActive,
         createdById: actor.actorUserId,
@@ -146,9 +137,6 @@ export async function createDoctorPriceRule(actor, input) {
       const restored = await prisma.doctorServicePriceRule.updateMany({
         where: { id: removed.id, doctorId, removedAt: { not: null } },
         data: {
-          name: input.name,
-          category: category ?? removed.category,
-          description: input.description || null,
           amount: input.amount,
           isActive: input.isActive,
           removedAt: null,
@@ -178,22 +166,17 @@ export async function createDoctorPriceRule(actor, input) {
   return result;
 }
 
-export async function updateDoctorPriceRule(actor, ruleId, input) {
+export async function updateDoctorPriceRule(actor, ruleId, rawInput) {
   const doctorId = await getAssignedDoctorForSecretary(actor.actorUserId);
+  const input = updateSecretaryServicePriceSchema.parse(rawInput);
   const existing = await prisma.doctorServicePriceRule.findFirst({
     where: { id: ruleId, doctorId, removedAt: null },
   });
   if (!existing) throw new AppError("Price rule not found for your doctor.", 404);
   const data = { updatedById: actor.actorUserId };
-  for (const field of ["code", "name", "amount", "isActive"]) {
+  for (const field of ["amount", "isActive"]) {
     if (input[field] !== undefined) data[field] = input[field];
   }
-  if (input.description !== undefined) data.description = input.description || null;
-  if (existing.category && input.category && existing.category !== input.category) {
-    throw new AppError("The type of an existing rate cannot be changed.", 409);
-  }
-  const category = checkedCategory(input.code ?? existing.code, input.category, existing.category);
-  if (category !== existing.category) data.category = category;
   let updated;
   try {
     updated = await prisma.doctorServicePriceRule.update({
@@ -212,60 +195,18 @@ export async function updateDoctorPriceRule(actor, ruleId, input) {
 
 export async function removeDoctorPriceRule(actor, ruleId) {
   const doctorId = await getAssignedDoctorForSecretary(actor.actorUserId);
-  await prisma.$transaction(async (transaction) => {
-    const existing = await transaction.doctorServicePriceRule.findFirst({
-      where: { id: ruleId, doctorId, removedAt: null },
-    });
-    if (!existing) throw new AppError("Price rule not found for your doctor.", 404);
-
-    const removedAt = new Date();
-    const removed = await transaction.doctorServicePriceRule.updateMany({
-      where: { id: ruleId, doctorId, removedAt: null },
-      data: { removedAt, isActive: false, updatedById: actor.actorUserId },
-    });
-    if (removed.count !== 1) throw new AppError("Price rule not found for your doctor.", 404);
-
-    await writeAuditTrail({
-      ...actor,
-      database: transaction,
-      action: "DOCTOR_PRICE_RULE_REMOVED",
-      entityType: "DOCTOR_PRICE_RULE",
-      entityId: ruleId,
-      oldValues: { ...serialize(existing), doctorId },
-      newValues: { doctorId, code: existing.code, removedAt: removedAt.toISOString() },
-    });
+  const existing = await prisma.doctorServicePriceRule.findFirst({
+    where: { id: ruleId, doctorId, removedAt: null },
+    select: { id: true },
   });
+  if (!existing) throw new AppError("Price rule not found for your doctor.", 404);
+  throw new AppError("Secretaries cannot remove services. Update the price or billing availability instead.", 403);
 }
 
 export async function removeDoctorPriceTemplate(actor, code) {
   if (!Object.hasOwn(priceSetupTemplates, code)) {
     throw new AppError("Price setup item not found.", 404);
   }
-  const doctorId = await getAssignedDoctorForSecretary(actor.actorUserId);
-  await prisma.$transaction(async (transaction) => {
-    const existing = await transaction.doctorServicePriceRule.findUnique({
-      where: { doctorId_code: { doctorId, code } },
-    });
-    if (existing?.removedAt) return;
-
-    const removedAt = new Date();
-    const removed = await transaction.doctorServicePriceRule.upsert({
-      where: { doctorId_code: { doctorId, code } },
-      create: {
-        doctorId, code, category: categoryForCode(code), name: priceSetupTemplates[code], amount: 0,
-        isActive: false, removedAt,
-        createdById: actor.actorUserId, updatedById: actor.actorUserId,
-      },
-      update: { removedAt, isActive: false, updatedById: actor.actorUserId },
-    });
-    await writeAuditTrail({
-      ...actor,
-      database: transaction,
-      action: "DOCTOR_PRICE_RULE_REMOVED",
-      entityType: "DOCTOR_PRICE_RULE",
-      entityId: removed.id,
-      oldValues: existing ? { ...serialize(existing), doctorId } : null,
-      newValues: { doctorId, code, removedAt: removedAt.toISOString() },
-    });
-  });
+  await getAssignedDoctorForSecretary(actor.actorUserId);
+  throw new AppError("Secretaries cannot remove services. Update the price or billing availability instead.", 403);
 }

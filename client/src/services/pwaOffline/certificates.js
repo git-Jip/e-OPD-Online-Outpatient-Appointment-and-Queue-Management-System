@@ -1,6 +1,7 @@
 import { certificateDraftError, createCertificateDraft } from "../../components/medical/medicalCertificateUtils.js";
 import { formatDoctorName } from "../../../../shared/doctorName.js";
 import { certificatePatientAddress } from "../../../../shared/certificatePatient.js";
+import { isVisitProof } from "../../../../shared/medicalRequestCertificates.js";
 import { ensureEntities, hospitalClock } from "./projections.js";
 import { offlineError, requestParams, requestPath, roleOf } from "./policy.js";
 
@@ -62,6 +63,8 @@ function validateDraft(input, createdAt, complete) {
 function editable(account, id, revision) {
   const entities = ensureEntities(account), editor = entities.editors[id], row = entities.certificates[id];
   requireValue(editor && row, "Open this certificate while connected before editing it offline.");
+  const request = row.requestId ? entities.requests[row.requestId] : null;
+  requireValue(!isVisitProof(request) && (!request?.requiresPaymentFirst || request.payment?.status === "VERIFIED"), "Reconnect and verify this request’s payment before preparing a certificate.");
   requireValue(editor.status === "DRAFT" && editor.context.canEdit !== false, "This certificate is read-only offline. Reconnect before changing a prepared or issued copy.");
   requireValue(Number.isInteger(revision) && revision === editor.revision, "This draft changed. Reopen it before saving.");
   return { entities, editor, row };
@@ -109,6 +112,7 @@ export function projectCertificate(account, config, kind, action) {
       const existing = Object.values(entities.certificates).find(row => row.requestId === requestId);
       if (existing) return { data: { certificateId: existing.id, reused: true, deliveryMethod: existing.deliveryMethod }, changed: [] };
       const request = entities.requests[requestId];
+      requireValue(!isVisitProof(request) && (!request?.requiresPaymentFirst || request.payment?.status === "VERIFIED"), "Reconnect and verify this request’s payment before preparing a certificate.");
       requireValue(request?.requestType === "MEDICAL_CERTIFICATE" && ["PENDING", "IN_REVIEW"].includes(request.status) && !request.document?.available, "This request is unavailable for offline certificate preparation.");
       details = { patientId: request.patient?.id, appointmentId: request.appointment?.id ?? null, purpose: request.purpose, deliveryMethod: request.deliveryMethod ?? "ONLINE" };
     } else {

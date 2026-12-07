@@ -164,7 +164,7 @@ doctorModuleRouter.post("/medical-requests/:id/certificate/preview", authorizeRo
 doctorModuleRouter.post("/medical-requests/:id/certificate/finalize", authorizeRoles("DOCTOR"), certificateLimit, legacyFinishCertificate);
 doctorModuleRouter.patch(
   "/medical-requests/:id",
-  authorizeRoles("DOCTOR_SECRETARY"),
+  authorizeRoles("DOCTOR_SECRETARY", "DOCTOR"),
   reviewMedicalRequest,
 );
 doctorModuleRouter.post(

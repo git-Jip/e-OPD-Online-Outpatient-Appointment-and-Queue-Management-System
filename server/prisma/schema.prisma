@@ -144,6 +144,11 @@ enum MedicalRequestDeliveryMethod {
   HOSPITAL_PICKUP
 }
 
+enum MedicalCertificateKind {
+  PROOF_OF_VISIT
+  DOCTOR_CERTIFICATE
+}
+
 enum MedicalCertificateStatus {
   DRAFT
   READY_FOR_RELEASE
@@ -1353,6 +1358,12 @@ model MedicalRequest {
   releasedByDoctorId         String?              @db.Uuid
   completedById              String?              @db.Uuid
   requestType                MedicalRequestType
+  certificateKind            MedicalCertificateKind?
+  requiresPaymentFirst       Boolean              @default(false)
+  submissionKey              String?              @unique @db.Uuid
+  refundRequestedAt          DateTime?
+  refundCompletedAt          DateTime?
+  refundReference            String?              @db.VarChar(150)
   deliveryMethod             MedicalRequestDeliveryMethod @default(ONLINE)
   status                     MedicalRequestStatus @default(PENDING)
   purpose                    String               @db.VarChar(500)
@@ -1435,10 +1446,11 @@ model MedicalCertificateVersion {
   verificationTokenHash String         @unique @db.VarChar(64)
   snapshot              Json
   documentStoragePath   String         @db.VarChar(500)
-  generatedByDoctorId   String         @db.Uuid
+  generatedByDoctorId   String?        @db.Uuid
+  isSystemGenerated     Boolean        @default(false)
   createdAt             DateTime       @default(now())
   request               MedicalRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
-  generatedByDoctor     Doctor         @relation(fields: [generatedByDoctorId], references: [id], onDelete: Restrict)
+  generatedByDoctor     Doctor?        @relation(fields: [generatedByDoctorId], references: [id], onDelete: Restrict)
   certificate           MedicalCertificate? @relation(fields: [certificateId], references: [id], onDelete: Restrict)
 
   @@index([requestId, createdAt])

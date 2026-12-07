@@ -1640,8 +1640,8 @@ export async function listPatientPayments(userId, query = {}) {
 
   const page = query.page;
   const pageSize = query.pageSize ?? 10;
-  const currentWhere = { AND: [scope, { status: { not: "VERIFIED" } }] };
-  const historyWhere = { AND: [scope, { status: "VERIFIED" }] };
+  const currentWhere = { AND: [scope, { status: { notIn: ["VERIFIED", "REFUNDED"] } }] };
+  const historyWhere = { AND: [scope, { status: { in: ["VERIFIED", "REFUNDED"] } }] };
   const historyFilters = [];
   if (query.method && query.method !== "ALL") {
     historyFilters.push({ method: query.method });

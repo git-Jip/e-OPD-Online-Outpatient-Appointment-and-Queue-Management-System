@@ -119,10 +119,10 @@ export async function reviewSecretaryMedicalRequest(requestId, details) {
   return response.data.request;
 }
 
-export async function fulfillSecretaryMedicalRequest(requestId, action) {
+export async function fulfillSecretaryMedicalRequest(requestId, action, details = {}) {
   const response = await api.patch(
     `/doctor/medical-requests/${encodeURIComponent(requestId)}/fulfill`,
-    { action },
+    { ...details, action },
   );
   return response.data.request;
 }

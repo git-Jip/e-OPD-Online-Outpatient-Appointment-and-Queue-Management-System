@@ -36,7 +36,7 @@ const emptyForm = {
 const emptyListLoader = async () => [];
 const historyPageSize = 10;
 const defaultBillableStatuses = [];
-const defaultHistoryPaymentStatuses = ["VERIFIED"];
+const defaultHistoryPaymentStatuses = ["VERIFIED", "REFUNDED"];
 const defaultWorklistPaymentStatuses = [
   "UNPAID",
   "PENDING_VERIFICATION",

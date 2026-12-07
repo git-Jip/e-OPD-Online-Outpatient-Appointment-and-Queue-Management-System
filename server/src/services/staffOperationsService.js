@@ -482,10 +482,10 @@ export async function listPayments(userId, query) {
   };
   if (query.page) {
     const pageSize = query.pageSize ?? 10;
-    const historyWhere = { ...scope, status: "VERIFIED" };
+    const historyWhere = { ...scope, status: { in: ["VERIFIED", "REFUNDED"] } };
     const worklistWhere = { ...scope, status: "PENDING_VERIFICATION" };
     const where = query.view === "ALL"
-      ? { ...scope, status: { in: ["VERIFIED", "PENDING_VERIFICATION"] } }
+      ? { ...scope, status: { in: ["VERIFIED", "REFUNDED", "PENDING_VERIFICATION"] } }
       : query.view === "WORKLIST" ? worklistWhere : historyWhere;
     const result = await prisma.$transaction(async (transaction) => {
       // Keep historical doctors selectable even when their records are on another page.
@@ -612,7 +612,7 @@ export async function listSecretaryPaymentHistory(userId, query) {
   } : null;
   const where = {
     AND: [
-      { status: "VERIFIED" },
+      { status: { in: ["VERIFIED", "REFUNDED"] } },
       secretaryPaymentSourceFilter(secretary.assignedDoctorId, query),
       ...(channelFilter ? [channelFilter] : []),
       ...(patientName ? [{

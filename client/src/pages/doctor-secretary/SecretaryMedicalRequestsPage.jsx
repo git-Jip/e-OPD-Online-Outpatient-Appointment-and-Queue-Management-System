@@ -8,6 +8,7 @@ import { LineIcon } from "../../components/navigation/LineIcon.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { getApiError } from "../../services/api.js";
 import { medicalRequestDeliveryLabel } from "../../utils/medicalRequestDelivery.js";
+import { isVisitProof, medicalRequestName } from "../../../../shared/medicalRequestCertificates.js";
 import {
   fulfillSecretaryMedicalRequest,
   getSecretaryMedicalRequestDocument,
@@ -22,7 +23,8 @@ const activeStatuses = new Set(["PENDING", "IN_REVIEW", "READY_FOR_RELEASE"]);
 const pageSize = 10;
 function canRejectRequest(request) {
   return ["PENDING", "IN_REVIEW"].includes(request.status) && !request.document &&
-    (!request.payment || (!request.payment.isPosted && ["UNPAID", "REJECTED"].includes(request.payment.status)));
+    !isVisitProof(request) && (request.requiresPaymentFirst && request.payment?.status === "VERIFIED" ||
+    !request.payment || (!request.payment.isPosted && ["UNPAID", "REJECTED"].includes(request.payment.status)));
 }
 function deliveryStatus(request) {
   if (request.status === "RELEASED") return request.deliveryMethod === "HOSPITAL_PICKUP" ? "Completed" : "Sent to patient";
@@ -48,6 +50,8 @@ async function errorMessage(error) {
 
 export function SecretaryMedicalRequestsPage() {
   const [requests, setRequests] = useState([]);
+  const [refundReference, setRefundReference] = useState("");
+  const [refundConfirmed, setRefundConfirmed] = useState(false);
   const [view, setView] = useState("WORK");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -102,7 +106,7 @@ export function SecretaryMedicalRequestsPage() {
   const detailsRequest = requests.find((request) => request.id === detailsId);
   function closeDetails() {
     if (busyRef.current) return;
-    setDetailsId(""); setRejectingId(""); setRejectionReason("");
+    setDetailsId(""); setRejectingId(""); setRejectionReason(""); setRefundReference(""); setRefundConfirmed(false);
   }
   function changeView(nextView) {
     setView(nextView); setDetailsId(""); setPage(1);
@@ -164,6 +168,16 @@ export function SecretaryMedicalRequestsPage() {
     finally { endAction(); }
   }
 
+  async function recordRefund(requestId) {
+    if (!startAction(requestId)) return;
+    try {
+      const updated = await fulfillSecretaryMedicalRequest(requestId, "RECORD_REFUND", { reference: refundReference, confirmed: refundConfirmed });
+      if (!mountedRef.current) return;
+      applyRequest(updated); setMessage("Completed hospital refund recorded."); setRefundReference(""); setRefundConfirmed(false);
+    } catch (requestError) { if (mountedRef.current) setError(getApiError(requestError)); }
+    finally { endAction(); }
+  }
+
   return <section className="space-y-6">
     <header className="flex items-start gap-4 py-1 sm:py-2">
       <span className="hidden h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-brand-100 bg-brand-50 text-brand-700 sm:flex"><LineIcon name="document" className="h-6 w-6" /></span>
@@ -208,7 +222,8 @@ export function SecretaryMedicalRequestsPage() {
           return <article key={request.id} className="grid min-w-0 grid-cols-2 items-start gap-x-5 gap-y-4 border-b border-hairline p-5 transition last:border-b-0 hover:bg-canvas-soft/30 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,.85fr)_minmax(0,.7fr)_minmax(0,1.2fr)] xl:items-center xl:px-6">
             <div className="col-span-2 min-w-0 xl:col-span-1">
               <h2 className="break-words text-base font-semibold leading-6 text-ink">{request.patient?.name ?? "Patient"}</h2>
-              <p className="mt-1 break-words text-sm text-ink-soft">{request.priceRule?.name ?? formatLabel(request.requestType)}</p>
+              <p className="mt-1 break-words text-sm text-ink-soft">{medicalRequestName(request)}</p>
+              {request.refundRequestedAt ? <p className="mt-1 text-xs font-semibold text-pending-800">{request.refundCompletedAt ? "Refund recorded" : "Hospital refund pending"}</p> : null}
               <div className="mt-2.5 flex flex-wrap items-center gap-2">
                 {request.status !== "PENDING" ? <StatusBadge kind="medicalRequest" status={request.status} label={deliveryStatus(request)} className="normal-case" /> : null}
                 <span className="text-xs text-ink-soft">{dateLabel(request.createdAt)}</span>
@@ -245,7 +260,7 @@ export function SecretaryMedicalRequestsPage() {
     </section>
     {detailsRequest ? <FormDialog open onClose={closeDetails} closeDisabled={Boolean(updatingId)} title="Request details" description={detailsRequest.patient?.name ?? "Patient"} maxWidthClassName="max-w-2xl" scrollBody footer={<div className="flex justify-end"><button type="button" disabled={Boolean(updatingId)} onClick={closeDetails} className="quiet-action">Close details</button></div>}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-base font-semibold text-ink">{detailsRequest.priceRule?.name ?? formatLabel(detailsRequest.requestType)}</h3>
+        <h3 className="text-base font-semibold text-ink">{medicalRequestName(detailsRequest)}</h3>
         {detailsRequest.status !== "PENDING" ? <StatusBadge kind="medicalRequest" status={detailsRequest.status} label={deliveryStatus(detailsRequest)} className="normal-case" /> : null}
       </div>
       <dl className="mt-5 grid gap-x-6 gap-y-5 text-sm sm:grid-cols-2">
@@ -260,6 +275,15 @@ export function SecretaryMedicalRequestsPage() {
       </dl>
       {detailsRequest.details ? <div className="mt-5 border-t border-hairline pt-5"><h3 className="text-xs font-medium text-ink-soft">Additional details</h3><p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-ink">{detailsRequest.details}</p></div> : null}
       {detailsRequest.rejectionReason ? <div className="mt-5 rounded-xl border border-danger-100 bg-danger-50 p-4"><h3 className="text-sm font-semibold text-danger-700">Reason for rejection</h3><p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-danger-700">{detailsRequest.rejectionReason}</p></div> : null}
+      {detailsRequest.refundRequestedAt ? <div className="mt-5 rounded-xl border border-hairline bg-canvas-soft p-4">
+        <h3 className="text-sm font-semibold text-ink">{detailsRequest.refundCompletedAt ? "Refund recorded" : "Full hospital refund required"}</h3>
+        {detailsRequest.refundCompletedAt ? <p className="mt-2 text-sm text-ink-soft">Reference: {detailsRequest.refundReference} · {dateLabel(detailsRequest.refundCompletedAt, true)}</p> : <>
+          <p className="mt-2 text-sm leading-6 text-ink-soft">Return the full document payment through the hospital’s refund process first. This action records a completed refund; it does not transfer money.</p>
+          <label className="mt-4 block text-sm font-medium text-ink">Refund reference<input value={refundReference} onChange={event => setRefundReference(event.target.value)} maxLength={150} className="aesthetic-input mt-1.5" /></label>
+          <label className="mt-3 flex items-start gap-2 text-sm leading-6 text-ink"><input type="checkbox" checked={refundConfirmed} onChange={event => setRefundConfirmed(event.target.checked)} className="mt-1 accent-brand-700" />I confirm the hospital returned the full document payment.</label>
+          <button type="button" disabled={Boolean(updatingId) || !refundConfirmed || refundReference.trim().length < 3} onClick={() => recordRefund(detailsRequest.id)} className="secondary-action mt-4">Record completed refund</button>
+        </>}
+      </div> : null}
       {canRejectRequest(detailsRequest) ? <div className="mt-6 border-t border-hairline pt-5">{rejectingId === detailsRequest.id ? <div><label className="block text-sm font-medium text-ink">Rejection reason<textarea rows={3} maxLength={500} value={rejectionReason} disabled={Boolean(updatingId)} onChange={(event) => setRejectionReason(event.target.value)} className="aesthetic-input mt-2 rounded-lg" /></label><div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={Boolean(updatingId) || rejectionReason.trim().length < 3} onClick={() => reject(detailsRequest.id)} className="rounded-lg bg-danger-600 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{updatingId === detailsRequest.id ? "Rejecting..." : "Confirm rejection"}</button><button type="button" disabled={Boolean(updatingId)} onClick={() => setRejectingId("")} className="quiet-action">Cancel</button></div></div> : <button type="button" disabled={Boolean(updatingId)} onClick={() => setRejectingId(detailsRequest.id)} className="rounded-lg border border-danger-200 px-3 py-2 text-sm font-semibold text-danger-700 hover:bg-danger-50">Reject</button>}</div> : null}
     </FormDialog> : null}
     <ConfirmDialog open={Boolean(completionTarget)} title="Mark as completed?" confirmLabel="Mark as completed" cancelLabel="Not yet"

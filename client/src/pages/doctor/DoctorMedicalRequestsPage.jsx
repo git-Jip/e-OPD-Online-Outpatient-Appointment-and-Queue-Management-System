@@ -18,6 +18,7 @@ import {
   getDoctorMedicalRequests,
   removeDoctorMedicalRequestDocument,
   uploadDoctorMedicalRequestDocument,
+  reviewSecretaryMedicalRequest,
 } from "../../services/doctorModuleService.js";
 
 const workStatuses = new Set(["PENDING", "IN_REVIEW", "READY_FOR_RELEASE"]);
@@ -85,6 +86,8 @@ export function DoctorMedicalRequestsPage() {
   const [uploadProgress, setUploadProgress] = useState(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [declineRequest, setDeclineRequest] = useState(null);
+  const [declineReason, setDeclineReason] = useState("");
   const [loading, setLoading] = useState(true);
   const [refreshWarning, setRefreshWarning] = useState("");
   const [uploadWarning, setUploadWarning] = useState("");
@@ -492,7 +495,7 @@ export function DoctorMedicalRequestsPage() {
             const selectedFile = selectedFiles[request.id];
             const isMedicalCertificate =
               request.requestType === "MEDICAL_CERTIFICATE";
-            const canEditDocument = workStatuses.has(request.status);
+            const canEditDocument = workStatuses.has(request.status) && (!request.requiresPaymentFirst || request.payment?.status === "VERIFIED");
             const canUploadDocument = canEditDocument && !isMedicalCertificate;
             const isExpanded = expandedRequestIds.has(request.id);
             const documentLabel = request.document
@@ -526,6 +529,7 @@ export function DoctorMedicalRequestsPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 xl:justify-end">
+                    {request.requiresPaymentFirst && ["PENDING", "IN_REVIEW"].includes(request.status) && !request.document ? <button type="button" className="quiet-action text-danger-700" onClick={() => { setDeclineRequest(request); setDeclineReason(""); }}>Cannot issue</button> : null}
                     {isMedicalCertificate && (canEditDocument || request.document) ? (
                       <button
                         type="button"
@@ -730,6 +734,20 @@ export function DoctorMedicalRequestsPage() {
           />
         </FormDialog>
       ) : null}
+      {declineRequest ? <FormDialog open title="Unable to issue this document" onClose={() => !busyId && setDeclineRequest(null)} closeDisabled={Boolean(busyId)} footer={<>
+        <button type="button" className="quiet-action" disabled={Boolean(busyId)} onClick={() => setDeclineRequest(null)}>Keep request</button>
+        <button type="button" className="primary-action" disabled={Boolean(busyId) || declineReason.trim().length < 3} onClick={async () => {
+          setBusyId(declineRequest.id); setError("");
+          try {
+            await reviewSecretaryMedicalRequest(declineRequest.id, { status: "REJECTED", rejectionReason: declineReason });
+            setDeclineRequest(null); setMessage("The patient has been informed. The secretary will handle any refund due."); await loadRequests();
+          } catch (requestError) { setError(getApiError(requestError)); }
+          finally { setBusyId(""); }
+        }}>Confirm unable to issue</button>
+      </>}>
+        <p className="text-sm leading-6 text-ink-soft">Explain why this request cannot be fulfilled. The patient will see this reason. A paid request remains recorded while the hospital handles its full refund.</p>
+        <label className="mt-4 block text-sm font-medium text-ink">Reason<textarea className="aesthetic-input mt-2" rows={3} value={declineReason} onChange={event => setDeclineReason(event.target.value)} maxLength={500} /></label>
+      </FormDialog> : null}
     </section>
   );
 }
