@@ -83,6 +83,7 @@ function paymentDisplayStatus(
   payment,
   { isChoosing = false, isStartingCheckout = false } = {},
 ) {
+  if (payment.status === "REFUNDED") return { label: "Refunded", tone: "REFUNDED" };
   if (payment.status === "VERIFIED") {
     return { label: payment.method === "FULL_DISCOUNT" ? "Fully discounted" : "Paid", tone: "PAID" };
   }
@@ -278,7 +279,7 @@ function PaymentHistoryRow({ payment, onOpen }) {
         </span>
         <div className="min-w-0">
           <p className="text-sm font-semibold text-accent-700">
-            {paymentTypeLabel(payment)}
+            {paymentTypeLabel(payment)}{payment.status === "REFUNDED" ? " · Refunded" : ""}
           </p>
           <h2 className="mt-0.5 truncate font-semibold text-ink">
             {paymentTitle(payment)}
@@ -402,7 +403,7 @@ function PaymentReceiptModal({ payment, onClose }) {
             </span>
             <div className="min-w-0">
               <p className="text-sm font-semibold text-success-700">
-                {fullDiscount ? "Fully discounted bill" : "Paid transaction"}
+                {payment.status === "REFUNDED" ? "Refunded transaction" : fullDiscount ? "Fully discounted bill" : "Paid transaction"}
               </p>
               <h2
                 id="patient-payment-receipt-title"
@@ -795,6 +796,7 @@ export function PaymentPage() {
   const [awaitingCheckoutId, setAwaitingCheckoutId] = useState("");
   const [awaitingCheckoutHistoryId, setAwaitingCheckoutHistoryId] = useState("");
   const handledCheckoutReturnRef = useRef("");
+  const openedRequestBill = useRef("");
   const invalidHistoryDateRange = paymentView === "HISTORY" && Boolean(
     historyFilters.dateFrom && historyFilters.dateTo &&
     historyFilters.dateFrom > historyFilters.dateTo,
@@ -839,6 +841,17 @@ export function PaymentPage() {
   }, [loadPayments]);
 
   useRealtimeRefresh(loadPayments);
+
+  useEffect(() => {
+    const billId = searchParams.get("bill");
+    if (!billId || loading || openedRequestBill.current === billId) return;
+    const bill = payments.find(payment => payment.id === billId);
+    if (!bill) return;
+    openedRequestBill.current = billId;
+    setBreakdownPaymentId(bill.id);
+    setForm({ method: bill.onsitePaymentRequestedAt ? "CASH" : "ONLINE_CHECKOUT" });
+    setMessage("Your request is saved. Complete payment to start processing your document.");
+  }, [loading, payments, searchParams]);
 
   useEffect(() => {
     if (!hasPendingSecretaryQr) return undefined;

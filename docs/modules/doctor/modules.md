@@ -199,7 +199,7 @@ This figure illustrates the Certificates & Requests Module, which consists of Pr
 
 ### 1.6.1 Preparation Filters
 
-The Preparation Filters submodule separates approved requests that need doctor action from completed, rejected, cancelled, or released request history.
+The Preparation Filters submodule separates requests that need doctor action from completed, rejected, cancelled, or released request history. New patient-portal requests become available only after their own payment is verified. Automatically generated Proof of visit requests do not enter the doctor preparation worklist. Existing requests retain their prior workflow.
 
 ### 1.6.2 Compact Request Worklist
 
@@ -208,6 +208,8 @@ The Compact Request Worklist submodule displays each request in a condensed card
 ### 1.6.3 Request Details
 
 The Request Details submodule opens only when the doctor selects View details and shows contact information, request purpose, appointment details, request notes, and prepared document metadata. Prepared medical certificates include their issue date and optional valid-until date.
+
+For an unprepared paid patient-portal request, Cannot issue opens a reason form. Confirming informs the patient and records a full-refund obligation when money was received. The document remains closed while the assigned secretary handles the completed hospital refund; its payment history is preserved.
 
 ### 1.6.4 Document Actions
 
@@ -219,7 +221,9 @@ The certificate editor obtains the doctor's name and specialization automaticall
 
 Selecting Patient has no hospital record in the system permits a manually entered patient name, optional Birthdate, and optional Address of up to 500 characters. Address replaces the Age (years) field in the editor. Birthdate and address are retained when saving and reopening a draft or changing its layout. The Predefined PDF calculates the recipient's age from birthdate at issuance and includes the entered address. Invalid dates and birthdates after the issue date are rejected. These details belong to the certificate and its request; the certificate does not create a hospital patient record, and delivery remains hospital pickup.
 
-The Predefined layout follows the supplied hospital form with the hospital letterhead, patient name, age at issuance calculated from the full birth date, recorded address, linked examination date, Findings and diagnosis, and the request-purpose clause excluding medico-legal purposes. Unknown demographic or examination details remain identified as not recorded. The doctor signature, name and license number, verification QR, faint hospital watermark, and PDF preview are retained. Existing recommendations, rest periods, and validity dates remain in saved certificates. Supported offline copies use the same content with pending-sync identification and receive a verification QR after synchronization and issuance. Patient address is retained in new certificate snapshots without changing issued documents. The Blank layout is unchanged.
+The Predefined and Blank layouts use the reference stationery with segmented teal strips, the upper-left hospital logo and Outpatient Department label, centered serif heading, reference and issue-date row, diagonal BBHMC watermark, lower-left verification box, and lower-right saved signature, doctor name, and PRC license number. The Predefined body retains patient name, age at issuance calculated from the full birth date, recorded address, linked examination date, Findings and diagnosis, rest instructions, and optional validity date. Newly generated predefined PDFs and offline working copies omit the Remarks and Recommendations section and automatic request-purpose paragraph. Saved purposes and recommendations remain in the record. Unknown details remain identified as not recorded; the Blank body retains its separate editor. Offline working copies share the letterhead with pending-sync identification and receive verification only after synchronization and issuance. Existing issued documents and snapshots remain unchanged.
+
+Proof of visit uses the attending doctor's saved signature automatically after verified payment, together with consultation-confirmation wording rather than a separate medical assessment. A saved signature and license number are required before a patient can request this option. The issuance snapshot retains the signature revision and image used for that document. These proofs do not enter the doctor's preparation worklist.
 
 The Certificate Records submodule groups the doctor's certificates into Drafts, With secretary, and Sent / completed. The More actions menu offers Delete for sent or completed certificates and Delete draft for eligible unfinished drafts. Deleting a sent or completed entry requires a connection and confirmation. It removes the entry from the doctor's list and preserves the signed PDF, patient access, payment history, and verification. Previously archived entries stay out of the list.
 

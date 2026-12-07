@@ -10,6 +10,7 @@ import { prisma } from "../config/prisma.js";
 import { writeAuditTrail } from "./auditService.js";
 import { env } from "../config/env.js";
 import { AppError } from "../common/utils/AppError.js";
+import { assertMedicalRequestPreparation } from "./medicalRequestPolicy.js";
 import { getBusinessDateText } from "../common/utils/date.js";
 import { lockUserForUpdate, runSerializableTransaction } from "../common/utils/transaction.js";
 import { buildPatientSearchWhere } from "../common/utils/patientSearch.js";
@@ -79,7 +80,8 @@ function contextOf(c) {
     doctorName: formatDoctorName(c.doctor), licenseNumber: c.doctor.licenseNumber,
     specialization: c.doctor.specialization, subSpecialization: c.doctor.subSpecialization,
     purpose: c.purpose, deliveryMethod: c.deliveryMethod,
-    diagnosis: c.appointment?.diagnosis ?? "", canEdit: c.status !== "ISSUED" && !["REJECTED", "CANCELLED", "RELEASED"].includes(c.request?.status) };
+    diagnosis: c.appointment?.diagnosis ?? "", canEdit: c.status !== "ISSUED" && !["REJECTED", "CANCELLED", "RELEASED"].includes(c.request?.status)
+      && (!c.request?.requiresPaymentFirst || c.request.paymentRecord?.status === "VERIFIED") };
 }
 function snapshotOf(context, draft, signature) {
   const dateOfBirth = context.patientId ? context.dateOfBirth : draft.recipientDateOfBirth ?? context.dateOfBirth;
@@ -148,7 +150,10 @@ function emptyCertificateDraft(template = PREDEFINED_CERTIFICATE_TEMPLATE) {
     ? { template, body: createEmptyCertificateBody() }
     : { template });
 }
-function writable(c) { if (!contextOf(c).canEdit) throw new AppError("This certificate is read-only.", 409); }
+function writable(c) {
+  if (c.request) assertMedicalRequestPreparation(c.request);
+  if (!contextOf(c).canEdit) throw new AppError("This certificate is read-only.", 409);
+}
 function isUnpreparedDraft(c) {
   return c.status === "DRAFT" && !c.issuedAt && !c.documentStoragePath && c.versions.length === 0 &&
     (!c.request || (["PENDING", "IN_REVIEW"].includes(c.request.status) && !c.request.documentStoragePath &&
@@ -243,8 +248,9 @@ export async function createMedicalCertificateFromRequest(userId, requestId, req
   const template = templateSchema.optional().parse(requestedTemplate);
   return runSerializableTransaction(prisma, async db => {
     await lockUserForUpdate(db, userId); const doctor = await doctorFor(userId, db);
-    const request = await db.medicalRequest.findFirst({ where: { id: requestId, requestType: "MEDICAL_CERTIFICATE", OR: [{ doctorId: doctor.id }, { doctorId: null, appointment: { doctorId: doctor.id } }] } });
+    const request = await db.medicalRequest.findFirst({ where: { id: requestId, requestType: "MEDICAL_CERTIFICATE", OR: [{ doctorId: doctor.id }, { doctorId: null, appointment: { doctorId: doctor.id } }] }, include: { paymentRecord: true } });
     if (!request) throw new AppError("Medical request not found.", 404);
+    assertMedicalRequestPreparation(request);
     let c = await db.medicalCertificate.findUnique({ where: { requestId } });
     if (!c) c = await db.medicalCertificate.create({ data: { doctorId: doctor.id, patientId: request.patientId, recipientName: request.recipientName, appointmentId: request.appointmentId, requestId, purpose: request.purpose, deliveryMethod: request.deliveryMethod,
       status: request.status === "RELEASED" ? "ISSUED" : request.status === "READY_FOR_RELEASE" ? "READY_FOR_RELEASE" : "DRAFT", draft: request.certificateDraft ?? (!request.documentStoragePath && !["RELEASED", "READY_FOR_RELEASE"].includes(request.status) ? emptyCertificateDraft(template) : undefined), revision: request.certificateRevision, documentStoragePath: request.documentStoragePath, issuedAt: request.releasedAt } });
@@ -432,7 +438,12 @@ export async function verifyMedicalCertificate(token) {
   const version = await prisma.medicalCertificateVersion.findUnique({ where: { verificationTokenHash: hash(token) }, include: { certificate: true, request: true } });
   if (!version || version.request.status !== "RELEASED" || version.request.documentStoragePath !== version.documentStoragePath || (version.certificate && (version.certificate.status !== "ISSUED" || version.certificate.documentStoragePath !== version.documentStoragePath))) throw new AppError("Certificate verification is unavailable.", 404);
   const { doctorName, issueDate, validUntil } = version.snapshot;
-  return { verified: true, certificateNumber: version.certificateNumber, doctorName, issueDate, validUntil: validUntil || null, expired: Boolean(validUntil && validUntil < getBusinessDateText()) };
+  return { verified: true, certificateNumber: version.certificateNumber, doctorName,
+    documentType: version.isSystemGenerated ? "Proof of visit" : "Doctor’s certificate",
+    issuer: version.isSystemGenerated ? version.snapshot.issuer : null,
+    signedAutomatically: version.snapshot.signedAutomatically === true,
+    licenseNumber: version.snapshot.signedAutomatically ? version.snapshot.licenseNumber : null,
+    issueDate, validUntil: validUntil || null, expired: Boolean(validUntil && validUntil < getBusinessDateText()) };
 }
 // Compatibility endpoint: old saved request links continue to open their certificate.
 export async function certificateForLegacyRequest(userId, requestId) { return (await createMedicalCertificateFromRequest(userId, requestId)).certificateId; }

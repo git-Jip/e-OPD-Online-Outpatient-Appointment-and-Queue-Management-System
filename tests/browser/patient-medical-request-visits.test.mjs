@@ -141,7 +141,7 @@ try {
   const appointmentRadio = page.getByRole("radio", { name: /^By appointment visit on/ });
   const scheduleRadio = page.getByRole("radio", { name: /^By schedule visit on/ });
   const requestType = page.getByRole("combobox", { name: "Request type", exact: true });
-  const submit = page.getByRole("button", { name: "Submit request", exact: true });
+  const submit = page.getByRole("button", { name: "Continue to payment", exact: true });
   const onlineRadio = page.getByRole("radio", { name: "Send Online", exact: true });
   const pickupRadio = page.getByRole("radio", { name: "Pick up", exact: true });
   const summary = page.getByRole("complementary", { name: "Request summary", exact: true });
@@ -159,12 +159,12 @@ try {
   await expect(page.getByText("Online soft copy", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Hospital pickup", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("combobox", { name: "Related appointment", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "View Medical certificate request details", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "View Doctor’s certificate request details", exact: true })).toBeVisible();
   assert.equal(priceVisits.length, 0, "Prices should load only after a visit is selected.");
   await appointmentRadio.check();
   await expect.poll(() => priceVisits.at(-1)).toBe(appointment.id);
-  await expect(nativeSelect(requestType)).toHaveValue(certificate.priceRule.id);
-  await expect(requestType).toHaveValue("Medical certificate");
+  await expect(nativeSelect(requestType)).toHaveValue("MEDICAL_CERTIFICATE");
+  await expect(requestType).toHaveValue("Medical Certificate");
   await expect(onlineRadio).toBeChecked();
   await expect(pickupRadio).not.toBeChecked();
   await expect(summary.getByText("Send Online", { exact: true })).toBeVisible();
@@ -209,22 +209,22 @@ try {
   await expect(detailsDialog.getByText(/preferred release/i)).toHaveCount(0);
   await page.getByRole("button", { name: "Close medical request details", exact: true }).click();
   await page.setViewportSize({ width: 1360, height: 1000 });
-  await expect(page.getByRole("button", { name: "View Medical certificate request details", exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "View Doctor’s certificate request details", exact: true }).first()).toBeVisible();
 
   // A slower response for another doctor must not overwrite the chosen visit's document types.
   await appointmentRadio.check();
-  await expect(nativeSelect(requestType)).toHaveValue(certificate.priceRule.id);
+  await expect(nativeSelect(requestType)).toHaveValue("MEDICAL_CERTIFICATE");
   holdSchedulePrice = true;
   const scheduleResponse = page.waitForResponse((response) => new URL(response.url()).searchParams.get("appointmentId") === schedule.id);
   await scheduleRadio.check();
   await expect.poll(() => Boolean(releaseSchedulePrice)).toBe(true);
   await appointmentRadio.check();
-  await expect(nativeSelect(requestType)).toHaveValue(certificate.priceRule.id);
+  await expect(nativeSelect(requestType)).toHaveValue("MEDICAL_CERTIFICATE");
   releaseSchedulePrice();
   await (await scheduleResponse).finished();
   await page.evaluate(() => new Promise((resolve) => globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(resolve))));
   await expect(appointmentRadio).toBeChecked();
-  await expect(nativeSelect(requestType)).toHaveValue(certificate.priceRule.id);
+  await expect(nativeSelect(requestType)).toHaveValue("MEDICAL_CERTIFICATE");
 
   priceFailure = true;
   await scheduleRadio.check();
@@ -236,7 +236,7 @@ try {
 
   // A newer completed visit invalidates an old selection without losing the patient's draft.
   await appointmentRadio.check();
-  await expect(nativeSelect(requestType)).toHaveValue(certificate.priceRule.id);
+  await expect(nativeSelect(requestType)).toHaveValue("MEDICAL_CERTIFICATE");
   await page.getByLabel("Purpose", { exact: true }).fill("Employment medical requirement");
   await page.getByRole("textbox", { name: "Additional details (optional)", exact: true }).fill("Please include the consultation findings.");
   await pickupRadio.check();
@@ -254,7 +254,7 @@ try {
   await expect(pickupRadio).toBeChecked();
   await expect(submit).toBeDisabled();
   await appointmentRadio.check();
-  await expect(nativeSelect(requestType)).toHaveValue(certificate.priceRule.id);
+  await expect(nativeSelect(requestType)).toHaveValue("MEDICAL_CERTIFICATE");
   await submit.click();
   await expect.poll(() => submissions.length).toBe(4);
   assert.equal(submissions[3].appointmentId, newerAppointment.id);
@@ -263,7 +263,7 @@ try {
   assert.equal(submissions[3].deliveryMethod, "HOSPITAL_PICKUP");
 
   // Price lookup can also discover that a visit was superseded; it reloads the choices.
-  await expect(nativeSelect(requestType)).toHaveValue(certificate.priceRule.id);
+  await expect(nativeSelect(requestType)).toHaveValue("MEDICAL_CERTIFICATE");
   await scheduleRadio.check();
   await expect(nativeSelect(requestType)).toHaveValue(abstract.priceRule.id);
   await page.getByLabel("Purpose", { exact: true }).fill("Hospital records copy");
@@ -295,7 +295,7 @@ try {
   await expect(page.getByRole("heading", { name: "No completed visits yet", exact: true })).toBeVisible();
   await expect(page.getByRole("radio")).toHaveCount(0);
   await expect(submit).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "View Medical certificate request details", exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "View Doctor’s certificate request details", exact: true }).first()).toBeVisible();
   await page.screenshot({ path: path.join(screenshotDirectory, "medical-request-empty-desktop.png"), fullPage: true });
 
   visitsFailure = true;

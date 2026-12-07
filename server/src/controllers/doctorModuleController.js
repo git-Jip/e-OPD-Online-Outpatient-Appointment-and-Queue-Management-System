@@ -60,7 +60,7 @@ import {
 import { auditSensitiveAccess, requestAuditContext, writeAuditTrail } from "../services/auditService.js";
 import { getSecretaryQueueDisplay } from "../services/queueDisplayService.js";
 import { markDoctorAppointmentNoShow } from "../services/doctorAppointmentNoShowService.js";
-import { createServicePriceRuleSchema, updateServicePriceRuleSchema } from "../common/validators/adminSchemas.js";
+import { priceServiceCodeSchema } from "../common/validators/secretaryPriceSchemas.js";
 import { createDoctorPriceRule, listDoctorPriceRules, removeDoctorPriceRule, removeDoctorPriceTemplate, updateDoctorPriceRule } from "../services/doctorPriceRuleService.js";
 import {
   createDoctorDiscountRule,
@@ -268,6 +268,7 @@ export async function reviewMedicalRequest(req, res) {
     req.auth.userId,
     id,
     input,
+    req.auth.role,
   );
   res.json({ message: "Medical request updated successfully.", request });
 }
@@ -307,7 +308,7 @@ export async function releaseMedicalRequest(req, res) {
 export async function fulfillMedicalRequest(req, res) {
   const { id } = doctorModuleIdSchema.parse(req.params);
   const request = await fulfillSecretaryMedicalRequest(req.auth.userId, id, req.body);
-  res.json({ message: request.deliveryMethod === "ONLINE" ? "Document sent to the patient." : "Medical request completed.", request });
+  res.json({ message: req.body.action === "RECORD_REFUND" ? "Completed hospital refund recorded." : request.deliveryMethod === "ONLINE" ? "Document sent to the patient." : "Medical request completed.", request });
 }
 
 export async function downloadMedicalRequestDocument(req, res) {
@@ -383,15 +384,13 @@ export async function getManagedPriceRules(req, res) {
 }
 
 export async function createManagedPriceRule(req, res) {
-  const input = createServicePriceRuleSchema.parse(req.body);
-  const priceRule = await createDoctorPriceRule(requestAuditContext(req), input);
+  const priceRule = await createDoctorPriceRule(requestAuditContext(req), req.body);
   res.status(201).json({ priceRule });
 }
 
 export async function updateManagedPriceRule(req, res) {
   const { id } = doctorModuleIdSchema.parse(req.params);
-  const input = updateServicePriceRuleSchema.parse(req.body);
-  const priceRule = await updateDoctorPriceRule(requestAuditContext(req), id, input);
+  const priceRule = await updateDoctorPriceRule(requestAuditContext(req), id, req.body);
   res.json({ priceRule });
 }
 
@@ -402,7 +401,7 @@ export async function removeManagedPriceRule(req, res) {
 }
 
 export async function removeManagedPriceTemplate(req, res) {
-  const code = createServicePriceRuleSchema.shape.code.parse(req.params.code);
+  const code = priceServiceCodeSchema.parse(req.params.code);
   await removeDoctorPriceTemplate(requestAuditContext(req), code);
   res.json({ message: "Price setup item removed." });
 }

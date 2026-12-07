@@ -86,7 +86,7 @@ function assertWatermarks(document) {
     const context = `PDF page ${index + 1}`;
     const marks = page.runs.filter((run) => run.text === "BBHMC");
     assert.ok(marks.length >= 4, `${context}: the hospital watermark repeats across the page`);
-    const heading = page.runs.find((run) => run.text === "MEDICAL CERTIFICATE");
+    const heading = page.runs.find((run) => ["MEDICAL CERTIFICATE", "PROOF OF VISIT"].includes(run.text));
     assert.ok(heading && marks.at(-1).offset < heading.offset, `${context}: watermarks are behind certificate content`);
     for (const mark of [marks[0], marks.at(-1)]) {
       const { opacity, matrix } = graphicsAt(page.content, mark.offset);
@@ -94,7 +94,7 @@ function assertWatermarks(document) {
       assert.ok(matrix.every((value) => Math.abs(value) > 0.2 && Math.abs(value) < 0.95),
         `${context}: watermark text is diagonal rather than horizontal or vertical`);
     }
-    for (const content of [heading, page.runs.find((run) => /^This (?:medical certificate|is to certify)/u.test(run.text))].filter(Boolean)) {
+    for (const content of [heading, page.runs.find((run) => /^This (?:medical certificate|is to certify|confirms)/u.test(run.text))].filter(Boolean)) {
       const state = graphicsAt(page.content, content.offset);
       assert.equal(state.opacity, 1, `${context}: watermark transparency must not fade certificate content`);
       assert.deepEqual(state.matrix.map((value) => Math.abs(value)), [1, 0, 0, 1],
@@ -239,15 +239,16 @@ const scopeCertificate = readPages(await renderMedicalCertificatePdf({ ...issued
 assert.equal(scopeCertificate.pages.length, 1, "a short scope certificate fits a single A4 page");
 assertScopeBullets(scopeCertificate, scopeEntries);
 for (const expected of ["MEDICAL CERTIFICATE", "FINDINGS AND DIAGNOSIS", "To Whom It May Concern:",
-  "BALAYAN BAYVIEW HOSPITAL AND MEDICAL CENTER", "Brgy. Langgangan, Balayan, Batangas, Philippines",
-  "Email: balayanbayviewhospital@yahoo.com", "Tel. No.: (043) 407-3508",
+  "OUTPATIENT DEPARTMENT", "CERTIFICATE REFERENCE", "Date issued: October 30, 2026",
   "PRC License No. 0012345", "Fit to resume usual activities."]) {
   assert.ok(scopeCertificate.pages[0].text.includes(expected), expected);
 }
 const scopeParagraph = scopeCertificate.pages[0].text.replace(/\s+/gu, " ");
 assert.ok(scopeParagraph.includes("This is to certify that Ana Test Patient, 31 years old, presently residing at Brgy. Test, Balayan, Batangas, 4213"));
 assert.ok(scopeParagraph.includes("has been examined at Balayan Bayview Hospital & Medical Center on October 30, 2026."));
-assert.ok(scopeParagraph.includes("upon the request of Ana Test Patient for Employment, except for medico-legal purposes."));
+assert.ok(!scopeParagraph.includes("upon the request of"), "the predefined certificate omits the request-purpose paragraph");
+assert.ok(!scopeParagraph.includes("except for medico-legal purposes"));
+assert.ok(!scopeParagraph.includes("REMARKS AND RECOMMENDATIONS"));
 assert.ok(!scopeParagraph.includes("SCOPE AND REMARKS"));
 const beforeBirthday = readPages(await renderMedicalCertificatePdf({
   ...issued, snapshot: { ...scopeSnapshot, dateOfBirth: "1995-11-01" },
@@ -270,6 +271,18 @@ assert.ok(!scopePreview.source.includes("opaque-test-token"));
 assert.ok(!scopePreview.pages[0].content.includes("/I2 Do"), "scope previews have no applied signature or real QR");
 assert.match(scopePreview.pages[0].text, /available when\s+issued/u);
 assert.match(scopePreview.pages[0].text, /DRAFT/u);
+
+const signedProofSnapshot = { ...imageSnapshot, template: "VISIT_PROOF_V1", consultationDate: "2026-10-30", validUntil: null };
+const signedProof = readPages(await renderMedicalCertificatePdf({ ...issued, snapshot: signedProofSnapshot }));
+assert.equal(signedProof.pages.length, 1);
+for (const text of ["OUTPATIENT DEPARTMENT", "PROOF OF VISIT", "CERTIFICATE REFERENCE", "PRC License No. 0012345", "saved signature", "Page 1 of 1"]) {
+  assert.ok(signedProof.pages[0].text.includes(text), `signed proof retains ${text}`);
+}
+assert.match(signedProof.pages[0].content, /\/I2 Do/u, "the automatic proof embeds the saved doctor signature");
+assert.match(signedProof.pages[0].content, /\/I3 Do/u, "the automatic proof embeds its verification QR");
+assert.ok(!signedProof.pages[0].text.includes("FINDINGS AND DIAGNOSIS"));
+await assert.rejects(renderMedicalCertificatePdf({ ...issued, snapshot: { ...signedProofSnapshot, signatureImage: null } }), /saved signature/u);
+await assert.rejects(renderMedicalCertificatePdf({ ...issued, snapshot: { ...signedProofSnapshot, licenseNumber: "" } }), /license number/u);
 const longScopeEntries = Array.from({ length: 120 }, (_, index) => `SCOPE_${index}_END`);
 const wrappedWords = Array.from({ length: 1000 }, (_, index) => `W${String(index).padStart(3, "0")}`);
 longScopeEntries.splice(26, 0, wrappedWords.join(" "));
@@ -297,31 +310,33 @@ assert.ok(!pagedScopePreview.source.includes("opaque-test-token"));
 const scopePreviewText = pagedScopePreview.pages.map((page) => page.text).join("\n");
 assert.deepEqual(scopePreviewText.match(/\bW\d{3}\b/gu), wrappedWords, "wrapped draft scope text is complete");
 
-const referenceFindings = Array.from({ length: 24 }, (_, index) =>
+const referenceFindings = Array.from({ length: 40 }, (_, index) =>
   `FINDING_${index}_END: Clinical findings confirmed during the consultation.`);
 const recommendationCopy = "Preserved recommendation. ".repeat(35);
 const referenceOverflow = readPages(await renderMedicalCertificatePdf({
   ...issued, snapshot: { ...scopeSnapshot, statement: referenceFindings.join("\n"), recommendations: recommendationCopy,
     issueDate: "2026-11-14", dateOfBirth: "1995-11-15" },
 }));
-assert.ok(referenceOverflow.pages.length >= 2, "findings and saved recommendations continue onto another page");
+assert.ok(referenceOverflow.pages.length >= 2, "long findings continue onto another page after the removed sections are omitted");
 for (const [index, page] of referenceOverflow.pages.entries()) {
-  for (const heading of ["BALAYAN BAYVIEW HOSPITAL AND MEDICAL CENTER", "MEDICAL CERTIFICATE", "Tel. No.: (043) 407-3508"]) {
+  for (const heading of ["OUTPATIENT DEPARTMENT", "MEDICAL CERTIFICATE"]) {
     assert.ok(page.text.includes(heading), `continuation page ${index + 1} retains ${heading}`);
   }
-  const bodyRuns = page.runs.filter(run => /^(?:FINDING_|FINDINGS AND DIAGNOSIS|REMARKS AND RECOMMENDATIONS|Preserved recommendation\.)/u.test(run.text));
+  const bodyRuns = page.runs.filter(run => /^(?:FINDING_|FINDINGS AND DIAGNOSIS)/u.test(run.text));
   for (const run of bodyRuns) {
     const position = [...page.content.slice(0, run.offset).matchAll(/1 0 0 1 ([\d.]+) ([\d.]+) Tm/gu)].at(-1);
-    assert.ok(position && 841.89 - Number(position[2]) >= 194,
-      `page ${index + 1}: findings and recommendations must remain below the letterhead rule`);
+    assert.ok(position && 841.89 - Number(position[2]) >= 181,
+      `page ${index + 1}: findings must remain below the letterhead rule`);
   }
   assert.equal(page.text.includes("Verify this certificate"), index === referenceOverflow.pages.length - 1,
     "only the final page carries the QR and signature closure");
 }
 const referenceText = referenceOverflow.pages.map(page => page.text).join(" ").replace(/\s+/gu, " ");
 for (const index of referenceFindings.keys()) assert.ok(referenceText.includes(`FINDING_${index}_END`));
-assert.equal((referenceText.match(/Preserved recommendation\./gu) ?? []).length, 35,
-  "continuing recommendations must preserve every line without replacing the page header");
+assert.equal((referenceText.match(/Preserved recommendation\./gu) ?? []).length, 0,
+  "saved recommendations remain omitted from every page of a newly generated predefined certificate");
+assert.ok(!referenceText.includes("REMARKS AND RECOMMENDATIONS"));
+assert.ok(!referenceText.includes("upon the request of"));
 
 for (const source of [snapshot, scopeSnapshot]) {
   for (const preview of [false, true]) {

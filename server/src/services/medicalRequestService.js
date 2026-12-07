@@ -1,4 +1,8 @@
 import path from "node:path";
+import { publishDataChanged } from "../realtime.js";
+import { certificateTypes, isVisitProof, medicalRequestName } from "../../../shared/medicalRequestCertificates.js";
+import { preparePaidVisitProof, visitProofSigningIssue } from "./visitProofService.js";
+import { assertMedicalRequestPreparation } from "./medicalRequestPolicy.js";
 import { formatDoctorName } from "../../../shared/doctorName.js";
 import { z } from "zod";
 import { AppError } from "../common/utils/AppError.js";
@@ -38,6 +42,7 @@ const medicalRequestPriceRuleCodes = {
 const medicalRequestTypeByCode = Object.fromEntries(
   Object.entries(medicalRequestPriceRuleCodes).map(([requestType, code]) => [code, requestType]),
 );
+medicalRequestTypeByCode.REQUEST_PROOF_OF_VISIT = "MEDICAL_CERTIFICATE";
 
 function parseDocumentDate(value, fieldLabel) {
   const dateText = typeof value === "string" ? value.trim() : "";
@@ -112,6 +117,7 @@ function serializeMedicalRequestPriceRule(rule, requestType) {
     id: rule.id,
     code: rule.code,
     requestType,
+    certificateKind: requestType === "MEDICAL_CERTIFICATE" ? (rule.code === "REQUEST_PROOF_OF_VISIT" ? "PROOF_OF_VISIT" : "DOCTOR_CERTIFICATE") : null,
     name: rule.name,
     amount: Number(rule.amount),
   };
@@ -206,6 +212,11 @@ function serializeMedicalRequest(request, priceRulesByRequestType = new Map()) {
   return {
     id: request.id,
     requestType: request.requestType,
+    certificateKind: request.certificateKind ?? (request.requestType === "MEDICAL_CERTIFICATE" ? "DOCTOR_CERTIFICATE" : null),
+    requiresPaymentFirst: request.requiresPaymentFirst,
+    refundRequestedAt: request.refundRequestedAt?.toISOString() ?? null,
+    refundCompletedAt: request.refundCompletedAt?.toISOString() ?? null,
+    refundReference: request.refundReference ?? null,
     deliveryMethod: request.deliveryMethod ?? "ONLINE",
     status: request.status,
     priceRule: priceRule ?? null,
@@ -342,6 +353,7 @@ function medicalRequestNotification(status, request) {
 }
 
 function medicalRequestLabel(request) {
+  if (request.requestType === "MEDICAL_CERTIFICATE") return medicalRequestName(request);
   return request.paymentRecord?.lineItems?.find((item) => item.sortOrder === 0)?.label ??
     request.requestType.toLowerCase().replaceAll("_", " ");
 }
@@ -394,7 +406,7 @@ async function eligibleMedicalRequestVisits(patientId, database = prisma) {
         status: "COMPLETED",
         appointmentDate: { lte: new Date(`${getBusinessDateText()}T00:00:00.000Z`) },
       },
-      include: { doctor: true },
+      include: { doctor: true, patient: true },
       orderBy: medicalRequestVisitOrder,
     });
     if (visit) visits.push(visit);
@@ -441,6 +453,12 @@ export async function listPatientMedicalRequestVisits(userId) {
 export async function listPatientMedicalRequests(userId) {
   await getPatientForUser(userId);
   const patientIds = await accessiblePatientIds(userId);
+  const paidProofs = await prisma.medicalRequest.findMany({ where: { patientId: { in: patientIds },
+    certificateKind: "PROOF_OF_VISIT", status: { in: ["PENDING", "IN_REVIEW", "READY_FOR_RELEASE"] },
+    paymentRecord: { is: { status: "VERIFIED" } } }, select: { id: true } });
+  let changed = false;
+  for (const proof of paidProofs) changed = await recoverPaidMedicalRequest(proof.id) || changed;
+  if (changed) publishDataChanged();
   const requests = await filterPatientMailboxDocuments(userId, await prisma.medicalRequest.findMany({
     where: { patientId: { in: patientIds } },
     include: medicalRequestInclude,
@@ -502,13 +520,16 @@ export async function listMedicalRequestPriceRules(userId, appointmentId = null)
     doctorId = appointment.doctorId;
   }
   if (doctorId) {
+    const doctor = await prisma.doctor.findUnique({ where: { id: doctorId }, select: { certificateSignature: true, licenseNumber: true } });
     const rules = await prisma.doctorServicePriceRule.findMany({
       where: { doctorId, category: "MEDICAL_REQUEST", isActive: true, removedAt: null },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     });
     return rules.map((rule) => {
       const requestType = medicalRequestTypeByCode[rule.code] ?? "OTHER";
-      return { requestType, priceRule: serializeMedicalRequestPriceRule(rule, requestType) };
+      const availabilityReason = rule.code === "REQUEST_PROOF_OF_VISIT" ? visitProofSigningIssue(doctor) : "";
+      return { requestType, certificateKind: requestType === "MEDICAL_CERTIFICATE" ? (rule.code === "REQUEST_PROOF_OF_VISIT" ? "PROOF_OF_VISIT" : "DOCTOR_CERTIFICATE") : null,
+        available: !availabilityReason, availabilityReason, priceRule: serializeMedicalRequestPriceRule(rule, requestType) };
     });
   }
   const priceRulesByRequestType = await getActiveMedicalRequestPriceRuleMap();
@@ -551,6 +572,10 @@ export async function listDoctorMedicalRequests(userId, query = {}) {
       status: query.status,
       ...doctorRequestScope(doctor.id),
       isDoctorCreated: false,
+      AND: [
+        { OR: [{ certificateKind: null }, { certificateKind: { not: "PROOF_OF_VISIT" } }] },
+        { OR: [{ requiresPaymentFirst: false }, { paymentRecord: { is: { status: { in: ["VERIFIED", "REFUNDED"] } } } }] },
+      ],
     },
     include: { ...medicalRequestInclude, certificate: { select: { id: true } } },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -578,11 +603,33 @@ export async function createPatientMedicalRequest(userId, input) {
   await getPatientForUser(userId);
 
   return runSerializableTransaction(prisma, async (transaction) => {
+    await lockUserForUpdate(transaction, userId);
+    const certificateKind = input.requestType === "MEDICAL_CERTIFICATE" ? input.certificateKind ?? "DOCTOR_CERTIFICATE" : null;
+    if (input.certificateKind && input.requestType !== "MEDICAL_CERTIFICATE") throw new AppError("Choose a certificate type only for medical certificates.", 400);
+    if (input.submissionKey) {
+      const previous = await transaction.medicalRequest.findUnique({ where: { submissionKey: input.submissionKey }, include: medicalRequestInclude });
+      if (previous) {
+        const owns = (await accessiblePatientIds(userId, transaction)).includes(previous.patientId);
+        if (!owns || previous.appointmentId !== input.appointmentId || previous.requestType !== input.requestType ||
+          previous.certificateKind !== certificateKind || previous.purpose !== input.purpose ||
+          (previous.details ?? "") !== (input.details || "") || previous.deliveryMethod !== (input.deliveryMethod ?? "ONLINE") ||
+          (input.priceRuleId && previous.paymentRecord?.doctorServicePriceRuleId !== input.priceRuleId)) {
+          throw new AppError("This submission changed. Review the request and try again.", 409);
+        }
+        if (["CANCELLED", "REJECTED"].includes(previous.status)) throw new AppError("This request is closed. Start a new request.", 409);
+        return serializeMedicalRequest(previous);
+      }
+    }
     const appointment = await requireMedicalRequestVisit(await accessiblePatientIds(userId, transaction), input.appointmentId, transaction);
     const appointmentId = appointment.id;
     const doctorId = appointment.doctorId;
     const priceRulesByRequestType = await getActiveMedicalRequestPriceRuleMap(doctorId, transaction);
     let priceRule = priceRulesByRequestType.get(input.requestType);
+    if (certificateKind === "PROOF_OF_VISIT") {
+      priceRule = serializeMedicalRequestPriceRule(await transaction.doctorServicePriceRule.findFirst({ where: {
+        doctorId, code: "REQUEST_PROOF_OF_VISIT", category: "MEDICAL_REQUEST", isActive: true, removedAt: null,
+      } }), "MEDICAL_CERTIFICATE");
+    }
     if (input.priceRuleId) {
       const selectedRule = await transaction.doctorServicePriceRule.findFirst({
         where: {
@@ -596,7 +643,8 @@ export async function createPatientMedicalRequest(userId, input) {
       const selectedRequestType = selectedRule
         ? medicalRequestTypeByCode[selectedRule.code] ?? "OTHER"
         : null;
-      if (!selectedRule || selectedRequestType !== input.requestType) {
+      if (!selectedRule || selectedRequestType !== input.requestType || (input.requestType === "MEDICAL_CERTIFICATE" &&
+        (selectedRule.code === "REQUEST_PROOF_OF_VISIT") !== (certificateKind === "PROOF_OF_VISIT"))) {
         throw new AppError("This medical request rate is not available for the selected doctor.", 409);
       }
       priceRule = serializeMedicalRequestPriceRule(selectedRule, selectedRequestType);
@@ -604,12 +652,29 @@ export async function createPatientMedicalRequest(userId, input) {
     if (!priceRule) {
       throw new AppError("An active price is not configured for this doctor and request.", 409);
     }
+    if (input.quotedAmount !== undefined && Math.round(input.quotedAmount * 100) !== Math.round(priceRule.amount * 100)) {
+      throw new AppError("The document fee changed. Review the updated price before continuing to payment.", 409);
+    }
+    if (certificateKind === "PROOF_OF_VISIT") {
+      const signingIssue = visitProofSigningIssue(appointment.doctor);
+      if (signingIssue) throw new AppError(signingIssue, 409);
+    }
+    const settled = priceRule.amount === 0;
+    const label = input.requestType === "MEDICAL_CERTIFICATE" ? certificateTypes.find(type => type.value === certificateKind).label : priceRule.name;
 
     const request = await transaction.medicalRequest.create({
       data: {
         patientId: appointment.patientId,
         appointmentId,
         requestType: input.requestType,
+        certificateKind,
+        requiresPaymentFirst: true,
+        submissionKey: input.submissionKey,
+        certificateDraft: certificateKind === "PROOF_OF_VISIT" ? { visitProofSnapshot: {
+          patientId: appointment.patientId, appointmentId, doctorId,
+          patientName: [appointment.patient.firstName, appointment.patient.middleName, appointment.patient.lastName, appointment.patient.suffix].filter(Boolean).join(" "),
+          consultationDate: appointment.appointmentDate.toISOString().slice(0, 10), doctorName: formatDoctorName(appointment.doctor),
+        } } : undefined,
         purpose: input.purpose,
         details: input.details || null,
         deliveryMethod: input.deliveryMethod ?? "ONLINE",
@@ -621,13 +686,14 @@ export async function createPatientMedicalRequest(userId, input) {
             totalDiscount: 0,
             amountDue: priceRule.amount,
             amountPaid: 0,
-            method: "CASH",
-            status: "UNPAID",
+            method: settled ? "FULL_DISCOUNT" : "CASH",
+            status: settled ? "VERIFIED" : "UNPAID",
+            verifiedAt: settled ? new Date() : null,
             recordedById: null,
-            isPosted: false,
+            isPosted: true,
             lineItems: {
               create: {
-                label: priceRule.name,
+                label,
                 amount: priceRule.amount,
                 sortOrder: 0,
               },
@@ -638,7 +704,7 @@ export async function createPatientMedicalRequest(userId, input) {
       include: medicalRequestInclude,
     });
 
-    await notifyMedicalRequestSubmitted(transaction, request);
+    if (settled) await processMedicalRequestPayment(transaction, request.id);
     await writeAuditTrail({ database: transaction, actorUserId: userId, action: "MEDICAL_REQUEST_SUBMITTED", entityType: "MEDICAL_REQUEST", entityId: request.id,
       newValues: { patientId: request.patientId, appointmentId, requestType: request.requestType, deliveryMethod: request.deliveryMethod, status: request.status } });
     return serializeMedicalRequest(request, priceRulesByRequestType);
@@ -649,8 +715,10 @@ export async function reviewSecretaryMedicalRequest(
   userId,
   requestId,
   input,
+  actorRole = "DOCTOR_SECRETARY",
 ) {
-  const secretary = await getActiveSecretaryForUser(userId);
+  const secretary = actorRole === "DOCTOR_SECRETARY" ? await getActiveSecretaryForUser(userId) : null;
+  const doctorId = secretary?.assignedDoctorId ?? (await getActiveDoctorForUser(userId)).id;
   if (input.status !== "REJECTED") {
     throw new AppError("Medical requests do not require approval.", 400);
   }
@@ -659,13 +727,15 @@ export async function reviewSecretaryMedicalRequest(
     throw new AppError("Provide a rejection reason.", 400);
   }
   const updated = await runSerializableTransaction(prisma, async (transaction) => {
+    await transaction.$queryRaw`SELECT "id" FROM "MedicalRequest" WHERE "id" = ${requestId}::uuid FOR UPDATE`;
     const existing = await transaction.medicalRequest.findFirst({
-      where: { id: requestId, ...doctorRequestScope(secretary.assignedDoctorId) },
+      where: { id: requestId, ...doctorRequestScope(doctorId) },
       include: medicalRequestInclude,
     });
     if (!existing) throw new AppError("Medical request not found.", 404);
-    if (!cancellableStatuses.includes(existing.status) || existing.documentStoragePath ||
-        (existing.paymentRecord && (!["UNPAID", "REJECTED"].includes(existing.paymentRecord.status) || existing.paymentRecord.isPosted))) {
+    const paidRefusal = existing.requiresPaymentFirst && existing.paymentRecord?.status === "VERIFIED";
+    if (!cancellableStatuses.includes(existing.status) || existing.documentStoragePath || isVisitProof(existing) ||
+        (!paidRefusal && existing.paymentRecord && (!["UNPAID", "REJECTED"].includes(existing.paymentRecord.status) || existing.paymentRecord.isPosted))) {
       throw new AppError("Only requests that have not been prepared or billed can be rejected.", 409);
     }
     const now = new Date();
@@ -674,8 +744,9 @@ export async function reviewSecretaryMedicalRequest(
       data: {
         status: "REJECTED",
         rejectionReason,
-        reviewedBySecretaryId: secretary.id,
+        reviewedBySecretaryId: secretary?.id ?? null,
         reviewedAt: now,
+        refundRequestedAt: paidRefusal && Number(existing.paymentRecord.amountPaid) > 0 ? now : null,
       },
     });
     if (updatedCount.count !== 1) throw new AppError("This request changed. Refresh it and try again.", 409);
@@ -731,6 +802,9 @@ export async function saveDoctorMedicalRequestDocument(
     await deleteMedicalRequestDocument(file.path);
     throw new AppError("Medical request not found.", 404);
   }
+
+  try { assertMedicalRequestPreparation(existing); }
+  catch (error) { await deleteMedicalRequestDocument(file.path); throw error; }
 
   if (["RELEASED", "REJECTED", "CANCELLED"].includes(existing.status)) {
     await deleteMedicalRequestDocument(file.path);
@@ -845,7 +919,8 @@ export async function saveDoctorMedicalRequestDocument(
           channel: "IN_APP",
           status: "SENT",
           title: "Medical request prepared",
-          message: `Your ${medicalRequestLabel(request)} is prepared. Wait for the secretary to post the final bill before payment.`,
+          message: request.requiresPaymentFirst ? `Your ${medicalRequestLabel(request)} is prepared for hospital pickup.`
+            : `Your ${medicalRequestLabel(request)} is prepared. Wait for the secretary to post the final bill before payment.`,
           sentAt: now,
         },
       });
@@ -994,7 +1069,10 @@ export async function removeDoctorMedicalRequestDocument(userId, requestId) {
   return serializeMedicalRequest(updated);
 }
 
-const fulfillmentSchema = z.object({ action: z.enum(["SEND_ONLINE", "COMPLETE_PICKUP"]) });
+const fulfillmentSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.enum(["SEND_ONLINE", "COMPLETE_PICKUP"]) }),
+  z.object({ action: z.literal("RECORD_REFUND"), reference: z.string().trim().min(3).max(150), confirmed: z.literal(true) }),
+]);
 
 async function scopedFulfillmentRequest(database, userId, requestId, actorRole) {
   const actor = actorRole === "DOCTOR_SECRETARY"
@@ -1023,11 +1101,12 @@ async function preparedFulfillmentDocument(database, request, doctorId) {
     throw new AppError("The prepared certificate changed. Ask the doctor to prepare it again.", 409);
   }
   const versions = await database.medicalCertificateVersion.findMany({ where: { requestId: request.id },
-    select: { documentStoragePath: true, generatedByDoctorId: true, certificateId: true } });
+    select: { documentStoragePath: true, generatedByDoctorId: true, certificateId: true, isSystemGenerated: true } });
   // Uploaded legacy documents have no generated version. Generated PDFs must
   // still match the exact immutable version signed by this request's doctor.
-  if (versions.length && !versions.some(version => version.documentStoragePath === request.documentStoragePath &&
-    version.generatedByDoctorId === doctorId && (!certificate || version.certificateId === certificate.id))) {
+  if ((isVisitProof(request) || versions.length) && !versions.some(version => version.documentStoragePath === request.documentStoragePath &&
+    (isVisitProof(request) ? version.isSystemGenerated && !version.generatedByDoctorId && !version.certificateId
+      : !version.isSystemGenerated && version.generatedByDoctorId === doctorId && (!certificate || version.certificateId === certificate.id)))) {
     throw new AppError("The signed certificate version does not match this document. Ask the doctor to prepare it again.", 409);
   }
   return certificate;
@@ -1090,6 +1169,9 @@ export async function processMedicalRequestPayment(database, requestId) {
   const request = await database.medicalRequest.findUnique({ where: { id: requestId }, include: medicalRequestInclude });
   if (!request || request.paymentRecord?.status !== "VERIFIED") return false;
   await notifyMedicalRequestPaymentVerified(database, request, { publish: false });
+  if (request.requiresPaymentFirst && !isVisitProof(request) && ["PENDING", "IN_REVIEW"].includes(request.status)) {
+    await notifyMedicalRequestSubmitted(database, request);
+  }
   if (request.deliveryMethod !== "ONLINE" || request.status !== "READY_FOR_RELEASE") return false;
   const account = request.patient?.verifiedAccountAccess?.user ?? request.patient?.user;
   if (!hasMedicalRequestOnlineAccount(request.patient) || account?.status !== "ACTIVE" ||
@@ -1114,14 +1196,17 @@ export async function reconcilePaidMedicalRequests() {
   let released = 0;
   do {
     const requests = await prisma.medicalRequest.findMany({
-      where: { status: "READY_FOR_RELEASE", deliveryMethod: "ONLINE",
+      where: { OR: [
+        { status: "READY_FOR_RELEASE", deliveryMethod: "ONLINE" },
+        { certificateKind: "PROOF_OF_VISIT", status: { in: ["PENDING", "IN_REVIEW"] } },
+      ],
         ...(cursor ? { id: { gt: cursor } } : {}),
         paymentRecord: { is: { status: "VERIFIED" } } },
       select: { id: true }, orderBy: { id: "asc" }, take: 100,
     });
     for (const request of requests) {
       try {
-        if (await runSerializableTransaction(prisma, db => processMedicalRequestPayment(db, request.id))) released++;
+        if (await recoverPaidMedicalRequest(request.id)) released++;
       } catch (error) {
         console.error("Unable to send a paid medical document.", { requestId: request.id, code: error.code });
       }
@@ -1131,8 +1216,44 @@ export async function reconcilePaidMedicalRequests() {
   return released;
 }
 
+async function recoverPaidMedicalRequest(requestId) {
+  try {
+    const prepared = await preparePaidVisitProof(requestId);
+    const released = await runSerializableTransaction(prisma, db => processMedicalRequestPayment(db, requestId));
+    return prepared || released;
+  } catch (error) {
+    console.error("Paid medical document is awaiting retry.", { requestId, code: error.code ?? error.name });
+    return false;
+  }
+}
+
 export async function fulfillSecretaryMedicalRequest(userId, requestId, input) {
-  return completePreparedMedicalRequest(userId, requestId, "DOCTOR_SECRETARY", fulfillmentSchema.parse(input));
+  const parsed = fulfillmentSchema.parse(input);
+  if (parsed.action === "RECORD_REFUND") {
+    const request = await runSerializableTransaction(prisma, async database => {
+      const { request } = await scopedFulfillmentRequest(database, userId, requestId, "DOCTOR_SECRETARY");
+      await database.$queryRaw`SELECT "id" FROM "MedicalRequest" WHERE "id" = ${requestId}::uuid FOR UPDATE`;
+      if (request.refundCompletedAt && request.refundReference === parsed.reference) return request;
+      if (request.status !== "REJECTED" || !request.refundRequestedAt || request.refundCompletedAt || request.paymentRecord?.status !== "VERIFIED") {
+        throw new AppError("Only a paid, declined request awaiting its hospital refund can be updated.", 409);
+      }
+      if (await database.paymentCheckoutSession.count({ where: { paymentId: request.paymentRecord.id, reconciliationStatus: "PENDING" } })) {
+        throw new AppError("Resolve the payment reconciliation hold before recording a refund.", 409);
+      }
+      const now = new Date();
+      await database.paymentRecord.update({ where: { id: request.paymentRecord.id }, data: { status: "REFUNDED" } });
+      await database.medicalRequest.update({ where: { id: requestId }, data: { refundCompletedAt: now, refundReference: parsed.reference } });
+      await writeAuditTrail({ database, actorUserId: userId, action: "MEDICAL_REQUEST_REFUND_RECORDED", entityType: "MEDICAL_REQUEST", entityId: requestId,
+        newValues: { paymentId: request.paymentRecord.id, amount: Number(request.paymentRecord.amountPaid), reference: parsed.reference, completedAt: now.toISOString() } });
+      if (hasMedicalRequestOnlineAccount(request.patient)) await database.notification.create({ data: {
+        userId: await patientAccountUserId(request.patient, database), medicalRequestId: requestId, type: "GENERAL", channel: "IN_APP", status: "SENT",
+        title: "Hospital refund recorded", message: `The hospital recorded a full refund for your ${medicalRequestLabel(request)}. Reference: ${parsed.reference}.`, sentAt: now,
+      } });
+      return database.medicalRequest.findUniqueOrThrow({ where: { id: requestId }, include: medicalRequestInclude });
+    });
+    return serializeMedicalRequest(request);
+  }
+  return completePreparedMedicalRequest(userId, requestId, "DOCTOR_SECRETARY", parsed);
 }
 
 // Older doctor release links retain their ownership and payment checks while

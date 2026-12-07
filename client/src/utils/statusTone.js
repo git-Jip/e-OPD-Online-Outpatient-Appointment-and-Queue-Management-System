@@ -76,6 +76,7 @@ const paymentStatuses = {
 };
 
 const patientPaymentStatuses = {
+  REFUNDED: { tone: "info", icon: "arrowBack", label: "Refunded" },
   PAID: { tone: "success", icon: "check" },
   PAYMENT_PENDING: { tone: "info", icon: "clock" },
   PAY_ONSITE: { tone: "pending", icon: "cash" },

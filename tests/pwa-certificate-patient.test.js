@@ -42,3 +42,15 @@ test("offline certificate records exclude removed issued copies from the list an
   assert.deepEqual(result.certificates, [record]);
   assert.equal(result.counts.ISSUED, 1);
 });
+
+test("cached patient requests cannot bypass payment or turn automatic proof into a doctor certificate", () => {
+  for (const [certificateKind, status] of [["PROOF_OF_VISIT", "VERIFIED"], ["PROOF_OF_VISIT", "UNPAID"],
+    ["DOCTOR_CERTIFICATE", "UNPAID"], ["DOCTOR_CERTIFICATE", "PENDING_VERIFICATION"]]) {
+    const account = { user: { role: "DOCTOR" }, grant: { doctorId: "doctor" } };
+    ingestResponse(account, { url: "/doctor/medical-requests" }, { requests: [{ id: "request", requestType: "MEDICAL_CERTIFICATE",
+      certificateKind, requiresPaymentFirst: true, status: "PENDING", payment: { status } }] });
+    assert.throws(() => projectCertificate(account, { url: "/doctor/certificates/from-request/request", data: {} }, "certificateFromRequest",
+      { id: crypto.randomUUID(), localIds: {}, createdAt: "2026-12-07T01:00:00Z" }), /verify.*payment/);
+    assert.equal(Object.keys(account.entities.certificates).length, 0);
+  }
+});

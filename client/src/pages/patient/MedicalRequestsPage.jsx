@@ -1,8 +1,9 @@
 import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
+import { certificateTypes, certificateType, isVisitProof, medicalRequestName } from "../../../../shared/medicalRequestCertificates.js";
 import { formatDoctorName } from "../../../../shared/doctorName.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { FormField } from "../../components/common/FormField.jsx";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { LineIcon } from "../../components/navigation/LineIcon.jsx";
@@ -25,6 +26,7 @@ const initialForm = {
   appointmentId: "",
   priceRuleId: "",
   requestType: "",
+  certificateKind: "DOCTOR_CERTIFICATE",
   otherRequestDetails: "",
   purpose: "",
   details: "",
@@ -47,6 +49,7 @@ function formatLabel(value) {
 }
 
 function requestName(request) {
+  if (request.requestType === "MEDICAL_CERTIFICATE") return medicalRequestName(request);
   return request.priceRule?.name ?? formatLabel(request.requestType);
 }
 
@@ -55,6 +58,13 @@ function patientDeliveryLabel(value) {
 }
 
 function requestStatusLabel(request) {
+  if (request.refundCompletedAt) return "Refund recorded";
+  if (request.refundRequestedAt) return "Awaiting refund";
+  if (request.requiresPaymentFirst && ["PENDING", "IN_REVIEW"].includes(request.status)) {
+    if (request.payment?.status === "PENDING_VERIFICATION") return "Payment under review";
+    if (request.payment?.status !== "VERIFIED") return "Awaiting payment";
+    return isVisitProof(request) ? "Preparing proof" : "Awaiting doctor";
+  }
   if (request.status === "PENDING") return "Requested";
   if (request.status !== "READY_FOR_RELEASE" || !request.payment) {
     return statusPresentation("medicalRequest", request.status).label;
@@ -238,7 +248,7 @@ function MedicalRequestDetailsModal({
     };
   }, [onClose]);
 
-  const canCancel = cancellableStatuses.includes(request.status);
+  const canCancel = cancellableStatuses.includes(request.status) && (!request.payment || ["UNPAID", "REJECTED"].includes(request.payment.status));
   const canPay =
     request.payment?.isPosted &&
     ["UNPAID", "REJECTED"].includes(request.payment.status);
@@ -396,6 +406,10 @@ function MedicalRequestDetailsModal({
 
             <div className="space-y-5">
               <section className="rounded-xl border border-brand-100 bg-brand-50/50 p-4 sm:p-5">
+                {request.refundRequestedAt ? <div className="mb-4 rounded-lg border border-hairline bg-white p-3 text-sm leading-6 text-ink">
+                  <p className="font-semibold">{request.refundCompletedAt ? "Hospital refund recorded" : "Hospital refund pending"}</p>
+                  <p className="mt-1 text-ink-soft">{request.refundCompletedAt ? `Reference: ${request.refundReference}` : "The hospital could not issue this document and will arrange a full refund of its fee. Contact the clinic for assistance."}</p>
+                </div> : null}
                 <p className="text-sm font-semibold text-accent-700">
                   Billing summary
                 </p>
@@ -510,7 +524,7 @@ function MedicalRequestDetailsModal({
               Close
             </button>
             {canPay ? (
-              <Link to="/patient/payments" className="primary-action">
+              <Link to={`/patient/payments?bill=${encodeURIComponent(request.payment.id)}`} className="primary-action">
                 Go to payment
               </Link>
             ) : null}
@@ -522,6 +536,8 @@ function MedicalRequestDetailsModal({
 }
 
 export function MedicalRequestsPage() {
+  const navigate = useNavigate();
+  const submissionAttempt = useRef(null);
   const [form, setForm] = useState(initialForm);
   const [requests, setRequests] = useState([]);
   const [appointments, setAppointments] = useState([]);
@@ -605,13 +621,17 @@ export function MedicalRequestsPage() {
         const available = rules.filter((entry) => entry.priceRule);
         setForm((previous) => {
           if (previous.appointmentId !== appointmentId) return previous;
-          const selected = available.find((entry) => entry.priceRule.id === previous.priceRuleId) ?? available[0];
+          const selected = previous.requestType === "MEDICAL_CERTIFICATE"
+            ? available.find(entry => entry.requestType === "MEDICAL_CERTIFICATE" && entry.priceRule.code === certificateType(previous).code)
+            : available.find((entry) => entry.priceRule.id === previous.priceRuleId) ?? available[0];
+          if (!selected && previous.requestType === "MEDICAL_CERTIFICATE") return { ...previous, priceRuleId: "" };
           if (previous.priceRuleId === (selected?.priceRule.id ?? "") &&
               previous.requestType === (selected?.requestType ?? "")) return previous;
           return {
             ...previous,
             priceRuleId: selected?.priceRule.id ?? "",
             requestType: selected?.requestType ?? "",
+            certificateKind: selected?.certificateKind ?? (selected?.priceRule.code === "REQUEST_PROOF_OF_VISIT" ? "PROOF_OF_VISIT" : "DOCTOR_CERTIFICATE"),
             otherRequestDetails: selected?.priceRule.code === "REQUEST_OTHER" ? previous.otherRequestDetails : "",
           };
         });
@@ -633,6 +653,10 @@ export function MedicalRequestsPage() {
     (entry) => entry.priceRule.id === form.priceRuleId,
   );
   const selectedPriceRule = selectedRequestType?.priceRule;
+  const unavailableReason = selectedRequestType?.available === false ? selectedRequestType.availabilityReason : "";
+  const selectedCertificate = certificateType(form);
+  const requestCategories = availableRequestTypes.filter((entry, index, all) => entry.requestType !== "MEDICAL_CERTIFICATE" ||
+    index === all.findIndex(item => item.requestType === "MEDICAL_CERTIFICATE"));
   const needsOtherDetails = selectedPriceRule?.code === "REQUEST_OTHER";
   const selectedAppointment = appointments.find(
     (appointment) => appointment.id === form.appointmentId,
@@ -694,7 +718,21 @@ export function MedicalRequestsPage() {
   function updateField(event) {
     const { name, value } = event.target;
     setForm((current) => {
-      const nextForm = { ...current, [name]: value };
+      const nextForm = { ...current, ...(name !== "requestCategory" ? { [name]: value } : {}) };
+
+      if (name === "requestCategory") {
+        const selected = value === "MEDICAL_CERTIFICATE"
+          ? priceRules.find(entry => entry.requestType === "MEDICAL_CERTIFICATE" && entry.priceRule?.code === certificateType(current).code)
+            ?? priceRules.find(entry => entry.requestType === "MEDICAL_CERTIFICATE" && entry.priceRule)
+          : priceRules.find(entry => entry.priceRule?.id === value);
+        nextForm.requestType = selected?.requestType ?? "";
+        nextForm.priceRuleId = selected?.priceRule?.id ?? "";
+        nextForm.certificateKind = selected?.priceRule?.code === "REQUEST_PROOF_OF_VISIT" ? "PROOF_OF_VISIT" : "DOCTOR_CERTIFICATE";
+        nextForm.otherRequestDetails = "";
+      }
+      if (name === "certificateKind") {
+        nextForm.priceRuleId = priceRules.find(entry => entry.priceRule?.code === certificateType({ certificateKind: value }).code)?.priceRule?.id ?? "";
+      }
 
       if (name === "priceRuleId") {
         const selected = priceRules.find((entry) => entry.priceRule?.id === value);
@@ -730,8 +768,8 @@ export function MedicalRequestsPage() {
         return;
       }
 
-      if (priceRulesLoading || !selectedPriceRule || priceRulesError) {
-        setError("Select an available document for this visit.");
+      if (priceRulesLoading || !selectedPriceRule || priceRulesError || unavailableReason) {
+        setError(unavailableReason || "Select an available document for this visit.");
         return;
       }
 
@@ -740,8 +778,10 @@ export function MedicalRequestsPage() {
         return;
       }
 
-      await createMedicalRequest({
+      const payload = {
         ...requestPayload,
+        certificateKind: requestPayload.requestType === "MEDICAL_CERTIFICATE" ? requestPayload.certificateKind : undefined,
+        quotedAmount: selectedPriceRule.amount,
         details:
           needsOtherDetails
             ? [
@@ -751,10 +791,18 @@ export function MedicalRequestsPage() {
                 .filter(Boolean)
                 .join("\n")
             : requestPayload.details,
-      });
+      };
+      const fingerprint = JSON.stringify({ ...payload, quotedAmount: undefined });
+      if (submissionAttempt.current?.fingerprint !== fingerprint) submissionAttempt.current = { fingerprint, key: crypto.randomUUID() };
+      const created = await createMedicalRequest({ ...payload, submissionKey: submissionAttempt.current.key });
+      submissionAttempt.current = null;
+      if (created.payment?.isPosted && ["UNPAID", "REJECTED"].includes(created.payment.status)) {
+        navigate(`/patient/payments?bill=${encodeURIComponent(created.payment.id)}`);
+        return;
+      }
       setForm({ ...initialForm, appointmentId: form.appointmentId, deliveryMethod: form.deliveryMethod });
       setPriceRuleRefreshKey((current) => current + 1);
-      setMessage("Your request has been sent. You can follow its progress below.");
+      setMessage("Your request is saved. Processing starts after payment is verified.");
       loadRequests();
     } catch (requestError) {
       setError(getApiError(requestError));
@@ -793,7 +841,7 @@ export function MedicalRequestsPage() {
         icon="document"
         eyebrow="Patient documents"
         title="Certificates & Requests"
-        description="Request a document from your most recent completed appointment or clinic visit."
+        description="Choose your document, pay the fee, and follow its progress here."
       />
 
       {message ? <div className="status-success" role="status">{message}</div> : null}
@@ -882,8 +930,8 @@ export function MedicalRequestsPage() {
               <label className="block text-sm font-semibold text-ink">
                 Request type
                 <SearchableSelect
-                  name="priceRuleId"
-                  value={form.priceRuleId}
+                  name="requestCategory"
+                  value={form.requestType === "MEDICAL_CERTIFICATE" ? "MEDICAL_CERTIFICATE" : form.priceRuleId}
                   onChange={updateField}
                   disabled={!selectedAppointment || submitting || priceRulesLoading || availableRequestTypes.length === 0}
                   className="aesthetic-input mt-1.5 border-hairline focus:border-brand-deep-500 focus:ring-brand-deep-100"
@@ -892,11 +940,23 @@ export function MedicalRequestsPage() {
                   <option value="">
                     {!selectedAppointment ? "Choose a visit first" : priceRulesLoading ? "Loading documents…" : availableRequestTypes.length === 0 ? "No documents available" : "Select a document"}
                   </option>
-                  {availableRequestTypes.map((entry) => (
-                    <option key={entry.priceRule.id} value={entry.priceRule.id}>{entry.priceRule.name}</option>
+                  {requestCategories.map((entry) => (
+                    <option key={entry.priceRule.id} value={entry.requestType === "MEDICAL_CERTIFICATE" ? "MEDICAL_CERTIFICATE" : entry.priceRule.id}>{entry.requestType === "MEDICAL_CERTIFICATE" ? "Medical Certificate" : entry.priceRule.name}</option>
                   ))}
                 </SearchableSelect>
               </label>
+
+              {form.requestType === "MEDICAL_CERTIFICATE" ? <div className="mt-5">
+                <label className="block text-sm font-semibold text-ink" htmlFor="certificateKind">Certificate type</label>
+                <select id="certificateKind" name="certificateKind" value={form.certificateKind} onChange={updateField}
+                  aria-describedby="certificate-type-help" className="aesthetic-input mt-1.5" required>
+                  {certificateTypes.map(type => <option key={type.value} value={type.value}>{type.label}</option>)}
+                </select>
+                <div id="certificate-type-help" aria-live="polite" className="mt-3 flex items-start gap-2.5 rounded-lg bg-canvas-soft px-3.5 py-3 text-sm leading-6 text-ink-soft">
+                  <LineIcon name={form.certificateKind === "PROOF_OF_VISIT" ? "document" : "clipboard"} className="mt-1 h-4 w-4 shrink-0 text-brand-700" />
+                  <p>{selectedCertificate.description}{!selectedPriceRule && !priceRulesLoading ? <span className="mt-1 block font-medium text-pending-800">The clinic has not set a fee for this option yet. Choose another type or contact the clinic.</span> : unavailableReason ? <span className="mt-1 block font-medium text-pending-800">{unavailableReason}</span> : null}</p>
+                </div>
+              </div> : null}
               {priceRulesError ? (
                 <div className="mt-3 rounded-lg border border-danger-200 bg-danger-50 p-3 text-sm">
                   <p role="alert" className="text-danger-800">{priceRulesError}</p>
@@ -939,9 +999,10 @@ export function MedicalRequestsPage() {
             </fieldset>
 
             <div className="flex flex-col items-start justify-between gap-4 border-t border-hairline bg-canvas-muted/40 p-5 sm:flex-row sm:items-center sm:p-6">
-              <p className="max-w-sm text-xs leading-5 text-ink-soft">Your request goes straight to your doctor. We’ll let you know when your document is ready.</p>
-              <button type="submit" disabled={submitting || visitsLoading || Boolean(visitsError) || priceRulesLoading || Boolean(priceRulesError) || !selectedAppointment || !selectedPriceRule} className="primary-action w-full shrink-0 sm:w-auto">
-                {submitting ? "Sending request…" : "Submit request"}
+              <div className="flex max-w-sm items-start gap-2 text-xs leading-5 text-ink-soft"><LineIcon name="payment" className="mt-0.5 h-4 w-4 shrink-0" /><p>Payment comes first. Your document is processed only after the fee is verified.</p></div>
+              <p className="flex w-full items-center justify-between gap-3 text-sm text-ink sm:hidden"><span>Document fee</span><strong className="tabular-nums">{selectedPriceText}</strong></p>
+              <button type="submit" disabled={submitting || visitsLoading || Boolean(visitsError) || priceRulesLoading || Boolean(priceRulesError) || Boolean(unavailableReason) || !selectedAppointment || !selectedPriceRule} className="primary-action w-full shrink-0 sm:w-auto">
+                {submitting ? "Saving request…" : "Continue to payment"}
               </button>
             </div>
           </form>
@@ -954,7 +1015,8 @@ export function MedicalRequestsPage() {
             <div className="p-5 sm:p-6">
               <p className="text-xs font-semibold uppercase tracking-wide text-ink-soft">Document fee</p>
               <p className="mt-2 text-3xl font-semibold tracking-tight text-ink">{priceRulesLoading ? "…" : selectedPriceText}</p>
-              <p className="mt-2 break-words text-sm leading-6 text-ink-soft">{selectedPriceRule?.name ?? "Choose a visit and document to see the fee."}</p>
+              <p className="mt-2 break-words text-sm leading-6 text-ink-soft">{form.requestType === "MEDICAL_CERTIFICATE" ? selectedCertificate.label : selectedPriceRule?.name ?? "Choose a visit and document to see the fee."}</p>
+              <p className="mt-2 text-xs leading-5 text-ink-soft">{form.requestType === "MEDICAL_CERTIFICATE" && !selectedPriceRule && !priceRulesLoading ? "Fee not yet available" : "Review the fee before continuing."}</p>
               <dl className="mt-5 space-y-5 border-t border-hairline pt-5 text-sm">
                 <div>
                   <dt className="text-xs font-semibold uppercase tracking-wide text-ink-soft">Related visit</dt>
@@ -969,7 +1031,7 @@ export function MedicalRequestsPage() {
               </dl>
             </div>
             <p className="border-t border-hairline bg-canvas-muted/40 px-5 py-4 text-xs leading-5 text-ink-soft sm:px-6">
-              We’ll let you know when your document is ready.
+              {form.requestType === "MEDICAL_CERTIFICATE" && form.certificateKind === "PROOF_OF_VISIT" ? "Generated after verified payment. Online copies arrive in your mailbox; printed copies are collected at the hospital." : "After verified payment, your doctor prepares the document. We’ll let you know when it’s ready."}
             </p>
           </aside>
         </div>
