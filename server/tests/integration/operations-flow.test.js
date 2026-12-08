@@ -534,7 +534,8 @@ try {
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(Buffer.from(await download.arrayBuffer()));
   const sheetText = JSON.stringify(workbook.getWorksheet("Report").getSheetValues());
-  assert.match(sheetText, /Amount Due/u);
+  assert.doesNotMatch(sheetText, /Amount Due/u);
+  assert.match(sheetText, /Amount Paid/u);
   assert.match(sheetText, /Operations Patient/u);
 
   // Export the exact preview directly, without creating a report register entry.
@@ -576,7 +577,8 @@ try {
     dateTo: dateText,
   });
   assert.match(JSON.stringify(todayPaymentsExcel.getSheetValues()), /Record Date/u);
-  assert.match(JSON.stringify(todayPaymentsExcel.getSheetValues()), /123\.45/u);
+  assert.equal(todayPaymentsExcel.getSheetValues().slice(11, -1).length, generated.report.rows.length + 1,
+    "Payment reports retain the new unpaid medical-request bill.");
   const yesterday = getBusinessDateText(
     new Date(new Date(`${dateText}T12:00:00+08:00`).getTime() - 24 * 60 * 60 * 1000),
   );
@@ -584,7 +586,8 @@ try {
     dateFrom: yesterday,
     dateTo: yesterday,
   });
-  assert.doesNotMatch(JSON.stringify(yesterdayPaymentsExcel.getSheetValues()), /123\.45/u);
+  assert.equal(yesterdayPaymentsExcel.getSheetValues().slice(11, -1).some(row => row[1] === dateText), false,
+    "Yesterday's report excludes today's unpaid medical-request bill.");
 
   for (const format of ["XLSX", "PDF"]) {
     await assert.rejects(request("/staff/reports", {

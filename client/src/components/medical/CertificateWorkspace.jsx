@@ -5,6 +5,7 @@ import { CertificateLayoutOptions } from "./CertificateLayoutOptions.jsx";
 import { CertificatePatientField } from "./CertificatePatientField.jsx";
 import { CertificateRestPeriodFields } from "./CertificateRestPeriodFields.jsx";
 import { CertificateScopeField } from "./CertificateScopeField.jsx";
+import { CertificateEditorBoundary } from "./CertificateEditorBoundary.jsx";
 import { SignaturePad } from "./SignaturePad.jsx";
 import { getApiError } from "../../services/api.js";
 import {
@@ -160,8 +161,7 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
   useImperativeHandle(ref, () => ({
     openCertificate(certificate) { selectSource({ id: typeof certificate === "string" ? certificate : certificate.id, status: typeof certificate === "string" ? undefined : certificate.status }); },
     openRequest(request, template) { selectSource({ request, requestTemplate: template }); },
-    discardDeletedCertificate(id) { if (certificateId === id) applySelection({ reset: true }); },
-  }), [applySelection, certificateId, selectSource]);
+  }), [selectSource]);
 
   const selectedVisit = patient?.visits?.find((visit) => visit.id === appointmentId);
   const manualRecipient = recipientName !== null;
@@ -342,7 +342,7 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
       } else if (action === "save") {
         const result = await saveMedicalCertificateDraft(source.id, actionDraft, source.editor.revision);
         if (!mountedRef.current) return;
-        acceptEditor(result); setMessage("Draft saved in Certificate records → Drafts."); onChanged?.("DRAFT");
+        acceptEditor(result); setMessage("Draft saved."); onChanged?.("DRAFT");
       } else {
         const finished = await finalizeMedicalCertificate(source.id, actionDraft, source.editor.revision);
         if (!mountedRef.current) return;
@@ -442,9 +442,11 @@ export function CertificateWorkspace({ ref, onChanged, onPrepared, onBusyChange 
       </section>
       <section aria-label="Certificate details" className="space-y-5 border-t border-hairline pt-5">
         {custom ? (
-          <Suspense fallback={<p role="status" className="text-sm text-ink-soft">Loading certificate editor…</p>}>
-            <CertificateBodyEditor key={`${selectionVersion}:${certificateId}`} value={draft.body} onChange={updateBody} disabled={disabled} readOnly={!canEdit} />
-          </Suspense>
+          <CertificateEditorBoundary key={`${selectionVersion}:${certificateId}`}>
+            <Suspense fallback={<p role="status" className="text-sm text-ink-soft">Loading certificate editor…</p>}>
+              <CertificateBodyEditor value={draft.body} onChange={updateBody} disabled={disabled} readOnly={!canEdit} />
+            </Suspense>
+          </CertificateEditorBoundary>
         ) : (
           <>
             <CertificateRestPeriodFields value={draft.restPeriod} startDate={canEdit ? hospitalToday() : draft.restPeriod?.from}

@@ -59,14 +59,14 @@ try {
     const filters = { dateFrom: body.dateFrom || null, dateTo: body.dateTo || null, ...(body.type === "PAYMENTS" ? { channel: body.channel ?? "ALL" } : {}) };
     const headers = body.type === "PAYMENTS" ? [
       { key: "date", label: "Record Date" }, { key: "patient", label: "Patient" }, { key: "doctor", label: "Doctor" },
-      { key: "due", label: "Amount Due", align: "right" }, { key: "paid", label: "Amount Paid", align: "right" }, { key: "method", label: "Method" },
+      { key: "paid", label: "Amount Paid", align: "right" }, { key: "method", label: "Method" },
     ] : [{ key: "date", label: "Date" }, { key: "patient", label: "Patient" }, { key: "doctor", label: "Doctor" }, { key: "status", label: "Status" }];
     const rows = empty ? [] : Array.from({ length: body.type === "PAYMENTS" ? 35 : 2 }, (_, index) => ({
-      date: "2026-12-08", patient: `Fixture Patient ${index + 1}`, doctor: "Sample Doctor, MD", due: "200.00", paid: "200.00", status: "COMPLETED",
+      date: "2026-12-08", patient: `Fixture Patient ${index + 1}`, doctor: "Sample Doctor, MD", paid: "200.00", status: "COMPLETED",
       method: body.channel === "CASH" ? "Cash" : ["GCash", "Maya", "GCash (QR Ph)", "E-wallet (not recorded)"][index % 4],
     }));
     return { type: body.type, filters, headers, rows, generatedAt: "2026-12-08T04:00:00.000Z", generatedBy: { name: "Sample Staff", position: "OPD Staff" },
-      summary: body.type === "PAYMENTS" ? { label: "Total", values: { due: String(rows.length * 200), paid: String(rows.length * 200) } } : { label: `Total: ${rows.length} records`, values: null },
+      summary: body.type === "PAYMENTS" ? { label: "Total", values: { paid: String(rows.length * 200) } } : { label: `Total: ${rows.length} records`, values: null },
       exportToken: `fixture-token-${writes.length}` };
   }
   await page.route("**/*", async route => {
@@ -111,6 +111,8 @@ try {
   await expect(table.getByRole("cell", { name: "GCash", exact: true }).first()).toBeVisible();
   await expect(table.getByRole("cell", { name: "Maya", exact: true }).first()).toBeVisible();
   await expect(table.getByRole("columnheader", { name: "Status", exact: true })).toHaveCount(0);
+  await expect(table.getByRole("columnheader", { name: "Amount Due", exact: true })).toHaveCount(0);
+  await expect(table.getByRole("columnheader", { name: "Amount Paid", exact: true })).toBeVisible();
   await expect(table.locator("tfoot")).toContainText("7,000.00");
   await expect(result).toContainText("35 records");
   await result.getByRole("button", { name: "Next page of report rows" }).click();

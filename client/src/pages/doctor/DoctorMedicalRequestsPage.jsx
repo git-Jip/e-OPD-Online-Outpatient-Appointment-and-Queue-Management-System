@@ -6,7 +6,6 @@ import { PageHeader } from "../../components/common/PageHeader.jsx";
 import { FormDialog } from "../../components/common/FormDialog.jsx";
 import { CertificateLayoutOptions } from "../../components/medical/CertificateLayoutOptions.jsx";
 import { CertificateWorkspace } from "../../components/medical/CertificateWorkspace.jsx";
-import { CertificateRecords } from "../../components/medical/CertificateRecords.jsx";
 import { PREDEFINED_CERTIFICATE_TEMPLATE } from "../../../../shared/certificateBody.js";
 import {
   getSensitiveActionError,
@@ -77,9 +76,6 @@ export function DoctorMedicalRequestsPage() {
   const [selectedFiles, setSelectedFiles] = useState({});
   const [certificateBusy, setCertificateBusy] = useState(false);
   const [activeTab, setActiveTab] = useState("CERTIFICATES");
-  const [certificateStatus, setCertificateStatus] = useState("DRAFT");
-  const [certificatePage, setCertificatePage] = useState(1);
-  const [certificateRevision, setCertificateRevision] = useState(0);
   const [certificateLayoutChoice, setCertificateLayoutChoice] = useState(null);
   const certificateWorkspaceRef = useRef(null);
   const [busyId, setBusyId] = useState("");
@@ -117,14 +113,13 @@ export function DoctorMedicalRequestsPage() {
   }, [loadRequests]);
 
   useRealtimeRefresh(() => {
-    if (!busyId) { loadRequests({ silent: true }); setCertificateRevision((current) => current + 1); }
+    if (!busyId) { loadRequests({ silent: true }); }
   });
 
   useEffect(() => {
     const intervalId = window.setInterval(() => {
       if (document.visibilityState === "visible" && !busyId) {
         loadRequests({ silent: true });
-        setCertificateRevision((current) => current + 1);
       }
     }, 10000);
     return () => window.clearInterval(intervalId);
@@ -343,11 +338,6 @@ export function DoctorMedicalRequestsPage() {
     certificateWorkspaceRef.current?.openRequest(request, template);
   }
 
-  function showCertificateStatus(status) {
-    setCertificateStatus(status);
-    setCertificatePage(1);
-  }
-
   function prepareCertificate(request) {
     if (needsCertificateLayout(request)) {
       setCertificateLayoutChoice({ requestId: request.id, template: PREDEFINED_CERTIFICATE_TEMPLATE });
@@ -437,32 +427,12 @@ export function DoctorMedicalRequestsPage() {
       <CertificateWorkspace
         ref={certificateWorkspaceRef}
         onBusyChange={setCertificateBusy}
-        onChanged={(status) => {
-          if (status) showCertificateStatus(status);
-          setCertificateRevision((current) => current + 1);
+        onChanged={() => {
           loadRequests({ silent: true, showError: false }).then((refreshed) => {
             if (!refreshed) setRefreshWarning("The request list could not refresh. Check the latest request details.");
           });
         }}
-        onPrepared={(status) => {
-          showCertificateStatus(status === "ISSUED" ? "ISSUED" : "READY_FOR_RELEASE");
-          setCertificateRevision((current) => current + 1);
-          loadRequests({ silent: true, showError: false }).then((refreshed) => {
-            if (!refreshed) setRefreshWarning("The request list could not refresh. Check the latest request details.");
-          });
-        }}
-      />
-      <CertificateRecords
-        revision={certificateRevision}
-        status={certificateStatus}
-        page={certificatePage}
-        onPageChange={setCertificatePage}
-        onStatusChange={showCertificateStatus}
-        workspaceBusy={certificateBusy}
-        onResume={(record) => certificateWorkspaceRef.current?.openCertificate(record)}
-        onDeleted={(certificateId) => {
-          certificateWorkspaceRef.current?.discardDeletedCertificate(certificateId);
-          setCertificateRevision((current) => current + 1);
+        onPrepared={() => {
           loadRequests({ silent: true, showError: false }).then((refreshed) => {
             if (!refreshed) setRefreshWarning("The request list could not refresh. Check the latest request details.");
           });

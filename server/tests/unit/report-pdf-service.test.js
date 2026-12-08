@@ -70,14 +70,13 @@ try {
     const storagePath = path.join(directory, `payment-total-${count}.pdf`);
     summaryOutputs.push(storagePath);
     await renderReportPdf({ ...baseReport, type: "PAYMENTS", storagePath,
-      headers: [{ key: "patient", label: "Patient" }, { key: "due", label: "Amount Due", align: "right" },
+      headers: [{ key: "patient", label: "Patient" },
         { key: "paid", label: "Amount Paid", align: "right" }],
-      rows: Array.from({ length: count }, (_, index) => ({ patient: `Patient ${index}`, due: "20.10", paid: "10.20" })),
+      rows: Array.from({ length: count }, (_, index) => ({ patient: `Patient ${index}`, paid: "10.20" })),
     });
     const paymentPages = pageTextStreams(await fs.readFile(storagePath));
     if (count) assert.ok(paymentPages.length > 1);
     assert.match(paymentPages.at(-1), /Total/u);
-    assert.ok(paymentPages.at(-1).includes(count ? "PHP 1,206.00" : "PHP 0.00"));
     assert.ok(paymentPages.at(-1).includes(count ? "PHP 612.00" : "PHP 0.00"));
   }
 

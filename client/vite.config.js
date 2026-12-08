@@ -71,6 +71,18 @@ export default defineConfig(({ mode }) => {
   };
 
   return {
+    // Browser fixtures can run another Vite server against this client root.
+    // Keep their default cache from replacing the running app's dependencies.
+    cacheDir: fileURLToPath(new URL("./node_modules/.vite/eopd-app/", import.meta.url)),
+    optimizeDeps: {
+      include: [
+        "@tiptap/core",
+        "@tiptap/pm/state",
+        "@tiptap/react",
+        "@tiptap/starter-kit",
+        "@tiptap/extension-text-align",
+      ],
+    },
     plugins: [
       {
         name: "watch-shared-modules",
