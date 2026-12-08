@@ -139,11 +139,15 @@ This figure illustrates the Patient Records Module, which consists of Completed 
 
 The Completed Patient List submodule displays patients who have at least one completed consultation with the authenticated doctor. The list supports search by patient name, contact number, or email address and shows visit counts based on completed consultations in the doctor's scope.
 
+Download List downloads a PDF containing all matching patients across every directory page, retaining the search and Active or Archived view within the authenticated doctor's completed-care scope. The output identifies its scope and total count with hospital letterhead and preparation time. List columns contain row number, patient name, hospital number, birth date, gender, and contact details, without Patient type. Loading the full list requires a connection; a failed or cancelled page prevents a partial output. Downloading generates no saved report or retained server file.
+
 ### 1.4.2 Patient Record Details
 
 The hospital patient type becomes Existing hospital patient after the first completed consultation. The last hospital visit and previous doctor are maintained automatically from the patient's most recent completed visit, including explicitly verified connected records; the consultation history below remains limited to the authenticated doctor.
 
 The Patient Record Details submodule opens after selecting a patient and displays personal details, hospital patient details, gender when provided, contact information, address, and latest completed OPD visit information for the authenticated doctor.
+
+Print and Download PDF produce personal and hospital details and completed consultation history under the authenticated doctor, with hospital letterhead. History includes consultation dates, schedules, checkup concerns, and diagnoses, with attending doctor details when included in the authorized response. Long history continues across headed PDF pages, and empty history is identified explicitly. Latest OPD visit, unfinished visits, visit status, queue details, and operational controls remain excluded. The same actions appear when patient information is opened from an authorized appointment or queue entry, after its details load. Patient-list outputs remain demographic directories without consultation history.
 
 ### 1.4.3 Completed Consultation History
 

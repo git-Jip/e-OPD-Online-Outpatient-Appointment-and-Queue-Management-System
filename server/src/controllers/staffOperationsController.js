@@ -4,6 +4,7 @@ import { requestAuditContext, writeAuditTrail } from "../services/auditService.j
 import { pipeline } from "node:stream/promises";
 import {
   createReportSchema,
+  exportReportPreviewSchema,
   reportQuerySchema,
   operationIdSchema,
   staffPaymentQuerySchema,
@@ -13,6 +14,7 @@ import {
 import {
   archiveReport,
   createReport,
+  exportReportPreview,
   deleteReport,
   getReportDownload,
   listPayments,
@@ -58,6 +60,14 @@ export async function generateReport(req, res) {
   const input = createReportSchema.parse(req.body);
   const report = await createReport(req.auth.userId, input);
   res.status(201).json({ message: "Report generated successfully.", report });
+}
+
+export async function exportGeneratedPreview(req, res) {
+  const input = exportReportPreviewSchema.parse(req.body);
+  const report = await exportReportPreview(req.auth.userId, input);
+  res.attachment(report.fileName);
+  res.type(report.format === "PDF" ? "application/pdf" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+  res.send(report.body);
 }
 
 export async function archiveGeneratedReport(req, res) {

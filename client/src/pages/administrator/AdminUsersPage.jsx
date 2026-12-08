@@ -1,5 +1,8 @@
 import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 import { PageHeader } from "../../components/common/PageHeader.jsx";
+import { StatusBadge } from "../../components/common/StatusBadge.jsx";
+import { LineIcon } from "../../components/navigation/LineIcon.jsx";
+import { Link } from "react-router-dom";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
@@ -62,8 +65,16 @@ const initialRoleAssignmentForm = {
 const inputClassName =
   "mt-1 w-full rounded-xl border border-hairline px-3 py-2";
 
+const roleLabels = {
+  PATIENT: "Patient",
+  DOCTOR: "Doctor",
+  DOCTOR_SECRETARY: "Secretary",
+  OPD_STAFF: "OPD Staff",
+  ADMIN: "Administrator",
+};
+
 function roleLabel(role) {
-  return role === "DOCTOR_SECRETARY" ? "Secretary" : role.replaceAll("_", " ");
+  return roleLabels[role] ?? role.replaceAll("_", " ");
 }
 
 function reconcileSpecialty(form, catalog, saved) {
@@ -339,6 +350,13 @@ export function AdminUsersPage() {
     setError("");
     setShowMfaReset(false);
     setSelectedActionUser(user);
+  }
+
+  function openUserFromRow(event, user) {
+    // Dragging across a row to select an email also ends in a click on that row.
+    // Keep the selection in that case; keyboard activation (detail 0) always opens the dialog.
+    if (event.detail > 0 && !window.getSelection()?.isCollapsed) return;
+    openUserActions(user);
   }
 
   function closeUserActions() {
@@ -934,7 +952,7 @@ export function AdminUsersPage() {
 
       <form
         onSubmit={submitFilters}
-        className="mt-6 grid gap-3 rounded-2xl border border-hairline bg-white p-4 sm:grid-cols-[1fr_180px_180px_auto]"
+        className="mt-6 grid gap-3 rounded-2xl border border-hairline bg-white p-4 sm:grid-cols-[1fr_180px_180px]"
       >
         <input
           ref={userSearchRef}
@@ -972,21 +990,18 @@ export function AdminUsersPage() {
           <option value="SUSPENDED">Suspended</option>
           <option value="ARCHIVED">Archived</option>
         </SearchableSelect>
-        <button className="rounded-xl border border-hairline px-4 py-2 font-semibold hover:bg-canvas-soft">
-          Search
-        </button>
       </form>
 
       <div className="mt-5 overflow-x-auto rounded-2xl border border-hairline bg-white">
         <table className="min-w-full text-left text-sm">
-          <thead className="bg-canvas-soft text-ink-soft">
+          <thead className="bg-canvas-soft text-xs font-semibold uppercase tracking-wide text-ink-soft">
             <tr>
               <th className="px-4 py-3">User</th>
               <th className="px-4 py-3">Role</th>
               <th className="px-4 py-3">Contact</th>
               <th className="px-4 py-3">Status</th>
               <th className="px-4 py-3">Created</th>
-              <th className="px-4 py-3">Actions</th>
+              <th className="w-12 px-4 py-3"><span className="sr-only">Open account</span></th>
             </tr>
           </thead>
           <tbody>
@@ -1005,51 +1020,68 @@ export function AdminUsersPage() {
               </tr>
             ) : null}
             {!loading
-              ? users.map((user) => (
-                  <tr key={user.id} className="border-t border-hairline">
-                    <td className="px-4 py-3">
-                      <p className="font-semibold text-ink-soft">{user.name}</p>
-                      <p className="text-ink-soft">{user.email}</p>
-                    </td>
-                    <td className="px-4 py-3">
-                      {roleLabel(user.role)}
-                    </td>
-                    <td className="px-4 py-3 text-ink-soft">
-                      {user.contactNumber ?? "Not provided"}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className="rounded-full bg-canvas-muted px-2 py-1 text-xs font-semibold">
-                        {user.status}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-ink-soft">
-                      {new Date(user.createdAt).toLocaleDateString()}
-                    </td>
-                    <td className="px-4 py-3">
-                      {user.id === currentUser?.id ? (
-                        <span className="text-ink-soft">Current account</span>
-                      ) : user.status === "ARCHIVED" ? (
-                        <span className="text-ink-soft">
-                          Manage in Archives
-                        </span>
-                      ) : (
-                        <button
-                          id={`manage-user-${user.id}`}
-                          type="button"
-                          disabled={Boolean(updatingId)}
-                          onClick={() => openUserActions(user)}
-                          className="rounded-lg border border-hairline px-3 py-1.5 font-semibold text-ink hover:bg-canvas-soft disabled:opacity-50"
-                        >
-                          Manage
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))
+              ? users.map((user) => {
+                  const isCurrentUser = user.id === currentUser?.id;
+                  const isArchived = user.status === "ARCHIVED";
+                  const isManageable = !isCurrentUser && !isArchived;
+                  return (
+                    <tr
+                      key={user.id}
+                      onClick={isManageable ? (event) => openUserFromRow(event, user) : undefined}
+                      className={`border-t border-hairline ${isManageable ? "cursor-pointer transition hover:bg-canvas-soft" : ""}`}
+                    >
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {isManageable ? (
+                            <button
+                              id={`manage-user-${user.id}`}
+                              type="button"
+                              aria-haspopup="dialog"
+                              disabled={Boolean(updatingId)}
+                              className="rounded-md text-left font-semibold text-ink hover:underline focus-visible:outline-2 focus-visible:outline-brand-600 disabled:cursor-wait"
+                            >
+                              {user.name}
+                            </button>
+                          ) : (
+                            <span className={`font-semibold ${isArchived ? "text-ink-soft" : "text-ink"}`}>
+                              {user.name}
+                            </span>
+                          )}
+                          {isCurrentUser ? (
+                            <span className="rounded-full bg-canvas-muted px-2 py-0.5 text-xs font-semibold text-ink-soft">
+                              You
+                            </span>
+                          ) : null}
+                        </div>
+                        <p className="break-all text-sm text-ink-soft">{user.email}</p>
+                      </td>
+                      <td className="px-4 py-3">{roleLabel(user.role)}</td>
+                      <td className="px-4 py-3 text-ink-soft">{user.contactNumber ?? "Not provided"}</td>
+                      <td className="px-4 py-3">
+                        <StatusBadge kind="account" status={user.status} />
+                      </td>
+                      <td className="px-4 py-3 text-ink-soft">{new Date(user.createdAt).toLocaleDateString()}</td>
+                      <td className="px-4 py-3">
+                        {isManageable ? (
+                          <LineIcon name="chevronRight" className="block h-4 w-4 text-ink-soft" />
+                        ) : null}
+                      </td>
+                    </tr>
+                  );
+                })
               : null}
           </tbody>
         </table>
       </div>
+      {users.some((user) => user.status === "ARCHIVED") ? (
+        <p className="mt-3 text-sm text-ink-soft">
+          Archived accounts are restored from the{" "}
+          <Link to="/admin/archives" className="font-semibold text-brand-800 underline-offset-2 hover:underline">
+            Archives page
+          </Link>
+          .
+        </p>
+      ) : null}
       <Pager
         className="mt-3"
         itemName="users"

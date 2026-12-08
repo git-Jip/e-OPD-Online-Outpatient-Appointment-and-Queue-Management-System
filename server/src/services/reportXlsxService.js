@@ -251,5 +251,6 @@ export async function renderReportXlsx({
   sheet.pageSetup.printArea = `A1:${sheet.getColumn(lastColumn).letter}${totalRowNumber}`;
 
   // Await the file close, so the caller can safely mark the report ready.
-  await workbook.xlsx.writeFile(storagePath);
+  if (storagePath) await workbook.xlsx.writeFile(storagePath);
+  else return workbook.xlsx.writeBuffer();
 }

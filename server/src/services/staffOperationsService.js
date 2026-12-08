@@ -1,5 +1,8 @@
-import { afterOperationRollback, operationNow } from "../config/operationContext.js";
+import { operationNow } from "../config/operationContext.js";
 import { formatDoctorName } from "../../../shared/doctorName.js";
+import { paymentMethodLabel } from "../../../shared/paymentMethods.js";
+import { reportSummary } from "./reportSummary.js";
+import { signReportPreview, readReportPreview } from "./reportPreviewService.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { calculateRuleDiscountCents } from "../../../shared/discount.js";
@@ -976,6 +979,7 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
           paymongoCheckoutSessionId: null,
           paymongoCheckoutUrl: null,
           paymongoPaymentId: null,
+          paymongoPaymentMethodType: null,
           paymongoPaymentIntentId: null,
           paymongoQrPaymentMethodId: null,
           paymongoStatus: null,
@@ -1014,6 +1018,7 @@ export async function recordSecretaryPayment(userId, appointmentId, input) {
           paymongoCheckoutSessionId: null,
           paymongoCheckoutUrl: null,
           paymongoPaymentId: null,
+          paymongoPaymentMethodType: null,
           paymongoPaymentIntentId: null,
           paymongoQrPaymentMethodId: null,
           paymongoStatus: null,
@@ -1222,6 +1227,7 @@ export async function recordSecretaryMedicalRequestPayment(
           paymongoCheckoutSessionId: null,
           paymongoCheckoutUrl: null,
           paymongoPaymentId: null,
+          paymongoPaymentMethodType: null,
           paymongoPaymentIntentId: null,
           paymongoQrPaymentMethodId: null,
           paymongoStatus: null,
@@ -1260,6 +1266,7 @@ export async function recordSecretaryMedicalRequestPayment(
           paymongoCheckoutSessionId: null,
           paymongoCheckoutUrl: null,
           paymongoPaymentId: null,
+          paymongoPaymentMethodType: null,
           paymongoPaymentIntentId: null,
           paymongoQrPaymentMethodId: null,
           paymongoStatus: null,
@@ -1553,7 +1560,7 @@ async function buildReport(type, filters) {
           doctor: formatDoctorName(doctor),
           due: Number(payment.amountDue).toFixed(2),
           paid: Number(payment.amountPaid).toFixed(2),
-          method: payment.method,
+          method: paymentMethodLabel(payment),
         };
       }),
     };
@@ -1630,103 +1637,50 @@ export async function listReports(userId, query) {
 
 export async function createReport(userId, input) {
   const staff = await getStaffForUser(userId);
-  if (input.type === "PATIENT_VISITS") {
-    throw new AppError("Completed patient visits reports are no longer available for generation.", 400);
+  if (!["APPOINTMENTS", "QUEUE", "PAYMENTS", "DOCTOR_SCHEDULES"].includes(input.type)) {
+    throw new AppError("Choose an available report type.", 400);
+  }
+  if (input.format && !["PDF", "XLSX"].includes(input.format)) {
+    throw new AppError("Choose Excel or PDF for reports.", 400);
   }
   const filters = {
-    dateFrom: input.dateFrom || null,
-    dateTo: input.dateTo || null,
+    dateFrom: input.type === "DOCTOR_SCHEDULES" ? null : input.dateFrom || null,
+    dateTo: input.type === "DOCTOR_SCHEDULES" ? null : input.dateTo || null,
     ...(input.type === "PAYMENTS" ? { channel: input.channel ?? "ALL" } : {}),
   };
-  const format = input.format ?? "XLSX";
-  if (!["XLSX", "PDF"].includes(format)) {
-    throw new AppError("Choose Excel or PDF for new reports.", 400);
-  }
-  const record = await prisma.report.create({
-    data: {
-      type: input.type,
-      format,
-      filters,
-      generatedById: userId,
-    },
+  const data = await buildReport(input.type, filters);
+  const report = {
+    type: input.type, filters, ...data,
+    summary: reportSummary(input.type, data.rows),
+    generatedBy: { name: fullName(staff), position: staff.position },
+    generatedAt: new Date().toISOString(),
+  };
+  const exportToken = signReportPreview(userId, report);
+  await writeAudit(userId, "REPORT_PREVIEW_GENERATED", "REPORT", null, {
+    type: input.type, rows: data.rows.length, ...filters,
   });
-  let retainedPath;
-  let generatedPath;
-  let retainedRecord;
+  return { ...report, exportToken };
+}
 
-  try {
-    const exportData = await buildReport(input.type, filters);
-    const directory = exportDirectory();
-    await fs.mkdir(directory, { recursive: true });
-    const generatedAt = new Date();
-    const stamp = generatedAt.toISOString().replace(/[:.]/gu, "-");
-    const extension = format === "PDF" ? "pdf" : "xlsx";
-    const channelSuffix = filters.channel && filters.channel !== "ALL" ? `-${filters.channel.toLowerCase()}` : "";
-    const fileName = `${input.type.toLowerCase()}${channelSuffix}-${stamp}.${extension}`;
-    const storagePath = path.join(directory, `${record.id}-${fileName}`);
-    generatedPath = storagePath;
-    afterOperationRollback(() => fs.rm(storagePath, { force: true }));
-    if (format === "PDF") {
-      await renderReportPdf({
-        type: input.type,
-        channel: filters.channel,
-        headers: exportData.headers,
-        rows: exportData.rows,
-        dateFrom: filters.dateFrom,
-        dateTo: filters.dateTo,
-        generatedBy: { name: fullName(staff), position: staff.position },
-        storagePath,
-      });
-    } else {
-      await renderReportXlsx({
-        type: input.type,
-        channel: filters.channel,
-        headers: exportData.headers,
-        rows: exportData.rows,
-        dateFrom: filters.dateFrom,
-        dateTo: filters.dateTo,
-        generatedBy: { name: fullName(staff), position: staff.position },
-        generatedAt,
-        storagePath,
-      });
-    }
-    retainedRecord = { id: record.id, fileName };
-    retainedPath = await retainedArtifactStorage.store("reports", storagePath, retainedRecord,
-      format === "PDF" ? "application/pdf" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-    if (isCloudArtifactPath(retainedPath)) {
-      afterOperationRollback(() => retainedArtifactStorage.remove("reports", retainedPath, retainedRecord));
-    }
-    const updated = await prisma.report.update({
-      where: { id: record.id },
-      data: {
-        status: "READY",
-        fileName,
-        storagePath: retainedPath,
-        generatedAt,
-      },
-    });
-    await writeAudit(userId, "REPORT_GENERATED", "REPORT", record.id, {
-      type: input.type,
-      format,
-      rows: exportData.rows.length,
-      ...(input.type === "PAYMENTS" ? { channel: filters.channel } : {}),
-    });
-    return serializeReport(updated);
-  } catch (error) {
-    if (isCloudArtifactPath(retainedPath)) {
-      await retainedArtifactStorage.remove("reports", retainedPath, retainedRecord).catch(() => {});
-    }
-    await prisma.report.update({
-      where: { id: record.id },
-      data: {
-        status: "FAILED",
-        errorMessage: String(error.message).slice(0, 500),
-      },
-    });
-    throw error;
-  } finally {
-    if (isCloudArtifactPath(retainedPath)) await fs.unlink(generatedPath).catch(() => {});
-  }
+export async function exportReportPreview(userId, input) {
+  await getStaffForUser(userId);
+  if (!["XLSX", "PDF"].includes(input.format)) throw new AppError("Choose Excel or PDF for reports.", 400);
+  const report = readReportPreview(userId, input.token);
+  const renderer = input.format === "PDF" ? renderReportPdf : renderReportXlsx;
+  const body = Buffer.from(await renderer({
+    type: report.type, channel: report.filters.channel,
+    headers: report.headers, rows: report.rows,
+    dateFrom: report.filters.dateFrom, dateTo: report.filters.dateTo,
+    generatedBy: report.generatedBy, generatedAt: report.generatedAt,
+  }));
+  const stamp = report.generatedAt.replace(/[:.]/gu, "-");
+  const channel = report.filters.channel && report.filters.channel !== "ALL" ? `-${report.filters.channel.toLowerCase()}` : "";
+  const extension = input.format === "PDF" ? "pdf" : "xlsx";
+  await writeAudit(userId, "REPORT_DOWNLOADED", "REPORT", null, {
+    type: report.type, format: input.format, rows: report.rows.length,
+    generatedAt: report.generatedAt, ...report.filters,
+  });
+  return { format: input.format, fileName: `${report.type.toLowerCase()}${channel}-${stamp}.${extension}`, body };
 }
 
 async function getOwnedReportForMutation(database, userId, reportId) {

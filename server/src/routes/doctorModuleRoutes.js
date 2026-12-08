@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { saveQueuePrioritySettings } from "../controllers/queuePrioritySettingsController.js";
 import { getProfilePicture, saveProfilePicture, removeProfilePicture } from "../controllers/doctorPictureController.js";
 import { uploadDoctorPicture } from "../middleware/doctorPictureUpload.js";
 import {
@@ -265,6 +266,7 @@ doctorModuleRouter.patch(
   authorizeRoles("DOCTOR_SECRETARY"),
   updateQueueSession,
 );
+doctorModuleRouter.patch("/queue-priority-settings", authorizeRoles("DOCTOR_SECRETARY"), saveQueuePrioritySettings);
 doctorModuleRouter.post(
   "/queues/auto-assign",
   authorizeRoles("DOCTOR_SECRETARY"),

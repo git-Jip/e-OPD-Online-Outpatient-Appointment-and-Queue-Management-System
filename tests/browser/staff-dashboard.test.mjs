@@ -42,7 +42,7 @@ const server = await createServer({
       instance.middlewares.use(async (req, res, next) => {
         if (req.url !== "/staff/dashboard") return next();
         res.setHeader("Content-Type", "text/html");
-        res.end(await instance.transformIndexHtml(req.url, '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module" src="/staff-dashboard-fixture.jsx"></script></body></html>'));
+        res.end(await instance.transformIndexHtml(req.url, '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module" src="/staff-dashboard-fixture.jsx"></script></body></html>'));
       });
     },
   }, react(), tailwindcss()],
@@ -92,19 +92,7 @@ try {
   const todayPage = appointmentPage(today, counts, [intakeVisits[5], intakeVisits[2], intakeVisits[0], intakeVisits[7], intakeVisits[3], intakeVisits[6], intakeVisits[1], intakeVisits[4]]);
   const tomorrowVisits = Array.from({ length: 5 }, (_, index) => visit(`tomorrow-${index}`, index === 0 ? "Tomorrow booked patient" : `Tomorrow patient ${index}`, index === 0 ? "PENDING" : "CONFIRMED", `${String(index + 8).padStart(2, "0")}:00`, tomorrow));
   const tomorrowPage = appointmentPage(tomorrow, { PENDING: 1, CONFIRMED: 4, IN_QUEUE: 2, COMPLETED: 1, CANCELLED: 1 }, tomorrowVisits);
-  const report = (id, type, format, status, createdAt) => ({
-    id, type, format, status, createdAt, generatedAt: status === "READY" ? createdAt : null,
-    filters: { dateFrom: null, dateTo: null }, fileName: status === "READY" ? `${id}.${format.toLowerCase()}` : null,
-    errorMessage: status === "FAILED" ? "Example generation failure" : null,
-  });
-  const reportRows = [
-    report("report-newest", "PATIENT_VISITS", "PDF", "GENERATING", "2026-10-29T00:55:00.000Z"),
-    report("report-ready", "APPOINTMENTS", "CSV", "READY", "2026-10-28T04:00:00.000Z"),
-    report("report-failed", "PAYMENTS", "PDF", "FAILED", "2026-10-27T04:00:00.000Z"),
-    report("report-oldest", "DOCTOR_SCHEDULES", "CSV", "READY", "2026-10-26T04:00:00.000Z"),
-  ];
-  const baseline = { appointmentPages: { [today]: todayPage, [tomorrow]: tomorrowPage }, patients: { totalPatients: 407 },
-    reports: { reports: [reportRows[2], reportRows[0], reportRows[3], reportRows[1]], nextCursor: "older-reports", summary: { readyCount: 24 } } };
+  const baseline = { appointmentPages: { [today]: todayPage, [tomorrow]: tomorrowPage }, patients: { totalPatients: 407 } };
   let state = baseline;
   const failures = new Map();
   const plans = [];
@@ -114,8 +102,8 @@ try {
     plans.push(plan);
     return plan;
   };
-  const sources = ["visits", "reports", "patients"];
-  const sourceKey = url => ({ "/api/staff/appointments": "visits", "/api/staff/reports": "reports", "/api/staff/patients": "patients" })[url.pathname] ?? null;
+  const sources = ["visits", "patients"];
+  const sourceKey = url => ({ "/api/staff/appointments": "visits", "/api/staff/patients": "patients" })[url.pathname] ?? null;
   await page.route("**/api/**", async route => {
     const request = route.request();
     const url = new URL(request.url());
@@ -126,13 +114,13 @@ try {
     const source = sourceKey(url);
     assert.ok(source, "Staff dashboard must use authorized summary endpoints, without writes or downloads.");
     assert.equal(url.searchParams.get("summary"), "true");
-    assert.equal(url.searchParams.get("limit"), source === "visits" ? "1" : source === "reports" ? "3" : null);
-    assert.deepEqual([...url.searchParams.keys()].sort(), source === "visits" ? ["date", "limit", "summary"] : source === "reports" ? ["limit", "summary"] : ["summary"]);
+    assert.equal(url.searchParams.get("limit"), source === "visits" ? "1" : null);
+    assert.deepEqual([...url.searchParams.keys()].sort(), source === "visits" ? ["date", "limit", "summary"] : ["summary"]);
     const date = source === "visits" ? url.searchParams.get("date") : null;
     if (source === "visits") assert.match(date, /^\d{4}-\d{2}-\d{2}$/, "The date query must never become blank or invalid.");
     reads.push({ source, date });
     const status = failures.get(source) ?? 200;
-    const json = status === 200 ? source === "visits" ? state.appointmentPages[date] : source === "patients" ? state.patients : state.reports : { message: "Isolated dashboard source unavailable." };
+    const json = status === 200 ? source === "visits" ? state.appointmentPages[date] : state.patients : { message: "Isolated dashboard source unavailable." };
     assert.ok(json, `Fixture must define the requested clinic date ${date}.`);
     const plan = source === "visits" ? plans.find(candidate => !candidate.claimed && candidate.date === date) : null;
     if (plan) { plan.claimed = true; await plan.promise; }
@@ -152,7 +140,7 @@ try {
   const overview = page.locator('dl[aria-label="OPD activity overview"]');
   const metric = label => overview.locator("dt").filter({ hasText: new RegExp(`^${label}$`) }).locator("xpath=following-sibling::dd[1]");
   const intake = page.getByRole("region", { name: "Appointment intake", exact: true });
-  const reports = page.getByRole("region", { name: "Your reports", exact: true });
+  const reports = page.getByRole("region", { name: "Reports", exact: true });
   const services = page.getByRole("region", { name: "Patient services", exact: true });
   const changeDate = async date => {
     const responses = nextResponses(date);
@@ -161,9 +149,9 @@ try {
   };
   await expect(page.getByRole("heading", { level: 1, name: /Felix/ })).toBeVisible();
   await expect(clinicDate).toHaveValue(today);
-  const expectedMetrics = { Visits: "120", "In queue": "40", "Total patients in OPD": "407", "Reports ready": "24" };
+  const expectedMetrics = { Visits: "120", "In queue": "40", "Total patients in OPD": "407" };
   for (const [label, value] of Object.entries(expectedMetrics)) await expect(metric(label)).toHaveText(value);
-  await expect(overview).toContainText("All dates, your reports");
+  await expect(overview.getByText("Reports ready", { exact: true })).toHaveCount(0);
   await expect(overview.getByText("Completed visits", { exact: true })).toHaveCount(0);
   await expect(intake.getByRole("listitem")).toHaveCount(5);
   assert.deepEqual(await intake.getByRole("heading", { level: 3 }).allTextContents(), intakeVisits.slice(0, 5).map(appointment => appointment.patient.name));
@@ -176,12 +164,10 @@ try {
   await expect(intake.getByText("Page-only cancelled visit", { exact: true })).toHaveCount(0);
   await expect(intake.getByText("901", { exact: true })).toHaveCount(0);
   await expect(intake.getByText(/confirmed|by appointment|by schedule|queue number/i)).toHaveCount(0);
-  await expect(reports).toContainText("Your report history across all dates.");
-  await expect(reports.getByRole("listitem")).toHaveCount(3);
-  for (const status of ["Preparing", "Ready", "Failed"]) await expect(reports.getByText(status, { exact: true })).toBeVisible();
-  assert.deepEqual(await reports.locator("time").evaluateAll(elements => elements.map(element => element.getAttribute("datetime"))), reportRows.slice(0, 3).map(row => row.createdAt));
-  await expect(reports.getByText("Doctor schedules", { exact: true })).toHaveCount(0);
-  for (const [label, href] of [["Register walk-in", "/staff/walk-ins"], ["Open appointments", "/staff/appointments"], ["Open reports", "/staff/reports"], ["Patient directory", "/staff/patients"], ["Payments", "/staff/payments"]]) await expect(page.getByRole("link", { name: label, exact: true })).toHaveAttribute("href", href);
+  await expect(reports).toContainText("Preview appointments, queue, payments, and doctor schedules. Download the results as PDF or Excel when needed.");
+  await expect(reports.getByRole("listitem")).toHaveCount(0);
+  await expect(reports.locator("time")).toHaveCount(0);
+  for (const [label, href] of [["Register walk-in", "/staff/walk-ins"], ["Open appointments", "/staff/appointments"], ["Generate report", "/staff/reports"], ["Patient directory", "/staff/patients"], ["Payments", "/staff/payments"]]) await expect(page.getByRole("link", { name: label, exact: true })).toHaveAttribute("href", href);
   await expect(page.getByRole("button", { name: /Refresh|Approve|Reject|Download|Generate|Check in|Call|Cancel/i })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Today", exact: true })).toHaveCount(0);
   await expect(page.getByText(/^Updated\s|system ready|files ready to download|awaiting.*approval|requests awaiting.*review/i)).toHaveCount(0);
@@ -204,25 +190,26 @@ try {
 
   for (const source of sources) {
     failures.clear();
-    failures.set(source, source === "reports" ? 403 : 503);
+    failures.set(source, 503);
     await update();
     for (const [label, value] of Object.entries(expectedMetrics)) {
-      const affected = source === "patients" ? label === "Total patients in OPD"
-        : source === "reports" ? label === "Reports ready" : ["Visits", "In queue"].includes(label);
+      const affected = source === "patients" ? label === "Total patients in OPD" : ["Visits", "In queue"].includes(label);
       await expect(metric(label)).toHaveText(affected ? "—" : value);
     }
-    if (source !== "patients") await expect(source === "visits" ? intake.getByText("Visit information unavailable", { exact: true }) : reports.getByText("Report information unavailable", { exact: true })).toBeVisible();
-    await expect(source === "visits" ? reports.getByText("Ready", { exact: true }) : intake.getByRole("heading", { name: "Ana Reyes", exact: true })).toBeVisible();
-    await expect(source === "visits" ? intake.getByText("No visits awaiting intake", { exact: true }) : reports.getByText("No reports generated", { exact: true })).toHaveCount(0);
+    if (source === "visits") {
+      await expect(intake.getByText("Visit information unavailable", { exact: true })).toBeVisible();
+      await expect(intake.getByText("No visits awaiting intake", { exact: true })).toHaveCount(0);
+    } else await expect(intake.getByRole("heading", { name: "Ana Reyes", exact: true })).toBeVisible();
+    await expect(reports.getByRole("link", { name: "Generate report", exact: true })).toBeVisible();
     await expect(page.getByRole("alert")).toContainText(/unavailable/i);
     await page.screenshot({ path: path.join(screenshots, `${source}-unavailable.png`), fullPage: true, animations: "disabled" });
   }
   failures.clear();
-  state = { appointmentPages: { [today]: { appointments: [], nextCursor: null, summary: { total: 0, counts: {}, worklist: [] } } }, reports: { reports: [], nextCursor: null, summary: { readyCount: 0 } }, patients: { totalPatients: 0 } };
+  state = { appointmentPages: { [today]: { appointments: [], nextCursor: null, summary: { total: 0, counts: {}, worklist: [] } } }, patients: { totalPatients: 0 } };
   await update();
   for (const label of Object.keys(expectedMetrics)) await expect(metric(label)).toHaveText("0");
   await expect(intake.getByText("No visits awaiting intake", { exact: true })).toBeVisible();
-  await expect(reports.getByText("No reports generated", { exact: true })).toBeVisible();
+  await expect(reports.getByRole("link", { name: "Generate report", exact: true })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
   await page.screenshot({ path: path.join(screenshots, "empty-dashboard.png"), fullPage: true, animations: "disabled" });
 
@@ -233,7 +220,6 @@ try {
   await expect(metric("Visits")).toHaveText("8");
   await expect(metric("In queue")).toHaveText("2");
   await expect(metric("Total patients in OPD")).toHaveText("407");
-  await expect(metric("Reports ready")).toHaveText("24");
   await expect(intake.getByRole("heading", { name: "Tomorrow booked patient", exact: true })).toBeVisible();
   await expect(intake.getByRole("heading", { name: "Ana Reyes", exact: true })).toHaveCount(0);
   const todayResponses = nextResponses(today);
@@ -318,7 +304,7 @@ try {
   await expect(metric("Visits")).toHaveText("125");
   assert.deepEqual(writes, []);
   assert.deepEqual(errors, []);
-  console.log("PASS: staff dashboard uses full selected-date summaries, scoped report history, independent failures, stale-date protection and coalesced visible polling at1440/390/320px without writes.");
+  console.log("PASS: staff dashboard uses full selected-date summaries, a report shortcut without saved history, independent failures, stale-date protection and coalesced visible polling at 1440/390/320px without writes.");
 } finally {
   await browser?.close();
   await server.close();

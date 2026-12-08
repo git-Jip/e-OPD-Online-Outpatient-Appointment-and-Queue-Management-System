@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import fs from "node:fs/promises";
 import ExcelJS from "exceljs";
 import { hash } from "bcryptjs";
 import { app } from "../../src/app.js";
@@ -20,12 +19,7 @@ let doctorUserId;
 let secretaryUserId;
 let appointmentId;
 let scheduleAppointmentId;
-let reportId;
-let reportPath;
 let reportMedicalRequestId;
-/* Reports generated beyond the first one. Every entry is cleaned up in the
-   finally block, or the suite leaves files behind in server/storage/exports. */
-const extraReports = [];
 let priceRuleId;
 
 async function request(path, options = {}) {
@@ -528,17 +522,13 @@ try {
       dateTo: dateText,
     }),
   });
-  reportId = generated.report.id;
-  assert.equal(generated.report.status, "READY");
-  const reportRecord = await prisma.report.findUniqueOrThrow({
-    where: { id: reportId },
+  const reportCountBeforeExport = await prisma.report.count({ where: { generatedById: staffUserId } });
+  assert.ok(generated.report.exportToken);
+  assert.equal(generated.report.id, undefined);
+  const download = await fetch(`${baseUrl}/staff/reports/export`, {
+    method: "POST", headers: { ...staffHeaders, "Content-Type": "application/json" },
+    body: JSON.stringify({ token: generated.report.exportToken, format: "XLSX" }),
   });
-  reportPath = reportRecord.storagePath;
-  assert.equal((await fs.stat(reportPath)).isFile(), true);
-  const download = await fetch(
-    `${baseUrl}/staff/reports/${reportId}/download`,
-    { headers: staffHeaders },
-  );
   assert.equal(download.status, 200);
   assert.match(download.headers.get("content-type"), /spreadsheetml\.sheet/u);
   const workbook = new ExcelJS.Workbook();
@@ -547,23 +537,15 @@ try {
   assert.match(sheetText, /Amount Due/u);
   assert.match(sheetText, /Operations Patient/u);
 
-  /* Generates a report and remembers it so the finally block can remove both
-     the row and the file it wrote. Returns the downloaded worksheet. */
+  // Export the exact preview directly, without creating a report register entry.
   async function generateReportExcel(type, filters = {}) {
     const response = await request("/staff/reports", {
-      method: "POST",
-      headers: staffHeaders,
-      body: JSON.stringify({ type, format: "XLSX", ...filters }),
+      method: "POST", headers: staffHeaders, body: JSON.stringify({ type, ...filters }),
     });
-    assert.equal(response.report.status, "READY");
-    const record = await prisma.report.findUniqueOrThrow({
-      where: { id: response.report.id },
+    const file = await fetch(`${baseUrl}/staff/reports/export`, {
+      method: "POST", headers: { ...staffHeaders, "Content-Type": "application/json" },
+      body: JSON.stringify({ token: response.report.exportToken, format: "XLSX" }),
     });
-    extraReports.push({ id: record.id, path: record.storagePath });
-    const file = await fetch(
-      `${baseUrl}/staff/reports/${response.report.id}/download`,
-      { headers: staffHeaders },
-    );
     assert.equal(file.status, 200);
     const exported = new ExcelJS.Workbook();
     await exported.xlsx.load(Buffer.from(await file.arrayBuffer()));
@@ -621,38 +603,12 @@ try {
     headers: staffHeaders,
     body: JSON.stringify({ type: "APPOINTMENTS", format: "PDF" }),
   });
-  assert.equal(pdfReport.report.status, "READY");
-  assert.equal(pdfReport.report.format, "PDF");
-  const pdfRecord = await prisma.report.findUniqueOrThrow({
-    where: { id: pdfReport.report.id },
+  assert.ok(pdfReport.report.exportToken);
+  assert.equal(await prisma.report.count({ where: { generatedById: staffUserId } }), reportCountBeforeExport);
+  const pdfDownload = await fetch(`${baseUrl}/staff/reports/export`, {
+    method: "POST", headers: { ...staffHeaders, "Content-Type": "application/json" },
+    body: JSON.stringify({ token: pdfReport.report.exportToken, format: "PDF" }),
   });
-  extraReports.push({ id: pdfRecord.id, path: pdfRecord.storagePath });
-  assert.match(pdfRecord.fileName, /\.pdf$/u);
-  assert.equal((await fs.stat(pdfRecord.storagePath)).isFile(), true);
-
-  const firstReportPage = await request("/staff/reports?limit=2&summary=true", {
-    headers: staffHeaders,
-  });
-  assert.equal(firstReportPage.reports.length, 2);
-  assert.ok(firstReportPage.nextCursor);
-  assert.equal(firstReportPage.summary.readyCount, extraReports.length + 1);
-  const secondReportPage = await request(
-    `/staff/reports?limit=2&cursor=${firstReportPage.nextCursor}`,
-    { headers: staffHeaders },
-  );
-  assert.equal(secondReportPage.reports.length, 2);
-  assert.ok(secondReportPage.reports.every((report) =>
-    firstReportPage.reports.every((first) => first.id !== report.id)));
-  const filteredReports = await request(
-    "/staff/reports?type=APPOINTMENTS&format=PDF&limit=10",
-    { headers: staffHeaders },
-  );
-  assert.deepEqual(filteredReports.reports.map((report) => report.id), [pdfReport.report.id]);
-
-  const pdfDownload = await fetch(
-    `${baseUrl}/staff/reports/${pdfReport.report.id}/download`,
-    { headers: staffHeaders },
-  );
   assert.equal(pdfDownload.status, 200);
   assert.match(pdfDownload.headers.get("content-type"), /application\/pdf/u);
   const pdfBytes = Buffer.from(await pdfDownload.arrayBuffer());
@@ -675,12 +631,6 @@ try {
   );
 } finally {
   if (server) await new Promise((resolve) => server.close(resolve));
-  if (reportPath) await fs.rm(reportPath, { force: true });
-  if (reportId) await prisma.report.deleteMany({ where: { id: reportId } });
-  for (const extra of extraReports) {
-    if (extra.path) await fs.rm(extra.path, { force: true });
-    await prisma.report.deleteMany({ where: { id: extra.id } });
-  }
   if (staffUserId) {
     await prisma.auditTrail.deleteMany({ where: { actorUserId: staffUserId } });
   }

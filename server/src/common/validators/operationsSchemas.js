@@ -161,6 +161,11 @@ export const createReportSchema = z
     { path: ["channel"], message: "Payment method applies only to payment reports." },
   );
 
+export const exportReportPreviewSchema = z.object({
+  token: z.string().min(1).max(900_000),
+  format: z.enum(["XLSX", "PDF"]),
+}).strict();
+
 export const reportQuerySchema = z.object({
   view: z.enum(["ACTIVE", "ARCHIVED"]).default("ACTIVE"),
   // Retain the retired type for queries over previously generated exports.

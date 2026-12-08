@@ -46,7 +46,7 @@ This figure illustrates the User Management Module, which consists of User Direc
 
 ### 1.2.1 User Directory
 
-The User Directory submodule displays managed user accounts with the user's name, email address, role, contact number, status, creation date, and available access-control actions. The directory supports searching by name or email and filtering by role and account status, including Patient, Doctor, Doctor Secretary, OPD Staff, Administrator, Active, Inactive, Suspended, and Archived records.
+The User Directory submodule displays managed user accounts with the user's name, email address, role, contact number, status, and creation date. Selecting an account row opens its management dialog. The administrator's own account and archived accounts cannot be opened from the list; archived accounts are restored from Archive Management, which the directory links to whenever the current page lists one. The directory supports searching by name or email and filtering by role and account status, including Patient, Doctor, Doctor Secretary, OPD Staff, Administrator, Active, Inactive, Suspended, and Archived records. Search text and filters apply as they are entered or changed, so the directory has no separate Search button.
 
 Manage specializations appears beside Add personnel in the page header and opens the existing specialization management dialog directly. Administrators can add or remove specialization and sub-specialization choices through the same catalog used by personnel forms. Saved doctor profiles retain historical values when an option is removed.
 

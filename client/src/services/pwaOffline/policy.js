@@ -1,7 +1,7 @@
 const personnelRoles = new Set(["OPD_STAFF", "DOCTOR_SECRETARY", "DOCTOR"]);
 const queueSessionStatusPath = /^\/doctor\/queue-sessions\/([^/]+)\/status$/;
 const readRoutes = [
-  /^\/staff\/(profile|doctors|patients|appointments|visit-monitor\/(queues|dates)|payments|reports)$/,
+  /^\/staff\/(profile|doctors|patients|appointments|visit-monitor\/(queues|dates)|payments)$/,
   /^\/staff\/doctors\/[^/]+\/concerns$/,
   /^\/doctor\/(profile|profile\/signature|profile\/picture|schedules|unavailability|appointments|patients|walk-in-patients|medical-requests|payments|payments\/history|price-rules|managed-price-rules|managed-concerns|priority-requests|certificates|certificates\/patients)$/,
   /^\/doctor\/appointments\/[^/]+\/patient$/,
@@ -62,7 +62,6 @@ export function commandKind(config, user) {
   const role = roleOf(user);
   const body = config.data ?? {};
   if (method === "post" && path === "/staff/walk-ins" && role === "OPD_STAFF") return "walkIn";
-  if (method === "post" && path === "/staff/reports" && role === "OPD_STAFF") return "report";
   if (method === "post" && path === "/doctor/walk-ins" && role === "DOCTOR_SECRETARY" && body.existingPatientId) return "walkIn";
   if (role === "DOCTOR_SECRETARY") {
     if (method === "post" && path === "/doctor/managed-concerns") return "concernCreate";

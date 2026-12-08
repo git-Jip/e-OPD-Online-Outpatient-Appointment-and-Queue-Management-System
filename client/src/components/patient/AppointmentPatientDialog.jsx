@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { FormDialog } from "../common/FormDialog.jsx";
 import { PatientRecordDetails } from "./PatientRecordModal.jsx";
+import { PatientPrintActions } from "./PatientPrintActions.jsx";
 import { getApiError } from "../../services/api.js";
 import { getAppointmentPatient } from "../../services/doctorModuleService.js";
 
@@ -43,6 +44,7 @@ export function AppointmentPatientDialog({ appointment, onClose }) {
       description="Patient information"
       scrollBody
       maxWidthClassName="max-w-5xl"
+      footer={result?.patient ? <div className="flex justify-end"><PatientPrintActions key={result.patient.id} patient={result.patient} /></div> : null}
     >
       {result?.patient ? (
         <PatientRecordDetails patient={result.patient} showVisitHistory />

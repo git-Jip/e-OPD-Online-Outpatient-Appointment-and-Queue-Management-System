@@ -30,6 +30,7 @@ import {
   deleteGeneratedReport,
   downloadReport,
   generateReport,
+  exportGeneratedPreview,
   getPayments,
   getReports,
   restoreGeneratedReport,
@@ -134,6 +135,7 @@ staffRouter.patch("/appointments/:id", processAppointment);
 staffRouter.get("/payments", getPayments);
 staffRouter.get("/reports", getReports);
 staffRouter.post("/reports", generateReport);
+staffRouter.post("/reports/export", exportGeneratedPreview);
 staffRouter.post("/reports/:id/archive", archiveGeneratedReport);
 staffRouter.post("/reports/:id/restore", restoreGeneratedReport);
 staffRouter.delete("/reports/:id", deleteGeneratedReport);
