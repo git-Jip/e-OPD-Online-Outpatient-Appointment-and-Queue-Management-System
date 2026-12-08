@@ -1,4 +1,4 @@
-// Run from the repository root: node tests/browser/medical-certificate-records.test.mjs
+// Run from the repository root: node tests/browser/medical-certificate-workspace.test.mjs
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import fs from "node:fs/promises";
@@ -11,9 +11,7 @@ import { CUSTOM_CERTIFICATE_TEMPLATE, PREDEFINED_CERTIFICATE_TEMPLATE, createEmp
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const { createServer } = await import(pathToFileURL(path.join(root, "client/node_modules/vite/dist/node/index.js")));
-const { default: react } = await import(pathToFileURL(path.join(root, "client/node_modules/@vitejs/plugin-react/dist/index.js")));
-const { default: tailwindcss } = await import(pathToFileURL(path.join(root, "client/node_modules/@tailwindcss/vite/dist/index.mjs")));
-const temporaryDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "eopd-certificate-records-browser-"));
+const temporaryDirectory = await fs.mkdtemp(path.join(os.tmpdir(), "eopd-certificate-workspace-browser-"));
 const entry = `
   import React from 'react';
   import {createRoot} from 'react-dom/client';
@@ -33,7 +31,8 @@ const entry = `
   );
 `;
 const server = await createServer({
-  configFile: false,
+  configFile: path.join(root, "client/vite.config.js"),
+  configLoader: "runner",
   root: path.join(root, "client"),
   cacheDir: path.join(temporaryDirectory, "vite-cache"),
   logLevel: "error",
@@ -60,7 +59,7 @@ const server = await createServer({
         res.end(await instance.transformIndexHtml(req.url, '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module" src="/medical-certificate-fixture.jsx"></script></body></html>'));
       });
     },
-  }, react(), tailwindcss()],
+  }],
   resolve: { dedupe: ["react", "react-dom"] },
   server: { hmr: false, host: "127.0.0.1", port: 0, fs: { allow: [root, temporaryDirectory, await fs.realpath(path.join(root, "client/node_modules"))] } },
   optimizeDeps: { entries: [], include: ["react", "react-dom/client", "react-router-dom", "axios"] },
@@ -103,7 +102,6 @@ try {
   const unexpected = [];
   const writes = [];
   const reads = [];
-  const recordQueries = [];
   const urls = { created: [], revoked: [] };
   await page.exposeFunction("recordCertificateUrl", (action, url) => urls[action].push(url));
   await page.addInitScript(() => {
@@ -137,13 +135,6 @@ try {
   let failNextEditorRead = false;
   let retryCreation;
   let patientRequests = [];
-  let failNextDraftDelete = false;
-  let draftDeleteGate;
-  let failNextIssuedDelete = false;
-  const inView = (row, status) => status === "ARCHIVED"
-    ? row.status === "ISSUED" && Boolean(row.archivedAt)
-    : !row.archivedAt && (!status || row.status === status);
-  const counts = () => Object.fromEntries(["DRAFT", "READY_FOR_RELEASE", "ISSUED", "ARCHIVED"].map((status) => [status, [...rows.values()].filter((row) => inView(row, status)).length]));
   function createFixture(id, input) {
     const patient = patients.find((item) => item.id === input.patientId);
     const appointment = patient.visits.find((visit) => visit.id === input.appointmentId) ?? null;
@@ -193,25 +184,6 @@ try {
       const selected = patients.filter((patient) => patient.name.toLowerCase().includes(search));
       return route.fulfill({ json: { doctor, signature: profileSignature, patients: selected, pagination: { page: 1, pageSize: 20, total: selected.length, totalPages: 1 } } });
     }
-    if (url.pathname === "/api/doctor/certificates" && method === "GET") {
-      const status = url.searchParams.get("status");
-      const search = (url.searchParams.get("search") ?? "").toLowerCase();
-      const requestedPage = Number(url.searchParams.get("page") ?? 1);
-      const pageSize = Number(url.searchParams.get("pageSize") ?? 10);
-      recordQueries.push({ status, search, page: requestedPage, pageSize });
-      const matching = [...rows.values()].filter((row) => inView(row, status)
-        && `${row.patient.name} ${row.purpose}`.toLowerCase().includes(search));
-      const totalPages = Math.ceil(matching.length / pageSize);
-      const currentPage = Math.min(requestedPage, Math.max(totalPages, 1));
-      const first = (currentPage - 1) * pageSize;
-      const certificates = matching.slice(first, first + pageSize).map((row) => ({ ...row,
-        revision: editors.get(row.id).revision,
-        canDeleteDraft: row.status === "DRAFT" && !row.documentAvailable && !editors.get(row.id).versions.length,
-      }));
-      return route.fulfill({ json: {
-        certificates, counts: counts(), pagination: { page: currentPage, pageSize, total: matching.length, totalPages },
-      } });
-    }
     if (url.pathname === "/api/doctor/certificates/preview" && method === "POST") {
       writes.push({ action: "unsaved-preview", input: request.postDataJSON() });
       return route.fulfill({ contentType: "application/pdf", body: pdf });
@@ -257,30 +229,6 @@ try {
         if (failNextEditorRead) { failNextEditorRead = false; return route.fulfill({ status: 503, json: { message: "Certificate details could not be loaded. Please try again." } }); }
         return route.fulfill({ json: { ...editor, signature: editor.status === "ISSUED" ? editor.draft.signatureImage : profileSignature } });
       }
-      if (method === "GET" && action === "document") return route.fulfill({ contentType: "application/pdf", body: pdf });
-      if (method === "POST" && action === "archive") {
-        assert.equal(record.status, "ISSUED");
-        writes.push({ action, id });
-        if (failNextIssuedDelete) {
-          failNextIssuedDelete = false;
-          return route.fulfill({ status: 503, json: { message: "Could not delete this certificate from your list. Try again." } });
-        }
-        record.archivedAt = "2026-10-30T03:15:00Z";
-        return route.fulfill({ json: { certificate: record } });
-      }
-      if (method === "DELETE" && !action) {
-        const input = request.postDataJSON();
-        writes.push({ action: "delete-draft", id, input });
-        assert.equal(input.revision, editor.revision, "Delete must use the revision captured from the record.");
-        if (draftDeleteGate) await draftDeleteGate.promise;
-        if (failNextDraftDelete) {
-          failNextDraftDelete = false;
-          return route.fulfill({ status: 409, json: { message: "This draft changed. Reload it before deleting." } });
-        }
-        assert.equal(record.status, "DRAFT"); assert.equal(editor.versions.length, 0);
-        rows.delete(id); editors.delete(id);
-        return route.fulfill({ json: { certificateId: id, message: "Draft deleted." } });
-      }
       if (method === "PATCH" && action === "layout") {
         const input = request.postDataJSON();
         writes.push({ action, id, input });
@@ -325,15 +273,6 @@ try {
   });
   const baseUrl = `http://127.0.0.1:${server.httpServer.address().port}`;
   const workspace = page.getByRole("region", { name: "Certificate workspace", exact: true });
-  const records = page.getByRole("region", { name: "Certificate records", exact: true });
-  const moreActions = (row, patientName) => row.getByRole("button", { name: `More actions for ${patientName}`, exact: true });
-  const recordMenu = (patientName) => page.getByRole("menu", { name: `Certificate actions for ${patientName}`, exact: true });
-  async function chooseRecordAction(row, patientName, action) {
-    await moreActions(row, patientName).click();
-    const menu = recordMenu(patientName);
-    await menu.getByRole("menuitem", { name: action, exact: true }).click();
-    await expect(menu).toHaveCount(0);
-  }
   const statement = workspace.getByRole("textbox", { name: "Findings and diagnosis", exact: true });
   const body = workspace.getByRole("textbox", { name: "Certificate body", exact: true });
   const toolbar = workspace.getByRole("group", { name: "Certificate formatting", exact: true });
@@ -354,6 +293,8 @@ try {
   const signatureImage = workspace.getByRole("img", { name: "Doctor certificate signature", exact: true });
   const signatureCanvas = workspace.getByLabel("Draw your signature", { exact: true });
   const saveSignature = workspace.getByRole("button", { name: "Save signature", exact: true });
+  let failEditorLoad = true;
+  await page.route(/\/CertificateBodyEditor\.jsx(?:\?.*)?$/u, route => failEditorLoad ? route.abort() : route.continue());
   async function drawSignature(canvas) {
     await canvas.scrollIntoViewIfNeeded();
     const bounds = await canvas.boundingBox();
@@ -371,6 +312,14 @@ try {
     assert.ok(bounds && bounds.x >= -1 && bounds.x + bounds.width <= page.viewportSize().width + 1);
   }
   await page.goto(`${baseUrl}/doctor/medical-requests`);
+  await blankLayout.click();
+  const editorFailure = workspace.getByRole("alert").filter({ hasText: "The certificate editor could not load." });
+  await expect(editorFailure).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Certificates & Requests", exact: true })).toBeVisible();
+  await expect(patientName).toBeVisible();
+  assert.deepEqual(writes, [], "A failed editor load must not save or change a certificate.");
+  failEditorLoad = false;
+  await Promise.all([page.waitForEvent("load"), editorFailure.getByRole("button", { name: "Reload page", exact: true }).click()]);
   await expect(page.getByRole("tab", { name: "Certificates", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(workspace).toBeVisible();
   await expect(predefinedLayout).toBeChecked();
@@ -397,7 +346,6 @@ try {
   await expect(workspace.getByRole("listbox")).toHaveCount(0);
   await expect(preview).toHaveCount(0);
   await expect(workspace.getByRole("img", { name: "Doctor certificate signature", exact: true })).toBeVisible();
-  await expect(records.getByRole("tab", { name: /^Drafts 0$/ })).toBeVisible();
   await expect(page.getByRole("region", { name: "Patient requests", exact: true })).toHaveCount(0);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^(Create|Start)( medical)? certificate$/i })).toHaveCount(0);
@@ -498,19 +446,13 @@ try {
   await expect(previewDialog).toHaveCount(0);
   await expect(workspace.getByRole("button", { name: "Preview PDF", exact: true })).toBeFocused();
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
-  await expect(workspace.getByRole("status")).toHaveText("Draft saved in Certificate records → Drafts.");
+  await expect(workspace.getByRole("status")).toHaveText("Draft saved.");
   await expect(patientName).toHaveAttribute("readonly", "");
   assert.equal(rows.size, 1); assert.equal(rows.get("certificate-1").requestId, null);
   assert.equal(editors.get("certificate-1").draft.statement, initialText);
   assert.equal(editors.get("certificate-1").draft.template, CUSTOM_CERTIFICATE_TEMPLATE);
   assert.deepEqual(editors.get("certificate-1").draft.body, previewBody);
-  await expect(records.getByRole("tab", { name: /^Drafts 1$/ })).toBeVisible();
-  await expect(records.getByRole("row").filter({ hasText: "Amelia Garcia" }).getByRole("button", { name: "Resume", exact: true })).toBeVisible();
 
-  await workspace.getByRole("button", { name: "New certificate", exact: true }).click();
-  await expect(predefinedLayout).toBeChecked();
-  await expect(statement).toHaveValue("");
-  await records.getByRole("row").filter({ hasText: "Amelia Garcia" }).getByRole("button", { name: "Resume", exact: true }).click();
   await expect(body.locator("strong")).toHaveText(initialText);
   await expect(blankLayout).toBeChecked();
   await expect(predefinedLayout).toBeEnabled();
@@ -599,7 +541,7 @@ try {
   await expect(body).toHaveText(unsaved);
   forceConflict = false;
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
-  await expect(workspace.getByRole("status")).toHaveText("Draft saved in Certificate records → Drafts.");
+  await expect(workspace.getByRole("status")).toHaveText("Draft saved.");
   await confirm.check(); finalizeGate = deferred();
   await finish.click();
   await expect(workspace.getByRole("button", { name: "Finishing...", exact: true })).toBeDisabled();
@@ -611,80 +553,9 @@ try {
   await expect(confirm).not.toBeChecked();
   await expect(workspace.getByText("With secretary", { exact: true })).toBeVisible();
   await expect(layoutOptions).toHaveCount(0);
-  await records.getByRole("tab", { name: /^With secretary 1$/ }).click();
-  const readyRow = records.getByRole("row").filter({ hasText: "Amelia Garcia" });
-  await expect(readyRow.getByRole("button", { name: "Resume", exact: true })).toBeVisible();
-  await expect(readyRow.getByRole("button", { name: "View PDF", exact: true })).toHaveCount(0);
-  await expect(readyRow.getByText("Secretary handles payment and delivery", { exact: true })).toBeVisible();
-  await expect(readyRow.getByRole("button", { name: "Release", exact: true })).toHaveCount(0);
-  const readyMoreActions = moreActions(readyRow, "Amelia Garcia");
-  const ameliaMenu = recordMenu("Amelia Garcia");
-  await readyMoreActions.focus();
-  await page.keyboard.press("Enter");
-  await expect(ameliaMenu).toBeVisible();
-  await expect(ameliaMenu.getByRole("menuitem", { name: "Delete draft", exact: true })).toHaveCount(0);
-  await expect(ameliaMenu.getByRole("menuitem", { name: "Delete", exact: true })).toHaveCount(0);
-  const viewPdfItem = ameliaMenu.getByRole("menuitem", { name: "View PDF", exact: true });
-  await expect(viewPdfItem).toBeFocused();
-  await page.keyboard.press("ArrowDown");
-  await expect(ameliaMenu.getByRole("menuitem", { name: "Download", exact: true })).toBeFocused();
-  await page.keyboard.press("ArrowUp");
-  await expect(viewPdfItem).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(ameliaMenu).toHaveCount(0);
-  await expect(readyMoreActions).toBeFocused();
-  await chooseRecordAction(readyRow, "Amelia Garcia", "View PDF");
-  const documentDialog = page.getByRole("dialog");
-  await expect(documentDialog.getByTitle("Certificate record PDF")).toHaveAttribute("src", /^blob:/);
-  const recordPreviewUrl = await documentDialog.getByTitle("Certificate record PDF").getAttribute("src");
-  await documentDialog.getByRole("button", { name: "Close", exact: true }).last().click();
-  await expect.poll(() => urls.revoked.includes(recordPreviewUrl)).toBe(true);
-  const downloadEvent = page.waitForEvent("download");
-  await chooseRecordAction(readyRow, "Amelia Garcia", "Download");
-  assert.match((await downloadEvent).suggestedFilename(), /^MC-.*\.pdf$/);
-  await page.clock.fastForward(1100);
-  rows.get("certificate-1").payment.status = "VERIFIED";
-  await records.getByRole("tab", { name: /^Drafts 0$/ }).click();
-  await records.getByRole("tab", { name: /^With secretary 1$/ }).click();
-  await expect(readyRow.getByText("Payment verified. Secretary handles delivery.", { exact: true })).toBeVisible();
-  await expect(readyRow.getByRole("button", { name: "Release", exact: true })).toHaveCount(0);
-  // Delivery happens in the secretary's workspace; the doctor's copy updates on refresh.
-  rows.get("certificate-1").status = editors.get("certificate-1").status = "ISSUED";
-  rows.get("certificate-1").issuedAt = "2026-10-30T03:00:00Z";
-  editors.get("certificate-1").context.canEdit = false;
-  await page.evaluate(() => globalThis.dispatchEvent(new globalThis.Event("certificate-fixture-refresh")));
-  await records.getByRole("tab", { name: /^Sent \/ completed 1$/ }).click();
-  assert.equal(writes.filter((write) => write.action === "release").length, 0);
-  const issuedRow = records.getByRole("row").filter({ hasText: "Amelia Garcia" });
-  await expect(moreActions(issuedRow, "Amelia Garcia")).toBeVisible();
-  await expect(issuedRow.getByRole("button", { name: "View details", exact: true })).toHaveCount(0);
-  await expect(records.getByRole("tab", { name: /^Archived/u })).toHaveCount(0);
-  await moreActions(issuedRow, "Amelia Garcia").click();
-  await expect(ameliaMenu).toBeVisible();
-  await page.screenshot({ path: path.join(temporaryDirectory, "certificate-records-menu-desktop.png") });
-  await expect(ameliaMenu.getByRole("menuitem", { name: "Delete draft", exact: true })).toHaveCount(0);
-  await expect(ameliaMenu.getByRole("menuitem", { name: "Delete", exact: true })).toBeVisible();
-  await expect(ameliaMenu.getByRole("menuitem", { name: "Download", exact: true })).toBeVisible();
-  await expect(ameliaMenu.getByRole("menuitem", { name: "Print", exact: true })).toBeVisible();
-  await ameliaMenu.getByRole("menuitem", { name: "View PDF", exact: true }).click();
-  await expect(ameliaMenu).toHaveCount(0);
-  await expect(documentDialog.getByTitle("Certificate record PDF")).toHaveAttribute("src", /^blob:/);
-  await documentDialog.getByRole("button", { name: "Close", exact: true }).last().click();
-  await chooseRecordAction(issuedRow, "Amelia Garcia", "View details");
-  await expect(body).toHaveAttribute("contenteditable", "false");
-  await expect(layoutOptions).toHaveCount(0);
-  await expect(toolbar).toHaveCount(0);
-  await expect(workspace.getByRole("checkbox")).toHaveCount(0);
-  await expect(workspace.getByRole("button", { name: "Save draft", exact: true })).toHaveCount(0);
-  await expect(workspace.getByRole("img", { name: "Doctor certificate signature", exact: true })).toBeVisible();
-  const issuedSignatureDataUrl = editors.get("certificate-1").draft.signatureImage.dataUrl;
-  await expect(signatureImage).toHaveAttribute("src", issuedSignatureDataUrl);
-  await expect(signatureCanvas).toHaveCount(0);
-  await expect(workspace.locator('input[type="file"]')).toHaveCount(0);
-  await expect(workspace.getByRole("button", { name: /^(Upload|Change) signature$/ })).toHaveCount(0);
-  await expect.poll(() => urls.revoked.includes(firstPreviewUrl)).toBe(true);
 
   await workspace.getByRole("button", { name: "New certificate", exact: true }).click();
+  await expect.poll(() => urls.revoked.includes(firstPreviewUrl)).toBe(true);
   await blankLayout.check();
   await patientName.fill("Tomas");
   await workspace.getByRole("option", { name: /Tomas Dela Cruz/ }).click();
@@ -727,13 +598,13 @@ try {
   await expect(workspace.getByRole("button", { name: "Restore my unsaved draft", exact: true })).toBeVisible();
   await workspace.getByRole("button", { name: "Restore my unsaved draft", exact: true }).click();
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
-  await expect(workspace.getByRole("status")).toHaveText("Draft saved in Certificate records → Drafts.");
+  await expect(workspace.getByRole("status")).toHaveText("Draft saved.");
   assert.equal(editors.get("certificate-2").draft.statement, pickupText);
   assert.deepEqual(editors.get("certificate-2").draft.body, pickupBody, "Retry recovery must retain the formatted body.");
   await expect(body.locator("ol li")).toHaveText(pickupText);
   assert.equal(rows.get("certificate-2").deliveryMethod, "HOSPITAL_PICKUP");
   assert.equal(rows.get("certificate-2").appointment, null);
-  await fits(); await page.screenshot({ path: path.join(temporaryDirectory, "certificate-records-desktop.png"), fullPage: true });
+  await fits(); await page.screenshot({ path: path.join(temporaryDirectory, "certificate-workspace-desktop.png"), fullPage: true });
 
   patientRequests = [{ id: "request-patient", requestType: "MEDICAL_CERTIFICATE", status: "PENDING", hasSavedCertificate: true, purpose: "Patient requested certificate", details: "",
     patient: patients[0], appointment: null, document: null, deliveryMethod: "ONLINE", createdAt: "2026-10-30T02:00:00Z", payment: null }];
@@ -755,7 +626,7 @@ try {
   await expect(workspace.getByText("Retain these existing recommendations.", { exact: true })).toBeVisible();
   await statement.fill("The updated scope must not discard the saved certificate details.");
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
-  await expect(workspace.getByRole("status")).toHaveText("Draft saved in Certificate records → Drafts.");
+  await expect(workspace.getByRole("status")).toHaveText("Draft saved.");
   assert.equal(editors.get("from-request").draft.recommendations, "Retain these existing recommendations.");
   assert.equal(editors.get("from-request").draft.issueDate, "2026-10-29");
   assert.equal(editors.get("from-request").draft.validUntil, "2026-11-15");
@@ -775,7 +646,7 @@ try {
   await restCount.fill("2");
   await restUnit.selectOption("MONTH");
   await saveDraft.click();
-  await expect(workspace.getByRole("status")).toHaveText("Draft saved in Certificate records → Drafts.");
+  await expect(workspace.getByRole("status")).toHaveText("Draft saved.");
   assert.deepEqual(editors.get("from-request").draft.restPeriod, { type: "DURATION", count: 2, unit: "MONTH" });
   await restMode.selectOption("DATE_RANGE");
   await expect(restCount).toHaveCount(0);
@@ -790,15 +661,15 @@ try {
   await expect(workspace.getByRole("alert")).toHaveText("Rest End cannot be before Rest Start.");
   await restTo.fill(restDates.from);
   await saveDraft.click();
-  await expect(workspace.getByRole("status")).toHaveText("Draft saved in Certificate records → Drafts.");
+  await expect(workspace.getByRole("status")).toHaveText("Draft saved.");
   assert.deepEqual(editors.get("from-request").draft.restPeriod, { ...restDates, to: restDates.from });
   await restTo.fill(restDates.to);
   await saveDraft.click();
-  await expect(workspace.getByRole("status")).toHaveText("Draft saved in Certificate records → Drafts.");
+  await expect(workspace.getByRole("status")).toHaveText("Draft saved.");
   assert.deepEqual(editors.get("from-request").draft.restPeriod, restDates);
   await restMode.selectOption("NONE");
   await saveDraft.click();
-  await expect(workspace.getByRole("status")).toHaveText("Draft saved in Certificate records → Drafts.");
+  await expect(workspace.getByRole("status")).toHaveText("Draft saved.");
   assert.equal(editors.get("from-request").draft.restPeriod, null);
 
   await workspace.getByRole("button", { name: "New certificate", exact: true }).click();
@@ -842,122 +713,9 @@ try {
   await expect(body).toHaveText("A statement may be saved without a signature but cannot be finished.");
   await confirm.check(); await expect(finish).toBeEnabled();
   await page.setViewportSize({ width: 390, height: 844 }); await fits();
-  await page.screenshot({ path: path.join(temporaryDirectory, "certificate-records-mobile.png"), fullPage: true });
+  await page.screenshot({ path: path.join(temporaryDirectory, "certificate-workspace-mobile.png"), fullPage: true });
   await page.goto(`${baseUrl}/doctor/medical-requests`);
   await expect.poll(() => urls.created.every((url) => urls.revoked.includes(url))).toBe(true);
-  profileSignature = { ...changedSignature, revision: signatureRevision + 1 };
-  assert.equal(editors.get("certificate-1").draft.signatureImage.dataUrl, issuedSignatureDataUrl, "Changing the signature saved for future certificates cannot alter the issued snapshot.");
-  await page.goto(`${baseUrl}/doctor/medical-requests`);
-  await records.getByRole("tab", { name: /^Sent \/ completed 1$/ }).click();
-  await chooseRecordAction(records.getByRole("row").filter({ hasText: "Amelia Garcia" }), "Amelia Garcia", "View details");
-  await expect(signatureImage).toHaveAttribute("src", issuedSignatureDataUrl);
-  await expect(body).toHaveAttribute("contenteditable", "false");
-  await expect(signatureCanvas).toHaveCount(0);
-  await expect(workspace.getByRole("button", { name: /^(Upload|Change) signature$/ })).toHaveCount(0);
-
-  const issuedDeleteDialog = page.getByRole("alertdialog", { name: "Delete certificate?", exact: true });
-  const issuedDeleteButton = issuedDeleteDialog.getByRole("button", { name: "Delete", exact: true });
-  const issuedDeleteWrites = () => writes.filter((write) => write.action === "archive");
-  await chooseRecordAction(issuedRow, "Amelia Garcia", "Delete");
-  await expect(issuedDeleteDialog).toContainText("Amelia Garcia");
-  await expect(issuedDeleteDialog).toContainText(/signed (PDF|certificate)/iu);
-  await issuedDeleteDialog.getByRole("button", { name: "Keep certificate", exact: true }).click();
-  await expect(issuedDeleteDialog).toHaveCount(0);
-  assert.equal(issuedDeleteWrites().length, 0);
-
-  await chooseRecordAction(issuedRow, "Amelia Garcia", "Delete");
-  await page.evaluate(() => globalThis.setCertificateFixtureConnection(false));
-  await issuedDeleteButton.click();
-  await expect(issuedDeleteDialog.getByRole("alert")).toHaveText(/Reconnect.*delete/iu);
-  assert.equal(issuedDeleteWrites().length, 0);
-  await page.evaluate(() => globalThis.setCertificateFixtureConnection(true));
-  failNextIssuedDelete = true;
-  await issuedDeleteButton.click();
-  await expect(issuedDeleteDialog.getByRole("alert")).toHaveText("Could not delete this certificate from your list. Try again.");
-  await expect(issuedRow).toBeVisible();
-  assert.equal(rows.get("certificate-1").archivedAt, null);
-
-  const signedEditor = globalThis.structuredClone(editors.get("certificate-1"));
-  const signedRecord = globalThis.structuredClone(rows.get("certificate-1"));
-  await issuedDeleteButton.click();
-  await expect(issuedDeleteDialog).toHaveCount(0);
-  await expect(records.getByRole("status")).toHaveText("Certificate deleted from your list.");
-  await expect(issuedRow).toHaveCount(0);
-  await expect(records.getByRole("tab", { name: "Sent / completed 0", exact: true })).toBeVisible();
-  assert.deepEqual(issuedDeleteWrites(), [
-    { action: "archive", id: "certificate-1" }, { action: "archive", id: "certificate-1" },
-  ]);
-  assert.deepEqual(editors.get("certificate-1"), signedEditor);
-  assert.deepEqual(rows.get("certificate-1"), { ...signedRecord, archivedAt: "2026-10-30T03:15:00Z" });
-  await page.goto(`${baseUrl}/doctor/medical-requests`);
-  await records.getByRole("tab", { name: "Sent / completed 0", exact: true }).click();
-  await expect(records.getByText("No certificates in this view.")).toBeVisible();
-  await expect(records.getByRole("tab", { name: /^Archived/u })).toHaveCount(0);
-  assert.ok(recordQueries.every((query) => query.status !== "ARCHIVED"));
-
-  for (const [id, purpose] of [["delete-active", "Draft deletion active"], ["delete-other", "Draft deletion other"], ["delete-history", "Draft with generated history"]]) {
-    createFixture(id, { patientId: "no-visits", purpose, deliveryMethod: "ONLINE" });
-    editors.get(id).draft = { template: "PATIENT_SCOPE_V1", statement: `Saved scope for ${purpose}.`, recommendations: "", issueDate: "2026-10-30", validUntil: "", signature: [] };
-    editors.get(id).revision = 7;
-  }
-  editors.get("delete-history").versions.push({ id: "protected-version", certificateNumber: "MC-EXISTING", createdAt: "2026-10-30T02:00:00Z" });
-  editors.get("delete-history").context.canChangeLayout = false;
-  await records.getByRole("tab", { name: /^Drafts / }).click();
-  const activeDeleteRow = records.getByRole("row").filter({ hasText: "Draft deletion active" });
-  const otherDeleteRow = records.getByRole("row").filter({ hasText: "Draft deletion other" });
-  const historyDraftRow = records.getByRole("row").filter({ hasText: "Draft with generated history" });
-  const deleteDialog = page.getByRole("alertdialog", { name: "Delete draft?", exact: true });
-  await expect(moreActions(historyDraftRow, "Amelia Garcia")).toHaveCount(0);
-  await activeDeleteRow.getByRole("button", { name: "Resume", exact: true }).click();
-  await expect(statement).toHaveValue("Saved scope for Draft deletion active.");
-  const beforeDeleteCancel = writes.filter((write) => write.action === "delete-draft").length;
-  await moreActions(activeDeleteRow, "Amelia Garcia").click();
-  await expect(ameliaMenu.getByRole("menuitem")).toHaveCount(1);
-  await ameliaMenu.getByRole("menuitem", { name: "Delete draft", exact: true }).click();
-  await expect(ameliaMenu).toHaveCount(0);
-  await expect(deleteDialog).toContainText("Amelia Garcia");
-  await deleteDialog.getByRole("button", { name: "Keep draft", exact: true }).click();
-  await expect(deleteDialog).toHaveCount(0);
-  assert.equal(writes.filter((write) => write.action === "delete-draft").length, beforeDeleteCancel, "Cancelling deletion must not send a request.");
-  await expect(statement).toHaveValue("Saved scope for Draft deletion active.");
-  failNextDraftDelete = true;
-  await chooseRecordAction(activeDeleteRow, "Amelia Garcia", "Delete draft");
-  await deleteDialog.getByRole("button", { name: "Delete draft", exact: true }).click();
-  await expect(deleteDialog).toContainText("This draft changed. Reload it before deleting.");
-  assert.ok(rows.has("delete-active"));
-  await expect(statement).toHaveValue("Saved scope for Draft deletion active.");
-  await deleteDialog.getByRole("button", { name: "Keep draft", exact: true }).click();
-
-  const preservedDeleteScope = "Unsaved scope remains while another patient's draft is deleted.";
-  await statement.fill(preservedDeleteScope);
-  await workspace.getByRole("button", { name: "Change signature", exact: true }).click();
-  await drawSignature(signatureCanvas);
-  const preservedDeleteDrawing = await signatureCanvas.evaluate((canvas) => canvas.toDataURL());
-  await chooseRecordAction(otherDeleteRow, "Amelia Garcia", "Delete draft");
-  draftDeleteGate = deferred();
-  await deleteDialog.getByRole("button", { name: "Delete draft", exact: true }).click();
-  await expect(deleteDialog.getByRole("button", { name: "Working...", exact: true })).toBeDisabled();
-  await expect(deleteDialog.getByRole("button", { name: "Keep draft", exact: true })).toBeDisabled();
-  await page.keyboard.press("Escape"); await expect(deleteDialog).toBeVisible();
-  draftDeleteGate.release(); draftDeleteGate = null;
-  await expect(deleteDialog).toHaveCount(0);
-  await expect(records.getByRole("status")).toHaveText("Draft deleted.");
-  await expect(otherDeleteRow).toHaveCount(0);
-  await expect(patientName).toHaveValue("Amelia Garcia");
-  await expect(statement).toHaveValue(preservedDeleteScope);
-  assert.equal(await signatureCanvas.evaluate((canvas) => canvas.toDataURL()), preservedDeleteDrawing, "Deleting another draft must preserve the current unsaved drawing.");
-  await expect(records.getByRole("tab", { name: `Drafts ${counts().DRAFT}`, exact: true })).toBeVisible();
-
-  await chooseRecordAction(activeDeleteRow, "Amelia Garcia", "Delete draft");
-  await deleteDialog.getByRole("button", { name: "Delete draft", exact: true }).click();
-  await expect(deleteDialog).toHaveCount(0);
-  await expect(activeDeleteRow).toHaveCount(0);
-  await expect(patientName).toHaveValue("");
-  await expect(predefinedLayout).toBeChecked();
-  await expect(statement).toHaveValue("");
-  await expect(signatureCanvas).toHaveCount(0);
-  await expect(records.getByRole("tab", { name: `Drafts ${counts().DRAFT}`, exact: true })).toBeVisible();
-  assert.ok(rows.has("delete-history"), "A draft with a generated version must remain protected.");
 
   patientRequests = [
     { id: "request-predefined", patient: patients[0], deliveryMethod: "ONLINE", status: "PENDING" },
@@ -1007,12 +765,11 @@ try {
       await body.fill("Text saved in the chosen blank certificate.");
     }
     await saveDraft.click();
-    await expect(workspace.getByRole("status")).toHaveText("Draft saved in Certificate records → Drafts.");
+    await expect(workspace.getByRole("status")).toHaveText("Draft saved.");
     assert.equal(editors.get(id).draft.template, template);
   }
 
   const linkedDraftId = "from-request-blank";
-  const linkedDraftRow = records.getByRole("row").filter({ hasText: "Tomas Dela Cruz" }).filter({ hasText: "New requested certificate" });
   const confirmLayoutChange = workspace.getByRole("button", { name: "Change layout", exact: true });
   const unsavedLayoutText = "Keep this unsaved certificate text when cancelling.";
   await body.fill(unsavedLayoutText);
@@ -1033,15 +790,13 @@ try {
   assert.deepEqual(writes.at(-1), { action: "layout", id: linkedDraftId, input: { template: PREDEFINED_CERTIFICATE_TEMPLATE, revision: blankRevision } });
   assert.equal(rows.get(linkedDraftId).requestId, "request-blank");
 
-  await workspace.getByRole("button", { name: "New certificate", exact: true }).click();
-  await linkedDraftRow.getByRole("button", { name: "Resume", exact: true }).click();
   await expect(predefinedLayout).toBeChecked();
   await expect(statement).toHaveValue("");
   await expect(patientName).toHaveValue("Tomas Dela Cruz");
   await statement.fill("Predefined scope saved before choosing Blank again.");
   await restMode.selectOption("DURATION");
   await saveDraft.click();
-  await expect(workspace.getByRole("status")).toHaveText("Draft saved in Certificate records → Drafts.");
+  await expect(workspace.getByRole("status")).toHaveText("Draft saved.");
   const predefinedRevision = editors.get(linkedDraftId).revision;
   await blankLayout.click();
   await confirmLayoutChange.click();
@@ -1052,70 +807,9 @@ try {
   assert.equal(editors.get(linkedDraftId).draft.statement, "");
   assert.equal(editors.get(linkedDraftId).draft.restPeriod, undefined);
 
-  rows.clear();
-  editors.clear();
-  for (let index = 1; index <= 12; index++) {
-    const id = `paged-issued-${index}`;
-    const purpose = index === 1 ? "Pagination issued 01" : `Pagination issued ${String(index).padStart(2, "0")} follow-up`;
-    createFixture(id, { patientId: patients[0].id, purpose, deliveryMethod: "ONLINE" });
-    Object.assign(rows.get(id), { status: "ISSUED", issuedAt: "2026-10-30T03:00:00Z" });
-  }
-  for (let index = 1; index <= 11; index++) {
-    createFixture(`paged-draft-${index}`, {
-      patientId: patients[0].id, purpose: `Pagination draft ${index}`, deliveryMethod: "ONLINE",
-    });
-  }
-  await page.goto(`${baseUrl}/doctor/medical-requests`);
-  const issuedTab = records.getByRole("tab", { name: "Sent / completed 12", exact: true });
-  const draftTab = records.getByRole("tab", { name: "Drafts 11", exact: true });
-  const nextPage = records.getByRole("button", { name: "Next page of certificates", exact: true });
-  const previousPage = records.getByRole("button", { name: "Previous page of certificates", exact: true });
-  const pageOne = records.getByText("Page 1 of 2", { exact: true });
-  const pageTwo = records.getByText("Page 2 of 2", { exact: true });
-  const issuedRows = records.getByRole("row", { name: /Pagination issued/u });
-  await issuedTab.click();
-  await expect(pageOne).toBeVisible();
-  await expect(records.getByText("Showing 1–10 of 12 certificates", { exact: true })).toBeVisible();
-  await expect(issuedRows).toHaveCount(10);
-  await expect(previousPage).toBeDisabled();
-  await nextPage.click();
-  await expect(pageTwo).toBeVisible();
-  await expect(records.getByText("Showing 11–12 of 12 certificates", { exact: true })).toBeVisible();
-  await expect(issuedRows).toHaveCount(2);
-  await expect(issuedRows.first()).toContainText("Pagination issued 11");
-  await expect(nextPage).toBeDisabled();
-  assert.deepEqual(recordQueries.at(-1), { status: "ISSUED", search: "", page: 2, pageSize: 10 });
-  await previousPage.click();
-  await expect(pageOne).toBeVisible();
-  await expect(issuedRows.first()).toContainText("Pagination issued 01");
-  await fits();
-
-  await nextPage.click();
-  await expect(pageTwo).toBeVisible();
-  const searchCertificates = records.getByRole("searchbox", { name: "Search certificates", exact: true });
-  await searchCertificates.fill("follow-up");
-  await expect(pageOne).toBeVisible();
-  await expect(issuedRows).toHaveCount(10);
-  await expect(issuedRows.first()).toContainText("Pagination issued 02");
-  assert.deepEqual(recordQueries.at(-1), { status: "ISSUED", search: "follow-up", page: 1, pageSize: 10 });
-  await expect(issuedTab).toBeVisible();
-  await searchCertificates.fill("Pagination issued 12");
-  await expect(issuedRows).toHaveCount(1);
-  await expect(issuedRows.first()).toContainText("Pagination issued 12");
-  await expect(nextPage).toHaveCount(0);
-
-  await searchCertificates.clear();
-  await expect(pageOne).toBeVisible();
-  await nextPage.click();
-  await expect(pageTwo).toBeVisible();
-  await draftTab.click();
-  await expect(pageOne).toBeVisible();
-  await expect(records.getByRole("row", { name: /Pagination draft/u })).toHaveCount(10);
-  assert.deepEqual(recordQueries.at(-1), { status: "DRAFT", search: "", page: 1, pageSize: 10 });
-
   assert.deepEqual(unexpected, []); assert.deepEqual(errors, []);
   assert.ok(reads.includes("/api/doctor/certificates/patients"));
-  process.stdout.write(`Certificate records browser checks passed: predefined and blank layouts, protected unsaved edits, patient request layout selection and cancellation, saved draft layout changes and reopen, keyboard patient autocomplete, PDF previews, selectable delivery, signature drawing/save/reuse, private draft records, retry recovery, secretary delivery handoff, PDF view/download cleanup, issued list deletion, read-only issued copies, desktop/mobile fit, and pagination with search and tab changes. Screenshots: ${temporaryDirectory}\n`);
+  process.stdout.write(`Certificate workspace browser checks passed: predefined and blank layouts, protected unsaved edits, keyboard patient autocomplete, PDF previews, selectable delivery, signature drawing, saving and reuse, sign and finish, retry recovery, rest periods, patient request layout selection and cancellation, existing request certificates, and desktop/mobile fit. Screenshots: ${temporaryDirectory}\n`);
 } finally {
   await browser?.close();
   await server.close();

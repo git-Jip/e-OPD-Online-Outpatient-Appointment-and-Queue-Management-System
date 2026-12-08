@@ -62,7 +62,7 @@ test("preview and both downloads keep rows in memory, preserve totals and metada
   const preview = await createReport("staff-one", { type: "PAYMENTS", channel: "ONLINE" });
   assert.equal(preview.id, undefined);
   assert.equal(preview.rows[0].method, "Maya");
-  assert.deepEqual(preview.summary.values, { due: "200.00", paid: "200.00" });
+  assert.deepEqual(preview.summary.values, { paid: "200.00" });
   await assert.rejects(exportReportPreview("staff-two", { token: preview.exportToken, format: "PDF" }), { statusCode: 409 });
   const pdf = await exportReportPreview("staff-one", { token: preview.exportToken, format: "PDF" });
   assert.equal(pdf.body.subarray(0, 5).toString(), "%PDF-");
@@ -82,7 +82,7 @@ test("empty reports keep zero totals and both formats remain downloadable", asyn
     replace(t, prisma[model], "findMany", async () => []);
     const preview = await createReport("staff-one", { type });
     assert.equal(preview.rows.length, 0);
-    if (type === "PAYMENTS") assert.deepEqual(preview.summary.values, { due: "0.00", paid: "0.00" });
+    if (type === "PAYMENTS") assert.deepEqual(preview.summary.values, { paid: "0.00" });
     else assert.match(preview.summary.label, /^Total: 0 /);
     for (const format of ["PDF", "XLSX"]) assert.ok((await exportReportPreview("staff-one", { token: preview.exportToken, format })).body.length > 100);
   }

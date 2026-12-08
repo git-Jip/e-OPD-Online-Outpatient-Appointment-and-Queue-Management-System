@@ -12,7 +12,7 @@ export function reportSummary(type, rows) {
       const amount = Number(row[key]);
       return cents + (Number.isFinite(amount) ? Math.round(amount * 100) : 0);
     }, 0) / 100).toFixed(2);
-    return { label: "Total", values: { due: sum("due"), paid: sum("paid") } };
+    return { label: "Total", values: { paid: sum("paid") } };
   }
   const labels = RECORD_LABELS[type] ?? ["record", "records"];
   return { label: `Total: ${rows.length} ${labels[rows.length === 1 ? 0 : 1]}`, values: null };

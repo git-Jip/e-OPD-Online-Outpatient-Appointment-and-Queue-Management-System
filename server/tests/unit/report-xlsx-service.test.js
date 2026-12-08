@@ -195,40 +195,35 @@ try {
     type: "PAYMENTS",
     headers: [
       { key: "patient", label: "Patient" },
-      { key: "due", label: "Amount Due", align: "right" },
       { key: "paid", label: "Amount Paid", align: "right" },
     ],
     rows: [
-      { patient: "Test Patient", due: "1234.50", paid: "0.00" },
-      { patient: "Second Patient", due: 900, paid: 900 },
+      { patient: "Test Patient", paid: "0.00" },
+      { patient: "Second Patient", paid: 900 },
     ],
   });
-  assert.equal(payments.getCell("B11").value, 1234.5);
-  assert.equal(payments.getCell("C11").value, 0);
-  assert.equal(payments.getCell("C12").value, 900);
+  assert.equal(payments.getCell("B11").value, 0);
+  assert.equal(payments.getCell("B12").value, 900);
   assert.equal(payments.getCell("B11").type, ExcelJS.ValueType.Number);
   assert.match(payments.getCell("B11").numFmt, /PHP.*#,##0\.00/u);
   assert.equal(payments.getCell("B11").alignment.horizontal, "right");
   assert.equal(payments.getCell("B11").alignment.vertical, "middle");
   assert.equal(payments.getCell("A13").value, "Total");
-  assert.equal(payments.getCell("B13").value, 2134.5);
-  assert.equal(payments.getCell("C13").value, 900);
+  assert.equal(payments.getCell("B13").value, 900);
   assert.equal(payments.getCell("B13").type, ExcelJS.ValueType.Number);
   assert.match(payments.getCell("B13").numFmt, /PHP.*#,##0\.00/u);
-  assert.equal(payments.autoFilter, "A10:C12", "totals stay outside the sortable/filterable records");
+  assert.equal(payments.autoFilter, "A10:B12", "totals stay outside the sortable/filterable records");
 
   const paymentHeaders = [
     { key: "date", label: "Record Date" },
-    { key: "due", label: "Amount Due", align: "right" },
     { key: "paid", label: "Amount Paid", align: "right" },
   ];
   const { sheet: emptyPayments } = await readReport("empty-payments.xlsx", { type: "PAYMENTS", headers: paymentHeaders, rows: [] });
   assert.equal(emptyPayments.getCell("A12").value, "Total");
   assert.equal(emptyPayments.getCell("B12").value, 0);
-  assert.equal(emptyPayments.getCell("C12").value, 0);
   const { sheet: cents } = await readReport("decimal-payments.xlsx", {
     type: "PAYMENTS", headers: paymentHeaders,
-    rows: [{ due: "0.10", paid: "0.10" }, { due: "0.20", paid: "0.20" }],
+    rows: [{ paid: "0.10" }, { paid: "0.20" }],
   });
   assert.equal(cents.getCell("B13").value, 0.3);
 

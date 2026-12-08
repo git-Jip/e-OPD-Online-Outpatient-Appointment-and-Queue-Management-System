@@ -1547,7 +1547,6 @@ async function buildReport(type, filters) {
         { key: "date", label: "Record Date" },
         { key: "patient", label: "Patient" },
         { key: "doctor", label: "Doctor" },
-        { key: "due", label: "Amount Due", align: "right" },
         { key: "paid", label: "Amount Paid", align: "right" },
         { key: "method", label: "Method" },
       ],
@@ -1558,7 +1557,6 @@ async function buildReport(type, filters) {
           date: getBusinessDateText(payment.createdAt),
           patient: patient ? fullName(patient) : payment.medicalRequest?.recipientName ?? "Unknown patient",
           doctor: formatDoctorName(doctor),
-          due: Number(payment.amountDue).toFixed(2),
           paid: Number(payment.amountPaid).toFixed(2),
           method: paymentMethodLabel(payment),
         };

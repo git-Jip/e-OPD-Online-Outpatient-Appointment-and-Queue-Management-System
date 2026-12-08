@@ -91,6 +91,7 @@ test("cash and online previews and exports share classification, date scope, tot
       ? ["Online Example", "GatewayCard Example", "GatewayWallet Example"]
       : records.filter(row => !["OldCash", "FutureOnline"].includes(row.id)).map(row => `${row.id} Example`);
     assert.deepEqual(preview.rows.map(row => row.patient), expected);
+    assert.deepEqual(preview.headers.map(header => header.key), ["date", "patient", "doctor", "paid", "method"]);
     if (channel !== "CASH") assert.equal(preview.rows.find(row => row.patient === "GatewayWallet Example").method, "GCash");
     const readCount = query.mock.calls.length;
     for (const format of ["XLSX", "PDF"]) {
@@ -101,15 +102,14 @@ test("cash and online previews and exports share classification, date scope, tot
       if (format === "XLSX") await workbook.xlsx.load(result.body);
       const text = format === "PDF" ? pdfText(result.body) : JSON.stringify(workbook.worksheets[0].getSheetValues());
       for (const name of expected) assert.ok(text.includes(name), `${format} must contain ${name}`);
-      assert.doesNotMatch(text, /Status|VERIFIED|UNPAID|E_WALLET/u);
+      assert.doesNotMatch(text, /Amount Due|Status|VERIFIED|UNPAID|E_WALLET/u);
       if (channel !== "CASH") assert.match(text, /GCash/u);
       if (format === "XLSX") {
         assert.equal(workbook.creator, "Test Staff - OPD Staff");
         const sheet = workbook.worksheets[0];
         assert.equal(sheet.getImages().length, 1);
         assert.equal(sheet.getCell(11 + expected.length, 1).value, "Total");
-        assert.equal(sheet.getCell(11 + expected.length, 4).value, Number(preview.summary.values.due));
-        assert.equal(sheet.getCell(11 + expected.length, 5).value, Number(preview.summary.values.paid));
+        assert.equal(sheet.getCell(11 + expected.length, 4).value, Number(preview.summary.values.paid));
         await fs.writeFile(path.join(directory, `${channel.toLowerCase()}.xlsx`), result.body);
       } else {
         assert.match(text, /Total/u);
