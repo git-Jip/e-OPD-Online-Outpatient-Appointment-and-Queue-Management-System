@@ -83,7 +83,6 @@ const definitions = [
   ["PUT", /^\/doctor\/managed-concerns\/([^/]+)$/, ["DOCTOR_SECRETARY"], concerns.updateManagedConcern, "concern"],
   ["DELETE", /^\/doctor\/managed-concerns\/([^/]+)$/, ["DOCTOR_SECRETARY"], concerns.removeManagedConcern, "concern"],
   ["POST", /^\/staff\/walk-ins$/, ["OPD_STAFF"], staff.createWalkIn, null],
-  ["POST", /^\/staff\/reports$/, ["OPD_STAFF"], staffOperations.generateReport, null],
   ["POST", /^\/doctor\/walk-ins$/, ["DOCTOR_SECRETARY"], clinic.createSecretaryWalkIn, null],
   ["PATCH", /^\/doctor\/queues\/([^/]+)\/status$/, ["DOCTOR_SECRETARY"], clinic.callQueue, "queue"],
   ["PATCH", /^\/doctor\/queue-sessions\/([^/]+)\/status$/, ["DOCTOR_SECRETARY"], clinic.updateQueueSession, "queueSession"],
@@ -192,7 +191,6 @@ async function snapshotResponses(original, scope) {
     ["/staff/patients", { summary: "true" }, staff.findPatients],
     ["/staff/visit-monitor/queues", { date: today }, staff.getVisitMonitorQueues],
     ["/staff/payments", { page: "1", pageSize: "50" }, staffOperations.getPayments],
-    ["/staff/reports", { page: "1", pageSize: "50" }, staffOperations.getReports],
   ] : [
     ["/doctor/profile", {}, clinic.getProfile], ["/doctor/schedules", {}, clinic.getSchedules],
     ["/doctor/unavailability", {}, clinic.getUnavailability], ["/doctor/appointments", {}, clinic.getAppointments],
@@ -221,7 +219,7 @@ async function snapshotResponses(original, scope) {
   const doctorWhere = scope.doctorId ? { id: scope.doctorId } : { user: { status: "ACTIVE", deletedAt: null } };
   const doctors = await prisma.doctor.findMany({ where: doctorWhere, select: {
     id: true, firstName: true, middleName: true, lastName: true, suffix: true, specialization: true,
-    subSpecialization: true, roomNumber: true, isAcceptingAppointments: true,
+    subSpecialization: true, roomNumber: true, isAcceptingAppointments: true, priorityInterval: true,
     schedules: true, scheduleExceptions: true,
     profilePicture: true, profilePictureRevision: true,
     ...(scope.role === "OPD_STAFF" ? { concernOptions: {
@@ -251,7 +249,7 @@ async function snapshotResponses(original, scope) {
   const sessions = await prisma.queueSession.findMany({
     where: { ...(scope.doctorId ? { doctorId: scope.doctorId } : {}), queueDate: new Date(`${today}T00:00:00.000Z`) },
     select: { id: true, doctorId: true, queueDate: true, status: true, lastIssuedNumber: true,
-      currentlyServingNumber: true, regularCallsSincePriority: true, scheduleQueueOrder: true, closedAt: true },
+      currentlyServingNumber: true, regularCallsSincePriority: true, scheduleQueueOrder: true, priorityInterval: true, closedAt: true },
   });
   return { responses, doctors: preparedDoctors, sessions };
 }

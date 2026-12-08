@@ -121,12 +121,18 @@ test("offline patient searches match identity fields rather than unrelated recor
 test("offline staff dashboard totals cover all matching visits despite a one-row page", () => {
   const saved = account();
   ingestResponse(saved, { url: "/staff/appointments" }, { appointments: [visit, { ...visit, id: "completed", status: "COMPLETED" }, { ...visit, id: "future", appointmentDate: "2026-11-04" }] });
-  saved.responses.push({ url: "/staff/reports", data: { reports: [{ id: "report", status: "READY", createdAt: "2026-11-03T00:00:00Z" }] } });
   const result = localRead(saved, { url: "/staff/appointments", params: { date: "2026-11-03", summary: "true", limit: 1 } });
   assert.equal(result.appointments.length, 1);
   assert.deepEqual(result.summary.counts, { CONFIRMED: 1, COMPLETED: 1 });
   assert.deepEqual(result.summary.worklist.map(a => a.id), ["visit"]);
-  assert.equal(localRead(saved, { url: "/staff/reports", params: { summary: "true" } }).summary.readyCount, 1);
+});
+
+test("report previews and downloads require a connection and cannot be cached or queued", () => {
+  const user = account().user;
+  assert.equal(canCacheRequest({ url: "/staff/reports" }, user), false);
+  for (const url of ["/staff/reports", "/staff/reports/export"]) {
+    assert.equal(commandKind({ method: "post", url, data: { type: "PAYMENTS" } }, user), null);
+  }
 });
 
 test("repeated queue refreshes keep a bounded snapshot and preserve the current board", () => {
@@ -152,14 +158,14 @@ test("fresh appointment responses update the offline session while retaining que
   const queue = { id: "queue", queueNumber: 8, status: "WAITING", session: { id: session.id, status: "PAUSED" } };
   ingestResponse(saved, config, { appointments: [{ ...visit, queue }] });
   let result = localRead(saved, config);
-  assert.deepEqual(result.queueSession, { ...session, status: "PAUSED" });
+  assert.deepEqual(result.queueSession, { ...session, priorityInterval: 3, status: "PAUSED" });
   assert.equal(result.appointments[0].queue.session.status, "PAUSED");
   assert.equal(result.appointments[0].queue.session.lastIssuedNumber, 8);
   assert.deepEqual(result.appointments[0].queue.session.scheduleQueueOrder, ["queue"]);
 
   ingestResponse(saved, config, { appointments: [{ ...visit, queue }], queueSession: session });
   result = localRead(saved, config);
-  assert.deepEqual(result.queueSession, session);
+  assert.deepEqual(result.queueSession, { ...session, priorityInterval: 3 });
   assert.equal(result.appointments[0].queue.session.status, "OPEN");
 });
 
@@ -173,9 +179,38 @@ test("the offline session uses the selected date and assigned doctor even withou
   ]);
   ingestResponse(saved, config, { appointments: [], queueSession: session });
   assert.deepEqual(localRead(saved, config).appointments, []);
-  assert.deepEqual(localRead(saved, config).queueSession, session);
+  assert.deepEqual(localRead(saved, config).queueSession, { ...session, priorityInterval: 3 });
   assert.equal(localRead(saved, { ...config, params: { date: "2026-11-04" } }).queueSession, null);
   assert.equal(localRead(saved, { url: "/doctor/appointments" }).queueSession, undefined);
+});
+
+test("fresh priority settings update the saved doctor while preserving historical session policy", () => {
+  const saved = { ...account(), user: { role: "DOCTOR_SECRETARY" }, grant: { doctorId: doctor.id } };
+  saved.doctors = [{ ...doctor, priorityInterval: 4 }, { id: "other", priorityInterval: 2 }];
+  const config = { url: "/doctor/appointments", params: { date: visit.appointmentDate } };
+  ingestResponse(saved, config, { appointments: [], priorityInterval: 5,
+    queueSession: { id: "session", doctorId: doctor.id, queueDate: visit.appointmentDate, status: "CLOSED", priorityInterval: 3 } });
+  assert.equal(localRead(saved, config).priorityInterval, 5);
+  assert.equal(localRead(saved, config).queueSession.priorityInterval, 3);
+  assert.equal(saved.doctors[1].priorityInterval, 2);
+  ingestResponse(saved, config, { appointments: [] });
+  assert.equal(localRead(saved, config).priorityInterval, 5, "Older responses must not reset the saved policy.");
+  const update = { method: "patch", url: "/doctor/queue-priority-settings", data: { priorityInterval: 2, expectedPriorityInterval: 5 } };
+  assert.equal(commandKind(update, saved.user), null, "Settings cannot be queued offline.");
+  assert.equal(canCacheRequest({ url: update.url }, saved.user), false);
+});
+
+test("new offline sessions inherit the assigned doctor's saved priority interval", () => {
+  for (const role of ["DOCTOR_SECRETARY", "OPD_STAFF"]) {
+    const saved = priorityWalkInAccount(role);
+    saved.doctors[0] = { ...saved.doctors[0], priorityInterval: 5 };
+    const result = projectCommand(saved, { url: role === "DOCTOR_SECRETARY" ? "/doctor/walk-ins" : "/staff/walk-ins", data: {
+      doctorId: doctor.id, existingPatientId: patient.id, bookingPath: "SCHEDULE", appointmentDate: hospitalClock().date,
+      startTime: "11:00", endTime: "11:30", priorityCategory: "SENIOR_CITIZEN",
+    } }, "walkIn", { localIds: {}, createdAt: new Date().toISOString() });
+    const appointment = saved.entities.appointments[result.data.appointmentId];
+    assert.equal(appointment.queue.session.priorityInterval, 5);
+  }
 });
 
 test("queue session receipts keep later offline status changes and accept acknowledged online changes", () => {

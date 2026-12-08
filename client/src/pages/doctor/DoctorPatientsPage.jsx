@@ -4,7 +4,7 @@ import { getDoctorPatients } from "../../services/doctorModuleService.js";
 
 export function DoctorPatientsPage() {
   const loadCompletedPatients = useCallback(
-    (filters) => getDoctorPatients({ ...filters, records: "COMPLETED" }),
+    (filters, options) => getDoctorPatients({ ...filters, records: "COMPLETED" }, options),
     [],
   );
 

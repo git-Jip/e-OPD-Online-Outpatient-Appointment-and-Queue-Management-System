@@ -88,6 +88,7 @@ export async function assignQueueEntry(
   priorityCategory,
   { notifyPatient = true } = {},
 ) {
+  const [policy] = await transaction.$queryRaw`SELECT "priorityInterval" FROM "DoctorProfile" WHERE "id" = ${appointment.doctorId}::uuid FOR KEY SHARE`;
   let session = await transaction.queueSession.upsert({
     where: {
       doctorId_queueDate: {
@@ -100,6 +101,7 @@ export async function assignQueueEntry(
       doctorId: appointment.doctorId,
       queueDate: appointment.appointmentDate,
       openedById: userId,
+      priorityInterval: policy?.priorityInterval ?? 3,
     },
   });
 

@@ -1,4 +1,5 @@
 import { formatLongDate } from "../../utils/date.js";
+import { PatientPrintActions } from "./PatientPrintActions.jsx";
 import {
   formatAddress,
   formatPatientType,
@@ -159,7 +160,7 @@ export function PatientRecordModal({ patient, mode, onClose, showVisitHistory, a
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-hero/45 px-3 py-3 sm:px-5 sm:py-5">
-      <section className="mx-auto flex max-h-[calc(100dvh-1.5rem)] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-hairline bg-white sm:max-h-[calc(100dvh-2.5rem)]">
+      <section role="dialog" aria-modal="true" aria-label={`Patient record for ${patient.name}`} className="mx-auto flex max-h-[calc(100dvh-1.5rem)] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-hairline bg-white sm:max-h-[calc(100dvh-2.5rem)]">
         <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-hairline bg-white px-4 py-3 sm:gap-4 sm:px-5 sm:py-4">
           <div className="flex min-w-0 items-center gap-3 sm:gap-4">
             <div className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-accent-cta text-sm font-semibold text-white sm:h-14 sm:w-14 sm:text-lg">
@@ -197,6 +198,9 @@ export function PatientRecordModal({ patient, mode, onClose, showVisitHistory, a
             attendance={attendance}
           />
         </div>
+        <footer className="flex shrink-0 justify-end border-t border-hairline bg-white px-4 py-3 sm:px-5">
+          <PatientPrintActions key={patient.id} patient={patient} />
+        </footer>
       </section>
     </div>
   );

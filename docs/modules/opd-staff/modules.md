@@ -25,7 +25,7 @@ The Dashboard Date Control submodule lets staff select the operational date used
 
 ### 1.1.2 Operational Metrics
 
-The Operational Metrics submodule shows Visits and In queue for the selected clinic date, Total patients in OPD across all dates and OPD doctors, and the signed-in staff member's Reports ready across all dates. Total patients in OPD replaces Completed visits and counts unique, unarchived patient records from the OPD patient directory, including registered patients who have not yet completed a visit. A returning patient or a patient seen by multiple doctors counts once. Only verified record connections consolidate linked records; matching names or shared phone numbers alone do not combine different patients. The server calculates the full total independently of list pagination. Failed counts display an unavailable value instead of zero. Prepared offline devices show the most recently saved total.
+The Operational Metrics submodule shows Visits and In queue for the selected clinic date and Total patients in OPD across all dates and OPD doctors. Total patients in OPD replaces Completed visits and counts unique, unarchived patient records from the OPD patient directory, including registered patients who have not yet completed a visit. A returning patient or a patient seen by multiple doctors counts once. Only verified record connections consolidate linked records; matching names or shared phone numbers alone do not combine different patients. The server calculates the full total independently of list pagination. Failed counts display an unavailable value instead of zero. Prepared offline devices show the most recently saved total.
 
 ### 1.1.3 Action Items
 
@@ -33,7 +33,7 @@ The Action Items submodule links staff to appointment monitoring, patient check-
 
 ### 1.1.4 Recent Activity Panels
 
-The Recent Activity Panels submodule presents current appointment rows, queue lanes, priority review items, and recent report records with automatic refresh behavior.
+The Recent Activity Panels submodule presents appointment intake and links to patient services. A Reports panel provides a Generate report shortcut to the report preview workflow. Report history and saved-report counts are absent. Operational appointment and patient information refreshes automatically without creating report records.
 
 ## 1.2 Patients Module
 
@@ -61,11 +61,15 @@ The Patient Search submodule allows staff to search registered patients by name 
 
 The Patient Name List submodule displays matching patients by patient name only, keeping the staff directory compact for scanning.
 
+Download List downloads a PDF containing every matching patient across all directory pages, using the current search, Active or Archived view, and doctor filter. All doctors includes the full OPD directory, including registered patients without visits; choosing a doctor limits the list to patients associated with that doctor. The output shows hospital letterhead, filter scope, preparation time, row number, patient name, hospital number, birth date, gender, contact details, and total patient count. Patient type is omitted from PDF lists. Loading a complete list requires a connection, and a failed page prevents a partial download.
+
 ### 1.2.3 Patient Record Details
 
 The Patient Record Details submodule opens after selecting a patient name and displays the patient's contact information, online-account state, gender when provided, birth date, hospital patient details, address, total OPD visits, latest checkup concern, doctor's diagnosis when available, and latest appointment status. A record created at the OPD counter that no patient has claimed shows that it is not yet linked to an online account instead of an email address. Directory rows show the new or existing hospital patient type without a Counter record label. It also provides a read-only completed consultation history across all OPD doctors, showing each visit date, checkup concern, diagnosis, and responsible doctor.
 
 After the first completed consultation, the patient is automatically classified as an existing hospital patient. The last hospital visit and previous doctor are populated from the most recent completed consultation across the patient's own and explicitly verified connected records. Existing completed visits follow the same rule.
+
+The patient record dialog provides Print and Download PDF for personal and hospital details and completed consultation history across the OPD. Completed entries show their date, schedule, checkup concern, diagnosis, and attending doctor when recorded. Long history continues across PDF pages with repeated context, and empty history is identified explicitly. Latest OPD visit, unfinished visits, visit status, queue information, booking-restriction controls, and account-connection or invitation controls remain excluded. Patient-list outputs contain no consultation history. Printing and PDF download create no saved report or retained server file.
 
 The booking restriction review shows the qualifying visits and the current restriction expiry in Manila time. Authorized OPD staff can correct an absence or lift an active restriction, with a reason saved in the audit trail.
 
@@ -181,7 +185,7 @@ Verified payments in the list show the paid time or, when that is unavailable, t
 
 ## 1.6 Reports Module
 
-The Reports Module allows staff to generate and download Excel (XLSX) or printable PDF reports for OPD operations.
+The Reports Module allows staff to preview OPD report data and download the displayed report as Excel (XLSX) or printable PDF without saving report records or files on the server.
 
 ### Figure 6: Hierarchical Diagram of Reports Module
 
@@ -189,23 +193,25 @@ The Reports Module allows staff to generate and download Excel (XLSX) or printab
 flowchart TB
     M["Reports<br/>1.6"]
     M --> A["Report Generation Form<br/>1.6.1"]
-    M --> B["Report Register<br/>1.6.2"]
+    M --> B["Report Preview<br/>1.6.2"]
     M --> C["Report Download<br/>1.6.3"]
 ```
 
-This figure illustrates the Reports Module, which consists of Report Generation Form, Report Register, and Report Download submodules.
+This figure illustrates the Reports Module, which consists of Report Generation Form, Report Preview, and Report Download submodules.
 
 ### 1.6.1 Report Generation Form
 
-The Report Generation Form submodule lets staff choose Excel (XLSX) or PDF for appointments, queue, payments, and doctor schedules, with optional date range filters. Completed patient visits is no longer a selectable report type, and the server rejects new generation of that retired type. Every report ends with a Total row for the filtered records: appointments, queue entries and doctor schedules show their record count; payments show sums of Amount Due and Amount Paid. Empty reports show zero totals. All, cash and online payment reports omit the Status column. Spreadsheet totals are bold and excluded from the filter range; PDF totals print after the final record, continuing onto a headed page when needed.
+The Report Generation Form submodule lets staff select appointments, queue, payments, or doctor schedules. Appointments, queue, and payments offer All dates, This day, This week, This month, and Custom range; custom ranges require both valid dates and include both boundary dates on the hospital calendar. Payments offer all, cash, or online methods and retain record-creation-date filtering, medical-request bills, and unpaid balances. Weekly doctor schedules do not use a date filter. Generate report displays the matching table before staff choose a download format. Completed patient visits is unavailable, and the server rejects new generation of that retired type. Generating a report requires a connection.
 
-### 1.6.2 Report Register
+### 1.6.2 Report Preview
 
-The Report Register submodule displays generated report records with type, format, creation time, status, file information, and error messages when generation fails. Its type filter offers the four active report types. Previously generated Completed patient visits exports remain available in All types and retain their download, archive, restore and delete actions.
+The Report Preview submodule displays the generated table, selected period, payment channel when applicable, and matching record count. Tables show up to twenty-five records per page, with horizontal scrolling contained within the table on smaller screens. Changing a filter clears the previous preview. The Total row covers all matching records across every preview page: payments show Amount Due and Amount Paid totals, while appointments, queue, and doctor schedules show their record count. Empty results show zero totals. All payment report variants omit Status; appointments retain it.
+
+Payment method labels use confirmed gateway details such as GCash, Maya, GrabPay, card, or online banking. QR Ph includes the payer's wallet or bank when that institution is supplied by the gateway; otherwise it shows QR Ph. Older payments without sufficient evidence show a not-recorded label. The preview remains in browser memory and is excluded from offline caching and queued report generation. There is no saved report register or Active, Archived, archive, restore, or delete workflow.
 
 ### 1.6.3 Report Download
 
-The Report Download submodule allows staff to download ready XLSX or PDF files. Each PDF page bears the hospital letterhead, report dates, the generating staff member's name and position, and its page number.
+The Report Download submodule provides Download PDF and Download XLSX from the generated preview. Both formats contain the same data, creation time, and totals, including every page of the preview. Downloading creates no retained server file or report record. Export access is limited to the staff member who generated the preview and expires after thirty minutes; generating again renews the preview and refreshes its data. Spreadsheet totals are bold and excluded from the filter range. PDF totals follow the final record, continuing onto a headed page when needed. Each PDF page bears the hospital letterhead, report dates, generating staff member's name and position, and page number. Downloads require a connection.
 
 ## 1.7 Staff Profile Module
 

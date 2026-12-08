@@ -1179,12 +1179,13 @@ export async function listDoctorAppointments(userId, query) {
   const [queueSession, clinicDateCancelled] = includeQueueSession
     ? await Promise.all([prisma.queueSession.findUnique({
         where: { doctorId_queueDate: { doctorId: doctor.id, queueDate: appointmentDate } },
-        select: { id: true, status: true, currentlyServingNumber: true, doctorId: true, queueDate: true },
+        select: { id: true, status: true, currentlyServingNumber: true, doctorId: true, queueDate: true, priorityInterval: true },
       }), isClinicDateCancelled(prisma, doctor.id, appointmentDate)])
     : [null, false];
 
   return {
     ...(includeQueueSession && {
+      priorityInterval: doctor.priorityInterval,
       queueSession: queueSession ? { ...queueSession, queueDate: dateText(queueSession.queueDate) } : null,
       clinicDateCancelled,
     }),

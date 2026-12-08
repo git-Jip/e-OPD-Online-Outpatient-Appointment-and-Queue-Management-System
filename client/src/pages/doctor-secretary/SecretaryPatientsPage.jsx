@@ -8,7 +8,7 @@ import {
 
 export function SecretaryPatientsPage() {
   const loadCompletedPatients = useCallback(
-    (filters) => getDoctorPatients({ ...filters, records: "COMPLETED" }),
+    (filters, options) => getDoctorPatients({ ...filters, records: "COMPLETED" }, options),
     [],
   );
 

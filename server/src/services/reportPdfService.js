@@ -1,4 +1,5 @@
 import { createWriteStream } from "node:fs";
+import { PassThrough } from "node:stream";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import PDFDocument from "pdfkit";
@@ -70,6 +71,7 @@ export async function renderReportPdf({
   dateFrom,
   dateTo,
   generatedBy,
+  generatedAt = new Date(),
   storagePath,
   logoPath = LOGO_PATH,
 }) {
@@ -102,7 +104,9 @@ export async function renderReportPdf({
      caches this image, so every later page uses the same checked asset. */
   doc.openImage(logoPath);
 
-  const stream = createWriteStream(storagePath);
+  const stream = storagePath ? createWriteStream(storagePath) : new PassThrough();
+  const chunks = [];
+  if (!storagePath) stream.on("data", chunk => chunks.push(chunk));
   const written = new Promise((resolve, reject) => {
     /* Resolving on doc.end() would report success while the stream is still
        flushing, and the caller would mark a truncated file READY. */
@@ -115,7 +119,8 @@ export async function renderReportPdf({
   const contentWidth = doc.page.width - PAGE_MARGIN * 2;
   const widths = columnWidths(headers, contentWidth);
   const range = dateRangeText(dateFrom, dateTo);
-  const generatedOn = new Date().toLocaleString("en-PH", {
+  const generatedOn = new Date(generatedAt).toLocaleString("en-PH", {
+    timeZone: "Asia/Singapore",
     dateStyle: "long",
     timeStyle: "short",
   });
@@ -312,4 +317,5 @@ export async function renderReportPdf({
   doc.flushPages();
   doc.end();
   await written;
+  if (!storagePath) return Buffer.concat(chunks);
 }

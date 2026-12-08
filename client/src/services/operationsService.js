@@ -37,6 +37,28 @@ export async function generateReport(details) {
   return response.data.report;
 }
 
+export async function downloadReportPreview(report, format) {
+  let response;
+  try {
+    response = await api.post("/staff/reports/export", { token: report.exportToken, format }, { responseType: "blob" });
+  } catch (error) {
+    if (error.response?.data instanceof Blob) {
+      try { error.response.data = JSON.parse(await error.response.data.text()); } catch { /* Keep the original download error. */ }
+    }
+    throw error;
+  }
+  const channel = report.filters.channel && report.filters.channel !== "ALL" ? `-${report.filters.channel.toLowerCase()}` : "";
+  const stamp = report.generatedAt.replace(/[:.]/gu, "-");
+  const url = URL.createObjectURL(response.data);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${report.type.toLowerCase()}${channel}-${stamp}.${format.toLowerCase()}`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
 export async function archiveReport(reportId) {
   const response = await api.post(`/staff/reports/${reportId}/archive`);
   return response.data.report;

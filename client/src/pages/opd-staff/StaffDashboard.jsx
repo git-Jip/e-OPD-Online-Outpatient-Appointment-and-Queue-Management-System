@@ -4,37 +4,21 @@ import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import { LineIcon } from "../../components/navigation/LineIcon.jsx";
 import { useAuth } from "../../contexts/AuthContext.jsx";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
-import { getReportsPage } from "../../services/operationsService.js";
 import { getStaffAppointmentsPage, getStaffPatientSummary } from "../../services/staffService.js";
 import { getHospitalDateText } from "../../utils/appointmentCheckInWindow.js";
 
 const visitStatuses = ["PENDING", "CONFIRMED", "CHECKED_IN", "IN_QUEUE", "IN_CONSULTATION", "COMPLETED"];
 const intakeStatuses = new Set(["PENDING", "CONFIRMED", "CHECKED_IN"]);
-const reportLabels = {
-  APPOINTMENTS: "Appointments", QUEUE: "Queue", PAYMENTS: "Payments",
-  DOCTOR_SCHEDULES: "Doctor schedules", PATIENT_VISITS: "Completed patient visits",
-};
-const reportStateLabels = { GENERATING: "Preparing", READY: "Ready", FAILED: "Failed" };
 const dateFormatter = new Intl.DateTimeFormat("en-PH", {
   timeZone: "Asia/Singapore", weekday: "long", month: "long", day: "numeric",
 });
 const hourFormatter = new Intl.DateTimeFormat("en-PH", {
   timeZone: "Asia/Singapore", hour: "numeric", hourCycle: "h23",
 });
-const reportDateFormatter = new Intl.DateTimeFormat("en-PH", {
-  timeZone: "Asia/Singapore", month: "short", day: "numeric", year: "numeric",
-  hour: "numeric", minute: "2-digit",
-});
-
 function clockTime(value) {
   if (!value) return "—";
   const [hours, minutes] = value.split(":").map(Number);
   return `${hours % 12 || 12}:${String(minutes).padStart(2, "0")} ${hours < 12 ? "AM" : "PM"}`;
-}
-
-function reportDate(value) {
-  const date = value ? new Date(value) : null;
-  return date && !Number.isNaN(date.getTime()) ? reportDateFormatter.format(date) : "Date not recorded";
 }
 
 function Metric({ label, value, icon, detail, loading }) {
@@ -106,31 +90,15 @@ function IntakeVisits({ visits, loading }) {
   );
 }
 
-function StaffReports({ reports, loading }) {
+function StaffReports() {
   return (
     <section aria-labelledby="staff-reports-heading" className="min-w-0 overflow-hidden rounded-2xl border border-hairline bg-white">
-      <div className="border-b border-hairline p-5">
-        <h2 id="staff-reports-heading" className="text-lg font-semibold tracking-tight text-ink">Your reports</h2>
-        <p className="mt-1 text-sm leading-6 text-ink-soft">Your report history across all dates.</p>
+      <div className="p-5">
+        <h2 id="staff-reports-heading" className="text-lg font-semibold tracking-tight text-ink">Reports</h2>
+        <p className="mt-2 text-sm leading-6 text-ink-soft">Preview appointments, queue, payments, and doctor schedules. Download the results as PDF or Excel when needed.</p>
       </div>
-      {reports === null ? (
-        <EmptyState icon="chart" title={loading ? "Loading reports…" : "Report information unavailable"} detail={loading ? "Getting your latest report records." : "We’ll try again automatically."} />
-      ) : reports.length ? (
-        <ul aria-label="Recent reports" className="divide-y divide-hairline px-5">
-          {reports.slice(0, 3).map((report) => (
-            <li key={report.id} className="py-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-semibold text-brand-800">{report.format}</p>
-                <StatusBadge kind="report" status={report.status} label={reportStateLabels[report.status] ?? "Unknown"} />
-              </div>
-              <p className="mt-2 text-sm font-semibold break-words text-ink">{reportLabels[report.type] ?? "Operational report"}</p>
-              <time className="mt-1 block text-xs leading-5 text-ink-soft" dateTime={report.createdAt}>{reportDate(report.createdAt)}</time>
-            </li>
-          ))}
-        </ul>
-      ) : <EmptyState icon="chart" title="No reports generated" detail="Your generated report records will appear here." />}
       <Link to="/staff/reports" className="flex min-h-14 items-center justify-between gap-3 border-t border-hairline px-5 py-4 text-sm font-semibold text-brand-800 transition hover:bg-canvas-soft">
-        Open reports<span aria-hidden="true">→</span>
+        Generate report<span aria-hidden="true">→</span>
       </Link>
     </section>
   );
@@ -150,13 +118,12 @@ export function StaffDashboard() {
       if (!active || inFlight) return;
       inFlight = true;
       try {
-        const [visits, reports, patients] = await Promise.allSettled([
+        const [visits, patients] = await Promise.allSettled([
           getStaffAppointmentsPage({ date: dashboardDate, limit: 1, summary: "true" }),
-          getReportsPage({ limit: 3, summary: "true" }),
           getStaffPatientSummary(),
         ]);
         // A superseded date must never replace the currently selected date.
-        if (active) setData({ date: dashboardDate, visits, reports, patients, now: new Date() });
+        if (active) setData({ date: dashboardDate, visits, patients, now: new Date() });
       } finally {
         inFlight = false;
       }
@@ -186,10 +153,7 @@ export function StaffDashboard() {
   const totalPatients = current?.patients.status === "fulfilled" && Number.isSafeInteger(current.patients.value.totalPatients)
     ? current.patients.value.totalPatients : null;
   const worklist = visitSummary?.worklist?.filter((visit) => visit.appointmentDate === dashboardDate && intakeStatuses.has(visit.status)).sort((left, right) => (left.startTime ?? "").localeCompare(right.startTime ?? "") || left.id.localeCompare(right.id)) ?? null;
-  const reportPage = current?.reports.status === "fulfilled" ? current.reports.value : null;
-  const readyReports = Number.isSafeInteger(reportPage?.summary?.readyCount) ? reportPage.summary.readyCount : null;
-  const reports = reportPage?.reports ? [...reportPage.reports].sort((left, right) => right.createdAt.localeCompare(left.createdAt) || right.id.localeCompare(left.id)) : null;
-  const failed = current && [current.visits, current.reports, current.patients].some(source => source.status === "rejected");
+  const failed = current && [current.visits, current.patients].some(source => source.status === "rejected");
   const now = data?.now ?? new Date();
   const hour = Number(hourFormatter.format(now));
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
@@ -226,15 +190,14 @@ export function StaffDashboard() {
         </div>
       </section>
       {failed ? <p role="alert" className="rounded-xl border border-pending-200 bg-pending-50 px-4 py-3 text-sm leading-6 text-pending-900">Some dashboard details are temporarily unavailable. We’ll try again automatically.</p> : null}
-      <dl aria-label="OPD activity overview" className="grid grid-cols-2 gap-3 xl:grid-cols-4 xl:gap-4">
+      <dl aria-label="OPD activity overview" className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:gap-4">
         <Metric label="Visits" value={visits} icon="calendar" loading={loading} />
         <Metric label="In queue" value={inQueue} icon="queue" loading={loading} />
         <Metric label="Total patients in OPD" value={totalPatients} icon="user" detail="All dates, unique patients" loading={loading} />
-        <Metric label="Reports ready" value={readyReports} icon="chart" detail="All dates, your reports" loading={loading} />
       </dl>
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] xl:gap-6">
         <div className="min-w-0 xl:col-start-1 xl:row-start-1 xl:row-span-2"><IntakeVisits visits={worklist} loading={loading} /></div>
-        <div className="min-w-0 xl:col-start-2 xl:row-start-1"><StaffReports reports={reports} loading={loading} /></div>
+        <div className="min-w-0 xl:col-start-2 xl:row-start-1"><StaffReports /></div>
         <section aria-labelledby="staff-services-heading" className="overflow-hidden rounded-2xl border border-hairline bg-white xl:col-start-2 xl:row-start-2">
           <h2 id="staff-services-heading" className="px-5 pt-5 text-sm font-semibold text-ink">Patient services</h2>
           <div className="mt-2 divide-y divide-hairline px-5">

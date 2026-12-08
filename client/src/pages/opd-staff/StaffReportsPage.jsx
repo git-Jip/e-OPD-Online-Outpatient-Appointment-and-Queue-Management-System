@@ -1,22 +1,14 @@
+import { useEffect, useRef, useState } from "react";
 import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
-import { useCallback, useEffect, useRef, useState } from "react";
 import { Pager } from "../../components/common/Pager.jsx";
-import { ConfirmDialog } from "../../components/common/ConfirmDialog.jsx";
 import { LineIcon } from "../../components/navigation/LineIcon.jsx";
-import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
 import { usePwaOfflineStatus } from "../../hooks/usePwaOfflineStatus.js";
+import { isPwaOfflineMode } from "../../services/pwaOffline/index.js";
 import { getApiError } from "../../services/api.js";
-import { getPwaPendingReports, isPwaOfflineMode } from "../../services/pwaOffline/index.js";
+import { downloadReportPreview, generateReport } from "../../services/operationsService.js";
 import { formatLongDate } from "../../utils/date.js";
 import { getReportDateRange } from "../../utils/reportPeriod.js";
-import {
-  archiveReport,
-  deleteReport,
-  downloadReport,
-  generateReport,
-  getReportsPage,
-  restoreReport,
-} from "../../services/operationsService.js";
+import { money } from "../../utils/money.js";
 
 const reportTypeOptions = [
   { label: "Appointments", value: "APPOINTMENTS" },
@@ -24,594 +16,146 @@ const reportTypeOptions = [
   { label: "Payments", value: "PAYMENTS" },
   { label: "Doctor schedules", value: "DOCTOR_SCHEDULES" },
 ];
-
-const emptyForm = {
-  type: "APPOINTMENTS",
-  format: "XLSX",
-  dateFrom: "",
-  dateTo: "",
-  channel: "ALL",
+const pageSize = 25;
+const reportLabel = type => reportTypeOptions.find(option => option.value === type)?.label ?? "Report";
+const displayCell = (header, value) => ["due", "paid"].includes(header.key) ? money(Number(value)) : value ?? "—";
+const rangeLabel = report => {
+  if (report.type === "DOCTOR_SCHEDULES") return "Weekly schedules";
+  const { dateFrom, dateTo } = report.filters;
+  if (dateFrom && dateTo) return `${dateFrom} to ${dateTo}`;
+  if (dateFrom) return `From ${dateFrom}`;
+  if (dateTo) return `Up to ${dateTo}`;
+  return "All dates";
 };
 
-function reportLabel(report) {
-  return report.fileName || `${reportTypeOptions.find((option) => option.value === report.type)?.label ?? "Report"} (${new Date(report.createdAt).toLocaleString()})`;
-}
-
-function canSelectReport(report, view) {
-  return report.status !== "GENERATING" && Boolean(report.archivedAt) === (view === "ARCHIVED");
-}
-
 export function StaffReportsPage() {
-  const { syncing } = usePwaOfflineStatus();
+  usePwaOfflineStatus();
   const offline = isPwaOfflineMode();
-  const pendingReports = getPwaPendingReports();
-  const [reports, setReports] = useState([]);
-  const [view, setView] = useState("ACTIVE");
-  const [listFilters, setListFilters] = useState({ type: "ALL", format: "ALL" });
-  const [cursor, setCursor] = useState(null);
-  const [cursorHistory, setCursorHistory] = useState([]);
-  const [nextCursor, setNextCursor] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const requestId = useRef(0);
-  const activeRef = useRef(false);
-  const refreshRef = useRef(null);
-  const pageSelectionRef = useRef(null);
-  const mutationBusyRef = useRef(false);
-  const [selectedReports, setSelectedReports] = useState(() => new Map());
-  const [dialog, setDialog] = useState(null);
-  const [mutationBusy, setMutationBusy] = useState(false);
-  const [mutationError, setMutationError] = useState("");
-  const [form, setForm] = useState(emptyForm);
+  const [form, setForm] = useState({ type: "APPOINTMENTS", dateFrom: "", dateTo: "", channel: "ALL" });
   const [period, setPeriod] = useState("ALL");
+  const [report, setReport] = useState(null);
+  const [page, setPage] = useState(1);
   const [generating, setGenerating] = useState(false);
-  const [message, setMessage] = useState("");
+  const [exporting, setExporting] = useState("");
   const [error, setError] = useState("");
+  const active = useRef(false);
+  const busy = useRef(false);
+  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  const locked = generating || Boolean(exporting);
+  const selectedRange = getReportDateRange(period, form);
 
-  const loadReports = useCallback(async () => {
-    const currentRequest = ++requestId.current;
-    setLoading(true);
-    try {
-      const page = await getReportsPage({
-        view,
-        ...(listFilters.type !== "ALL" ? { type: listFilters.type } : {}),
-        ...(listFilters.format !== "ALL" ? { format: listFilters.format } : {}),
-        ...(cursor ? { cursor } : {}),
-        limit: 10,
-      });
-      if (!activeRef.current || currentRequest !== requestId.current) return;
-      if (!page.reports.length && cursor !== null) {
-        setReports([]);
-        setNextCursor(null);
-        setSelectedReports(new Map());
-        setCursor(cursorHistory.at(-1) ?? null);
-        setCursorHistory((history) => history.slice(0, -1));
-        return [];
-      }
-      setReports(page.reports);
-      setNextCursor(page.nextCursor);
-      const available = new Map(page.reports.filter((report) => canSelectReport(report, view)).map((report) => [report.id, report]));
-      setSelectedReports((current) => new Map([...current.keys()].filter((id) => available.has(id)).map((id) => [id, available.get(id)])));
-      if (!mutationBusyRef.current) {
-        setDialog((current) => {
-          if (!current) return null;
-          const targets = current.targets.filter((report) => available.has(report.id)).map((report) => available.get(report.id));
-          return targets.length ? { ...current, targets } : null;
-        });
-      }
-      setError("");
-      return page.reports;
-    } catch (requestError) {
-      if (activeRef.current && currentRequest === requestId.current) {
-        if (requestError.response?.status === 400 && cursor !== null) {
-          setReports([]);
-          setNextCursor(null);
-          setSelectedReports(new Map());
-          setCursor(null);
-          setCursorHistory([]);
-          return [];
-        }
-        setError(getApiError(requestError));
-      }
-    } finally {
-      if (activeRef.current && currentRequest === requestId.current) setLoading(false);
-    }
-  }, [cursor, cursorHistory, listFilters.format, listFilters.type, view]);
-
-  refreshRef.current = loadReports;
-
-  function clearListForChange() {
-    requestId.current += 1;
-    setReports([]);
-    setNextCursor(null);
-    setLoading(true);
-    setSelectedReports(new Map());
-    setDialog(null);
-    setMutationError("");
+  function updateForm(name, value) {
+    setForm(current => ({ ...current, [name]: value }));
+    setReport(null);
+    setPage(1);
     setError("");
-  }
-
-  function changeListFilter(name, value) {
-    if (mutationBusyRef.current || listFilters[name] === value) return;
-    clearListForChange();
-    setListFilters((current) => ({ ...current, [name]: value }));
-    setCursor(null);
-    setCursorHistory([]);
-  }
-
-  function changeView(nextView) {
-    if (mutationBusyRef.current || nextView === view) return;
-    clearListForChange();
-    setView(nextView);
-    setCursor(null);
-    setCursorHistory([]);
-    setMessage("");
-  }
-
-  useEffect(() => {
-    activeRef.current = true;
-    return () => {
-      activeRef.current = false;
-      requestId.current += 1;
-    };
-  }, []);
-
-  useEffect(() => {
-    loadReports();
-  }, [loadReports]);
-
-  useRealtimeRefresh(loadReports);
-
-  const selectableReports = reports.filter((report) => canSelectReport(report, view));
-  const pageAllSelected = selectableReports.length > 0 && selectableReports.every((report) => selectedReports.has(report.id));
-  const pagePartSelected = !pageAllSelected && selectableReports.some((report) => selectedReports.has(report.id));
-
-  useEffect(() => {
-    if (pageSelectionRef.current) pageSelectionRef.current.indeterminate = pagePartSelected;
-  }, [pagePartSelected, loading, view]);
-
-  function toggleSelection(report) {
-    if (loading || mutationBusyRef.current || !canSelectReport(report, view)) return;
-    setSelectedReports((current) => {
-      const updated = new Map(current);
-      if (updated.has(report.id)) updated.delete(report.id);
-      else updated.set(report.id, report);
-      return updated;
-    });
-  }
-
-  function togglePageSelection() {
-    if (loading || mutationBusyRef.current) return;
-    setSelectedReports(pageAllSelected ? new Map() : new Map(selectableReports.map((report) => [report.id, report])));
-  }
-
-  function openDialog(action) {
-    if (loading || generating || mutationBusyRef.current || !selectedReports.size) return;
-    setMutationError("");
-    setDialog({ action, targets: [...selectedReports.values()] });
-  }
-
-  async function confirmMutation() {
-    if (!dialog?.targets.length || loading || generating || mutationBusyRef.current) return;
-    mutationBusyRef.current = true;
-    setMutationBusy(true);
-    setMutationError("");
-    setMessage("");
-    const { action, targets } = dialog;
-    const mutate = action === "archive" ? archiveReport : action === "restore" ? restoreReport : deleteReport;
-    const succeeded = [];
-    const failed = [];
-    const failures = [];
-    try {
-      for (const report of targets) {
-        try {
-          await mutate(report.id);
-          succeeded.push(report);
-        } catch (requestError) {
-          failed.push(report);
-          failures.push(`${reportLabel(report)}: ${getApiError(requestError)}`);
-        }
-      }
-      if (!activeRef.current) return;
-      setSelectedReports(new Map(failed.map((report) => [report.id, report])));
-      const result = action === "archive" ? "archived" : action === "restore" ? "restored" : "deleted";
-      const successMessage = succeeded.length ? `${succeeded.length === 1 ? "1 report was" : `${succeeded.length} reports were`} ${result}.` : "";
-      if (successMessage) setMessage(successMessage);
-      const refreshed = await refreshRef.current();
-      if (!activeRef.current) return;
-      const remaining = refreshed
-        ? failed.filter((report) => refreshed.some((item) => item.id === report.id && canSelectReport(item, view)))
-        : failed;
-      setDialog(remaining.length ? { action, targets: remaining } : null);
-      setMutationError(failures.length ? [successMessage, ...failures].filter(Boolean).join("\n") : "");
-      if (failures.length && !remaining.length) setError(failures.join(" "));
-    } finally {
-      mutationBusyRef.current = false;
-      if (activeRef.current) setMutationBusy(false);
-    }
   }
 
   async function submitReport(event) {
     event.preventDefault();
-    if (generating || mutationBusyRef.current) return;
+    if (busy.current || offline) return;
+    busy.current = true;
     setGenerating(true);
+    setReport(null);
     setError("");
-    setMessage("");
     try {
-      const dateRange =
-        form.type === "DOCTOR_SCHEDULES"
-          ? { dateFrom: "", dateTo: "" }
-          : getReportDateRange(period, form);
-      const report = await generateReport({ ...form, ...dateRange, channel: form.type === "PAYMENTS" ? form.channel : undefined });
-      if (!activeRef.current) return;
-      if (report.offlinePending) {
-        setMessage("Report request saved on this device.");
-        return;
-      }
-      setMessage("Report generated successfully.");
-      clearListForChange();
-      setView("ACTIVE");
-      setCursor(null);
-      setCursorHistory([]);
+      const range = form.type === "DOCTOR_SCHEDULES" ? {} : getReportDateRange(period, form);
+      const result = await generateReport({ type: form.type, ...range,
+        ...(form.type === "PAYMENTS" ? { channel: form.channel } : {}) });
+      if (active.current) { setReport(result); setPage(1); }
     } catch (requestError) {
-      setError(getApiError(requestError));
+      if (active.current) setError(getApiError(requestError));
     } finally {
-      if (activeRef.current) setGenerating(false);
+      busy.current = false;
+      if (active.current) setGenerating(false);
     }
   }
 
-  async function download(report) {
-    try {
-      await downloadReport(report);
-    } catch (requestError) {
-      setError(getApiError(requestError));
-    }
+  async function exportReport(format) {
+    if (!report || offline || busy.current) return;
+    busy.current = true;
+    setExporting(format);
+    setError("");
+    try { await downloadReportPreview(report, format); }
+    catch (requestError) { if (active.current) setError(getApiError(requestError)); }
+    finally { busy.current = false; if (active.current) setExporting(""); }
   }
 
-  const selectedRange = getReportDateRange(period, form);
+  const visibleRows = report?.rows.slice((page - 1) * pageSize, page * pageSize) ?? [];
+  const pageCount = report ? Math.max(1, Math.ceil(report.rows.length / pageSize)) : 1;
 
   return (
-    <section className="min-w-0">
+    <section className="min-w-0 space-y-6">
       <header className="flex items-start gap-4">
-        <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl border border-brand-100 bg-brand-50 text-brand-800">
-          <LineIcon name="chart" />
-        </span>
+        <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl border border-brand-100 bg-brand-50 text-brand-800"><LineIcon name="chart" /></span>
         <div className="min-w-0">
           <p className="text-xs font-semibold uppercase tracking-widest text-brand-800">OPD reporting</p>
           <h1 className="mt-1 text-3xl font-semibold tracking-tight text-ink">Reports</h1>
-          <p className="mt-2 text-sm leading-6 text-ink-soft">Create and download OPD reports as Excel or PDF files.</p>
+          <p className="mt-2 text-sm leading-6 text-ink-soft">Preview OPD records, then download the report as PDF or Excel.</p>
         </div>
       </header>
-      {message ? <div className="status-success">{message}</div> : null}
-      {error ? <div className="status-error">{error}</div> : null}
-
-      <form onSubmit={submitReport} className="mt-6 rounded-2xl border border-hairline bg-white p-5">
-        <div className={`grid gap-4 sm:grid-cols-2 ${form.type === "PAYMENTS" ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
-          <label className="text-sm font-medium text-ink">
-            Report type
-            <SearchableSelect value={form.type} onChange={(event) => setForm((current) => ({ ...current, type: event.target.value }))} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2">
-              {reportTypeOptions.map((option) => (
-                <option key={option.value} value={option.value}>{option.label}</option>
-              ))}
-            </SearchableSelect>
-          </label>
-          <label className="text-sm font-medium text-ink">
-            Format
-            <SearchableSelect value={form.format} onChange={(event) => setForm((current) => ({ ...current, format: event.target.value }))} className="mt-1 w-full rounded-xl border border-hairline px-3 py-2">
-              <option value="XLSX">Excel (.xlsx)</option>
-              <option value="PDF">PDF (printable)</option>
-            </SearchableSelect>
-          </label>
-          {form.type === "PAYMENTS" ? (
+      {error ? <div className="status-error" role="alert">{error}</div> : null}
+      {offline ? <p className="rounded-xl border border-hairline bg-canvas-soft p-4 text-sm text-ink-soft">Connect to the internet to generate and download reports.</p> : null}
+      <form onSubmit={submitReport} className="rounded-2xl border border-hairline bg-white p-5">
+        <fieldset disabled={locked} className="min-w-0">
+          <div className={`grid gap-4 ${form.type === "PAYMENTS" ? "sm:grid-cols-2 lg:grid-cols-3" : "sm:grid-cols-2"}`}>
             <label className="text-sm font-medium text-ink">
+              Report type
+              <SearchableSelect value={form.type} disabled={locked} onChange={event => updateForm("type", event.target.value)} className="aesthetic-input mt-1">
+                {reportTypeOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+              </SearchableSelect>
+            </label>
+            {form.type === "PAYMENTS" ? <label className="text-sm font-medium text-ink">
               Payment method
-              <SearchableSelect
-                aria-label="Payment method"
-                value={form.channel}
-                onChange={(event) => setForm((current) => ({ ...current, channel: event.target.value }))}
-                className="mt-1 w-full rounded-xl border border-hairline px-3 py-2"
-              >
-                <option value="ALL">All payment methods</option>
-                <option value="CASH">Cash</option>
-                <option value="ONLINE">Online</option>
+              <SearchableSelect aria-label="Payment method" disabled={locked} value={form.channel} onChange={event => updateForm("channel", event.target.value)} className="aesthetic-input mt-1">
+                <option value="ALL">All payment methods</option><option value="CASH">Cash</option><option value="ONLINE">Online</option>
               </SearchableSelect>
-            </label>
-          ) : null}
-          {form.type === "DOCTOR_SCHEDULES" ? (
-            <p className="self-end text-sm text-ink-soft">
-              Doctor schedules repeat each week, so dates do not apply to this report.
-            </p>
-          ) : (
-            <label className="text-sm font-medium text-ink">
+            </label> : null}
+            {form.type === "DOCTOR_SCHEDULES" ? <p className="self-end text-sm leading-6 text-ink-soft">Doctor schedules repeat each week, so dates do not apply to this report.</p> : <label className="text-sm font-medium text-ink">
               Time period
-              <SearchableSelect
-                value={period}
-                onChange={(event) => setPeriod(event.target.value)}
-                className="mt-1 w-full rounded-xl border border-hairline px-3 py-2"
-              >
-                <option value="ALL">All dates</option>
-                <option value="THIS_DAY">This day</option>
-                <option value="THIS_WEEK">This week</option>
-                <option value="THIS_MONTH">This month</option>
-                <option value="CUSTOM">Custom range</option>
+              <SearchableSelect disabled={locked} value={period} onChange={event => { setPeriod(event.target.value); setReport(null); setPage(1); setError(""); }} className="aesthetic-input mt-1">
+                <option value="ALL">All dates</option><option value="THIS_DAY">This day</option><option value="THIS_WEEK">This week</option><option value="THIS_MONTH">This month</option><option value="CUSTOM">Custom range</option>
               </SearchableSelect>
-            </label>
-          )}
-        </div>
-        {form.type !== "DOCTOR_SCHEDULES" && period === "CUSTOM" ? (
-          <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <label className="text-sm font-medium text-ink">
-              Date from
-              <input
-                type="date"
-                required
-                max={form.dateTo || undefined}
-                value={form.dateFrom}
-                onChange={(event) =>
-                  setForm((current) => ({ ...current, dateFrom: event.target.value }))
-                }
-                className="mt-1 w-full rounded-xl border border-hairline px-3 py-2"
-              />
-            </label>
-            <label className="text-sm font-medium text-ink">
-              Date to
-              <input
-                type="date"
-                required
-                min={form.dateFrom || undefined}
-                value={form.dateTo}
-                onChange={(event) =>
-                  setForm((current) => ({ ...current, dateTo: event.target.value }))
-                }
-                className="mt-1 w-full rounded-xl border border-hairline px-3 py-2"
-              />
-            </label>
+            </label>}
           </div>
-        ) : null}
-        {form.type === "PAYMENTS" ? (
-          <p className="mt-3 text-sm text-ink-soft">
-            Payment reports use the date each record was created, including unpaid balances and medical requests.
-          </p>
-        ) : null}
-        {form.type !== "DOCTOR_SCHEDULES" &&
-        selectedRange.dateFrom &&
-        selectedRange.dateTo ? (
-          <p className="mt-3 text-sm text-ink-soft" aria-live="polite">
-            Report covers {formatLongDate(selectedRange.dateFrom)} through{" "}
-            {formatLongDate(selectedRange.dateTo)}.
-          </p>
-        ) : null}
-        <button disabled={generating || mutationBusy} className="mt-5 rounded-xl bg-brand-700 px-4 py-2 font-semibold text-white disabled:opacity-50">
-          {offline ? (generating ? "Saving..." : "Save report request") : (generating ? "Generating..." : "Generate report")}
-        </button>
+          {form.type !== "DOCTOR_SCHEDULES" && period === "CUSTOM" ? <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <label className="text-sm font-medium text-ink">Date from<input type="date" required max={form.dateTo || undefined} value={form.dateFrom} onChange={event => updateForm("dateFrom", event.target.value)} className="aesthetic-input mt-1" /></label>
+            <label className="text-sm font-medium text-ink">Date to<input type="date" required min={form.dateFrom || undefined} value={form.dateTo} onChange={event => updateForm("dateTo", event.target.value)} className="aesthetic-input mt-1" /></label>
+          </div> : null}
+          {form.type === "PAYMENTS" ? <p className="mt-3 text-sm leading-6 text-ink-soft">Payment reports use the record creation date and include unpaid balances and medical requests.</p> : null}
+          {form.type !== "DOCTOR_SCHEDULES" && selectedRange.dateFrom && selectedRange.dateTo ? <p className="mt-3 text-sm text-ink-soft">Report covers {formatLongDate(selectedRange.dateFrom)} through {formatLongDate(selectedRange.dateTo)}.</p> : null}
+          <button disabled={locked || offline} className="mt-5 rounded-xl bg-brand-800 px-5 py-3 text-sm font-semibold text-white transition hover:bg-brand-900 disabled:cursor-not-allowed disabled:opacity-60">{generating ? "Generating..." : "Generate report"}</button>
+        </fieldset>
       </form>
 
-      {pendingReports.length ? (
-        <section className="mt-6 rounded-xl border border-hairline bg-white p-5" aria-label="Saved report requests">
-          <h2 className="font-semibold text-ink">Saved report requests</h2>
-          <p className="mt-1 text-sm text-ink-soft">Reports are generated automatically when the app reconnects.</p>
-          <ul className="mt-3 divide-y divide-hairline">
-            {pendingReports.map((report) => (
-              <li key={report.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2 text-sm">
-                <span className="font-medium text-ink">
-                  {reportTypeOptions.find((option) => option.value === report.type)?.label ?? "Report"} · {report.format === "XLSX" ? "Excel" : "PDF"}
-                  {report.dateFrom && report.dateTo ? ` · ${formatLongDate(report.dateFrom)} – ${formatLongDate(report.dateTo)}` : ""}
-                  {report.type === "PAYMENTS" && report.channel !== "ALL" ? ` · ${report.channel === "CASH" ? "Cash" : "Online"}` : ""}
-                </span>
-                <span className={report.state === "CONFLICT" ? "text-red-700" : "text-ink-soft"}>
-                  {report.state === "CONFLICT"
-                    ? report.error || "Needs review"
-                    : syncing ? "Synchronizing" : offline ? "Waiting for connection" : "Waiting to sync"}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-
-      <div className="mt-6 overflow-hidden rounded-xl border border-hairline bg-white">
-        <div className="flex flex-col gap-4 border-b border-hairline p-5 sm:px-6 xl:flex-row xl:flex-wrap xl:items-center xl:justify-between">
-          <div className="flex w-fit shrink-0 gap-1 rounded-xl bg-canvas-soft p-1" role="group" aria-label="Report view">
-            {[
-              { label: "Active", value: "ACTIVE" },
-              { label: "Archived", value: "ARCHIVED" },
-            ].map((option) => (
-              <button
-                key={option.value}
-                type="button"
-                aria-pressed={view === option.value}
-                data-view-tab
-                disabled={mutationBusy}
-                onClick={() => changeView(option.value)}
-                className={`rounded-lg px-4 py-2.5 text-sm font-medium transition disabled:opacity-50 ${view === option.value ? "bg-white text-brand-900 shadow-sm" : "text-ink-soft hover:text-ink"}`}
-              >
-                {option.label}
-              </button>
-            ))}
+      {report ? <section className="min-w-0 overflow-hidden rounded-2xl border border-hairline bg-white" aria-label="Report preview">
+        <div className="flex flex-col gap-4 border-b border-hairline p-5 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-wide text-brand-800">Report preview</p>
+            <h2 className="mt-1 text-xl font-semibold text-ink">{reportLabel(report.type)} report</h2>
+            <p className="mt-1 text-sm leading-6 text-ink-soft">{report.rows.length} {report.rows.length === 1 ? "record" : "records"} · {rangeLabel(report)}</p>
+            {report.type === "PAYMENTS" ? <p className="mt-1 text-xs leading-5 text-ink-soft">{({ ALL: "All payment methods", CASH: "Cash payments", ONLINE: "Online payments" })[report.filters.channel]}</p> : null}
           </div>
-          <div className="flex min-w-0 flex-wrap items-end gap-3">
-            <label className="min-w-0 flex-1 text-sm font-medium text-ink sm:flex-none">
-              Filter by type
-              <SearchableSelect
-                value={listFilters.type}
-                disabled={mutationBusy}
-                onChange={(event) => changeListFilter("type", event.target.value)}
-                className="aesthetic-input mt-1 w-full sm:w-52"
-              >
-                <option value="ALL">All types</option>
-                {reportTypeOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </SearchableSelect>
-            </label>
-            <label className="min-w-0 flex-1 text-sm font-medium text-ink sm:flex-none">
-              Filter by format
-              <SearchableSelect
-                value={listFilters.format}
-                disabled={mutationBusy}
-                onChange={(event) => changeListFilter("format", event.target.value)}
-                className="aesthetic-input mt-1 w-full sm:w-40"
-              >
-                <option value="ALL">All formats</option>
-                <option value="XLSX">Excel (.xlsx)</option>
-                <option value="PDF">PDF</option>
-              </SearchableSelect>
-            </label>
-            <div className="flex w-full items-center gap-2 sm:w-auto">
-              <button
-                type="button"
-                aria-label={view === "ARCHIVED" ? "Restore selected" : "Archive"}
-                className="quiet-action inline-flex shrink-0 items-center justify-center gap-2 px-3 py-2.5 text-sm disabled:cursor-not-allowed disabled:opacity-50"
-                disabled={loading || generating || mutationBusy || !selectedReports.size}
-                onClick={() => openDialog(view === "ARCHIVED" ? "restore" : "archive")}
-              >
-                <LineIcon name="archive" className="h-4 w-4" />
-                <span className="sm:hidden">{view === "ARCHIVED" ? "Restore" : "Archive"}</span>
-                <span className="hidden sm:inline">{view === "ARCHIVED" ? "Restore selected" : "Archive"}</span>
-              </button>
-              <button
-                type="button"
-                className="quiet-action inline-flex shrink-0 items-center justify-center gap-2 px-3 py-2.5 text-sm text-danger-700 disabled:cursor-not-allowed disabled:opacity-50"
-                disabled={loading || generating || mutationBusy || !selectedReports.size}
-                onClick={() => openDialog("delete")}
-              >
-                <svg aria-hidden="true" className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7h16M9 3h6l1 4H8l1-4ZM6 7l1 14h10l1-14M10 11v6M14 11v6" /></svg>
-                Delete
-              </button>
-            </div>
+          <div className="flex shrink-0 flex-wrap gap-2">
+            <button type="button" disabled={locked || offline} onClick={() => exportReport("PDF")} className="quiet-action px-4 py-2.5 text-sm">{exporting === "PDF" ? "Downloading..." : "Download PDF"}</button>
+            <button type="button" disabled={locked || offline} onClick={() => exportReport("XLSX")} className="rounded-full bg-brand-800 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-900 disabled:cursor-not-allowed disabled:opacity-60">{exporting === "XLSX" ? "Downloading..." : "Download XLSX"}</button>
           </div>
         </div>
         <div className="overflow-x-auto">
-          <table aria-label="Generated reports" aria-busy={loading} className="min-w-full text-left text-sm">
-            <thead className="bg-canvas-soft/70">
-              <tr>
-                <th className="w-10 px-4 py-3">
-                  <input
-                    ref={pageSelectionRef}
-                    type="checkbox"
-                    aria-label="Select all reports on this page"
-                    checked={pageAllSelected}
-                    onChange={togglePageSelection}
-                    disabled={loading || mutationBusy || !selectableReports.length}
-                    className="h-4 w-4 accent-[var(--color-brand-700)]"
-                  />
-                </th>
-                <th className="px-4 py-3">Type</th>
-                <th className="px-4 py-3">Format</th>
-                <th className="px-4 py-3">Created</th>
-                {view === "ARCHIVED" ? <th className="px-4 py-3">Archived on</th> : null}
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">File</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr className="border-t border-hairline">
-                  <td className="px-4 py-6 text-center text-ink-soft" colSpan={view === "ARCHIVED" ? 7 : 6}>Loading reports...</td>
-                </tr>
-              ) : reports.length === 0 ? (
-                <tr className="border-t border-hairline">
-                  <td className="px-4 py-6 text-center text-ink-soft" colSpan={view === "ARCHIVED" ? 7 : 6}>
-                    {error
-                      ? "Reports could not be loaded. Try refreshing the page."
-                      : listFilters.type === "ALL" && listFilters.format === "ALL"
-                      ? view === "ARCHIVED" ? "No archived reports." : "No reports generated yet."
-                      : "No reports match this filter."}
-                  </td>
-                </tr>
-              ) : null}
-              {!loading ? reports.map((report) => (
-                <tr key={report.id} className={`border-t border-hairline transition ${selectedReports.has(report.id) ? "bg-brand-50/60" : "hover:bg-canvas-soft/60"}`}>
-                  <td className="px-4 py-3">
-                    {canSelectReport(report, view) ? (
-                      <input
-                        type="checkbox"
-                        aria-label={`Select ${reportLabel(report)}`}
-                        checked={selectedReports.has(report.id)}
-                        disabled={loading || mutationBusy}
-                        onChange={() => toggleSelection(report)}
-                        className="h-4 w-4 accent-[var(--color-brand-700)]"
-                      />
-                    ) : null}
-                  </td>
-                  <td className="px-4 py-3 font-medium">
-                    {report.type.replaceAll("_", " ")}
-                    {report.type === "PAYMENTS" && ["CASH", "ONLINE"].includes(report.filters?.channel) ? (
-                      <p className="mt-1 text-xs font-normal text-ink-soft">
-                        {report.filters.channel === "CASH" ? "Cash only" : "Online only"}
-                      </p>
-                    ) : null}
-                  </td>
-                  {/* Plain text, not a badge: statusTone is the vocabulary for
-                      status, and a file format is not one. */}
-                  <td className="px-4 py-3 text-ink-soft">{report.format}</td>
-                  <td className="px-4 py-3 text-ink-soft">{new Date(report.createdAt).toLocaleString()}</td>
-                  {view === "ARCHIVED" ? <td className="px-4 py-3 text-ink-soft">{report.archivedAt ? new Date(report.archivedAt).toLocaleString() : "-"}</td> : null}
-                  <td className="px-4 py-3">{report.status}</td>
-                  <td className="px-4 py-3">
-                    {report.status === "READY" ? (
-                      <button type="button" onClick={() => download(report)} className="font-semibold text-brand-700 hover:underline">Download {report.format}</button>
-                    ) : <span className="text-danger-600">{report.errorMessage ?? "-"}</span>}
-                  </td>
-                </tr>
-              )) : null}
-            </tbody>
+          <table className="w-full min-w-[52rem] text-left text-sm" aria-label={`${reportLabel(report.type)} report data`}>
+            <thead className="bg-canvas-soft text-xs text-ink-soft"><tr>{report.headers.map(header => <th key={header.key} scope="col" className={`whitespace-nowrap border-b border-hairline px-5 py-3 font-semibold ${header.align === "right" ? "text-right" : "text-left"}`}>{header.label}</th>)}</tr></thead>
+            <tbody className="divide-y divide-hairline">{visibleRows.length ? visibleRows.map((row, index) => <tr key={index} className="hover:bg-canvas-soft/60">{report.headers.map(header => <td key={header.key} className={`px-5 py-3.5 text-ink ${header.align === "right" ? "text-right tabular-nums" : ""}`}>{displayCell(header, row[header.key])}</td>)}</tr>) : <tr><td colSpan={report.headers.length} className="px-5 py-10 text-center text-ink-soft">No records match these filters.</td></tr>}</tbody>
+            <tfoot className="border-t border-hairline bg-brand-50/50 font-semibold text-ink"><tr>{report.headers.map((header, index) => <td key={header.key} className={`px-5 py-4 ${header.align === "right" ? "text-right tabular-nums" : ""}`}>{index === 0 ? report.summary.label : report.summary.values?.[header.key] !== undefined ? displayCell(header, report.summary.values[header.key]) : ""}</td>)}</tr></tfoot>
           </table>
         </div>
-        <div className="border-t border-hairline px-5 py-3 sm:px-6">
-          <p className="mb-3 text-sm font-medium text-ink-soft">
-            {loading ? "Loading reports" : `${reports.length} ${view === "ARCHIVED" ? "archived" : "generated"} reports on this page`}
-          </p>
-          <Pager
-            page={cursorHistory.length + 1}
-            hasPrevious={cursorHistory.length > 0 && !loading && !mutationBusy}
-            hasNext={Boolean(nextCursor) && !loading && !mutationBusy}
-            onPrevious={() => {
-              if (loading || mutationBusyRef.current || !cursorHistory.length) return;
-              clearListForChange();
-              const history = cursorHistory.slice(0, -1);
-              setCursor(cursorHistory.at(-1) ?? null);
-              setCursorHistory(history);
-            }}
-            onNext={() => {
-              if (loading || mutationBusyRef.current || !nextCursor) return;
-              clearListForChange();
-              setCursorHistory((history) => [...history, cursor]);
-              setCursor(nextCursor);
-            }}
-            itemName="reports"
-          />
+        <div className="space-y-3 border-t border-hairline px-5 py-4">
+          <p className="text-xs leading-5 text-ink-soft">{report.rows.length ? `Showing ${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, report.rows.length)} of ${report.rows.length} records. ` : ""}Downloads include every record in this preview. Generate again to refresh the data.</p>
+          {pageCount > 1 ? <Pager page={page} pageCount={pageCount} hasPrevious={page > 1} hasNext={page < pageCount} onPrevious={() => setPage(current => current - 1)} onNext={() => setPage(current => current + 1)} itemName="report rows" /> : null}
         </div>
-      </div>
-      <ConfirmDialog
-        open={Boolean(dialog)}
-        title={dialog ? `${dialog.action === "archive" ? "Archive" : dialog.action === "restore" ? "Restore" : "Delete"} ${dialog.targets.length === 1 ? "report" : `these ${dialog.targets.length} reports`}?` : ""}
-        description={dialog?.action === "delete"
-          ? "Permanently delete the selected generated report copies? This cannot be undone. Patient records and billing data will remain."
-          : dialog?.action === "restore"
-            ? "The selected reports will appear in the Active view again."
-            : "The selected reports will move to the Archived view. You can restore or download them there."}
-        confirmLabel={dialog ? `${dialog.action === "archive" ? "Archive" : dialog.action === "restore" ? "Restore" : "Delete"} ${dialog.targets.length === 1 ? "report" : `${dialog.targets.length} reports`}` : "Confirm"}
-        tone={dialog?.action === "delete" ? "danger" : "default"}
-        busy={mutationBusy || loading}
-        error={mutationError ? (
-          <span
-            role="region"
-            aria-label="Report action errors"
-            tabIndex={0}
-            className="block max-h-[min(32vh,12rem)] overflow-y-auto overscroll-contain whitespace-pre-line [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
-          >
-            {mutationError}
-          </span>
-        ) : ""}
-        onConfirm={confirmMutation}
-        onCancel={() => {
-          if (mutationBusyRef.current || loading) return;
-          setDialog(null);
-          setMutationError("");
-        }}
-      />
+      </section> : <div className="rounded-2xl border border-dashed border-hairline bg-canvas-soft/50 px-5 py-12 text-center" aria-live="polite">
+        <p className="font-semibold text-ink">{generating ? "Preparing your report..." : "Your report will appear here"}</p>
+        <p className="mt-2 text-sm leading-6 text-ink-soft">{generating ? "Getting the records for your selected filters." : "Choose a report type and time period, then select Generate report."}</p>
+      </div>}
     </section>
   );
 }

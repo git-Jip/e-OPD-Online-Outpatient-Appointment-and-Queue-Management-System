@@ -8,6 +8,7 @@ import { FormDialog } from "../../components/common/FormDialog.jsx";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog.jsx";
 import { SearchableSelect } from "../../components/common/SearchableSelect.jsx";
 import { PatientRecordModal } from "../../components/patient/PatientRecordModal.jsx";
+import { PatientPrintActions } from "../../components/patient/PatientPrintActions.jsx";
 import { PatientNameItem, PatientDirectoryTableRow } from "../../components/patient/PatientDirectoryRow.jsx";
 
 const archiveReason = "Archived from the patient directory.";
@@ -471,6 +472,13 @@ export function PatientDirectoryPage({
         eyebrow={isCompactHeader ? "Patient directory" : eyebrow}
         title={title}
         description={subtitle}
+        actions={<PatientPrintActions
+          key={`${mode}/${view}/${doctorId}/${submittedSearch}`}
+          loadPatients={loadPatients}
+          filters={{ view, ...(submittedSearch ? { search: submittedSearch } : {}), ...(doctorId ? { doctorId } : {}) }}
+          scope={mode === "staff" ? doctorId ? doctors.find(doctor => doctor.id === doctorId)?.name ?? "Selected doctor" : "All OPD doctors" : mode === "secretary" ? "Assigned doctor's patients - completed consultations" : "Your patients - completed consultations"}
+          disabled={!patients.length || search.trim() !== submittedSearch || Boolean(workingPatientId)}
+        />}
         className={isCompactHeader ? "mb-8" : ""}
       />
 

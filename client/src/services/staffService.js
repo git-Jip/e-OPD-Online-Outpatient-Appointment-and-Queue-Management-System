@@ -33,9 +33,9 @@ export async function searchStaffPatients(search, { signal } = {}) {
   return response.data.patients;
 }
 
-export async function getStaffPatients(filters = {}) {
+export async function getStaffPatients(filters = {}, { signal, pwaBypass } = {}) {
   const response = await api.get("/staff/patients", {
-    params: filters,
+    params: filters, signal, pwaBypass,
   });
   return filters.pageSize ? response.data : response.data.patients;
 }

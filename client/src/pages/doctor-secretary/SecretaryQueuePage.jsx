@@ -6,6 +6,7 @@ import { CancellationReasonField } from "../../components/appointments/Cancellat
 import { StatusBadge } from "../../components/common/StatusBadge.jsx";
 import { LineIcon } from "../../components/navigation/LineIcon.jsx";
 import { QueueHistory } from "../../components/queue/QueueHistory.jsx";
+import { QueuePrioritySettings } from "../../components/queue/QueuePrioritySettings.jsx";
 import { AppointmentPatientButton, AppointmentPatientDialog } from "../../components/patient/AppointmentPatientDialog.jsx";
 import { getApiError } from "../../services/api.js";
 import { useRealtimeRefresh } from "../../hooks/useRealtimeRefresh.js";
@@ -41,6 +42,7 @@ function queueDataForDate(date, result) {
     appointments: result.appointments,
     clinicDateCancelled: Boolean(result.clinicDateCancelled),
     offlineSnapshot: Boolean(result.offlineSnapshot),
+    priorityInterval: result.priorityInterval,
     session: result.queueSession === undefined
       ? result.appointments.find((appointment) => appointment.queue?.session)?.queue.session
       : result.queueSession,
@@ -589,6 +591,11 @@ export function SecretaryQueuePage() {
             />
           </label>
           <div className="flex min-w-0 flex-wrap items-center gap-3">
+            {date === today ? <QueuePrioritySettings priorityInterval={queueData?.priorityInterval} disabled={loading || Boolean(queueData?.offlineSnapshot)} onSaved={async result => {
+              setQueueData(null); setLoading(true);
+              await loadQueue();
+              setMessage(`Priority interval saved: every ${result.priorityInterval} patients.`);
+            }} /> : null}
             {isPastDate ? <span className="text-sm text-ink-soft">Past queue · View only</span> : null}
             {date === today && pendingPriorityCount > 0 ? (
               <Link to="/secretary/priorities" className="inline-flex items-center gap-2 text-sm font-medium text-brand-800 underline-offset-4 hover:underline">

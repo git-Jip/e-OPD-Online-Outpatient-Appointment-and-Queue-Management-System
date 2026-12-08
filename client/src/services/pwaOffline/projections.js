@@ -1,6 +1,6 @@
 import { validatePatientDetails } from "../../../../shared/patientValidation.js";
 import { formatDoctorName } from "../../../../shared/doctorName.js";
-import { offlineDoctorCompletionTarget, orderQueueBoard, placeApprovedPriority } from "../../../../shared/queueOrder.js";
+import { offlineDoctorCompletionTarget, orderQueueBoard, placeApprovedPriority, priorityIntervalOf } from "../../../../shared/queueOrder.js";
 import { isPaymentEligibleForBilling } from "../../utils/payments.js";
 import { offlineError, requestPath, requestParams, responseKey, roleOf } from "./policy.js";
 import { concernText, normalizeConcernLabel } from "../../../../shared/patientConcerns.js";
@@ -39,6 +39,10 @@ export function ingestResponse(account, config, data) {
     e.concerns = Object.fromEntries((data.concerns ?? []).map(row => [row.id, { ...row, isActive: true }]));
   }
   if (path.endsWith("/appointments")) {
+    if (path === "/doctor/appointments" && data.priorityInterval !== undefined) {
+      account.doctors = (account.doctors ?? []).map(doctor => doctor.id === account.grant?.doctorId
+        ? { ...doctor, priorityInterval: priorityIntervalOf(data.priorityInterval) } : doctor);
+    }
     upsert(e.appointments, data.appointments);
     // The response carries fresh session state. Merge it before refreshing the
     // appointment references so older copies cannot win over the new status.
@@ -275,6 +279,7 @@ export function localRead(account, config) {
     const response = paginate(latest(rows), p, "appointments", { summary: { total: rows.length, counts, worklist } });
     if (path === "/doctor/appointments" && p.date) {
       const doctorId = account.grant?.doctorId;
+      response.priorityInterval = priorityIntervalOf(doctors.find(doctor => doctor.id === doctorId)?.priorityInterval);
       const savedQueue = (account.responses ?? []).find(record => record.url === path &&
         record.params?.date === p.date && typeof record.data?.clinicDateCancelled === "boolean");
       response.clinicDateCancelled = savedQueue?.data.clinicDateCancelled ?? Boolean(doctors.find(doctor => doctor.id === doctorId)
@@ -287,6 +292,7 @@ export function localRead(account, config) {
         if (embedded) session = e.sessions[embedded.id] ?? embedded;
       }
       response.queueSession = session ? {
+        priorityInterval: priorityIntervalOf(session.priorityInterval),
         id: session.id,
         status: session.status,
         currentlyServingNumber: session.currentlyServingNumber ?? null,
@@ -485,7 +491,7 @@ export function projectCommand(account, config, kind, action) {
     if (bookingPath === "SCHEDULE") {
       if (!session) {
         const sessionId = crypto.randomUUID(); action.localIds.queueSessionId = sessionId;
-        session = { id: sessionId, doctorId, doctor: { id: doctorId, name: formatDoctorName(doctor), specialization: doctor.specialization }, status: "OPEN", queueDate: b.appointmentDate, scheduleQueueOrder: [], regularCallsSincePriority: 0 };
+        session = { id: sessionId, doctorId, doctor: { id: doctorId, name: formatDoctorName(doctor), specialization: doctor.specialization }, status: "OPEN", queueDate: b.appointmentDate, scheduleQueueOrder: [], regularCallsSincePriority: 0, priorityInterval: priorityIntervalOf(doctor.priorityInterval) };
         e.sessions[sessionId] = session;
       }
       const queueId = crypto.randomUUID(); action.localIds.queueId = queueId;
@@ -577,7 +583,7 @@ export function projectCommand(account, config, kind, action) {
       requireValue(availability?.appointmentWindows.some(w => w.endTime > hospitalClock().time), "No saved appointment clinic hours remain today.");
       requireValue(!session || session.status === "OPEN", "The clinic queue must be open.");
       if (!session) {
-        session = { id: crypto.randomUUID(), doctorId: doctor.id, doctor: appointment.doctor, queueDate: appointment.appointmentDate, status: "OPEN", scheduleQueueOrder: [], regularCallsSincePriority: 0 };
+        session = { id: crypto.randomUUID(), doctorId: doctor.id, doctor: appointment.doctor, queueDate: appointment.appointmentDate, status: "OPEN", scheduleQueueOrder: [], regularCallsSincePriority: 0, priorityInterval: priorityIntervalOf(doctor.priorityInterval) };
         e.sessions[session.id] = session; action.localIds.queueSessionId = session.id;
       }
       if (!appointment.queue) {

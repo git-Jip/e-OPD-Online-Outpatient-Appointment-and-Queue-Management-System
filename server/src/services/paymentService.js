@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { gatewayMethodDetail } from "../../../shared/paymentMethods.js";
 import { formatDoctorName } from "../../../shared/doctorName.js";
 import { AppError } from "../common/utils/AppError.js";
 import {
@@ -693,6 +694,23 @@ function paidEventFromPaymentIntent(paymentIntent, eventId) {
   };
 }
 
+async function enrichRecordedGatewayMethod(transaction, payment, event) {
+  const methodType = gatewayMethodDetail(event.paymentAttributes.source);
+  if (![null, "qrph", "dob"].includes(payment.paymongoPaymentMethodType ?? null) || !methodType ||
+      payment.paymongoPaymentMethodType === methodType ||
+      event.paymentAttributes.currency !== "PHP" ||
+      event.paymentAttributes.amount !== toCentavos(payment.amountPaid)) return;
+  const changed = await transaction.paymentRecord.updateMany({
+    where: { id: payment.id, status: "VERIFIED", paymongoPaymentId: event.payment.id,
+      amountPaid: payment.amountPaid, paymongoPaymentMethodType: payment.paymongoPaymentMethodType ?? null },
+    data: { paymongoPaymentMethodType: methodType },
+  });
+  if (changed.count) await transaction.auditTrail.create({ data: {
+    action: "PAYMONGO_PAYMENT_METHOD_RECOVERED", entityType: "PAYMENT", entityId: payment.id,
+    newValues: { paymongoPaymentMethodType: methodType, paymongoPaymentId: event.payment.id },
+  } });
+}
+
 async function applyPayMongoPayment(payment, event, auditAction) {
   if (event.paymentAttributes.status !== "paid") {
     return {
@@ -703,9 +721,10 @@ async function applyPayMongoPayment(payment, event, auditAction) {
   }
   if (payment.status === "VERIFIED" &&
       event.payment?.id && payment.paymongoPaymentId === event.payment.id) {
-    if (payment.medicalRequestId) {
-      await runSerializableTransaction(prisma, database => processMedicalRequestPayment(database, payment.medicalRequestId));
-    }
+    await runSerializableTransaction(prisma, async transaction => {
+      await enrichRecordedGatewayMethod(transaction, payment, event);
+      if (payment.medicalRequestId) await processMedicalRequestPayment(transaction, payment.medicalRequestId);
+    });
     return { processed: true, paymentId: payment.id, duplicate: true };
   }
 
@@ -753,6 +772,7 @@ async function applyPayMongoPayment(payment, event, auditAction) {
     }
     if (current.status === "VERIFIED" && event.payment?.id &&
         current.paymongoPaymentId === event.payment.id) {
+      await enrichRecordedGatewayMethod(transaction, current, event);
       return "duplicate";
     }
     if (isCurrentQr && (
@@ -868,6 +888,7 @@ async function applyPayMongoPayment(payment, event, auditAction) {
       data: {
         amountPaid: paidAmount,
         method: paymentMethodFromPayMongo(sourceType),
+        paymongoPaymentMethodType: gatewayMethodDetail(event.paymentAttributes.source),
         status: isFullyPaid ? "VERIFIED" : "PENDING_VERIFICATION",
         paymentProvider,
         externalReference: event.payment?.id ?? event.checkoutSessionId,
@@ -1385,6 +1406,7 @@ export async function generatePayMongoPaymentQr(actorUserId, paymentId) {
         paymongoCheckoutSessionId: null,
         paymongoCheckoutUrl: null,
         paymongoPaymentId: null,
+        paymongoPaymentMethodType: null,
         paymongoPaymentIntentId: attachedIntent.id,
         paymongoQrPaymentMethodId: paymentMethod.id,
         paymongoStatus: gatewayStatus,
@@ -2313,6 +2335,40 @@ export async function syncPatientOnlinePayment(userId, paymentId, checkoutHistor
   };
 }
 
+// Recover historical method details only from the exact settled gateway payment.
+// This never changes the bill, balance, status, or verification evidence.
+export async function recoverPayMongoPaymentMethod(paymentId, { dryRun = true } = {}) {
+  const payment = await prisma.paymentRecord.findUnique({
+    where: { id: paymentId },
+    select: { id: true, status: true, amountPaid: true, paymongoPaymentId: true, paymongoPaymentMethodType: true },
+  });
+  if (!payment || payment.status !== "VERIFIED" || !payment.paymongoPaymentId || ![null, "qrph", "dob"].includes(payment.paymongoPaymentMethodType ?? null)) {
+    return { updated: false, skipped: true };
+  }
+  const gateway = await payMongoRequest(`/payments/${encodeURIComponent(payment.paymongoPaymentId)}`,
+    { method: "GET", headers: payMongoHeaders() }, "Payment method recovery could not contact PayMongo.");
+  const attributes = gateway.attributes ?? {};
+  const methodType = gatewayMethodDetail(attributes.source);
+  if (gateway.id !== payment.paymongoPaymentId || attributes.status !== "paid" || attributes.currency !== "PHP" ||
+      attributes.amount !== toCentavos(payment.amountPaid) || !methodType) {
+    throw new AppError("Payment method recovery stopped because the gateway evidence did not match the recorded payment.", 409);
+  }
+  if (payment.paymongoPaymentMethodType === methodType) return { updated: false, skipped: true };
+  if (dryRun) return { updated: false, recoverable: true, methodType };
+  const result = await prisma.$transaction(async transaction => {
+    const changed = await transaction.paymentRecord.updateMany({
+      where: { id: payment.id, status: "VERIFIED", paymongoPaymentId: gateway.id, amountPaid: payment.amountPaid, paymongoPaymentMethodType: payment.paymongoPaymentMethodType ?? null },
+      data: { paymongoPaymentMethodType: methodType },
+    });
+    if (changed.count) await transaction.auditTrail.create({ data: {
+      action: "PAYMONGO_PAYMENT_METHOD_RECOVERED", entityType: "PAYMENT", entityId: payment.id,
+      newValues: { paymongoPaymentMethodType: methodType, paymongoPaymentId: gateway.id },
+    } });
+    return changed.count;
+  });
+  return { updated: result === 1, methodType };
+}
+
 export async function submitPatientPayment(userId, paymentId, input) {
   const patient = await getPatientForUser(userId);
   const patientIds = await accessiblePatientIds(userId);
@@ -2436,6 +2492,7 @@ export async function submitPatientPayment(userId, paymentId, input) {
           paymongoCheckoutSessionId: null,
           paymongoCheckoutUrl: null,
           paymongoPaymentId: null,
+          paymongoPaymentMethodType: null,
           paymongoPaymentIntentId: null,
           paymongoQrPaymentMethodId: null,
           paymongoStatus: null,

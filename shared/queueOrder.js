@@ -18,6 +18,14 @@ export const QUEUE_LANES = {
 
 const activeStatusRank = { SERVING: 0, CALLED: 1 };
 const WAITING = "WAITING";
+export const DEFAULT_PRIORITY_INTERVAL = 3;
+export const MIN_PRIORITY_INTERVAL = 2;
+export const MAX_PRIORITY_INTERVAL = 100;
+
+export function priorityIntervalOf(value) {
+  return Number.isInteger(value) && value >= MIN_PRIORITY_INTERVAL && value <= MAX_PRIORITY_INTERVAL
+    ? value : DEFAULT_PRIORITY_INTERVAL;
+}
 
 // Completing saved doctor work uses the same combined clinic order as the
 // board. An existing consultation/call stays ahead of waiting patients.
@@ -59,19 +67,44 @@ function byStartTimeThenNumber(left, right) {
 // Called only when a pending claim is approved, over the saved waiting order.
 // Earlier approved patients are anchors: never cross them or move this patient
 // backward. A priority already near the front may precede two regular turns.
-export function placeApprovedPriority(entries, queueId, { regularCallsSincePriority = 0 } = {}) {
+export function placeApprovedPriority(entries, queueId, { regularCallsSincePriority = 0, priorityInterval } = {}) {
   const currentIndex = entries.findIndex(entry => entry.id === queueId);
   const patient = entries[currentIndex];
   if (!patient || patient.status !== WAITING || !hasApprovedPriority(patient) ||
     queueLaneOf(patient.appointment) !== QUEUE_LANES.SCHEDULE) return [...entries];
-  let nextPriorityIndex = Math.max(0, 2 - regularCallsSincePriority);
+  const interval = priorityIntervalOf(priorityInterval);
+  let nextPriorityIndex = Math.max(0, interval - 1 - regularCallsSincePriority);
   for (let index = 0; index < currentIndex; index++) {
-    if (hasApprovedPriority(entries[index])) nextPriorityIndex = index + 3;
+    if (hasApprovedPriority(entries[index])) nextPriorityIndex = index + interval;
   }
   const targetIndex = Math.min(currentIndex, nextPriorityIndex);
   const ordered = [...entries];
   ordered.splice(currentIndex, 1);
   ordered.splice(targetIndex, 0, patient);
+  return ordered;
+}
+
+// Only a deliberate policy change rebuilds existing waiting positions. Ordinary
+// approvals retain their forward-only placement and earlier priority anchors.
+// Calls already made count toward the current cycle; active patients and booked
+// appointments are never included in this saved by-schedule waiting order.
+export function rebalanceWaitingPriority(entries, session = {}) {
+  const waiting = orderQueueBoard(entries, session).filter(entry => entry.status === WAITING && entry.lane === QUEUE_LANES.SCHEDULE);
+  const priority = waiting.filter(hasApprovedPriority);
+  const regular = waiting.filter(entry => !hasApprovedPriority(entry));
+  const ordered = [];
+  const interval = priorityIntervalOf(session.priorityInterval);
+  let regularIndex = 0, priorityIndex = 0;
+  let regularCalls = session.regularCallsSincePriority ?? 0;
+  while (regularIndex < regular.length || priorityIndex < priority.length) {
+    if (priorityIndex < priority.length && (regularCalls >= interval - 1 || regularIndex === regular.length)) {
+      ordered.push(priority[priorityIndex++]);
+      regularCalls = 0;
+    } else {
+      ordered.push(regular[regularIndex++]);
+      regularCalls++;
+    }
+  }
   return ordered;
 }
 

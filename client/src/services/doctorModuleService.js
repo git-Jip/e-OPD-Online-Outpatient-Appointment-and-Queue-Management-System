@@ -73,9 +73,9 @@ export async function getSecretaryQueueDisplay({ signal } = {}) {
   return response.data.display;
 }
 
-export async function getDoctorPatients(filters = {}) {
+export async function getDoctorPatients(filters = {}, { signal, pwaBypass } = {}) {
   const response = await api.get("/doctor/patients", {
-    params: filters,
+    params: filters, signal, pwaBypass,
   });
   return filters.pageSize ? response.data : response.data.patients;
 }
@@ -290,6 +290,11 @@ export async function updateSecretaryQueueSessionStatus(sessionId, status) {
     { status },
   );
   return response.data.session;
+}
+
+export async function updateSecretaryPriorityInterval(priorityInterval, expectedPriorityInterval) {
+  const response = await api.patch("/doctor/queue-priority-settings", { priorityInterval, expectedPriorityInterval });
+  return response.data;
 }
 
 export async function autoAssignSecretaryQueues(date) {
